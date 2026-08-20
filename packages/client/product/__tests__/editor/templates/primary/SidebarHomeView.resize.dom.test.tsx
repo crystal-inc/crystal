@@ -25,6 +25,7 @@ import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import {
   WorkSpaceContext,
@@ -36,15 +37,32 @@ import {
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
+import { useActiveTokenSetStore } from '@/features/editor/core/stores/activeTokenSet';
 import {
   EDITOR_STORAGE_KEYS,
   editorStorage,
 } from '@/features/editor/core/storage/editorStorage';
 import { renderWithDoc } from '../../../_test-utils';
+import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
 
 /** Tasks seeds at its ceiling, so a 40px drag down lands here. */
 const TASKS_SEED_HEIGHT = 160;
+/** Tokens seeds at its own, taller ceiling; Layers borrows the same number. */
+const TOKENS_SEED_HEIGHT = 320;
+const LAYERS_SEED_HEIGHT = TOKENS_SEED_HEIGHT;
 const DRAG_DELTA = 40;
+
+/**
+ * The declared floors a drag has to leave for whatever sits below it, and the
+ * clearance the column keeps at its own bottom for the toolbar.
+ *
+ * Restated here rather than imported on purpose: these are the numbers the
+ * arithmetic below is checked AGAINST, and a test that imported them would
+ * agree with the source however either of them changed.
+ */
+const COLUMN_BOTTOM_INSET = 80;
+const MODULE_MIN_HEIGHT = 68;
+const TOKENS_MIN_HEIGHT = 160;
 
 function SidebarHarness() {
   const [open, setOpen] = useState(false);
@@ -60,13 +78,30 @@ function SidebarHarness() {
   );
 }
 
+/**
+ * A Token Set with something in it.
+ *
+ * The Tokens module has a rule only where it has a palette to scale, so a case
+ * about that rule has to put one there — a cold document holds no Token Sets at
+ * all, which is the empty module, not the Tokens module.
+ */
+function seedTokens(doc: WorkspaceDoc): void {
+  addTestSet(doc.tokenStore, { id: 'brand', name: 'Brand', tokens: {} });
+  setTestToken(doc.tokenStore, 'brand', 'brand.primary', {
+    name: 'brand.primary',
+    type: 'color',
+    value: { type: 'color', source: '#ff0000ff' },
+  });
+}
+
 /** The view over a page holding a layer, so the Layers module is on screen. */
-function renderView() {
+function renderView(options?: { tokens?: boolean }) {
   return renderWithDoc(<SidebarHarness />, {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page!.sceneGraph);
       page!.sceneGraph.addNode({ ...createTestNode('rect'), name: 'Rect A' });
+      if (options?.tokens) seedTokens(doc);
     },
   });
 }
@@ -78,6 +113,15 @@ function card(name: string): HTMLElement {
 
 function regionOf(name: string): HTMLElement {
   return card(name).parentElement as HTMLElement;
+}
+
+/**
+ * The Tokens module's own box — the CLAIM it makes on the column, which is
+ * where its height lands. It is not the region: Tokens owns a box between the
+ * two so a short palette can draw a short card inside a taller claim.
+ */
+function tokensBox(): HTMLElement {
+  return card('Tokens').parentElement as HTMLElement;
 }
 
 function rule(name: string): HTMLElement {
@@ -160,12 +204,18 @@ function installResizeObserver(): void {
   Reflect.set(globalThis, 'ResizeObserver', TestResizeObserver);
 }
 
-/** Put `element` where a browser would have laid it out. */
+/**
+ * Put `element` where a browser would have laid it out.
+ *
+ * Returns the spy, so a case can also count how often the layout was READ —
+ * which is the only way to hold "the drag range is measured once, at
+ * pointerdown" in an environment that has no layout to observe.
+ */
 function place(
   element: Element,
   { top = 0, height }: { top?: number; height: number },
-): void {
-  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({
+) {
+  return vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({
     x: 0,
     y: top,
     top,
@@ -194,6 +244,8 @@ afterEach(() => {
   useSelectionStore.getState().clearSelection();
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
   useCanvasTokensStore.setState({ requested: false });
+  // The chosen Set is the editor's, not a component's, so it outlives a render.
+  useActiveTokenSetStore.setState({ pickedSetId: null });
   window.localStorage.clear();
   observed.length = 0;
   Reflect.deleteProperty(globalThis, 'ResizeObserver');
@@ -203,7 +255,7 @@ afterEach(() => {
 describe('SidebarHomeView — module heights', () => {
   it('sizes every module itself until a rule is dragged', async () => {
     useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView();
+    const { user } = await renderView({ tokens: true });
     await addTask(user);
 
     // No height anywhere: the card carries its ceiling and nothing else, and
@@ -247,7 +299,7 @@ describe('SidebarHomeView — module heights', () => {
 
   it('names each rule after the module it resizes', async () => {
     useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView();
+    const { user } = await renderView({ tokens: true });
     await addTask(user);
 
     // Three rules in one column, and no two of them the same control.
@@ -314,7 +366,7 @@ describe('SidebarHomeView — module heights', () => {
 
   it('pins one module without pinning its neighbours', async () => {
     useCanvasTokensStore.setState({ requested: true });
-    const { user, doc } = await renderView();
+    const { user, doc } = await renderView({ tokens: true });
     await addTask(user);
 
     await dragRule(user, 'Resize Tokens', DRAG_DELTA);
@@ -345,7 +397,7 @@ describe('SidebarHomeView — module heights', () => {
    */
   it('claims no more of the column pinned than it did automatically', async () => {
     useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView();
+    const { user } = await renderView({ tokens: true });
 
     const tokens = regionFor('Resize Tokens');
     // Automatic: no stated minimum at all, so flexbox's own relays whatever the
@@ -366,7 +418,7 @@ describe('SidebarHomeView — module heights', () => {
 
   it('leaves the give-way order alone while nothing is pinned', async () => {
     useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView();
+    const { user } = await renderView({ tokens: true });
     await addTask(user);
 
     // Tokens first (100), then Layers (1), and Tasks never (0) — the factors
@@ -383,7 +435,7 @@ describe('SidebarHomeView — module heights', () => {
 
   it('holds the give-way order while a neighbour is pinned', async () => {
     useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView();
+    const { user } = await renderView({ tokens: true });
     await addTask(user);
 
     await dragRule(user, 'Resize Tokens', DRAG_DELTA);
@@ -397,28 +449,61 @@ describe('SidebarHomeView — module heights', () => {
   });
 
   /**
-   * A pinned module paints past the column's bottom, so the only thing keeping
-   * its rule on screen is a limit measured against the window. A constant
-   * cannot be that limit: where a module's top edge sits depends on the
-   * document above it and the window around it.
+   * ## Where a drag has to stop
+   *
+   * A pinned module refuses to shrink and paints past its region, so nothing in
+   * the layout stops it — the bound is the only thing that does, and it has to
+   * be measured, because where a module's top edge sits depends on the document
+   * above it and the window around it.
+   *
+   * What it is measured TO is the subject of these three. The column stops
+   * short of the window to clear the toolbar, and every module under the one
+   * being dragged has a floor it must keep. A bound taken to the window's
+   * bottom ignores both, which is one card over the toolbar and one card shoved
+   * off the end of the column.
    */
-  it('stops a drag where the rule would leave the window', async () => {
+  it('stops a drag at the column’s own bottom, not at the window’s', async () => {
     const { user } = await renderView();
     await addTask(user);
 
-    // The module's own top edge, put near the bottom of the window — which is
-    // where a full column puts the last module.
-    const room = 162;
-    place(regionFor('Resize Tasks'), {
+    // Layers is last here, so nothing below it reserves anything: the only
+    // thing between it and the window's bottom is the column's own clearance.
+    const room = 300;
+    place(regionFor('Resize Layers'), {
       top: window.innerHeight - room,
-      height: TASKS_SEED_HEIGHT,
+      height: LAYERS_SEED_HEIGHT,
     });
 
-    await dragRule(user, 'Resize Tasks', DRAG_DELTA);
+    await dragRule(user, 'Resize Layers', DRAG_DELTA);
 
-    // The room under that edge, less the rule's own thickness so all of it
-    // stays on screen. The declared ceiling (480) never came into it.
-    expect(card('Tasks').style.height).toBe(`${room - RULE_THICKNESS}px`);
+    // 300 down to the window's bottom, less the 80 the column stops short by,
+    // less the rule's own thickness so all of it stays grabbable — 214. Taken
+    // to the WINDOW it would have been 294, and the last 80px of the card would
+    // have been drawn over the toolbar.
+    expect(card('Layers').style.height).toBe(
+      `${room - COLUMN_BOTTOM_INSET - RULE_THICKNESS}px`,
+    );
+  });
+
+  it('stops Layers where the Tokens floor begins', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const { user } = await renderView({ tokens: true });
+
+    const room = 500;
+    place(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: LAYERS_SEED_HEIGHT,
+    });
+
+    await dragRule(user, 'Resize Layers', DRAG_DELTA);
+
+    // Tokens is below, and it DECLARES a floor of 160 plus the gap above it.
+    // Layers stops there — 500 − 80 − 166 − 6 = 248 — rather than running on to
+    // the column's bottom at 414 and taking the room out of the card under it.
+    // Nothing measured the Tokens card to find that out.
+    expect(card('Layers').style.height).toBe(
+      `${room - COLUMN_BOTTOM_INSET - (TOKENS_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
+    );
   });
 
   it('brings a stored height back within reach of a smaller window', async () => {
@@ -448,16 +533,163 @@ describe('SidebarHomeView — module heights', () => {
 
     expect(card('Tasks').style.height).toBe(`${pinned}px`);
 
-    const room = 100;
+    const room = 300;
     place(regionFor('Resize Tasks'), {
       top: window.innerHeight - room,
       height: pinned,
     });
     act(() => window.dispatchEvent(new Event('resize')));
 
-    // Corrected without a gesture — a rule below the window is the one state
-    // the reader has no way out of, since the rule is the way out.
-    expect(card('Tasks').style.height).toBe(`${room - RULE_THICKNESS}px`);
+    // Corrected without a gesture, against the SAME bound a drag is held to —
+    // the column's bottom and Layers' floor below it. A rule off the bottom of
+    // the screen is the one state the reader has no way out of, since the rule
+    // is the way out.
+    expect(card('Tasks').style.height).toBe(
+      `${room - COLUMN_BOTTOM_INSET - (MODULE_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
+    );
+  });
+
+  /**
+   * The bound depends on where the dragged module's top edge sits, and a drag
+   * can move that edge. Re-deriving it per pointer move measures it against the
+   * layout the same gesture is producing — the card feeds back and walks down
+   * to its floor with the reader still holding the rule.
+   *
+   * So the range is measured ONCE, at pointerdown, and held. jsdom lays nothing
+   * out, but it can say how often the layout was READ, which is exactly the
+   * claim.
+   */
+  it('reads the layout once per gesture, not once per pointer move', async () => {
+    const { user } = await renderView();
+    await addTask(user);
+
+    const measure = place(regionFor('Resize Tasks'), {
+      top: 200,
+      height: TASKS_SEED_HEIGHT,
+    });
+    measure.mockClear();
+
+    const handle = rule('Resize Tasks');
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: handle, coords: { x: 10, y: 100 } },
+      { target: handle, coords: { x: 10, y: 120 } },
+      { target: handle, coords: { x: 10, y: 140 } },
+      { target: handle, coords: { x: 10, y: 160 } },
+      { keys: '[/MouseLeft]', target: handle, coords: { x: 10, y: 160 } },
+    ]);
+
+    // Once — at pointerdown, over the layout the gesture started from.
+    expect(measure).toHaveBeenCalledTimes(1);
+    // And the gesture still landed exactly where the pointer did.
+    expect(card('Tasks').style.height).toBe(`${TASKS_SEED_HEIGHT + 60}px`);
+  });
+
+  /**
+   * A rule that advertises one range and enforces another is describing a
+   * control the reader does not have — and to a reader on a screen reader, the
+   * advertised one is the only one there is.
+   */
+  it('reports the range the drag enforces, not the one taste declares', async () => {
+    const { user } = await renderView();
+    await addTask(user);
+
+    const room = 468;
+    place(regionFor('Resize Tasks'), {
+      top: window.innerHeight - room,
+      height: TASKS_SEED_HEIGHT,
+    });
+    act(() => window.dispatchEvent(new Event('resize')));
+
+    // 468 − 80 (the column's bottom) − 74 (Layers' floor and its gap) − 6 —
+    // and NOT the 480 the taste ceiling declares, which no drag here reaches.
+    expect(rule('Resize Tasks').getAttribute('aria-valuemax')).toBe(
+      String(
+        room -
+          COLUMN_BOTTOM_INSET -
+          (MODULE_MIN_HEIGHT + COLUMN_GAP) -
+          RULE_THICKNESS,
+      ),
+    );
+    expect(rule('Resize Tasks').getAttribute('aria-valuemin')).toBe(
+      String(MODULE_MIN_HEIGHT),
+    );
+  });
+
+  /**
+   * ## A module with nothing to scale
+   *
+   * An empty Tokens card holds one sentence. There is nothing in it to be
+   * taller or shorter, so there is nothing for a rule to say — and three rules
+   * written for a card with content used to collide over it: the region claimed
+   * a floor while pinned, the module's own box dropped that floor when the list
+   * was empty, and the card stretched to fill a box whose size came from the
+   * card. Offering no rule at all removes the whole class rather than the
+   * symptom.
+   */
+  it('offers no rule while it has nothing to scale', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    await renderView();
+
+    // The card is still there — it has to say WHY it is empty.
+    expect(card('Tokens')).toBeTruthy();
+    expect(
+      screen.queryByRole('separator', { name: 'Resize Tokens' }),
+    ).toBeNull();
+  });
+
+  it('leaves the bottom-most rule with the module above an empty one', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const { user } = await renderView();
+    await addTask(user);
+
+    // Tokens is on screen and last, but carries no rule — so the column's
+    // bottom-most rule is Layers', and the reader can still divide the stack.
+    expect(
+      screen.getAllByRole('separator').map((handle) => handle.ariaLabel),
+    ).toEqual(['Resize Tasks', 'Resize Layers']);
+
+    // Drawn in the GAP, not on Layers' own edge: there is still a card below
+    // it, and a rule between two cards divides them. Whether a module carries a
+    // rule and where that rule is drawn are two different questions.
+    expect(stripOf('Resize Layers').style.bottom).toBe(
+      `-${COLUMN_GAP / 2 + RULE_THICKNESS / 2}px`,
+    );
+  });
+
+  it('ignores an empty module’s stored height without forgetting it', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const { user, doc } = await renderView({ tokens: true });
+
+    await dragRule(user, 'Resize Tokens', DRAG_DELTA);
+    const pinned = TOKENS_SEED_HEIGHT + DRAG_DELTA;
+    expect(tokensBox().style.maxHeight).toBe(`${pinned}px`);
+    await waitFor(() =>
+      expect(storedHeights()[doc.id]).toEqual({ tokens: pinned }),
+    );
+
+    // The Set is switched off, so the module has a sentence where its palette
+    // was — the same state a reader reaches by deleting the last Token.
+    act(() => {
+      doc.tokenStore.setTokenSetStatus('brand', 'disabled');
+    });
+
+    expect(
+      screen.queryByRole('separator', { name: 'Resize Tokens' }),
+    ).toBeNull();
+    // Sizing itself again: its ceiling back, no floor held for a palette that
+    // is not there, and no stretch to fill a height nobody is asking for now.
+    expect(tokensBox().style.maxHeight).toBe(`${TOKENS_SEED_HEIGHT}px`);
+    expect(tokensBox().style.minHeight).toBe('');
+    expect(card('Tokens').className).not.toContain('flex-1');
+    // Ignored while empty — not deleted. Content can come back.
+    expect(storedHeights()[doc.id]).toEqual({ tokens: pinned });
+
+    // And it does, with the reader's arrangement still on it.
+    act(() => {
+      doc.tokenStore.setTokenSetStatus('brand', 'enabled');
+    });
+    expect(rule('Resize Tokens')).toBeTruthy();
+    expect(tokensBox().style.maxHeight).toBe(`${pinned}px`);
   });
 
   /**
@@ -471,7 +703,7 @@ describe('SidebarHomeView — module heights', () => {
    */
   it('draws a rule between two cards at the centre of their gap', async () => {
     useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView();
+    const { user } = await renderView({ tokens: true });
     await addTask(user);
 
     const strip = stripOf('Resize Tasks');
@@ -496,7 +728,7 @@ describe('SidebarHomeView — module heights', () => {
 
   it('draws the last module’s rule on its own bottom edge', async () => {
     useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView();
+    const { user } = await renderView({ tokens: true });
 
     // No gap under the last module to centre in — the canvas is not a card —
     // so the rule IS the edge, drawn where the handle sits rather than across
