@@ -1019,7 +1019,18 @@ export async function run(universal: Universal): Promise<void> {
     figma.commitUndo();
   };
 
+  /**
+   * `writeId` is the envelope id of the frame being answered, carried through
+   * so the report can name it. Crystal suppresses a create it has asked for and
+   * not yet heard about, and the fact that discharges the wait is the answer to
+   * the frame that asked — so a report that could not say which frame it was
+   * answering would leave Crystal guessing from arrival order.
+   *
+   * Note that the early return below produces NO report at all, which is the
+   * case that makes the correlation worth carrying rather than inferring.
+   */
   const applyWrite = async (
+    writeId: string,
     fileKey: string,
     phase: SyncWritePhase,
     pages: readonly FilePageOperation[],
@@ -1619,6 +1630,7 @@ export async function run(universal: Universal): Promise<void> {
       type: 'main.frame',
       frame: encodeFrame(clientMessage('file.written', nextFrameId(), {
         fileKey: mirror.fileKey,
+        writeId,
         observedAt: Date.now(),
         applied: applied + appliedPages.length,
         created,
@@ -1898,7 +1910,13 @@ export async function run(universal: Universal): Promise<void> {
       return;
     }
     if (isHostMessage(message, 'file.write')) {
-      await applyWrite(message.body.fileKey, message.body.phase, message.body.pages, message.body.operations);
+      await applyWrite(
+        message.id,
+        message.body.fileKey,
+        message.body.phase,
+        message.body.pages,
+        message.body.operations,
+      );
       return;
     }
     if (isHostMessage(message, 'session.error')) {
