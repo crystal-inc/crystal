@@ -100,6 +100,21 @@ export interface StoredPairing {
   /** The client's own file identity. */
   readonly fileKey: string;
   readonly fileName: string;
+  /**
+   * The way BACK to that file, or `null` when the client could not name one.
+   *
+   * Neither field above is an address. `fileKey` is whatever the client uses
+   * internally — `figma.root.id`, which is `0:0` in every Figma file — and a
+   * name is not a location. This is what makes returning to a pairing a click,
+   * and it is stored beside the pairing precisely so that UNPAIRING takes it:
+   * forgetting the correspondence and keeping a link back to the file would be a
+   * pairing outliving itself in the one way a designer would notice.
+   *
+   * Always a URL THIS side built, never the one the client sent — see
+   * `parseFileLink`. `null` is the ordinary case rather than a failure: a client
+   * only sends a link when its host will tell it where its own file lives.
+   */
+  readonly fileUrl: string | null;
   /** A paused pairing reads and writes nothing until it is resumed. */
   readonly paused: boolean;
   /**
@@ -239,6 +254,22 @@ export function parseStoredPairing(value: unknown): StoredPairing | null {
     return null;
   }
 
+  // A record written before pairings remembered a link has no `fileUrl`, and
+  // reading that as "no link known" is not a repair — it is exactly true of such
+  // a record. The distinction from the version-1 refusal above matters and is
+  // the reason this is not a version bump: refusing v1 avoided a GUESS about
+  // what a file's other pages corresponded to, and there is nothing to guess
+  // here. The pairing keeps working; the button is simply not offered until the
+  // client next says where its file is.
+  //
+  // A link that is PRESENT and unreadable is a different matter, and it is
+  // dropped rather than refused: it is decoration on a pairing that is otherwise
+  // whole, and losing the whole correspondence — every page mapping in it — over
+  // a bad URL would be a far worse trade than losing a button. `storedFileLink`
+  // checks it again at the point of use, so nothing downstream depends on this
+  // being the only door.
+  const fileUrl = value.fileUrl === undefined || value.fileUrl === null ? null : text(value.fileUrl);
+
   // Two dictionaries of the same mapping, each bounded by its own ceiling.
   const clientOfSync = stringMap(value.clientOfSync, MAX_RECORD_NODES);
   const documentOfSync = stringMap(value.documentOfSync, MAX_RECORD_NODES);
@@ -264,6 +295,7 @@ export function parseStoredPairing(value: unknown): StoredPairing | null {
     target,
     fileKey,
     fileName,
+    fileUrl,
     paused: value.paused,
     documentChangedAt,
     clientOfSync,
