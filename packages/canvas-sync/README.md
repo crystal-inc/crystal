@@ -342,9 +342,11 @@ everywhere it would actually be installed.
 ### What Crystal is still willing to ASK about
 
 `offerableReturn` decides whether a question is worth putting, never whether a
-caller may bind. Each condition keeps a pointless or misleading question off a
-designer's screen; none of them is load-bearing for security, because none of
-them is a fact this side can verify.
+caller may bind. Its four conditions keep a pointless or misleading question off
+a designer's screen; **none of the three that turn on something the CALLER said
+is load-bearing for security**, because a caller can say anything. What is
+load-bearing is the press, and — for the second door below — whether the shell
+says this connection redeemed a code or presented a stored token.
 
 1. **The caller has said hello.** A pairing carries to a named host profile and
    its boundary was derived from that profile.
@@ -361,23 +363,72 @@ them is a fact this side can verify.
    is a different file and the question would be misleading. An absent link on
    either side refuses nothing — silence is not evidence, and it is the ordinary
    state of a Community build.
-5. **Nobody else is on that pairing.** Checked when the question is put and again
-   when it is answered, because a connection can arrive while it is on screen.
+Nobody else being on that pairing is checked when the question is PUT
+(`handleReconnect`) and again when it is answered (`decideReturn`), rather than
+inside `offerableReturn` — which is why `session.status` can answer `true` about
+a pairing a `session.reconnect` will then refuse. That is a real wart and it is
+named rather than hidden: the answer to `session.status` is about whether this
+file has a pairing here, and who is on it right now is a fact that can change
+between the two frames anyway.
 
 **"More than one pairing is active" is deliberately no longer a refusal.** That
 was right for an automatic bind, where a second pairing meant a choice nothing
 could make safely. It is wrong for a question: the pairing being offered is named
 to the person, and condition 2 makes it exact rather than chosen.
 
-Every press is re-checked against all of it, because the question stood while
-somebody read it. A press that cannot be acted on says why and leaves the
-question standing — nothing was bound, so the other answer still means what it
-did.
+**Every press is re-checked against the things that can MOVE while a question is
+on screen** — the pairing still existing, the client still being on the
+connection that asked, nobody else having taken the pairing, and the open
+document still being the pairing's. What is not re-checked is what cannot change
+under a standing question without one of those also changing: the caller's hello,
+its file key, and the addresses.
+
+A press that cannot be acted on says why — to the person, beside the question,
+AND to the client, which is otherwise sitting on "waiting for somebody in
+Crystal" with no exit. The question stays standing, because nothing was bound and
+because pressing again once the situation is fixed is a real recovery. A press
+against a question nobody is asking any more is the one silent path, and
+deliberately: a surface can be a frame behind a connection that dropped, and a
+stale press is not an error a person should be shown.
+
+**A pairing with a question standing carries nothing, in either direction**, the
+same way a paused one does. A client whose socket dropped and returned on its
+stored token is rebound by the transport before it has said a word, so without
+that rule Crystal would go on pushing this document's edits at a client nobody
+has agreed to let back in — leaving the consent enforced by the far side
+choosing to drop what it is sent, which is the one place this package never puts
+a rule.
 
 `session.reconnect` is its own frame rather than a flag, and two properties come
 from that structurally rather than from a check: it has **no `adopt` field**, so
 no reconnect can rebuild one side's file from the other; and the host answers it
 only by rebinding a pairing that already exists, so it can never create one.
+
+### The second door, and why it answers to the same rules
+
+`file.pair` reaches an existing pairing too — `handlePair` resumes when the
+client names the file the pairing was made with, and for the Figma client that
+name is `figma.root.id`, `0:0` in every file ever made, so **every** figma file
+matches. A press that locked one door of a room with two would be worth nothing:
+a client could skip the question, or take this way in after somebody had pressed
+"Not now".
+
+So that branch refuses in exactly the two cases the press exists for.
+
+- **A contradicting address** is refused rather than resumed, and refused rather
+  than allowed to fall through to a first pairing — falling through reaches
+  `makePairing`, which replaces the pairing and forgets its record, destroying
+  the correspondence in the name of protecting it. The person is told which file
+  this document is already bound to and can unpair it deliberately.
+- **A connection that presented a STORED TOKEN** cannot resume; it is told to ask
+  instead. A connection that redeemed a **code** can, and that is not a hole: the
+  code was shown by Crystal and read out by a person here, which is the same
+  human decision the press is, taken earlier and at more cost. Asking again after
+  six typed characters would be asking one question twice.
+
+Which of the two it was is the SHELL's word (`LocalBridgeConnectionV1.resumed`),
+not the caller's — the only fact about a caller on this socket that the caller
+did not supply.
 
 The client half matters as much, because the panel stops asking how the two
 files should meet the moment it has a token to return with — and whether the return is ON is
