@@ -740,8 +740,12 @@ about whether two readings are the same reading, which the tolerance table owns.
 ## Where the rest of it lives
 
 - **The socket and the gate** — `apps/native/src-tauri/plugins/tauri-plugin-glaze-local-bridge`.
-  It binds `127.0.0.1`, refuses any connection without a live pairing code or
-  session token, and then relays frames without reading them.
+  It binds BOTH loopback addresses — `127.0.0.1` and `::1` — on one port, refuses
+  any connection without a live pairing code or session token, and then relays
+  frames without reading them. Both, and not either: a client is granted the
+  bridge by NAME, and `localhost` resolves to `::1` before `127.0.0.1` on macOS,
+  so a bridge on one family alone would be reachable or not by luck. A failed
+  IPv6 bind therefore fails the whole start rather than leaving half a bridge.
 - **The shell capability** — `localBridge` on `ClientHost` (`@repo/product/platform`),
   present only where the shell can bind a socket and keep it. The browser build
   omits it by construction and the native build omits it on iOS, where the OS
@@ -764,10 +768,19 @@ Load `generated/development/figma/manifest.json` from Figma Desktop. The plugin
 id is a placeholder until Figma assigns one — the projection reports the artifact
 as `unverified` rather than pretending otherwise.
 
-The artifact grants `ws://127.0.0.1:<port>` through **Figma's** `allowedDomains`,
+The artifact grants `ws://localhost:48151` through **Figma's** `allowedDomains`,
 never through `manifest.network.allowedOrigins`. Two gates, two runtimes:
 widening the second to satisfy the first would loosen Crystal's own plugin
 sandbox for every plugin it runs.
+
+The NAME rather than `127.0.0.1`, and that is not a style choice: Figma refuses
+an IP literal in `allowedDomains` — an artifact granting `ws://127.0.0.1:48151`
+fails to import with *"Invalid value for allowedDomains … must be a valid URL"*,
+observed against Figma Desktop. A client may only connect to what the manifest
+granted, so the name is what the client dials too, and it is why the bridge has
+to answer on both loopback addresses. The port is fixed rather than advertised,
+because the only thing a person carries between the two applications is the
+pairing code. `src/protocol/transport.ts` is where both facts are recorded.
 
 ## Testing
 
