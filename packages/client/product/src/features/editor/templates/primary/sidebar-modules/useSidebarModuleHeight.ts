@@ -1,4 +1,10 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useMountEffect, useWindowEvent } from '@repo/shared/react';
 import {
   PANEL_RESIZE_HANDLE_THICKNESS,
@@ -102,10 +108,10 @@ interface SidebarModuleHeightOptions {
  * only when someone resizes, and its debounced write to storage can therefore
  * never persist a height nobody asked for.
  *
- * The observer is attached only while the module is automatic. Once pinned, the
- * rendered height IS the controller's number and there is nothing left to
- * measure — what is watched then is whether that number still leaves the rule
- * on screen. See `enforceRange`.
+ * The observer is attached for the whole life of the element, pinned or not.
+ * While the module is automatic it reports the height; either way it is the
+ * signal that the layout around this module has moved, which is what
+ * `enforceRange` has to be re-run against. See `onRegionResize`.
  *
  * ## The range is computed once per gesture
  *
@@ -233,14 +239,32 @@ export function useSidebarModuleHeight({
   /**
    * Bring a pinned height back within the range, without a gesture.
    *
-   * A drag is clamped as it happens, but a height can arrive out of range
-   * without one: pinned on a tall window and restored on a short one, or pinned
-   * and then the window resized under it. Either way the rule would be off the
-   * bottom of the screen, and the rule is the only way back — so the two
-   * moments a height can arrive that way are the two that check it.
+   * A drag is clamped as it happens, but a pinned height refuses to shrink, so
+   * it goes on standing over space the column no longer has the moment its
+   * range moves under it. This is the one validation for that, and it measures
+   * through the SAME `dragRange` the gesture does — two statements of one bound
+   * would agree until the day one of them was edited.
    *
-   * It measures through the SAME `dragRange` the gesture does. Two statements
-   * of one bound would agree until the day one of them was edited.
+   * It is the TRIGGERS that decide whether it is any good, and there are three
+   * (below). Two of them used to be all of them, described here as "the two
+   * moments a height can arrive that way", which was true only while a module's
+   * top edge could not move.
+   *
+   * ## Why a correction settles rather than chasing itself
+   *
+   * A correction changes the layout, which fires the trigger below, which runs
+   * this again. It stops, for three reasons that hold together:
+   *
+   *   - It is IDEMPOTENT at a fixed top edge. `max` is measured from this
+   *     module's TOP, and a module's own height cannot move its own top — what
+   *     is above it did not change. So the re-run finds `pinnedHeight === max`,
+   *     the strict `>` fails, and nothing is written.
+   *   - It only ever SHRINKS. A height never grows without a gesture, and it is
+   *     floored at `minHeight`, so a chain of corrections is monotone and
+   *     bounded.
+   *   - It cannot start one below it. Shrinking this card RELEASES space, so a
+   *     module further down sees its `max` GROW — and a grown `max` is never a
+   *     trigger, because the condition is one-sided.
    */
   const enforceRange = () => {
     if (!resizable) return;
@@ -250,34 +274,97 @@ export function useSidebarModuleHeight({
       controller.actions.resize(max);
     }
   };
-  // Arriving: the stored height is this render's height, and the layout it has
-  // to fit in exists by the time a mount effect runs.
+  // 1. Arriving: the stored height is this render's height, and the layout it
+  //    has to fit in exists by the time a mount effect runs.
   useMountEffect(enforceRange);
-  // And again whenever the window it had to fit in is not the window any more.
+  // 2. The window it had to fit in is not the window any more — which moves the
+  //    column's bottom, and so every module's range at once.
   useWindowEvent('resize', enforceRange);
 
-  const regionRef = useCallback(
-    (element: HTMLElement | null) => {
-      region.current = element;
-      if (!automatic || element === null) return;
-      // Absent under jsdom, where there is no layout to observe anyway. The
-      // seed then stands in, as it does on the first frame everywhere else.
-      if (typeof ResizeObserver === 'undefined') return;
-      const observe = new ResizeObserver(() =>
-        // The BORDER box, because that is what a `height` style sets. Rounded
-        // so a fractional layout does not re-render the column over a
-        // hundredth of a pixel.
-        setMeasured(Math.round(element.getBoundingClientRect().height)),
-      );
-      observe.observe(element);
-      // React 19 calls a ref callback's return value on detach, so the
-      // observer's life is exactly the element's. `region.current` is left as
-      // it is: React hands the next element over before it would matter, and
-      // clearing it here would race a detach against an in-flight drag.
-      return () => observe.disconnect();
-    },
-    [automatic],
-  );
+  /**
+   * 3. This module's own box was re-laid-out.
+   *
+   * The third trigger, and the one the other two cannot stand in for. A range
+   * is the column's bottom less this module's TOP edge, and that edge moves
+   * whenever the column redistributes: a chat arrives and grows Tasks, the
+   * Tasks/Layers rule is dragged, Tokens appears or is dismissed. None of the
+   * three is a window resize, and until this existed none of them re-validated
+   * anything — the pinned card simply went on standing over space it no longer
+   * had, which is Layers pushed past Tokens.
+   *
+   * ## Why the module's own box is enough, and why it is the only honest signal
+   *
+   * The cause is always a SIBLING changing size, and reading a sibling to learn
+   * that is exactly what this column does not do — a module bounded by its
+   * neighbour's current content is the layout-chases-gesture mistake one card
+   * further along. It does not have to. The column is a fixed box, so a sibling
+   * growing is a deficit the column must find, and it finds it by SQUEEZING the
+   * regions that will give — this one among them. A module's top edge moving
+   * down and its own region being squeezed are the same event seen from two
+   * ends, so watching its own box catches every cause without naming any of
+   * them. That is also why `reservedBelow` needs no trigger of its own: a
+   * reserve that stops being satisfiable is, by definition, a column that has
+   * run out, and a column that has run out squeezes.
+   *
+   * The one module this leaves on the old two triggers is Tasks, which the
+   * column may never squeeze (`shrink: 0`) — and Tasks is first, so its top
+   * edge is the only one that cannot move. Its range was already complete.
+   *
+   * ## Inert during this module's own gesture
+   *
+   * A drag grows the card, the card re-lays out the region, the region fires
+   * this. Re-measuring there would put back precisely the feedback loop the
+   * frozen range exists to prevent, so a held `gestureRange` means silence.
+   * A NEIGHBOUR's gesture is not silenced and must not be: a rule dragged above
+   * this module is one of the three causes, and this module's own range is not
+   * the one that gesture froze.
+   */
+  const onRegionResize = () => {
+    if (gestureRange.current !== null) return;
+    const element = region.current;
+    if (element === null) return;
+    if (automatic) {
+      // The BORDER box, because that is what a `height` style sets. Rounded so
+      // a fractional layout does not re-render the column over a hundredth of a
+      // pixel. Only while automatic: pinned, the region may be squeezed below
+      // the card painting past it, and that is not the module's height.
+      setMeasured(Math.round(element.getBoundingClientRect().height));
+    }
+    enforceRange();
+  };
+  // The observer outlives the render that attached it, so it calls through a
+  // ref rather than closing over one render's answer. A stale closure would
+  // check last render's height against last render's range — the one thing
+  // this trigger exists to stop being true.
+  //
+  // Kept current after commit rather than during render, which is the rule
+  // React's own lint states and the shape `DragProvider` already uses for its
+  // manager. A LAYOUT effect, though, not a passive one: a passive effect is
+  // flushed on the scheduler's terms, while a `ResizeObserver` fires once the
+  // browser has recalculated layout and before it paints — so the commit that
+  // MOVED this box could deliver its own callback ahead of the update that told
+  // it what moved.
+  const latestRegionResize = useRef(onRegionResize);
+  useLayoutEffect(() => {
+    latestRegionResize.current = onRegionResize;
+  });
+
+  const regionRef = useCallback((element: HTMLElement | null) => {
+    region.current = element;
+    if (element === null) return;
+    // Absent under jsdom, where there is no layout to observe anyway. The
+    // seed then stands in, as it does on the first frame everywhere else.
+    if (typeof ResizeObserver === 'undefined') return;
+    const observe = new ResizeObserver(() => latestRegionResize.current());
+    observe.observe(element);
+    // React 19 calls a ref callback's return value on detach, so the observer's
+    // life is exactly the element's — and this callback has no dependencies, so
+    // that life is the whole of it rather than one per pinned/automatic state.
+    // `region.current` is left as it is: React hands the next element over
+    // before it would matter, and clearing it here would race a detach against
+    // an in-flight drag.
+    return () => observe.disconnect();
+  }, []);
 
   return useMemo<SidebarModuleHeight>(
     () => ({

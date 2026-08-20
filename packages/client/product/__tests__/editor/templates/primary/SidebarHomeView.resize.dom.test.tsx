@@ -550,6 +550,147 @@ describe('SidebarHomeView — module heights', () => {
   });
 
   /**
+   * ## And re-checked whenever the layout moves under it
+   *
+   * A pinned height refuses to shrink, so it goes on standing over space the
+   * column has given away the moment something ABOVE it grows. A window resize
+   * is not the only way that happens — a chat arriving in Tasks and the rule
+   * above being dragged both do it — and for a while those were the only two
+   * moments anything re-checked.
+   *
+   * What jsdom can and cannot drive here is worth being exact about. The CAUSE
+   * is real in these cases: a task is genuinely added, a neighbouring rule is
+   * genuinely dragged. The CONSEQUENCE — the column pushing this module's top
+   * edge down — is not, because jsdom lays nothing out. So the browser's answer
+   * arrives through the `ResizeObserver` stub, which is precisely the seam the
+   * trigger consumes: the module's own box, reported at its new place.
+   */
+  it('brings a pinned height back when a module above it grows', async () => {
+    installResizeObserver();
+    const { user } = await renderView();
+
+    // Layers alone, pinned, with room to spare — nothing below it but the
+    // column's own bottom.
+    place(regionFor('Resize Layers'), {
+      top: 100,
+      height: LAYERS_SEED_HEIGHT,
+    });
+    await dragRule(user, 'Resize Layers', DRAG_DELTA);
+    const pinned = LAYERS_SEED_HEIGHT + DRAG_DELTA;
+    expect(card('Layers').style.height).toBe(`${pinned}px`);
+
+    // A chat arrives. Tasks is a whole module above Layers now, so the column
+    // pushes Layers down — and the browser says where to.
+    await addTask(user);
+    const room = 300;
+    report(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: pinned,
+    });
+
+    // Corrected to the range it now has, with nobody dragging anything. Left
+    // alone it would still be 360, i.e. 146px past the bottom of the column and
+    // straight over the toolbar.
+    const corrected = room - COLUMN_BOTTOM_INSET - RULE_THICKNESS;
+    expect(card('Layers').style.height).toBe(`${corrected}px`);
+
+    // And it SETTLES there. The correction changes the card, which re-lays out
+    // the region, which reports again — so the second pass has to be a no-op or
+    // the card walks itself down a step at a time. It is, because the bound is
+    // measured from this module's TOP edge, which its own height cannot move.
+    report(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: corrected,
+    });
+    expect(card('Layers').style.height).toBe(`${corrected}px`);
+  });
+
+  it('brings a pinned height back while the rule ABOVE it is held', async () => {
+    installResizeObserver();
+    const { user } = await renderView();
+    await addTask(user);
+
+    place(regionFor('Resize Layers'), {
+      top: 200,
+      height: LAYERS_SEED_HEIGHT,
+    });
+    await dragRule(user, 'Resize Layers', DRAG_DELTA);
+    const pinned = LAYERS_SEED_HEIGHT + DRAG_DELTA;
+    expect(card('Layers').style.height).toBe(`${pinned}px`);
+
+    // The reader now grabs the rule ABOVE and pulls it down, and keeps holding
+    // it: Tasks grows under the pointer, and Layers goes down with it.
+    place(regionFor('Resize Tasks'), { top: 60, height: TASKS_SEED_HEIGHT });
+    const above = rule('Resize Tasks');
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: above, coords: { x: 10, y: 100 } },
+      { target: above, coords: { x: 10, y: 180 } },
+    ]);
+
+    const room = 300;
+    report(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: pinned,
+    });
+
+    // Corrected DURING the neighbour's gesture, which is the point: the range
+    // that gesture froze is Tasks', and Layers is not the module being dragged.
+    // Waiting for the release would leave the card over the toolbar for as long
+    // as the reader held the rule, which is exactly when they are looking.
+    expect(card('Layers').style.height).toBe(
+      `${room - COLUMN_BOTTOM_INSET - RULE_THICKNESS}px`,
+    );
+
+    await user.pointer([
+      { keys: '[/MouseLeft]', target: above, coords: { x: 10, y: 180 } },
+    ]);
+  });
+
+  it('leaves its own height alone while its OWN rule is held', async () => {
+    installResizeObserver();
+    const { user } = await renderView();
+
+    place(regionFor('Resize Layers'), {
+      top: 100,
+      height: LAYERS_SEED_HEIGHT,
+    });
+
+    const own = rule('Resize Layers');
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: own, coords: { x: 10, y: 100 } },
+      { target: own, coords: { x: 10, y: 100 + DRAG_DELTA } },
+    ]);
+    const pinned = LAYERS_SEED_HEIGHT + DRAG_DELTA;
+    expect(card('Layers').style.height).toBe(`${pinned}px`);
+
+    // The card just grew, so the region is re-laid-out under the pointer and
+    // the browser reports it — from a place that would put this very height out
+    // of range. Mid-gesture that has to change NOTHING. The range was frozen at
+    // pointerdown so the drag could not be measured against the layout it is
+    // producing, and a re-check firing here would put that feedback loop back
+    // through the other door.
+    const room = 300;
+    report(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: pinned,
+    });
+    expect(card('Layers').style.height).toBe(`${pinned}px`);
+
+    // Released — and the very next report is honoured, so the height is checked
+    // rather than merely postponed.
+    await user.pointer([
+      { keys: '[/MouseLeft]', target: own, coords: { x: 10, y: 100 + DRAG_DELTA } },
+    ]);
+    report(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: pinned,
+    });
+    expect(card('Layers').style.height).toBe(
+      `${room - COLUMN_BOTTOM_INSET - RULE_THICKNESS}px`,
+    );
+  });
+
+  /**
    * The bound depends on where the dragged module's top edge sits, and a drag
    * can move that edge. Re-deriving it per pointer move measures it against the
    * layout the same gesture is producing — the card feeds back and walks down
