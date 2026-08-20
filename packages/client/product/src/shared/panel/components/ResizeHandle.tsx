@@ -44,6 +44,27 @@ const AXIS_CLASS: Record<PanelAxis, { hit: string; line: string }> = {
  */
 const LINE_THICKNESS = '0.5px';
 
+/**
+ * Where a CENTRED rule sits across the hit strip — half way, less half its own
+ * thickness, so what is centred is the line rather than the box above it.
+ */
+const LINE_CENTER_OFFSET = 'calc(50% - 0.25px)';
+
+/**
+ * Where the rule is drawn WITHIN the handle's hit strip.
+ *
+ * `edge` is the division itself: the handle sits against the boundary it moves,
+ * and the rule marks that boundary. Right for every panel edge and for a split
+ * between two regions of one surface.
+ *
+ * `center` is for a handle placed in a GAP between two separate surfaces. The
+ * hit strip has to span the gap to be grabbable, but the gap's boundaries are
+ * the two surfaces' own edges — so a rule drawn at the strip's edge lands ON one
+ * of them and reads as that surface's border. Centred, it is a rule in the gap,
+ * touching neither.
+ */
+export type PanelResizeLinePlacement = 'edge' | 'center';
+
 interface PanelResizeHandleProps {
   /**
    * Draw the rule at rest, in the same hairline the property panel puts
@@ -55,6 +76,20 @@ interface PanelResizeHandleProps {
    * split is invisible without it.
    */
   showSeparator?: boolean;
+  /**
+   * What this handle resizes, in the reader's own words — "Resize Layers".
+   *
+   * The default names the ACT, which is all a panel that is the only resizable
+   * thing on its edge needs. A surface stacking SEVERAL resizable regions has
+   * to name each one: three separators reading "Resize panel" are one control
+   * repeated three times to anyone who cannot see where they sit.
+   */
+  label?: string;
+  /**
+   * Where the rule is drawn across the hit strip. Defaults to `edge`, which is
+   * the handle every existing caller has: it sits ON the boundary it moves.
+   */
+  linePlacement?: PanelResizeLinePlacement;
 }
 
 /**
@@ -65,6 +100,8 @@ interface PanelResizeHandleProps {
  */
 export function PanelResizeHandle({
   showSeparator = false,
+  label = 'Resize panel',
+  linePlacement = 'edge',
 }: PanelResizeHandleProps = {}) {
   const { state, meta } = usePanelContext();
   const bindings = usePanelResizeDrag();
@@ -75,6 +112,17 @@ export function PanelResizeHandle({
   const axis = panelAxis(state.side);
   const edge = EDGE_CLASS[state.side];
   const { hit, line } = AXIS_CLASS[axis];
+  const centered = linePlacement === 'center';
+  // The cross-axis classes (`left-0 w-full` / `top-0 h-full`) are kept either
+  // way; only the placement along the panel's OWN axis moves, and it moves from
+  // a class to a style because half-of-the-strip is not a class.
+  const lineStyle =
+    axis === 'x'
+      ? { width: LINE_THICKNESS, ...(centered && { left: LINE_CENTER_OFFSET }) }
+      : {
+          height: LINE_THICKNESS,
+          ...(centered && { top: LINE_CENTER_OFFSET }),
+        };
 
   return (
     <div
@@ -82,7 +130,7 @@ export function PanelResizeHandle({
       // The orientation of the LINE, not of the drag: a panel resized along x
       // is separated by a vertical rule.
       aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
-      aria-label='Resize panel'
+      aria-label={label}
       aria-valuemin={meta.minSize}
       aria-valuemax={meta.maxSize}
       aria-valuenow={state.size}
@@ -92,10 +140,10 @@ export function PanelResizeHandle({
       {...bindings}
     >
       <div
-        className={`absolute ${edge} ${line} ${
+        className={`absolute ${centered ? '' : edge} ${line} ${
           showSeparator ? 'bg-[var(--panel-separator)]' : 'bg-transparent'
         } transition-colors group-hover:bg-primary/60 group-active:bg-primary`}
-        style={axis === 'x' ? { width: LINE_THICKNESS } : { height: LINE_THICKNESS }}
+        style={lineStyle}
       />
     </div>
   );

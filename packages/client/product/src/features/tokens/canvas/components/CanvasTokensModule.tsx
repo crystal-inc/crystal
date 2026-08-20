@@ -4,6 +4,7 @@ import { IconButton } from '@repo/ui-kit/buttons/IconButton';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { Popover } from '@repo/ui-kit/containers/Popover';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
+import { cn } from '@repo/ui-kit/utils/cn';
 import {
   CONTROL_ROW_INSET,
   RIGHT_PANEL_MODULE_RADIUS,
@@ -74,6 +75,17 @@ interface CanvasTokensModuleProps {
   maxHeight: number;
   /** Floor it yields to when the column is tight, before Layers gives anything up. */
   minHeight: number;
+  /**
+   * The reader dragged this module to a height of their own.
+   *
+   * It changes what the card does with space it is not filling. Left to size
+   * itself, the card draws its content and no more, so a two-swatch list is a
+   * two-swatch card rather than one two thirds empty. A height somebody CHOSE
+   * is a different fact: the reader asked for that much card, and drawing less
+   * of it would leave the rule they dragged floating below a card that stopped
+   * short of it — the gesture visibly not taking.
+   */
+  pinned?: boolean;
   /** The reader does not want it here. Its own control, so it has a way out. */
   onDismiss: () => void;
 }
@@ -106,6 +118,7 @@ interface CanvasTokensModuleProps {
 export function CanvasTokensModule({
   maxHeight,
   minHeight,
+  pinned = false,
   onDismiss,
 }: CanvasTokensModuleProps) {
   const { setName, tokens, applicable, emptyReason } =
@@ -155,7 +168,14 @@ export function CanvasTokensModule({
         // Sized by its content and free to shrink — NOT `flex-1`. Filling the
         // box would undo the split above and pad a short list back out to the
         // floor.
-        className='pointer-events-auto flex min-h-0 flex-col px-1 py-2'
+        //
+        // Unless the reader chose the height, in which case filling it is the
+        // whole point: the box IS what they asked for, and a card stopping
+        // short of the rule they just dragged reads as the drag not taking.
+        className={cn(
+          'pointer-events-auto flex min-h-0 flex-col px-1 py-2',
+          pinned && 'flex-1',
+        )}
       >
         <div className='flex items-center gap-1 pb-2 pr-1'>
           <div

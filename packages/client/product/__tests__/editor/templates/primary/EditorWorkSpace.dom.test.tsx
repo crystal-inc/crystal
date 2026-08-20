@@ -56,6 +56,10 @@ vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
     children,
+  // The shell holds no document here, but chrome inside it reads the open
+  // workspace's identity to scope per-document preferences (the canvas
+  // column's module heights). Its id is all any of them needs.
+  useWorkspaceDoc: () => ({ id: 'workspace-1' }),
 }));
 
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
