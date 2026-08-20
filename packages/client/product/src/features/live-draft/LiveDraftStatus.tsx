@@ -154,9 +154,6 @@ export function LiveDraftStatus({
       ) : drafting ? (
         <button
           className={`${ACTION_CLASS} self-start`}
-          /* Disabled while the candidate is landing: the write is already under way and the run
-             refuses the cancel, so an enabled control would do nothing and say otherwise. */
-          disabled={state.committing}
           onClick={onCancel}
           type='button'
         >

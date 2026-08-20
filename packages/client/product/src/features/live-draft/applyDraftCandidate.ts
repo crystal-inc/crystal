@@ -14,7 +14,6 @@ import {
   type WorkspacePage,
 } from '@repo/workspace';
 import type { DraftSlotPlacementV1 } from './draftSlots';
-import type { LiveDraftCandidateV1 } from './liveDraftRun';
 
 type CandidateTransform = Extract<
   CandidateComponentPatch,
@@ -338,7 +337,7 @@ export async function prepareDraftCandidate(input: {
 export async function applyDraftCandidate(input: {
   readonly doc: WorkspaceDoc;
   readonly page: WorkspacePage;
-  readonly candidate: LiveDraftCandidateV1;
+  readonly candidate: DraftCandidatePayloadV1;
   readonly placement: DraftSlotPlacementV1;
   readonly fonts: DraftFontSourceV1;
 }): Promise<readonly string[]> {

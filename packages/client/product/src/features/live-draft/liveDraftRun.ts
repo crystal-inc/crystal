@@ -48,21 +48,21 @@ export type LiveDraftProjectedRevisionV1 = Readonly<{
  * There is no `percent`, no stage, and no estimate: a slot states a planned goal and whether that
  * section completed, and those are the only two facts the stream actually carries.
  *
- * `committing` stays on the actionable pre-commit states rather than introducing another phase. It
- * changes only whether acceptance controls are available. Without it the surface would render
- * enabled Keep/Cancel controls during exactly the window in which both actions are refused.
+ * `committing` belongs only to `ready`, where it changes whether the Keep/Cancel controls are
+ * available. Drafting can always be cancelled, so carrying `committing: false` there would describe
+ * no reachable distinction.
  */
 export type LiveDraftStateV1 =
   | Readonly<{ kind: 'idle' }>
   | Readonly<{
       kind: 'drafting';
       slots: readonly DraftSlotSpecV1[];
-      committing: boolean;
     }>
   | Readonly<{
       kind: 'ready';
+      /** A candidate-shaped view of the exact projected revision `finish()` will persist. */
       candidate: LiveDraftCandidateV1;
-      projection: LiveDraftProjectedRevisionV1 | null;
+      projection: LiveDraftProjectedRevisionV1;
       committing: boolean;
     }>
   | Readonly<{ kind: 'kept'; rootIds: readonly string[] }>
@@ -87,7 +87,7 @@ export interface LiveDraftDependenciesV1 {
   readonly getSlotPlacement: () => DraftSlotPlacementV1;
   readonly applyCandidate: (input: {
     readonly doc: WorkspaceDoc;
-    readonly candidate: LiveDraftCandidateV1;
+    readonly candidate: CandidateRevisionV1;
     readonly placement: DraftSlotPlacementV1;
   }) => Promise<readonly string[]>;
   readonly select: (rootIds: readonly string[]) => void;
@@ -121,9 +121,11 @@ const FAILED: LiveDraftStateV1 = Object.freeze({ kind: 'failed' });
 interface Session {
   readonly controller: AbortController;
   runId: string | null;
-  latestRevision: number;
-  latestSourceHash: string | null;
-  finalCandidate: LiveDraftCandidateV1 | null;
+  candidateId: string | null;
+  /** The full payload that most recently installed successfully on the canvas. */
+  lastProjectedRevision: CandidateRevisionV1 | null;
+  /** Completion evidence only; its authoring payload is never passed to the applier. */
+  terminalCandidate: LiveDraftCandidateV1 | null;
   /**
    * Set once the candidate has started landing in the document. A cancel after that point is
    * refused rather than honoured: the write is already under way and cannot be un-asked for, so
@@ -165,40 +167,51 @@ export function createLiveDraftRun(
     for (const listener of [...listeners]) listener();
   };
 
-  const publishDrafting = (
-    session: Session,
-    slots: readonly DraftSlotSpecV1[],
-  ): void => {
+  const publishDrafting = (slots: readonly DraftSlotSpecV1[]): void => {
     setState(
       Object.freeze({
         kind: 'drafting' as const,
         slots,
-        committing: session.committing,
       }),
     );
   };
 
   const projectedRevisionFor = (
-    session: Session,
-  ): LiveDraftProjectedRevisionV1 | null =>
-    session.runId === null ||
-    session.latestRevision === 0 ||
-    session.latestSourceHash === null
-      ? null
-      : Object.freeze({
-          runId: session.runId,
-          revision: session.latestRevision,
-          sourceHash: session.latestSourceHash,
-        });
+    revision: CandidateRevisionV1,
+  ): LiveDraftProjectedRevisionV1 =>
+    Object.freeze({
+      runId: revision.runId,
+      revision: revision.revision,
+      sourceHash: revision.sourceHash,
+    });
+
+  const candidateFromRevision = (
+    revision: CandidateRevisionV1,
+  ): LiveDraftCandidateV1 =>
+    Object.freeze({
+      kind: 'candidate' as const,
+      candidateId: revision.candidateId,
+      rootIds: revision.rootIds,
+      operations: revision.operations,
+      snapshot: revision.snapshot,
+      resources: revision.resources,
+    });
 
   const publishReady = (session: Session): void => {
-    const candidate = session.finalCandidate;
-    if (candidate === null) return;
+    const terminal = session.terminalCandidate;
+    const revision = session.lastProjectedRevision;
+    if (
+      terminal === null ||
+      revision === null ||
+      terminal.candidateId !== revision.candidateId
+    ) {
+      return;
+    }
     setState(
       Object.freeze({
         kind: 'ready' as const,
-        candidate,
-        projection: projectedRevisionFor(session),
+        candidate: candidateFromRevision(revision),
+        projection: projectedRevisionFor(revision),
         committing: session.committing,
       }),
     );
@@ -257,7 +270,7 @@ export function createLiveDraftRun(
 
   const keep = async (
     session: Session,
-    candidate: LiveDraftCandidateV1,
+    candidate: CandidateRevisionV1,
   ): Promise<void> => {
     const doc = dependencies.getDoc();
     // The projection comes off FIRST. Applying underneath live slots would show the design and its
@@ -305,9 +318,12 @@ export function createLiveDraftRun(
     event: CandidateRevisionV1,
   ): Promise<void> => {
     if (session.runId === null) session.runId = event.runId;
+    if (session.candidateId === null) session.candidateId = event.candidateId;
     if (event.runId !== session.runId) return;
-    if (event.revision <= session.latestRevision) return;
-    if (event.sourceHash === session.latestSourceHash) return;
+    if (event.candidateId !== session.candidateId) return;
+    const latest = session.lastProjectedRevision;
+    if (latest !== null && event.revision <= latest.revision) return;
+    if (latest !== null && event.sourceHash === latest.sourceHash) return;
 
     let projected: Awaited<ReturnType<DraftProjectionV1['show']>>;
     try {
@@ -322,10 +338,10 @@ export function createLiveDraftRun(
       return;
     }
     if (active !== session || session.controller.signal.aborted) return;
-    if (event.revision <= session.latestRevision) return;
+    const installed = session.lastProjectedRevision;
+    if (installed !== null && event.revision <= installed.revision) return;
 
-    session.latestRevision = event.revision;
-    session.latestSourceHash = event.sourceHash;
+    session.lastProjectedRevision = event;
     // The complete candidate is now the canvas preview. The speculative slot frames have served
     // their purpose and must not remain over the real design.
     clearSlots();
@@ -348,7 +364,7 @@ export function createLiveDraftRun(
               complete: false,
             }));
             const nodes = project(session, slots);
-            publishDrafting(session, slots);
+            publishDrafting(slots);
             // The column sits clear of everything already on the page, so a panned user would
             // otherwise watch a draft they cannot see.
             const bounds = slotColumnBounds(nodes);
@@ -366,7 +382,7 @@ export function createLiveDraftRun(
             if (next.every((slot, index) => slot === slots[index])) break;
             slots = next;
             project(session, slots);
-            publishDrafting(session, slots);
+            publishDrafting(slots);
             break;
           }
           case 'candidate-revision':
@@ -374,7 +390,14 @@ export function createLiveDraftRun(
             if (active !== session) return;
             break;
           case 'candidate':
-            session.finalCandidate = event;
+            if (
+              session.lastProjectedRevision === null ||
+              event.candidateId !== session.candidateId
+            ) {
+              fail(session);
+              return;
+            }
+            session.terminalCandidate = event;
             publishReady(session);
             return;
           case 'failed':
@@ -409,26 +432,29 @@ export function createLiveDraftRun(
       const session: Session = {
         controller: new AbortController(),
         runId: null,
-        latestRevision: 0,
-        latestSourceHash: null,
-        finalCandidate: null,
+        candidateId: null,
+        lastProjectedRevision: null,
+        terminalCandidate: null,
         committing: false,
         placement: null,
       };
       active = session;
-      publishDrafting(session, []);
+      publishDrafting([]);
       void consume(session, prompt);
     },
     finish: () => {
       const session = active;
       if (
         session === null ||
-        session.finalCandidate === null ||
+        session.terminalCandidate === null ||
+        session.lastProjectedRevision === null ||
+        session.terminalCandidate.candidateId !==
+          session.lastProjectedRevision.candidateId ||
         session.committing
       ) {
         return;
       }
-      void keep(session, session.finalCandidate);
+      void keep(session, session.lastProjectedRevision);
     },
     cancel: () => {
       const session = active;
