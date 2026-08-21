@@ -73,9 +73,15 @@ struct ActiveSession {
     writer: BufWriter<File>,
 }
 
+struct PendingAppend {
+    bytes: Vec<u8>,
+    consumed: usize,
+}
+
 #[derive(Default)]
 struct ProfileWriter {
     active: Option<ActiveSession>,
+    pending_append: Option<PendingAppend>,
     finalization_buffered: bool,
 }
 
@@ -164,25 +170,48 @@ impl ProfileWriter {
     }
 
     fn append(&mut self, session_id: &str, ndjson: &str) -> io::Result<()> {
+        self.active_mut(session_id)?;
         if self.finalization_buffered {
             return Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "profile recording is already finishing",
             ));
         }
-        let active = self.active_mut(session_id)?;
-        // A failed flush leaves the same single-flight batch in BufWriter. The
-        // product retries that batch before it can send another one, so finish
-        // the buffered write instead of duplicating the NDJSON bytes.
-        if !active.writer.buffer().is_empty() {
-            return active.writer.flush();
+
+        match self.pending_append.as_ref() {
+            Some(pending) if pending.bytes != ndjson.as_bytes() => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "a different profile batch is already pending",
+                ));
+            }
+            Some(_) => {}
+            None => {
+                self.pending_append = Some(PendingAppend {
+                    bytes: ndjson.as_bytes().to_vec(),
+                    consumed: 0,
+                });
+            }
         }
-        active.writer.write_all(ndjson.as_bytes())?;
-        active.writer.flush()
+
+        let active = self.active.as_mut().expect("validated active session");
+        let pending = self
+            .pending_append
+            .as_mut()
+            .expect("installed pending append");
+        write_pending_append(&mut active.writer, pending)?;
+        self.pending_append = None;
+        Ok(())
     }
 
     fn finish(&mut self, session_id: &str, stop: ProfileRecordingStop) -> io::Result<String> {
         self.active_mut(session_id)?;
+        if self.pending_append.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "profile batch must finish before session finalization",
+            ));
+        }
         let stop_record = SessionStopRecord {
             v: 1,
             kind: "session-stop",
@@ -226,9 +255,34 @@ impl ProfileWriter {
             active.writer.flush()?;
         }
         self.active.take();
+        self.pending_append = None;
         self.finalization_buffered = false;
         Ok(())
     }
+}
+
+fn write_pending_append(
+    writer: &mut impl Write,
+    pending: &mut PendingAppend,
+) -> io::Result<()> {
+    // Complete any BufWriter flush that failed after accepting bytes during the
+    // previous command attempt before handing it bytes from a later offset.
+    writer.flush()?;
+    while pending.consumed < pending.bytes.len() {
+        let written = writer.write(&pending.bytes[pending.consumed..])?;
+        if written == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "failed to make progress writing profile batch",
+            ));
+        }
+        pending.consumed += written;
+        // Persist each acknowledged slice before attempting the next one. If
+        // this fails, the retained offset and BufWriter buffer make retry
+        // resume instead of replaying an already accepted prefix.
+        writer.flush()?;
+    }
+    Ok(())
 }
 
 fn lock_writer(
@@ -328,6 +382,39 @@ mod tests {
     use super::*;
 
     static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct ScriptedWriter {
+        bytes: Vec<u8>,
+        max_write: usize,
+        write_calls: usize,
+        flush_calls: usize,
+        fail_write_call: Option<usize>,
+        fail_flush_call: Option<usize>,
+    }
+
+    impl Write for ScriptedWriter {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let call = self.write_calls;
+            self.write_calls += 1;
+            if self.fail_write_call == Some(call) {
+                self.fail_write_call = None;
+                return Err(io::Error::other("injected write failure"));
+            }
+            let written = bytes.len().min(self.max_write);
+            self.bytes.extend_from_slice(&bytes[..written]);
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            let call = self.flush_calls;
+            self.flush_calls += 1;
+            if self.fail_flush_call == Some(call) {
+                self.fail_flush_call = None;
+                return Err(io::Error::other("injected flush failure"));
+            }
+            Ok(())
+        }
+    }
 
     fn unique_test_directory() -> PathBuf {
         let counter = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -470,5 +557,53 @@ mod tests {
 
         drop(writer);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn pending_append_resumes_after_a_partial_write_without_replaying_prefix() {
+        let expected = b"large-batch-across-several-writes".to_vec();
+        let mut pending = PendingAppend {
+            bytes: expected.clone(),
+            consumed: 0,
+        };
+        let mut writer = ScriptedWriter {
+            bytes: Vec::new(),
+            max_write: 7,
+            write_calls: 0,
+            flush_calls: 0,
+            fail_write_call: Some(2),
+            fail_flush_call: None,
+        };
+
+        write_pending_append(&mut writer, &mut pending).unwrap_err();
+        assert_eq!(pending.consumed, 14);
+        write_pending_append(&mut writer, &mut pending).unwrap();
+
+        assert_eq!(writer.bytes, expected);
+        assert_eq!(pending.consumed, pending.bytes.len());
+    }
+
+    #[test]
+    fn pending_append_retries_flush_without_writing_batch_twice() {
+        let expected = b"batch-buffered-before-flush".to_vec();
+        let mut pending = PendingAppend {
+            bytes: expected.clone(),
+            consumed: 0,
+        };
+        let mut writer = ScriptedWriter {
+            bytes: Vec::new(),
+            max_write: usize::MAX,
+            write_calls: 0,
+            flush_calls: 0,
+            fail_write_call: None,
+            fail_flush_call: Some(1),
+        };
+
+        write_pending_append(&mut writer, &mut pending).unwrap_err();
+        assert_eq!(pending.consumed, expected.len());
+        write_pending_append(&mut writer, &mut pending).unwrap();
+
+        assert_eq!(writer.bytes, expected);
+        assert_eq!(writer.write_calls, 1);
     }
 }
