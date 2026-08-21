@@ -15,8 +15,6 @@ mod detached_renderer;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
-#[cfg(debug_assertions)]
-mod profile_writer;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -179,7 +177,7 @@ pub fn run() {
     #[cfg(feature = "e2e-runtime")]
     let builder = builder.plugin(tauri_plugin_crystal_e2e_runtime::init());
     #[cfg(debug_assertions)]
-    let builder = builder.plugin(profile_writer::init());
+    let builder = builder.plugin(tauri_plugin_crystal_dev_profile::init());
 
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.

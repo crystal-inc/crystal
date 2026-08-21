@@ -637,6 +637,7 @@ dependencies = [
  "sha2",
  "tauri",
  "tauri-build",
+ "tauri-plugin-crystal-dev-profile",
  "tauri-plugin-crystal-e2e-runtime",
  "tauri-plugin-dialog",
  "tauri-plugin-fs",
@@ -4166,6 +4167,16 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-plugin-crystal-dev-profile"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
 ]
 
 [[package]]

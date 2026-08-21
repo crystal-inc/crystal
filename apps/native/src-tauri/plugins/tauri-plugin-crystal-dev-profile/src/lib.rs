@@ -76,6 +76,7 @@ struct ActiveSession {
 #[derive(Default)]
 struct ProfileWriter {
     active: Option<ActiveSession>,
+    finalization_buffered: bool,
 }
 
 #[derive(Default)]
@@ -163,28 +164,46 @@ impl ProfileWriter {
     }
 
     fn append(&mut self, session_id: &str, ndjson: &str) -> io::Result<()> {
+        if self.finalization_buffered {
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "profile recording is already finishing",
+            ));
+        }
         let active = self.active_mut(session_id)?;
+        // A failed flush leaves the same single-flight batch in BufWriter. The
+        // product retries that batch before it can send another one, so finish
+        // the buffered write instead of duplicating the NDJSON bytes.
+        if !active.writer.buffer().is_empty() {
+            return active.writer.flush();
+        }
         active.writer.write_all(ndjson.as_bytes())?;
         active.writer.flush()
     }
 
     fn finish(&mut self, session_id: &str, stop: ProfileRecordingStop) -> io::Result<String> {
         self.active_mut(session_id)?;
-        let mut active = self.active.take().expect("validated active session");
-        write_json_line(
-            &mut active.writer,
-            &SessionStopRecord {
-                v: 1,
-                kind: "session-stop",
-                session_id,
-                seq: stop.seq.saturating_add(1),
-                finished_at_unix_ms: stop.finished_at_unix_ms,
-                react_commit_count: stop.react_commit_count,
-                render_frame_count: stop.render_frame_count,
-                dropped_count: stop.dropped_count,
-            },
-        )?;
-        active.writer.flush()?;
+        let stop_record = SessionStopRecord {
+            v: 1,
+            kind: "session-stop",
+            session_id,
+            seq: stop.seq.saturating_add(1),
+            finished_at_unix_ms: stop.finished_at_unix_ms,
+            react_commit_count: stop.react_commit_count,
+            render_frame_count: stop.render_frame_count,
+            dropped_count: stop.dropped_count,
+        };
+        let mut stop_line = serde_json::to_vec(&stop_record).map_err(io::Error::other)?;
+        stop_line.push(b'\n');
+
+        if !self.finalization_buffered {
+            self.active_mut(session_id)?.writer.write_all(&stop_line)?;
+            self.finalization_buffered = true;
+        }
+        self.active_mut(session_id)?.writer.flush()?;
+
+        let active = self.active.take().expect("flushed active session");
+        self.finalization_buffered = false;
         Ok(active.path.to_string_lossy().into_owned())
     }
 
@@ -203,9 +222,11 @@ impl ProfileWriter {
     }
 
     fn close_abandoned(&mut self) -> io::Result<()> {
-        if let Some(mut active) = self.active.take() {
+        if let Some(active) = self.active.as_mut() {
             active.writer.flush()?;
         }
+        self.active.take();
+        self.finalization_buffered = false;
         Ok(())
     }
 }
@@ -284,10 +305,11 @@ async fn finish(
 }
 
 #[must_use]
-pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
+pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("crystal-dev-profile")
         .setup(|app, _api| {
             app.manage(ProfileWriterState::default());
+            app.add_capability(include_str!("../capabilities/development.json"))?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![begin, append, finish])
