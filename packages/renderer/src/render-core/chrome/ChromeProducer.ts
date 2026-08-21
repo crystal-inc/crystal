@@ -219,7 +219,7 @@ export class ChromeProducer {
       ((_text: string, fontSize: number) => ({ width: 0, height: fontSize }));
     const measureCache = new Map<string, LabelMeasure>();
     this.measure = (text, fontSize) => {
-      const key = `${fontSize} ${text}`;
+      const key = `${fontSize}${text}`;
       let m = measureCache.get(key);
       if (m === undefined) {
         m = base(text, fontSize);
