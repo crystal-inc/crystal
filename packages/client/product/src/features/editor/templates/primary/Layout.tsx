@@ -67,6 +67,7 @@ import {
   PageTabWorkSurfaceBridge,
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
+import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -143,7 +144,9 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
         <RequireWorkspacePreviewRuntime>
           <WorkspacePreviewLifecycle workspace={boot.doc} />
         </RequireWorkspacePreviewRuntime>
-        <PrimaryEditor back={back} forward={forward} />
+        <ReactProfilerBoundary id='editor'>
+          <PrimaryEditor back={back} forward={forward} />
+        </ReactProfilerBoundary>
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
   );
