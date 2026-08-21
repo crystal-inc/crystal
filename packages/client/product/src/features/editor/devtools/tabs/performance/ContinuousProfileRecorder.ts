@@ -127,7 +127,8 @@ export class ContinuousProfileRecorder {
     if (
       this.status === 'starting' ||
       this.status === 'recording' ||
-      this.status === 'stopping'
+      this.status === 'stopping' ||
+      this.sessionId !== null
     ) {
       throw new Error(`Cannot start profile recording while ${this.status}.`);
     }
@@ -176,7 +177,11 @@ export class ContinuousProfileRecorder {
   }
 
   async stop(): Promise<void> {
-    if (this.status !== 'recording') return;
+    if (
+      this.status !== 'recording' &&
+      !(this.status === 'failed' && this.sessionId !== null)
+    )
+      return;
 
     this.status = 'stopping';
     this.clearInterval();
