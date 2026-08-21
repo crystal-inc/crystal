@@ -8,13 +8,9 @@
  *   - `emptyStringAsUndefined` makes blank `.env` entries behave like absent
  *     ones, so `z.string().optional()` works as expected.
  *
- * AI provider keys live here as part of the product's client environment. They are
- * mapped to `@repo/ai`'s provider-key shape inside `useBootstrapWorkspace.ts`
- * — the library never sees Vite-specific names.
- *
  * Usage:
  *   import { env } from '@/env';
- *   env.VITE_MOONSHOT_API_KEY    //  string | undefined
+ *   env.VITE_API_URL    //  string
  *
  * Build-kind gates use Vite's statically replaced `import.meta.env.DEV` and
  * `import.meta.env.PROD` booleans directly. Custom Vite modes select platform
@@ -28,15 +24,9 @@ export const env = createEnv({
   client: {
     // Base URL of the `server` backend. The web-import capture client
     // points its oRPC RPCLink at `${VITE_API_URL}/rpc`.
-    VITE_API_URL:           z.string().url().default('http://localhost:3001'),
-    // Opt-in dev surfaces. Both are OFF unless explicitly set to 'true', so a
-    // dev build stays clean until someone asks for the panel.
-    VITE_QUERY_DEVTOOLS:    z.enum(['true', 'false']).optional(),
-    VITE_AI_DEV_PANEL:      z.enum(['true', 'false']).optional(),
-    VITE_MOONSHOT_API_KEY:  z.string().min(1).optional(),
-    VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
-    VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
-    VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
+    VITE_API_URL: z.string().url().default('http://localhost:3001'),
+    // Opt-in query tooling. OFF unless explicitly set to 'true'.
+    VITE_QUERY_DEVTOOLS: z.enum(['true', 'false']).optional(),
   },
   runtimeEnv: import.meta.env,
   emptyStringAsUndefined: true,

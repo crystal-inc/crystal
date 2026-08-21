@@ -74,15 +74,6 @@ import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
-// Keep the complete development-AI dependency graph out of production. Vite
-// statically replaces DEV; Rollup removes this branch and its dynamic import in
-// web builds and in every custom `tauri-*` production mode.
-const DevAi = import.meta.env.DEV
-  ? lazy(() =>
-      import('@/dev/DevAi').then((module) => ({ default: module.DevAi })),
-    )
-  : null;
-
 const FrontierEvaluatorRoute = import.meta.env.DEV
   ? lazy(() =>
       import(
@@ -230,11 +221,6 @@ function ProductRuntime({ composition }: ProductAppProps) {
       <AppRoutes screens={composition.screens} />
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
-      {DevAi && (
-        <Suspense fallback={null}>
-          <DevAi />
-        </Suspense>
-      )}
     </RouterProvider>
   );
 

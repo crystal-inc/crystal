@@ -58,9 +58,7 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // nothing to scale offers no rule, and only the Token store knows whether
   // there is anything in it. An empty answer is the honest one for a shell
   // with no document — everything else in the barrel stays real.
-  ...(await importOriginal<
-    typeof import('@/features/tokens/shared/hooks')
-  >()),
+  ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
   useActiveSetApplicableTokens: () => ({
     setName: null,
     tokens: [],
@@ -91,6 +89,8 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorContent: () => 'selection',
   usePages: () => pageView.current,
   useSceneRootIds: () => sceneRootIds.current,
+  useCanvasTokensRequested: () => false,
+  useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
@@ -182,9 +182,7 @@ describe('editor work space', () => {
 
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: 'Close Tokens' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close Tokens' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
 
@@ -193,9 +191,7 @@ describe('editor work space', () => {
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
 
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: 'Close Tokens' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close Tokens' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
 
@@ -278,7 +274,9 @@ describe('editor work space', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     // Closed: the titlebar slot is not rendered at all, so no name is claimed.
-    expect(screen.queryByRole('heading', { level: 2, name: 'Tokens' })).toBeNull();
+    expect(
+      screen.queryByRole('heading', { level: 2, name: 'Tokens' }),
+    ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
 
@@ -291,9 +289,9 @@ describe('editor work space', () => {
     expect(workSpaceTitlebar?.contains(heading)).toBe(true);
     expect(workSpaceTitlebar?.lastElementChild).toBe(closeButton);
     // The name belongs to the shell, not to the panel below it.
-    expect(screen.getByRole('region', { name: 'Tokens' }).contains(heading)).toBe(
-      false,
-    );
+    expect(
+      screen.getByRole('region', { name: 'Tokens' }).contains(heading),
+    ).toBe(false);
   });
 
   /** The slot is shared, so the Tokens name must not survive the switch. */
@@ -302,11 +300,15 @@ describe('editor work space', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
-    expect(screen.getByRole('heading', { level: 2, name: 'Tokens' })).toBeTruthy();
+    expect(
+      screen.getByRole('heading', { level: 2, name: 'Tokens' }),
+    ).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
 
-    expect(screen.queryByRole('heading', { level: 2, name: 'Tokens' })).toBeNull();
+    expect(
+      screen.queryByRole('heading', { level: 2, name: 'Tokens' }),
+    ).toBeNull();
     expect(
       screen.getByRole('heading', { level: 2, name: 'Untitled task' }),
     ).toBeTruthy();

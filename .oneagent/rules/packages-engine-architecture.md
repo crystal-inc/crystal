@@ -1247,7 +1247,13 @@ Gotcha: **never attach `observeDeep` on an ancestor of `yNodes`**. Yjs delivers 
 ## House rules
 
 - **Always import from a subpath.** No top-level barrel.
-- **`SceneGraph` and `TokenStore` are the stateful classes.** Everything else is a function that takes them (or a `SceneGraphLike`) as an argument.
+- **`SceneGraph` and `TokenStore` are the canonical stateful aggregates.**
+  They may own narrow stateful collaborators for derived data and previews
+  (`ResolutionCache`, `TokenDependencyIndex`, `TokenPreviewStore`, and
+  `LocalScene`), but those collaborators never become a second canonical
+  document model: caches rebuild from their owner, indexes derive from Tokens,
+  and preview stores are owner-scoped overlays. Other domain operations remain
+  functions over these aggregates (or a `SceneGraphLike`).
 - **`hasComponent` narrows types** instead of inheritance. No class-per-shape. `guards.ts` carries this one generic runtime check; everything else moves to `typeConfig/`.
 - **Never branch on `node.type` in callers.** Read through `getHitTestConfig`/`getParentingConfig`/`getParentingConfigByType`/`getGeometryConfig`/`getAutoLayoutConfig`/`getCreationDefinitionByType`/`getEditingConfig`/`getComponentSystemConfig`/`getDisplayConfig`. If the answer isn't exposed, add a field to `NodeTypeDefinition` and a focused accessor.
 - **`deepCloneSubtree` returns clones with `parentId` links only** — the scene graph derives each parent's child list from those links. Callers pass the clones through `addNode(clone, clone.parentId)` and the `byParent` index is populated by the graph itself.

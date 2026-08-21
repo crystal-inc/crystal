@@ -374,8 +374,8 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                             <AiChatSpace
                               key={activeTask.id}
                               task={activeTask}
-                              onSendMessage={(content) =>
-                                workSpace.sendMessage(activeTask.id, content)
+                              onRecordPrompt={(content) =>
+                                workSpace.recordPrompt(activeTask.id, content)
                               }
                               draft={draft}
                             />

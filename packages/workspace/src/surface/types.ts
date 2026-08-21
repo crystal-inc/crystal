@@ -1,5 +1,5 @@
 /**
- * WorkspaceSurface contract — what the client product exposes to plugins (@repo/ai
+ * WorkspaceSurface contract — what the client product exposes to plugins
  * and others). Pure types, no runtime. Zero AI vocabulary.
  *
  * The surface has six fields:

@@ -49,9 +49,7 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // nothing to scale offers no rule, and only the Token store knows whether
   // there is anything in it. An empty answer is the honest one for a shell
   // with no document — everything else in the barrel stays real.
-  ...(await importOriginal<
-    typeof import('@/features/tokens/shared/hooks')
-  >()),
+  ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
   useActiveSetApplicableTokens: () => ({
     setName: null,
     tokens: [],
@@ -76,6 +74,8 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorContent: () => 'selection',
   usePages: () => ({ pages: [], activePageId: null }),
   useSceneRootIds: () => [],
+  useCanvasTokensRequested: () => false,
+  useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
 }));
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({

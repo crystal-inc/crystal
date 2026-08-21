@@ -15,11 +15,14 @@ import type { RasterExportChannel } from '@/features/editor/core/engine/editorEx
 
 const forkInit = vi.fn();
 const getExportChannel = vi.fn<() => RasterExportChannel | null>(() => null);
+const getLocalScene = vi.fn<
+  () => { subscribe(listener: () => void): () => void } | null
+>(() => null);
 const forkEngine = {
   init: forkInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
-  getLocalScene: vi.fn(() => null),
+  getLocalScene,
   getExportChannel,
   reapplyAfterRestore: vi.fn(),
   // The fork mirrors the real RenderCoreCanvasEngine's DEV-path surface, exercised
@@ -32,7 +35,9 @@ const forkEngine = {
   setDebugTiles: vi.fn(),
   setPhantomCheck: vi.fn(),
 };
-const createRenderCoreEngine = vi.fn((_core: unknown, _canvas: unknown) => forkEngine);
+const createRenderCoreEngine = vi.fn(
+  (_core: unknown, _canvas: unknown) => forkEngine,
+);
 
 vi.mock('@/features/editor/core/engine/setupEngine', () => ({
   createRenderCoreEngine: (core: unknown, canvas: unknown) =>
@@ -57,12 +62,6 @@ vi.mock('@/features/editor/core/render-core/loadRenderCore', () => ({
 const realStateProvider = { __real__: true };
 vi.mock('@/features/editor/core/engine/stateProvider', () => ({
   createStateProvider: () => realStateProvider,
-}));
-
-// Quiet the ancillary wiring's store reads (they're harmless but keep the test
-// focused on the branch selection).
-vi.mock('@/features/editor/core/preview/installPreviewConsumer', () => ({
-  installPreviewConsumer: vi.fn(),
 }));
 
 const detachAccessibility = vi.fn();
@@ -98,6 +97,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     vi.clearAllMocks();
     clientHost.get.mockReturnValue({ renderer: { kind: 'wasm' } });
     getExportChannel.mockReturnValue(null);
+    getLocalScene.mockReturnValue(null);
     loadRenderCore.mockImplementation(() => Promise.resolve(loadedCore));
     useRendererStatusStore.getState().setRendererStatus({ kind: 'pending' });
     window.history.replaceState({}, '', '/');
@@ -121,8 +121,13 @@ describe('useCanvasEngine — one render-core backend', () => {
   it('builds the render-core fork with the real provider and reports READY', async () => {
     mountWithContainer();
     expect(loadRenderCore).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
-    expect(createRenderCoreEngine).toHaveBeenCalledWith(loadedCore, expect.any(HTMLCanvasElement));
+    await waitFor(() =>
+      expect(createRenderCoreEngine).toHaveBeenCalledTimes(1),
+    );
+    expect(createRenderCoreEngine).toHaveBeenCalledWith(
+      loadedCore,
+      expect.any(HTMLCanvasElement),
+    );
     // The fork receives the SAME production stateProvider + presenceProvider.
     expect(forkInit).toHaveBeenCalledWith(
       expect.any(HTMLElement),
@@ -130,7 +135,9 @@ describe('useCanvasEngine — one render-core backend', () => {
       presenceProvider,
     );
     await waitFor(() =>
-      expect(useRendererStatusStore.getState().status).toEqual({ kind: 'ready' }),
+      expect(useRendererStatusStore.getState().status).toEqual({
+        kind: 'ready',
+      }),
     );
   });
 
@@ -138,7 +145,10 @@ describe('useCanvasEngine — one render-core backend', () => {
     const { result, div } = mountWithContainer();
 
     expect(attachCanvasAccessibility).toHaveBeenCalledOnce();
-    expect(attachCanvasAccessibility).toHaveBeenCalledWith(div, realStateProvider);
+    expect(attachCanvasAccessibility).toHaveBeenCalledWith(
+      div,
+      realStateProvider,
+    );
     expect(detachAccessibility).not.toHaveBeenCalled();
 
     result.unmount();
@@ -154,6 +164,25 @@ describe('useCanvasEngine — one render-core backend', () => {
 
     result.unmount();
     expect(readEditorExportChannel()).toBeNull();
+  });
+
+  it('keeps LocalScene invalidations wired for the engine lifetime', async () => {
+    let notifyChange = (): void => {};
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn((listener: () => void) => {
+      notifyChange = listener;
+      return unsubscribe;
+    });
+    getLocalScene.mockReturnValue({ subscribe });
+
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(subscribe).toHaveBeenCalledOnce());
+
+    notifyChange();
+    expect(forkEngine.markDirty).toHaveBeenCalledOnce();
+
+    result.unmount();
+    expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
   it('republishes a fresh browser export channel after context restore', async () => {
@@ -200,7 +229,9 @@ describe('useCanvasEngine — one render-core backend', () => {
   });
 
   it('surfaces a typed FATAL status when loadRenderCore rejects — no fallback backend', async () => {
-    loadRenderCore.mockImplementation(() => Promise.reject(new Error('wasm fetch failed')));
+    loadRenderCore.mockImplementation(() =>
+      Promise.reject(new Error('wasm fetch failed')),
+    );
     mountWithContainer();
 
     expect(loadRenderCore).toHaveBeenCalledTimes(1);
@@ -222,7 +253,9 @@ describe('useCanvasEngine — one render-core backend', () => {
     });
     mountWithContainer();
 
-    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(createRenderCoreEngine).toHaveBeenCalledTimes(1),
+    );
     await waitFor(() =>
       expect(useRendererStatusStore.getState().status.kind).toBe('fatal'),
     );

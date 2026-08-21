@@ -25,7 +25,7 @@ function openModal() {
       editSetId={null}
       editTokenId={null}
       editPath={null}
-      defaultType="sizing"
+      defaultType='sizing'
       onClose={() => {}}
     />,
     {
@@ -62,14 +62,17 @@ describe('EditTokenModal — sizing creation flow', () => {
     ['1rem', '1rem'],
     ['50%', '50%'],
     ['-5px', '-5px'],
-  ])('typing %j into the Value field persists source=%j', async (input, expectedSource) => {
-    const { user, doc } = await openModal();
+  ])(
+    'typing %j into the Value field persists source=%j',
+    async (input, expectedSource) => {
+      const { user, doc } = await openModal();
 
-    await fillAndSave(user, 'spacingMd', input);
+      await fillAndSave(user, 'spacingMd', input);
 
-    const stored = getTestToken(doc.tokenStore, SET_ID, 'spacingMd');
-    expect(stored?.value).toEqual({ type: 'sizing', source: expectedSource });
-  });
+      const stored = getTestToken(doc.tokenStore, SET_ID, 'spacingMd');
+      expect(stored?.value).toEqual({ type: 'sizing', source: expectedSource });
+    },
+  );
 });
 
 const COLORS_SET = 'palette';
@@ -82,9 +85,24 @@ function seedRenamableColor(doc: WorkspaceDoc) {
     id: COLORS_SET,
     name: 'Palette',
     tokens: {
-      brand: { id: BRAND_ID, name: 'brand', type: 'color', value: { type: 'color', source: '#ff0000ff' } } satisfies Token,
-      cta: { id: CTA_ID, name: 'cta', type: 'color', value: { type: 'color', source: '{brand}' } } satisfies Token,
-      hero: { id: HERO_ID, name: 'hero', type: 'color', value: { type: 'color', source: '$brand' } } satisfies Token,
+      brand: {
+        id: BRAND_ID,
+        name: 'brand',
+        type: 'color',
+        value: { type: 'color', source: '#ff0000ff' },
+      } satisfies Token,
+      cta: {
+        id: CTA_ID,
+        name: 'cta',
+        type: 'color',
+        value: { type: 'color', source: '{brand}' },
+      } satisfies Token,
+      hero: {
+        id: HERO_ID,
+        name: 'hero',
+        type: 'color',
+        value: { type: 'color', source: '$brand' },
+      } satisfies Token,
     },
   });
 }
@@ -94,7 +112,14 @@ describe('EditTokenModal — rename consumer consent', () => {
 
   it('with checkbox checked, renames consumer references too', async () => {
     const { user, doc } = await renderWithDoc(
-      <EditTokenModal setId={COLORS_SET} editSetId={COLORS_SET} editTokenId={BRAND_ID} editPath="brand" defaultType={null} onClose={() => {}} />,
+      <EditTokenModal
+        setId={COLORS_SET}
+        editSetId={COLORS_SET}
+        editTokenId={BRAND_ID}
+        editPath='brand'
+        defaultType={null}
+        onClose={() => {}}
+      />,
       { setup: seedRenamableColor },
     );
 
@@ -103,13 +128,19 @@ describe('EditTokenModal — rename consumer consent', () => {
     await user.clear(nameInput);
     await user.type(nameInput, 'primary');
 
-    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: /Update 2 usages/i });
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: /Update 2 usages/i,
+    });
     expect(checkbox.checked).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getTestToken(doc.tokenStore, COLORS_SET, 'cta')?.value).toMatchObject({ source: '{primary}' });
-    expect(getTestToken(doc.tokenStore, COLORS_SET, 'hero')?.value).toMatchObject({ source: '$primary' });
+    expect(
+      getTestToken(doc.tokenStore, COLORS_SET, 'cta')?.value,
+    ).toMatchObject({ source: '{primary}' });
+    expect(
+      getTestToken(doc.tokenStore, COLORS_SET, 'hero')?.value,
+    ).toMatchObject({ source: '$primary' });
     // brand should have moved to primary
     expect(getTestToken(doc.tokenStore, COLORS_SET, 'brand')).toBeUndefined();
     expect(getTestToken(doc.tokenStore, COLORS_SET, 'primary')).toBeDefined();
@@ -117,11 +148,20 @@ describe('EditTokenModal — rename consumer consent', () => {
 
   it('keeps stable-ID editing available when the visible path has multiple remote IDs', async () => {
     await renderWithDoc(
-      <EditTokenModal setId={COLORS_SET} editSetId={COLORS_SET} editTokenId={BRAND_ID} editPath="brand" defaultType={null} onClose={() => {}} />,
+      <EditTokenModal
+        setId={COLORS_SET}
+        editSetId={COLORS_SET}
+        editTokenId={BRAND_ID}
+        editPath='brand'
+        defaultType={null}
+        onClose={() => {}}
+      />,
       {
         setup: (doc) => {
           seedRenamableColor(doc);
-          const set = doc.ydoc.getMap<Y.Map<unknown>>('sets').get(COLORS_SET)!;
+          const set = doc.ydoc
+            .getMap<Y.Map<unknown>>('tokenSets')
+            .get(COLORS_SET)!;
           const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
           const duplicate = new Y.Map<unknown>();
           duplicate.set('path', 'brand');
@@ -134,20 +174,36 @@ describe('EditTokenModal — rename consumer consent', () => {
     );
 
     expect(screen.queryByRole('alert')).toBeNull();
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
-    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('brand');
-    expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('');
+    expect(
+      (screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe(
+      'brand',
+    );
+    expect(
+      (screen.getByLabelText('Description') as HTMLInputElement).value,
+    ).toBe('');
   });
 
   it('saves the exact ID out of a same-path conflict when consumer updates are disabled', async () => {
     const onClose = vi.fn();
     const remoteId = parseTokenId('var-remote-brand-conflict');
     const { user, doc } = await renderWithDoc(
-      <EditTokenModal setId={COLORS_SET} editSetId={COLORS_SET} editTokenId={BRAND_ID} editPath="brand" defaultType={null} onClose={onClose} />,
+      <EditTokenModal
+        setId={COLORS_SET}
+        editSetId={COLORS_SET}
+        editTokenId={BRAND_ID}
+        editPath='brand'
+        defaultType={null}
+        onClose={onClose}
+      />,
       {
         setup: (workspace) => {
           seedRenamableColor(workspace);
-          const set = workspace.ydoc.getMap<Y.Map<unknown>>('sets').get(COLORS_SET)!;
+          const set = workspace.ydoc
+            .getMap<Y.Map<unknown>>('tokenSets')
+            .get(COLORS_SET)!;
           const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
           const duplicate = new Y.Map<unknown>();
           duplicate.set('path', 'brand');
@@ -162,7 +218,9 @@ describe('EditTokenModal — rename consumer consent', () => {
     await user.clear(name);
     await user.type(name, 'selected-brand');
     await user.type(screen.getByLabelText('Description'), 'selected exact id');
-    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: /Update 2 usages/i });
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: /Update 2 usages/i,
+    });
     await user.click(checkbox);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -178,12 +236,19 @@ describe('EditTokenModal — rename consumer consent', () => {
   it('does not retarget an open edit when a remote peer replaces its ID at the same path', async () => {
     const onClose = vi.fn();
     const { user, doc } = await renderWithDoc(
-      <EditTokenModal setId={COLORS_SET} editSetId={COLORS_SET} editTokenId={BRAND_ID} editPath="brand" defaultType={null} onClose={onClose} />,
+      <EditTokenModal
+        setId={COLORS_SET}
+        editSetId={COLORS_SET}
+        editTokenId={BRAND_ID}
+        editPath='brand'
+        defaultType={null}
+        onClose={onClose}
+      />,
       { setup: seedRenamableColor },
     );
     const original = doc.tokenStore.getTokenAtPath(COLORS_SET, 'brand');
     if (original.kind !== 'Found') throw new Error('missing original');
-    const set = doc.ydoc.getMap<Y.Map<unknown>>('sets').get(COLORS_SET)!;
+    const set = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get(COLORS_SET)!;
     const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
     const replacementId = createTokenId();
     act(() => {
@@ -191,21 +256,26 @@ describe('EditTokenModal — rename consumer consent', () => {
         tokens.delete(original.tokenId);
         const replacement = new Y.Map<unknown>();
         replacement.set('path', 'brand');
-        replacement.set('type', 'string');
-        replacement.set('value', { type: 'string', source: 'remote replacement' });
+        replacement.set('type', 'number');
+        replacement.set('value', { type: 'number', source: '7' });
         tokens.set(replacementId, replacement);
       }, 'remote');
     });
     const beforeAttempt = Y.encodeStateAsUpdate(doc.ydoc);
 
-    expect(screen.getByRole('alert').textContent).toMatch(/changed|replaced|missing/i);
-    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(screen.getByRole('alert').textContent).toMatch(
+      /changed|replaced|missing/i,
+    );
+    const save = screen.getByRole('button', {
+      name: 'Save',
+    }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     await user.click(save);
 
     expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...beforeAttempt]);
     expect(doc.tokenStore.getToken(replacementId)?.value).toEqual({
-      type: 'string', source: 'remote replacement',
+      type: 'number',
+      source: '7',
     });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -220,7 +290,7 @@ describe('EditTokenModal — rename consumer consent', () => {
         setId={setA}
         editSetId={setA}
         editTokenId={tokenId}
-        editPath="brand"
+        editPath='brand'
         defaultType={null}
         onClose={onClose}
       />,
@@ -257,7 +327,7 @@ describe('EditTokenModal — rename consumer consent', () => {
         setId={setB}
         editSetId={setA}
         editTokenId={tokenId}
-        editPath="brand"
+        editPath='brand'
         defaultType={null}
         onClose={onClose}
       />,
@@ -265,7 +335,9 @@ describe('EditTokenModal — rename consumer consent', () => {
     const beforeAttempt = Y.encodeStateAsUpdate(doc.ydoc);
 
     expect(screen.getByRole('alert').textContent).toMatch(/moved|changed/i);
-    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    const save = screen.getByRole('button', {
+      name: 'Save',
+    }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     await user.click(save);
     expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...beforeAttempt]);
@@ -275,7 +347,14 @@ describe('EditTokenModal — rename consumer consent', () => {
 
   it('with checkbox unchecked, leaves consumer references pointing at the old path', async () => {
     const { user, doc } = await renderWithDoc(
-      <EditTokenModal setId={COLORS_SET} editSetId={COLORS_SET} editTokenId={BRAND_ID} editPath="brand" defaultType={null} onClose={() => {}} />,
+      <EditTokenModal
+        setId={COLORS_SET}
+        editSetId={COLORS_SET}
+        editTokenId={BRAND_ID}
+        editPath='brand'
+        defaultType={null}
+        onClose={() => {}}
+      />,
       { setup: seedRenamableColor },
     );
 
@@ -284,17 +363,30 @@ describe('EditTokenModal — rename consumer consent', () => {
     await user.clear(nameInput);
     await user.type(nameInput, 'primary');
 
-    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: /Update 2 usages/i });
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: /Update 2 usages/i,
+    });
     await user.click(checkbox);
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    expect(getTestToken(doc.tokenStore, COLORS_SET, 'cta')?.value).toMatchObject({ source: '{brand}' });
-    expect(getTestToken(doc.tokenStore, COLORS_SET, 'hero')?.value).toMatchObject({ source: '$brand' });
+    expect(
+      getTestToken(doc.tokenStore, COLORS_SET, 'cta')?.value,
+    ).toMatchObject({ source: '{brand}' });
+    expect(
+      getTestToken(doc.tokenStore, COLORS_SET, 'hero')?.value,
+    ).toMatchObject({ source: '$brand' });
   });
 
   it('hides the consent row when the name has not changed', async () => {
     await renderWithDoc(
-      <EditTokenModal setId={COLORS_SET} editSetId={COLORS_SET} editTokenId={BRAND_ID} editPath="brand" defaultType={null} onClose={() => {}} />,
+      <EditTokenModal
+        setId={COLORS_SET}
+        editSetId={COLORS_SET}
+        editTokenId={BRAND_ID}
+        editPath='brand'
+        defaultType={null}
+        onClose={() => {}}
+      />,
       { setup: seedRenamableColor },
     );
 
@@ -303,7 +395,14 @@ describe('EditTokenModal — rename consumer consent', () => {
 
   it('hides the consent row when the token has zero usages', async () => {
     const { user } = await renderWithDoc(
-      <EditTokenModal setId={COLORS_SET} editSetId={COLORS_SET} editTokenId={CTA_ID} editPath="cta" defaultType={null} onClose={() => {}} />,
+      <EditTokenModal
+        setId={COLORS_SET}
+        editSetId={COLORS_SET}
+        editTokenId={CTA_ID}
+        editPath='cta'
+        defaultType={null}
+        onClose={() => {}}
+      />,
       {
         setup: (doc) => {
           // Seed cta as a literal color with NO consumers (the seedRenamableColor

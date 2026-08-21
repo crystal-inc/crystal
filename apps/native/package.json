@@ -42,7 +42,6 @@
   },
   "devDependencies": {
     "@babel/core": "^7.29.0",
-    "@repo/ai": "workspace:*",
     "@repo/eslint-config": "workspace:*",
     "@repo/platform-resolution": "workspace:*",
     "@rolldown/plugin-babel": "^0.2.0",

@@ -11,7 +11,7 @@ describe('BulkRemapModal', () => {
 
   it('shows exact InvalidName validation when replacing the whole path with empty text', async () => {
     const { user } = await renderWithDoc(
-      <BulkRemapModal open setId="tokens" onClose={() => {}} />,
+      <BulkRemapModal open setId='tokens' onClose={() => {}} />,
       {
         setup: (doc) => {
           addTestSet(doc.tokenStore, {
@@ -29,7 +29,10 @@ describe('BulkRemapModal', () => {
       },
     );
 
-    await user.type(screen.getByLabelText('Find (substring match)'), 'only.path');
+    await user.type(
+      screen.getByLabelText('Find (substring match)'),
+      'only.path',
+    );
     await user.click(screen.getByRole('button', { name: 'Remap 1' }));
 
     expect(await screen.findByText('Token path cannot be empty')).toBeTruthy();
@@ -38,7 +41,7 @@ describe('BulkRemapModal', () => {
 
   it('keeps the modal open and renders an exact pre-batch lookup conflict', async () => {
     const { user } = await renderWithDoc(
-      <BulkRemapModal open setId="tokens" onClose={() => {}} />,
+      <BulkRemapModal open setId='tokens' onClose={() => {}} />,
       {
         setup: (doc) => {
           addTestSet(doc.tokenStore, {
@@ -52,7 +55,9 @@ describe('BulkRemapModal', () => {
               },
             },
           });
-          const set = doc.ydoc.getMap<Y.Map<unknown>>('sets').get('tokens')!;
+          const set = doc.ydoc
+            .getMap<Y.Map<unknown>>('tokenSets')
+            .get('tokens')!;
           const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
           const duplicate = new Y.Map<unknown>();
           duplicate.set('path', 'only.path');
@@ -63,11 +68,16 @@ describe('BulkRemapModal', () => {
       },
     );
 
-    await user.type(screen.getByLabelText('Find (substring match)'), 'only.path');
+    await user.type(
+      screen.getByLabelText('Find (substring match)'),
+      'only.path',
+    );
     await user.type(screen.getByLabelText('Replace with'), 'next.path');
     await user.click(screen.getByRole('button', { name: 'Remap 2' }));
 
     expect(await screen.findByText(/target already exists/i)).toBeTruthy();
-    expect(screen.getByRole('dialog', { name: 'Bulk remap tokens' })).toBeTruthy();
+    expect(
+      screen.getByRole('dialog', { name: 'Bulk remap tokens' }),
+    ).toBeTruthy();
   });
 });
