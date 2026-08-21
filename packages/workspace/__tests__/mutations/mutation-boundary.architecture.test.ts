@@ -13,7 +13,7 @@
  * logical-action boundary is `WorkspaceActionRunner`; the low-level atomic
  * mechanism (`src/atomic/`) and the runner (`src/mutations/`) are the only
  * production homes of `WorkspaceDoc.atomic` / `attachAtomic`. Every UI, renderer,
- * operation, import, plugin, and variable writer commits through the runner.
+ * operation, import, plugin, and token writer commits through the runner.
  *
  * Precedent in this program: the plugin-network transport is guarded by an
  * architecture test forbidding ambient network access. This is the same spirit,
@@ -168,24 +168,21 @@ describe('mutation boundary architecture invariant', () => {
 
   it('reaches the raw CRDT write primitive (`transact`) only from storage owners', () => {
     // The raw `transact(ydoc, origin, fn)` — the only thing that writes Yjs
-    // document maps directly — stays inside the scene / variable / doc storage
+    // document maps directly — stays inside the scene / token / doc storage
     // implementation (+ each package's own public barrel). No UI, renderer,
     // plugin, or import call site touches it.
     const importsRawTransact = (code: string): boolean =>
-      /import\s*(type\s*)?\{[^}]*\btransact\b[^}]*\}\s*from\s*['"](@repo\/engine\/scene|@repo\/engine\/variables|\.\.?(\/[^'"]*)?\/(crdt\/)?transact)['"]/.test(
+      /import\s*(type\s*)?\{[^}]*\btransact\b[^}]*\}\s*from\s*['"](@repo\/engine\/scene|@repo\/engine\/tokens|\.\.?(\/[^'"]*)?\/(crdt\/)?transact)['"]/.test(
         code,
       );
-    const found = violators(
-      (e) => importsRawTransact(e.code),
-      [
-        'packages/engine/src/scene/',
-        'packages/engine/src/variables/',
-        'packages/engine/src/crdt/',
-        'packages/engine/src/index.ts',
-        'packages/workspace/src/doc/',
-        'packages/workspace/src/index.ts',
-      ],
-    );
+    const found = violators((e) => importsRawTransact(e.code), [
+      'packages/engine/src/scene/',
+      'packages/engine/src/tokens/',
+      'packages/engine/src/crdt/',
+      'packages/engine/src/index.ts',
+      'packages/workspace/src/doc/',
+      'packages/workspace/src/index.ts',
+    ]);
     expect(found).toEqual([]);
   });
 

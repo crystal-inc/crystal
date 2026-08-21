@@ -1,19 +1,12 @@
 import {
   canAcceptChild,
   canAcceptChildInGraph,
+  cloneNode,
   type BaseNode,
   type NodeComponents,
 } from "@repo/engine/nodes";
 import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
-import {
-  canBindVariable,
-  findReferences,
-  forEachSource,
-  isResolved,
-  resolveVariableValue,
-  resolvedValueToParsedLiteral,
-  type Variable,
-} from "@repo/engine/variables";
+import { isPropertySourceTarget, preparePropertySource, TOKEN_DOMAIN, canBindToken, findReferences, forEachSource, isResolved, resolveTokenValue, resolvedValueToParsedLiteral, type Token } from "@repo/engine/tokens";
 import { AtomicError } from "../../atomic";
 import {
   isCanonicalWorkspaceActionRunnerFor,
@@ -23,6 +16,7 @@ import {
   parseCandidateOperationBodies,
   readCandidateOperationEntries,
   readCandidateOperationEnvelopes,
+  type CandidateOperation,
   type CandidateTextDocument,
 } from "./candidateOperation";
 import {
@@ -50,6 +44,7 @@ import {
   type PlaceCandidateRootOperation,
 } from "./candidatePlacementContracts";
 import { hashCandidatePlacementOperations } from "./candidatePlacementFingerprints";
+import { collectNearestTokenThemeOverridesFromNodeLookup } from "../values/effectiveTokenSnapshot";
 
 import {
   CandidateSemanticError,
@@ -63,7 +58,7 @@ import {
   type ValidationPlan,
 } from "./candidateApplyTypes";
 import {
-  canBindVariableToTextMark,
+  canBindTokenToTextMark,
   requireAuthorizedImage,
   validateCollectionResourceReference,
   validateImmutableContext,
@@ -78,7 +73,7 @@ import {
   undeclaredTargetError,
   validateBindingTarget,
   validateResolvedBindingValue,
-  variableKey,
+  tokenKey,
 } from "./candidateValidationHelpers";
 
 export { createCandidateImmutableResourceContext } from "./candidateImmutableResources";
@@ -253,12 +248,7 @@ export function executePreparedCandidateOperations(
   PREPARED_EXECUTIONS.delete(prepared);
   const plan = validateBatch(input);
   options.beforeExecute?.();
-  executePlan(
-    input.workspace,
-    input.page,
-    plan,
-    options.afterOperationApplied,
-  );
+  executePlan(input.workspace, input.page, plan, options.afterOperationApplied);
   return successFromPlan(plan);
 }
 
@@ -313,7 +303,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     requireLiveSnapshotMatch: authority.mode !== "candidate-place",
   });
   const graph = input.page.sceneGraph;
-  const store = input.workspace.variableStore;
+  const store = input.workspace.tokenStore;
 
   // Authority first: it is O(n) over already-extracted ids and decides whether
   // this batch may touch these nodes AT ALL, so it precedes every check that
@@ -356,26 +346,30 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   }
   assertCandidateReferenceOrder(envelopes, graph, resources, authority);
   const operations = parseCandidateOperationBodies(entries);
+  const finalTokenThemeProjection = collectFinalCandidateTokenThemeProjection(operations);
 
   const createdNodes = new Map<string, BaseNode>();
   const createdNodeHasLayout = new Map<string, boolean>();
   const createdSets = new Set<string>();
   const createdPaths = new Set<string>();
   const availablePaths = new Set(
-    resources.variablePaths.map(({ path }) => path),
+    resources.tokenPaths.map(({ path }) => path),
   );
-  const availableVariables = new Map<string, Variable>();
-  const createdVariables = new Map<string, Variable>();
-  for (const { setId, path } of resources.variablePaths) {
-    const variable = resources.variablesByKey.get(variableKey(setId, path))!;
-    if (availableVariables.has(path)) {
+  const availableTokens = new Map<string, Token>();
+  const createdTokens = new Map<
+    string,
+    { readonly setId: string; readonly path: string; readonly definition: Token }
+  >();
+  for (const { setId, path } of resources.tokenPaths) {
+    const token = resources.tokensByKey.get(tokenKey(setId, path))!;
+    if (availableTokens.has(path)) {
       throw new CandidateSemanticError(
         "duplicate-id",
         null,
-        `Immutable variable path "${path}" is ambiguous across resource sets`,
+        `Immutable token path "${path}" is ambiguous across resource sets`,
       );
     }
-    availableVariables.set(path, variable);
+    availableTokens.set(path, token);
   }
   const createdCollections = new Set<string>();
   const createdModes = new Set<string>();
@@ -392,6 +386,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   const preparedBindings = new Map<number, PreparedCandidateBinding>();
   const mutableRegion = mutableRegionOfAuthority(authority);
   const hydratedGraphTargets = new Set<string>();
+  const validationGraphTargets = new Map<string, BaseNode>();
 
   type CollectionName = "fills" | "strokes" | "effects";
   type CollectionReference = { readonly referenceId?: string };
@@ -449,7 +444,8 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     if (authority.mode !== "candidate-patch" || !mutableRegion.has(nodeId)) {
       throw undeclaredTargetError(nodeId, index, resources);
     }
-    const existing = graph.getNode(nodeId);
+    const existing =
+      validationGraphTargets.get(nodeId) ?? graph.getNode(nodeId);
     if (!existing) {
       throw new CandidateSemanticError(
         "invalid-reference",
@@ -457,8 +453,32 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         `Authorized mutable node "${nodeId}" does not exist in the target graph`,
       );
     }
-    hydrateGraphTargetState(existing, index);
-    return existing;
+    const validationNode = validationGraphTargets.has(nodeId)
+      ? existing
+      : cloneNode(existing, "variant");
+    validationGraphTargets.set(nodeId, validationNode);
+    hydrateGraphTargetState(validationNode, index);
+    return validationNode;
+  };
+
+  const validationCollectionEntries = (
+    node: BaseNode,
+    collection: CollectionName,
+  ): readonly CollectionReference[] => {
+    const component = node.components[collection] as
+      | Record<CollectionName, readonly CollectionReference[]>
+      | undefined;
+    return component?.[collection] ?? [];
+  };
+
+  const replaceValidationCollection = (
+    node: BaseNode,
+    collection: CollectionName,
+    entries: readonly CollectionReference[],
+  ): void => {
+    Object.assign(node.components, {
+      [collection]: { [collection]: entries },
+    });
   };
 
   const requireTextTarget = (nodeId: string, index: number): BaseNode => {
@@ -635,6 +655,12 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         if (operation.patch.component === "image") {
           requireAuthorizedImage(operation.patch.value.src, resources, index);
         }
+        Object.assign(target.components, {
+          [operation.patch.component]: {
+            ...target.components[operation.patch.component],
+            ...structuredClone(operation.patch.value),
+          },
+        });
         operationNativeIds.push([operation.nodeId]);
         break;
       }
@@ -661,11 +687,15 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           resources,
           index,
         );
+        replaceValidationCollection(target, operation.item.collection, [
+          ...validationCollectionEntries(target, operation.item.collection),
+          structuredClone(operation.item.value),
+        ]);
         operationNativeIds.push([operation.nodeId]);
         break;
       }
       case "updateCollectionItem": {
-        resolveTargetNode(operation.nodeId, index);
+        const target = resolveTargetNode(operation.nodeId, index);
         const byId = collectionItems.get(operation.nodeId);
         const collection = byId?.get(operation.itemId);
         if (!collection || collection !== operation.patch.collection) {
@@ -687,19 +717,37 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           resources,
           index,
         );
+        replaceValidationCollection(
+          target,
+          operation.patch.collection,
+          validationCollectionEntries(target, operation.patch.collection).map(
+            (entry) =>
+              entry.referenceId === operation.itemId
+                ? structuredClone(operation.patch.value)
+                : entry,
+          ),
+        );
         operationNativeIds.push([operation.nodeId]);
         break;
       }
       case "removeCollectionItem": {
-        resolveTargetNode(operation.nodeId, index);
+        const target = resolveTargetNode(operation.nodeId, index);
         const byId = collectionItems.get(operation.nodeId);
-        if (!byId?.delete(operation.itemId)) {
+        const collection = byId?.get(operation.itemId);
+        if (collection === undefined || !byId?.delete(operation.itemId)) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
             `Unknown collection item "${operation.itemId}"`,
           );
         }
+        replaceValidationCollection(
+          target,
+          collection,
+          validationCollectionEntries(target, collection).filter(
+            (entry) => entry.referenceId !== operation.itemId,
+          ),
+        );
         operationNativeIds.push([operation.nodeId]);
         break;
       }
@@ -745,20 +793,20 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             `Hyperlink node "${operation.mark.value.value}" must be created earlier or authorized as immutable`,
           );
         }
-        if (operation.mark.variableRef !== null) {
-          const variable = availableVariables.get(operation.mark.variableRef);
-          if (!availablePaths.has(operation.mark.variableRef) || !variable) {
+        if (operation.mark.tokenRef !== null) {
+          const token = availableTokens.get(operation.mark.tokenRef);
+          if (!availablePaths.has(operation.mark.tokenRef) || !token) {
             throw new CandidateSemanticError(
               "invalid-reference",
               index,
-              `Text mark variable "${operation.mark.variableRef}" is not authorized`,
+              `Text mark token "${operation.mark.tokenRef}" is not authorized`,
             );
           }
-          if (!canBindVariableToTextMark(variable, operation.mark)) {
+          if (!canBindTokenToTextMark(token, operation.mark)) {
             throw new CandidateSemanticError(
               "incompatible-target",
               index,
-              `Variable "${operation.mark.variableRef}" is incompatible with ${operation.mark.type}`,
+              `Token "${operation.mark.tokenRef}" is incompatible with ${operation.mark.type}`,
             );
           }
         }
@@ -853,52 +901,58 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
         operationNativeIds.push([operation.nodeId]);
         break;
       }
-      case "applyVariable": {
+      case "applyToken": {
         const target = resolveTargetNode(operation.nodeId, index);
-        const key = variableKey(
+        const key = tokenKey(
           operation.binding.setId,
           operation.binding.path,
         );
-        if (!createdPaths.has(key) && !resources.variablePathKeys.has(key)) {
+        if (!createdPaths.has(key) && !resources.tokenPathKeys.has(key)) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
-            `Variable "${operation.binding.setId}/${operation.binding.path}" is not available`,
+            `Token "${operation.binding.setId}/${operation.binding.path}" is not available`,
           );
         }
-        const variable =
-          createdVariables.get(key) ??
-          (resources.variablePathKeys.has(key)
-            ? resources.variablesByKey.get(key)
+        const token =
+          createdTokens.get(key)?.definition ??
+          (resources.tokenPathKeys.has(key)
+            ? resources.tokensByKey.get(key)
             : undefined);
-        if (!variable) {
+        if (!token) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
-            `Immutable variable "${operation.binding.setId}/${operation.binding.path}" does not exist`,
+            `Immutable token "${operation.binding.setId}/${operation.binding.path}" does not exist`,
           );
         }
         // Resolution is total and tagged: anything but `Resolved` (Missing /
         // Conflict / Cycle / Invalid) means the candidate's binding cannot be
         // honoured from the authorized resources.
-        const resolution = resolveVariableValue(
-          variable.value,
-          variable.type,
-          availableVariables,
+        const resolution = resolveTokenValue(
+          token.value,
+          token.type,
+          availableTokens,
         );
         if (!isResolved(resolution)) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
-            `Variable "${operation.binding.path}" cannot be resolved from authorized resources (${resolution.kind})`,
+            `Token "${operation.binding.path}" cannot be resolved from authorized resources (${resolution.kind})`,
           );
         }
         const resolved = resolution.value;
-        if (!canBindVariable(variable, operation.binding.target)) {
+        const compatible =
+          operation.binding.target.kind === "composite"
+            ? (TOKEN_DOMAIN.forProperty(
+                operation.binding.target.property,
+              )?.types.includes(token.type) ?? false)
+            : canBindToken(token, operation.binding.target);
+        if (!compatible) {
           throw new CandidateSemanticError(
             "incompatible-target",
             index,
-            `Variable "${operation.binding.path}" is incompatible with its binding target`,
+            `Token "${operation.binding.path}" is incompatible with its binding target`,
           );
         }
         validateBindingTarget(
@@ -910,27 +964,91 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           index,
         );
         validateResolvedBindingValue(operation.binding.target, resolved, index);
+        if (isPropertySourceTarget(operation.binding.target)) {
+          const themeOverrides = collectNearestTokenThemeOverridesFromNodeLookup(
+            (nodeId) => createdNodes.get(nodeId) ?? graph.getNode(nodeId),
+            operation.nodeId,
+          );
+          const targetSnapshot = store.getResolutionSnapshot({
+            ...(themeOverrides ? { themeOverrides } : {}),
+            tokenThemeProjection: finalTokenThemeProjection,
+          });
+          const targetValues = new Map(
+            [...targetSnapshot.flatContext].map(([path, entry]) => [
+              path,
+              entry.value,
+            ]),
+          );
+          const targetEnabledPaths = new Set(targetSnapshot.enabledPaths);
+          for (const created of createdTokens.values()) {
+            const status = targetSnapshot.setStatuses.get(created.setId);
+            if (status === 'disabled') continue;
+            targetValues.set(created.path, created.definition.value);
+            if (status === 'enabled') targetEnabledPaths.add(created.path);
+            else targetEnabledPaths.delete(created.path);
+          }
+          const createdBinding = createdTokens.get(key);
+          if (
+            (createdBinding !== undefined &&
+              targetSnapshot.setStatuses.get(createdBinding.setId) !== 'enabled') ||
+            !targetEnabledPaths.has(operation.binding.path) ||
+            (createdBinding === undefined &&
+              targetSnapshot.flatContext.get(operation.binding.path)?.setId !==
+                operation.binding.setId)
+          ) {
+            throw new CandidateSemanticError(
+              "invalid-operation",
+              index,
+              `Token "${operation.binding.setId}/${operation.binding.path}" is not enabled for the target Theme snapshot`,
+            );
+          }
+          const source = preparePropertySource({
+            sceneTarget: { kind: "node", nodeId: operation.nodeId },
+            bindingTarget: operation.binding.target,
+            authoredSource: `{${operation.binding.path}}`,
+            tokenSnapshot: {
+              values: targetValues,
+              enabledPaths: targetEnabledPaths,
+            },
+            environment: { baseFontSize: store.getBaseFontSize() },
+            currentNode: target,
+          });
+          if (!source.ok) {
+            throw new CandidateSemanticError(
+              "invalid-operation",
+              index,
+              source.error.message,
+            );
+          }
+          preparedBindings.set(index, {
+            kind: "property-source",
+            source: source.value,
+          });
+          operationNativeIds.push([operation.nodeId]);
+          break;
+        }
         // The engine's projection is type-agnostic: a resolved number becomes a
         // `px` dimension literal. `narrowNumber` unwraps that to the same value
-        // a `fontWeight` literal would carry, and `canBindVariable` (checked
-        // above) keeps a fontWeight variable off tagged-unit fields — see
+        // a `fontWeight` literal would carry, and `canBindToken` (checked
+        // above) keeps a fontWeight token off tagged-unit fields — see
         // `candidateFontWeightBinding.test.ts`.
         const literal = resolvedValueToParsedLiteral(resolved);
         if (!literal) {
           throw new CandidateSemanticError(
             "incompatible-target",
             index,
-            `Variable "${operation.binding.path}" does not resolve to a writable scalar`,
+            `Token "${operation.binding.path}" does not resolve to a writable scalar`,
           );
         }
         preparedBindings.set(index, {
-          variable: structuredClone(variable),
+          kind: "scalar-token",
+          token: structuredClone(token),
           literal: structuredClone(literal),
         });
         operationNativeIds.push([operation.nodeId]);
         break;
       }
-      case "createVariableSet":
+      case "createTokenSet":
         if (
           createdSets.has(operation.set.id) ||
           store.getSet(operation.set.id)
@@ -938,25 +1056,25 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           throw new CandidateSemanticError(
             "duplicate-id",
             index,
-            `Duplicate variable set "${operation.set.id}"`,
+            `Duplicate token set "${operation.set.id}"`,
           );
         }
         createdSets.add(operation.set.id);
         operationNativeIds.push([operation.set.id]);
         break;
-      case "setVariable": {
-        const { setId, path, definition } = operation.variable;
+      case "setToken": {
+        const { setId, path, definition } = operation.token;
         if (!createdSets.has(setId)) {
-          const code = resources.variableSetIds.has(setId)
+          const code = resources.tokenSetIds.has(setId)
             ? "frozen-definition"
             : "invalid-reference";
           throw new CandidateSemanticError(
             code,
             index,
-            `Variable set "${setId}" must be created earlier and cannot be frozen`,
+            `Token set "${setId}" must be created earlier and cannot be frozen`,
           );
         }
-        const key = variableKey(setId, path);
+        const key = tokenKey(setId, path);
         if (
           createdPaths.has(key) ||
           availablePaths.has(path) ||
@@ -965,7 +1083,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
           throw new CandidateSemanticError(
             "duplicate-id",
             index,
-            `Duplicate variable path "${path}"`,
+            `Duplicate token path "${path}"`,
           );
         }
         forEachSource(definition.value, (source) => {
@@ -974,75 +1092,75 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
               throw new CandidateSemanticError(
                 "invalid-reference",
                 index,
-                `Variable "${path}" has forward or cyclic reference "${reference}"`,
+                `Token "${path}" has forward or cyclic reference "${reference}"`,
               );
             }
           }
         });
         if (
           !isResolved(
-            resolveVariableValue(
+            resolveTokenValue(
               definition.value,
               definition.type,
-              availableVariables,
+              availableTokens,
             ),
           )
         ) {
           throw new CandidateSemanticError(
             "invalid-operation",
             index,
-            `Variable "${path}" cannot be resolved from earlier definitions`,
+            `Token "${path}" cannot be resolved from earlier definitions`,
           );
         }
         createdPaths.add(key);
         availablePaths.add(path);
-        availableVariables.set(path, definition);
-        createdVariables.set(key, definition);
+        availableTokens.set(path, definition);
+        createdTokens.set(key, { setId, path, definition });
         operationNativeIds.push([setId]);
         break;
       }
-      case "createVariableCollection":
+      case "createThemeGroup":
         if (
-          createdCollections.has(operation.collection.id) ||
-          store.getVariableCollection(operation.collection.id)
+          createdCollections.has(operation.themeGroup.id) ||
+          store.getTokenThemeGroup(operation.themeGroup.id)
         ) {
           throw new CandidateSemanticError(
             "duplicate-id",
             index,
-            `Duplicate variable collection "${operation.collection.id}"`,
+            `Duplicate token collection "${operation.themeGroup.id}"`,
           );
         }
-        createdCollections.add(operation.collection.id);
-        finalCollectionModeIds.set(operation.collection.id, []);
-        operationNativeIds.push([operation.collection.id]);
+        createdCollections.add(operation.themeGroup.id);
+        finalCollectionModeIds.set(operation.themeGroup.id, []);
+        operationNativeIds.push([operation.themeGroup.id]);
         break;
-      case "addVariableMode": {
-        if (!createdCollections.has(operation.collectionId)) {
-          const code = resources.variableCollectionIds.has(
-            operation.collectionId,
+      case "addTheme": {
+        if (!createdCollections.has(operation.themeGroupId)) {
+          const code = resources.themeGroupIds.has(
+            operation.themeGroupId,
           )
             ? "frozen-definition"
             : "invalid-reference";
           throw new CandidateSemanticError(
             code,
             index,
-            `Variable collection "${operation.collectionId}" must be created earlier and cannot be frozen`,
+            `Token collection "${operation.themeGroupId}" must be created earlier and cannot be frozen`,
           );
         }
         if (
-          createdModes.has(operation.mode.id) ||
-          store.getVariableMode(operation.mode.id)
+          createdModes.has(operation.theme.id) ||
+          store.getTokenTheme(operation.theme.id)
         ) {
           throw new CandidateSemanticError(
             "duplicate-id",
             index,
-            `Duplicate variable mode "${operation.mode.id}"`,
+            `Duplicate token mode "${operation.theme.id}"`,
           );
         }
-        for (const selected of operation.mode.selectedSets) {
+        for (const selected of operation.theme.sets) {
           if (
             !createdSets.has(selected.setId) &&
-            !resources.variableSetIds.has(selected.setId)
+            !resources.tokenSetIds.has(selected.setId)
           ) {
             throw new CandidateSemanticError(
               "invalid-reference",
@@ -1051,48 +1169,48 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
             );
           }
         }
-        createdModes.add(operation.mode.id);
+        createdModes.add(operation.theme.id);
         finalCollectionModeIds
-          .get(operation.collectionId)!
-          .push(operation.mode.id);
-        operationNativeIds.push([operation.mode.id]);
+          .get(operation.themeGroupId)!
+          .push(operation.theme.id);
+        operationNativeIds.push([operation.theme.id]);
         break;
       }
-      case "setActiveVariableMode":
-        if (!createdCollections.has(operation.collectionId)) {
-          const code = resources.variableCollectionIds.has(
-            operation.collectionId,
+      case "setActiveTheme":
+        if (!createdCollections.has(operation.themeGroupId)) {
+          const code = resources.themeGroupIds.has(
+            operation.themeGroupId,
           )
             ? "frozen-definition"
             : "invalid-reference";
           throw new CandidateSemanticError(
             code,
             index,
-            `Active-mode target collection "${operation.collectionId}" must be created earlier`,
+            `Active-mode target collection "${operation.themeGroupId}" must be created earlier`,
           );
         }
         if (
-          !createdModes.has(operation.modeId) &&
-          !resources.variableModeIds.has(operation.modeId)
+          !createdModes.has(operation.themeId) &&
+          !resources.themeIds.has(operation.themeId)
         ) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
-            `Active mode "${operation.modeId}" is unavailable`,
+            `Active mode "${operation.themeId}" is unavailable`,
           );
         }
         if (
           !finalCollectionModeIds
-            .get(operation.collectionId)
-            ?.includes(operation.modeId)
+            .get(operation.themeGroupId)
+            ?.includes(operation.themeId)
         ) {
           throw new CandidateSemanticError(
             "invalid-reference",
             index,
-            `Mode "${operation.modeId}" is not in collection "${operation.collectionId}"`,
+            `Mode "${operation.themeId}" is not in collection "${operation.themeGroupId}"`,
           );
         }
-        operationNativeIds.push([operation.collectionId]);
+        operationNativeIds.push([operation.themeGroupId]);
         break;
       case "placeCandidateRoot":
         if (!createdNodes.has(operation.nodeId)) {
@@ -1157,7 +1275,6 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
   };
 }
 
-
 function failureFrom(cause: unknown): CandidateApplyFailure {
   const diagnostic: CandidateDiagnostic =
     cause instanceof CandidateSemanticError ||
@@ -1183,6 +1300,45 @@ function failureFrom(cause: unknown): CandidateApplyFailure {
     ),
     diagnostics: Object.freeze([Object.freeze(diagnostic)]),
   });
+}
+
+function collectFinalCandidateTokenThemeProjection(
+  operations: readonly CandidateOperation[],
+) {
+  const modes = new Map<string, Extract<CandidateOperation, { kind: 'addTheme' }>['theme']>();
+  const collections = new Map<
+    string,
+    Extract<CandidateOperation, { kind: 'createThemeGroup' }>['themeGroup'] & {
+      readonly themeIds: readonly string[];
+    }
+  >();
+  const activeModes = new Map<string, string>();
+  const additionalSetIds: string[] = [];
+  for (const operation of operations) {
+    switch (operation.kind) {
+      case 'createTokenSet':
+        additionalSetIds.push(operation.set.id);
+        break;
+      case 'createThemeGroup':
+        collections.set(operation.themeGroup.id, { ...operation.themeGroup, themeIds: [] });
+        break;
+      case 'addTheme': {
+        modes.set(operation.theme.id, operation.theme);
+        const collection = collections.get(operation.themeGroupId);
+        if (collection) {
+          collections.set(operation.themeGroupId, {
+            ...collection,
+            themeIds: [...collection.themeIds, operation.theme.id],
+          });
+        }
+        break;
+      }
+      case 'setActiveTheme':
+        activeModes.set(operation.themeGroupId, operation.themeId);
+        break;
+    }
+  }
+  return { modes, collections, activeModes, additionalSetIds };
 }
 
 function assertNeverCandidateOperation(operation: never): never {

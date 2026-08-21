@@ -63,6 +63,7 @@
     "@testing-library/react": "catalog:testing",
     "@testing-library/user-event": "catalog:testing",
     "@types/css-tree": "2.3.11",
+    "@types/jsdom": "catalog:testing",
     "@types/node": "^24.12.0",
     "@types/pako": "^2.0.4",
     "@types/react": "catalog:react-19",

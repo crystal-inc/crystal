@@ -4,7 +4,7 @@ import type { ValueSource } from '@repo/engine/nodes';
 
 /**
  * Returns the value sources for a node, keyed by binding-target key. A
- * variable binding is the entry whose `source` is a pure braced reference
+ * token binding is the entry whose `source` is a pure braced reference
  * (`asPureReference(entry.source)` yields the path). Subscribes directly to
  * the SceneGraph node — fires only on this node's changes.
  */

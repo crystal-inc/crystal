@@ -8,7 +8,7 @@ import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 // The fill "+" seeds when collapsing a mixed selection — matches `useFill`'s
@@ -33,7 +33,7 @@ export function FillInputs({
     collapseTo,
     clearAll,
   } = useFill(selection.targets);
-  // PaintRow's variable-binding plumbing requires a single nodeId. Multi
+  // PaintRow's token-binding plumbing requires a single nodeId. Multi
   // selection currently hides that plumbing (no detach button); the underlying
   // write still fans out to all ids via the hook.
   const nodeId = selection.bindingNodeId ?? '';

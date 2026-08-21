@@ -2,10 +2,14 @@ import { useState, useRef, useMemo } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
 import { useDebouncedCallback } from '@repo/shared/react';
-import { useVariableSets, useVariableVersion } from '@/features/editor/core/variables';
+import {
+  useEnabledTokenPaths,
+  useParticipatingTokenSets,
+  useTokenVersion,
+} from '@/features/editor/core/tokens';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import type { VariableType } from '@repo/engine/variables';
-import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
+import type { TokenType, TokenSourceGrammar } from '@repo/engine/tokens';
+import { filterTokens } from '@/features/editor/core/values/autocomplete/filterTokens';
 import { resolveRawTextToDisplay } from '@/features/editor/core/values/resolve/resolveSourceForDisplay';
 import { extractPartialRef } from '@/features/editor/core/values/autocomplete/extractPartialRef';
 
@@ -21,10 +25,12 @@ interface ValueSourceInputProps {
   /** Called when user commits (Enter/blur) */
   onCommit: (text: string) => void;
   /** Filter suggestions to these types. Undefined = show all. */
-  compatibleTypes?: VariableType[];
-  /** Variable type for parsing and resolving. Used for the preview hint. */
-  variableType?: VariableType;
-  /** Path of the variable being edited — excluded from suggestions to prevent self-reference. */
+  compatibleTypes?: TokenType[];
+  /** Restrict suggestions to Tokens eligible for direct Property binding. */
+  directBindingOnly?: boolean;
+  /** Token type for parsing and resolving. Used for the preview hint. */
+  tokenType?: TokenSourceGrammar;
+  /** Path of the token being edited — excluded from suggestions to prevent self-reference. */
   excludePath?: string;
   className?: string;
   /** Classes for the wrapping element (the `relative` positioning context that
@@ -41,9 +47,8 @@ interface ValueSourceInputProps {
   onFocus?: () => void;
 }
 
-
 /**
- * Text input with inline variable autocomplete and resolved value preview.
+ * Text input with inline token autocomplete and resolved value preview.
  *
  * Typing `{` opens a suggestion dropdown. Supports:
  * - Pure references: `{spacing.base}` → kind: 'reference'
@@ -59,7 +64,8 @@ export function ValueSourceInput({
   onTextChange,
   onCommit,
   compatibleTypes,
-  variableType = 'string',
+  directBindingOnly = false,
+  tokenType = 'keyword',
   excludePath,
   className,
   containerClassName,
@@ -70,8 +76,9 @@ export function ValueSourceInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const sets = useVariableSets();
-  const wsVersion = useVariableVersion();
+  const sets = useParticipatingTokenSets();
+  const enabledPaths = useEnabledTokenPaths();
+  const wsVersion = useTokenVersion();
   const doc = useWorkspaceDoc();
 
   // An Enter (or suggestion-select) commit already fires `onCommit` and then
@@ -93,13 +100,21 @@ export function ValueSourceInput({
 
   const suggestions = useMemo(() => {
     if (partialRef === null) return [];
-    return filterVariables(sets, {
+    return filterTokens(sets, {
       query: partialRef.partial,
       compatibleTypes,
+      ...(directBindingOnly ? { allowedPaths: enabledPaths } : {}),
       excludePath,
       limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
     });
-  }, [partialRef, sets, compatibleTypes, excludePath]);
+  }, [
+    partialRef,
+    sets,
+    compatibleTypes,
+    directBindingOnly,
+    enabledPaths,
+    excludePath,
+  ]);
 
   const dropdownOpen = suggestions.length > 0;
 
@@ -120,10 +135,10 @@ export function ValueSourceInput({
 
   // Resolve the current text to show a preview hint
   const resolvedHint = useMemo(() => {
-    const context = doc.variableStore.getFlatContext();
-    return resolveRawTextToDisplay(text, variableType, context);
+    const context = doc.tokenStore.getFlatResolutionContext();
+    return resolveRawTextToDisplay(text, tokenType, context);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, variableType, wsVersion, doc]);
+  }, [text, tokenType, wsVersion, doc]);
 
   function handleSelect(path: string) {
     if (partialRef === null) return;
@@ -133,7 +148,8 @@ export function ValueSourceInput({
     const triggerChar = partialRef.prefix;
     const lastOpen = text.lastIndexOf(triggerChar);
     const before = text.slice(0, lastOpen);
-    const completed = triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
+    const completed =
+      triggerChar === '{' ? `${before}{${path}}` : `${before}$${path}`;
     onTextChange(completed);
     // Cancel any pending blur-commit and mark this as an explicit commit so the
     // refocus-then-blur cycle below doesn't re-commit the resolved px.
@@ -207,7 +223,9 @@ export function ValueSourceInput({
 
       {/* Resolved value hint */}
       {resolvedHint !== null && !showSuggestions && (
-        <div className={`absolute -bottom-4 left-0 text-caption truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}>
+        <div
+          className={`absolute -bottom-4 left-0 text-caption truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}
+        >
           = {resolvedHint.text}
         </div>
       )}
@@ -218,21 +236,23 @@ export function ValueSourceInput({
           <div
             ref={setFloating}
             style={{ ...floatingStyles, width: inputEl?.offsetWidth }}
-            className="z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto"
+            className='z-50 bg-[var(--glass-bg)] border border-[var(--glass-border)] rounded shadow-lg max-h-40 overflow-y-auto'
             {...getFloatingProps()}
           >
             {suggestions.map(({ path, setName }) => (
               <button
                 key={path}
-                type="button"
-                className="w-full text-left px-2 py-1 text-caption hover:bg-[var(--surface-hover)] flex items-center gap-2"
+                type='button'
+                className='w-full text-left px-2 py-1 text-caption hover:bg-[var(--surface-hover)] flex items-center gap-2'
                 onPointerDown={(e) => {
                   e.preventDefault();
                   handleSelect(path);
                 }}
               >
-                <span className="font-mono flex-1 truncate">{path}</span>
-                <span className="text-[var(--foreground-muted)] shrink-0">{setName}</span>
+                <span className='font-mono flex-1 truncate'>{path}</span>
+                <span className='text-[var(--foreground-muted)] shrink-0'>
+                  {setName}
+                </span>
               </button>
             ))}
           </div>

@@ -232,7 +232,7 @@ const COMPONENT_FIELD_KEYS: Record<
   componentPropertyRefs: new Set(['visible', 'characters', 'mainComponent']),
   componentProperties: new Set(['values']),
   valueSources: new Set(['sources']),
-  variableModeOverrides: new Set(['overrides']),
+  themeOverrides: new Set(['overrides']),
 };
 
 /**
@@ -1046,11 +1046,11 @@ function validateComponentPayload(
         }
       }
       return;
-    case 'variableModeOverrides':
+    case 'themeOverrides':
       assertPlainObject(value.overrides, `${label}.overrides`);
-      for (const [collectionId, modeId] of Object.entries(value.overrides)) {
-        assertNonEmptyString(collectionId, `${label}.overrides key`);
-        assertNonEmptyString(modeId, `${label}.overrides.${collectionId}`);
+      for (const [themeGroupId, themeId] of Object.entries(value.overrides)) {
+        assertNonEmptyString(themeGroupId, `${label}.overrides key`);
+        assertNonEmptyString(themeId, `${label}.overrides.${themeGroupId}`);
       }
       return;
   }

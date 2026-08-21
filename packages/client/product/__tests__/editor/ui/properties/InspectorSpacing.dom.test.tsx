@@ -1,7 +1,7 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, screen } from '@testing-library/react';
 import { createNode, type NodeType } from '@repo/engine/nodes';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import { renderWithDoc } from '../../../_test-utils';
@@ -9,23 +9,10 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
 import { EffectsInputs } from '@/features/editor/ui/properties/sections/EffectsInputs';
-import { ModeOverrideSection } from '@/features/editor/ui/properties/sections/ModeOverrideSection';
-
-vi.mock('@/features/variables/shared/hooks', () => ({
-  useModeOverrides: () => ({
-    overrides: {},
-    collections: new Map([
-      ['theme', { id: 'theme', name: 'Theme', modeIds: ['light'] }],
-    ]),
-    modes: new Map([['light', { id: 'light', name: 'Light' }]]),
-    setOverride: vi.fn(),
-  }),
-}));
 
 afterEach(() => {
   cleanup();
   useSelectionStore.getState().clearSelection();
-  vi.clearAllMocks();
 });
 
 async function renderNode(
@@ -78,22 +65,14 @@ describe('inspector product spacing', () => {
     expect(stack!.classList.contains('pt-1.5')).toBe(false);
   });
 
-  it('does not duplicate the Section body inset in Mode Overrides', () => {
-    render(<ModeOverrideSection nodeId='node' />);
-    const header = screen.getByRole('button', {
-      name: 'Mode Overrides',
-    }).parentElement;
-    const body = header?.nextElementSibling;
-    const stack = body?.firstElementChild;
-
-    expect(stack).not.toBeNull();
-    expect(stack!.classList.contains('px-3')).toBe(false);
-    expect(stack!.classList.contains('pb-2')).toBe(false);
-    expect(stack!.classList.contains('gap-1.5')).toBe(true);
-    expect(
-      screen.getByText('Theme').classList.contains('text-editor-label-muted'),
-    ).toBe(true);
-  });
+  // The Token Theme override's own two spacing facts — that it spends no
+  // category and draws no row per Token Theme Group, and what its summary says
+  // with nothing to report — moved to
+  // `sections/TokenThemeOverrideField.dom.test.tsx`. They lived here on a
+  // module mock of the feature's own hook, which the testing conventions ban
+  // and which meant neither of them touched the control's real semantics; and
+  // the panel gate that decides whether the row is offered at all is the
+  // control's subject, not this file's.
 
   it('uses stack gaps instead of margin wrappers in frame Layout', async () => {
     const { container } = await renderNode(

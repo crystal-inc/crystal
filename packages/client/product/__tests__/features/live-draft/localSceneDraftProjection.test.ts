@@ -20,13 +20,13 @@ const appearance = {
 };
 
 const EMPTY_BUNDLE = createNativeSceneResourceBundle({
-  schemaVersion: 1,
+  schemaVersion: 2,
   fonts: [],
   images: [],
-  variableSets: [],
-  variableModes: [],
-  variableCollections: [],
-  activeVariableModes: [],
+  tokenSets: [],
+  themes: [],
+  themeGroups: [],
+  activeThemes: [],
 });
 
 const fonts: DraftFontSourceV1 = {
@@ -39,7 +39,7 @@ const subscribeTarget = (_listener: () => void) => () => {};
 const REAL_FONT_BYTES = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x11]);
 
 const AUTHORITY_FONT_BUNDLE = createNativeSceneResourceBundle({
-  schemaVersion: 1,
+  schemaVersion: 2,
   fonts: [
     {
       id: 'frontier-dev-inter-400-normal',
@@ -50,10 +50,10 @@ const AUTHORITY_FONT_BUNDLE = createNativeSceneResourceBundle({
     },
   ],
   images: [],
-  variableSets: [],
-  variableModes: [],
-  variableCollections: [],
-  activeVariableModes: [],
+  tokenSets: [],
+  themes: [],
+  themeGroups: [],
+  activeThemes: [],
 });
 
 function deferred<T>() {
@@ -112,7 +112,7 @@ function revision(
     sourceHash: `sha256:${String(revisionNumber).repeat(64)}`,
     rootIds: ['draft:root'],
     operations,
-    snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+    snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
     resources: EMPTY_BUNDLE,
     diagnostics: [],
     ...overrides,
@@ -239,7 +239,7 @@ describe('LocalScene draft projection', () => {
       });
       const imageId = 'a'.repeat(40);
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: 'draft-font',
@@ -258,10 +258,10 @@ describe('LocalScene draft projection', () => {
             bytes: [137, 80, 78, 71],
           },
         ],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       await projection.show({

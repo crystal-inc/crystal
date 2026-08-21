@@ -191,7 +191,7 @@ describe('useText', () => {
         editorState.tr.setStoredMarks([
           textSchema.marks.fontSize.create({
             value: 30,
-            variableRef: null,
+            tokenRef: null,
           }),
         ]),
       );

@@ -33,13 +33,13 @@ import {
 const PLACEMENT = { x: 0, y: 0, width: 960 } as const;
 
 const EMPTY_RESOURCE_BUNDLE = createNativeSceneResourceBundle({
-  schemaVersion: 1,
+  schemaVersion: 2,
   fonts: [],
   images: [],
-  variableSets: [],
-  variableModes: [],
-  variableCollections: [],
-  activeVariableModes: [],
+  tokenSets: [],
+  themes: [],
+  themeGroups: [],
+  activeThemes: [],
 });
 
 const projectionFonts: DraftFontSourceV1 = {
@@ -165,7 +165,7 @@ const CANDIDATE: LiveDraftCandidateV1 = {
   candidateId: 'cand-1',
   rootIds: ['streamed-root'],
   operations: [{ kind: 'insertNode' }],
-  snapshot: { schemaVersion: 3 },
+  snapshot: { schemaVersion: 4 },
   resources: { schemaVersion: 1 },
 };
 
@@ -190,7 +190,7 @@ const revision = ({
   sourceHash: source,
   rootIds: [`revision-${number}-root`],
   operations: [{ kind: 'insertNode', revision: number }],
-  snapshot: { schemaVersion: 3, revision: number },
+  snapshot: { schemaVersion: 4, revision: number },
   resources: { schemaVersion: 1 },
   diagnostics: [],
 });
@@ -229,7 +229,7 @@ const projectableRevision = (): CandidateRevisionV1 => ({
       },
     },
   ],
-  snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+  snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
   resources: EMPTY_RESOURCE_BUNDLE,
   diagnostics: [],
 });

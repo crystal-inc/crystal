@@ -4,7 +4,7 @@ import { createContext, use } from 'react';
 import type { SidebarView } from './sidebarViews';
 
 export interface PrimaryNavValue {
-  /** Which view fills the main left panel (File / Assets / Variables). */
+  /** Which view fills the main left panel (File / Assets / Tokens). */
   view: SidebarView;
   setView: (view: SidebarView) => void;
 }

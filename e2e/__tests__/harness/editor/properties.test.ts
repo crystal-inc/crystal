@@ -4,6 +4,11 @@ import test from 'node:test';
 import { _setGlobal } from '@wdio/globals';
 
 import {
+  isLabelledControlQuery,
+  webNameSelector,
+} from '../core/accessibility/_fakeAccessibility.ts';
+
+import {
   MACOS_TARGET,
   WEB_TARGET,
 } from '../../../harness/core/runtime/target.ts';
@@ -65,6 +70,7 @@ test('property reads the visible value through its accessible name', async () =>
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         selectors.push(selector);
         return [
           {
@@ -86,7 +92,10 @@ test('property reads the visible value through its accessible name', async () =>
   );
   assert.equal(await opacity.value(), '42');
   // Validated once at creation, re-queried on every read.
-  assert.deepEqual(selectors, ['aria/Opacity', 'aria/Opacity']);
+  assert.deepEqual(selectors, [
+    webNameSelector('Opacity'),
+    webNameSelector('Opacity'),
+  ]);
 });
 
 test('property exposes the semantic enabled state of its accessible control', async () => {
@@ -94,7 +103,8 @@ test('property exposes the semantic enabled state of its accessible control', as
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {
@@ -130,7 +140,8 @@ test('property creation waits for a control that is still materializing', async 
     'browser',
     {
       async $$(selector: string) {
-        assert.equal(selector, 'aria/Opacity');
+        if (isLabelledControlQuery(selector)) return [];
+        assert.equal(selector, webNameSelector('Opacity'));
         lookups += 1;
         return lookups === 1
           ? []
@@ -168,7 +179,8 @@ test('property activation re-resolves a control after a stale element error', as
     'browser',
     {
       async $$(selector: string) {
-        assert.equal(selector, 'aria/Opacity');
+        if (isLabelledControlQuery(selector)) return [];
+        assert.equal(selector, webNameSelector('Opacity'));
         lookups += 1;
         return [
           {
@@ -207,6 +219,7 @@ test('Mac2 reads the DOM control value through the native page side-channel', as
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         selectors.push(selector);
         return [
           {
@@ -253,6 +266,7 @@ test('Mac2 activates property controls within the visible Inspector viewport', a
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         if (selector.includes("title == 'Opacity'")) return [property];
         if (selector.includes("title == 'Inspector'")) return [inspector];
         return [];
@@ -302,6 +316,7 @@ test('a property edit asks to hold focus; opening a chooser does not', async () 
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         const match = /title == '(.+)'/.exec(selector);
         const name = match?.[1];
         if (name === 'Inspector') return [{ elementId: 'inspector' }];
@@ -405,8 +420,10 @@ test('chooses the semantic option when its name also exists in the scene and Lay
     'browser',
     {
       async $$(selector: string) {
-        if (selector === 'aria/Variant') return [trigger];
-        if (selector === 'aria/Compact') return [sceneNode, layerRow, option];
+        if (isLabelledControlQuery(selector)) return [];
+        if (selector === webNameSelector('Variant')) return [trigger];
+        if (selector === webNameSelector('Compact'))
+          return [sceneNode, layerRow, option];
         return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
@@ -466,8 +483,9 @@ test('falls back to the visible label of a semantic option when the web aria loc
     'browser',
     {
       async $$(selector: string) {
-        if (selector === 'aria/Variant') return [trigger];
-        if (selector === 'aria/Compact') return [staticLabel];
+        if (isLabelledControlQuery(selector)) return [];
+        if (selector === webNameSelector('Variant')) return [trigger];
+        if (selector === webNameSelector('Compact')) return [staticLabel];
         if (selector.includes('[role="option"]')) return [option];
         return [];
       },
@@ -500,7 +518,8 @@ test('property rejects an ambiguous accessible name', async () => {
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getTagName() {
@@ -549,7 +568,8 @@ test('property ignores a same-named static label on web', async () => {
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getTagName() {
@@ -597,7 +617,8 @@ test('embedded property lookup shares the web-ARIA control filtering', async () 
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getTagName() {
@@ -638,7 +659,8 @@ test('property rejects an empty accessible name', async () => {
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [];
       },
     },
@@ -660,7 +682,8 @@ test('waitForValue polls the visible value until it matches', async () => {
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {
@@ -694,7 +717,8 @@ test('setNumber edits the visible property through ordinary input actions', asyn
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {
@@ -736,7 +760,8 @@ test('setValue preserves unit-bearing text through ordinary input actions', asyn
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {
@@ -785,7 +810,8 @@ test('a property edit reactivates the control when the first click loses focus',
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {
@@ -831,7 +857,8 @@ test('Mac2 waits for the editable control to own focus before replacing its valu
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getAttribute(name: string) {
@@ -885,7 +912,8 @@ test('Embedded waits for native pointer focus before replacing a DOM value', asy
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {
@@ -931,7 +959,8 @@ test('value replacement clears the visible remainder when select-all is ignored'
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {
@@ -991,7 +1020,8 @@ test('click activates a button-like property without keyboard editing', async ()
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {
@@ -1021,7 +1051,8 @@ test('chooseOption can filter a long picker before activating its visible option
     'browser',
     {
       async $$(selector: string) {
-        if (selector === 'aria/Font family') {
+        if (isLabelledControlQuery(selector)) return [];
+        if (selector === webNameSelector('Font family')) {
           return [
             {
               async getTagName() {
@@ -1033,7 +1064,7 @@ test('chooseOption can filter a long picker before activating its visible option
             },
           ];
         }
-        if (selector === 'aria/Lobster') {
+        if (selector === webNameSelector('Lobster')) {
           return [
             {
               async getTagName() {
@@ -1071,7 +1102,8 @@ test('setNumber rejects non-finite values before activating the control', async 
   _setGlobal(
     'browser',
     {
-      async $$() {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [
           {
             async getValue() {

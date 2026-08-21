@@ -38,7 +38,7 @@ export function AppShellRightPanelAside({
     state: { rightCollapsed },
   } = useAppShellContext();
   const {
-    state: { width, offset, topOffset },
+    state: { size: width, offset, topOffset },
   } = usePanelContext();
 
   const inset = {

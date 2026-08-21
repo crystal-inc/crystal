@@ -2,7 +2,7 @@ import {
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
   parseNativeSceneSnapshot,
-  type NativeSceneSnapshotV3,
+  type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import { canonicalJsonStringify } from '@repo/shared';
 import type { WorkspacePage } from '../../doc/WorkspacePage';
@@ -60,7 +60,7 @@ export type BindCandidatePlacementResult =
       readonly cumulativeOperationsHash: string;
       readonly placementBinding: CandidatePlacementBindingV1;
       readonly placementBindingHash: string;
-      readonly snapshot: NativeSceneSnapshotV3;
+      readonly snapshot: NativeSceneSnapshotV4;
       readonly snapshotHash: string;
     }
   | {
@@ -94,7 +94,7 @@ interface ParsedBinderInput {
   readonly authorization: CandidatePlacementAuthorizationV1;
   readonly creationArtifact: CandidateOperationsArtifactV1;
   readonly sourceMap: DesignProgramSourceMapV1;
-  readonly frozenSnapshot: NativeSceneSnapshotV3;
+  readonly frozenSnapshot: NativeSceneSnapshotV4;
   readonly resources: CandidateImmutableResourceContext;
 }
 
@@ -106,7 +106,7 @@ interface CreationReplayResult {
 }
 
 interface CumulativeReplayResult {
-  readonly snapshot: NativeSceneSnapshotV3;
+  readonly snapshot: NativeSceneSnapshotV4;
   readonly snapshotHash: string;
 }
 
@@ -252,7 +252,7 @@ function placementCode(
     : fallback;
 }
 
-function encodePageSnapshot(page: WorkspacePage): NativeSceneSnapshotV3 {
+function encodePageSnapshot(page: WorkspacePage): NativeSceneSnapshotV4 {
   return encodeNativeSceneSnapshot(
     page.sceneGraph,
     page.sceneGraph.getRootIds(),
@@ -271,7 +271,7 @@ function sameStrings(
 
 function assertSourceMapProvenance(input: {
   readonly page: WorkspacePage;
-  readonly frozenSnapshot: NativeSceneSnapshotV3;
+  readonly frozenSnapshot: NativeSceneSnapshotV4;
   readonly sourceMap: DesignProgramSourceMapV1;
   readonly createdRootIds: readonly string[];
   readonly createdNativeIds: ReadonlySet<string>;

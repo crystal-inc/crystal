@@ -793,7 +793,7 @@ describe('DeltaSerializerV2', () => {
 
   it("bodyLen on each tag matches the record's measured body", () => {
     const g = createStandaloneSceneGraph();
-    // A node with multiple sections so the variable sizing is exercised.
+    // A node with multiple sections so the token sizing is exercised.
     g.addNode(
       createTestNode('rect', {
         fills: {
@@ -1782,7 +1782,7 @@ describe('DeltaSerializerV2', () => {
       SECTION_BITS.instanceOverrides,
     );
 
-    // Instance overrides are the final variable section. This record carries
+    // Instance overrides are the final token section. This record carries
     // one solid fill payload: count u16 + fill header 8 B + solid paint 5 B.
     const fillPayloadSize = 2 + 8 + 5;
     const section =

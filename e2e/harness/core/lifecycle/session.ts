@@ -149,13 +149,57 @@ interface SessionLifecycleAdapter {
   restartToPicker(): Promise<void>;
 }
 
+/**
+ * Is this the driver telling us the browser is GONE, rather than the page being
+ * in a state we dislike?
+ *
+ * The two are different kinds of bad news and only one of them is recoverable
+ * by navigating. A crashed tab takes its WebDriver session with it, and every
+ * subsequent command — including the navigation the recovery path is built on —
+ * answers `invalid session id` instead of doing anything.
+ */
+function isDeadSessionError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes('invalid session id') ||
+    message.includes('session not found') ||
+    message.includes('session deleted')
+  );
+}
+
+/**
+ * Navigate to the app entry point, and if the session itself has died, START A
+ * NEW ONE and navigate that.
+ *
+ * Every resettable spec in a run shares one browser, so a tab that crashes part
+ * way through takes every REMAINING spec file with it — they report a failed
+ * `before all` hook and never execute a single case. That is an infrastructure
+ * death reported as a wall of product failures, which is the most expensive
+ * shape a failure can have: it hides whatever real defect was next in line.
+ *
+ * `reloadSession` is the only way back, because it replaces the session rather
+ * than talking through it. The recovered browser is genuinely fresh — no
+ * storage, no document — which is exactly what the caller's cold path is about
+ * to rebuild anyway.
+ */
+async function navigateToEntryPointSurvivingSessionDeath(): Promise<void> {
+  try {
+    await browser.url('/');
+    return;
+  } catch (error: unknown) {
+    if (!isDeadSessionError(error)) throw error;
+  }
+  await browser.reloadSession();
+  await browser.url('/');
+}
+
 const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
   'web-navigation': {
     async prepareWorkspacePicker() {
       await browser.url('/');
     },
     async recoverApplicationSurface() {
-      await browser.url('/');
+      await navigateToEntryPointSurvivingSessionDeath();
     },
     async launch() {
       await browser.url('/');
@@ -163,11 +207,19 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
     async reloadCurrentSession() {
       // The E2E web build is served as static files without an SPA history
       // fallback. Reloading an editor route would therefore request that route
-      // from the server and return `Cannot GET ...`. A same-origin navigation
-      // through the app entry point rebuilds the web app while preserving this
-      // tab's sessionStorage, which is the lifecycle property this operation
-      // promises.
+      // from the server and return `Cannot GET ...`. Rebuild the document at
+      // the entry point, then restore the same client-side route through the
+      // browser history contract. This preserves both sessionStorage and the
+      // workspace the user was actually editing.
+      const current = new URL(await browser.getUrl());
+      const route = `${current.pathname}${current.search}${current.hash}`;
       await browser.url('/');
+      if (route !== '/') {
+        await browser.execute((path) => {
+          window.history.replaceState(null, '', path);
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }, route);
+      }
     },
     async close() {
       await browser.deleteSession();

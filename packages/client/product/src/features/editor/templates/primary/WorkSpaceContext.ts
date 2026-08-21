@@ -13,8 +13,12 @@ export interface AiTask {
   readonly messages: ReadonlyArray<AiChatMessage>;
 }
 
+/**
+ * What the work space shows. Tokens has no surface dimension here: the aside
+ * always holds the single Tokens panel, not a second view mode of this region.
+ */
 export type WorkSpaceView =
-  | { readonly kind: 'variables' }
+  | { readonly kind: 'tokens' }
   | { readonly kind: 'chat'; readonly taskId: string };
 
 export interface WorkSpaceValue {
@@ -23,7 +27,8 @@ export interface WorkSpaceValue {
   readonly tasks: ReadonlyArray<AiTask>;
   createTask(): void;
   selectTask(taskId: string): void;
-  showVariables(): void;
+  /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
+  showTokens(): void;
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   removeTask(taskId: string): void;
@@ -42,7 +47,7 @@ export function useWorkSpaceValue({
   toggle,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
-  const [view, setView] = useState<WorkSpaceView>({ kind: 'variables' });
+  const [view, setView] = useState<WorkSpaceView>({ kind: 'tokens' });
 
   const ensureOpen = useCallback(() => {
     if (!open) toggle();
@@ -68,12 +73,12 @@ export function useWorkSpaceValue({
     [ensureOpen, tasks],
   );
 
-  const showVariables = useCallback(() => {
-    if (open && view.kind === 'variables') {
+  const showTokens = useCallback(() => {
+    if (open && view.kind === 'tokens') {
       toggle();
       return;
     }
-    setView({ kind: 'variables' });
+    setView({ kind: 'tokens' });
     ensureOpen();
   }, [ensureOpen, open, toggle, view.kind]);
 
@@ -116,7 +121,7 @@ export function useWorkSpaceValue({
       setView(
         fallback
           ? { kind: 'chat', taskId: fallback.id }
-          : { kind: 'variables' },
+          : { kind: 'tokens' },
       );
     },
     [tasks, view],
@@ -155,7 +160,7 @@ export function useWorkSpaceValue({
       tasks,
       createTask,
       selectTask,
-      showVariables,
+      showTokens,
       renameTask,
       duplicateTask,
       removeTask,
@@ -167,7 +172,7 @@ export function useWorkSpaceValue({
       tasks,
       createTask,
       selectTask,
-      showVariables,
+      showTokens,
       renameTask,
       duplicateTask,
       removeTask,

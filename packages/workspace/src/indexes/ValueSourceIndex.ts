@@ -1,105 +1,134 @@
-import type { NodeLifecycleHooks } from '@repo/engine/scene';
-import type { SceneGraph } from '@repo/engine/scene';
-import { getOrCreateSet } from '@repo/engine/scene';
-import { findReferences } from '@repo/engine/variables';
+import {
+  getOrCreateSet,
+  sceneTargetKey,
+  type NodeLifecycleHooks,
+  type SceneGraph,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import {
+  bindingTargetKey,
+  parseBindingTargetKey,
+  propertyTargetToBindingTarget,
+  valueSourceReferences,
+  type BindingTarget,
+} from '@repo/engine/tokens';
+import type { BaseNode, ValueSource } from '@repo/engine/nodes';
+import type { PropertySourceDiagnostics } from './PropertySourceDiagnostics';
 
-export interface BoundNodeRef {
-  pageId: string;
-  nodeId: string;
+/** Exact authored-source slot, including virtual instance-layer ownership. */
+export interface ConsumerAddress {
+  readonly pageId: string;
+  readonly sceneTarget: SceneTarget;
+  readonly bindingTarget: BindingTarget;
+}
+
+interface IndexedConsumer {
+  readonly address: ConsumerAddress;
+  readonly source: ValueSource;
+  readonly paths: ReadonlySet<string>;
+}
+
+/** Collision-safe stable identity shared by index, propagation and diagnostics. */
+export function consumerAddressKey(address: ConsumerAddress): string {
+  return JSON.stringify([
+    address.pageId,
+    sceneTargetKey(address.sceneTarget),
+    bindingTargetKey(address.bindingTarget),
+  ]);
 }
 
 /**
- * Auto-maintained reverse index: variablePath → which nodes reference it.
+ * Auto-maintained reverse index: tokenPath → exact authored-source slots.
  * Stays in sync via NodeLifecycleHooks attached to each page's SceneGraph.
  *
  * A node carries a `valueSources.sources` bag where each entry holds a source
- * STRING that may reference 0..n variables: a pure binding references exactly
+ * STRING that may reference 0..n tokens: a pure binding references exactly
  * one (`{spacing.base}`), an expression references several (`{a} * {b}`), and
  * a literal references none (`1rem`). Every referenced path is extracted from
- * each source via `findReferences` and tracked independently.
+ * each source through the canonical ValueSource traversal and tracked
+ * independently.
  *
- * Maintains two maps:
- *   - `index`: `variablePath → BoundNodeRef[]` (forward lookup)
- *   - `pathsByNode`: `"pageId:nodeId" → Set<variablePath>` (reverse lookup
- *      so `untrackNode` is O(paths-on-this-node), not O(all-paths)).
+ * `consumerKeysByNode` is the bounded reverse lookup used for node/page
+ * removal; ordinary propagation never scans the scene graph.
  */
 export class ValueSourceIndex {
-  private index = new Map<string, BoundNodeRef[]>();
-  private pathsByNode = new Map<string, Set<string>>();
+  private consumersByPath = new Map<string, Map<string, ConsumerAddress>>();
+  private consumersByKey = new Map<string, IndexedConsumer>();
+  private consumerKeysByNode = new Map<string, Set<string>>();
+  private readonly diagnostics: PropertySourceDiagnostics | undefined;
+
+  constructor(diagnostics?: PropertySourceDiagnostics) {
+    this.diagnostics = diagnostics;
+  }
 
   private nodeKey(pageId: string, nodeId: string): string {
-    return `${pageId}:${nodeId}`;
-  }
-
-  track(variablePath: string, pageId: string, nodeId: string): void {
-    let refs = this.index.get(variablePath);
-    if (!refs) {
-      refs = [];
-      this.index.set(variablePath, refs);
-    }
-    if (!refs.some((r) => r.pageId === pageId && r.nodeId === nodeId)) {
-      refs.push({ pageId, nodeId });
-    }
-    const key = this.nodeKey(pageId, nodeId);
-    getOrCreateSet(this.pathsByNode, key).add(variablePath);
-  }
-
-  untrack(variablePath: string, pageId: string, nodeId: string): void {
-    const refs = this.index.get(variablePath);
-    if (!refs) return;
-    const idx = refs.findIndex((r) => r.pageId === pageId && r.nodeId === nodeId);
-    if (idx !== -1) refs.splice(idx, 1);
-    if (refs.length === 0) this.index.delete(variablePath);
-    const key = this.nodeKey(pageId, nodeId);
-    const paths = this.pathsByNode.get(key);
-    if (paths) {
-      paths.delete(variablePath);
-      if (paths.size === 0) this.pathsByNode.delete(key);
-    }
+    return JSON.stringify([pageId, nodeId]);
   }
 
   untrackNode(pageId: string, nodeId: string): void {
     const key = this.nodeKey(pageId, nodeId);
-    const paths = this.pathsByNode.get(key);
-    if (!paths) return;
-    for (const path of paths) {
-      const refs = this.index.get(path);
-      if (!refs) continue;
-      const idx = refs.findIndex((r) => r.pageId === pageId && r.nodeId === nodeId);
-      if (idx !== -1) refs.splice(idx, 1);
-      if (refs.length === 0) this.index.delete(path);
+    for (const consumerKey of this.consumerKeysByNode.get(key) ?? []) {
+      this.untrackConsumer(consumerKey);
     }
-    this.pathsByNode.delete(key);
+    this.consumerKeysByNode.delete(key);
   }
 
-  getNodesForVariable(variablePath: string): readonly BoundNodeRef[] {
-    return this.index.get(variablePath) ?? [];
+  getConsumersForToken(tokenPath: string): readonly ConsumerAddress[] {
+    return [...(this.consumersByPath.get(tokenPath)?.entries() ?? [])]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, address]) => address);
+  }
+
+  getAllConsumers(): readonly ConsumerAddress[] {
+    return [...this.consumersByKey]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([, consumer]) => consumer.address);
+  }
+
+  /** Bounded exact-owner lookup used by composite propagation diagnostics. */
+  getConsumersForSceneTarget(
+    pageId: string,
+    sceneTarget: SceneTarget,
+  ): readonly ConsumerAddress[] {
+    const ownerId =
+      sceneTarget.kind === 'node' ? sceneTarget.nodeId : sceneTarget.instanceId;
+    const targetKey = sceneTargetKey(sceneTarget);
+    return [
+      ...(this.consumerKeysByNode.get(this.nodeKey(pageId, ownerId)) ?? []),
+    ]
+      .sort((left, right) => left.localeCompare(right))
+      .flatMap((key) => {
+        const consumer = this.consumersByKey.get(key);
+        return consumer &&
+          sceneTargetKey(consumer.address.sceneTarget) === targetKey
+          ? [consumer.address]
+          : [];
+      });
+  }
+
+  getSource(address: ConsumerAddress): ValueSource | undefined {
+    return this.consumersByKey.get(consumerAddressKey(address))?.source;
   }
 
   clear(): void {
-    this.index.clear();
-    this.pathsByNode.clear();
+    this.consumersByPath.clear();
+    this.consumersByKey.clear();
+    this.consumerKeysByNode.clear();
   }
 
   /** Full rebuild for a page — scan all nodes in the graph. */
   rebuildPage(pageId: string, graph: SceneGraph): void {
     this.removePage(pageId);
     for (const [, node] of graph.getAllNodes()) {
-      if (node.components.valueSources) {
-        for (const path of this.referencedPaths(node.components.valueSources.sources)) {
-          this.track(path, pageId, node.id);
-        }
-      }
+      this.reconcileConsumersForNode(pageId, node);
     }
   }
 
   /** Remove all entries for a page (when page is deleted). */
   removePage(pageId: string): void {
-    const prefix = `${pageId}:`;
-    for (const key of [...this.pathsByNode.keys()]) {
-      if (!key.startsWith(prefix)) continue;
-      const nodeId = key.slice(prefix.length);
-      this.untrackNode(pageId, nodeId);
+    for (const address of this.getAllConsumers()) {
+      if (address.pageId !== pageId) continue;
+      this.untrackConsumer(consumerAddressKey(address));
     }
   }
 
@@ -107,53 +136,138 @@ export class ValueSourceIndex {
    * Create lifecycle hooks that keep the index in sync for a given pageId.
    * Fed to `SceneGraph.setHooks` by the enclosing WorkspaceDoc.
    */
-  createHooksForPage(pageId: string, getGraph: () => SceneGraph): NodeLifecycleHooks {
+  createHooksForPage(
+    pageId: string,
+    getGraph: () => SceneGraph,
+  ): NodeLifecycleHooks {
     return {
       onNodeAdded: (node) => {
-        if (node.components.valueSources) {
-          for (const path of this.referencedPaths(node.components.valueSources.sources)) {
-            this.track(path, pageId, node.id);
-          }
-        }
+        this.reconcileConsumersForNode(pageId, node);
       },
       onNodeRemoved: (nodeId) => {
         this.untrackNode(pageId, nodeId);
       },
       onComponentChanged: (nodeId, componentKey) => {
-        if (componentKey !== 'valueSources') return;
-        // Diff-based update — wipe-and-rebuild would briefly leave the index
-        // in a broken state visible to any synchronous observer running in
-        // the same fan-out. Compute (oldPaths, newPaths) and apply only the
-        // delta.
-        const key = this.nodeKey(pageId, nodeId);
-        const oldPaths = this.pathsByNode.get(key) ?? new Set<string>();
+        if (
+          componentKey !== 'valueSources' &&
+          componentKey !== 'instanceOverrides'
+        ) {
+          return;
+        }
         const graph = getGraph();
         const currentNode = graph.getNode(nodeId);
-        const newPaths = currentNode?.components.valueSources
-          ? this.referencedPaths(currentNode.components.valueSources.sources)
-          : new Set<string>();
-        for (const path of oldPaths) {
-          if (!newPaths.has(path)) this.untrack(path, pageId, nodeId);
-        }
-        for (const path of newPaths) {
-          if (!oldPaths.has(path)) this.track(path, pageId, nodeId);
-        }
+        if (currentNode) this.reconcileConsumersForNode(pageId, currentNode);
       },
     };
   }
 
-  /**
-   * Every variable path referenced by any source in the bag, deduplicated.
-   * A source that mentions the same path twice (`{a} + {a}`) yields it once;
-   * a reference-free source (`1rem`, `25 + 3`) contributes nothing.
-   */
-  private referencedPaths(sources: Record<string, { source: string }>): Set<string> {
-    const paths = new Set<string>();
-    for (const entry of Object.values(sources)) {
-      for (const path of findReferences(entry.source)) {
-        paths.add(path);
+  private reconcileConsumersForNode(pageId: string, node: BaseNode): void {
+    const nodeId = node.id;
+    const ownerKey = this.nodeKey(pageId, nodeId);
+    const previousKeys = new Set(this.consumerKeysByNode.get(ownerKey) ?? []);
+    const next = new Map<string, IndexedConsumer>();
+    for (const [bindingKey, source] of Object.entries(
+      node.components.valueSources?.sources ?? {},
+    )) {
+      let bindingTarget: BindingTarget;
+      try {
+        bindingTarget = parseBindingTargetKey(bindingKey);
+      } catch {
+        continue;
+      }
+      const address: ConsumerAddress = {
+        pageId,
+        sceneTarget: { kind: 'node', nodeId },
+        bindingTarget,
+      };
+      next.set(consumerAddressKey(address), {
+        address,
+        source,
+        paths: new Set(valueSourceReferences(source)),
+      });
+    }
+    for (const override of node.components.instanceOverrides?.properties ??
+      []) {
+      if (
+        override.value.kind !== 'value' ||
+        override.value.valueSource === undefined
+      ) {
+        continue;
+      }
+      const bindingTarget = propertyTargetToBindingTarget(override.property);
+      if (bindingTarget === null) continue;
+      const sceneTarget: SceneTarget =
+        override.layerPath.length === 0
+          ? { kind: 'node', nodeId }
+          : {
+              kind: 'instance-layer',
+              instanceId: nodeId,
+              layerPath: override.layerPath,
+            };
+      const address: ConsumerAddress = {
+        pageId,
+        sceneTarget,
+        bindingTarget,
+      };
+      next.set(consumerAddressKey(address), {
+        address,
+        source: override.value.valueSource,
+        paths: new Set(valueSourceReferences(override.value.valueSource)),
+      });
+    }
+    for (const key of previousKeys) {
+      if (!next.has(key)) this.untrackConsumer(key);
+    }
+    for (const [key, consumer] of next) {
+      const previous = this.consumersByKey.get(key);
+      if (
+        previous &&
+        previous.source === consumer.source &&
+        setsEqual(previous.paths, consumer.paths)
+      ) {
+        continue;
+      }
+      if (previous) this.untrackConsumer(key);
+      this.consumersByKey.set(key, consumer);
+      this.diagnostics?.consumerTracked(consumer.address, consumer.source);
+      getOrCreateSet(this.consumerKeysByNode, ownerKey).add(key);
+      for (const path of consumer.paths) {
+        let consumers = this.consumersByPath.get(path);
+        if (!consumers) {
+          consumers = new Map();
+          this.consumersByPath.set(path, consumers);
+        }
+        consumers.set(key, consumer.address);
       }
     }
-    return paths;
   }
+
+  private untrackConsumer(key: string): void {
+    const consumer = this.consumersByKey.get(key);
+    if (!consumer) return;
+    this.diagnostics?.consumerUntracked(consumer.address);
+    for (const path of consumer.paths) {
+      const consumers = this.consumersByPath.get(path);
+      consumers?.delete(key);
+      if (consumers?.size === 0) this.consumersByPath.delete(path);
+    }
+    this.consumersByKey.delete(key);
+    const nodeId =
+      consumer.address.sceneTarget.kind === 'node'
+        ? consumer.address.sceneTarget.nodeId
+        : consumer.address.sceneTarget.instanceId;
+    const ownerKey = this.nodeKey(consumer.address.pageId, nodeId);
+    const ownerConsumers = this.consumerKeysByNode.get(ownerKey);
+    ownerConsumers?.delete(key);
+    if (ownerConsumers?.size === 0) this.consumerKeysByNode.delete(ownerKey);
+  }
+}
+
+function setsEqual(
+  left: ReadonlySet<string>,
+  right: ReadonlySet<string>,
+): boolean {
+  return (
+    left.size === right.size && [...left].every((value) => right.has(value))
+  );
 }

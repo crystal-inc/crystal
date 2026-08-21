@@ -15,7 +15,7 @@ function makeDirty(over: Partial<DirtyFlags> = {}): DirtyFlags {
     background: false,
     cursor: false,
     editing: false,
-    variables: false,
+    tokens: false,
     presence: false,
     ...over,
   };

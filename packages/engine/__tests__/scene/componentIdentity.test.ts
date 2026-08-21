@@ -77,7 +77,7 @@ describe('persistent component identity', () => {
 
     const snapshot = encodeNativeSceneSnapshot(graph, [instance.id]);
 
-    expect(snapshot.schemaVersion).toBe(3);
+    expect(snapshot.schemaVersion).toBe(4);
     expect(snapshot.nodes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({

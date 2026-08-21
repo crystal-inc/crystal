@@ -63,6 +63,7 @@ catalogs:
   testing:
     vitest: ^3.2.1
     jsdom: ^29.0.1
+    "@types/jsdom": ^30.0.0
     fast-check: ^4.7.0
     "@fast-check/vitest": ^0.3.0
     "@testing-library/react": ^16.1.0

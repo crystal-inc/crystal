@@ -13,11 +13,11 @@ Use this skill proactively during development when you encounter patterns where 
 
 **Invoke this skill when you detect:**
 
-- **Serialization pairs**: `encode`/`decode`, `serialize`/`deserialize`, `toJSON`/`fromJSON`, `pack`/`unpack` (e.g. `serializeVariableStore` / `deserializeVariableStore`, `graph.snapshot()` / `graph.restore()`)
+- **Serialization pairs**: `encode`/`decode`, `serialize`/`deserialize`, `toJSON`/`fromJSON`, `pack`/`unpack` (e.g. `serializeTokenStore` / `prepareTokenStoreImport`, `graph.snapshot()` / `graph.restore()`)
 - **Parsers**: expression parsers, DTCG flattening/unflattening, color space conversion
 - **Normalization**: `normalize`, `sanitize`, `canonicalize`, `format`
-- **Validators**: `canAcceptChild`, `canBindVariable`, `isInertContainer`, `hasComponent`
-- **Data structures**: `SceneGraph` CRUD, `VariableStore` mutations, observer pipelines
+- **Validators**: `canAcceptChild`, `canBindToken`, `isInertContainer`, `hasComponent`
+- **Data structures**: `SceneGraph` CRUD, `TokenStore` mutations, observer pipelines
 - **Geometry / algorithms**: `resizeScope`, `rotateScope`, `hitTest`, `findFrameAtPoint`, coordinate conversions
 - **State machines**: any stateful object with invariants (`SceneGraph`, selection store, renderer shape map)
 
@@ -27,8 +27,8 @@ Use this skill proactively during development when you encounter patterns where 
 |---------|----------|----------|
 | encode/decode pair (`serialize`/`deserialize`, snapshot/restore) | Roundtrip | HIGH |
 | Pure function (geometry, coordinate conversion) | Multiple | HIGH |
-| Stateful mutation sequence (`SceneGraph` ops, `VariableStore`) | Invariants after every step | HIGH |
-| Validator (`canAcceptChild`, `canBindVariable`) | Monotone / composable | MEDIUM |
+| Stateful mutation sequence (`SceneGraph` ops, `TokenStore`) | Invariants after every step | HIGH |
+| Validator (`canAcceptChild`, `canBindToken`) | Monotone / composable | MEDIUM |
 | Sorting / reorder | Idempotence + membership preservation | MEDIUM |
 | Normalization (color spaces, path resolution) | Idempotence | MEDIUM |
 | Factory (`createNode`, `createInstance`) | Output invariants | LOW |
@@ -92,7 +92,7 @@ TASK: Need library reference
 
 When you detect a high-value pattern while writing tests, **offer PBT as an option**:
 
-> "I notice `serializeVariableStore` / `deserializeVariableStore` is a serialization pair. Property-based testing with a roundtrip property would provide stronger coverage than example tests. Want me to use that approach?"
+> "I notice `serializeTokenStore` / `prepareTokenStoreImport` is a serialization pair. Property-based testing with a roundtrip property would provide stronger coverage than example tests. Want me to use that approach?"
 
 **This codebase already uses fast-check** — be direct rather than asking:
 

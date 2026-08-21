@@ -13,7 +13,7 @@ describe('Panel.Provider', () => {
     const value: PanelContextValue = {
       state: {
         collapsed: false,
-        width: 321,
+        size: 321,
         side: 'right',
         offset: 17,
         topOffset: 42,
@@ -22,7 +22,7 @@ describe('Panel.Provider', () => {
         toggle: vi.fn(),
         resize: vi.fn(),
       },
-      meta: { minWidth: 200, maxWidth: 600 },
+      meta: { minSize: 200, maxSize: 600 },
     };
 
     render(

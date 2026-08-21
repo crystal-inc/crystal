@@ -1361,7 +1361,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
             marks: [
               {
                 type: 'fontWeight',
-                attrs: { value: 700, variableRef: null },
+                attrs: { value: 700, tokenRef: null },
               },
             ],
           },
@@ -1388,7 +1388,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
               marks: [
                 {
                   type: 'fontWeight',
-                  attrs: { value: 700, variableRef: null },
+                  attrs: { value: 700, tokenRef: null },
                 },
               ],
               text: 'Escape keeps me bold',

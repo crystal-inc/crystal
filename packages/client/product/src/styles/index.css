@@ -379,7 +379,7 @@
  * Single source of truth for the "selected toolbar tool" look. Reuse
  * wherever a control surface should communicate "active, primary action":
  * toolbar buttons (Button.tsx, Menu.tsx), status badges (SetRow Active),
- * variable-set selection chip, etc. Apply class `primary-pill` to swap a
+ * Token Set selection chip, etc. Apply class `primary-pill` to swap a
  * 3-line inline style for a single token.
  */
 .primary-pill {

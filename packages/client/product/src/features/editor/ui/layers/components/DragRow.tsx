@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import { DraggableRow } from '@/shared/components/DraggableRow';
+import { layerRowIndent } from '../layerRowMetrics';
 import { LayersRow } from './Row';
 
 export interface LayersDragRowProps {
@@ -32,7 +33,7 @@ export const LayersDragRow = memo(function LayersDragRow({
     <DraggableRow
       id={nodeId}
       dataAttribute='data-layer-id'
-      depth={depth}
+      indent={layerRowIndent(depth)}
       insertLineBefore={insertLineBefore}
       insertLineAfter={insertLineAfter}
     >

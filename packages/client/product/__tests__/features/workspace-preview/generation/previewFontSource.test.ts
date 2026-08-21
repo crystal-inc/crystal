@@ -33,7 +33,7 @@ describe('editorPreviewFontSource', () => {
                   marks: [
                     {
                       type: 'fontFamily',
-                      attrs: { value: 'Roboto', variableRef: null },
+                      attrs: { value: 'Roboto', tokenRef: null },
                     },
                   ],
                 },

@@ -82,24 +82,24 @@ export function convertText(node: WebTextNode): TextComponent {
     canonicalizeTextFontSize(node.text.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   const colorHex = rgbaToHex({ r: color.r, g: color.g, b: color.b, a: color.a });
 
-  const marks: { type: string; attrs: { value: unknown; variableRef: null } }[] = [
-    { type: 'fontSize', attrs: { value: fontSize, variableRef: null } },
-    { type: 'fontFamily', attrs: { value: resolveAvailableFontFamily(fontFamily), variableRef: null } },
-    { type: 'color', attrs: { value: colorHex, variableRef: null } },
+  const marks: { type: string; attrs: { value: unknown; tokenRef: null } }[] = [
+    { type: 'fontSize', attrs: { value: fontSize, tokenRef: null } },
+    { type: 'fontFamily', attrs: { value: resolveAvailableFontFamily(fontFamily), tokenRef: null } },
+    { type: 'color', attrs: { value: colorHex, tokenRef: null } },
   ];
   // Weight + italic recovered by the capture's computed-style pass (the extractor drops them);
   // omitted when default, so a bold heading no longer imports as regular.
-  if (fontWeight) marks.push({ type: 'fontWeight', attrs: { value: fontWeight, variableRef: null } });
-  if (fontStyle === 'italic') marks.push({ type: 'fontStyle', attrs: { value: 'italic', variableRef: null } });
+  if (fontWeight) marks.push({ type: 'fontWeight', attrs: { value: fontWeight, tokenRef: null } });
+  if (fontStyle === 'italic') marks.push({ type: 'fontStyle', attrs: { value: 'italic', tokenRef: null } });
   // The contract carries lineHeight/letterSpacing as `{ unit: 'px'|'percent', value }`,
   // which is already a valid engine tagged-dimension value — pass it through.
-  if (lineHeight) marks.push({ type: 'lineHeight', attrs: { value: lineHeight, variableRef: null } });
-  if (letterSpacing) marks.push({ type: 'letterSpacing', attrs: { value: letterSpacing, variableRef: null } });
+  if (lineHeight) marks.push({ type: 'lineHeight', attrs: { value: lineHeight, tokenRef: null } });
+  if (letterSpacing) marks.push({ type: 'letterSpacing', attrs: { value: letterSpacing, tokenRef: null } });
   if (textDecoration && textDecoration !== 'none') {
-    marks.push({ type: 'textDecoration', attrs: { value: textDecoration, variableRef: null } });
+    marks.push({ type: 'textDecoration', attrs: { value: textDecoration, tokenRef: null } });
   }
   if (textCase && textCase !== 'none') {
-    marks.push({ type: 'textCase', attrs: { value: textCase, variableRef: null } });
+    marks.push({ type: 'textCase', attrs: { value: textCase, tokenRef: null } });
   }
 
   const fragment = buildTextDocFragment([

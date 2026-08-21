@@ -118,6 +118,159 @@ async function readUiAutomatorChecked(
   );
 }
 
+/** The label-able form controls a `<label>` can name in this product. */
+const LABELLABLE_CONTROLS = ["input", "select", "textarea"] as const;
+
+function xpathStringLiteral(value: string): string {
+  // An XPath 1.0 string literal has no escape sequence, so a name carrying the
+  // quote character it would be written with has nowhere to go. Refusing is
+  // loud; interpolating anyway (which WDIO's own `aria/` expansion does)
+  // silently builds a selector that means something else.
+  if (value.includes('"')) {
+    throw new Error(
+      'Web accessible names cannot contain a double quote (U+0022)',
+    );
+  }
+  return `"${value}"`;
+}
+
+/**
+ * WDIO's `aria/<name>` union, written out here so two of its clauses can stop
+ * being quadratic.
+ *
+ * `aria/` is not a driver capability and not the accessible-name algorithm — it
+ * is a fixed XPath union that WDIO expands CLIENT-SIDE and sends as one
+ * `browsingContext.locateNodes`. Two of its fourteen clauses ask their question
+ * the expensive way round:
+ *
+ *     .//*[@aria-labelledby=(//*[normalize-space(text()) = "X"]/@id)]
+ *
+ * `.//*` walks every element in the document, and for each one the predicate
+ * re-runs the whole-document `//*[normalize-space(text()) = "X"]` scan: XPath
+ * 1.0 equality compares two node-SETS, so both sides are materialised before
+ * the comparison and no engine hoists the constant right-hand side out of the
+ * loop. On this editor's DOM — ~2300 elements, of which ONE carries an
+ * `aria-labelledby` and none an `aria-describedby` — that is roughly five
+ * million string normalisations to reach at most one node. Measured over a
+ * `tokens.apply-targets` run: 148 of these cost a median 444ms each and 53s in
+ * total, against 4ms for the equally-shaped label supplement below.
+ *
+ * That is not merely slow. A lookup is how the harness observes ANYTHING, so
+ * one spec file issues thousands of them, and repeatedly one such command came
+ * back never at all: WDIO abandoned it after its 60s BiDi response timeout and
+ * every BiDi command afterwards answered `invalid session id`, which
+ * `browser.execute` has no Classic fallback for, so the rest of the file died.
+ * Across fourteen recorded deaths the abandoned command was this clause every
+ * time and never once the cheap query issued alongside it, so its DURATION is
+ * the exposure.
+ *
+ * The repair is one extra predicate per offending clause. An element carrying no
+ * `aria-labelledby` attribute cannot satisfy an equality against it — an empty
+ * node-set compares false to anything in XPath 1.0 — so testing for the
+ * attribute FIRST discards exactly the candidates the equality was going to
+ * discard, and the union's node-set is unchanged. What it finds, and the "found
+ * 2" it refuses to guess past, are the same as before; only the arithmetic is
+ * different.
+ *
+ * Every other clause is WDIO's, verbatim, including the accessible-name step it
+ * implements. The name is routed through {@link xpathStringLiteral}, which
+ * `aria/` does not do — a name carrying a double quote now fails loudly here too
+ * instead of silently becoming a different selector.
+ */
+function webAccessibleNameSelector(name: string): string {
+  const literal = xpathStringLiteral(name);
+  return [
+    // The name comes from another element via aria-labelledby.
+    // https://www.w3.org/TR/accname-1.1/#step2B
+    `.//*[@aria-labelledby][@aria-labelledby=(//*[normalize-space(text()) = ${literal}]/@id)]`,
+    // …and the same relation through aria-describedby, which WDIO also treats
+    // as naming. Kept because dropping a clause would change what the lookup
+    // finds; guarded for the same reason as its twin.
+    `.//*[@aria-describedby][@aria-describedby=(//*[normalize-space(text()) = ${literal}]/@id)]`,
+    // The element carries the name itself.
+    // https://www.w3.org/TR/accname-1.1/#step2C
+    `.//*[@aria-label = ${literal}]`,
+    // input and textarea named by an associated label. `select` is absent here
+    // exactly as it is in WDIO — that gap is what `labelledControlSelector`
+    // makes up.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//input[@id = (//label[normalize-space() = ${literal}]/@for)]`,
+    `.//textarea[@id = (//label[normalize-space() = ${literal}]/@for)]`,
+    // input and textarea named by the label that wraps them — the label's
+    // DIRECT text only, which is the other half of what the supplement covers.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//input[ancestor::label[normalize-space(text()) = ${literal}]]`,
+    `.//textarea[ancestor::label[normalize-space(text()) = ${literal}]]`,
+    // The name comes from a placeholder.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//input[@placeholder=${literal}]`,
+    `.//textarea[@placeholder=${literal}]`,
+    `.//input[@aria-placeholder=${literal}]`,
+    `.//textarea[@aria-placeholder=${literal}]`,
+    // The name comes from a title.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//*[not(self::label)][@title=${literal}]`,
+    // An image named by its alt text.
+    // https://www.w3.org/TR/accname-1.1/#step2D
+    `.//img[@alt=${literal}]`,
+    // The name is the element's own text content.
+    // https://www.w3.org/TR/accname-1.1/#step2G
+    `.//*[not(self::label)][normalize-space(text()) = ${literal}]`,
+  ].join(' | ');
+}
+
+/**
+ * The clauses WDIO's `aria/` is MISSING, for a control named by a `<label>`.
+ *
+ * `aria/` is not the accessible-name algorithm — it is a fixed XPath union, and
+ * it falls short of HTML's two ways of naming a control by a label.
+ *
+ * WRAPPING. Its only wrapping-label clause reads the label's DIRECT text nodes:
+ *
+ *     .//input[ancestor::label[normalize-space(text()) = "Value"]]
+ *
+ * The product writes `<label><span>Value</span><input/></label>`, which this
+ * repo's own testing conventions name as THE way to give an input an accessible
+ * name without inventing a prop for it. That label has no direct text, so the
+ * clause misses, the union falls through to its text-content clause, and the
+ * lookup answers with the SPAN. A caller then clicks the span — which does move
+ * focus into the input — and waits for the SPAN to hold focus, which it never
+ * will. It hangs rather than fails.
+ *
+ * ASSOCIATED. Its `<label for>` clauses name `input` and `textarea` and stop
+ * there, so a `<select>` associated the same way is reachable by no clause at
+ * all. The Token modal's composite fields are written exactly that way — a
+ * shadow's `Type` and `Blend mode` are `<select>`s under `<label for>` — and
+ * before this clause existed the kit could author every scalar type and then
+ * find nothing named `Type` when it reached the first composite one.
+ *
+ * The product is correct and the tool is incomplete, so the shortfall is made up
+ * here. Putting an `aria-label` on an already-correctly-named control would be
+ * the tail wagging the dog, and it would have to be done once per field forever.
+ *
+ * Three clauses, because one string cannot say three things:
+ *
+ * - the wrapping label's WHOLE text equals the name — which covers a name
+ *   sitting in a nested `<span>`, and one split across several elements;
+ * - some element inside the wrapping label has exactly that text — which covers
+ *   a label wrapping a native `<select>`, whose `<option>` text would otherwise
+ *   be concatenated into the label's string value and equal nothing;
+ * - the control's `id` is the `for` of a label with that text — the associated
+ *   form, which is how a field states its name when the label cannot enclose it.
+ *
+ * They overlap, and that costs nothing: an XPath union evaluates to a node-SET,
+ * so a control several clauses reach is still returned once. A label carrying
+ * BOTH direct text and a span cannot match twice for the same reason.
+ */
+function labelledControlSelector(name: string): string {
+  const literal = xpathStringLiteral(name);
+  return LABELLABLE_CONTROLS.flatMap((control) => [
+    `.//${control}[ancestor::label[normalize-space(.) = ${literal}]]`,
+    `.//${control}[ancestor::label[.//*[normalize-space(text()) = ${literal}]]]`,
+    `.//${control}[@id = (//label[normalize-space(.) = ${literal}]/@for)]`,
+  ]).join(" | ");
+}
+
 /**
  * A focused accessibility transport: how to build an accessible-name selector
  * and how to read a checkbox's checked state on that platform. Adding a target
@@ -126,6 +279,13 @@ async function readUiAutomatorChecked(
  */
 export interface LocatorStrategy {
   accessibleNameSelector(name: string): string;
+  /**
+   * The EXTRA query a form control named by a `<label>` — wrapping it, or
+   * associated by `for` — needs on this platform, or `null` where the
+   * platform's own name query already finds it. See
+   * {@link labelledControlSelector} for what web is missing.
+   */
+  labelledControlSelector(name: string): string | null;
   selectedMarkerSelector(): string;
   readonly accessibleNameAttribute: string;
   isChecked(element: WebdriverIO.Element): Promise<boolean>;
@@ -136,9 +296,12 @@ export interface LocatorStrategy {
 
 const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   // Web (live, proven): WAI-ARIA accessible-name query + the DOM `checked`
-  // property. Byte-identical to the pre-registry web behavior.
+  // property. The query is WDIO's own `aria/` union, expanded here so its two
+  // quadratic clauses can be made linear without changing what they match —
+  // see {@link webAccessibleNameSelector}.
   "web-aria": {
-    accessibleNameSelector: (name) => `aria/${name}`,
+    accessibleNameSelector: webAccessibleNameSelector,
+    labelledControlSelector,
     selectedMarkerSelector: () => '[role="treeitem"][aria-selected="true"]',
     accessibleNameAttribute: "aria-label",
     isChecked: readWebCheckboxChecked,
@@ -153,6 +316,8 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   "macos-xctest": {
     accessibleNameSelector: (name) =>
       `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`,
+    // The native trees expose a control's own name, so nothing is missing.
+    labelledControlSelector: () => null,
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "title",
     isChecked: readXcTestCheckboxValue,
@@ -168,6 +333,8 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   "ios-xctest": {
     accessibleNameSelector: (name) =>
       `-ios predicate string:name == '${escapeMac2PredicateString(name)}'`,
+    // The native trees expose a control's own name, so nothing is missing.
+    labelledControlSelector: () => null,
     selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "name",
     isChecked: readXcTestCheckboxValue,
@@ -183,6 +350,8 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   "android-uiautomator": {
     accessibleNameSelector: (name) =>
       `android=new UiSelector().description("${escapeUiAutomatorString(name)}")`,
+    // The native trees expose a control's own name, so nothing is missing.
+    labelledControlSelector: () => null,
     selectedMarkerSelector: () => "android=new UiSelector().selected(true)",
     accessibleNameAttribute: "content-desc",
     isChecked: readUiAutomatorChecked,
@@ -207,6 +376,21 @@ export function selectorForAccessibleName(
   name: string,
 ): string {
   return locatorStrategyFor(target, automationProfile).accessibleNameSelector(
+    name,
+  );
+}
+
+/**
+ * The extra query a form control named by a `<label>` needs — wrapping it or
+ * associated by `for` — or `null` where {@link selectorForAccessibleName}
+ * already reaches it.
+ */
+export function selectorForLabelledControlName(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): string | null {
+  return locatorStrategyFor(target, automationProfile).labelledControlSelector(
     name,
   );
 }
@@ -256,6 +440,34 @@ export function readElementSelected(
   return locatorStrategyFor(target, automationProfile).isSelected(element);
 }
 
+/**
+ * Merge the results of the selectors that together mean "named X", keeping the
+ * first occurrence of each element AS THE DRIVER IDENTIFIES IT.
+ *
+ * WebDriver says a driver hands back the same element id for the same node
+ * throughout a session, and where that holds this is the whole answer.
+ * Anything without an id — a test double — is passed through untouched rather
+ * than being collapsed with its neighbours.
+ *
+ * It is not the whole answer everywhere: see
+ * {@link dedupeElementsByNodeIdentity} for the driver that breaks the rule.
+ */
+export function dedupeElements<Element>(
+  elements: readonly Element[],
+): readonly Element[] {
+  const seen = new Set<string>();
+  const unique: Element[] = [];
+  for (const element of elements) {
+    const id = (element as { readonly elementId?: unknown }).elementId;
+    if (typeof id === "string") {
+      if (seen.has(id)) continue;
+      seen.add(id);
+    }
+    unique.push(element);
+  }
+  return unique;
+}
+
 export async function findAllByAccessibleName<Element>(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
@@ -264,6 +476,121 @@ export async function findAllByAccessibleName<Element>(
 ): Promise<readonly Element[]> {
   const selector = selectorForAccessibleName(target, automationProfile, name);
   return findAllElements(root, selector);
+}
+
+/**
+ * Everything named `name` — INCLUDING a form control named only by a `<label>`
+ * (wrapping it, or associated by `for`), which the platform's own name query
+ * cannot see on web (see {@link labelledControlSelector}).
+ *
+ * Both questions are asked together, the platform's own first, and the answers
+ * are merged: the supplement can only ever ADD to what the platform found. An
+ * element both reach appears once — {@link dedupeElements} recognises it by the
+ * element id WebDriver keeps stable for a node throughout a session.
+ *
+ * The result is deliberately UNFILTERED, because "which of these is the control"
+ * is a different question per caller: a property lookup keeps anything
+ * interactive (a button, a combobox, a role-bearing div), while
+ * {@link findAllFormControlsByAccessibleName} keeps only what a form control is.
+ */
+export async function findAllByAccessibleNameOrWrappingLabel(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  root: AccessibleNameSearchRoot<WebdriverIO.Element>,
+): Promise<readonly WebdriverIO.Element[]> {
+  const labelled = selectorForLabelledControlName(
+    target,
+    automationProfile,
+    name,
+  );
+  const [named, wrapped] = await Promise.all([
+    findAllByAccessibleName(target, automationProfile, name, root),
+    labelled === null
+      ? Promise.resolve<readonly WebdriverIO.Element[]>([])
+      : findAllElements<WebdriverIO.Element>(root, labelled),
+  ]);
+  return dedupeElementsByNodeIdentity([...named, ...wrapped]);
+}
+
+/**
+ * Collapse references that point at the SAME NODE, by asking the document.
+ *
+ * The element id is the cheap answer and it is tried first. It is also, on one
+ * driver here, the wrong one: the packaged macOS app's WebView mints a FRESH
+ * reference for every query, so the single `<input>` that both "named X" and
+ * "labelled X" reach comes back as two ids and reads as an ambiguity. Measured:
+ * 37 of the 38 remaining failures in one macOS run were a control reported
+ * twice — `<input> at 960,157 16x17 showing "48" AND <input> at 960,157 16x17
+ * showing "48"`, the same element to the pixel and to the digit.
+ *
+ * So the document is asked instead: `===` between two references is the only
+ * test of node identity that no driver can get wrong. It costs one round trip
+ * and is paid ONLY when the id pass leaves more than one candidate — which on a
+ * conformant driver is exactly when there is a real ambiguity to describe, and
+ * never on the common path.
+ *
+ * If the page cannot answer, the id-based result stands: a duplicate reported
+ * as an ambiguity is a bad message, but a lookup that throws where it used to
+ * work is worse.
+ */
+async function dedupeElementsByNodeIdentity(
+  elements: readonly WebdriverIO.Element[],
+): Promise<readonly WebdriverIO.Element[]> {
+  const byId = dedupeElements(elements);
+  if (byId.length <= 1) return byId;
+  try {
+    const firstOccurrences = await browser.execute((...nodes: unknown[]) => {
+      const seen: unknown[] = [];
+      const indexes: number[] = [];
+      nodes.forEach((node, index) => {
+        if (seen.some((other) => other === node)) return;
+        seen.push(node);
+        indexes.push(index);
+      });
+      return indexes;
+    }, ...(byId as unknown as unknown[]));
+    if (!Array.isArray(firstOccurrences)) return byId;
+    const distinct = firstOccurrences
+      .map((index) => byId[index])
+      .filter((element): element is WebdriverIO.Element => element !== undefined);
+    return distinct.length === 0 ? byId : distinct;
+  } catch {
+    return byId;
+  }
+}
+
+/**
+ * The FORM CONTROLS named `name` — an `input`, `select` or `textarea` and
+ * nothing else.
+ *
+ * For a caller that needs the ELEMENT rather than a `PropertyControl`, because
+ * it is going to choose an option through it or read its tag. The label text
+ * element that `aria/` answers with for a wrapping label is not a form control
+ * and drops out here, which is the whole point: without this the caller sees a
+ * `<span>`, or — once the supplement exists but is not asked for — nothing at
+ * all.
+ *
+ * Returns every match rather than asserting one, so the caller keeps its own
+ * "one or none" decision and the wording of its own error.
+ */
+export async function findAllFormControlsByAccessibleName(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  root: AccessibleNameSearchRoot<WebdriverIO.Element>,
+): Promise<readonly WebdriverIO.Element[]> {
+  const candidates = await findAllByAccessibleNameOrWrappingLabel(
+    target,
+    automationProfile,
+    name,
+    root,
+  );
+  const tags = await Promise.all(
+    candidates.map(async (element) => (await element.getTagName()).toLowerCase()),
+  );
+  const formControls: ReadonlySet<string> = new Set(LABELLABLE_CONTROLS);
+  return candidates.filter((_, index) => formControls.has(tags[index] ?? ""));
 }
 
 export async function findAllElements<Element>(

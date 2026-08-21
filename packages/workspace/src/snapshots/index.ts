@@ -3,7 +3,7 @@ export {
   type NativeSnapshotWorkspace,
 } from "./createWorkspaceFromNativeSnapshot";
 export {
-  identityKeyedVariableSet,
-  resourceShapeFromSet,
-  resourceVariablesFromSet,
-} from "./variableSetResourceShape";
+  identityKeyedTokenSet,
+  resourceShapeFromTokenSet,
+  resourceTokensFromSet,
+} from "./tokenSetResourceShape";
