@@ -594,14 +594,20 @@ describe('the port answers about the whole DOCUMENT, pages and all', () => {
     await applyPages([{ kind: 'delete-page', pageId: made }]);
     expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1']);
 
-    // And NOT four undo entries — none at all. Crystal's page REGISTRY is
-    // outside the UndoManager scope (`WorkspaceDoc` scopes each page's node map
-    // and not `yPages`), so no page operation anywhere in the product is
-    // undoable, sync's included. Stated here as the fact it is rather than left
-    // to be discovered: an incoming frame that makes a page and draws on it
-    // spends one undo entry for the content and none for the page, so undoing
-    // it leaves an empty page behind.
-    expect(doc.undo.undoStackLength).toBe(depth);
+    expect(doc.undo.undoStackLength).toBe(depth + 5);
+    expect(doc.undo.peekUndoLabel()).toBe('Sync');
+    await doc.undo.undoAsync();
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1', 'Explorations']);
+    await doc.undo.undoAsync();
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Explorations', 'Page 1']);
+    await doc.undo.undoAsync();
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1', 'Explorations']);
+    await doc.undo.undoAsync();
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1', 'Drafts']);
+    await doc.undo.undoAsync();
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1']);
+    for (let step = 0; step < 5; step += 1) await doc.undo.redoAsync();
+    expect(doc.getPages().map((page) => page.name)).toEqual(['Page 1']);
   });
 
   it('creates a page and the content on it inside ONE undo entry', async () => {
@@ -632,6 +638,11 @@ describe('the port answers about the whole DOCUMENT, pages and all', () => {
     // the frame gave it — nothing was matched up afterwards.
     const page = doc.getPage(pages[0]!.pageId)!;
     expect(page.sceneGraph.getNode(nodes[0]!.nodeId)?.name).toBe('Sketch');
+
+    await doc.undo.undoAsync();
+    expect(doc.getPage(pages[0]!.pageId)).toBeUndefined();
+    await doc.undo.redoAsync();
+    expect(doc.getPage(pages[0]!.pageId)?.sceneGraph.getNode(nodes[0]!.nodeId)?.name).toBe('Sketch');
   });
 
   it('takes a page away with everything on it', async () => {

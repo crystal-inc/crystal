@@ -67,6 +67,8 @@ export interface UndoEvent {
 /** Opaque identity for one exact undo/redo stack item owned by this document. */
 export interface HistoryReceipt {
   amend(amendment: HistoryAmendment): void;
+  /** Attach an effect that the owning action already applied. */
+  recordApplied(amendment: HistoryAmendment): void;
 }
 
 /** A late, untracked effect whose inverse travels with one history item. */
@@ -242,6 +244,11 @@ export class Undo {
           apply: () => runUntracked(amendment.apply),
           revert: () => runUntracked(amendment.revert),
         }),
+      recordApplied: (amendment: HistoryAmendment) =>
+        this.recordAppliedHistory(receipt, {
+          apply: () => runUntracked(amendment.apply),
+          revert: () => runUntracked(amendment.revert),
+        }),
     });
     const state: HistoryReceiptState = {
       currentItem: item,
@@ -265,6 +272,16 @@ export class Undo {
     }
     state.amendments.push(amendment);
     amendment.apply();
+  }
+
+  /** Attach a reversible effect whose forward half already happened in-action. */
+  private recordAppliedHistory(receipt: HistoryReceipt, amendment: HistoryAmendment): void {
+    const state = this.receiptStates.get(receipt);
+    if (!state) throw new Error('History receipt is not owned by this document');
+    if (!this.manager.undoStack.includes(state.currentItem)) {
+      throw new Error('History receipt does not refer to an applied undo item');
+    }
+    state.amendments.push(amendment);
   }
 
   /** Register a transient origin with the UndoManager so a transaction using

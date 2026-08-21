@@ -448,7 +448,7 @@ export function CanvasSyncPanel() {
                       {pairing.adoption !== null && <AdoptionSummary plan={pairing.adoption} />}
                       {pairing.cutProperties.length > 0 && (
                         <p className='opacity-70'>
-                          Not carried on any element:{' '}
+                          Not carried by this pairing:{' '}
                           {pairing.cutProperties.map((cut) => cut.property).join(', ')}.
                         </p>
                       )}

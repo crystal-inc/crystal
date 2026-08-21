@@ -63,6 +63,9 @@ export const MAX_RECORD_TEXT_LENGTH = 512;
  */
 export const STORED_PAIRING_VERSION = 2;
 
+/** Version of the parents-first create-seat ordering stored by the pairing. */
+export const CURRENT_SEAT_ORDER_VERSION = 2;
+
 /**
  * What each destination holds of one Crystal node.
  *
@@ -93,6 +96,8 @@ export interface NodeSyncState {
 /** One pairing, as the document remembers it. */
 export interface StoredPairing {
   readonly version: number;
+  /** Missing on legacy v2 records; normalized to `1` by the parser. */
+  readonly seatOrderVersion: 1 | typeof CURRENT_SEAT_ORDER_VERSION;
   /** The Crystal document this pairing binds. */
   readonly documentId: string;
   /** The destination — the client's declared host profile. */
@@ -247,6 +252,8 @@ function nodeSyncState(value: unknown): NodeSyncState | null {
 export function parseStoredPairing(value: unknown): StoredPairing | null {
   if (!isObject(value)) return null;
   if (value.version !== STORED_PAIRING_VERSION) return null;
+  const seatOrderVersion = value.seatOrderVersion === undefined ? 1 : value.seatOrderVersion;
+  if (seatOrderVersion !== 1 && seatOrderVersion !== CURRENT_SEAT_ORDER_VERSION) return null;
 
   const documentId = text(value.documentId);
   const target = text(value.target);
@@ -302,6 +309,7 @@ export function parseStoredPairing(value: unknown): StoredPairing | null {
 
   return {
     version: STORED_PAIRING_VERSION,
+    seatOrderVersion,
     documentId,
     target,
     fileKey,

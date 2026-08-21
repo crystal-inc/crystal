@@ -407,6 +407,18 @@ describe('what is cut is named', () => {
     });
   });
 
+  it('puts every designer-facing recorded cut on the pairing reply', async () => {
+    const { sync } = session();
+    const [reply] = await pair(sync, [observed('n1')]);
+
+    expect(pairedBody(reply).cutProperties.map((entry) => entry.property)).toEqual(
+      expect.arrayContaining([
+        'variable collections', 'variable values', 'image bytes',
+        'PNG export', 'JPEG export', 'SVG export', 'PDF export',
+      ]),
+    );
+  });
+
   it('names the two component losses once, before anyone wonders where they went', async () => {
     // The design-system half of the same promise. An override the registry
     // cannot carry, and a rebinding no host can perform, are both stated at

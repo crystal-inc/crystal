@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createMemorySyncRecordStore,
+  CURRENT_SEAT_ORDER_VERSION,
   MAX_RECORD_NODES,
   MAX_RECORD_TEXT_LENGTH,
   pairingRecordKey,
@@ -13,6 +14,7 @@ import {
 function record(overrides: Partial<StoredPairing> = {}): StoredPairing {
   return {
     version: STORED_PAIRING_VERSION,
+    seatOrderVersion: CURRENT_SEAT_ORDER_VERSION,
     documentId: 'doc-file',
     target: 'figma',
     fileKey: 'client-file',
@@ -49,6 +51,12 @@ describe('pairing record key', () => {
 describe('stored pairing, read back', () => {
   it('round-trips everything a restart needs', () => {
     expect(parseStoredPairing(JSON.parse(JSON.stringify(record())))).toEqual(record());
+  });
+
+  it('marks a record without a seat-order field as legacy', () => {
+    const { seatOrderVersion: _missing, ...legacy } = record();
+
+    expect(parseStoredPairing(legacy)?.seatOrderVersion).toBe(1);
   });
 
   it('keys what each destination holds by the destination, not by a boolean', () => {

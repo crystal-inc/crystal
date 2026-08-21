@@ -70,6 +70,7 @@ export {
   type WorkspaceDocOptions,
   type WorkspaceDocumentSnapshot,
   type WorkspaceFontResource,
+  type WorkspacePageHistorySnapshot,
 } from './doc/WorkspaceDoc';
 export {
   workspaceDbName,
@@ -95,7 +96,7 @@ export { WorkspacePage } from './doc/WorkspacePage';
  * under, which is `WorkspaceDoc.id` — needs these rather than three string
  * literals.
  */
-export { META, META_WORKSPACE_ID, META_WORKSPACE_NAME } from './doc/workspaceRoots';
+export { META, META_UPDATED_AT, META_WORKSPACE_ID, META_WORKSPACE_NAME } from './doc/workspaceRoots';
 export {
   PAGE_GROUP_COLORS,
   buildPageStripEntries,
