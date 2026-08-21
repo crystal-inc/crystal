@@ -480,7 +480,16 @@ const scalarSetter = (prop: string): ScalarSetter => {
   if (setter === undefined) {
     // characters (async setter) — no faithful converter yet, so degrade honestly
     // instead of writing garbage.
-    throw new Unavailable('text.setCharacters', 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
+    if (prop === 'characters') {
+      throw new Unavailable('text.setCharacters', 'figma', 'characters have no faithful figma scalar mapping yet');
+    }
+    // Preserve the adapter's typed security refusal for hostile prototype keys.
+    // They enter through the generic set-scalar/node.transform route, but must
+    // never be allowed to resolve through a dispatch object's prototype.
+    if (Object.hasOwn(Object.prototype, prop)) {
+      throw new Unavailable('node.transform', 'figma', `unsafe figma scalar "${prop}"`);
+    }
+    throw new Error(`unknown figma scalar "${prop}"`);
   }
   return setter;
 };

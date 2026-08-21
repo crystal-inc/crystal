@@ -449,6 +449,20 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect((failure as Unavailable).capability).toBe('text.setCharacters');
   });
 
+  it('does not mislabel an unknown scalar as the characters capability', async () => {
+    const fake = createFakeFigma();
+    const node = fake.makeNode('RECTANGLE');
+    const failure = await createFigmaBackend(fake.figma)
+      .commit('invalid unknown scalar', [
+        { kind: 'set-scalar', ref: nodeId(node.id), prop: 'bogus', value: 'hi' },
+      ])
+      .then(() => undefined, (cause: unknown) => cause);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(Unavailable);
+    expect((failure as Error).message).toContain('bogus');
+  });
+
   it('exposes the figma host on the universal surface', async () => {
     const { figma } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
