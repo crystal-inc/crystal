@@ -11,7 +11,7 @@ import {
 import { WorkspaceTesting } from "../../../../src/testing";
 import { candidateNode, EMPTY_RESOURCE_BUNDLE } from "../_fixtures";
 
-const EMPTY_SNAPSHOT = { schemaVersion: 1 as const, nodes: [], rootIds: [] };
+const EMPTY_SNAPSHOT = { schemaVersion: 3 as const, nodes: [], rootIds: [] };
 
 /**
  * A forest of insertNode operations, parents always before children. Ids are

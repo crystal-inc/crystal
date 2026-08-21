@@ -14,7 +14,10 @@
  * they grant.
  */
 
-import { describe, expect, it } from 'vitest';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CANVAS_SYNC_DESCRIPTION,
   canvasSyncFigmaOptions,
@@ -27,11 +30,43 @@ import {
   RELEASE_MARKERS,
   type FigmaArtifact,
 } from '../../figma-client/release';
+import {
+  buildCanvasSyncDistribution,
+  finalizeArtifact,
+  judgeArtifact,
+} from '../../figma-client/build';
 import { projectHostManifest } from '@crystal/universal-plugin/tooling';
+
+const temporaryRoots: string[] = [];
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await Promise.all(
+    temporaryRoots
+      .splice(0)
+      .map((root) => rm(root, { recursive: true, force: true })),
+  );
+});
+
+async function artifactDirectory(): Promise<{
+  readonly output: string;
+  readonly figma: string;
+}> {
+  const root = await mkdtemp(join(tmpdir(), 'canvas-sync-release-'));
+  temporaryRoots.push(root);
+  const output = join(root, 'generated');
+  const figma = join(output, 'figma');
+  await mkdir(figma, { recursive: true });
+  return { output, figma };
+}
 
 /** An artifact with nothing wrong with it, as the baseline every case varies. */
 function artifact(over: Partial<FigmaArtifact> = {}): FigmaArtifact {
-  return { manifest: { id: '1485687494525374295', name: 'Crystal' }, bundle: 'var a=1;', ...over };
+  return {
+    manifest: { id: '1485687494525374295', name: 'Crystal' },
+    bundle: 'var a=1;',
+    ...over,
+  };
 }
 
 /** The manifest the real build emits for one profile, with an assigned id. */
@@ -43,7 +78,8 @@ function projected(distribution: 'development' | 'public-community'): unknown {
       description: CANVAS_SYNC_DESCRIPTION,
       figma: canvasSyncFigmaOptions(distribution),
     });
-    if (!projection.ok) throw new Error(`the ${distribution} projection did not build`);
+    if (!projection.ok)
+      throw new Error(`the ${distribution} projection did not build`);
     return projection.manifest;
   } finally {
     if (prior === undefined) delete process.env.FIGMA_PLUGIN_ID;
@@ -57,11 +93,17 @@ describe('may this artifact be published', () => {
     // about the build script; this answers what these bytes ask Figma for. So a
     // profile that changes what it grants is re-judged by the check already
     // here, rather than by somebody remembering to widen a list.
-    const development = figmaArtifactRelease(artifact({ manifest: projected('development') }));
-    const release = figmaArtifactRelease(artifact({ manifest: projected('public-community') }));
+    const development = figmaArtifactRelease(
+      artifact({ manifest: projected('development') }),
+    );
+    const release = figmaArtifactRelease(
+      artifact({ manifest: projected('public-community') }),
+    );
 
     expect(development.publishable).toBe(false);
-    expect(development.refusals.map((refusal) => refusal.kind)).toContain('development-grant');
+    expect(development.refusals.map((refusal) => refusal.kind)).toContain(
+      'development-grant',
+    );
     expect(release.publishable).toBe(true);
     expect(release.refusals).toEqual([]);
   });
@@ -82,9 +124,13 @@ describe('may this artifact be published', () => {
         description: CANVAS_SYNC_DESCRIPTION,
         figma: canvasSyncFigmaOptions('public-community'),
       });
-      const verdict = figmaArtifactRelease(artifact({ manifest: projection.ok ? projection.manifest : {} }));
+      const verdict = figmaArtifactRelease(
+        artifact({ manifest: projection.ok ? projection.manifest : {} }),
+      );
 
-      expect(verdict.refusals.map((refusal) => refusal.kind)).toContain('unregistered-identity');
+      expect(verdict.refusals.map((refusal) => refusal.kind)).toContain(
+        'unregistered-identity',
+      );
     } finally {
       if (prior !== undefined) process.env.FIGMA_PLUGIN_ID = prior;
     }
@@ -93,7 +139,9 @@ describe('may this artifact be published', () => {
   it('names the key rather than reporting a count', () => {
     // A refusal a person cannot act on is the thing the never-silent rule is
     // against. "1 problem" sends somebody reading source; the key does not.
-    const [refusal] = figmaArtifactRelease(artifact({ manifest: { enablePrivatePluginApi: true } })).refusals;
+    const [refusal] = figmaArtifactRelease(
+      artifact({ manifest: { enablePrivatePluginApi: true } }),
+    ).refusals;
 
     expect(refusal?.detail).toContain('enablePrivatePluginApi');
   });
@@ -102,10 +150,14 @@ describe('may this artifact be published', () => {
     // The placeholder id is not a publishing hazard, it is a build that cannot
     // be loaded at all — so a marker calling it ready would be false in a way
     // somebody discovers at the submission form.
-    const verdict = figmaArtifactRelease(artifact({ manifest: { id: '__FIGMA_PLUGIN_ID__' } }));
+    const verdict = figmaArtifactRelease(
+      artifact({ manifest: { id: '__FIGMA_PLUGIN_ID__' } }),
+    );
 
     expect(verdict.publishable).toBe(false);
-    expect(verdict.refusals.map((refusal) => refusal.kind)).toEqual(['unregistered-identity']);
+    expect(verdict.refusals.map((refusal) => refusal.kind)).toEqual([
+      'unregistered-identity',
+    ]);
     expect(verdict.refusals[0]?.detail).toContain('FIGMA_PLUGIN_ID');
   });
 
@@ -113,7 +165,9 @@ describe('may this artifact be published', () => {
     // Somebody about to submit wants the list. Reporting one item at a time
     // turns one look at a folder into as many builds as there are problems.
     const verdict = figmaArtifactRelease(
-      artifact({ manifest: { id: '__FIGMA_PLUGIN_ID__', enablePrivatePluginApi: true } }),
+      artifact({
+        manifest: { id: '__FIGMA_PLUGIN_ID__', enablePrivatePluginApi: true },
+      }),
     );
 
     expect(verdict.refusals.map((refusal) => refusal.kind)).toEqual([
@@ -129,7 +183,9 @@ describe('may this artifact be published', () => {
     for (const manifest of [null, undefined, 'a string', 42, []]) {
       expect(() => figmaArtifactRelease(artifact({ manifest }))).not.toThrow();
     }
-    expect(figmaArtifactRelease(artifact({ manifest: null })).publishable).toBe(true);
+    expect(figmaArtifactRelease(artifact({ manifest: null })).publishable).toBe(
+      true,
+    );
   });
 });
 
@@ -138,7 +194,9 @@ describe('does the code reach for the private API exactly when the manifest asks
     // The shipping hazard: Figma documents nothing about what an ungranted read
     // of `figma.fileKey` does, so this is the one that could kill a pairing on
     // the only distribution the plugin ships to.
-    const problem = privateApiAgreement(artifact({ bundle: 'let k=figma.fileKey;' }));
+    const problem = privateApiAgreement(
+      artifact({ bundle: 'let k=figma.fileKey;' }),
+    );
 
     expect(problem).toContain('does not ask for the private plugin API');
   });
@@ -147,7 +205,12 @@ describe('does the code reach for the private API exactly when the manifest asks
     // What a mistyped compile-time constant produces: the substitution does not
     // happen, the guard reads `undefined`, and the DEVELOPMENT build stops
     // producing file links while every Community-build test goes on passing.
-    const problem = privateApiAgreement(artifact({ manifest: { enablePrivatePluginApi: true }, bundle: 'var a=1;' }));
+    const problem = privateApiAgreement(
+      artifact({
+        manifest: { enablePrivatePluginApi: true },
+        bundle: 'var a=1;',
+      }),
+    );
 
     expect(problem).toContain('never reads');
     expect(problem).toContain('artifact.ts');
@@ -156,7 +219,12 @@ describe('does the code reach for the private API exactly when the manifest asks
   it('says nothing when the two agree, in either direction', () => {
     expect(privateApiAgreement(artifact())).toBeNull();
     expect(
-      privateApiAgreement(artifact({ manifest: { enablePrivatePluginApi: true }, bundle: 'let k=figma.fileKey;' })),
+      privateApiAgreement(
+        artifact({
+          manifest: { enablePrivatePluginApi: true },
+          bundle: 'let k=figma.fileKey;',
+        }),
+      ),
     ).toBeNull();
   });
 });
@@ -165,16 +233,26 @@ describe('the verdict is a filename, because that is what gets read', () => {
   it('names the file the answer, not the topic', () => {
     // A person about to submit is holding a folder and spends two seconds on
     // it. The name has to be the answer; a body they never open is not one.
-    expect(releaseMarker({ publishable: true, refusals: [] }).filename).toBe('READY-TO-PUBLISH.txt');
+    expect(releaseMarker({ publishable: true, refusals: [] }).filename).toBe(
+      'READY-TO-PUBLISH.txt',
+    );
     expect(
-      releaseMarker({ publishable: false, refusals: [{ kind: 'development-grant', detail: 'because' }] }).filename,
+      releaseMarker({
+        publishable: false,
+        refusals: [{ kind: 'development-grant', detail: 'because' }],
+      }).filename,
     ).toBe('DO-NOT-PUBLISH.txt');
   });
 
   it('sends the reader somewhere, and only then explains', () => {
     const marker = releaseMarker({
       publishable: false,
-      refusals: [{ kind: 'development-grant', detail: 'the manifest asks for `enablePrivatePluginApi`.' }],
+      refusals: [
+        {
+          kind: 'development-grant',
+          detail: 'the manifest asks for `enablePrivatePluginApi`.',
+        },
+      ],
     });
 
     expect(marker.body).toContain('generated/public-community/figma/');
@@ -194,7 +272,70 @@ describe('the verdict is a filename, because that is what gets read', () => {
   it('offers exactly two names, so a directory can be cleared of the other', () => {
     // Two markers in one folder would be worse than none: each is a confident
     // answer, and the reader has no way to tell which build wrote which.
-    expect([...RELEASE_MARKERS]).toEqual(['DO-NOT-PUBLISH.txt', 'READY-TO-PUBLISH.txt']);
+    expect([...RELEASE_MARKERS]).toEqual([
+      'DO-NOT-PUBLISH.txt',
+      'READY-TO-PUBLISH.txt',
+    ]);
     expect(new Set(RELEASE_MARKERS).size).toBe(RELEASE_MARKERS.length);
+  });
+});
+
+describe('failed artifact builds invalidate release markers', () => {
+  it('removes a stale ready marker before private-API agreement throws', async () => {
+    const { output, figma } = await artifactDirectory();
+    await writeFile(join(figma, 'READY-TO-PUBLISH.txt'), 'stale confidence');
+    await writeFile(
+      join(figma, 'manifest.json'),
+      JSON.stringify({ id: '1485687494525374295' }),
+    );
+    await writeFile(join(figma, 'code.js'), 'let k=figma.fileKey;');
+
+    await expect(judgeArtifact('public-community', output)).rejects.toThrow(
+      'inconsistent with its own manifest',
+    );
+    await expect(
+      readFile(join(figma, 'READY-TO-PUBLISH.txt'), 'utf8'),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('removes a stale ready marker before the public scrub throws', async () => {
+    const { output, figma } = await artifactDirectory();
+    await writeFile(join(figma, 'READY-TO-PUBLISH.txt'), 'stale confidence');
+    await writeFile(
+      join(figma, 'manifest.json'),
+      JSON.stringify({ id: '1485687494525374295' }),
+    );
+    await writeFile(join(figma, 'code.js'), 'const ticket = "CRY-191";');
+
+    await expect(finalizeArtifact('public-community', output)).rejects.toThrow(
+      'still carries internal references',
+    );
+    await expect(
+      readFile(join(figma, 'READY-TO-PUBLISH.txt'), 'utf8'),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('removes legacy profile output and stale markers before the builder can fail', async () => {
+    const { output, figma } = await artifactDirectory();
+    const legacy = join(output, 'glaze');
+    await mkdir(legacy, { recursive: true });
+    await writeFile(join(legacy, 'code.js'), 'pre-rename bundle');
+    await writeFile(join(figma, 'READY-TO-PUBLISH.txt'), 'stale confidence');
+    const build = vi.fn(async () => {
+      await expect(
+        readFile(join(legacy, 'code.js'), 'utf8'),
+      ).rejects.toMatchObject({
+        code: 'ENOENT',
+      });
+      throw new Error('builder failure sentinel');
+    });
+
+    await expect(
+      buildCanvasSyncDistribution('development', output, build),
+    ).rejects.toThrow('builder failure sentinel');
+    expect(build).toHaveBeenCalledOnce();
+    await expect(
+      readFile(join(figma, 'READY-TO-PUBLISH.txt'), 'utf8'),
+    ).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

@@ -18,8 +18,12 @@
  */
 
 import { readFile, rm, writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import { buildUniversalPlugin, type FigmaDistributionProfile } from '@crystal/universal-plugin/tooling';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import {
+  buildUniversalPlugin,
+  type FigmaDistributionProfile,
+} from '@crystal/universal-plugin/tooling';
 import {
   CANVAS_SYNC_DESCRIPTION,
   canvasSyncFigmaDefines,
@@ -27,9 +31,17 @@ import {
   canvasSyncManifest,
 } from './artifact';
 import { countOccurrences, stripInternalProse } from './internalProse';
-import { figmaArtifactRelease, privateApiAgreement, releaseMarker, RELEASE_MARKERS } from './release';
+import {
+  figmaArtifactRelease,
+  privateApiAgreement,
+  releaseMarker,
+  RELEASE_MARKERS,
+} from './release';
 
-const distributions: readonly FigmaDistributionProfile[] = ['development', 'public-community'];
+const distributions: readonly FigmaDistributionProfile[] = [
+  'development',
+  'public-community',
+];
 
 /**
  * Tokens that must not survive into a public artifact, at any count.
@@ -51,6 +63,25 @@ const FORBIDDEN_IN_PUBLIC = ['CRY-'] as const;
  */
 const REPORTED_IN_PUBLIC = ['crystal', 'penpot'] as const;
 
+type CanvasSyncBuilder = typeof buildUniversalPlugin;
+
+async function clearReleaseMarkers(outputDirectory: string): Promise<void> {
+  const figmaDirectory = join(outputDirectory, 'figma');
+  await Promise.all(
+    RELEASE_MARKERS.map((marker) =>
+      rm(join(figmaDirectory, marker), { force: true }),
+    ),
+  );
+}
+
+async function prepareArtifactBuild(outputDirectory: string): Promise<void> {
+  // A marker describes a completed build, so invalidate it before any step
+  // that can throw. The pre-rename host directory is deliberately not a build
+  // target and must never remain beside the loadable Figma manifest.
+  await clearReleaseMarkers(outputDirectory);
+  await rm(join(outputDirectory, 'glaze'), { recursive: true, force: true });
+}
+
 /**
  * Take the prose out of the built public bundle, then check what is left.
  *
@@ -60,27 +91,34 @@ const REPORTED_IN_PUBLIC = ['crystal', 'penpot'] as const;
  * belongs to this artifact.
  */
 async function scrubPublicBundle(outputDirectory: string): Promise<void> {
-  const bundlePath = fileURLToPath(new URL('figma/code.js', `file://${outputDirectory}/`));
+  const bundlePath = fileURLToPath(
+    new URL('figma/code.js', `file://${outputDirectory}/`),
+  );
   const original = await readFile(bundlePath, 'utf8');
   const { code, notesEmptied, bytesRemoved } = stripInternalProse(original);
 
-  const offending = FORBIDDEN_IN_PUBLIC.map((token) => ({ token, count: countOccurrences(code, token) })).filter(
-    (entry) => entry.count > 0,
-  );
+  const offending = FORBIDDEN_IN_PUBLIC.map((token) => ({
+    token,
+    count: countOccurrences(code, token),
+  })).filter((entry) => entry.count > 0);
   if (offending.length > 0) {
-    const named = offending.map((entry) => `${entry.token} (${entry.count})`).join(', ');
+    const named = offending
+      .map((entry) => `${entry.token} (${entry.count})`)
+      .join(', ');
     throw new Error(
-      `the public canvas-sync artifact still carries internal references after the strip: ${named}. `
-        + 'Either the prose moved out of a capability note, or a new source of it arrived — find it before shipping.',
+      `the public canvas-sync artifact still carries internal references after the strip: ${named}. ` +
+        'Either the prose moved out of a capability note, or a new source of it arrived — find it before shipping.',
     );
   }
 
   await writeFile(bundlePath, code, 'utf8');
 
-  const residue = REPORTED_IN_PUBLIC.map((token) => `${token} ×${countOccurrences(code, token)}`).join(', ');
+  const residue = REPORTED_IN_PUBLIC.map(
+    (token) => `${token} ×${countOccurrences(code, token)}`,
+  ).join(', ');
   console.log(
-    `public artifact: emptied ${notesEmptied} capability notes (${bytesRemoved} bytes). `
-      + `Remaining as registry data: ${residue}.`,
+    `public artifact: emptied ${notesEmptied} capability notes (${bytesRemoved} bytes). ` +
+      `Remaining as registry data: ${residue}.`,
   );
 }
 
@@ -95,10 +133,21 @@ async function scrubPublicBundle(outputDirectory: string): Promise<void> {
  * The stale marker is removed first. Two markers in one directory would be worse
  * than none, because each of them is a confident answer.
  */
-async function judgeArtifact(distribution: FigmaDistributionProfile, outputDirectory: string): Promise<void> {
-  const figmaDirectory = fileURLToPath(new URL('figma/', `file://${outputDirectory}/`));
+export async function judgeArtifact(
+  distribution: FigmaDistributionProfile,
+  outputDirectory: string,
+): Promise<void> {
+  const figmaDirectory = fileURLToPath(
+    new URL('figma/', `file://${outputDirectory}/`),
+  );
+  // Clear both answers before any artifact read or consistency check. A stale
+  // READY marker must not survive malformed JSON, missing files, or a private
+  // API disagreement.
+  await clearReleaseMarkers(outputDirectory);
   const artifact = {
-    manifest: JSON.parse(await readFile(`${figmaDirectory}manifest.json`, 'utf8')) as unknown,
+    manifest: JSON.parse(
+      await readFile(`${figmaDirectory}manifest.json`, 'utf8'),
+    ) as unknown,
     bundle: await readFile(`${figmaDirectory}code.js`, 'utf8'),
   };
 
@@ -108,34 +157,53 @@ async function judgeArtifact(distribution: FigmaDistributionProfile, outputDirec
   // bundle time, so no test of the source can see which way it folded.
   const disagreement = privateApiAgreement(artifact);
   if (disagreement !== null) {
-    throw new Error(`the ${distribution} canvas-sync artifact is inconsistent with its own manifest: ${disagreement}`);
+    throw new Error(
+      `the ${distribution} canvas-sync artifact is inconsistent with its own manifest: ${disagreement}`,
+    );
   }
 
   const verdict = figmaArtifactRelease(artifact);
   const marker = releaseMarker(verdict);
-  for (const stale of RELEASE_MARKERS) {
-    if (stale !== marker.filename) await rm(`${figmaDirectory}${stale}`, { force: true });
-  }
   await writeFile(`${figmaDirectory}${marker.filename}`, marker.body, 'utf8');
 
   // A public artifact carrying a development-only grant is the mistake this
   // whole mechanism exists to prevent, and a marker file is a warning rather
   // than a gate — so at the one moment it can still be stopped, it is.
-  const grants = verdict.refusals.filter((refusal) => refusal.kind === 'development-grant');
+  const grants = verdict.refusals.filter(
+    (refusal) => refusal.kind === 'development-grant',
+  );
   if (distribution === 'public-community' && grants.length > 0) {
     throw new Error(
-      `the public canvas-sync artifact must not be built with a development-only grant: `
-        + `${grants.map((refusal) => refusal.detail).join(' ')}`,
+      `the public canvas-sync artifact must not be built with a development-only grant: ` +
+        `${grants.map((refusal) => refusal.detail).join(' ')}`,
     );
   }
 
   console.log(`${distribution} artifact: ${marker.filename}`);
-  for (const refusal of verdict.refusals) console.log(`  [${refusal.kind}] ${refusal.detail}`);
+  for (const refusal of verdict.refusals)
+    console.log(`  [${refusal.kind}] ${refusal.detail}`);
 }
 
-for (const distribution of distributions) {
-  const outputDirectory = fileURLToPath(new URL(`../generated/${distribution}`, import.meta.url));
-  await buildUniversalPlugin({
+export async function finalizeArtifact(
+  distribution: FigmaDistributionProfile,
+  outputDirectory: string,
+): Promise<void> {
+  // `scrubPublicBundle` can fail before `judgeArtifact` gets a chance to clear
+  // the previous verdict, so invalidation belongs at the start of finalization.
+  await clearReleaseMarkers(outputDirectory);
+  if (distribution === 'public-community') {
+    await scrubPublicBundle(outputDirectory);
+  }
+  await judgeArtifact(distribution, outputDirectory);
+}
+
+export async function buildCanvasSyncDistribution(
+  distribution: FigmaDistributionProfile,
+  outputDirectory: string,
+  build: CanvasSyncBuilder = buildUniversalPlugin,
+): Promise<void> {
+  await prepareArtifactBuild(outputDirectory);
+  await build({
     sourceEntry: fileURLToPath(new URL('./source/main.ts', import.meta.url)),
     uiEntry: fileURLToPath(new URL('./source/ui.html', import.meta.url)),
     outputDirectory,
@@ -148,11 +216,22 @@ for (const distribution of distributions) {
     // way to keep those two answers identical is to derive both from one.
     define: canvasSyncFigmaDefines(distribution),
   });
-  // Only the public profile. The development artifact is loaded from disk by
-  // whoever built it, so its prose reaches nobody it was not already written
-  // for — and leaving the two artifacts genuinely different is worth something
-  // on its own, given they were byte-identical apart from one manifest key.
-  if (distribution === 'public-community') await scrubPublicBundle(outputDirectory);
   // After the scrub, so the judgement reads the bytes that will actually ship.
-  await judgeArtifact(distribution, outputDirectory);
+  await finalizeArtifact(distribution, outputDirectory);
+}
+
+export async function buildCanvasSyncArtifacts(): Promise<void> {
+  for (const distribution of distributions) {
+    const outputDirectory = fileURLToPath(
+      new URL(`../generated/${distribution}`, import.meta.url),
+    );
+    await buildCanvasSyncDistribution(distribution, outputDirectory);
+  }
+}
+
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  await buildCanvasSyncArtifacts();
 }

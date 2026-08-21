@@ -600,7 +600,7 @@ describe('bindCandidatePlacement', () => {
         frozenResources: EMPTY_RESOURCES,
       };
       const otherSnapshotHash = hashNativeSceneSnapshot({
-        schemaVersion: 1,
+        schemaVersion: 3,
         nodes: [],
         rootIds: [],
       });

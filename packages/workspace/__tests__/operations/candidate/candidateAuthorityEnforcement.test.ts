@@ -641,8 +641,8 @@ describe("applyCandidateOperations authority", () => {
 
       expect(result.ok).toBe(true);
       expect(page.sceneGraph.getNode("i1")?.components.instance).toMatchObject({
-        mainComponentId: "frozen-set",
-        activeVariantId: "frozen-variant",
+        componentSetId: "frozen-set",
+        variantId: "frozen-variant",
       });
     } finally {
       await workspace.destroy();
