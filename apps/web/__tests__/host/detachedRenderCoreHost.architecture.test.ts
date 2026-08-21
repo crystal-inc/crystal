@@ -28,34 +28,32 @@ const encodedExport = read(
 );
 
 describe('detached render-core host architecture', () => {
-  it('atomically stamps the bytes produced by the completed WASM build', () => {
-    const cargoBuild = buildScript.indexOf('cargo build --release');
-    const copyArtifacts = buildScript.indexOf(
-      'cp "$OUT"/render_core.js "$OUT"/render_core.wasm dist/',
-    );
+  it('binds one pre-build fingerprint into the compiled module and stamp', () => {
     const fingerprint = buildScript.indexOf(
       'fingerprint=$(bash scripts/wasm-input-fingerprint.sh)',
     );
+    const buildIdExport = buildScript.indexOf(
+      'export RENDER_CORE_BUILD_ID="$fingerprint"',
+    );
+    const cargoBuild = buildScript.indexOf('cargo build --release');
     const stampWrite = buildScript.indexOf(
       'printf \'%s\\n\' "$fingerprint" > "$stamp_tmp"',
     );
 
-    expect(cargoBuild).toBeGreaterThan(-1);
-    expect(copyArtifacts).toBeGreaterThan(cargoBuild);
-    expect(fingerprint).toBeGreaterThan(copyArtifacts);
-    expect(stampWrite).toBeGreaterThan(fingerprint);
+    expect(fingerprint).toBeGreaterThan(-1);
+    expect(buildIdExport).toBeGreaterThan(fingerprint);
+    expect(cargoBuild).toBeGreaterThan(buildIdExport);
+    expect(stampWrite).toBeGreaterThan(cargoBuild);
     expect(buildScript.match(/wasm-input-fingerprint\.sh/g)).toHaveLength(1);
   });
 
-  it('captures input RUSTFLAGS before adding the Emscripten-only flag', () => {
-    const capture = buildScript.indexOf(
-      'export RENDER_CORE_WASM_INPUT_RUSTFLAGS=${RENDER_CORE_WASM_INPUT_RUSTFLAGS:-${RUSTFLAGS:-}}',
+  it('preserves an explicitly empty input RUSTFLAGS value', () => {
+    expect(buildScript).toContain(
+      'if [ "${RENDER_CORE_WASM_INPUT_RUSTFLAGS+x}" = x ]; then',
     );
-    const emscriptenFlag = buildScript.indexOf(
-      'export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no"',
+    expect(buildScript).not.toContain(
+      'RENDER_CORE_WASM_INPUT_RUSTFLAGS=${RENDER_CORE_WASM_INPUT_RUSTFLAGS:-',
     );
-    expect(capture).toBeGreaterThan(-1);
-    expect(emscriptenFlag).toBeGreaterThan(capture);
   });
 
   it('adds exactly the three approved build and geometry ABI exports', () => {

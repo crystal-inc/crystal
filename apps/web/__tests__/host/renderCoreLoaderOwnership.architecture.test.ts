@@ -72,48 +72,45 @@ const turbo = JSON.parse(readFileSync(join(root, 'turbo.json'), 'utf8')) as {
   >;
 };
 
-describe('render-core loader ownership', () => {
-  it('keeps the product canvas loader and detached web loader explicit', () => {
+describe('web host render-core loader ownership', () => {
+  it('keeps the one concrete generated-module loader in the web host', () => {
     expect(existsSync(webLoaderPath)).toBe(true);
     expect(
       matchingPaths(
         /import\(\s*['"]@repo\/render-core\/dist\/render_core\.js['"]\s*\)/g,
       ),
-    ).toEqual([
-      'apps/web/src/host/loadRenderCore.web.ts',
-      'packages/client/product/src/features/editor/core/render-core/loadRenderCore.ts',
-    ]);
+    ).toEqual(['apps/web/src/host/loadRenderCore.web.ts']);
 
     expect(webLoader).toContain(
       "import('@repo/render-core/dist/render_core.js')",
     );
 
-    expect(productLoader).toContain(
-      "import('@repo/render-core/dist/render_core.js')",
-    );
-    expect(productLoader).toContain('WebGL2RenderingContext');
+    expect(productLoader).toContain('getClientHost().renderer');
+    for (const concreteMarker of [
+      '@repo/render-core',
+      'WebGL2RenderingContext',
+      'HEAPU8',
+      '_malloc',
+      'FRAME_METRICS_BYTES',
+    ]) {
+      expect(productLoader).not.toContain(concreteMarker);
+    }
   });
 
-  it('keeps one eagerly-read ambient generated-module declaration in product shared code', () => {
-    expect(existsSync(webDeclarationPath)).toBe(false);
-    expect(readFileSync(productDeclarationPath, 'utf8')).toContain(
-      "declare module '@repo/render-core/dist/render_core.js'",
-    );
+  it('keeps the one ambient generated-module declaration with the web loader', () => {
+    expect(existsSync(webDeclarationPath)).toBe(true);
+    expect(existsSync(productDeclarationPath)).toBe(false);
     expect(
       matchingPaths(
         /declare\s+module\s+['"]@repo\/render-core\/dist\/render_core\.js['"]/g,
       ),
-    ).toEqual([
-      'packages/client/product/src/shared/render-core/render-core.d.ts',
-    ]);
+    ).toEqual(['apps/web/src/host/render-core.d.ts']);
   });
 
   it('assigns runtime dependencies and WASM preparation to web', () => {
     expect(webPackage.dependencies['@repo/render-core']).toBe('workspace:*');
     expect(webPackage.dependencies['@repo/renderer']).toBe('workspace:*');
-    expect(productPackage.dependencies['@repo/render-core']).toBe(
-      'workspace:*',
-    );
+    expect(productPackage.dependencies).not.toHaveProperty('@repo/render-core');
     expect(webPackage.scripts['prepare:wasm']).toContain(
       '@repo/render-core ensure:wasm',
     );
