@@ -1,43 +1,10 @@
-import { useRef, type ComponentType } from 'react';
-import { Bookshelf, File } from '@repo/ui-kit/icons';
-import { useMountEffect } from '@repo/shared/react';
-import { VariablesView } from '@/features/variables/panel';
-import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
-import { useVariablesSurface } from '@/features/variables/shared/hooks';
-import { usePrimaryNav } from './PrimaryNavContext';
+import { type ComponentType } from 'react';
+import { File } from '@repo/ui-kit/icons';
 import { SidebarHomeView } from './SidebarHomeView';
 
 /** File view — chats and layers share the persistent workspace sidebar. */
 function FileView() {
   return <SidebarHomeView />;
-}
-
-/** Variables view — the full in-panel variable list + beside-panel edit. */
-function VariablesPanelView() {
-  const popoutRef = useRef<HTMLDivElement>(null);
-  const { toggle } = useVariableManagerVisibility();
-  const { setView } = usePrimaryNav();
-  const { surface, setSurface } = useVariablesSurface();
-
-  // Re-entering the Variables view restores the last-used surface: if the user
-  // left it popped out, reopen the manager (the panel still renders beneath it).
-  // Mount-only — opening the manager never writes the surface, so there's no
-  // loop with the pop-out / close handlers that do.
-  useMountEffect(() => {
-    if (surface === 'manager') toggle(popoutRef);
-  });
-
-  return (
-    <div ref={popoutRef} className='flex-1 min-h-0 overflow-y-auto'>
-      <VariablesView
-        onClose={() => setView('file')}
-        onPopOut={() => {
-          toggle(popoutRef);
-          setSurface('manager');
-        }}
-      />
-    </div>
-  );
 }
 
 /**
@@ -47,12 +14,6 @@ function VariablesPanelView() {
  */
 export const SIDEBAR_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
-  {
-    key: 'variables',
-    label: 'Variables',
-    Icon: Bookshelf,
-    View: VariablesPanelView,
-  },
 ] as const satisfies ReadonlyArray<{
   key: string;
   label: string;
@@ -75,12 +36,11 @@ function viewsInOrder(keys: readonly SidebarView[]) {
  * Which views the File view lists as nav entries inside the left panel, in
  * display order.
  *
- * These are the workspace's own contents, so they belong in the panel that
- * shows contents rather than in the window chrome — switching to Variables
- * replaces what the panel is showing, which is a panel-level move, not a
- * window-level one.
+ * Empty: Tokens is not a panel view. It is the work space's own region, opened
+ * by the workspace-actions button, so routing to it through this registry
+ * would be a second way in.
  */
-const PANEL_NAV_VIEW_ORDER = ['variables'] as const;
+const PANEL_NAV_VIEW_ORDER = [] as const satisfies readonly SidebarView[];
 
 export const PANEL_NAV_VIEWS = viewsInOrder(PANEL_NAV_VIEW_ORDER);
 

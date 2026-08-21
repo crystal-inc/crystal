@@ -1,14 +1,14 @@
 import { isRGBA, rgbaToHex } from '@repo/paint';
 import {
-  type AnyVariableValue,
+  type TokenValue,
   type ResolvedValue,
   containsReference,
   hasParts,
   hasSource,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 
-/** Convert an AnyVariableValue to its source text representation for editing. */
-export function variableValueToSourceText(value: AnyVariableValue): string {
+/** Convert an TokenValue to its source text representation for editing. */
+export function tokenValueToSourceText(value: TokenValue): string {
   if (hasSource(value)) return value.source;
   if (hasParts(value)) {
     const parts = (value as { parts: unknown }).parts;

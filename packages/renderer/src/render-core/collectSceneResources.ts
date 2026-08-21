@@ -2,8 +2,8 @@ import {
   collectNativeSceneSelectedNodeIds,
   createNativeSceneResourceBundle,
   type NativeSceneNodeComponentsSnapshot,
-  type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV3,
+  type NativeSceneResourceBundleV2,
+  type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 /*
  * Hierarchy and component dependency closure is owned by the native snapshot
@@ -18,7 +18,7 @@ import {
   DEFAULT_FONT_WEIGHT,
   DEFAULT_ITALIC,
 } from '@repo/engine/nodes';
-import { findReferences, forEachSource } from '@repo/engine/variables';
+import { findReferences, forEachSource } from '@repo/engine/tokens';
 import {
   createFrozenSceneResourceSource,
   type FrozenSceneFontResourceV1,
@@ -28,26 +28,26 @@ import {
 
 export type SceneResourceReferenceV1 =
   | { readonly kind: 'node'; readonly id: string }
-  | { readonly kind: 'variable'; readonly id: string }
-  | { readonly kind: 'variable-mode'; readonly id: string }
-  | { readonly kind: 'variable-collection'; readonly id: string };
+  | { readonly kind: 'token'; readonly id: string }
+  | { readonly kind: 'theme'; readonly id: string }
+  | { readonly kind: 'theme-group'; readonly id: string };
 
 export type SceneResourceCollectionDiagnosticV1 = {
   readonly kind: 'missing-resource';
   readonly resourceKind:
     | 'font'
     | 'image'
-    | 'variable'
-    | 'variable-set'
-    | 'variable-mode'
-    | 'variable-collection';
+    | 'token'
+    | 'token-set'
+    | 'theme'
+    | 'theme-group';
   readonly resourceId: string;
   readonly referencedBy: SceneResourceReferenceV1;
 };
 
 export interface CollectedSceneResourcesV1 {
   readonly nodeIds: readonly string[];
-  readonly resources: NativeSceneResourceBundleV1;
+  readonly resources: NativeSceneResourceBundleV2;
   readonly requiredResources: readonly CandidateRenderRequiredResourceV1[];
   readonly diagnostics: readonly SceneResourceCollectionDiagnosticV1[];
 }
@@ -55,10 +55,10 @@ export interface CollectedSceneResourcesV1 {
 type SceneResourceTraversalPolicyV1 =
   | 'none'
   | 'image'
-  | 'font-variable'
+  | 'font-token'
   | 'component-reference'
-  | 'variable'
-  | 'variable-mode';
+  | 'token'
+  | 'theme';
 
 export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   transform: 'none',
@@ -73,7 +73,7 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   layoutChild: 'none',
   constraints: 'none',
   layoutGrids: 'none',
-  text: 'font-variable',
+  text: 'font-token',
   points: 'none',
   arrowheads: 'none',
   image: 'image',
@@ -87,8 +87,8 @@ export const NATIVE_SCENE_RESOURCE_COMPONENT_POLICY_V1 = Object.freeze({
   componentPropertyDefs: 'component-reference',
   componentPropertyRefs: 'component-reference',
   componentProperties: 'component-reference',
-  valueSources: 'variable',
-  variableModeOverrides: 'variable-mode',
+  valueSources: 'token',
+  themeOverrides: 'theme',
 } satisfies Readonly<
   Record<keyof NativeSceneNodeComponentsSnapshot, SceneResourceTraversalPolicyV1>
 >);
@@ -97,7 +97,7 @@ interface FontReferenceGroupV1 extends SceneFontKeyV1 {
   readonly nodeIds: Set<string>;
 }
 
-interface VariableReferenceV1 {
+interface TokenReferenceV1 {
   readonly path: string;
   readonly referencedBy: SceneResourceReferenceV1;
 }
@@ -107,7 +107,7 @@ type FontReferenceIndexV1 = Map<
   Map<number, Map<SceneFontKeyV1['style'], FontReferenceGroupV1>>
 >;
 type ImageReferenceIndexV1 = Map<string, Set<string>>;
-type VariableReferenceIdentityIndexV1 = Map<
+type TokenReferenceIdentityIndexV1 = Map<
   string,
   Map<SceneResourceReferenceV1['kind'], Set<string>>
 >;
@@ -115,7 +115,7 @@ type DiagnosticIdentityIndexV1 = Map<
   SceneResourceCollectionDiagnosticV1['resourceKind'],
   Map<string, Map<SceneResourceReferenceV1['kind'], Set<string>>>
 >;
-type VariableModeOverrideIndexV1 = Map<
+type TokenThemeOverrideIndexV1 = Map<
   string,
   Map<string, Set<string>>
 >;
@@ -193,19 +193,19 @@ function scanTextFonts(
   }
 }
 
-function scanTextVariableReferences(
+function scanTextTokenReferences(
   value: unknown,
   nodeId: string,
-  references: VariableReferenceV1[],
-  identities: VariableReferenceIdentityIndexV1,
+  references: TokenReferenceV1[],
+  identities: TokenReferenceIdentityIndexV1,
 ): void {
   if (!isRecord(value)) return;
   if (Array.isArray(value.marks)) {
     for (const mark of value.marks) {
       if (!isRecord(mark) || !isRecord(mark.attrs)) continue;
-      const variableRef = mark.attrs.variableRef;
-      if (typeof variableRef === 'string' && variableRef.length > 0) {
-        addVariableReference(references, identities, variableRef, {
+      const tokenRef = mark.attrs.tokenRef;
+      if (typeof tokenRef === 'string' && tokenRef.length > 0) {
+        addTokenReference(references, identities, tokenRef, {
           kind: 'node',
           id: nodeId,
         });
@@ -214,7 +214,7 @@ function scanTextVariableReferences(
   }
   if (Array.isArray(value.content)) {
     for (const child of value.content) {
-      scanTextVariableReferences(child, nodeId, references, identities);
+      scanTextTokenReferences(child, nodeId, references, identities);
     }
   }
 }
@@ -228,9 +228,9 @@ function addImageReference(
   getOrCreate(references, id, () => new Set()).add(nodeId);
 }
 
-function addVariableReference(
-  references: VariableReferenceV1[],
-  identities: VariableReferenceIdentityIndexV1,
+function addTokenReference(
+  references: TokenReferenceV1[],
+  identities: TokenReferenceIdentityIndexV1,
   path: string,
   referencedBy: SceneResourceReferenceV1,
 ): void {
@@ -241,10 +241,10 @@ function addVariableReference(
   references.push({ path, referencedBy });
 }
 
-function scanNodeVariableSources(
-  node: NativeSceneSnapshotV3['nodes'][number],
-  references: VariableReferenceV1[],
-  identities: VariableReferenceIdentityIndexV1,
+function scanNodeTokenSources(
+  node: NativeSceneSnapshotV4['nodes'][number],
+  references: TokenReferenceV1[],
+  identities: TokenReferenceIdentityIndexV1,
 ): void {
   for (const entry of Object.values(node.components.valueSources?.sources ?? {})) {
     const sources = [entry.source, entry.modifier?.value];
@@ -252,7 +252,7 @@ function scanNodeVariableSources(
     for (const source of sources) {
       if (source === undefined) continue;
       for (const path of findReferences(source)) {
-        addVariableReference(references, identities, path, {
+        addTokenReference(references, identities, path, {
           kind: 'node',
           id: node.id,
         });
@@ -325,8 +325,8 @@ function fontReferenceGroups(
   return groups.sort(compareFontReferenceGroups);
 }
 
-type NativeFontResourceV1 = NativeSceneResourceBundleV1['fonts'][number];
-type NativeImageResourceV1 = NativeSceneResourceBundleV1['images'][number];
+type NativeFontResourceV1 = NativeSceneResourceBundleV2['fonts'][number];
+type NativeImageResourceV1 = NativeSceneResourceBundleV2['images'][number];
 type SelectedFontResourceV1 =
   | NativeFontResourceV1
   | FrozenSceneFontResourceV1;
@@ -341,7 +341,7 @@ interface SceneResourceLookupV1 {
 }
 
 function createOwnedSceneResourceLookup(
-  bundle: NativeSceneResourceBundleV1,
+  bundle: NativeSceneResourceBundleV2,
 ): SceneResourceLookupV1 {
   const fontsByFamily = new Map<
     string,
@@ -372,8 +372,8 @@ function imageHeight(image: SelectedImageResourceV1): number {
 }
 
 function collectSceneResourcesWithOwnership(
-  snapshot: NativeSceneSnapshotV3,
-  bundle: NativeSceneResourceBundleV1,
+  snapshot: NativeSceneSnapshotV4,
+  bundle: NativeSceneResourceBundleV2,
   selection: CandidateRenderRootSelectionV1,
   ownership: CollectionOwnershipV1,
 ): CollectedSceneResourcesV1 {
@@ -385,18 +385,18 @@ function collectSceneResourcesWithOwnership(
   const selectedNodes = nodeIds.map((id) => nodesById.get(id)!);
   const fontReferences: FontReferenceIndexV1 = new Map();
   const imageReferences: ImageReferenceIndexV1 = new Map();
-  const variableReferences: VariableReferenceV1[] = [];
-  const variableReferenceIdentities: VariableReferenceIdentityIndexV1 =
+  const tokenReferences: TokenReferenceV1[] = [];
+  const tokenReferenceIdentities: TokenReferenceIdentityIndexV1 =
     new Map();
-  const modeOverrideReferences: VariableModeOverrideIndexV1 = new Map();
+  const modeOverrideReferences: TokenThemeOverrideIndexV1 = new Map();
   for (const node of selectedNodes) {
     if (node.components.text) {
       scanTextFonts(node.components.text.doc, node.id, fontReferences);
-      scanTextVariableReferences(
+      scanTextTokenReferences(
         node.components.text.doc,
         node.id,
-        variableReferences,
-        variableReferenceIdentities,
+        tokenReferences,
+        tokenReferenceIdentities,
       );
     }
     const imageId = node.components.image?.src;
@@ -411,20 +411,20 @@ function collectSceneResourcesWithOwnership(
         addImageReference(imageReferences, item.paint.imageHash, node.id);
       }
     }
-    scanNodeVariableSources(
+    scanNodeTokenSources(
       node,
-      variableReferences,
-      variableReferenceIdentities,
+      tokenReferences,
+      tokenReferenceIdentities,
     );
-    for (const [collectionId, modeId] of Object.entries(
-      node.components.variableModeOverrides?.overrides ?? {},
+    for (const [themeGroupId, themeId] of Object.entries(
+      node.components.themeOverrides?.overrides ?? {},
     )) {
       const byMode = getOrCreate(
         modeOverrideReferences,
-        collectionId,
+        themeGroupId,
         () => new Map(),
       );
-      getOrCreate(byMode, modeId, () => new Set()).add(node.id);
+      getOrCreate(byMode, themeId, () => new Set()).add(node.id);
     }
   }
   const source: SceneResourceLookupV1 =
@@ -479,83 +479,85 @@ function collectSceneResourcesWithOwnership(
       }
     }
   }
-  const variableSetById = new Map(
-    bundle.variableSets.map((set) => [set.id, set] as const),
+  const tokenSetById = new Map(
+    bundle.tokenSets.map((set) => [set.id, set] as const),
   );
-  const variableModeById = new Map(
-    bundle.variableModes.map((mode) => [mode.id, mode] as const),
+  const tokenThemeById = new Map(
+    bundle.themes.map((mode) => [mode.id, mode] as const),
   );
-  const variableCollectionById = new Map(
-    bundle.variableCollections.map(
+  const tokenThemeGroupById = new Map(
+    bundle.themeGroups.map(
       (collection) => [collection.id, collection] as const,
     ),
   );
-  const variableOwnerSetIdsByPath = new Map<string, Set<string>>();
-  for (const set of bundle.variableSets) {
-    for (const path of Object.keys(set.variables)) {
-      getOrCreate(variableOwnerSetIdsByPath, path, () => new Set()).add(
+  const tokenOwnerSetIdsByPath = new Map<string, Set<string>>();
+  for (const set of bundle.tokenSets) {
+    for (const path of Object.keys(set.tokens)) {
+      getOrCreate(tokenOwnerSetIdsByPath, path, () => new Set()).add(
         set.id,
       );
     }
   }
-  const variableModeIdsBySetId = new Map<string, Set<string>>();
-  for (const mode of bundle.variableModes) {
-    for (const { setId } of mode.selectedSets) {
-      getOrCreate(variableModeIdsBySetId, setId, () => new Set()).add(mode.id);
+  const tokenThemeIdsBySetId = new Map<string, Set<string>>();
+  for (const mode of bundle.themes) {
+    for (const { tokenSetId } of mode.tokenSetStatuses) {
+      getOrCreate(tokenThemeIdsBySetId, tokenSetId, () => new Set()).add(
+        mode.id,
+      );
     }
   }
-  const variableCollectionIdsByModeId = new Map<string, Set<string>>();
-  const variableModeIdsByCollectionId = new Map<string, Set<string>>();
-  for (const collection of bundle.variableCollections) {
+  const tokenThemeGroupIdsByThemeId = new Map<string, Set<string>>();
+  const tokenThemeIdsByGroupId = new Map<string, Set<string>>();
+  for (const collection of bundle.themeGroups) {
     const collectionModeIds = getOrCreate(
-      variableModeIdsByCollectionId,
+      tokenThemeIdsByGroupId,
       collection.id,
       () => new Set(),
     );
-    for (const modeId of collection.modeIds) {
-      collectionModeIds.add(modeId);
-      getOrCreate(variableCollectionIdsByModeId, modeId, () => new Set()).add(
+    for (const themeId of collection.themeIds) {
+      collectionModeIds.add(themeId);
+      getOrCreate(tokenThemeGroupIdsByThemeId, themeId, () => new Set()).add(
         collection.id,
       );
     }
   }
-  const selectedVariableSetIds = new Set<string>();
-  const selectedVariableModeIds = new Set<string>();
-  const selectedVariableCollectionIds = new Set<string>();
-  const pendingVariableSetIds: string[] = [];
-  const pendingVariableModeIds: string[] = [];
-  const pendingVariableCollectionIds: string[] = [];
-  const selectVariableSet = (setId: string): void => {
-    if (selectedVariableSetIds.has(setId)) return;
-    selectedVariableSetIds.add(setId);
-    pendingVariableSetIds.push(setId);
+  const selectedTokenSetIds = new Set<string>();
+  const selectedTokenThemeIds = new Set<string>();
+  const selectedTokenThemeGroupIds = new Set<string>();
+  const pendingTokenSetIds: string[] = [];
+  const pendingTokenThemeIds: string[] = [];
+  const pendingTokenThemeGroupIds: string[] = [];
+  const selectTokenSet = (setId: string): void => {
+    if (selectedTokenSetIds.has(setId)) return;
+    selectedTokenSetIds.add(setId);
+    pendingTokenSetIds.push(setId);
   };
-  const selectVariableMode = (modeId: string): void => {
-    if (selectedVariableModeIds.has(modeId)) return;
-    selectedVariableModeIds.add(modeId);
-    pendingVariableModeIds.push(modeId);
+  const selectTokenTheme = (themeId: string): void => {
+    if (selectedTokenThemeIds.has(themeId)) return;
+    selectedTokenThemeIds.add(themeId);
+    pendingTokenThemeIds.push(themeId);
   };
-  const selectVariableCollection = (collectionId: string): void => {
-    if (selectedVariableCollectionIds.has(collectionId)) return;
-    selectedVariableCollectionIds.add(collectionId);
-    pendingVariableCollectionIds.push(collectionId);
+  const selectTokenThemeGroup = (themeGroupId: string): void => {
+    if (selectedTokenThemeGroupIds.has(themeGroupId)) return;
+    selectedTokenThemeGroupIds.add(themeGroupId);
+    pendingTokenThemeGroupIds.push(themeGroupId);
   };
 
-  for (const [collectionId, byMode] of modeOverrideReferences) {
-    const collectionExists = variableCollectionById.has(collectionId);
-    if (collectionExists) selectVariableCollection(collectionId);
-    for (const [modeId, nodeIds] of byMode) {
-      const modeExists = variableModeById.has(modeId);
+  for (const [themeGroupId, byMode] of modeOverrideReferences) {
+    const collectionExists = tokenThemeGroupById.has(themeGroupId);
+    if (collectionExists) selectTokenThemeGroup(themeGroupId);
+    for (const [themeId, nodeIds] of byMode) {
+      const modeExists = tokenThemeById.has(themeId);
       const modeBelongsToCollection =
-        variableModeIdsByCollectionId.get(collectionId)?.has(modeId) === true;
-      if (modeExists) selectVariableMode(modeId);
+        tokenThemeIdsByGroupId.get(themeGroupId)?.has(themeId) === true;
+      if (modeExists) selectTokenTheme(themeId);
       for (const nodeId of nodeIds) {
         if (!collectionExists) {
           addDiagnostic(
             diagnostics,
             diagnosticIdentities,
-            'variable-collection',
-            collectionId,
+            'theme-group',
+            themeGroupId,
             { kind: 'node', id: nodeId },
           );
         }
@@ -563,8 +565,8 @@ function collectSceneResourcesWithOwnership(
           addDiagnostic(
             diagnostics,
             diagnosticIdentities,
-            'variable-mode',
-            modeId,
+            'theme',
+            themeId,
             { kind: 'node', id: nodeId },
           );
         }
@@ -572,130 +574,138 @@ function collectSceneResourcesWithOwnership(
     }
   }
 
-  let variableReferenceIndex = 0;
-  let variableSetIndex = 0;
-  let variableModeIndex = 0;
-  let variableCollectionIndex = 0;
+  let tokenReferenceIndex = 0;
+  let tokenSetIndex = 0;
+  let tokenThemeIndex = 0;
+  let tokenThemeGroupIndex = 0;
   while (
-    variableReferenceIndex < variableReferences.length ||
-    variableSetIndex < pendingVariableSetIds.length ||
-    variableModeIndex < pendingVariableModeIds.length ||
-    variableCollectionIndex < pendingVariableCollectionIds.length
+    tokenReferenceIndex < tokenReferences.length ||
+    tokenSetIndex < pendingTokenSetIds.length ||
+    tokenThemeIndex < pendingTokenThemeIds.length ||
+    tokenThemeGroupIndex < pendingTokenThemeGroupIds.length
   ) {
-    while (variableReferenceIndex < variableReferences.length) {
-      const reference = variableReferences[variableReferenceIndex++]!;
-      const ownerIds = variableOwnerSetIdsByPath.get(reference.path);
+    while (tokenReferenceIndex < tokenReferences.length) {
+      const reference = tokenReferences[tokenReferenceIndex++]!;
+      const ownerIds = tokenOwnerSetIdsByPath.get(reference.path);
       if (!ownerIds || ownerIds.size === 0) {
         addDiagnostic(
           diagnostics,
           diagnosticIdentities,
-          'variable',
+          'token',
           reference.path,
           reference.referencedBy,
         );
       }
       for (const ownerId of ownerIds ?? []) {
-        selectVariableSet(ownerId);
+        selectTokenSet(ownerId);
       }
     }
-    while (variableSetIndex < pendingVariableSetIds.length) {
-      const setId = pendingVariableSetIds[variableSetIndex++]!;
-      const set = variableSetById.get(setId);
+    while (tokenSetIndex < pendingTokenSetIds.length) {
+      const setId = pendingTokenSetIds[tokenSetIndex++]!;
+      const set = tokenSetById.get(setId);
       if (set) {
-        for (const [sourcePath, variable] of Object.entries(set.variables)) {
-          forEachSource(variable.value, (source) => {
+        for (const [sourcePath, token] of Object.entries(set.tokens)) {
+          forEachSource(token.value, (source) => {
             for (const dependencyPath of findReferences(source)) {
-              addVariableReference(
-                variableReferences,
-                variableReferenceIdentities,
+              addTokenReference(
+                tokenReferences,
+                tokenReferenceIdentities,
                 dependencyPath,
-                { kind: 'variable', id: sourcePath },
+                { kind: 'token', id: sourcePath },
               );
             }
           });
         }
       }
-      for (const modeId of variableModeIdsBySetId.get(setId) ?? []) {
-        selectVariableMode(modeId);
+      for (const themeId of tokenThemeIdsBySetId.get(setId) ?? []) {
+        selectTokenTheme(themeId);
       }
     }
-    while (variableModeIndex < pendingVariableModeIds.length) {
-      const modeId = pendingVariableModeIds[variableModeIndex++]!;
-      const mode = variableModeById.get(modeId);
+    while (tokenThemeIndex < pendingTokenThemeIds.length) {
+      const themeId = pendingTokenThemeIds[tokenThemeIndex++]!;
+      const mode = tokenThemeById.get(themeId);
       if (!mode) continue;
-      for (const { setId } of mode.selectedSets) {
-        selectVariableSet(setId);
+      for (const { tokenSetId } of mode.tokenSetStatuses) {
+        selectTokenSet(tokenSetId);
       }
-      for (const collectionId of
-        variableCollectionIdsByModeId.get(modeId) ?? []) {
-        selectVariableCollection(collectionId);
+      for (const themeGroupId of
+        tokenThemeGroupIdsByThemeId.get(themeId) ?? []) {
+        selectTokenThemeGroup(themeGroupId);
       }
     }
-    while (variableCollectionIndex < pendingVariableCollectionIds.length) {
-      const collectionId =
-        pendingVariableCollectionIds[variableCollectionIndex++]!;
-      const collection = variableCollectionById.get(collectionId);
+    while (tokenThemeGroupIndex < pendingTokenThemeGroupIds.length) {
+      const themeGroupId =
+        pendingTokenThemeGroupIds[tokenThemeGroupIndex++]!;
+      const collection = tokenThemeGroupById.get(themeGroupId);
       if (!collection) continue;
-      for (const modeId of collection.modeIds) {
-        selectVariableMode(modeId);
+      for (const themeId of collection.themeIds) {
+        selectTokenTheme(themeId);
       }
     }
   }
-  const validVariableModeIds = new Set<string>();
-  for (const mode of bundle.variableModes) {
-    if (!selectedVariableModeIds.has(mode.id)) continue;
+  const validTokenThemeIds = new Set<string>();
+  for (const mode of bundle.themes) {
+    if (!selectedTokenThemeIds.has(mode.id)) continue;
     let valid = true;
-    for (const { setId } of mode.selectedSets) {
-      if (!variableSetById.has(setId)) {
+    for (const { tokenSetId } of mode.tokenSetStatuses) {
+      if (!tokenSetById.has(tokenSetId)) {
         valid = false;
         addDiagnostic(
           diagnostics,
           diagnosticIdentities,
-          'variable-set',
-          setId,
-          { kind: 'variable-mode', id: mode.id },
+          'token-set',
+          tokenSetId,
+          { kind: 'theme', id: mode.id },
         );
       }
     }
-    if (valid) validVariableModeIds.add(mode.id);
+    if (valid) validTokenThemeIds.add(mode.id);
   }
-  const validVariableCollectionIds = new Set<string>();
-  for (const collection of bundle.variableCollections) {
-    if (!selectedVariableCollectionIds.has(collection.id)) continue;
+  const validTokenThemeGroupIds = new Set<string>();
+  for (const collection of bundle.themeGroups) {
+    if (!selectedTokenThemeGroupIds.has(collection.id)) continue;
     let valid = true;
-    for (const modeId of collection.modeIds) {
-      if (!validVariableModeIds.has(modeId)) {
+    for (const themeId of collection.themeIds) {
+      if (!validTokenThemeIds.has(themeId)) {
         valid = false;
         addDiagnostic(
           diagnostics,
           diagnosticIdentities,
-          'variable-mode',
-          modeId,
-          { kind: 'variable-collection', id: collection.id },
+          'theme',
+          themeId,
+          { kind: 'theme-group', id: collection.id },
         );
       }
     }
-    if (valid) validVariableCollectionIds.add(collection.id);
+    if (valid) validTokenThemeGroupIds.add(collection.id);
   }
   diagnostics.sort(compareDiagnostics);
-  const variableSets = bundle.variableSets.filter(({ id }) =>
-    selectedVariableSetIds.has(id),
+  const tokenSets = bundle.tokenSets.filter(({ id }) =>
+    selectedTokenSetIds.has(id),
   );
-  const variableModes = bundle.variableModes.filter(({ id }) =>
-    validVariableModeIds.has(id),
+  const themes = bundle.themes.filter(({ id }) =>
+    validTokenThemeIds.has(id),
   );
-  const variableCollections = bundle.variableCollections.filter(({ id }) =>
-    validVariableCollectionIds.has(id),
+  const themeGroups = bundle.themeGroups.filter(({ id }) =>
+    validTokenThemeGroupIds.has(id),
   );
-  const activeVariableModes = bundle.activeVariableModes.filter(
-    ({ collectionId, modeId }) =>
-      validVariableCollectionIds.has(collectionId) &&
-      validVariableModeIds.has(modeId),
+  const activeThemes = bundle.activeThemes.filter(
+    ({ themeGroupId, themeId }) =>
+      validTokenThemeGroupIds.has(themeGroupId) &&
+      validTokenThemeIds.has(themeId),
   );
-  const resources: NativeSceneResourceBundleV1 =
+  const tokenSetOrder = bundle.tokenSetOrder.filter((id) =>
+    selectedTokenSetIds.has(id),
+  );
+  const tokenSetStatuses = Object.freeze(
+    Object.fromEntries(
+      tokenSetOrder.map((id) => [id, bundle.tokenSetStatuses[id]!] as const),
+    ),
+  );
+  const resources: NativeSceneResourceBundleV2 =
     ownership === 'owned'
       ? Object.freeze({
-          schemaVersion: 1,
+          schemaVersion: 2,
           fonts: Object.freeze(
             [...(fonts as NativeFontResourceV1[])].sort((left, right) =>
               compareCodeUnits(left.id, right.id),
@@ -706,13 +716,15 @@ function collectSceneResourcesWithOwnership(
               compareCodeUnits(left.id, right.id),
             ),
           ),
-          variableSets: Object.freeze(variableSets),
-          variableModes: Object.freeze(variableModes),
-          variableCollections: Object.freeze(variableCollections),
-          activeVariableModes: Object.freeze(activeVariableModes),
+          tokenSets: Object.freeze(tokenSets),
+          tokenSetOrder: Object.freeze(tokenSetOrder),
+          tokenSetStatuses,
+          themes: Object.freeze(themes),
+          themeGroups: Object.freeze(themeGroups),
+          activeThemes: Object.freeze(activeThemes),
         })
       : createNativeSceneResourceBundle({
-          schemaVersion: 1,
+          schemaVersion: 2,
           fonts: fonts.map((font) => ({
             id: font.id,
             family: font.family,
@@ -729,10 +741,12 @@ function collectSceneResourcesWithOwnership(
             bytes: Array.from(image.bytes),
             contentHash: image.contentHash,
           })),
-          variableSets,
-          variableModes,
-          variableCollections,
-          activeVariableModes,
+          tokenSets,
+          tokenSetOrder,
+          tokenSetStatuses,
+          themes,
+          themeGroups,
+          activeThemes,
         });
 
   const requiredResources = Object.freeze([
@@ -776,8 +790,8 @@ function collectSceneResourcesWithOwnership(
 }
 
 export function collectSceneResources(
-  snapshot: NativeSceneSnapshotV3,
-  bundle: NativeSceneResourceBundleV1,
+  snapshot: NativeSceneSnapshotV4,
+  bundle: NativeSceneResourceBundleV2,
   selection: CandidateRenderRootSelectionV1,
 ): CollectedSceneResourcesV1 {
   return collectSceneResourcesWithOwnership(
@@ -790,8 +804,8 @@ export function collectSceneResources(
 
 /** Internal path for a bundle freshly owned and deep-frozen by the native codec. */
 export function collectOwnedSceneResources(
-  snapshot: NativeSceneSnapshotV3,
-  bundle: NativeSceneResourceBundleV1,
+  snapshot: NativeSceneSnapshotV4,
+  bundle: NativeSceneResourceBundleV2,
   selection: CandidateRenderRootSelectionV1,
 ): CollectedSceneResourcesV1 {
   return collectSceneResourcesWithOwnership(

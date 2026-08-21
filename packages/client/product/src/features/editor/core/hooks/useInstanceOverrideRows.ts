@@ -8,6 +8,7 @@ import {
   type ResolvedSceneTarget,
   type SceneTarget,
 } from '@repo/engine/scene';
+import { humanizeKey } from '@/shared/utils/humanizeKey';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useResolvedSceneTargets } from './useSelectedScene';
 
@@ -28,16 +29,7 @@ const COLLECTION_LABELS = {
   effects: 'Effects',
 } as const;
 
-function humanize(value: string): string {
-  const words = value
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/[-_]+/g, ' ')
-    .trim()
-    .toLowerCase();
-  return words.length === 0
-    ? 'Property'
-    : words[0]!.toUpperCase() + words.slice(1);
-}
+const humanize = (value: string): string => humanizeKey(value, 'Property');
 
 function propertyLabel(property: PropertyTarget): string {
   switch (property.kind) {

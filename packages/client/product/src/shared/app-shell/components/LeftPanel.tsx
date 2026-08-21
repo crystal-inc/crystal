@@ -21,7 +21,7 @@ export function AppShellLeftPanel({
     state: { leftCollapsed },
   } = useAppShellContext();
   const {
-    state: { width },
+    state: { size: width },
   } = usePanelContext();
 
   return (

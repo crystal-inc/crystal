@@ -21,7 +21,7 @@ import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
-  type NativeSceneResourceBundleV1,
+  type NativeSceneResourceBundleV2,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
@@ -49,18 +49,18 @@ const RENDERER = Object.freeze({
 
 const EMPTY_RESOURCES = () =>
   createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [],
     images: [],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
 
 function materialization(
   rootIds: readonly string[],
-  resources: NativeSceneResourceBundleV1 = EMPTY_RESOURCES(),
+  resources: NativeSceneResourceBundleV2 = EMPTY_RESOURCES(),
 ): CanonicalMaterializationForRenderV1 {
   const graph = createStandaloneSceneGraph();
   for (const id of rootIds) {
@@ -1629,8 +1629,14 @@ describe('produceCandidateRenderSet', () => {
   it('accepts a genuine AbortSignal from a distinct jsdom realm', async () => {
     const { JSDOM } = await import('jsdom');
     const dom = new JSDOM('<!doctype html><iframe></iframe>');
-    const outerWindow = dom.window;
-    const foreignWindow = outerWindow.document.querySelector('iframe')!.contentWindow!;
+    type WindowWithAbortGlobals = Window &
+      Pick<
+        typeof globalThis,
+        'AbortController' | 'AbortSignal' | 'EventTarget'
+      >;
+    const outerWindow = dom.window as unknown as WindowWithAbortGlobals;
+    const foreignWindow = outerWindow.document.querySelector('iframe')!
+      .contentWindow as unknown as WindowWithAbortGlobals;
     const originalGlobals = {
       AbortSignal: Object.getOwnPropertyDescriptor(globalThis, 'AbortSignal')!,
       AbortController: Object.getOwnPropertyDescriptor(globalThis, 'AbortController')!,

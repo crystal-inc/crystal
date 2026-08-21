@@ -10,7 +10,7 @@ interface PmMarkJson {
   readonly type: CandidateTextMark["type"];
   readonly attrs?: {
     readonly value?: unknown;
-    readonly variableRef?: string | null;
+    readonly tokenRef?: string | null;
   };
 }
 
@@ -90,7 +90,7 @@ export function nodeForestToCandidateOperations(
       componentPropertyRefs,
       componentProperties,
       valueSources,
-      variableModeOverrides,
+      themeOverrides,
       ...candidateComponents
     } = node.components;
     if (
@@ -103,10 +103,10 @@ export function nodeForestToCandidateOperations(
       componentPropertyRefs !== undefined ||
       componentProperties !== undefined ||
       valueSources !== undefined ||
-      variableModeOverrides !== undefined
+      themeOverrides !== undefined
     ) {
       throw new Error(
-        `Node "${node.id}" contains reference-only component or variable definitions`,
+        `Node "${node.id}" contains reference-only component or token definitions`,
       );
     }
 
@@ -239,7 +239,7 @@ function materializeText(doc: PmNodeJson, nodeId: string): TextMaterialization {
           mark: {
             type: mark.type,
             value: structuredClone(mark.attrs?.value),
-            variableRef: mark.attrs?.variableRef ?? null,
+            tokenRef: mark.attrs?.tokenRef ?? null,
           } as CandidateTextMark,
         });
       }

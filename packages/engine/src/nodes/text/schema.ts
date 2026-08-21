@@ -118,7 +118,7 @@ export type LetterSpacingValue =
 
 const markAttrs = (defaultValue: unknown) => ({
   value: { default: defaultValue },
-  variableRef: { default: null as string | null },
+  tokenRef: { default: null as string | null },
 });
 
 /**

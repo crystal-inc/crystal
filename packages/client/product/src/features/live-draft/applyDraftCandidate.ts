@@ -1,7 +1,7 @@
 import {
   createNativeSceneResourceBundle,
   decodeNativeSceneResourceBundle,
-  type NativeSceneResourceBundleV1,
+  type NativeSceneResourceBundleV2,
 } from '@repo/engine/serialization';
 import {
   atomicWithBinaryResources,
@@ -209,10 +209,10 @@ export interface PreparedDraftCandidateV1 {
  * changed`, which points at the document instead of at the bundle that is actually wrong.
  */
 async function resolveBundleFonts(
-  bundle: NativeSceneResourceBundleV1,
+  bundle: NativeSceneResourceBundleV2,
   page: Pick<WorkspacePage, 'sceneGraph'>,
   fonts: DraftFontSourceV1,
-): Promise<NativeSceneResourceBundleV1> {
+): Promise<NativeSceneResourceBundleV2> {
   const suspect = bundle.fonts.filter((font) => !looksLikeFont(font.bytes));
   if (suspect.length === 0) return bundle;
   // Best effort, and awaited before any lookup: a face the editor has not needed yet is not
@@ -246,13 +246,15 @@ async function resolveBundleFonts(
   // given, so the substituted bundle is internally consistent before either bundle-level hash is
   // taken over it.
   return createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: resolved,
     images: bundle.images,
-    variableSets: bundle.variableSets,
-    variableModes: bundle.variableModes,
-    variableCollections: bundle.variableCollections,
-    activeVariableModes: bundle.activeVariableModes,
+    tokenSets: bundle.tokenSets,
+    tokenSetOrder: bundle.tokenSetOrder,
+    tokenSetStatuses: bundle.tokenSetStatuses,
+    themes: bundle.themes,
+    themeGroups: bundle.themeGroups,
+    activeThemes: bundle.activeThemes,
   });
 }
 
@@ -261,7 +263,10 @@ async function resolveBundleFonts(
  *
  * Preview and final acceptance both pass through this boundary. Font authority handles are
  * replaced here, before either caller owns a workspace to write to, and the returned resource
- * context is the exact immutable context both executors consume.
+ * context is the exact immutable context both executors consume. Token Sets, Themes and Theme
+ * Groups name definitions the candidate treats as already present: the applier verifies them
+ * against the store, while `createTokenSet` / `setToken` operations introduce new ones. A bundle
+ * carrying Tokens is therefore legitimate and requires no separate resource installation here.
  */
 export async function prepareDraftCandidate(input: {
   readonly page: Pick<WorkspacePage, 'sceneGraph'>;

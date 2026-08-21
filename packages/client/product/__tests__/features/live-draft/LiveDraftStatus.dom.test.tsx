@@ -12,7 +12,7 @@ const CANDIDATE: LiveDraftCandidateV1 = {
   candidateId: 'cand-1',
   rootIds: ['root-1'],
   operations: [{ kind: 'insertNode' }],
-  snapshot: { schemaVersion: 3 },
+  snapshot: { schemaVersion: 4 },
   resources: { schemaVersion: 1 },
 };
 

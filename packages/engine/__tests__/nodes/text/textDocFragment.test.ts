@@ -17,7 +17,7 @@ function makeSource(): Y.XmlFragment {
       runs: [
         {
           text: 'Hello',
-          marks: [{ type: 'fontSize', attrs: { value: 18, variableRef: null } }],
+          marks: [{ type: 'fontSize', attrs: { value: 18, tokenRef: null } }],
         },
       ],
     },

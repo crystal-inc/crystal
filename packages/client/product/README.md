@@ -87,8 +87,10 @@ src/
 
 ```
 editor                — the canvas editor (by far the largest; see below)
+ai-agent              — the agent surface and its transport
 text-editor           — ProseMirror text editing surface
-variables             — variable manager, binding UI, import/export
+tokens                — the Token manager: Sets, Themes, the picker, binding UI,
+                        the canvas-side module, import/export
 plugin-host           — plugin runtime adapters, permission UI, sandboxed plugin panel
 workspace-catalog     — the workspace list
 workspace-dashboard   — a workspace's landing surface
@@ -108,11 +110,17 @@ e2e-fixtures          — deterministic scenarios the E2E suite prepares
 core/                 — the editor's domain layer (no JSX)
 │   ├── stores/          — Zustand stores: scene, selection, viewport, tools, editing,
 │   │                      activePage, frameLock, rendererStatus, canvasPreferences, …
-│   ├── hooks/           — the ONLY sanctioned way to read a store (useScene, usePage,
-│   │                      useEditing, useRendererStatus, …)
+│   ├── hooks/           — where a component reads a store from (useScene, usePage,
+│   │                      useEditing, useRendererStatus, …). NOT complete: the
+│   │                      per-node reads (useSceneNode, useSceneNodes) still live
+│   │                      beside the scene store itself, so "components never
+│   │                      import a store" is unsatisfiable for those today. Moving
+│   │                      them here is the fix; until then, prefer this folder and
+│   │                      do not add new direct-store reads.
 │   ├── engine/          — stateProvider.ts: the CanvasStateProvider adapter
 │   ├── operations/      — user-level scene operations composed from engine primitives
-│   ├── selection/ · creation-property-memory/ · preview/ · text/ · values/ · variables/
+│   ├── selection/ · creation-property-memory/ · text-creation-properties/
+│   ├── preview/ · text/ · values/ · tokens/ · constants/ · types/
 │   ├── accessibility/   — the DOM spatial mirror E2E measures
 │   ├── fonts/ · images/ · storage/ · workspace/ · render-core/
 ├── ui/                  — compound components, structure only (its own README)
@@ -143,7 +151,8 @@ prop, no `forwardRef`.
 - **Product code never detects its platform at runtime.** Read a capability off
   `ClientHost`, or add one. `.web` / `.tauri` suffixes are for module-level
   differences, not for branching on an environment check.
-- **Components never import a store.** Go through `core/hooks/`.
+- **Components never import a store.** Go through `core/hooks/`. The per-node
+  scene reads are the standing exception, not a licence — see `core/` above.
 - **Compounds hold no domain logic**; templates hold no domain logic either.
 - **Never re-export another workspace's symbol.** Import `@repo/engine/scene`,
   `@repo/workspace`, `@repo/ui-kit/...` directly at the call site — a local

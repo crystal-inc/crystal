@@ -4,8 +4,8 @@ import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
 } from '@repo/engine/serialization';
-import type { Variable, VariableId } from '@repo/engine/variables';
-import { identityKeyedVariableSet, type WorkspaceDoc } from '@repo/workspace';
+import type { Token, TokenId } from '@repo/engine/tokens';
+import { identityKeyedTokenSet, type WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   applyDraftCandidate,
@@ -32,13 +32,13 @@ const appearance = {
 };
 
 const EMPTY_BUNDLE = createNativeSceneResourceBundle({
-  schemaVersion: 1,
+  schemaVersion: 2,
   fonts: [],
   images: [],
-  variableSets: [],
-  variableModes: [],
-  variableCollections: [],
-  activeVariableModes: [],
+  tokenSets: [],
+  themes: [],
+  themeGroups: [],
+  activeThemes: [],
 });
 
 /**
@@ -120,7 +120,7 @@ function candidate(
       insertRoot('draft:root'),
       insertChild('draft:child', 'draft:root'),
     ],
-    snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+    snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
     resources: EMPTY_BUNDLE,
     ...overrides,
   };
@@ -475,7 +475,7 @@ describe('applyDraftCandidate', () => {
       const page = doc.getPages()[0]!;
       const imageId = 'a'.repeat(40);
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: 'draft-inter-400-normal',
@@ -494,10 +494,10 @@ describe('applyDraftCandidate', () => {
             bytes: [137, 80, 78, 71],
           },
         ],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       await applyDraftCandidate({
@@ -545,7 +545,7 @@ describe('applyDraftCandidate', () => {
         'Courier:400:false': REAL_FONT_BYTES_BOLD_ITALIC,
       });
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: 'frontier-dev-inter-400-normal',
@@ -570,10 +570,10 @@ describe('applyDraftCandidate', () => {
           },
         ],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       await expect(
@@ -613,7 +613,7 @@ describe('applyDraftCandidate', () => {
         'Inter:400:false': REAL_FONT_BYTES_BOLD_ITALIC,
       });
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: 'draft-inter-400-normal',
@@ -624,10 +624,10 @@ describe('applyDraftCandidate', () => {
           },
         ],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       await applyDraftCandidate({
@@ -655,7 +655,7 @@ describe('applyDraftCandidate', () => {
       const page = doc.getPages()[0]!;
       const imageId = 'a'.repeat(40);
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: 'frontier-dev-inter-400-normal',
@@ -674,10 +674,10 @@ describe('applyDraftCandidate', () => {
             bytes: [137, 80, 78, 71],
           },
         ],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       // `fonts` is the empty source: nothing resident to substitute, so the fallback fires. This is
@@ -709,7 +709,7 @@ describe('applyDraftCandidate', () => {
     try {
       const page = doc.getPages()[0]!;
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: 'draft-inter-400-normal',
@@ -720,10 +720,10 @@ describe('applyDraftCandidate', () => {
           },
         ],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       // Same wound as the font check, one refusal later: a resource registered ahead of a throw is
@@ -778,7 +778,7 @@ describe('applyDraftCandidate', () => {
       const imageId = 'b'.repeat(40);
       const fontId = 'draft-new-font';
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: fontId,
@@ -797,10 +797,10 @@ describe('applyDraftCandidate', () => {
             bytes: [137, 80, 78, 71, 1],
           },
         ],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       await expect(
@@ -844,7 +844,7 @@ describe('applyDraftCandidate', () => {
       doc.undo.clear();
 
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: fontId,
@@ -863,10 +863,10 @@ describe('applyDraftCandidate', () => {
             bytes: [137, 80, 78, 71, 2],
           },
         ],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       await expect(
@@ -895,26 +895,24 @@ describe('applyDraftCandidate', () => {
     const doc = await openDoc();
     try {
       const page = doc.getPages()[0]!;
-      const brand: Variable = {
+      const brand: Token = {
         name: 'brand',
         type: 'color',
         value: { type: 'color', source: '#ff0000' },
       };
-      doc.variableStore.addSet(
-        identityKeyedVariableSet('draft-vars', 'draft', { brand }, [
-          'draft-vars:brand' as VariableId,
+      doc.tokenStore.addSet(
+        identityKeyedTokenSet('draft-vars', 'draft', { brand }, [
+          'draft-vars:brand' as TokenId,
         ]),
       );
       const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [
-          { id: 'draft-vars', name: 'draft', variables: { brand } },
-        ],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [{ id: 'draft-vars', name: 'draft', tokens: { brand } }],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       });
 
       // The dev harness refuses any bundle with a variable set outright. That is a harness
@@ -947,12 +945,12 @@ describe('applyDraftCandidate', () => {
           operations: [
             insertRoot('draft:root'),
             {
-              kind: 'createVariableSet' as const,
+              kind: 'createTokenSet' as const,
               set: { id: 'draft-generated', name: 'generated' },
             },
             {
-              kind: 'setVariable' as const,
-              variable: {
+              kind: 'setToken' as const,
+              token: {
                 setId: 'draft-generated',
                 path: 'brand',
                 definition: {
@@ -969,7 +967,7 @@ describe('applyDraftCandidate', () => {
       });
 
       expect(
-        doc.variableStore.getVariableAtPath('draft-generated', 'brand'),
+        doc.tokenStore.getTokenAtPath('draft-generated', 'brand'),
       ).toMatchObject({ kind: 'Found' });
       expect(doc.undo.undoStackLength).toBe(1);
     } finally {

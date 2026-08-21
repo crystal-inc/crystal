@@ -317,10 +317,10 @@ export function createStateProvider(): AppCanvasStateProvider {
     removeComponent: (nodeId, key) =>
       useSceneStore.getState().removeComponent(nodeId, key),
 
-    // Variables
-    getVariableStore: () => {
+    // Tokens
+    getTokenStore: () => {
       const doc = getCurrentDoc();
-      return doc?.variableStore ?? null;
+      return doc?.tokenStore ?? null;
     },
 
     // Auto-layout
@@ -331,8 +331,8 @@ export function createStateProvider(): AppCanvasStateProvider {
     // Coverage note (render-on-demand wake sources): this aggregate covers the
     // Zustand stores + scene (scene reaches it via
     // useSceneStore, bumped by attachSceneGraph's subscribeAll). It deliberately
-    // does NOT cover the VariableStore or the PresenceProvider — the engine
-    // subscribes to those two SEPARATELY (via getVariableStore().subscribe and
+    // does NOT cover the TokenStore or the PresenceProvider — the engine
+    // subscribes to those two SEPARATELY (via getTokenStore().subscribe and
     // presence.subscribe) so the wake wiring stays in the renderer and we avoid
     // double-firing the same notification through two channels.
     subscribe: (listener) => {

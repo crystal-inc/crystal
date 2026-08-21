@@ -7,13 +7,13 @@ applyTo: "packages/workspace/**"
 
 # @repo/workspace
 
-Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, variables, undo history, IndexedDB persistence, and cross-page indexes.
+Orchestration layer around `@repo/engine`. Composes the domain model into concrete workspace documents and the product workspace catalog: Y.Docs with pages, Tokens, undo history, IndexedDB persistence, and cross-page indexes.
 
-**Dependencies:** `@repo/engine` (SceneGraph, VariableStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
+**Dependencies:** `@repo/engine` (SceneGraph, TokenStore, CRDT plumbing), `@repo/shared` (ref-counted pool), `yjs`, `y-indexeddb`.
 
 ## What lives here vs. in engine
 
-- **Engine** owns the Yjs-backed `SceneGraph` and `VariableStore`, the observer pipeline, the `transact()` helper, and the node/variable/geometry/layout types.
+- **Engine** owns the Yjs-backed `SceneGraph` and `TokenStore`, the observer pipeline, the `transact()` helper, and the node/Token/geometry/layout types.
 - **Workspace** stitches those classes onto a concrete Y.Doc, adds IndexedDB persistence + StrictMode safety, wires labeled undo, keeps cross-page indexes in sync via hooks, and publishes a cross-workspace listing.
 
 Put differently: engine is a set of reusable document-model primitives. Workspace is a specific product-shaped document built from them.
@@ -31,7 +31,8 @@ src/
 │   └── WorkspacePage.ts      — per-page wrapper (owns one SceneGraph)
 │
 ├── indexes/                  — cross-page lookup indexes, kept in sync via NodeLifecycleHooks
-│   ├── ValueSourceIndex.ts   — referenced source path → BoundNodeRef[]
+│   ├── ValueSourceIndex.ts   — referenced source path → exact ConsumerAddress[]
+│   ├── PropertySourceDiagnostics.ts — runtime invalid-binding state by ConsumerAddress
 │   └── ComponentRegistry.ts  — componentSet ids per page
 │
 ├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract for product integrations (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
@@ -44,6 +45,7 @@ src/
 │   ├── applyOpToLocalScene.ts — isolated preview interpreter (Operation → LocalScene ghosts)
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
 │   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
+│   ├── values/                — direct atomic Property-source prepare+edit, indexed propagation, and consumer routing
 │   └── candidate/            — validated, replayable candidate-operation batches
 │       ├── candidateOperation.ts — trust-boundary parsing, budgets, exact keys, and deep freeze
 │       ├── applyCandidateOperations.ts — validate → isolated dry run → re-validate →
@@ -58,13 +60,13 @@ src/
 │
 ├── snapshots/                — canonical native scene data ⇄ a workspace
 │   ├── createWorkspaceFromNativeSnapshot.ts — validated hydration into an ephemeral document
-│   └── variableSetResourceShape.ts — portable path-keyed ⇄ canonical identity-keyed mapping
+│   └── tokenSetResourceShape.ts — portable path-keyed ⇄ canonical identity-keyed mapping
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
 ```
 
-The CRDT primitives (`SceneGraph`, `VariableStore`, `transact`, `FractionalIndex`, observer helpers, `NodeLifecycleHooks`) live in `@repo/engine` and are used directly.
+The CRDT primitives (`SceneGraph`, `TokenStore`, `transact`, `FractionalIndex`, observer helpers, `NodeLifecycleHooks`) live in `@repo/engine` and are used directly.
 
 ## Public API
 
@@ -77,26 +79,26 @@ const doc = await WorkspaceDoc.open({
   workspaceId: 'w1',
   workspaceName: 'My workspace',
 });
-// → y-indexeddb attached, initial sync awaited, default page + default
-//   `global` variable set seeded if empty
+// → y-indexeddb attached, initial sync awaited, default page seeded if empty
 ```
 
 The sequencing guarantee is critical: **construct → attach → await sync → seed only if empty**. Never call `new WorkspaceDoc(...)` directly — the constructor is private. Seeding in the constructor would collide with persistence loading previously-saved state and cause duplicate-page accumulation on every re-entry (amplified 2× under React StrictMode). A concurrent-open coalescer ensures parallel `open()` calls on the same `workspaceId` share the same in-flight boot.
 
-A cold doc gets a default `Page 1` plus a default lowercase `global` variable set so the variable manager has somewhere to write tokens without forcing the user to create a set first. Each guard checks `size === 0` so the hot-start path (same `bootstrapIfEmpty` runs again post-sync) doesn't double-seed when state already exists.
+A cold doc gets a default `Page 1` and zero Token Sets. The first Token authored without a selected Set creates `Global` together with that Token in one workspace action, so undo removes both and redo restores both. Each seed guard checks `size === 0` so the hot-start path (same `bootstrapIfEmpty` runs again post-sync) doesn't double-seed when state already exists.
 
 Barrel exports from `./src/index.ts`:
 
-| Export | Purpose |
-| --- | --- |
-| `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage` | document composition |
-| `ValueSourceIndex`, `BoundNodeRef`, `ComponentRegistry` | cross-page indexes |
-| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`, `atomicWithBinaryResources(...)` | labeled undo plus rollback-safe candidate resource writes |
-| `Persistence` | IndexedDB persistence |
-| `createLocalWorkspaceCatalog`, `WorkspaceCatalog` | product workspace metadata and visits |
-| `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration and variable-set resource mapping |
-| candidate-operation parsers, applicators, placement binders, commit contracts, and producers | validated generator-to-workspace contract |
-| `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries |
+| Export                                                                                                   | Purpose                                                                                   |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage`                            | document composition                                                                      |
+| `ValueSourceIndex`, `ConsumerAddress`, `PropertySourceDiagnostics`, `ComponentRegistry`                  | cross-page source ownership, runtime diagnostics, and component indexes                   |
+| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`, `atomicWithBinaryResources(...)`                  | labeled undo plus rollback-safe candidate resource writes                                 |
+| `Persistence`                                                                                            | IndexedDB persistence                                                                     |
+| `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                                        | product workspace metadata and visits                                                     |
+| `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`                     | native snapshot hydration and Token Set resource mapping                                  |
+| `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources`                  | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
+| candidate-operation parsers, applicators, placement binders, commit contracts, and producers             | validated generator-to-workspace contract                                                 |
+| `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries                                             |
 
 `candidate-place` is the only authority mode that can execute the
 `placeCandidateRoot` operation. Placement is not a parallel mutation path: it
@@ -117,7 +119,7 @@ It is distinct from `placementBinding.placementOperationHash` (the placement
 suffix only), from the artifact's source/snapshot references, and from the
 placement-binding hash.
 
-`SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
+`SceneGraph`, `TokenStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/tokens` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
 ### Post-insert edit observation
 
@@ -132,7 +134,7 @@ selection/viewport, and outside-subtree writes are excluded.
 Serialized batches contain closed category/source/node counts, elapsed counts,
 and hashes of a projection limited to node identity/type/parent relation,
 component-key presence, finite geometry, and text-length buckets. Raw text,
-names, paint/material/resource/variable/plugin values, snapshots, node payloads,
+names, paint/material/resource/Token/plugin values, snapshots, node payloads,
 prompts, presentation order, and pick labels are never serialized or hashed.
 Delivery runs after the editor transaction and cannot roll back or block it;
 failed bounded batches remain retryable, while close, abort, destroy, root
@@ -161,19 +163,19 @@ ydoc
 ├── pages              Y.Map<pageId, Y.Map>
 │     └── <pageId>     Y.Map                   — sys:id, sys:name, sys:index, sys:version, nodes
 │           └── nodes  Y.Map<nodeId, Y.Map>    — managed by engine's SceneGraph
-├── sets               Y.Map<setId, Y.Map>     — variable sets
-├── modes              Y.Map<modeId, Y.Map>    — variable modes
-├── collections        Y.Map<collectionId, Y.Map>
-├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
-├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
+├── tokenSets          Y.Map<tokenSetId, Y.Map> — Token Sets with nested `tokens`
+├── themes             Y.Map<themeId, Y.Map>    — Token Themes with `tokenSetStatuses`
+├── themeGroups        Y.Map<themeGroupId, Y.Map> — Token Theme Groups with `themeIds`
+├── activeThemes       Y.Map<themeGroupId, themeId> — shared Token Theme context
+├── tokenSetStatuses   Y.Map<tokenSetId, 'enabled' | 'reference-only' | 'disabled'>
 └── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
 ```
 
 The per-client `editingSessions` slot is what gives entering/exiting text-editing mode an undo entry. Local writes go through `doc.atomic('Enter editing' / 'Exit editing', () => doc.setLocalEditingNodeId(...))`; the matching stack item's selection-sidecar meta is overridden with the PRE-write snapshot (via `atomicWithPreSelectionSnapshot` in `apps/web`) so undo lands back in "no editing" rather than restoring the post-write state. Multiplayer-ready: foreign client slots stay in the map, future awareness UI can read them.
 
-Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The variable store reads the five top-level Y.Maps (`sets` / `modes` / `collections` / `activeModes` / `setStatuses`).
+Each page gets its own `SceneGraph` instance scoped to `page.nodes`. The Token store reads the five canonical top-level Y.Maps (`tokenSets` / `themes` / `themeGroups` / `activeThemes` / `tokenSetStatuses`). Older root names are unsupported schema, not compatibility aliases.
 
-Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts` — `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `variableModeOverrides`) for nested Y types.
+Node layout inside `yNodes.get(nodeId)` is documented in `@repo/engine/scene/keys.ts` — `sys:*` for identity + ordering, per-component prefixes (`transform:`, `appearance:`, `text:`, …) for scalars, bare keys (`fills`, `strokes`, `effects`, `points`, `path`, `bindings`, `themeOverrides`) for nested Y types.
 
 ## Writes
 
@@ -267,7 +269,7 @@ Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this —
 
 Kept in sync via per-page `NodeLifecycleHooks` (hook contract defined in `@repo/engine/scene`):
 
-- **`ValueSourceIndex`** — `referenced source path → BoundNodeRef[]`. A node's `valueSources` entries each hold a source string; the index keys off every path the source references (`findReferences`), so an expression like `{a} * {b}` registers under both. Used by `propagateValueSources` and rename-with-consumers. Maintains a reverse index `pageId:nodeId → Set<path>` so `onNodeRemoved` is O(k) instead of O(all paths).
+- **`ValueSourceIndex`** — `referenced source path → ConsumerAddress[]`, where each address preserves page, direct-node or instance-override ownership, and the exact binding target. A source is indexed under every referenced path, so `{a} * {b}` registers under both. Exact consumer keys back propagation, diagnostics, and rename-with-consumers; a bounded `page + owner node → Set<consumerKey>` reverse lookup keeps removal O(k) instead of scanning all paths.
 - **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by renderer
   scene-geometry projection and component operations.
 
@@ -292,10 +294,10 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 Two APIs answer two different questions, and mixing them up is expensive.
 
-| API | Cost | Use it for |
-| --- | --- | --- |
-| `doc.getRevision()` | flat in document size (~0.1–0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
-| `doc.captureSnapshot()` | O(document size) | "give me bytes I can rebuild this document from" |
+| API                     | Cost                               | Use it for                                                                      |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
+| `doc.getRevision()`     | flat in document size (~0.1–0.5ms) | "has the document moved, and is it the state a stored artifact was built from?" |
+| `doc.captureSnapshot()` | O(document size)                   | "give me bytes I can rebuild this document from"                                |
 
 `getRevision()` hashes an encoded Yjs snapshot — the state vector **plus** the delete set. That pair is a complete identity of document state (every item any client created, and which of them are deleted), it is stable across processes and tabs, and its encoding stays small no matter how much content the document holds. A plain state vector is not enough: a deletion would not move it.
 
@@ -306,7 +308,9 @@ It deliberately does not reuse `computeImageHash` from `@repo/shared`. That dige
 ```ts
 // Cheap: fires once per committed Yjs transaction (every keystroke,
 // every layout frame, undo/redo, and applied remote updates).
-const stop = doc.subscribeRevision((revision) => scheduler.documentChanged(revision));
+const stop = doc.subscribeRevision((revision) =>
+  scheduler.documentChanged(revision),
+);
 
 // Expensive: only when something actually needs the bytes.
 const snapshot = doc.captureSnapshot();

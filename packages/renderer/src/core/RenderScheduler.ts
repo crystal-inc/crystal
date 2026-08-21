@@ -8,7 +8,7 @@
  *
  * Two sources keep the loop awake:
  *   - `needsRender` — a one-shot "something changed, paint once" flag, set by
- *     `invalidate()` (wake sources: store/presence/variable subscriptions,
+ *     `invalidate()` (wake sources: store/presence/token subscriptions,
  *     `requestRender()` from preview renderers, external `markDirty()`).
  *   - `animations` — a set of active continuous-animation tokens. While
  *     non-empty the loop runs every frame (e.g. a future caret-blink ticker).

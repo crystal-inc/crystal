@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
 import type { TextEditScope } from '@/features/editor/core/text/editScope';
 import { applyMarkAtScope, StoredMarkLiveEditSession } from '@/features/editor/core/text/applyTextEdit';
@@ -20,7 +20,7 @@ interface TextMarkNumberEditOptions {
   readonly markName: string;
   readonly target: BindingTarget;
   readonly label: string;
-  readonly variableRef?: string | null;
+  readonly tokenRef?: string | null;
 }
 
 type ActiveEdit =
@@ -65,7 +65,7 @@ function intent(options: TextMarkNumberEditOptions, value: number): TextStyleLiv
     scope: documentScope(options.scope),
     markName: options.markName,
     value,
-    variableRef: options.variableRef ?? null,
+    tokenRef: options.tokenRef ?? null,
     ...(options.nodeIds[0]
       ? {
           detachValueSource: {
@@ -126,7 +126,7 @@ export function useTextMarkNumberEditBinding(options: TextMarkNumberEditOptions)
       }
       if (!active) {
         if (current.scope.kind === 'cursor') {
-          void applyMarkAtScope(current.scope, current.nodeIds, current.markName, value, current.variableRef);
+          void applyMarkAtScope(current.scope, current.nodeIds, current.markName, value, current.tokenRef);
           return;
         }
         begin();
@@ -140,7 +140,7 @@ export function useTextMarkNumberEditBinding(options: TextMarkNumberEditOptions)
         return;
       }
       if (active.kind === 'cursor') {
-        active.session.preview(active.options.markName, value, active.options.variableRef ?? null);
+        active.session.preview(active.options.markName, value, active.options.tokenRef ?? null);
       } else {
         active.session.preview(intent(active.options, value));
       }

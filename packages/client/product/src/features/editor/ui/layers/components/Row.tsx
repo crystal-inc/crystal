@@ -17,6 +17,7 @@ import { useLayersContext } from '../context/LayersContext';
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
+import { layerRowIndent } from '../layerRowMetrics';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 import { useSceneSelection } from '@/features/editor/core/hooks/useSelection';
 
@@ -155,29 +156,49 @@ export function LayersRow({
             : 'hover:bg-foreground/4'
       } ${!isVisible ? 'opacity-50' : ''}`}
       style={{
-        paddingLeft: `${depth * 16}px`,
+        paddingLeft: layerRowIndent(depth),
         ...(isSelected && !isDropTarget
           ? { background: 'var(--panel-input-bg)' }
           : null),
       }}
     >
-      {hasChildren ? (
-        <span
-          className='flex items-center justify-center w-3.5 h-3.5 shrink-0'
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleCollapse(key);
-          }}
-        >
+      {/* The disclosure column, drawn by EVERY row at every depth — a row that
+       *  has no arrow reserves the arrow's width instead of collapsing it.
+       *
+       *  A frame and a rectangle side by side are siblings, and only one of
+       *  them draws an arrow; without the reservation the rectangle's icon
+       *  slides into the space the arrow would have taken and two rows at one
+       *  depth start their icons in different columns.
+       *
+       *  It is one slot whose CONTENT is the arrow when there is one, rather
+       *  than an arrow or a spacer chosen per row: two elements sized to match
+       *  are two statements of one width, and they drift.
+       *
+       *  Whether an arrow is drawn follows `hasChildren` — the projection's
+       *  count of the row's children — not the node's type. An EMPTY frame
+       *  draws none, so the reservation has to be keyed on the same fact or
+       *  the empty frame would be the one row out of column. The toggle
+       *  handlers ride the arrow, not the slot: a leaf's reserved width is
+       *  inert and a click there selects the row like any other part of it. */}
+      <span
+        className='flex items-center justify-center w-3.5 h-3.5 shrink-0'
+        {...(hasChildren
+          ? {
+              onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+              onClick: (e: React.MouseEvent) => {
+                e.stopPropagation();
+                toggleCollapse(key);
+              },
+            }
+          : null)}
+      >
+        {hasChildren ? (
           <ChevronDown
             size={9}
             className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
           />
-        </span>
-      ) : depth > 0 ? (
-        <span className='w-3.5 h-3.5 shrink-0' />
-      ) : null}
+        ) : null}
+      </span>
       {(() => {
         const { icon: Icon, props: iconProps } = getNodeIcon(node);
         return (

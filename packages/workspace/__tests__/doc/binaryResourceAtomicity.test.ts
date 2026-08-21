@@ -202,9 +202,9 @@ describe('atomicWithBinaryResources', () => {
         { id: newImageId, bytes: new Uint8Array([137, 80, 78, 71, 5]) },
       ];
       const resources = createCandidateImmutableResourceContext({
-        snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+        snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
         resources: createNativeSceneResourceBundle({
-          schemaVersion: 1,
+          schemaVersion: 2,
           fonts: fonts.map((font) => ({
             id: font.id,
             family: font.family,
@@ -219,10 +219,10 @@ describe('atomicWithBinaryResources', () => {
             height: 1,
             bytes: Array.from(image.bytes),
           })),
-          variableSets: [],
-          variableModes: [],
-          variableCollections: [],
-          activeVariableModes: [],
+          tokenSets: [],
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
         }),
       });
       const operations = parseCandidateOperations([

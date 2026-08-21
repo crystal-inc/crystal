@@ -15,7 +15,7 @@
  * `WorkspaceDoc`, drive it like a user, assert against the node in
  * `page.sceneGraph`.
  */
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import {
   act,
   cleanup,
@@ -26,8 +26,9 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene } from '@repo/engine/scene';
-import { parseVariableId } from '@repo/engine/variables';
+import { componentLayerId, LocalScene } from '@repo/engine/scene';
+import { createTestNode } from '@repo/engine/testing';
+import { parseTokenId } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
@@ -37,6 +38,7 @@ import {
   useSceneNode,
 } from '@/features/editor/core/stores/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { awaitWorkspaceActionsIdle } from '@/features/editor/core/workspace/workspaceActions';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { renderWithDoc } from '../../../../_test-utils';
@@ -70,12 +72,27 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
 function Inner({ nodeId }: { nodeId: string }) {
   const node = useSceneNode(nodeId);
   const width = node?.components.transform.width ?? 0;
+  const { write } = useLiveEditSession();
   return (
     <SourceablePropertyInput
       nodeId={nodeId}
+      sceneTarget={{ kind: 'node', nodeId }}
       target={WIDTH_TARGET}
       value={width}
-      onChange={() => {}}
+      onChange={(value) => {
+        write('Width', [
+          {
+            kind: 'set-property',
+            target: { kind: 'node', nodeId },
+            property: {
+              kind: 'component-field',
+              component: 'transform',
+              path: ['width'],
+            },
+            value,
+          },
+        ]);
+      }}
       label='W'
       ariaLabel='Width'
     />
@@ -144,6 +161,7 @@ describe('SourceablePropertyInput — percent fields', () => {
     await user.clear(input);
     await user.type(input, '40');
     await user.tab();
+    await act(async () => awaitWorkspaceActionsIdle(doc));
 
     await waitFor(() => {
       expect(
@@ -168,7 +186,7 @@ describe('SourceablePropertyInput — percent fields', () => {
     const input = screen.getByLabelText('Opacity');
     await user.click(input);
     await user.clear(input);
-    await user.type(input, '1rem'); // any source entry will do
+    await user.type(input, '40%'); // an opacity-compatible source entry
     await user.tab();
     await waitFor(() => {
       expect(
@@ -183,15 +201,15 @@ describe('SourceablePropertyInput — percent fields', () => {
     await user.clear(input);
     await user.type(input, '40');
     await user.tab();
+    await act(async () => awaitWorkspaceActionsIdle(doc));
     await waitFor(() => {
       expect(
         page.sceneGraph.getNode(rect.id)?.components.appearance.opacity,
       ).toBeCloseTo(0.4, 5);
+      expect(
+        page.sceneGraph.getNode(rect.id)?.components.valueSources,
+      ).toBeUndefined();
     });
-
-    expect(
-      page.sceneGraph.getNode(rect.id)?.components.valueSources,
-    ).toBeUndefined();
     expect(doc.undo.undoStackLength).toBe(1);
   });
 
@@ -220,6 +238,80 @@ describe('SourceablePropertyInput — percent fields', () => {
 
 describe('SourceablePropertyInput', () => {
   afterEach(() => cleanup());
+
+  it('routes an instance descendant through the canonical Property source operation', async () => {
+    const { doc, user } = await renderWithDoc(<div />);
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    setCurrentLocalScene(new LocalScene(page.sceneGraph));
+    const layerId = componentLayerId('content');
+    const componentSet = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    componentSet.id = 'set';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    const child = createTestNode('rect', {
+      componentLayer: { id: layerId },
+      transform: { x: 0, y: 0, width: 100, height: 70, rotation: 0 },
+    });
+    child.id = 'component-child';
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: componentSet.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'instance';
+    await doc.atomic('Seed component instance', () => {
+      page.sceneGraph.addNode(componentSet);
+      page.sceneGraph.addNode(variant, componentSet.id);
+      page.sceneGraph.addNode(child, variant.id);
+      page.sceneGraph.addNode(instance);
+    });
+    const onChange = vi.fn();
+    cleanup();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <SourceablePropertyInput
+          nodeId={instance.id}
+          sceneTarget={{
+            kind: 'instance-layer',
+            instanceId: instance.id,
+            layerPath: [layerId],
+          }}
+          target={{ kind: 'appearance', field: 'opacity' }}
+          value={1}
+          onChange={onChange}
+          label='Opacity'
+          ariaLabel='Instance opacity'
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    const input = screen.getByLabelText('Instance opacity');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '200%');
+    await user.tab();
+    await act(async () => awaitWorkspaceActionsIdle(doc));
+
+    await waitFor(() => {
+      expect(
+        doc.propertySourceDiagnostics.get({
+          pageId: page.id,
+          sceneTarget: {
+            kind: 'instance-layer',
+            instanceId: instance.id,
+            layerPath: [layerId],
+          },
+          bindingTarget: { kind: 'appearance', field: 'opacity' },
+        }),
+      ).toMatchObject({ code: 'out-of-range' });
+    });
+    expect(onChange).not.toHaveBeenCalled();
+  });
 
   it('blurred shows resolved px', async () => {
     const { doc } = await renderWithDoc(<div />);
@@ -422,7 +514,7 @@ describe('SourceablePropertyInput', () => {
     );
   });
 
-  it('typing invalid `abc` reverts to the prior value and shows an inline error; node unchanged', async () => {
+  it('typing invalid `abc` retains the source and last valid value with a diagnostic', async () => {
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />);
     const { page, rect } = seedRect(doc, 100);
@@ -443,12 +535,102 @@ describe('SourceablePropertyInput', () => {
     });
     // Inline error surfaced.
     expect(screen.getByRole('alert')).toBeTruthy();
-    // Node untouched.
+    // Materialized value stays last-good while the authored source and its
+    // recoverable diagnostic remain queryable.
     const stored = page.sceneGraph.getNode(rect.id);
     expect(stored?.components.transform.width).toBe(100);
+    expect(stored?.components.valueSources?.sources['transform:width']).toEqual(
+      { source: 'abc' },
+    );
     expect(
-      stored?.components.valueSources?.sources['transform:width'],
-    ).toBeUndefined();
+      doc.propertySourceDiagnostics.get({
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: rect.id },
+        bindingTarget: WIDTH_TARGET,
+      }),
+    ).toMatchObject({ code: 'invalid-source' });
+  });
+
+  it('typing raw `50%` for Width retains a recoverable invalid binding', async () => {
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />);
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+    const undoDepth = doc.undo.undoStackLength;
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '50%');
+    await user.tab();
+
+    await waitFor(() => {
+      expect((screen.getByLabelText('Width') as HTMLInputElement).value).toBe(
+        '100',
+      );
+    });
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+      100,
+    );
+    expect(
+      page.sceneGraph.getNode(rect.id)?.components.valueSources?.sources[
+        'transform:width'
+      ],
+    ).toEqual({ source: '50%' });
+    expect(
+      doc.propertySourceDiagnostics.get({
+        pageId: page.id,
+        sceneTarget: { kind: 'node', nodeId: rect.id },
+        bindingTarget: WIDTH_TARGET,
+      }),
+    ).toMatchObject({ code: 'missing-basis' });
+    expect(doc.undo.undoStackLength).toBe(undoDepth + 1);
+  });
+
+  it('keeps an existing Number reference on the legacy Width path', async () => {
+    const tokenId = parseTokenId('number-width');
+    const user = userEvent.setup();
+    const { doc } = await renderWithDoc(<div />, {
+      setup: (doc) => {
+        doc.tokenStore.addSet({
+          id: 'numbers',
+          name: 'Numbers',
+          tokens: {
+            [tokenId]: {
+              id: tokenId,
+              setId: 'numbers',
+              path: 'legacy.width',
+              name: 'legacy.width',
+              type: 'number',
+              value: { type: 'number', source: '72' },
+            },
+          },
+        });
+      },
+    });
+    const { page, rect } = seedRect(doc, 100);
+    cleanup();
+    render(<Harness doc={doc} nodeId={rect.id} />);
+
+    const input = screen.getByLabelText('Width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '{{legacy.width}');
+    await user.tab();
+
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(
+        72,
+      );
+    });
+    expect(
+      page.sceneGraph.getNode(rect.id)?.components.valueSources?.sources[
+        'transform:width'
+      ],
+    ).toEqual({ source: '{legacy.width}' });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('quiet `=` glyph is present for a unit/expression source, absent for a plain number', async () => {
@@ -474,15 +656,15 @@ describe('SourceablePropertyInput', () => {
   });
 
   it('quiet `=` glyph is absent for a pure-reference source (handled by the binding pill)', async () => {
-    const variableId = parseVariableId('var_base');
+    const tokenId = parseTokenId('var_base');
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
-        doc.variableStore.addSet({
+        doc.tokenStore.addSet({
           id: 's',
           name: 'Sizing',
-          variables: {
-            [variableId]: {
-              id: variableId,
+          tokens: {
+            [tokenId]: {
+              id: tokenId,
               setId: 's',
               path: 'base',
               name: 'base',

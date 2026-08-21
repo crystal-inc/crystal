@@ -1,17 +1,21 @@
 /**
- * App-wide geometry for trigger-anchored modals that position themselves at a
- * raw point (e.g. a pop-out Dialog beside a panel) and must stay fully
- * on-screen — the editor never scrolls, so nothing may sit off-view.
+ * App-wide geometry for trigger-anchored modals: where a modal PREFERS to sit
+ * relative to the control that opened it, and — for the ones that position
+ * themselves at that raw point — how it is kept on-screen.
  *
- * Not feature-specific: the helpers degrade gracefully outside the editor (no
+ * Not feature-specific — the helpers degrade gracefully outside the editor (no
  * enclosing `<aside>` → anchor beside the trigger itself), so any screen can
- * anchor a modal beside a button. Modals routed through Floating UI's overlay
- * don't need this — its offset/flip/shift/size already clamps; this covers the
- * NON-Floating-UI path (a Dialog that renders at the raw anchor so it can be
- * dragged).
+ * anchor a modal beside a button.
+ *
+ * Two on-screen paths, and a consumer belongs to exactly one. A modal routed
+ * through Floating UI's overlay needs nothing from here: its
+ * offset/flip/shift/size middleware clamps the point, and more cleverly than a
+ * hard clamp could. A modal that renders AT the raw anchor so it can be dragged
+ * — the floating Token manager — has no such middleware, so it takes
+ * `anchorBesideTriggerFullyOnScreen`, a hard viewport clamp.
  *
  * Size-agnostic: each caller passes its OWN modal dimensions (a feature
- * constant, e.g. the VariableManager's `MANAGER_MODAL_W/H`) — there is no
+ * constant, e.g. the Token manager's `MANAGER_MODAL_W/H`) — there is no
  * baked-in default, so no consumer's size leaks into this shared module.
  */
 
@@ -38,8 +42,7 @@ export function anchorBesideSurface(
  * Anchor a modal just OUTSIDE the panel/menu that holds `triggerEl` (so it sits
  * beside it, never over it), aligned to the trigger's top. Uses the nearest
  * enclosing panel (`<aside>`) as the surface; falls back to the trigger's own
- * right edge when there's none (a trigger outside any panel, or inside the
- * floating manager).
+ * right edge when there's none (a trigger outside any panel).
  *
  * Returns the PREFERRED point only — NOT clamped. The editor never scrolls, so
  * nothing may end up off-screen: every consumer MUST keep the modal on-screen —

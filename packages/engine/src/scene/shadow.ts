@@ -29,7 +29,7 @@ import type {
   TextComponent,
   ValueSource,
   ValueSourcesComponent,
-  VariableModeOverridesComponent,
+  TokenThemeOverridesComponent,
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
@@ -77,7 +77,7 @@ import {
   INSTANCE_VARIANT_ID,
   INSTANCE_COMPONENT_SET_ID,
   INSTANCE_OVERRIDES_PROPERTIES,
-  MODE_OVERRIDES,
+  TOKEN_THEME_OVERRIDES,
   PATH,
   POINTS,
   RADIAL_SHAPE_INNER_RATIO,
@@ -432,10 +432,10 @@ function assignComponent(
       else delete components.valueSources;
       return;
     }
-    case 'variableModeOverrides': {
+    case 'themeOverrides': {
       const overrides = readModeOverrides(yNode);
-      if (overrides) components.variableModeOverrides = overrides;
-      else delete components.variableModeOverrides;
+      if (overrides) components.themeOverrides = overrides;
+      else delete components.themeOverrides;
       return;
     }
   }
@@ -622,8 +622,8 @@ function readValueSources(
 
 function readModeOverrides(
   yNode: Y.Map<unknown>,
-): VariableModeOverridesComponent | undefined {
-  const yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
+): TokenThemeOverridesComponent | undefined {
+  const yMap = yNode.get(TOKEN_THEME_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap || yMap.size === 0) return undefined;
   const overrides: Record<string, string> = {};
   yMap.forEach((value, key) => {

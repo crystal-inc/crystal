@@ -12,7 +12,7 @@ import {
   hashCandidateSourceMapProjection,
   snapshotCandidateSourceMap,
 } from "../../../src/operations/candidate/candidateSourceMap";
-import { EMPTY_CONTEXT, variableSetFromPaths } from "./_fixtures";
+import { EMPTY_CONTEXT, tokenSetFromPaths } from "./_fixtures";
 
 const EMPTY_SOURCE_MAP_HASH = hashCandidateSourceMapProjection(
   snapshotCandidateSourceMap(new Map()),
@@ -36,6 +36,110 @@ const solidFill = (referenceId: string, red: number) => ({
 });
 
 describe("candidate-patch graph-backed mutable targets", () => {
+  it("prepares a Property binding from the target node Theme snapshot", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `patch-target-theme-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      const rect = createNode("rect");
+      rect.id = "themed-rect";
+      rect.components.themeOverrides = {
+        overrides: { scheme: "dark" },
+      };
+      page.sceneGraph.addNode(rect, null);
+
+      const width = {
+        name: "layout.width",
+        type: "sizing" as const,
+        value: { type: "sizing" as const, source: "144px" },
+      };
+      workspace.tokenStore.addSet(
+        tokenSetFromPaths("dimensions", "Dimensions", {
+          "layout.width": width,
+        }),
+      );
+      workspace.tokenThemeStore.createGroup({ id: "scheme", name: "Scheme" });
+      workspace.tokenThemeStore.createTokenTheme({
+        id: "light",
+        name: "Light",
+        groupId: "scheme",
+        sets: [{ setId: "dimensions", status: "disabled" }],
+      });
+      workspace.tokenThemeStore.createTokenTheme({
+        id: "dark",
+        name: "Dark",
+        groupId: "scheme",
+        sets: [{ setId: "dimensions", status: "enabled" }],
+      });
+      workspace.tokenThemeStore.selectTokenTheme("scheme", "light");
+      expect(workspace.tokenStore.getEnabledPaths()).not.toContain(
+        "layout.width",
+      );
+
+      const resources = createCandidateImmutableResourceContext({
+        snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
+        resources: createNativeSceneResourceBundle({
+          schemaVersion: 2,
+          fonts: [],
+          images: [],
+          tokenSets: [
+            {
+              id: "dimensions",
+              name: "Dimensions",
+              tokens: { "layout.width": width },
+            },
+          ],
+          themes: [
+            {
+              id: "light",
+              name: "Light",
+              themeGroupId: 'scheme',
+              tokenSetStatuses: [{ tokenSetId: "dimensions", status: "disabled" }],
+            },
+            {
+              id: "dark",
+              name: "Dark",
+              themeGroupId: 'scheme',
+              tokenSetStatuses: [{ tokenSetId: "dimensions", status: "enabled" }],
+            },
+          ],
+          themeGroups: [
+            { id: "scheme", name: "Scheme", themeIds: ["light", "dark"] },
+          ],
+          activeThemes: [
+            { themeGroupId: "scheme", themeId: "light" },
+          ],
+        }),
+      });
+
+      const result = await applyCandidateOperations({
+        workspace,
+        page,
+        resources,
+        authority: patchAuthority(["themed-rect"]),
+        operations: [
+          {
+            kind: "applyToken",
+            nodeId: "themed-rect",
+            binding: {
+              setId: "dimensions",
+              path: "layout.width",
+              target: { kind: "transform", field: "width" },
+            },
+          },
+        ],
+      });
+
+      expect(result.ok).toBe(true);
+      expect(
+        page.sceneGraph.getNode("themed-rect")?.components.transform.width,
+      ).toBe(144);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
   it("updates one mutable rect in both the isolated dry run and target commit", async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-target-${crypto.randomUUID()}`,
@@ -235,7 +339,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
     }
   });
 
-  it("keeps node-level applyVariable available on a mutable graph-backed node", async () => {
+  it("keeps node-level applyToken available on a mutable graph-backed node", async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-binding-${crypto.randomUUID()}`,
     });
@@ -252,25 +356,25 @@ describe("candidate-patch graph-backed mutable targets", () => {
         type: "color" as const,
         value: { type: "color" as const, source: "#ff0000" },
       };
-      workspace.variableStore.addSet(
-        variableSetFromPaths("frozen-vars", "Frozen", { brand }),
+      workspace.tokenStore.addSet(
+        tokenSetFromPaths("frozen-vars", "Frozen", { brand }),
       );
       const resources = createCandidateImmutableResourceContext({
-        snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+        snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
         resources: createNativeSceneResourceBundle({
-          schemaVersion: 1,
+          schemaVersion: 2,
           fonts: [],
           images: [],
-          variableSets: [
+          tokenSets: [
             {
               id: "frozen-vars",
               name: "Frozen",
-              variables: { brand },
+              tokens: { brand },
             },
           ],
-          variableModes: [],
-          variableCollections: [],
-          activeVariableModes: [],
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
         }),
       });
 
@@ -281,7 +385,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
         authority: patchAuthority(["base-rect"]),
         operations: [
           {
-            kind: "applyVariable",
+            kind: "applyToken",
             nodeId: "base-rect",
             binding: {
               setId: "frozen-vars",

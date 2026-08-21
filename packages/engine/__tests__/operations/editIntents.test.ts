@@ -6,7 +6,7 @@ import {
   textFragmentToPmJson,
   type SubPath,
 } from '../../src/nodes';
-import { propertyTargetToBindingTarget } from '../../src/variables/binding/targets';
+import { propertyTargetToBindingTarget } from '../../src/tokens/binding/targets';
 import {
   editIntentKey,
   planEditIntent,

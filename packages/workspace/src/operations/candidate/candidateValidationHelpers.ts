@@ -5,7 +5,7 @@ import {
   type NodeComponents,
 } from "@repo/engine/nodes";
 import { COLLECTION_KEYS, type CollectionKey } from "@repo/engine/scene";
-import type { BindingTarget } from "@repo/engine/variables";
+import type { PropertySourceTarget } from "@repo/engine/tokens";
 import type { WorkspacePage } from "../../doc/WorkspacePage";
 import { CandidateSemanticError } from "./candidateApplyTypes";
 import {
@@ -76,7 +76,7 @@ const NODE_TARGETING_CANDIDATE_KINDS: ReadonlySet<CandidateOperation["kind"]> =
     "applyTextMark",
     "applyParagraphAttr",
     "applyListKind",
-    "applyVariable",
+    "applyToken",
   ]);
 
 export function assertCandidateReferenceOrder(
@@ -173,7 +173,7 @@ export function requireParagraph(
 export function validateBindingTarget(
   nodeId: string,
   nodeType: BaseNode["type"],
-  target: BindingTarget,
+  target: PropertySourceTarget,
   collectionItems: ReadonlyMap<string, CollectionKey> | undefined,
   hasLayout: boolean,
   index: number,
@@ -192,6 +192,18 @@ export function validateBindingTarget(
   };
 
   switch (target.kind) {
+    case "composite":
+      if (
+        target.property === "text.typography" &&
+        !canNodeTypeCarryComponent(nodeType, "text")
+      ) {
+        throw new CandidateSemanticError(
+          "incompatible-target",
+          index,
+          `Typography binding target requires a text node, received "${nodeType}"`,
+        );
+      }
+      return;
     case "fill":
       requireCollectionItem(target.fillKey, "fills");
       return;
@@ -207,13 +219,6 @@ export function validateBindingTarget(
           "incompatible-target",
           index,
           `Text binding target requires a text node, received "${nodeType}"`,
-        );
-      }
-      if (target.field === "content") {
-        throw new CandidateSemanticError(
-          "incompatible-target",
-          index,
-          "Text-content variable bindings are not materialized by the current text model",
         );
       }
       return;
@@ -252,7 +257,7 @@ export function validateBindingTarget(
 }
 
 export function validateResolvedBindingValue(
-  target: BindingTarget,
+  target: PropertySourceTarget,
   resolved: unknown,
   index: number,
 ): void {
@@ -266,12 +271,14 @@ export function validateResolvedBindingValue(
       throw new CandidateSemanticError(
         "invalid-operation",
         index,
-        `Resolved variable value for ${target.kind} target is out of range`,
+        `Resolved token value for ${target.kind} target is out of range`,
       );
     }
   };
 
   switch (target.kind) {
+    case "composite":
+      return;
     case "appearance":
       requireBoundedNumber(0, 1);
       return;
@@ -401,6 +408,6 @@ function paragraphOrdinal(id: string): number {
   throw new Error(`Paragraph id "${id}" is not canonical`);
 }
 
-export function variableKey(setId: string, path: string): string {
+export function tokenKey(setId: string, path: string): string {
   return `${setId}\u0000${path}`;
 }

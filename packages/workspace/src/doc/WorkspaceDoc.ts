@@ -1,7 +1,7 @@
 /**
  * Top-level composition. Owns the Y.Doc for one workspace. Composes:
  *   - WorkspacePage per page (each wraps a SceneGraph)
- *   - VariableStore (sets/modes/collections/activeModes/setStatuses)
+ *   - TokenStore (sets/modes/collections/activeModes/setStatuses)
  *   - ValueSourceIndex + ComponentRegistry (cross-page via per-page hooks)
  *   - Undo (Y.UndoManager with all relevant maps in scope)
  *   - Persistence (optional y-indexeddb binding)
@@ -14,6 +14,7 @@
 
 import * as Y from 'yjs';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
+import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
 import {
@@ -23,7 +24,7 @@ import {
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
 import { Undo, type HistoryReceipt } from '../undo/Undo';
-import { VariableStore } from '@repo/engine/variables';
+import { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
@@ -43,6 +44,7 @@ import {
   type LocalOrigin,
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
+import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
 import {
   assertCurrentWorkspaceSchemaVersion,
   WorkspaceSchemaVersionError,
@@ -121,7 +123,7 @@ export interface WorkspaceRuntimeAttachmentState {
   pageObserverAttached: boolean;
   editingObserverAttached: boolean;
   undoInitialized: boolean;
-  variableStoreInitialized: boolean;
+  tokenStoreInitialized: boolean;
 }
 
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
@@ -156,21 +158,31 @@ const docPool = createRefCountedPool<WorkspaceDoc>();
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
+  readonly propertySourceDiagnostics: PropertySourceDiagnostics;
   readonly componentRegistry: ComponentRegistry;
   /** Engine-facing read-only component lookup capability. */
   get componentIndex(): ComponentIndexReader {
     return this.componentRegistry;
   }
-  private _variableStore: VariableStore | null = null;
+  private _tokenStore: TokenStore | null = null;
+  private _tokenThemeStore: TokenThemeStore | null = null;
   private _pluginData: PluginDataStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
-  get variableStore(): VariableStore {
-    if (!this._variableStore) {
+  get tokenStore(): TokenStore {
+    if (!this._tokenStore) {
       throw new Error(
-        'WorkspaceDoc variableStore is unavailable before schema initialization',
+        'WorkspaceDoc tokenStore is unavailable before schema initialization',
       );
     }
-    return this._variableStore;
+    return this._tokenStore;
+  }
+  get tokenThemeStore(): TokenThemeStore {
+    if (!this._tokenThemeStore) {
+      throw new Error(
+        'WorkspaceDoc tokenThemeStore is unavailable before schema initialization',
+      );
+    }
+    return this._tokenThemeStore;
   }
   get pluginData(): PluginDataStore {
     if (!this._pluginData)
@@ -260,6 +272,7 @@ export class WorkspaceDoc {
   private stripEntriesCache: readonly PageStripEntry[] | null = null;
   private orderedPagesCache: readonly WorkspacePage[] | null = null;
   private stripCacheCleanup: Array<() => void> = [];
+  private undoDiagnosticsCleanup: (() => void) | null = null;
   private roots: WorkspaceRoots | null = null;
   private get yMeta(): Y.Map<unknown> {
     return this.requireRoots().meta;
@@ -273,13 +286,13 @@ export class WorkspaceDoc {
   private get ySets(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().sets;
   }
-  private get yModes(): Y.Map<Y.Map<unknown>> {
+  private get yTokenThemes(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().modes;
   }
-  private get yCollections(): Y.Map<Y.Map<unknown>> {
+  private get yTokenThemeGroups(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().collections;
   }
-  private get yActiveModes(): Y.Map<string> {
+  private get yActiveTokenThemes(): Y.Map<string> {
     return this.requireRoots().activeModes;
   }
   private get ySetStatuses(): Y.Map<string> {
@@ -545,7 +558,10 @@ export class WorkspaceDoc {
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
 
-    this.valueSourceIndex = new ValueSourceIndex();
+    this.propertySourceDiagnostics = new PropertySourceDiagnostics();
+    this.valueSourceIndex = new ValueSourceIndex(
+      this.propertySourceDiagnostics,
+    );
     this.componentRegistry = new ComponentRegistry();
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.
@@ -1084,10 +1100,15 @@ export class WorkspaceDoc {
       );
     }
     this.editingSessionsObserver = null;
+    if (this.undoDiagnosticsCleanup) {
+      await attempt(this.undoDiagnosticsCleanup);
+      this.undoDiagnosticsCleanup = null;
+    }
     await attempt(() => this._undo?.destroy());
     this._undo = null;
-    await attempt(() => this._variableStore?.destroy());
-    this._variableStore = null;
+    await attempt(() => this._tokenStore?.destroy());
+    this._tokenStore = null;
+    this._tokenThemeStore = null;
     this._pluginData = null;
     await attempt(() => this.persistence?.destroy());
     this.persistence = undefined;
@@ -1115,8 +1136,8 @@ export class WorkspaceDoc {
   // --- Internals ---
 
   /**
-   * Seeds meta + a default page + a default `global` variable set if (and
-   * only if) the underlying Y.Doc is empty. Idempotent — no-op when pages
+   * Seeds meta + a default page if (and only if) the underlying Y.Doc is
+   * empty. Token Sets stay empty until the first Token is authored. Idempotent — no-op when pages
    * or meta already exist. Implemented by `seedFreshWorkspace` in
    * `./seedWorkspace`; this wrapper keeps the destroyed-guard + threads the
    * bound roots.
@@ -1203,9 +1224,9 @@ export class WorkspaceDoc {
     const scope: Y.AbstractType<any>[] = [
       ...this._pages.yNodesList(),
       this.ySets,
-      this.yModes,
-      this.yCollections,
-      this.yActiveModes,
+      this.yTokenThemes,
+      this.yTokenThemeGroups,
+      this.yActiveTokenThemes,
       this.ySetStatuses,
       this.yMeta,
       this.yEditingSessions,
@@ -1217,15 +1238,19 @@ export class WorkspaceDoc {
     this._pages.attachUndo(this._undo);
 
     attachAtomic(this);
-    this._variableStore = new VariableStore(
+    this._tokenStore = new TokenStore(
       this.ydoc,
       this.ySets,
-      this.yModes,
-      this.yCollections,
-      this.yActiveModes,
+      this.yTokenThemes,
+      this.yTokenThemeGroups,
+      this.yActiveTokenThemes,
       this.ySetStatuses,
       this,
     );
+    this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
+    this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
+      reconcileAllPropertySourceDiagnostics(this);
+    });
     this.runtimeInitialized = true;
   }
 
@@ -1248,7 +1273,7 @@ export class WorkspaceDoc {
       pageObserverAttached: this._pages.isPageObserverAttached(),
       editingObserverAttached: this.editingSessionsObserver !== null,
       undoInitialized: this._undo !== null,
-      variableStoreInitialized: this._variableStore !== null,
+      tokenStoreInitialized: this._tokenStore !== null,
     };
   }
 

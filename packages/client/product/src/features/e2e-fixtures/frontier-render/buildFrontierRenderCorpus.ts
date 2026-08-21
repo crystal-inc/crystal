@@ -3,7 +3,7 @@ import {
   createNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
-  type NativeSceneResourceBundleV1,
+  type NativeSceneResourceBundleV2,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { solidFill } from '@repo/paint';
@@ -49,9 +49,9 @@ async function fetchBundledFont(url: string, label: string): Promise<number[]> {
 function buildResources(
   regular: readonly number[],
   italic: readonly number[],
-): NativeSceneResourceBundleV1 {
+): NativeSceneResourceBundleV2 {
   return createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [
       {
         id: 'font:inter:400:normal',
@@ -84,10 +84,10 @@ function buildResources(
         bytes: IMAGE_BYTES,
       },
     ],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
 }
 

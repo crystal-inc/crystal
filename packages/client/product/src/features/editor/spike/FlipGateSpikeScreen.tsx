@@ -107,7 +107,7 @@ const IDLE_WINDOW_MS = 600;
 /** The single typography mark every harness run carries (Inter 28px). */
 const FONT_SIZE_MARK = {
   type: 'fontSize',
-  attrs: { value: 28, variableRef: null },
+  attrs: { value: 28, tokenRef: null },
 } as const;
 
 /** A complete, valid TextComponent over a single-paragraph doc fragment. */
@@ -306,7 +306,7 @@ export function FlipGateSpikeScreen() {
         subs.add(cb);
         return () => subs.delete(cb);
       },
-      getVariableStore: () => null,
+      getTokenStore: () => null,
     };
 
     const nextFrame = (): Promise<void> =>

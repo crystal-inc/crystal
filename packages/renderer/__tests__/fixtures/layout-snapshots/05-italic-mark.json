@@ -24,7 +24,7 @@
                 "type": "fontStyle",
                 "attrs": {
                   "value": "italic",
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],

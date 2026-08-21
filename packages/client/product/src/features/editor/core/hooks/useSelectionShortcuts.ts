@@ -6,7 +6,7 @@
  *   Tab / Shift+Tab    — cycle to next/previous sibling (single selection)
  *
  * Every shortcut is gated on `!isTypingInInput()` so typing in property /
- * layers / variables fields doesn't accidentally re-align the canvas.
+ * layers / tokens fields doesn't accidentally re-align the canvas.
  *
  * Mounted ONCE at the editor root (alongside `useUndoKeyboard`).
  */

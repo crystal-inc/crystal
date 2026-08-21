@@ -27,8 +27,8 @@ function Harness() {
       <button type='button' onClick={value.createTask}>
         New task
       </button>
-      <button type='button' onClick={value.showVariables}>
-        Variables
+      <button type='button' onClick={value.showTokens}>
+        Tokens
       </button>
       <button
         type='button'
@@ -61,7 +61,7 @@ function Harness() {
 afterEach(cleanup);
 
 describe('useWorkSpaceValue', () => {
-  it('creates and opens a task, stores its message, then returns to Variables', async () => {
+  it('creates and opens a task, stores its message, then returns to Tokens', async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
@@ -81,11 +81,11 @@ describe('useWorkSpaceValue', () => {
 
     await user.click(screen.getByRole('button', { name: 'Delete active' }));
     expect(screen.getByLabelText('Workspace view').textContent).toBe(
-      'variables',
+      'tokens',
     );
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('false');
   });
 });

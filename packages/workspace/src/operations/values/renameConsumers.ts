@@ -1,5 +1,5 @@
 /**
- * Rename a variable and rewrite every consumer — other variables'
+ * Rename a token and rewrite every consumer — other tokens'
  * `{ref}` / `$ref` / reference-kind values AND node `valueSources`
  * across all pages in the workspace.
  *
@@ -14,181 +14,203 @@ import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import type { ValueSource } from '@repo/engine/nodes';
 import {
-  rewriteRefsInVariableValue,
-  rewriteRefsInVariableValueBatch,
+  consumerAddressKey,
+  type ConsumerAddress,
+} from '../../indexes/ValueSourceIndex';
+import { applyEditIntents } from '../applyEditIntents';
+import {
+  rewriteRefsInTokenValue,
+  rewriteRefsInTokenValueBatch,
   replaceReference,
   replaceReferences,
   type RemapReport,
-  VariableBatchApplyInvariantError,
-  VariableConsumerApplyInvariantError,
-  type VariableBatchRenameFailure,
-  type VariableBatchRenameMove,
-  type VariableConsumerRenameFailure,
-  type VariableId,
-  type VariableWriteRecord,
-} from '@repo/engine/variables';
+  TokenBatchApplyInvariantError,
+  TokenConsumerApplyInvariantError,
+  type TokenBatchRenameFailure,
+  type TokenBatchRenameMove,
+  type TokenConsumerRenameFailure,
+  type TokenId,
+  type TokenWriteRecord,
+} from '@repo/engine/tokens';
 
-export interface VariableConsumersBatchRenameInput {
+export interface TokenConsumersBatchRenameInput {
   readonly setId: string;
-  readonly moves: readonly VariableBatchRenameMove[];
+  readonly moves: readonly TokenBatchRenameMove[];
   readonly updateConsumers: boolean;
 }
 
-export type VariableConsumersBatchRenameResult =
+export type TokenConsumersBatchRenameResult =
   | {
       readonly ok: true;
-      readonly variablesUpdated: readonly string[];
+      readonly tokensUpdated: readonly string[];
       readonly nodesUpdated: readonly string[];
     }
-  | VariableBatchRenameFailure;
+  | TokenBatchRenameFailure;
 
-/** Simultaneous, swap-safe variable and consumer rename plan. */
-export function renameVariablesWithConsumersBatch(
+/** Simultaneous, swap-safe token and consumer rename plan. */
+export function renameTokensWithConsumersBatch(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  input: VariableConsumersBatchRenameInput,
-): VariableConsumersBatchRenameResult {
-  const store = mutation.variables();
-  const renamePreflight = store.preflightRenameVariablesBatch(
+  input: TokenConsumersBatchRenameInput,
+): TokenConsumersBatchRenameResult {
+  const store = mutation.tokens();
+  const renamePreflight = store.preflightRenameTokensBatch(
     input.setId,
     input.moves,
   );
   if (!renamePreflight.ok) return renamePreflight;
 
-  const paths = new Map(input.moves.map((move) => [move.expectedPath, move.newPath]));
+  const paths = new Map(
+    input.moves.map((move) => [move.expectedPath, move.newPath]),
+  );
   if (input.updateConsumers) {
     for (const move of input.moves) {
-      const owner = store.getVariableAtPath(input.setId, move.expectedPath);
-      if (owner.kind === 'VariableNameConflict') {
+      const owner = store.getTokenAtPath(input.setId, move.expectedPath);
+      if (owner.kind === 'TokenNameConflict') {
         return Object.freeze({
           ok: false,
-          reason: 'VariableNameConflict',
+          reason: 'TokenNameConflict',
           conflictingIds: owner.conflictingIds,
         });
       }
     }
   }
 
-  const variableWrites: Array<{
+  const tokenWrites: Array<{
     readonly setId: string;
-    readonly variableId: VariableId;
-    readonly variable: VariableWriteRecord;
+    readonly tokenId: TokenId;
+    readonly token: TokenWriteRecord;
     readonly reportPath: string;
   }> = [];
   if (input.updateConsumers) {
     for (const [setId, set] of store.getSets()) {
-      for (const variable of set.variables.values()) {
-        const currentPath = variable.path ?? variable.name;
-        const nextValue = rewriteRefsInVariableValueBatch(variable.value, paths);
-        if (nextValue === variable.value) continue;
-        const nextVariable = {
-          ...variable,
+      for (const token of set.tokens.values()) {
+        const currentPath = token.path ?? token.name;
+        const nextValue = rewriteRefsInTokenValueBatch(
+          token.value,
+          paths,
+        );
+        if (nextValue === token.value) continue;
+        const nextToken = {
+          ...token,
           path: currentPath,
           value: nextValue,
         };
-        const writePreflight = store.preflightVariableWrite(setId, variable.id, nextVariable);
-        if (!writePreflight.ok) return writePreflight;
-        variableWrites.push({
+        const writePreflight = store.preflightTokenWrite(
           setId,
-          variableId: variable.id,
-          variable: nextVariable,
+          token.id,
+          nextToken,
+        );
+        if (!writePreflight.ok) return writePreflight;
+        tokenWrites.push({
+          setId,
+          tokenId: token.id,
+          token: nextToken,
           reportPath: paths.get(currentPath) ?? currentPath,
         });
       }
     }
   }
 
-  const nodeWrites: Array<{
-    readonly pageId: string;
-    readonly nodeId: string;
-    readonly sources: Record<string, ValueSource>;
+  const consumerWrites: Array<{
+    readonly address: ConsumerAddress;
+    readonly source: ValueSource;
   }> = [];
   if (input.updateConsumers) {
-    const affected = new Map<string, { pageId: string; nodeId: string }>();
+    const affected = new Map<string, ConsumerAddress>();
     for (const oldPath of paths.keys()) {
-      for (const node of doc.valueSourceIndex.getNodesForVariable(oldPath)) {
-        affected.set(`${node.pageId.length}:${node.pageId}${node.nodeId}`, node);
+      for (const address of doc.valueSourceIndex.getConsumersForToken(
+        oldPath,
+      )) {
+        affected.set(consumerAddressKey(address), address);
       }
     }
-    for (const { pageId, nodeId } of affected.values()) {
-      const sceneGraph = doc.getPage(pageId)?.sceneGraph;
-      const sources = sceneGraph?.getNode(nodeId)?.components.valueSources?.sources;
-      if (!sources) continue;
-      const next: Record<string, ValueSource> = {};
-      let mutated = false;
-      for (const [key, entry] of Object.entries(sources)) {
-        const nextSource = replaceReferences(entry.source, paths);
-        next[key] = nextSource === entry.source ? entry : { ...entry, source: nextSource };
-        mutated ||= nextSource !== entry.source;
+    for (const address of affected.values()) {
+      const source = doc.valueSourceIndex.getSource(address);
+      if (!source) continue;
+      const nextSource = replaceReferences(source.source, paths);
+      if (nextSource !== source.source) {
+        consumerWrites.push({
+          address,
+          source: { ...source, source: nextSource },
+        });
       }
-      if (mutated) nodeWrites.push({ pageId, nodeId, sources: next });
     }
   }
 
-  for (const write of variableWrites) {
-    const written = store.setVariable(
+  for (const write of tokenWrites) {
+    const written = store.setToken(
       write.setId,
-      write.variableId,
-      write.variable,
+      write.tokenId,
+      write.token,
     );
     if (!written.ok) {
-      throw new VariableBatchApplyInvariantError({
-        stage: 'VariableWrite',
+      throw new TokenBatchApplyInvariantError({
+        stage: 'TokenWrite',
         setId: write.setId,
-        variableId: write.variableId,
+        tokenId: write.tokenId,
         failure: written,
       });
     }
   }
-  const renamed = store.renameVariablesBatch(input.setId, input.moves);
+  const renamed = store.renameTokensBatch(input.setId, input.moves);
   if (!renamed.ok) {
-    throw new VariableBatchApplyInvariantError({
-      stage: 'VariableRename',
+    throw new TokenBatchApplyInvariantError({
+      stage: 'TokenRename',
       setId: input.setId,
       failure: renamed,
     });
   }
-  for (const write of nodeWrites) {
-    mutation.scene(write.pageId).updateComponent(write.nodeId, 'valueSources', {
-      sources: write.sources,
+  for (const [pageId, writes] of groupConsumerWrites(consumerWrites)) {
+    applyEditIntents(doc, mutation, {
+      pageId,
+      intents: writes.map(({ address, source }) => ({
+        kind: 'set-binding-source' as const,
+        target: address.sceneTarget,
+        binding: address.bindingTarget,
+        source,
+      })),
     });
   }
 
   return Object.freeze({
     ok: true,
-    variablesUpdated: Object.freeze([
+    tokensUpdated: Object.freeze([
       ...new Set([
         ...input.moves.map((move) => move.newPath),
-        ...variableWrites.map((write) => write.reportPath),
+        ...tokenWrites.map((write) => write.reportPath),
       ]),
     ]),
-    nodesUpdated: Object.freeze(nodeWrites.map((write) => write.nodeId)),
+    nodesUpdated: Object.freeze(uniqueOwnerIds(consumerWrites)),
   });
 }
 
-export function renameVariableWithConsumers(
+export function renameTokenWithConsumers(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
-  variableId: VariableId,
+  tokenId: TokenId,
   oldPath: string,
   newPath: string,
   opts: { updateConsumers: boolean },
 ): RemapReport {
-  const store = mutation.variables();
-  const variablesUpdated: string[] = [];
+  const store = mutation.tokens();
+  const tokensUpdated: string[] = [];
   const nodesUpdated: string[] = [];
 
-  const selectedLocation = store.getVariableLocation(variableId);
+  const selectedLocation = store.getTokenLocation(tokenId);
   if (
     opts.updateConsumers &&
     selectedLocation.kind === 'Found' &&
     selectedLocation.location.path === oldPath
   ) {
-    const oldPathOwner = store.getVariableAtPath(selectedLocation.location.setId, oldPath);
-    if (oldPathOwner.kind === 'VariableNameConflict') {
+    const oldPathOwner = store.getTokenAtPath(
+      selectedLocation.location.setId,
+      oldPath,
+    );
+    if (oldPathOwner.kind === 'TokenNameConflict') {
       return conflictReport(oldPath, newPath, {
         ok: false,
-        reason: 'VariableNameConflict',
+        reason: 'TokenNameConflict',
         conflictingIds: oldPathOwner.conflictingIds,
       });
     }
@@ -198,142 +220,176 @@ export function renameVariableWithConsumers(
     return freezeRemapReport({
       oldPath,
       newPath,
-      variablesUpdated,
+      tokensUpdated,
       nodesUpdated,
       conflict: false,
     });
   }
 
-  const renamePreflight = store.preflightVariableRename(variableId, oldPath, newPath);
+  const renamePreflight = store.preflightTokenRename(
+    tokenId,
+    oldPath,
+    newPath,
+  );
   if (!renamePreflight.ok) {
     return conflictReport(oldPath, newPath, renamePreflight);
   }
 
-  const variableWrites: Array<{
+  const tokenWrites: Array<{
     setId: string;
-    variableId: VariableId;
-    variable: VariableWriteRecord;
+    tokenId: TokenId;
+    token: TokenWriteRecord;
     reportPath: string;
   }> = [];
   if (opts.updateConsumers) {
     for (const [otherSetId, set] of store.getSets()) {
-      for (const variable of set.variables.values()) {
-        const path = variable.path ?? variable.name;
-        const nextValue = rewriteRefsInVariableValue(variable.value, oldPath, newPath);
-        if (nextValue !== variable.value) {
+      for (const token of set.tokens.values()) {
+        const path = token.path ?? token.name;
+        const nextValue = rewriteRefsInTokenValue(
+          token.value,
+          oldPath,
+          newPath,
+        );
+        if (nextValue !== token.value) {
           // Apply a self-reference value rewrite at its current path before
           // the planned rename. Store shadows intentionally stay at their
           // pre-transaction state until the outer Yjs transaction completes.
-          const nextPath = variable.id === variableId ? oldPath : path;
-          const nextVariable = {
-            ...variable,
+          const nextPath = token.id === tokenId ? oldPath : path;
+          const nextToken = {
+            ...token,
             path: nextPath,
             value: nextValue,
           };
-          const writePreflight = store.preflightVariableWrite(
+          const writePreflight = store.preflightTokenWrite(
             otherSetId,
-            variable.id,
-            nextVariable,
+            token.id,
+            nextToken,
           );
           if (!writePreflight.ok) {
             return conflictReport(oldPath, newPath, writePreflight);
           }
-          variableWrites.push({
+          tokenWrites.push({
             setId: otherSetId,
-            variableId: variable.id,
-            variable: nextVariable,
-            reportPath: variable.id === variableId ? newPath : path,
+            tokenId: token.id,
+            token: nextToken,
+            reportPath: token.id === tokenId ? newPath : path,
           });
         }
       }
     }
   }
 
-  const nodeWrites: Array<{
-    pageId: string;
-    nodeId: string;
-    sources: Record<string, ValueSource>;
+  const consumerWrites: Array<{
+    address: ConsumerAddress;
+    source: ValueSource;
   }> = [];
   if (opts.updateConsumers) {
-    const affected = doc.valueSourceIndex.getNodesForVariable(oldPath);
-    for (const { pageId, nodeId } of affected) {
-      const sources = doc.getPage(pageId)?.sceneGraph.getNode(nodeId)?.components
-        .valueSources?.sources;
-      if (!sources) continue;
-      const next: Record<string, ValueSource> = {};
-      let mutated = false;
-      for (const [key, entry] of Object.entries(sources)) {
-        const nextSource = replaceReference(entry.source, oldPath, newPath);
-        next[key] = nextSource === entry.source ? entry : { ...entry, source: nextSource };
-        mutated ||= nextSource !== entry.source;
+    const affected = doc.valueSourceIndex.getConsumersForToken(oldPath);
+    for (const address of affected) {
+      const source = doc.valueSourceIndex.getSource(address);
+      if (!source) continue;
+      const nextSource = replaceReference(source.source, oldPath, newPath);
+      if (nextSource !== source.source) {
+        consumerWrites.push({
+          address,
+          source: { ...source, source: nextSource },
+        });
       }
-      if (mutated) nodeWrites.push({ pageId, nodeId, sources: next });
     }
   }
 
-  for (const write of variableWrites) {
-    const written = store.setVariable(
+  for (const write of tokenWrites) {
+    const written = store.setToken(
       write.setId,
-      write.variableId,
-      write.variable,
+      write.tokenId,
+      write.token,
     );
     if (!written.ok) {
-      throw new VariableConsumerApplyInvariantError({
-        stage: 'VariableWrite',
+      throw new TokenConsumerApplyInvariantError({
+        stage: 'TokenWrite',
         setId: write.setId,
-        variableId: write.variableId,
+        tokenId: write.tokenId,
         failure: written,
       });
     }
   }
-  const renamed = store.renameVariable(variableId, oldPath, newPath);
+  const renamed = store.renameToken(tokenId, oldPath, newPath);
   if (!renamed.ok) {
-    throw new VariableConsumerApplyInvariantError({
-      stage: 'VariableRename',
-      variableId,
+    throw new TokenConsumerApplyInvariantError({
+      stage: 'TokenRename',
+      tokenId,
       oldPath,
       newPath,
       failure: renamed,
     });
   }
-  for (const write of nodeWrites) {
+  for (const [pageId, writes] of groupConsumerWrites(consumerWrites)) {
     try {
-      mutation
-        .scene(write.pageId)
-        .updateComponent(write.nodeId, 'valueSources', {
-          sources: write.sources,
-        });
+      applyEditIntents(doc, mutation, {
+        pageId,
+        intents: writes.map(({ address, source }) => ({
+          kind: 'set-binding-source' as const,
+          target: address.sceneTarget,
+          binding: address.bindingTarget,
+          source,
+        })),
+      });
     } catch {
-      throw new VariableConsumerApplyInvariantError({
+      const first = writes[0]!;
+      throw new TokenConsumerApplyInvariantError({
         stage: 'NodeWrite',
-        pageId: write.pageId,
-        nodeId: write.nodeId,
+        pageId,
+        nodeId: ownerNodeId(first.address),
         reason: 'PageMissing',
       });
     }
   }
 
-  for (const write of variableWrites) variablesUpdated.push(write.reportPath);
-  for (const write of nodeWrites) nodesUpdated.push(write.nodeId);
+  for (const write of tokenWrites) tokensUpdated.push(write.reportPath);
+  nodesUpdated.push(...uniqueOwnerIds(consumerWrites));
 
   return freezeRemapReport({
     oldPath,
     newPath,
-    variablesUpdated,
+    tokensUpdated,
     nodesUpdated,
     conflict: false,
   });
 }
 
+function groupConsumerWrites<T extends { readonly address: ConsumerAddress }>(
+  writes: readonly T[],
+): ReadonlyMap<string, readonly T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const write of writes) {
+    const page = grouped.get(write.address.pageId);
+    if (page) page.push(write);
+    else grouped.set(write.address.pageId, [write]);
+  }
+  return grouped;
+}
+
+function ownerNodeId(address: ConsumerAddress): string {
+  return address.sceneTarget.kind === 'node'
+    ? address.sceneTarget.nodeId
+    : address.sceneTarget.instanceId;
+}
+
+function uniqueOwnerIds(
+  writes: readonly { readonly address: ConsumerAddress }[],
+): string[] {
+  return [...new Set(writes.map(({ address }) => ownerNodeId(address)))];
+}
+
 function conflictReport(
   oldPath: string,
   newPath: string,
-  failure: VariableConsumerRenameFailure,
+  failure: TokenConsumerRenameFailure,
 ): RemapReport {
   return freezeRemapReport({
     oldPath,
     newPath,
-    variablesUpdated: [],
+    tokensUpdated: [],
     nodesUpdated: [],
     conflict: true,
     failure,

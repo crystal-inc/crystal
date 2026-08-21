@@ -15,7 +15,7 @@ import {
 
 function resourceBundle() {
   return createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [
       {
         id: 'font-a',
@@ -34,16 +34,16 @@ function resourceBundle() {
         bytes: [4, 5, 6, 7],
       },
     ],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
 }
 
 function orderedResourceBundle() {
   return createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [
       {
         id: 'z-font',
@@ -104,10 +104,10 @@ function orderedResourceBundle() {
         bytes: [22],
       },
     ],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
 }
 

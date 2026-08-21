@@ -24,21 +24,21 @@
                 "type": "fontWeight",
                 "attrs": {
                   "value": 700,
-                  "variableRef": null
+                  "tokenRef": null
                 }
               },
               {
                 "type": "fontStyle",
                 "attrs": {
                   "value": "italic",
-                  "variableRef": null
+                  "tokenRef": null
                 }
               },
               {
                 "type": "textDecoration",
                 "attrs": {
                   "value": "underline-strike",
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],

@@ -1,7 +1,7 @@
 /**
  * Public barrel for `@repo/workspace`. Only types + stateful classes that
  * consumers (the client product and renderer adapter) talk to. Internal helpers
- * (transact, sceneKeys, sceneShadow, variableShadow, variableKeys) stay
+ * (transact, sceneKeys, sceneShadow, tokenShadow, tokenKeys) stay
  * package-private.
  */
 
@@ -100,9 +100,14 @@ export {
   type PageStripSibling,
 } from './doc/pageStripOrder';
 export {
+  consumerAddressKey,
   ValueSourceIndex,
-  type BoundNodeRef,
+  type ConsumerAddress,
 } from './indexes/ValueSourceIndex';
+export {
+  PropertySourceDiagnostics,
+  type PropertySourceDiagnostic,
+} from './indexes/PropertySourceDiagnostics';
 export { ComponentRegistry } from './indexes/ComponentRegistry';
 export {
   Undo,
@@ -150,10 +155,21 @@ export {
 export { resolveSetInstancePropertyIntent } from './operations/resolveSetInstancePropertyIntent';
 export * from './snapshots';
 export {
+  createToken,
   propagateValueSources,
   propagateAllValueSources,
-  renameVariableWithConsumers,
-  renameVariablesWithConsumersBatch,
-  type VariableConsumersBatchRenameInput,
-  type VariableConsumersBatchRenameResult,
+  setPropertySource,
+  getNodeAwareResolutionSnapshot,
+  renameTokenWithConsumers,
+  renameTokensWithConsumersBatch,
+  type CreateTokenFailure,
+  type CreateTokenInput,
+  type CreateTokenResult,
+  type TokenConsumersBatchRenameInput,
+  type TokenConsumersBatchRenameResult,
+  type SetPropertySourceInput,
+  type NodeAwareResolutionOptions,
 } from './operations/values';
+export * from './operations/tokenThemes';
+export * from './operations/tokenSets';
+export * from './operations/tokens';

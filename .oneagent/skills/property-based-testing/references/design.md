@@ -6,7 +6,7 @@ Design features by declaring properties upfront as executable specifications, be
 
 - Designing a new feature from scratch
 - Building something with clear algebraic properties (serialization, validation, transformations)
-- Stateful objects whose invariants must hold under **any** op sequence (`SceneGraph`, `VariableStore`, selection store)
+- Stateful objects whose invariants must hold under **any** op sequence (`SceneGraph`, `TokenStore`, selection store)
 - Complex domain where edge cases are likely
 - User wants to think through requirements rigorously before coding
 
@@ -104,7 +104,7 @@ Red until the implementation lands — then your property suite guards against r
 ### Phase 5: Iterate on the Design
 
 Properties surface design questions:
-- "What if a variable references itself?" → cycle detection
+- "What if a Token references itself?" → cycle detection
 - "Case-sensitive path resolution?"
 - "Which mode wins when two are active?"
 - "Stable sort for sibling reorder, or any permutation?"
@@ -142,8 +142,8 @@ fc.assert(
 ```ts
 it('roundtrip: deserialize(serialize(store)) === store', () => {
   fc.assert(
-    fc.property(arbVariableStore(), (store) => {
-      expect(deserializeVariableStore(serializeVariableStore(store))).toEqual(store);
+    fc.property(arbTokenStore(), (store) => {
+      expect(deserializeTokenStore(serializeTokenStore(store))).toEqual(store);
     }),
   );
 });
@@ -183,7 +183,7 @@ it('edge: frame with 100 children', () => { /* ... */ });
 
 | Property attempt | Question raised |
 |------------------|-----------------|
-| Roundtrip for `VariableStore` | Are empty expressions (`{ kind: 'expression', expr: '' }`) valid? |
+| Roundtrip for `TokenStore` | Are empty expressions (`{ kind: 'expression', expr: '' }`) valid? |
 | Hierarchy invariants | What happens when `moveNode(id, descendantOfId)`? (Cycle — reject.) |
 | ComponentSet integrity | Can a ComponentSet contain a nested ComponentSet? (No — `canAcceptChild` rules.) |
 | Reorder idempotence | Is stable-sort required? (Yes — fractional indices in Yjs.) |

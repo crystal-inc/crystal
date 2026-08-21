@@ -9,7 +9,7 @@ import type {
 } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
-import type { ColorModifier } from '../variables/types';
+import type { ColorModifier } from '../tokens/types';
 import type { CornerValue } from '@repo/shared';
 import type { RadialShapeComponent } from './radialShape';
 import type {
@@ -392,10 +392,10 @@ export interface ComponentPropertiesComponent {
 
 export interface ValueSource {
   /**
-   * The classified source string driving this target. A binding to a variable
+   * The classified source string driving this target. A binding to a token
    * is the pure braced reference `"{the.path}"`; sources may also be literals
    * or expressions. Dispatch with `parseSource`; for the binding case,
-   * `asPureReference(source)` yields the variable path (null otherwise).
+   * `asPureReference(source)` yields the token path (null otherwise).
    */
   source: string;
   /** For composite sub-fields: "fontSize", "fontFamily", etc. If absent: atomic source */
@@ -408,8 +408,8 @@ export interface ValueSourcesComponent {
   sources: Record<string, ValueSource>;
 }
 
-export interface VariableModeOverridesComponent {
-  overrides: Record<string, string>; // collectionId → modeId
+export interface TokenThemeOverridesComponent {
+  overrides: Record<string, string>; // themeGroupId → themeId
 }
 
 // --- Node component bag ---
@@ -457,9 +457,9 @@ export interface NodeComponents {
   componentPropertyRefs?: ComponentPropertyRefsComponent; // on child nodes
   componentProperties?: ComponentPropertiesComponent; // on the instance
 
-  // ── Variables ──────────────────────
+  // ── Tokens ──────────────────────
   valueSources?: ValueSourcesComponent;
-  variableModeOverrides?: VariableModeOverridesComponent;
+  themeOverrides?: TokenThemeOverridesComponent;
 }
 
 /**

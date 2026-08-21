@@ -20,7 +20,7 @@ import {
   DEFAULT_CANVAS_PREFERENCES,
   useCanvasPreferencesStore,
 } from '@/features/editor/core/stores/canvasPreferences';
-import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
+import { getCanvasReservedRect } from '@/features/editor/core/stores/canvasViewportSize';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
@@ -47,10 +47,11 @@ import { E2E_SCENARIOS, type E2EScenarioEntry } from './scenarioCatalog';
 import {
   rebuildE2EScenario,
   sceneFingerprint,
+  tokenDomainFingerprint,
   type RebuiltE2EScenario,
 } from './scenarioWorkspace';
 import { clearE2EExternalClipboardPayload } from './externalClipboardTransport';
-import { surfaceViewportForVisibleCanvas } from './viewportCoordinates';
+import { surfaceViewportForReservedCanvas } from './viewportCoordinates';
 
 const CANONICAL_SUBTOOLS = {
   move: 'move',
@@ -84,7 +85,6 @@ function resetEditorStorageBaseline(): void {
   editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorWidth);
   editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorCollapsed);
   editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarCollapsed);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.variablesSurface);
   editorStorage.set(
     EDITOR_STORAGE_KEYS.canvasPreferences,
     DEFAULT_CANVAS_PREFERENCES,
@@ -143,7 +143,7 @@ async function resetTransientState(
   useViewportStore
     .getState()
     .setViewport(
-      surfaceViewportForVisibleCanvas(entry.viewport, getCanvasVisibleRect()),
+      surfaceViewportForReservedCanvas(entry.viewport, getCanvasReservedRect()),
     );
   getCurrentLocalScene()?.clearAll();
   clearLocalPresence();
@@ -256,6 +256,12 @@ function validateBaseline(
       );
     }
   }
+  const tokenFingerprint = tokenDomainFingerprint(doc.tokenStore);
+  if (tokenFingerprint !== rebuilt.tokenFingerprint) {
+    throw new Error(
+      `E2E reset left a Token domain the scenario did not build: ${tokenFingerprint} instead of ${rebuilt.tokenFingerprint}`,
+    );
+  }
   if (useActivePageStore.getState().activePageId !== rebuilt.activePageId) {
     throw new Error('E2E reset left a non-canonical active page');
   }
@@ -310,9 +316,9 @@ function validateBaseline(
     throw new Error('E2E reset left text editing state');
   }
   const viewport = useViewportStore.getState();
-  const expectedViewport = surfaceViewportForVisibleCanvas(
+  const expectedViewport = surfaceViewportForReservedCanvas(
     entry.viewport,
-    getCanvasVisibleRect(),
+    getCanvasReservedRect(),
   );
   if (
     viewport.x !== expectedViewport.x ||

@@ -31,7 +31,7 @@ export const HISTORY_PANEL_DEFAULT_WIDTH = 240;
 export const PROPERTIES_PANEL_DEFAULT_WIDTH = 264;
 
 /** A work space docked beside the canvas. Wider than a panel because it holds a
- *  full surface (variables: sets sidebar + list), narrower than half a window so
+ *  full surface (tokens: sets sidebar + list), narrower than half a window so
  *  the canvas it sits next to stays usable. */
 export const WORK_SPACE_DEFAULT_WIDTH = 420;
 export const WORK_SPACE_MIN_WIDTH = 320;
@@ -39,6 +39,12 @@ export const WORK_SPACE_MAX_WIDTH = 900;
 
 export const SIDEBAR_OFFSET = 0;
 export const RIGHT_PANEL_OFFSET = 12;
+/**
+ * The gutter the work space keeps on its leading edge, so whatever it holds —
+ * Tokens, a chat, anything later — sits off the shell's edge by the same amount
+ * the right panel does. A property of the SLOT, not of its occupant.
+ */
+export const WORK_SPACE_LEADING_INSET = RIGHT_PANEL_OFFSET;
 
 export const RIGHT_PANEL_MODULE_RADIUS = 10;
 export const WORK_SURFACE_CORNER_RADIUS = 10;
@@ -47,6 +53,7 @@ export const RIGHT_TRACK_PANEL_OFFSET = Math.max(
   0,
   RIGHT_PANEL_OFFSET - WORK_SURFACE_GUTTER,
 );
+
 export const CONTROL_HEIGHT = 30;
 export const CONTROL_ROW_INSET = (APP_SHELL_BAR_HEIGHT - CONTROL_HEIGHT) / 2;
 

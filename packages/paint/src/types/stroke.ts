@@ -26,7 +26,7 @@ export type StrokeWeight = SideValue<number>;
 
 export interface Stroke {
   /**
-   * Stable reference identifier for external systems (variable binding,
+   * Stable reference identifier for external systems (Token binding,
    * animations, component overrides). Generated lazily via generateId()
    * when first referenced externally. Not an entity identity — purely a
    * handle for referencing this specific stroke within the node's strokes array.

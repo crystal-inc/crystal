@@ -43,7 +43,9 @@ import {
   type DocObserverHandle,
 } from '../fonts/bootstrapWebFonts';
 import { bootstrapBundledFonts } from '@/features/editor/core/fonts/bootstrapBundledFonts';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import { seedManyNodes } from './devSeed';
+import { seedTokenLibrary } from './devTokenLibrary';
 import { installDevDebug } from './devDebug';
 
 type BootState =
@@ -263,6 +265,12 @@ async function bootstrapWorkspace(
     // product feature — tree-shaken out of production builds.
     if (import.meta.env.DEV) {
       installDevSeed(doc);
+      // Dev-only Token vocabulary: `window.__seedTokens()` writes a realistic
+      // library so the panel can be worked on without authoring one by hand.
+      installDevTokenLibrary(doc);
+      // …and `?seed=tokens` on the URL does it on arrival, so the playground
+      // is a link rather than a thing you have to remember to type.
+      maybeSeedTokenPlaygroundFromUrl(doc, firstPage.sceneGraph);
       // Dev-only document-read hook for the headless gesture gate (Playwright).
       installDevDebug(doc);
     }
@@ -326,6 +334,12 @@ declare global {
   interface Window {
     /** Dev-only: seed `n` rect nodes into the active page (perf testing). */
     __seed?: (n: number) => void;
+    /**
+     * Dev-only: seed a realistic Token library into this workspace, plus a
+     * scene of layers to apply it to. `{ scene: false }` keeps the page as it
+     * is and writes only the Tokens.
+     */
+    __seedTokens?: (options?: { scene?: boolean }) => Promise<void>;
   }
 }
 
@@ -343,6 +357,70 @@ function installDevSeed(doc: WorkspaceDoc): void {
       return;
     }
     seedManyNodes(page.sceneGraph, n);
+  };
+}
+
+/**
+ * Dev-only: seed the Token playground on arrival, when the URL asks for it.
+ *
+ *     /editor/tokens-playground?seed=tokens
+ *
+ * A URL rather than only a console call, because the thing you want is to
+ * BOOKMARK it — and reading a dev switch off the query string is already how
+ * this file works (`?stream=` arms the profiler feed a few lines up).
+ *
+ * ONLY WHEN THE DOCUMENT HOLDS NO TOKENS YET. That is the whole of the rule,
+ * and it is what makes the link safe to reload: the second visit finds a
+ * library and leaves your experiments alone, rather than throwing away
+ * whatever you were in the middle of. Re-seeding on purpose is
+ * `window.__seedTokens()`, which says so at the call site.
+ */
+function maybeSeedTokenPlaygroundFromUrl(
+  doc: WorkspaceDoc,
+  scene: SceneGraphLike,
+): void {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('seed') !== 'tokens') return;
+  if (doc.tokenStore.getSets().size > 0) return;
+  void seedTokenLibrary(doc, { scene })
+    .then((report) => {
+      console.info(
+        `[devTokens] ?seed=tokens seeded ${report.tokens} Tokens and ${report.nodes} layers`,
+      );
+    })
+    .catch((error: unknown) => {
+      console.error('[devTokens] could not seed from the URL', error);
+    });
+}
+
+/**
+ * Dev-only: expose `window.__seedTokens()`, which writes a realistic Token
+ * library into this workspace as ONE undo step. Guarded by
+ * `import.meta.env.DEV` at the call site, like its neighbour above.
+ *
+ * It reports what it wrote rather than resolving silently, because the whole
+ * point of calling it is to go and look at the panel, and a count is the
+ * cheapest confirmation that there is now something there to look at.
+ */
+function installDevTokenLibrary(doc: WorkspaceDoc): void {
+  window.__seedTokens = async (options = {}) => {
+    const withScene = options.scene ?? true;
+    const activePageId = useActivePageStore.getState().activePageId;
+    const page = activePageId ? doc.getPage(activePageId) : doc.getPages()[0];
+    if (withScene && !page) {
+      console.warn('[devTokens] no active page to seed a scene into');
+    }
+    try {
+      const report = await seedTokenLibrary(doc, {
+        scene: withScene ? (page?.sceneGraph ?? null) : null,
+      });
+      console.info(
+        `[devTokens] seeded ${report.tokens} Tokens across ${report.sets} Sets and ${report.themes} Themes` +
+          (report.nodes > 0 ? `, plus ${report.nodes} layers to apply them to` : ''),
+      );
+    } catch (error: unknown) {
+      console.error('[devTokens] could not seed the Token playground', error);
+    }
   };
 }
 

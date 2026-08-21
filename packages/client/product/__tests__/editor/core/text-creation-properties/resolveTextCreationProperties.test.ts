@@ -43,10 +43,10 @@ function textNode(
   };
 }
 
-function mark(type: string, value: unknown, variableRef: string | null = null) {
+function mark(type: string, value: unknown, tokenRef: string | null = null) {
   return {
     type,
-    attrs: { value, variableRef },
+    attrs: { value, tokenRef },
   };
 }
 
@@ -100,15 +100,15 @@ function editorState(
 }
 
 function resolve(
-  input: Omit<ResolveTextCreationPropertiesInput, 'isVariableResolvable'> & {
-    readonly resolvableVariables?: readonly string[];
+  input: Omit<ResolveTextCreationPropertiesInput, 'isTokenResolvable'> & {
+    readonly resolvableTokens?: readonly string[];
   },
 ): TextCreationPropertiesResolution {
-  const resolvable = new Set(input.resolvableVariables ?? []);
+  const resolvable = new Set(input.resolvableTokens ?? []);
   return resolveTextCreationProperties({
     nodes: input.nodes,
     activeEditor: input.activeEditor,
-    isVariableResolvable: (reference) => resolvable.has(reference),
+    isTokenResolvable: (reference) => resolvable.has(reference),
   });
 }
 
@@ -175,7 +175,7 @@ describe('resolveTextCreationProperties — active editor', () => {
     ]);
     const explicitTypingSize = textSchema.marks.fontSize.create({
       value: 30,
-      variableRef: null,
+      tokenRef: null,
     });
 
     const result = resolve({
@@ -233,23 +233,23 @@ describe('resolveTextCreationProperties — active editor', () => {
     const marks = [
       textSchema.marks.fontFamily.create({
         value: 'Roboto',
-        variableRef: null,
+        tokenRef: null,
       }),
       textSchema.marks.fontWeight.create({
         value: 700,
-        variableRef: null,
+        tokenRef: null,
       }),
       textSchema.marks.fontSize.create({
         value: 24,
-        variableRef: null,
+        tokenRef: null,
       }),
       textSchema.marks.lineHeight.create({
         value: { unit: 'percent', value: 150 },
-        variableRef: null,
+        tokenRef: null,
       }),
       textSchema.marks.letterSpacing.create({
         value: { unit: 'px', value: 2 },
-        variableRef: null,
+        tokenRef: null,
       }),
     ];
 
@@ -371,7 +371,7 @@ describe('resolveTextCreationProperties — canvas selection', () => {
 });
 
 describe('resolveTextCreationProperties — binding provenance', () => {
-  it('returns unresolvable when a referenced variable cannot resolve', () => {
+  it('returns unresolvable when a referenced token cannot resolve', () => {
     const node = textNode('text', [
       {
         runs: [
@@ -396,7 +396,7 @@ describe('resolveTextCreationProperties — binding provenance', () => {
     const value = expectResolved(
       resolve({
         nodes: [node],
-        resolvableVariables: ['var.size'],
+        resolvableTokens: ['var.size'],
       }),
     );
 
@@ -421,7 +421,7 @@ describe('resolveTextCreationProperties — binding provenance', () => {
     expect(
       resolve({
         nodes: [node],
-        resolvableVariables: ['var.first', 'var.second'],
+        resolvableTokens: ['var.first', 'var.second'],
       }),
     ).toEqual({ status: 'mixed' });
   });
@@ -439,7 +439,7 @@ describe('resolveTextCreationProperties — binding provenance', () => {
     expect(
       resolve({
         nodes: [node],
-        resolvableVariables: ['var.size'],
+        resolvableTokens: ['var.size'],
       }),
     ).toEqual({ status: 'mixed' });
   });

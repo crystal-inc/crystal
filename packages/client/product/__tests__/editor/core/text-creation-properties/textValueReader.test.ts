@@ -42,7 +42,7 @@ describe('textValueReader', () => {
             marks: [
               {
                 type: 'fontWeight',
-                attrs: { value: 700, variableRef: null },
+                attrs: { value: 700, tokenRef: null },
               },
             ],
           },
@@ -83,7 +83,7 @@ describe('textValueReader', () => {
                 type: 'fontSize',
                 attrs: {
                   value: 24,
-                  variableRef: 'var.heading.size',
+                  tokenRef: 'var.heading.size',
                 },
               },
             ],
@@ -99,7 +99,7 @@ describe('textValueReader', () => {
 
     expect(readTextMarkSources(run.marks).get('fontSize')).toEqual({
       value: 24,
-      variableRef: 'var.heading.size',
+      tokenRef: 'var.heading.size',
     });
   });
 
@@ -115,7 +115,7 @@ describe('textValueReader', () => {
                 type: 'letterSpacing',
                 attrs: {
                   value: { unit: 'percent', value: 0 },
-                  variableRef: null,
+                  tokenRef: null,
                 },
               },
             ],
@@ -140,7 +140,7 @@ describe('textValueReader', () => {
               marks: [
                 {
                   type: 'fontSize',
-                  attrs: { value: 16, variableRef: null },
+                  attrs: { value: 16, tokenRef: null },
                 },
               ],
             },
@@ -158,7 +158,7 @@ describe('textValueReader', () => {
               marks: [
                 {
                   type: 'fontSize',
-                  attrs: { value: 24, variableRef: null },
+                  attrs: { value: 24, tokenRef: null },
                 },
               ],
             },

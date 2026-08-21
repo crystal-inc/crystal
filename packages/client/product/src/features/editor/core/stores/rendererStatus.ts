@@ -7,9 +7,9 @@ import { create } from 'zustand';
  * canonical backend can't load/init, loses a WebGL context it can't restore, or
  * native host latches its IPC connection dead mid-session, `useCanvasEngine`
  * writes a `fatal`
- * status here and `RendererFatalOverlay` (mounted in `CanvasRoot`) renders a
- * visible, typed message. The document is never touched, so the failure is a
- * rendering outage, not data loss.
+ * status here and `RendererFatalOverlay` (mounted by the shell layout, above
+ * the canvas layer) renders a visible, typed message. The document is never
+ * touched, so the failure is a rendering outage, not data loss.
  *
  * Purely a per-tab signal — not persisted, not in the document.
  */

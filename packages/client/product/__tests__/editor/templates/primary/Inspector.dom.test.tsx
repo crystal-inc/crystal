@@ -13,7 +13,7 @@ function renderInspectorContent() {
   function TestPanelProvider({ children }: { children: React.ReactNode }) {
     const value = usePanelController({
       side: 'right',
-      defaultWidth: 264,
+      defaultSize: 264,
       offset: 12,
       topOffset: 84,
     });
