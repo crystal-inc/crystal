@@ -907,7 +907,7 @@ fn non_bundled_font_pushed_under_numeric_id_changes_production_layout() {
     use crate::text::fonts::FontFlags;
     let lobster = include_bytes!("../../../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf");
     let alias = numeric_alias(5, 400, false);
-    let probe = "Glaze 2026";
+    let probe = "Crystal 2026";
 
     let mut pushed = FontStore::with_bundled();
     let unresolved_text = TextData {
@@ -954,7 +954,7 @@ fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
     let inter = include_bytes!("../../text/text_fonts/Inter-Regular.ttf");
     let family_alias = numeric_alias(5, 400, false);
     let subset_alias = format!("{family_alias}@2147483648");
-    let probe = "Glaze 2026";
+    let probe = "Crystal 2026";
 
     let mut family = FontStore::new();
     assert!(family.register_family_face(

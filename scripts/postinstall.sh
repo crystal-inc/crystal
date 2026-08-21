@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "${GLAZE_PNPM_INSTALL_REENTRY:-0}" = "1" ]; then
+if [ "${CRYSTAL_PNPM_INSTALL_REENTRY:-0}" = "1" ]; then
   exit 0
 fi
 
@@ -105,5 +105,5 @@ if [ "${#LINKS[@]}" -gt 0 ]; then
 fi
 
 if [ "$needs_reinstall" = "1" ]; then
-  GLAZE_PNPM_INSTALL_REENTRY=1 pnpm install --frozen-lockfile
+  CRYSTAL_PNPM_INSTALL_REENTRY=1 pnpm install --frozen-lockfile
 fi

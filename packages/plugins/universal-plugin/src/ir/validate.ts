@@ -3,7 +3,7 @@ import { assertValidImagePaint } from '../paint';
 import { isCanonicalImageAdjustments, isImageCropTransform, isImageFit } from '../image';
 import { assertValidFlexChildLayout, assertValidFlexLayout } from '../flexLayout';
 import { assertValidVariableValue } from '../variable';
-import { SHARED_PLUGIN_DATA_NAMESPACE_PATTERN } from '@glaze/plugin-runtime';
+import { SHARED_PLUGIN_DATA_NAMESPACE_PATTERN } from '@crystal/plugin-runtime';
 
 export class InvalidOpError extends Error {
   constructor(msg: string) { super(msg); this.name = 'InvalidOpError'; }

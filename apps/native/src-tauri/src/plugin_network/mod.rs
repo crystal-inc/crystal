@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, time::Duration};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use glaze_plugin_runtime_native::host::network::{
+use crystal_plugin_runtime_native::host::network::{
     execute, NetworkError, NetworkPolicy, NetworkRequest, NetworkResponse,
 };
 

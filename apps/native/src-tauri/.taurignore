@@ -1,7 +1,7 @@
 # The dev watcher watches `src-tauri/`, and `build.rs` WRITES into it: the macOS
 # plugin host is built by `build-macos-host.sh --out-dir macos/plugin-host-build`.
 # Without this the build triggers the watcher, which triggers the build — an
-# endless "File …/GlazePluginHost.xpc changed. Rebuilding application…" loop that
+# endless "File …/CrystalPluginHost.xpc changed. Rebuilding application…" loop that
 # never reaches a running app.
 #
 # Cargo's own `rerun-if-changed` lines in build.rs are a DIFFERENT mechanism: they

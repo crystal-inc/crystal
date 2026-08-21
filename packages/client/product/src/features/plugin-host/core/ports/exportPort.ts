@@ -8,7 +8,7 @@ import {
 import type {
   ExportNodeOptions,
   ExportPort,
-} from '@glaze/universal-plugin/session';
+} from '@crystal/universal-plugin/session';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import {
   readEditorExportChannel,

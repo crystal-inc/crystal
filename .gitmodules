@@ -1,4 +1,4 @@
-[submodule ".private/glaze-server"]
-	path = .private/glaze-server
-	url = git@github.com:glaze-design/glaze-server.git
+[submodule ".private/crystal-server"]
+	path = .private/crystal-server
+	url = git@github.com:crystal-inc/crystal-server.git
 	ignore = dirty

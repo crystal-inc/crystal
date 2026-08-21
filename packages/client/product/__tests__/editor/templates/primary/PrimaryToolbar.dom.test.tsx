@@ -46,7 +46,7 @@ describe('PrimaryToolbar', () => {
     render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
-    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logoButton = screen.getByRole('button', { name: 'Crystal' });
 
     expect(logoButton.closest('[role="toolbar"]')).toBe(toolbar);
     expect(toolbar.children).toHaveLength(2);
@@ -72,7 +72,7 @@ describe('PrimaryToolbar', () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
 
-    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logoButton = screen.getByRole('button', { name: 'Crystal' });
     const logo = logoButton.querySelector('svg');
 
     expect(logoButton.getAttribute('aria-pressed')).toBe('false');
@@ -97,7 +97,7 @@ describe('PrimaryToolbar', () => {
   it('keeps the AI prompt forced open for the empty-page intro, then leaves it normally open', async () => {
     const user = userEvent.setup();
     const view = render(<PrimaryToolbar forceAiOpen />);
-    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logoButton = screen.getByRole('button', { name: 'Crystal' });
 
     expect(logoButton.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
@@ -117,7 +117,7 @@ describe('PrimaryToolbar', () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
 
-    const logoButton = screen.getByRole('button', { name: 'Glaze' });
+    const logoButton = screen.getByRole('button', { name: 'Crystal' });
     await user.click(logoButton);
 
     const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
@@ -144,7 +144,7 @@ describe('PrimaryToolbar', () => {
       '[data-floating-container]',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Glaze' }));
+    await user.click(screen.getByRole('button', { name: 'Crystal' }));
 
     const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
       name: 'Ask AI',
@@ -175,7 +175,7 @@ describe('PrimaryToolbar', () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
 
-    await user.click(screen.getByRole('button', { name: 'Glaze' }));
+    await user.click(screen.getByRole('button', { name: 'Crystal' }));
 
     const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
     const sendButton = screen.getByRole('button', { name: 'Send' });
@@ -302,7 +302,7 @@ describe('PrimaryToolbar', () => {
     ).not.toBeNull();
   });
 
-  it('renders the active tool on ink with white controls without restyling Glaze', () => {
+  it('renders the active tool on ink with white controls without restyling Crystal', () => {
     const { container } = render(<PrimaryToolbar />);
 
     const selection = container.querySelector<HTMLElement>(
@@ -310,13 +310,13 @@ describe('PrimaryToolbar', () => {
     );
     const moveButton = screen.getByRole('button', { name: 'Move' });
     const moveMenuButton = screen.getByRole('button', { name: 'Move menu' });
-    const glazeButton = screen.getByRole('button', { name: 'Glaze' });
+    const crystalButton = screen.getByRole('button', { name: 'Crystal' });
 
     expect(selection?.classList.contains('bg-[#1A1C1F]')).toBe(true);
     expect(moveButton.classList.contains('text-white')).toBe(true);
     expect(moveMenuButton.classList.contains('text-white')).toBe(true);
-    expect(glazeButton.classList.contains('bg-[#1A1C1F]')).toBe(false);
-    expect(glazeButton.classList.contains('text-white')).toBe(false);
+    expect(crystalButton.classList.contains('bg-[#1A1C1F]')).toBe(false);
+    expect(crystalButton.classList.contains('text-white')).toBe(false);
   });
 
   it('closes an open menu whenever the active tool changes', async () => {

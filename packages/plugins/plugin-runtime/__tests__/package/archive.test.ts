@@ -107,7 +107,7 @@ function manifest(overrides: Record<string, unknown> = {}): Uint8Array {
   return encoder.encode(
     JSON.stringify({
       manifestVersion: 1,
-      id: 'dev.glaze.example',
+      id: 'dev.crystal.example',
       name: 'Example',
       version: '1.0.0',
       dialect: 'universal',
@@ -153,7 +153,7 @@ describe('parsePluginPackage', () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.artifact.manifest.id).toBe('dev.glaze.example');
+      expect(result.artifact.manifest.id).toBe('dev.crystal.example');
       const firstRead = result.artifact.files.get('main.js')!;
       firstRead[0] = 0;
       expect(result.artifact.files.get('main.js')).toEqual(main);
@@ -296,7 +296,7 @@ describe('parsePluginPackage', () => {
     ['invalid plugin ID', manifest({ id: 'Display Name' }), 'InvalidManifest'],
     ['empty display name', manifest({ name: '   ' }), 'InvalidManifest'],
     ['non-semantic version', manifest({ version: 'latest' }), 'InvalidManifest'],
-    ['unknown dialect', manifest({ dialect: 'glaze' }), 'InvalidManifest'],
+    ['unknown dialect', manifest({ dialect: 'crystal' }), 'InvalidManifest'],
     ['URL main', manifest({ main: { path: 'https://evil.example/main.js' } }), 'InvalidManifest'],
     ['same main and UI', manifest({ ui: { path: 'main.js' } }), 'InvalidManifest'],
     ['non-exact origin', manifest({ network: { allowedOrigins: ['https://api.example/path'] } }), 'InvalidManifest'],

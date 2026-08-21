@@ -1,5 +1,5 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
-import type { NotifyPort } from '@glaze/universal-plugin/session';
+import type { NotifyPort } from '@crystal/universal-plugin/session';
 
 /**
  * The product notification port: the SDK's neutral `createNotify` capability

@@ -20,13 +20,18 @@ describe('legacy AI architecture boundary', () => {
     expect(read('../../package.json')).not.toContain('@repo/ai-mcp');
   });
 
-  it('has no glaze-ai workspace or product integration', () => {
+  it('has no legacy AI workspace or product integration', () => {
     expect(read('../../../../../.gitmodules')).not.toContain('glaze-ai');
+    expect(read('../../../../../.gitmodules')).not.toContain('crystal-ai');
     expect(exists('../../../../../.private/glaze-ai')).toBe(false);
+    expect(exists('../../../../../.private/crystal-ai')).toBe(false);
     expect(exists('../../../../../packages/ai')).toBe(false);
     expect(exists('../../../../../packages/ai-mcp')).toBe(false);
     expect(read('../../../../../scripts/links.manifest.sh')).not.toContain(
       'glaze-ai',
+    );
+    expect(read('../../../../../scripts/links.manifest.sh')).not.toContain(
+      'crystal-ai',
     );
     expect(read('../../package.json')).not.toContain('@repo/ai');
     expect(read('../../../../../apps/native/package.json')).not.toContain(
@@ -37,7 +42,7 @@ describe('legacy AI architecture boundary', () => {
     );
   });
 
-  it('has no active glaze-ai automation or contributor instruction', () => {
+  it('has no active legacy AI automation or contributor instruction', () => {
     expect(exists('../../../../../.github/workflows/notify-ai.yml')).toBe(
       false,
     );
@@ -56,7 +61,7 @@ describe('legacy AI architecture boundary', () => {
       '../../../../../packages/renderer/src/core/PresenceProvider.ts',
     ]) {
       expect(read(path), path).not.toMatch(
-        /glaze-ai|@repo\/ai(?:-mcp)?|AI preview bridge|apps\/web preview consumer/,
+        /(?:glaze|crystal)-ai|@repo\/ai(?:-mcp)?|AI preview bridge|apps\/web preview consumer/,
       );
     }
   });
@@ -68,7 +73,7 @@ describe('legacy AI architecture boundary', () => {
       '../../../../../pnpm-workspace.yaml',
     ]) {
       expect(read(path), path).not.toMatch(
-        /glaze-ai|@repo\/ai(?:-mcp)?|VITE_AI_DEV_PANEL/,
+        /(?:glaze|crystal)-ai|@repo\/ai(?:-mcp)?|VITE_AI_DEV_PANEL|CRYSTAL_DEV_AI_EXPERIMENTS/,
       );
     }
   });

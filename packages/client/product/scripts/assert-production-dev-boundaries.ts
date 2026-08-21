@@ -16,14 +16,14 @@ export const targets = [
 ] as const;
 
 export const forbiddenMarkers = [
-  "GLAZE_DEV_AI_EXPERIMENTS",
+  "CRYSTAL_DEV_AI_EXPERIMENTS",
   "v1-autocomplete-local",
   "[ai-devPanel]",
   "autocomplete.demo-suggestion",
-  "GLAZE_EDITOR_DEVTOOLS",
-  "GLAZE_EDITOR_DEVTOOLS_TRACE_INSTALL",
+  "CRYSTAL_EDITOR_DEVTOOLS",
+  "CRYSTAL_EDITOR_DEVTOOLS_TRACE_INSTALL",
   "editor devtools",
-  "glaze-dev-trace-recording",
+  "crystal-dev-trace-recording",
   "Reset E2E fixture:",
   "E2E reset status",
   "__FRONTIER_RENDER_E2E_BRIDGE_V1__",
@@ -392,7 +392,7 @@ export async function runProductionBoundary(): Promise<void> {
   const coordinator = createTerminationCoordinator();
   try {
     for (const target of targets) {
-      const outDir = await mkdtemp(join(tmpdir(), "glaze-production-bundle-"));
+      const outDir = await mkdtemp(join(tmpdir(), "crystal-production-bundle-"));
       coordinator.trackTempDirectory(outDir);
       try {
         const build = startViteBuild(resolve(repoRoot, target.root), outDir);

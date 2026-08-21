@@ -60,7 +60,7 @@ import {
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const ACTIVATE_CRYSTAL = Object.freeze({
   command: "macos: activateApp",
-  parameters: Object.freeze({ bundleId: "com.glaze.editor" }),
+  parameters: Object.freeze({ bundleId: "com.crystal.design" }),
 });
 const TARGET = Object.freeze({
   async bounds() {
@@ -169,14 +169,14 @@ function installMacBrowser(options?: {
         const releaseError = releaseErrors.shift() ?? options?.releaseError;
         if (releaseError !== undefined) throw releaseError;
       },
-      async glazePerformNativePointer(
+      async crystalPerformNativePointer(
         request: NativePointerProgramRequest,
       ): Promise<NativePerformSuccess> {
         nativeCalls.push(request);
         if (options?.nativeError !== undefined) throw options.nativeError;
         return nativePerformSuccess(request);
       },
-      async glazeReleaseNativePointer() {
+      async crystalReleaseNativePointer() {
         nativeReleaseCalls.push(nativeReleaseCalls.length + 1);
         const nativeReleaseError =
           nativeReleaseErrors.shift() ?? options?.nativeReleaseError;
@@ -247,13 +247,13 @@ function installEmbeddedBrowser(): EmbeddedRecording {
   _setGlobal(
     "browser",
     {
-      async glazePerformNativePointer(
+      async crystalPerformNativePointer(
         request: NativePointerProgramRequest,
       ): Promise<NativePerformSuccess> {
         nativeCalls.push(request);
         return nativePerformSuccess(request);
       },
-      async glazeReleaseNativePointer() {},
+      async crystalReleaseNativePointer() {},
       async performActions(sources: readonly W3cInputSource[]) {
         w3cPerformCalls.push(sources);
       },
@@ -399,7 +399,7 @@ test("releaseAll routes cleanup through the active automation profile", async ()
   _setGlobal(
     "browser",
     {
-      async glazeReleaseNativePointer() {
+      async crystalReleaseNativePointer() {
         embeddedNativeReleases.push(embeddedNativeReleases.length + 1);
       },
       async releaseActions() {
@@ -470,7 +470,7 @@ test("Appium binding accepts only encoded pointer sources as an ordinary object"
     };
     const keySource: W3cKeyInputSource = {
       type: "key",
-      id: "glaze-keyboard",
+      id: "crystal-keyboard",
       actions: [],
     };
     // @ts-expect-error Appium bindings accept encoded pointer sources only.

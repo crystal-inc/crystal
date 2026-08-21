@@ -54,11 +54,11 @@ export function createPluginUiDocument(pluginHtml: string, nonce: string): strin
         if (event.source === parent) {
           const message = event.data;
           if (channel !== null || event.ports.length !== 1 || !message ||
-              message.kind !== 'glaze-plugin-ui-handshake' || message.nonce !== expectedNonce) return;
+              message.kind !== 'crystal-plugin-ui-handshake' || message.nonce !== expectedNonce) return;
           channel = event.ports[0];
           channel.onmessage = (next) => frame.contentWindow.postMessage(next.data, '*');
           channel.start();
-          channel.postMessage({ kind: 'glaze-plugin-ui-ready', nonce: expectedNonce });
+          channel.postMessage({ kind: 'crystal-plugin-ui-ready', nonce: expectedNonce });
           return;
         }
         if (event.source === frame.contentWindow && channel !== null) channel.postMessage(event.data);

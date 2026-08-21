@@ -16,25 +16,25 @@ export interface NativeRendererPixel {
 }
 
 export interface NativeRuntimeCommands {
-  glazeGetNativeRuntimeIdentity(): Promise<NativeRuntimeIdentity>;
-  glazeReloadMainWebview(): Promise<NativeRuntimeAck>;
-  glazeActivateAccessibleControl(
+  crystalGetNativeRuntimeIdentity(): Promise<NativeRuntimeIdentity>;
+  crystalReloadMainWebview(): Promise<NativeRuntimeAck>;
+  crystalActivateAccessibleControl(
     request: NativeAccessibleControlActivationRequest,
   ): Promise<NativeRuntimeAck>;
-  glazeReadAccessibleControlValue(
+  crystalReadAccessibleControlValue(
     name: string,
   ): Promise<NativeAccessibleControlValue>;
-  glazeGetSessionStorageItem(key: string): Promise<NativeSessionStorageValue>;
-  glazeSetSessionStorageItem(
+  crystalGetSessionStorageItem(key: string): Promise<NativeSessionStorageValue>;
+  crystalSetSessionStorageItem(
     key: string,
     value: string,
   ): Promise<NativeRuntimeAck>;
-  glazeRemoveSessionStorageItem(key: string): Promise<NativeRuntimeAck>;
-  glazeEnableSessionStorageFaults(
+  crystalRemoveSessionStorageItem(key: string): Promise<NativeRuntimeAck>;
+  crystalEnableSessionStorageFaults(
     faults: NativeSessionStorageFaultRequest,
   ): Promise<NativeSessionStorageFaults>;
-  glazeRestoreSessionStorageFaults(): Promise<NativeSessionStorageFaults>;
-  glazeSampleRendererPixel(x: number, y: number): Promise<NativeRendererPixel>;
+  crystalRestoreSessionStorageFaults(): Promise<NativeSessionStorageFaults>;
+  crystalSampleRendererPixel(x: number, y: number): Promise<NativeRendererPixel>;
 }
 
 export function requireNativeRuntimeCommand<

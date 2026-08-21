@@ -5,13 +5,13 @@ import type {
 } from "./pointerProtocol.ts";
 
 export interface NativePointerCommands {
-  glazeBeginNativePointer(
+  crystalBeginNativePointer(
     request: NativePointerProgramRequest,
   ): Promise<NativePerformSuccess>;
-  glazePerformNativePointer(
+  crystalPerformNativePointer(
     request: NativePointerProgramRequest,
   ): Promise<NativePerformSuccess>;
-  glazeReleaseNativePointer(): Promise<NativeReleaseSuccess>;
+  crystalReleaseNativePointer(): Promise<NativeReleaseSuccess>;
 }
 
 export function requireNativePointerCommand<

@@ -195,7 +195,7 @@ describe('Draft collection actions', () => {
     await user.click(importFromWeb);
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
-      'glaze.dev',
+      'crystal.dev',
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
 
@@ -351,12 +351,12 @@ describe('Draft collection actions', () => {
     );
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
-      'glaze.dev',
+      'crystal.dev',
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
 
     await waitFor(() =>
-      expect(mocks.importWebPage).toHaveBeenCalledWith('glaze.dev', {
+      expect(mocks.importWebPage).toHaveBeenCalledWith('crystal.dev', {
         catalog: fake.catalog,
         location: draftLocation,
       }),
@@ -388,7 +388,7 @@ describe('Draft collection actions', () => {
     );
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
-      'glaze.dev',
+      'crystal.dev',
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
     expect(await screen.findByRole('status')).toBeTruthy();
@@ -415,7 +415,7 @@ describe('Draft collection actions', () => {
     );
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
-      'glaze.dev',
+      'crystal.dev',
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
     await waitFor(() => expect(mocks.importWebPage).toHaveBeenCalledOnce());
@@ -448,7 +448,7 @@ describe('Draft collection actions', () => {
     );
     await user.type(
       screen.getByRole('textbox', { name: 'Website URL' }),
-      'glaze.dev',
+      'crystal.dev',
     );
     await user.click(screen.getByRole('button', { name: 'Import' }));
     expect(await screen.findByRole('status')).toBeTruthy();
@@ -485,7 +485,7 @@ describe('Draft collection actions', () => {
       await screen.findByRole('button', { name: 'Import from web' }),
     );
     const input = screen.getByRole('textbox', { name: 'Website URL' });
-    await user.type(input, 'glaze.dev');
+    await user.type(input, 'crystal.dev');
     act(() => {
       input.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),

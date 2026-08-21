@@ -61,8 +61,8 @@ export function createSessionStorage(
         }
         return result.value;
       }
-      requireNativeRuntimeCommand(browser, "glazeGetSessionStorageItem");
-      const result = await browser.glazeGetSessionStorageItem(key);
+      requireNativeRuntimeCommand(browser, "crystalGetSessionStorageItem");
+      const result = await browser.crystalGetSessionStorageItem(key);
       if (result.key !== key) {
         throw new Error(
           `Session storage read lost key correlation for ${JSON.stringify(key)}`,
@@ -83,8 +83,8 @@ export function createSessionStorage(
         }
         return;
       }
-      requireNativeRuntimeCommand(browser, "glazeSetSessionStorageItem");
-      await browser.glazeSetSessionStorageItem(key, value);
+      requireNativeRuntimeCommand(browser, "crystalSetSessionStorageItem");
+      await browser.crystalSetSessionStorageItem(key, value);
     },
 
     async remove(rawKey: string): Promise<void> {
@@ -99,8 +99,8 @@ export function createSessionStorage(
         }
         return;
       }
-      requireNativeRuntimeCommand(browser, "glazeRemoveSessionStorageItem");
-      await browser.glazeRemoveSessionStorageItem(key);
+      requireNativeRuntimeCommand(browser, "crystalRemoveSessionStorageItem");
+      await browser.crystalRemoveSessionStorageItem(key);
     },
 
     async withFaults<Result>(
@@ -135,8 +135,8 @@ export function createSessionStorage(
         }
       }
 
-      requireNativeRuntimeCommand(browser, "glazeEnableSessionStorageFaults");
-      const enabled = await browser.glazeEnableSessionStorageFaults(faults);
+      requireNativeRuntimeCommand(browser, "crystalEnableSessionStorageFaults");
+      const enabled = await browser.crystalEnableSessionStorageFaults(faults);
       if (enabled.read !== faults.read || enabled.write !== faults.write) {
         throw new Error("Session storage faults were not enabled exactly");
       }
@@ -145,9 +145,9 @@ export function createSessionStorage(
       } finally {
         requireNativeRuntimeCommand(
           browser,
-          "glazeRestoreSessionStorageFaults",
+          "crystalRestoreSessionStorageFaults",
         );
-        const restored = await browser.glazeRestoreSessionStorageFaults();
+        const restored = await browser.crystalRestoreSessionStorageFaults();
         if (restored.read || restored.write) {
           throw new Error("Session storage faults were not restored");
         }

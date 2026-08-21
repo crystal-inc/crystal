@@ -1,7 +1,7 @@
 /**
  * The structural mirror of `@repo/workspace`'s `WorkspaceEvents` that the SDK's
- * runtime consumes — NEUTRAL by construction, so `@glaze/universal-plugin` never imports
- * `@repo/workspace` (same rule the read model in `ir/read.ts` and the glaze
+ * runtime consumes — NEUTRAL by construction, so `@crystal/universal-plugin` never imports
+ * `@repo/workspace` (same rule the read model in `ir/read.ts` and the crystal
  * backend surface follow).
  *
  * `WorkspaceEventsLike` is the port the {@link import('./events').createEventsHub}

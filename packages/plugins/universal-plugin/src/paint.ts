@@ -23,7 +23,7 @@ export interface Stop { color: Hex; position: number }
 /**
  * An optional 2×3 affine gradient transform, row-major
  * `[m00, m01, m02, m10, m11, m12]`, mapping the node's box space → gradient-unit
- * space (the SAME convention as glaze's engine `GradientTransform` and Figma's
+ * space (the SAME convention as crystal's engine `GradientTransform` and Figma's
  * `gradientTransform`: `u(x, y) = m00·x + m01·y + m02`). Absent = axis-aligned
  * (identity), so a transform-less gradient is unchanged. Carries rotation AND
  * shear — the axis-only `angle` cannot express shear, so a bearing transform is

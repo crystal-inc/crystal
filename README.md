@@ -32,7 +32,7 @@ Other filenames are ordinary source files. The composition root chooses the host
 | --- | --- |
 | [apps/web](apps/web/README.md) | Browser composition root and browser-only host adapters. |
 | [apps/native](apps/native/README.md) | Tauri composition root for macOS and iOS. |
-| [apps/server](apps/server/README.md) | Independently deployed Fastify/oRPC server. Lives in the private `glaze-server` submodule; `apps/server` is a symlink into `.private/glaze-server`. |
+| [apps/server](apps/server/README.md) | Independently deployed Fastify/oRPC server. Lives in the private `crystal-server` submodule; `apps/server` is a symlink into `.private/crystal-server`. |
 
 ## Development
 
@@ -59,16 +59,16 @@ The server workspace lives in a separate private repository, mounted as a git su
 
 | Workspace path | Private repository | Submodule path |
 | --- | --- | --- |
-| `apps/server` | `glaze-design/glaze-server` | `.private/glaze-server` |
+| `apps/server` | `crystal-inc/crystal-server` | `.private/crystal-server` |
 
 With access, `pnpm setup:submodules --bootstrap` initializes the server, and every command works unchanged through the symlink: `pnpm --filter server test`, `pnpm server:dev`.
 
-Without access, the submodule stays an empty gitlink stub, and **the effect is wider than that one workspace**. `scripts/ensure-links.sh` names every uninitialized submodule on stderr and then exits non-zero, and `apps/web` wires it as `predev`, `prebuild`, `pretest` and `precheck-types`. So a missing `glaze-server` makes `pnpm --filter web dev`, `build`, `test` and `check-types` fail at their `pre*` step, before the underlying command runs. `pnpm install` is no way around it, but it does not fail either: its `postinstall` runs `pnpm setup:submodules`, and when that aborts it names every uninitialized submodule with the workspace paths derived from `scripts/links.manifest.sh`, then exits 0, so the install completes without those workspaces. Any other setup failure — every submodule checked out, yet setup still aborted — is a real bug and surfaces as a non-zero install. Without the private server, `install` succeeds and the `pre*` guard above is what stops you: there is no supported flag to skip it. Initialize the submodule, or expect those commands to fail.
+Without access, the submodule stays an empty gitlink stub, and **the effect is wider than that one workspace**. `scripts/ensure-links.sh` names every uninitialized submodule on stderr and then exits non-zero, and `apps/web` wires it as `predev`, `prebuild`, `pretest` and `precheck-types`. So a missing `crystal-server` makes `pnpm --filter web dev`, `build`, `test` and `check-types` fail at their `pre*` step, before the underlying command runs. `pnpm install` is no way around it, but it does not fail either: its `postinstall` runs `pnpm setup:submodules`, and when that aborts it names the uninitialized submodule with the workspace path derived from `scripts/links.manifest.sh`, then exits 0, so the install completes without that workspace. Any other setup failure — the submodule checked out, yet setup still aborted — is a real bug and surfaces as a non-zero install. Without the private server, `install` succeeds and the `pre*` guard above is what stops you: there is no supported flag to skip it. Initialize the submodule, or expect those commands to fail.
 
 Editing a file under this path writes into the private repository, so it is a two-repo change — but **only the first commit is yours to make**:
 
 1. Commit and push inside the submodule (see `sub_git` below).
-2. Leave the pointer alone. `.githooks/pre-commit` silently unstages any staged submodule pointer bump and prints what it dropped; if the pointer was the only staged change it aborts with `nothing else was staged — aborting`, so a lone `git add .private/glaze-server && git commit` cannot succeed. That is the guard working, not your submodule commit being lost. Registering a NEW submodule is the exception: a gitlink for a path with no committed pointer is KEPT (with a notice), because a commit whose `.gitmodules` names a submodule git has no pointer for leaves every teammate with a stub that can never be initialized.
+2. Leave the pointer alone. `.githooks/pre-commit` silently unstages any staged submodule pointer bump and prints what it dropped; if the pointer was the only staged change it aborts with `nothing else was staged — aborting`, so a lone `git add .private/crystal-server && git commit` cannot succeed. That is the guard working, not your submodule commit being lost. Registering a NEW submodule is the exception: a gitlink for a path with no committed pointer is KEPT (with a notice), because a commit whose `.gitmodules` names a submodule git has no pointer for leaves every teammate with a stub that can never be initialized.
 3. The pointer bump arrives on its own. Pushing the private repo's `main` dispatches to `.github/workflows/bump-server-submodule.yml`, which advances the pointer on a `submodule-bump/…` branch and opens a PR for you to merge.
 
 `BUMP_SUBMODULE=1 git commit …` is the deliberate override when a pointer must be committed by hand.
@@ -77,7 +77,7 @@ Run git inside a submodule through the `sub_git` helper, which strips git's expo
 
 ```bash
 source scripts/sub-git.sh
-sub_git .private/glaze-server status
+sub_git .private/crystal-server status
 ```
 
 The hooks in `.githooks/` (`post-checkout`, `post-merge`, `post-rewrite`) restore the symlinks on every such event, and when a git event moves a recorded pointer **between two refs** they re-run `setup-submodules.sh --update`, re-run `pnpm sync:rules`, and warn if that submodule's `pnpm-lock.yaml` moved. A fresh clone or `git worktree add` reports an all-zero previous HEAD, so there is no pointer diff to gate on and the same setup runs unconditionally; whether it succeeds or fails the symlinks are restored, and a failure prints `this checkout is incomplete` with the `pnpm setup:submodules --bootstrap` recovery step instead of leaving dangling links behind in silence. That fresh-checkout path prompts for an ssh passphrase or host key only when stdin is a TTY — a human who just typed `git clone` can answer, while a scripted or IDE-driven checkout gets `--non-interactive` so it fails fast instead of hanging with no visible cause. The hooks never fail the checkout, and `setup-submodules.sh` refuses to detach a submodule that has local work (`NOT updating (refusing to detach)`). They do **not** detect drift on their own: a submodule left on stale contents with no git event triggers nothing, so run `pnpm setup:submodules --update` when in doubt.

@@ -8,11 +8,11 @@ The directory itself is not a package. Each child owns its own manifest, depende
 
 | Package                                                 | Role                                                                                                                                                                                          |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@glaze/plugin-runtime`                                 | Artifact parsing, manifest validation, install lifecycle, permissions, RPC envelopes, request ledger, plugin data, storage, network-origin policy, `PluginVm`, and browser `QuickJsWorkerVm`. |
-| `glaze-plugin-runtime-native`                           | Rust QuickJS-NG guest runtime, wire protocol, resource limits, native network broker, and macOS XPC service/client.                                                                           |
-| [`@glaze/universal-plugin`](universal-plugin/README.md) | Host-neutral authoring SDK, operation IR, capability registry, Glaze/Figma/Penpot backends and façades, session layer, and `uplug` tooling.                                                   |
+| `@crystal/plugin-runtime`                                 | Artifact parsing, manifest validation, install lifecycle, permissions, RPC envelopes, request ledger, plugin data, storage, network-origin policy, `PluginVm`, and browser `QuickJsWorkerVm`. |
+| `crystal-plugin-runtime-native`                           | Rust QuickJS-NG guest runtime, wire protocol, resource limits, native network broker, and macOS XPC service/client.                                                                           |
+| [`@crystal/universal-plugin`](universal-plugin/README.md) | Host-neutral authoring SDK, operation IR, capability registry, Crystal/Figma/Penpot backends and façades, session layer, and `uplug` tooling.                                                   |
 
-`@glaze/plugin-runtime` and `@glaze/universal-plugin` are currently private workspace packages with Apache-2.0 source licensing. The Rust runtime is an internal, non-published crate consumed by `apps/native`.
+`@crystal/plugin-runtime` and `@crystal/universal-plugin` are currently private workspace packages with Apache-2.0 source licensing. The Rust runtime is an internal, non-published crate consumed by `apps/native`.
 
 ## Responsibility split
 
@@ -20,18 +20,18 @@ The directory itself is not a package. Each child owns its own manifest, depende
 plugin artifact (.zip)
         │ parse + validate + digest
         ▼
-@glaze/plugin-runtime
+@crystal/plugin-runtime
   ├─ installation/catalog contract
   ├─ permission authorization
   ├─ RPC/storage/network contracts
   └─ PluginVm interface
         │
         ├─ browser → QuickJsWorkerVm
-        └─ native  → glaze-plugin-runtime-native
+        └─ native  → crystal-plugin-runtime-native
                          ├─ macOS XPC sandbox
                          └─ native network broker
 
-@glaze/universal-plugin
+@crystal/universal-plugin
   └─ plugin authoring API and host adapters used inside the sandbox
 ```
 
@@ -65,7 +65,7 @@ The package exports validated contracts from its root barrel. Consumers should n
 - The default library and stdio host support conformance testing and reusable embedding.
 - Feature `native-host` enables the permissioned HTTP/DNS broker.
 - Feature `macos-host` enables the macOS XPC service and authenticated client.
-- The macOS service is packaged as `GlazePluginHost.xpc`, App-Sandboxed, signature-pinned, and authenticated with a per-connection secret.
+- The macOS service is packaged as `CrystalPluginHost.xpc`, App-Sandboxed, signature-pinned, and authenticated with a per-connection secret.
 
 See the [macOS host packaging reference](plugin-runtime-native/macos/README.md) for bundle assembly and signing rules.
 
@@ -84,13 +84,13 @@ See the [macOS host packaging reference](plugin-runtime-native/macos/README.md) 
 ## Verification
 
 ```bash
-pnpm --filter @glaze/plugin-runtime test
-pnpm --filter @glaze/plugin-runtime check-types
-pnpm --filter @glaze/plugin-runtime lint
+pnpm --filter @crystal/plugin-runtime test
+pnpm --filter @crystal/plugin-runtime check-types
+pnpm --filter @crystal/plugin-runtime lint
 
-pnpm --filter @glaze/universal-plugin test
-pnpm --filter @glaze/universal-plugin check-types
-pnpm --filter @glaze/universal-plugin lint
+pnpm --filter @crystal/universal-plugin test
+pnpm --filter @crystal/universal-plugin check-types
+pnpm --filter @crystal/universal-plugin lint
 
 cd packages/plugins/plugin-runtime-native
 cargo test

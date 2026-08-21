@@ -46,7 +46,7 @@ test("direct-eval waits for readiness before invoking the test-only plugin", asy
   await client.waitUntilReady();
   assert.deepEqual(
     await client.invoke(
-      "plugin:glaze-e2e-runtime|capabilities",
+      "plugin:crystal-e2e-runtime|capabilities",
       {},
       "resolved",
       "rejected",
@@ -68,7 +68,7 @@ test("direct-eval waits for readiness before invoking the test-only plugin", asy
   assert.equal(request.timeout_ms, 30_000);
   assert.match(
     String(request.script),
-    /glaze-e2e-runtime\|capabilities/,
+    /crystal-e2e-runtime\|capabilities/,
   );
   assert.doesNotMatch(String(request.script), /arguments\[0\]/);
 });
@@ -92,7 +92,7 @@ test("direct-eval serializes perform payloads without executable interpolation",
 
   assert.equal(
     await client.invoke(
-      "plugin:glaze-e2e-runtime|perform",
+      "plugin:crystal-e2e-runtime|perform",
       payload,
       "resolved",
       "rejected",

@@ -1,6 +1,6 @@
 import type { Bounds } from '@repo/engine/geometry';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
-import type { ViewportPort, ViewportState } from '@glaze/universal-plugin/session';
+import type { ViewportPort, ViewportState } from '@crystal/universal-plugin/session';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { getCanvasVisibleRect } from '@/features/editor/core/stores/canvasViewportSize';
 

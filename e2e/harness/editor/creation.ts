@@ -138,8 +138,8 @@ async function setNamedToggleState(
   // control cannot make canvas-gesture coverage flaky. Tool selection and all
   // canvas gestures continue through the target's real pointer adapter.
   if (target.os === "macos") {
-    requireNativeRuntimeCommand(browser, "glazeActivateAccessibleControl");
-    await browser.glazeActivateAccessibleControl({
+    requireNativeRuntimeCommand(browser, "crystalActivateAccessibleControl");
+    await browser.crystalActivateAccessibleControl({
       controlName: oppositeControlName,
       textInput: null,
     });
