@@ -307,7 +307,10 @@ async fn begin<R: Runtime>(
     start: ProfileRecordingStart,
 ) -> Result<ProfileRecordingSession, String> {
     let downloads = app.path().download_dir().ok();
-    let fallback = fallback_directory(&app)?;
+    // Resolve the fallback eagerly while the AppHandle is available, but do
+    // not require it unless Downloads is unavailable or unwritable. A broken
+    // app-log path must not prevent a perfectly valid Downloads capture.
+    let fallback = fallback_directory(&app);
     let writer = Arc::clone(&state.writer);
 
     tauri::async_runtime::spawn_blocking(move || {
@@ -318,6 +321,7 @@ async fn begin<R: Runtime>(
                 Err(_downloads_error) => {}
             }
         }
+        let fallback = fallback?;
         writer
             .begin(&fallback, start)
             .map_err(|error| format!("failed to create profile recording: {error}"))

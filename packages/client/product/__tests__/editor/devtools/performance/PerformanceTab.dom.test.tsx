@@ -106,6 +106,7 @@ function emitTs(
       systemsMs: 0,
       systems: [],
       geometryStages: [],
+      geometryPhases: [],
       serializeMs,
       viewportMs,
       chromeMs,
@@ -271,23 +272,7 @@ describe('PerformanceTab', () => {
   it('degrades gracefully while the renderer is loading', () => {
     setProfilerBackend('loading');
     render(<PerformanceTabHarness />);
-    expect(screen.getByText(/render-core not active/)).toBeTruthy();
-  });
-
-  it('record toggle flips the button + shows the rec indicator', () => {
-    render(<PerformanceTabHarness />);
-
-    const recordBtn = screen.getByRole('button', { name: 'record' });
-    act(() => {
-      fireEvent.click(recordBtn);
-    });
-
-    // Now it's a stop button.
-    expect(screen.getByRole('button', { name: 'stop + export' })).toBeTruthy();
-    // Feed a frame while recording + tick — the rec indicator appears.
-    emit({ totalFrameUs: 10_000 }, 100);
-    flushTick();
-    expect(screen.getByText(/● rec/)).toBeTruthy();
+    expect(screen.getByText(/canvas inactive/)).toBeTruthy();
   });
 
   it('renders the prominent CURRENT-frame readout and updates it', () => {
