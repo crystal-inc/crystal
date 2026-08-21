@@ -229,7 +229,7 @@ export function usePerformanceTab(
   const [profileRecorder] = useState(
     () => new ContinuousProfileRecorder(profileRecordingHost),
   );
-  const [backend, setBackend] = useState<ProfilerBackend>(getProfilerBackend());
+  const [backend, setBackend] = useState<ProfilerBackend>(getProfilerBackend);
   const [view, setView] = useState<OverlayView>(EMPTY_VIEW);
   const [spikes, setSpikes] = useState<SpikeCapture[]>([]);
   const [recordCount, setRecordCount] = useState(0);
@@ -264,6 +264,13 @@ export function usePerformanceTab(
   const originRef = useRef<number | null>(null);
   const sparkRef = useRef<HTMLCanvasElement | null>(null);
   const loafRef = useRef<TimedLoafEntry[]>([]);
+  // LoAF uses the same performance-timeline clock as frame timestamps. Keeping
+  // the current canvas activation point prevents dashboard stalls (including
+  // buffered observer delivery) from being attached to the first later canvas
+  // frame.
+  const canvasActivatedAtRef = useRef<number | null>(
+    backend === 'render-core' ? performance.now() : null,
+  );
   // LoAF entries not yet attributed to a sample. They are joined to the first
   // sample taken at or after the entry started, so an exported recording says
   // WHICH frame the browser reported as blocked rather than leaving a separate
@@ -316,11 +323,15 @@ export function usePerformanceTab(
       return;
     }
     const observer = new PerformanceObserver((list) => {
+      const canvasActivatedAt = canvasActivatedAtRef.current;
+      if (canvasActivatedAt === null) return;
+
       for (const entry of list.getEntries()) {
         const e = entry as PerformanceEntry & {
           duration: number;
           blockingDuration?: number;
         };
+        if (e.startTime < canvasActivatedAt) continue;
         const captured: TimedLoafEntry = {
           startTimeMs: e.startTime,
           durationMs: e.duration,
@@ -355,7 +366,12 @@ export function usePerformanceTab(
   useMountEffect(() => {
     const offBackend = subscribeProfilerBackend((next) => {
       setBackend(next);
-      if (next !== 'loading') return;
+      if (next === 'render-core') {
+        canvasActivatedAtRef.current = performance.now();
+        return;
+      }
+
+      canvasActivatedAtRef.current = null;
 
       // Canvas readouts describe the currently mounted engine. Drop stale live
       // presentation data on editor teardown, but deliberately retain
