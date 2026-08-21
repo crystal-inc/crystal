@@ -55,21 +55,23 @@ Focused endpoint commands are available through their own manifests; for example
 
 ### Private submodules
 
-The server workspace lives in a separate private repository, mounted as a git submodule under `.private/` and exposed at its normal workspace path by a tracked symlink. `scripts/links.manifest.sh` is the single source of truth for those links; `scripts/ensure-links.sh` creates and repairs them.
+Private repositories are mounted as git submodules under `.private/` and exposed at normal workspace paths by tracked symlinks. `scripts/links.manifest.sh` is the single source of truth for these links; `scripts/ensure-links.sh` creates and repairs them.
 
-| Workspace path | Private repository | Submodule path |
-| --- | --- | --- |
-| `apps/server` | `crystal-inc/crystal-server` | `.private/crystal-server` |
+| Workspace path | Package | Private repository | Submodule path | Pointer workflow |
+| --- | --- | --- | --- | --- |
+| `apps/server` | `server` | `crystal-inc/crystal-server` | `.private/crystal-server` | `.github/workflows/bump-server-submodule.yml` |
+| `packages/ai` | `@repo/ai` | `crystal-inc/crystal-ai` | `.private/crystal-ai` | `.github/workflows/bump-ai-submodule.yml` |
+| `packages/ai-mcp` | `@repo/ai-mcp` | `crystal-inc/crystal-ai` | `.private/crystal-ai` | `.github/workflows/bump-ai-submodule.yml` |
 
-With access, `pnpm setup:submodules --bootstrap` initializes the server, and every command works unchanged through the symlink: `pnpm --filter server test`, `pnpm server:dev`.
+The AI entries are workspace wiring only: the product and endpoint applications do not import or host their runtime. With access, `pnpm setup:submodules --bootstrap` initializes both direct submodules without following their back-links recursively. Commands then work unchanged through the symlinks, for example `pnpm --filter server test`, `pnpm server:dev`, `pnpm --filter @repo/ai test`, and `pnpm --filter @repo/ai-mcp test`.
 
-Without access, the submodule stays an empty gitlink stub, and **the effect is wider than that one workspace**. `scripts/ensure-links.sh` names every uninitialized submodule on stderr and then exits non-zero, and `apps/web` wires it as `predev`, `prebuild`, `pretest` and `precheck-types`. So a missing `crystal-server` makes `pnpm --filter web dev`, `build`, `test` and `check-types` fail at their `pre*` step, before the underlying command runs. `pnpm install` is no way around it, but it does not fail either: its `postinstall` runs `pnpm setup:submodules`, and when that aborts it names the uninitialized submodule with the workspace path derived from `scripts/links.manifest.sh`, then exits 0, so the install completes without that workspace. Any other setup failure — the submodule checked out, yet setup still aborted — is a real bug and surfaces as a non-zero install. Without the private server, `install` succeeds and the `pre*` guard above is what stops you: there is no supported flag to skip it. Initialize the submodule, or expect those commands to fail.
+Without access, each unavailable submodule stays an empty gitlink stub, and **the effect is wider than that workspace**. `scripts/ensure-links.sh` names every uninitialized submodule on stderr and exits non-zero; `apps/web` wires it as `predev`, `prebuild`, `pretest`, and `precheck-types`. A missing `crystal-server` or `crystal-ai` therefore stops those web commands before their underlying task runs. `pnpm install` reports inaccessible submodules but completes; any other setup failure with the relevant submodule already checked out remains a real non-zero error. There is no supported skip flag and private workspace files must not be recreated in this repository.
 
-Editing a file under this path writes into the private repository, so it is a two-repo change — but **only the first commit is yours to make**:
+Editing a mounted path writes into its private repository, so it is a two-repo change — but **only the private-repository commit is yours to make**:
 
-1. Commit and push inside the submodule (see `sub_git` below).
-2. Leave the pointer alone. `.githooks/pre-commit` silently unstages any staged submodule pointer bump and prints what it dropped; if the pointer was the only staged change it aborts with `nothing else was staged — aborting`, so a lone `git add .private/crystal-server && git commit` cannot succeed. That is the guard working, not your submodule commit being lost. Registering a NEW submodule is the exception: a gitlink for a path with no committed pointer is KEPT (with a notice), because a commit whose `.gitmodules` names a submodule git has no pointer for leaves every teammate with a stub that can never be initialized.
-3. The pointer bump arrives on its own. Pushing the private repo's `main` dispatches to `.github/workflows/bump-server-submodule.yml`, which advances the pointer on a `submodule-bump/…` branch and opens a PR for you to merge.
+1. Commit and push inside the owning submodule (see `sub_git` below).
+2. Leave the pointer alone. `.githooks/pre-commit` silently unstages staged submodule pointer bumps and aborts when a bump was the only staged change. Registering a NEW submodule is the exception because `.gitmodules` without a gitlink would be unusable.
+3. Let the matching automation advance the pointer: `crystal-server/main` dispatches `.github/workflows/bump-server-submodule.yml`, while `crystal-ai/main` dispatches `.github/workflows/bump-ai-submodule.yml`. Each opens its own `submodule-bump/…` PR.
 
 `BUMP_SUBMODULE=1 git commit …` is the deliberate override when a pointer must be committed by hand.
 
@@ -78,11 +80,12 @@ Run git inside a submodule through the `sub_git` helper, which strips git's expo
 ```bash
 source scripts/sub-git.sh
 sub_git .private/crystal-server status
+sub_git .private/crystal-ai status
 ```
 
 The hooks in `.githooks/` (`post-checkout`, `post-merge`, `post-rewrite`) restore the symlinks on every such event, and when a git event moves a recorded pointer **between two refs** they re-run `setup-submodules.sh --update`, re-run `pnpm sync:rules`, and warn if that submodule's `pnpm-lock.yaml` moved. A fresh clone or `git worktree add` reports an all-zero previous HEAD, so there is no pointer diff to gate on and the same setup runs unconditionally; whether it succeeds or fails the symlinks are restored, and a failure prints `this checkout is incomplete` with the `pnpm setup:submodules --bootstrap` recovery step instead of leaving dangling links behind in silence. That fresh-checkout path prompts for an ssh passphrase or host key only when stdin is a TTY — a human who just typed `git clone` can answer, while a scripted or IDE-driven checkout gets `--non-interactive` so it fails fast instead of hanging with no visible cause. The hooks never fail the checkout, and `setup-submodules.sh` refuses to detach a submodule that has local work (`NOT updating (refusing to detach)`). They do **not** detect drift on their own: a submodule left on stale contents with no git event triggers nothing, so run `pnpm setup:submodules --update` when in doubt.
 
-The agent-rule generator (`scripts/sync-readme-rules.ts`, run by `pnpm sync:rules`) deliberately **skips** every package that resolves into a private submodule, so `apps/server/README.md` is never republished into this public repo. The exclusion is derived from `scripts/links.manifest.sh`, so another submodule would need no code change.
+The agent-rule generator (`scripts/sync-readme-rules.ts`, run by `pnpm sync:rules`) deliberately **skips** every package that resolves into a private submodule, so private READMEs under `apps/server`, `packages/ai`, and `packages/ai-mcp` are never republished into this public repo. The exclusion is derived from `scripts/links.manifest.sh`, so another submodule would need no code change.
 
 ## Key packages
 
