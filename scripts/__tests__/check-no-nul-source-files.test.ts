@@ -1,4 +1,3 @@
-import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -9,16 +8,25 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { expect, test } from 'vitest';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const checkerPath = join(testDirectory, '..', 'check-no-nul-source-files.sh');
+const preCommitHookPath = join(
+  testDirectory,
+  '..',
+  '..',
+  '.githooks',
+  'pre-commit',
+);
 
 function makeRepository(): string {
   const root = mkdtempSync(join(tmpdir(), 'no-nul-source-files-'));
+  mkdirSync(join(root, '.githooks'));
   mkdirSync(join(root, 'scripts'));
   mkdirSync(join(root, 'src'));
+  copyFileSync(preCommitHookPath, join(root, '.githooks', 'pre-commit'));
   copyFileSync(
     checkerPath,
     join(root, 'scripts', 'check-no-nul-source-files.sh'),
@@ -36,13 +44,13 @@ test('rejects a tracked source fixture containing a NUL byte', () => {
   );
   execFileSync('git', ['add', 'src/contains-nul.ts'], { cwd: root });
 
-  const result = spawnSync('bash', ['scripts/check-no-nul-source-files.sh'], {
+  const result = spawnSync('bash', ['.githooks/pre-commit'], {
     cwd: root,
     encoding: 'utf8',
   });
 
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /src\/contains-nul\.ts: contains a NUL byte/);
+  expect(result.status).toBe(1);
+  expect(result.stderr).toMatch(/src\/contains-nul\.ts: contains a NUL byte/);
 });
 
 test('allows NUL bytes in tracked non-source fixtures', () => {
@@ -59,6 +67,6 @@ test('allows NUL bytes in tracked non-source fixtures', () => {
     encoding: 'utf8',
   });
 
-  assert.equal(result.status, 0);
-  assert.equal(result.stderr, '');
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe('');
 });
