@@ -178,7 +178,7 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
         ],
     ),
     (
-        "../client/product/src",
+        "../../apps/web/src",
         "RenderCoreModule",
         &["_apply_deltas", "_render", "_export_step", "_sample_pixels"],
     ),
