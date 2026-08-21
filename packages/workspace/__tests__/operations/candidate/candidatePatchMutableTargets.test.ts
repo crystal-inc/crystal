@@ -256,7 +256,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
         variableSetFromPaths("frozen-vars", "Frozen", { brand }),
       );
       const resources = createCandidateImmutableResourceContext({
-        snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+        snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
         resources: createNativeSceneResourceBundle({
           schemaVersion: 1,
           fonts: [],

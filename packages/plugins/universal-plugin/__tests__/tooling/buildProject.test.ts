@@ -1,18 +1,52 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PluginManifest } from '@crystal/plugin-runtime';
 import { buildUniversalPlugin, type UniversalPluginBuildReport } from '../../src/tooling/buildUniversalPlugin';
 import type { FigmaDistributionProfile } from '../../src/tooling/manifestProjection';
+import { buildGoldenFixture } from '../../fixtures/golden/build';
 
 const temporaryRoots: string[] = [];
+
+async function relativeFiles(directory: string, prefix = ''): Promise<string[]> {
+  const entries = await readdir(join(directory, prefix), { withFileTypes: true });
+  const files = await Promise.all(
+    entries.map(async (entry) => {
+      const relative = join(prefix, entry.name);
+      return entry.isDirectory() ? relativeFiles(directory, relative) : [relative];
+    }),
+  );
+  return files.flat().sort();
+}
 
 afterEach(async () => {
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
 describe('buildUniversalPlugin', () => {
+  it(
+    'keeps every committed golden fixture byte-identical to a fresh build',
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), 'crystal-universal-golden-'));
+      temporaryRoots.push(root);
+      const fresh = join(root, 'generated');
+      const committed = join(process.cwd(), 'fixtures/golden/generated');
+
+      await buildGoldenFixture(fresh);
+
+      const committedFiles = await relativeFiles(committed);
+      expect(committedFiles).toHaveLength(14);
+      expect(await relativeFiles(fresh)).toEqual(committedFiles);
+      for (const path of committedFiles) {
+        expect(await readFile(join(fresh, path))).toEqual(
+          await readFile(join(committed, path)),
+        );
+      }
+    },
+    15_000,
+  );
+
   it('builds Crystal, Figma, and Penpot from one source and one manifest', async () => {
     const root = await mkdtemp(join(tmpdir(), 'crystal-universal-build-'));
     temporaryRoots.push(root);
