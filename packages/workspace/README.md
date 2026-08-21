@@ -84,7 +84,7 @@ Barrel exports from `./src/index.ts`:
 | --- | --- |
 | `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage` | document composition |
 | `ValueSourceIndex`, `BoundNodeRef`, `ComponentRegistry` | cross-page indexes |
-| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)` | labeled undo and atomic writes |
+| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`, `atomicWithBinaryResources(...)` | labeled undo plus rollback-safe candidate resource writes |
 | `Persistence` | IndexedDB persistence |
 | `createLocalWorkspaceCatalog`, `WorkspaceCatalog` | product workspace metadata and visits |
 | `createWorkspaceFromNativeSnapshot`, `identityKeyedVariableSet`, `resourceShapeFromSet` | native snapshot hydration and variable-set resource mapping |
