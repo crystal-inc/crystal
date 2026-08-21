@@ -69,7 +69,7 @@ export function convertPaintToFigma(paint: NeutralPaint): Paint {
       };
     default: {
       const _never: never = paint;
-      throw new Unavailable('node.fill', 'figma', `unsupported paint type: ${JSON.stringify(_never)}`);
+      throw new Unavailable('node.solidFill', 'figma', `unsupported paint type: ${JSON.stringify(_never)}`);
     }
   }
 }

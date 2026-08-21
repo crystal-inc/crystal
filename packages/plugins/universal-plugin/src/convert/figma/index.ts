@@ -66,7 +66,7 @@ export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
         });
       case FIGMA_PAINT_KINDS.image.figma: {
         if (hostPaint.imageHash === null) {
-          throw new Unavailable('paint.toNeutral', 'figma', 'image paint has no image hash');
+          throw new Unavailable('node.imageFill', 'figma', 'image paint has no image hash');
         }
         const adjustments = figmaFiltersToNeutral(hostPaint.filters);
         return imageFill({
@@ -88,7 +88,7 @@ export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
         const kind = readFigmaPaintKind(hostPaint.type);
         const capability = kind === undefined ? null : FIGMA_PAINT_KINDS[kind].capability;
         throw new Unavailable(
-          capability ?? 'paint.toNeutral',
+          capability ?? 'node.solidFill',
           'figma',
           `cannot read figma paint type: ${hostPaint.type}`,
         );

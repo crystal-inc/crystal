@@ -17,6 +17,7 @@ import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter, neutralScaleModeToFigma } from '../../convert/figma';
 import {
   FIGMA_FLEX_MODES,
+  FIGMA_IMAGE_SCALE_MODES,
   FIGMA_STROKE_ALIGNS,
   FIGMA_STROKE_CAPS,
   figmaScaleModeForFit,
@@ -236,7 +237,10 @@ const writableText = (handle: SceneNode): WritableTextNode => {
 const imageFitToFigma = (fit: ImageFit): ImagePaint['scaleMode'] => {
   const mode = figmaScaleModeForFit(fit);
   if (mode === undefined) {
-    throw new Unavailable('node.imageFit', 'figma', `Figma has no stretch image mode equivalent to image-node fit "${fit}"`);
+    // CSS `fill` has no scale-mode row of its own because Figma cannot express
+    // it. It is still the same image-properties decision as the neighbouring
+    // scale modes, so the refusal borrows their registry-backed capability.
+    throw new Unavailable(FIGMA_IMAGE_SCALE_MODES.fill.capability, 'figma', `Figma has no stretch image mode equivalent to image-node fit "${fit}"`);
   }
   return neutralScaleModeToFigma(mode);
 };

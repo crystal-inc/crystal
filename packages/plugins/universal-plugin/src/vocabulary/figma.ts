@@ -233,6 +233,8 @@ export const FIGMA_UNMODELLED_VOCABULARY: ReadonlyMap<string, string> = new Map(
 export interface FigmaScaleModeReading extends FigmaReading {
   /** The CSS `object-fit` reading of the same Figma value. */
   readonly fit: ImageFit;
+  /** The capability-registry method that carries this image-property decision. */
+  readonly capability: string;
 }
 
 export const FIGMA_IMAGE_SCALE_MODES = {
@@ -240,11 +242,12 @@ export const FIGMA_IMAGE_SCALE_MODES = {
     figma: 'FILL',
     fit: 'cover',
     neutral: true,
+    capability: 'node.imageAdjust',
     note: 'figma FILL = CSS object-fit: cover (scale to fill, crop the overflow). It is NOT a stretch — a stretch is CSS `fill`, which figma has no scale mode for. FILL is also figma\'s default, so an absent scale mode reads as cover',
   },
-  fit: { figma: 'FIT', fit: 'contain', neutral: true },
-  crop: { figma: 'CROP', fit: 'crop', neutral: true },
-  tile: { figma: 'TILE', fit: 'tile', neutral: true },
+  fit: { figma: 'FIT', fit: 'contain', neutral: true, capability: 'node.imageAdjust' },
+  crop: { figma: 'CROP', fit: 'crop', neutral: true, capability: 'node.imageAdjust' },
+  tile: { figma: 'TILE', fit: 'tile', neutral: true, capability: 'node.imageAdjust' },
 } as const satisfies Readonly<Record<ImageScaleMode, FigmaScaleModeReading>>;
 
 // ---------------------------------------------------------------------------
@@ -329,7 +332,12 @@ export const FIGMA_FLEX_PRIMARY_ALIGNS = {
   min: { figma: 'MIN', neutral: true },
   center: { figma: 'CENTER', neutral: true },
   max: { figma: 'MAX', neutral: true },
-  'space-between': { figma: 'SPACE_BETWEEN', neutral: true },
+  'space-between': {
+    figma: 'SPACE_BETWEEN',
+    alsoRead: ['SPACE_EVENLY'],
+    neutral: true,
+    note: "older `.fig` schemas call Figma's sole distributed alignment SPACE_EVENLY, but it is visually space-between (no end padding). The Plugin API writes the modern SPACE_BETWEEN spelling",
+  },
   'space-around': {
     figma: null,
     neutral: true,
@@ -481,6 +489,28 @@ export const FIGMA_PAINT_KINDS = {
     note: 'a `.fig` FILE-FORMAT paint (an emoji sticker). The Plugin API never surfaces it, so this SDK can neither read nor write one; the .fig importer drops it and names the drop',
   },
 } as const satisfies Readonly<Record<FigmaPaintKindReadingName, FigmaPaintKindReading>>;
+
+/**
+ * Every shared Figma decision table, in one list for invariants and duplicate
+ * guards. A new table is registered here once; both consumer trees derive their
+ * owned spellings from this export, so their coverage cannot diverge.
+ */
+export const FIGMA_TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, FigmaReading>>]> = [
+  ['blend mode', FIGMA_BLEND_MODES],
+  ['constraints', FIGMA_CONSTRAINTS],
+  ['stroke align', FIGMA_STROKE_ALIGNS],
+  ['stroke cap', FIGMA_STROKE_CAPS],
+  ['image scale mode', FIGMA_IMAGE_SCALE_MODES],
+  ['paint kind', FIGMA_PAINT_KINDS],
+  ['layout grid pattern', FIGMA_LAYOUT_GRID_PATTERNS],
+  ['layout grid alignment', FIGMA_LAYOUT_GRID_ALIGNMENTS],
+  ['flex mode', FIGMA_FLEX_MODES],
+  ['flex primary align', FIGMA_FLEX_PRIMARY_ALIGNS],
+  ['flex cross align', FIGMA_FLEX_CROSS_ALIGNS],
+  ['flex sizing', FIGMA_FLEX_SIZINGS],
+  ['flex positioning', FIGMA_FLEX_POSITIONING],
+  ['flex wrap', FIGMA_FLEX_WRAP],
+];
 
 // ---------------------------------------------------------------------------
 // Gradient transform

@@ -57,7 +57,7 @@ export function convertEffectToFigma(e: NeutralEffect): Effect {
       return { type: 'BACKGROUND_BLUR', blurType: 'NORMAL', radius: e.radius, visible: e.visible };
     default: {
       const _never: never = e.type;
-      throw new Unavailable('effect', 'figma', `unsupported neutral effect type: ${JSON.stringify(_never)}`);
+      throw new Unavailable('node.dropShadow', 'figma', `unsupported neutral effect type: ${JSON.stringify(_never)}`);
     }
   }
 }
@@ -78,7 +78,7 @@ export function convertEffectToNeutral(e: Effect): NeutralEffect {
     case 'INNER_SHADOW': {
       if (e.blendMode !== NORMAL_BLEND) {
         throw new Unavailable(
-          'effect',
+          'node.dropShadow',
           'figma',
           `neutral effect cannot carry a "${e.blendMode}" shadow blendMode (NORMAL only)`,
         );
@@ -97,7 +97,7 @@ export function convertEffectToNeutral(e: Effect): NeutralEffect {
     case 'BACKGROUND_BLUR': {
       if (e.blurType !== 'NORMAL') {
         throw new Unavailable(
-          'effect',
+          'node.dropShadow',
           'figma',
           `neutral effect cannot represent a ${e.blurType} blur (NORMAL only)`,
         );
@@ -109,6 +109,6 @@ export function convertEffectToNeutral(e: Effect): NeutralEffect {
       };
     }
     default:
-      throw new Unavailable('effect', 'figma', `neutral effect cannot represent a figma "${e.type}" effect`);
+      throw new Unavailable('node.dropShadow', 'figma', `neutral effect cannot represent a figma "${e.type}" effect`);
   }
 }

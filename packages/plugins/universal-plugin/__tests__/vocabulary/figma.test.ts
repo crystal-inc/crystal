@@ -17,19 +17,10 @@ import { isNeutralBlendMode, NEUTRAL_BLEND_MODES } from '../../src/blendMode';
 import { IMAGE_SCALE_MODES, isImageFit } from '../../src/image';
 import {
   FIGMA_BLEND_MODES,
-  FIGMA_CONSTRAINTS,
-  FIGMA_FLEX_CROSS_ALIGNS,
-  FIGMA_FLEX_MODES,
-  FIGMA_FLEX_POSITIONING,
   FIGMA_FLEX_PRIMARY_ALIGNS,
-  FIGMA_FLEX_SIZINGS,
-  FIGMA_FLEX_WRAP,
   FIGMA_IMAGE_SCALE_MODES,
-  FIGMA_LAYOUT_GRID_ALIGNMENTS,
-  FIGMA_LAYOUT_GRID_PATTERNS,
   FIGMA_PAINT_KINDS,
-  FIGMA_STROKE_ALIGNS,
-  FIGMA_STROKE_CAPS,
+  FIGMA_TABLES,
   FIGMA_UNMODELLED_VOCABULARY,
   figmaAffineToFlat6,
   figmaReader,
@@ -37,29 +28,12 @@ import {
   figmaSpellings,
   flat6ToFigmaAffine,
   readFigmaBlendMode,
+  readFigmaFlexPrimaryAlign,
   readFigmaPaintKind,
-  type FigmaReading,
 } from '../../src/vocabulary/figma';
 
-const TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, FigmaReading>>]> = [
-  ['blend mode', FIGMA_BLEND_MODES],
-  ['constraints', FIGMA_CONSTRAINTS],
-  ['stroke align', FIGMA_STROKE_ALIGNS],
-  ['stroke cap', FIGMA_STROKE_CAPS],
-  ['image scale mode', FIGMA_IMAGE_SCALE_MODES],
-  ['paint kind', FIGMA_PAINT_KINDS],
-  ['layout grid pattern', FIGMA_LAYOUT_GRID_PATTERNS],
-  ['layout grid alignment', FIGMA_LAYOUT_GRID_ALIGNMENTS],
-  ['flex mode', FIGMA_FLEX_MODES],
-  ['flex primary align', FIGMA_FLEX_PRIMARY_ALIGNS],
-  ['flex cross align', FIGMA_FLEX_CROSS_ALIGNS],
-  ['flex sizing', FIGMA_FLEX_SIZINGS],
-  ['flex positioning', FIGMA_FLEX_POSITIONING],
-  ['flex wrap', FIGMA_FLEX_WRAP],
-];
-
 describe('every table inverts cleanly', () => {
-  for (const [name, table] of TABLES) {
+  for (const [name, table] of FIGMA_TABLES) {
     it(`${name}: each figma spelling reads back as exactly one canonical value`, () => {
       // `figmaReader` throws on a spelling two rows both claim, so simply building
       // it is the assertion; the count check catches a row that lost its spelling.
@@ -141,6 +115,13 @@ describe('what the blend table claims about the neutral vocabulary is true of it
 });
 
 describe('the scale-mode table carries both readings of one decision', () => {
+  it('names a real capability for every scale-mode decision', () => {
+    const methods = new Set(CAPABILITIES.map((row) => row.method));
+    for (const [mode, row] of Object.entries(FIGMA_IMAGE_SCALE_MODES)) {
+      expect(methods.has(row.capability), `${mode} → ${row.capability}`).toBe(true);
+    }
+  });
+
   it('every neutral scale mode has a row and a CSS object-fit reading', () => {
     for (const mode of IMAGE_SCALE_MODES) {
       const row = FIGMA_IMAGE_SCALE_MODES[mode];
@@ -170,6 +151,13 @@ describe('the scale-mode table carries both readings of one decision', () => {
     // CSS `fill` is a STRETCH. Figma's four modes cannot express one, so there is
     // no row and the caller refuses instead of guessing.
     expect(figmaScaleModeForFit('fill')).toBeUndefined();
+  });
+});
+
+describe('the flex-primary table records the two Figma directions separately', () => {
+  it('reads legacy .fig SPACE_EVENLY as space-between without making neutral space-evenly writable', () => {
+    expect(readFigmaFlexPrimaryAlign('SPACE_EVENLY')).toBe('space-between');
+    expect(FIGMA_FLEX_PRIMARY_ALIGNS['space-evenly'].figma).toBeNull();
   });
 });
 
@@ -242,7 +230,7 @@ describe('vocabulary neither side models', () => {
   });
 
   it('does not claim a concept a table already reads', () => {
-    const claimed = new Set(TABLES.flatMap(([, table]) => figmaSpellings(table)));
+    const claimed = new Set(FIGMA_TABLES.flatMap(([, table]) => figmaSpellings(table)));
     for (const concept of FIGMA_UNMODELLED_VOCABULARY.keys()) {
       expect(claimed.has(concept), concept).toBe(false);
     }

@@ -20,46 +20,9 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  FIGMA_BLEND_MODES,
-  FIGMA_CONSTRAINTS,
-  FIGMA_FLEX_CROSS_ALIGNS,
-  FIGMA_FLEX_MODES,
-  FIGMA_FLEX_POSITIONING,
-  FIGMA_FLEX_PRIMARY_ALIGNS,
-  FIGMA_FLEX_SIZINGS,
-  FIGMA_FLEX_WRAP,
-  FIGMA_IMAGE_SCALE_MODES,
-  FIGMA_LAYOUT_GRID_ALIGNMENTS,
-  FIGMA_LAYOUT_GRID_PATTERNS,
-  FIGMA_PAINT_KINDS,
-  FIGMA_STROKE_ALIGNS,
-  FIGMA_STROKE_CAPS,
-  figmaSpellings,
-  type FigmaReading,
-} from '../../src/vocabulary/figma';
+import { FIGMA_TABLES, figmaSpellings } from '../../src/vocabulary/figma';
 
-// Annotated, because the tables key on different canonical unions and an
-// unannotated array literal would make TypeScript infer one union across all of
-// them. Only the Figma-side spellings matter here, and every table has those.
-const TABLES: ReadonlyArray<Readonly<Record<string, FigmaReading>>> = [
-    FIGMA_BLEND_MODES,
-    FIGMA_CONSTRAINTS,
-    FIGMA_STROKE_ALIGNS,
-    FIGMA_STROKE_CAPS,
-    FIGMA_IMAGE_SCALE_MODES,
-    FIGMA_PAINT_KINDS,
-    FIGMA_LAYOUT_GRID_PATTERNS,
-    FIGMA_LAYOUT_GRID_ALIGNMENTS,
-    FIGMA_FLEX_MODES,
-    FIGMA_FLEX_PRIMARY_ALIGNS,
-    FIGMA_FLEX_CROSS_ALIGNS,
-    FIGMA_FLEX_SIZINGS,
-    FIGMA_FLEX_POSITIONING,
-    FIGMA_FLEX_WRAP,
-];
-
-const OWNED: ReadonlySet<string> = new Set(TABLES.flatMap((table) => figmaSpellings(table)));
+const OWNED: ReadonlySet<string> = new Set(FIGMA_TABLES.flatMap(([, table]) => figmaSpellings(table)));
 
 /**
  * Everywhere in this package that speaks figma's value vocabulary.

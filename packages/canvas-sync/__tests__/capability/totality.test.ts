@@ -28,6 +28,9 @@
  * capability is unaccounted for.
  */
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { CAPABILITIES } from '@crystal/universal-plugin';
 // `SYNC_CAPABILITY_RIDES_ON` and `SYNC_CUT_CAPABILITIES` come from the module
 // rather than the barrel: they are DECLARATIONS this guard reads, not surface a
@@ -101,6 +104,57 @@ const unaccountedIn = (registry: readonly CapabilityRow[]): readonly string[] =>
       !SYNC_CAPABILITY_RIDES_ON.has(method) &&
       !SYNC_CUT_CAPABILITIES.has(method),
   );
+
+const returnedPropertiesOf = (path: string): ReadonlySet<string> => {
+  const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
+  let body: ts.ConciseBody | undefined;
+
+  const findPropertiesOf = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'propertiesOf' && node.initializer !== undefined && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) {
+      body = node.initializer.body;
+      return;
+    }
+    ts.forEachChild(node, findPropertiesOf);
+  };
+  findPropertiesOf(source);
+  if (body === undefined) throw new Error(`${path}: propertiesOf was not found`);
+
+  const returned: ts.Expression[] = [];
+  let returnedBody = body;
+  while (ts.isParenthesizedExpression(returnedBody)) returnedBody = returnedBody.expression;
+  if (ts.isObjectLiteralExpression(returnedBody)) {
+    returned.push(returnedBody);
+  } else if (ts.isBlock(returnedBody)) {
+    for (const statement of returnedBody.statements) {
+      if (ts.isReturnStatement(statement) && statement.expression !== undefined) {
+        returned.push(statement.expression);
+      }
+    }
+  } else {
+    throw new Error(`${path}: propertiesOf does not return an object`);
+  }
+
+  const properties = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if ((ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) && ts.isIdentifier(node.name)) {
+      properties.add(node.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (const expression of returned) visit(expression);
+  return properties;
+};
+
+const READ_BY_A_PORT: ReadonlySet<string> = new Set([
+  ...returnedPropertiesOf(fileURLToPath(new URL('../../figma-client/source/main.ts', import.meta.url))),
+  ...returnedPropertiesOf(fileURLToPath(new URL('../../../client/product/src/features/canvas-sync/workspaceDocumentPort.ts', import.meta.url))),
+]);
+
+const unreadCarriedPropertiesIn = (propertyCapabilities: Readonly<Record<string, string>>): readonly string[] =>
+  Object.entries(propertyCapabilities)
+    .filter(([property, method]) => CARRIED.has(method) && !READ_BY_A_PORT.has(property))
+    .map(([property]) => property)
+    .sort();
 
 describe('no capability the registry reports available is silently uncarried', () => {
   it('accounts for every available capability as carried, riding, or cut', () => {
@@ -187,6 +241,21 @@ describe('no capability the registry reports available is silently uncarried', (
     // and projects a node's image properties onto its image PAINT, which the
     // neutral `ImagePaint` already models in full. So it rides on `fills`.
     expect(SYNC_CAPABILITY_RIDES_ON.get('node.imageAdjust')?.carrier).toBe('node.solidFill');
+  });
+});
+
+describe('a carried property is read by at least one real port', () => {
+  it('finds a reader for every property currently declared carried', () => {
+    expect(unreadCarriedPropertiesIn(SYNC_PROPERTY_CAPABILITY)).toEqual([]);
+  });
+
+  it('fails when a carried capability is assigned to a property neither port reads', () => {
+    const grown = {
+      ...SYNC_PROPERTY_CAPABILITY,
+      nobodyReadsThis: 'node.opacity',
+    };
+
+    expect(unreadCarriedPropertiesIn(grown)).toEqual(['nobodyReadsThis']);
   });
 });
 
