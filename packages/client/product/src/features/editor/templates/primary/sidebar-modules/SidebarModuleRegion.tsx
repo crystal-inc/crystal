@@ -1,7 +1,14 @@
-import type { ReactNode } from 'react';
-import { PANEL_RESIZE_HANDLE_THICKNESS, Panel } from '@/shared/panel';
+import { useRef, type ReactNode } from 'react';
+import {
+  PANEL_RESIZE_HANDLE_THICKNESS,
+  Panel,
+  type PanelContextValue,
+} from '@/shared/panel';
 import { CONTROL_ROW_INSET } from '@/shared/app-shell';
-import type { SidebarModuleHeight } from './useSidebarModuleHeight';
+import type {
+  SidebarModuleDragRange,
+  SidebarModuleHeight,
+} from './useSidebarModuleHeight';
 
 /**
  * Where a module's grip sits.
@@ -39,8 +46,8 @@ const GAP_HANDLE_DROP =
 export interface SidebarModuleHandle {
   placement: SidebarModuleHandlePlacement;
   /**
-   * What this grip resizes, in the reader's words. The three grips in this
-   * column are three different controls and have to say so — "Resize panel"
+   * Which module's bottom edge this grip moves, in the reader's words. The
+   * three grips are different controls and have to say so — "Resize panel"
    * three times over is one control to anyone who cannot see where they sit.
    */
   label: string;
@@ -48,12 +55,13 @@ export interface SidebarModuleHandle {
 
 interface SidebarModuleRegionProps {
   module: SidebarModuleHeight;
+  /** The next visible module, when this region's rule sits between two cards. */
+  below?: SidebarModuleHeight | null;
   children: ReactNode;
   /**
-   * The grip, or `null` for a module with nothing under it to divide from. The
-   * region stays either way — a height the reader pinned goes on holding
-   * whether or not the neighbour that gave them a rule to drag is still on
-   * screen.
+   * The grip, or `null` when this module has no resizable edge. The region
+   * stays either way — a height the reader pinned goes on holding whether or
+   * not the neighbour that gave them a shared divider is still on screen.
    */
   handle: SidebarModuleHandle | null;
   /**
@@ -116,6 +124,7 @@ interface SidebarModuleRegionProps {
  */
 export function SidebarModuleRegion({
   module,
+  below = null,
   children,
   handle,
   shrink,
@@ -159,15 +168,144 @@ export function SidebarModuleRegion({
             {/* No rule at rest. The cards' own edges already divide the
              *  column, and a hairline drawn in the gap between two of them
              *  would read as something left over on the canvas. */}
-            <Panel.ResizeHandle
-              label={handle.label}
-              linePlacement={handle.placement === 'gap' ? 'center' : 'edge'}
+            <SidebarModuleResizeHandle
+              above={module}
+              below={below}
+              handle={handle}
             />
           </div>
         )}
       </Panel.Region>
     </Panel.Provider>
   );
+}
+
+interface PairedResizeGesture {
+  above: SidebarModuleHeight;
+  below: SidebarModuleHeight;
+  aboveSize: number;
+  belowSize: number;
+  minDelta: number;
+  maxDelta: number;
+}
+
+/**
+ * The handle between two cards is one shared divider: whatever height one side
+ * gains, the other gives back. A handle on the column's last edge remains the
+ * ordinary one-panel control.
+ */
+function SidebarModuleResizeHandle({
+  above,
+  below,
+  handle,
+}: {
+  above: SidebarModuleHeight;
+  below: SidebarModuleHeight | null;
+  handle: SidebarModuleHandle;
+}) {
+  const gesture = useRef<PairedResizeGesture | null>(null);
+  const paired =
+    handle.placement === 'gap' && below !== null && below.resizable;
+
+  const resizeHandle = (
+    <Panel.ResizeHandle
+      label={handle.label}
+      linePlacement={handle.placement === 'gap' ? 'center' : 'edge'}
+    />
+  );
+
+  if (!paired || below === null) return resizeHandle;
+
+  const beginPair = (): PairedResizeGesture => {
+    const aboveRange = above.resizeGesture.begin();
+    const belowRange = below.resizeGesture.begin();
+    const next = pairedGesture(above, below, aboveRange, belowRange);
+    gesture.current = next;
+    return next;
+  };
+
+  const endPair = (active: PairedResizeGesture): void => {
+    active.above.resizeGesture.end();
+    active.below.resizeGesture.end();
+    if (gesture.current === active) gesture.current = null;
+  };
+
+  const resizePair = (
+    active: PairedResizeGesture,
+    requestedAboveSize: number,
+  ): void => {
+    const requestedDelta = requestedAboveSize - active.aboveSize;
+    const delta = Math.min(
+      Math.max(requestedDelta, active.minDelta),
+      active.maxDelta,
+    );
+    active.above.resizeGesture.resizeShared(active.aboveSize + delta);
+    active.below.resizeGesture.resizeShared(active.belowSize - delta);
+  };
+
+  const pairedPanel: PanelContextValue = {
+    state: above.panel.state,
+    meta: pairedRange(above, below),
+    actions: {
+      ...above.panel.actions,
+      beginResize: () => {
+        beginPair();
+      },
+      endResize: () => {
+        const active = gesture.current;
+        if (active !== null) endPair(active);
+      },
+      resize: (size: number) => {
+        const active = gesture.current;
+        if (active !== null) {
+          resizePair(active, size);
+          return;
+        }
+
+        // A keyboard press is one complete resize rather than a continuous
+        // gesture. Freeze both ranges just for this step so it obeys the same
+        // shared bounds as a pointer drag.
+        const keyboardStep = beginPair();
+        resizePair(keyboardStep, size);
+        endPair(keyboardStep);
+      },
+    },
+  };
+
+  return <Panel.Provider {...pairedPanel}>{resizeHandle}</Panel.Provider>;
+}
+
+function pairedGesture(
+  above: SidebarModuleHeight,
+  below: SidebarModuleHeight,
+  aboveRange: SidebarModuleDragRange,
+  belowRange: SidebarModuleDragRange,
+): PairedResizeGesture {
+  const aboveSize = above.panel.state.size;
+  const belowSize = below.panel.state.size;
+  return {
+    above,
+    below,
+    aboveSize,
+    belowSize,
+    // The pair's outer footprint does not move, so neither module's dynamic
+    // viewport ceiling limits the split. Only their floors do: the upper half
+    // cannot shrink through its own, and cannot grow through the lower one's.
+    minDelta: aboveRange.min - aboveSize,
+    maxDelta: belowSize - belowRange.min,
+  };
+}
+
+/** The upper module's reachable range after the lower one's limits are added. */
+function pairedRange(
+  above: SidebarModuleHeight,
+  below: SidebarModuleHeight,
+): PanelContextValue['meta'] {
+  const total = above.panel.state.size + below.panel.state.size;
+  return {
+    minSize: above.panel.meta.minSize,
+    maxSize: total - below.panel.meta.minSize,
+  };
 }
 
 /**
