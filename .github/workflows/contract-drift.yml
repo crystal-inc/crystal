@@ -167,12 +167,14 @@ jobs:
       # to the PHYSICAL path, so they land in .private/crystal-server/node_modules.
       # Without the mirror, tsc cannot resolve the server's dependencies.
       #
-      # The only private workspace is initialized above, so link restoration
-      # must succeed. Explicit assertions keep the physical pnpm wiring visible.
+      # crystal-ai is deliberately not initialized: this guard only compiles the
+      # pinned server, and its narrowly-scoped token cannot read the AI repo.
+      # Allow exactly that missing workspace while keeping every other manifest
+      # submodule strict. Explicit assertions keep the physical pnpm wiring visible.
       - name: Restore workspace symlinks
         run: |
           set -euo pipefail
-          bash scripts/ensure-links.sh
+          bash scripts/ensure-links.sh --allow-uninitialized .private/crystal-ai
           for link in .private/crystal-server/node_modules .private/crystal-server/.private/crystal; do
             if [ ! -L "$link" ]; then
               echo "✗ required symlink missing or not a symlink: $link"

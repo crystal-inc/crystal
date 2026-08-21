@@ -11,14 +11,44 @@ import {
 } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { AppShell, type WorkSurfaceTopExtension } from '@/shared/app-shell';
-import { resolvePageTabWorkSurfaceExtension } from './pageTabWorkSurfaceGeometry';
+import { getClientHost } from '@/platform';
+import {
+  connectNativeToolbarGlass,
+  type NativeToolbarGlassConnection,
+} from '../toolbarGlass';
+import {
+  measurePageTabWorkSurfaceCutout,
+  resolvePageTabWorkSurfaceCutout,
+  type PageTabWorkSurfaceCutout,
+} from './pageTabWorkSurfaceGeometry';
 
 type GeometryListener = (geometry: WorkSurfaceTopExtension | null) => void;
+
+const GEOMETRY_SETTLE_FRAMES = 12;
+const FRAME_RESIZE_RECONCILE_MS = 80;
+
+function sameGeometry(
+  previous: WorkSurfaceTopExtension | null | undefined,
+  next: WorkSurfaceTopExtension | null,
+): boolean {
+  if (previous === undefined) return false;
+  if (previous === null || next === null) return previous === next;
+  return (
+    previous.frameWidth === next.frameWidth &&
+    previous.frameHeight === next.frameHeight &&
+    previous.left === next.left &&
+    previous.width === next.width &&
+    previous.height === next.height &&
+    previous.shoulderRadius === next.shoulderRadius &&
+    previous.topRadius === next.topRadius
+  );
+}
 
 export function connectPageTabWorkSurfaceGeometry(
   candidate: HTMLElement,
   frame: HTMLElement,
   onChange: GeometryListener,
+  onMeasure: () => void = () => undefined,
 ): () => void {
   if (typeof ResizeObserver === 'undefined') {
     onChange(null);
@@ -26,28 +56,101 @@ export function connectPageTabWorkSurfaceGeometry(
   }
 
   let animationFrame = 0;
-  const publish = () => {
-    animationFrame = 0;
-    onChange(
-      resolvePageTabWorkSurfaceExtension(
-        candidate.getBoundingClientRect(),
-        frame.getBoundingClientRect(),
-      ),
-    );
+  let frameResizeReconcileTimer = 0;
+  let settleFrames = 0;
+  let candidateResizePending = false;
+  let frameResizeActive = false;
+  let scheduledMeasurement: 'frame' | 'full' | null = null;
+  let cutout: PageTabWorkSurfaceCutout | null = null;
+  let lastGeometry: WorkSurfaceTopExtension | null | undefined;
+  const commit = (geometry: WorkSurfaceTopExtension | null) => {
+    if (!sameGeometry(lastGeometry, geometry)) {
+      lastGeometry = geometry;
+      onChange(geometry);
+    }
   };
-  const schedule = () => {
+  const scheduleAnimationFrame = () => {
     if (animationFrame) return;
-    animationFrame = window.requestAnimationFrame(publish);
+    animationFrame = window.requestAnimationFrame(publishScheduled);
   };
-  const observer = new ResizeObserver(schedule);
+  const publishFull = () => {
+    const frameRect = frame.getBoundingClientRect();
+    cutout = measurePageTabWorkSurfaceCutout(
+      candidate.getBoundingClientRect(),
+      frameRect,
+    );
+    commit(resolvePageTabWorkSurfaceCutout(cutout, frameRect));
+    onMeasure();
+    if (settleFrames > 0) {
+      settleFrames -= 1;
+      scheduledMeasurement = 'full';
+      scheduleAnimationFrame();
+    }
+  };
+  const publishScheduled = () => {
+    animationFrame = 0;
+    const measurement = scheduledMeasurement;
+    scheduledMeasurement = null;
+    if (measurement === 'full') {
+      publishFull();
+      return;
+    }
+    if (measurement === 'frame') {
+      commit(
+        resolvePageTabWorkSurfaceCutout(cutout, frame.getBoundingClientRect()),
+      );
+      onMeasure();
+    }
+  };
+  const scheduleFull = (settle: boolean) => {
+    // Some layout inputs (notably a late font swap) announce themselves before
+    // their new metrics reach getBoundingClientRect(). Keep sampling briefly,
+    // but only publish when a scalar actually changes, so React does no work on
+    // the stable frames.
+    settleFrames = settle ? GEOMETRY_SETTLE_FRAMES : 0;
+    scheduledMeasurement = 'full';
+    scheduleAnimationFrame();
+  };
+  const scheduleSettledFull = () => scheduleFull(true);
+  const scheduleCandidate = () => {
+    candidateResizePending = true;
+    // ResizeObserver callbacks for the candidate and the frame are delivered
+    // in the same rendering turn. Decide after both have had a chance to run,
+    // regardless of which observer WebKit invokes first.
+    queueMicrotask(() => {
+      if (!candidateResizePending || frameResizeActive) return;
+      candidateResizePending = false;
+      scheduleFull(false);
+    });
+  };
+  const scheduleFrame = () => {
+    // A panel drag moves the frame's left edge, but the tab cutout stays fixed
+    // in frame-local coordinates. Reuse it and read only the changing frame.
+    frameResizeActive = true;
+    settleFrames = 0;
+    scheduledMeasurement = 'frame';
+    scheduleAnimationFrame();
+    window.clearTimeout(frameResizeReconcileTimer);
+    frameResizeReconcileTimer = window.setTimeout(() => {
+      frameResizeActive = false;
+      candidateResizePending = false;
+      // A panel can move the tab relative to the frame without changing the
+      // tab's dimensions, in which case its ResizeObserver never fires. Always
+      // reconcile once after the frame settles; the hot resize path still uses
+      // only the cached cutout and never reads the tab once per frame.
+      scheduleFull(false);
+    }, FRAME_RESIZE_RECONCILE_MS);
+  };
+  const candidateObserver = new ResizeObserver(scheduleCandidate);
+  const frameObserver = new ResizeObserver(scheduleFrame);
   const strip = candidate.closest<HTMLElement>('[role="tablist"]');
   const mutationObserver =
     strip && typeof MutationObserver !== 'undefined'
-      ? new MutationObserver(schedule)
+      ? new MutationObserver(scheduleSettledFull)
       : null;
 
-  observer.observe(candidate);
-  observer.observe(frame);
+  candidateObserver.observe(candidate);
+  frameObserver.observe(frame);
   if (mutationObserver && strip) {
     mutationObserver.observe(strip, {
       attributes: true,
@@ -57,15 +160,33 @@ export function connectPageTabWorkSurfaceGeometry(
       subtree: true,
     });
   }
-  strip?.addEventListener('scroll', schedule);
-  window.addEventListener('resize', schedule);
-  schedule();
+  strip?.addEventListener('scroll', scheduleSettledFull);
+  // A late web-font swap can move the whole tab strip without changing the
+  // candidate's or frame's dimensions. ResizeObserver does not report pure
+  // position changes, so the contour would otherwise keep the pre-font x
+  // coordinate and leave the tab shadow and top-edge bands visibly split.
+  document.fonts?.addEventListener('loadingdone', scheduleSettledFull);
+  window.addEventListener('resize', scheduleSettledFull);
+  // The first value cannot wait for rAF: changing the active page swaps the
+  // candidate during React's commit, and a deferred first measurement leaves
+  // one painted frame with the plain rectangular shadow crossing the tab
+  // mouth. Measure the committed DOM synchronously, then keep the normal
+  // settling window for late layout inputs.
+  settleFrames = GEOMETRY_SETTLE_FRAMES;
+  publishFull();
 
   return () => {
-    observer.disconnect();
+    candidateObserver.disconnect();
+    frameObserver.disconnect();
     mutationObserver?.disconnect();
-    strip?.removeEventListener('scroll', schedule);
-    window.removeEventListener('resize', schedule);
+    strip?.removeEventListener('scroll', scheduleSettledFull);
+    document.fonts?.removeEventListener('loadingdone', scheduleSettledFull);
+    window.removeEventListener('resize', scheduleSettledFull);
+    window.clearTimeout(frameResizeReconcileTimer);
+    settleFrames = 0;
+    candidateResizePending = false;
+    frameResizeActive = false;
+    scheduledMeasurement = null;
     if (animationFrame) window.cancelAnimationFrame(animationFrame);
   };
 }
@@ -93,22 +214,42 @@ export function PageTabWorkSurfaceBridge({
   const candidateElementRef = useRef<HTMLElement | null>(null);
   const frameElementRef = useRef<HTMLDivElement | null>(null);
   const disconnectRef = useRef<(() => void) | null>(null);
+  const disconnectNativeBlurRef = useRef<NativeToolbarGlassConnection | null>(
+    null,
+  );
   const [topExtension, setTopExtension] =
     useState<WorkSurfaceTopExtension | null>(null);
 
   const reconnect = useCallback(() => {
     disconnectRef.current?.();
     disconnectRef.current = null;
+    disconnectNativeBlurRef.current?.();
+    disconnectNativeBlurRef.current = null;
     setTopExtension(null);
 
     const candidate = candidateElementRef.current;
     const frame = frameElementRef.current;
     if (!candidate || !frame) return;
 
+    const nativeGlass = getClientHost().toolbarGlass;
+    if (nativeGlass) {
+      disconnectNativeBlurRef.current = connectNativeToolbarGlass(
+        candidate,
+        nativeGlass,
+      );
+    }
+
     disconnectRef.current = connectPageTabWorkSurfaceGeometry(
       candidate,
       frame,
       setTopExtension,
+      () => {
+        // The contour is frame-local and can stay cached while a side panel
+        // moves the whole surface. AppKit backing views use absolute window
+        // coordinates, so refresh only their tiny marker rectangle on every
+        // scheduled measurement without publishing React geometry again.
+        disconnectNativeBlurRef.current?.refresh();
+      },
     );
   }, []);
 
@@ -137,7 +278,10 @@ export function PageTabWorkSurfaceBridge({
     [reconnect],
   );
 
-  useMountEffect(() => () => disconnectRef.current?.());
+  useMountEffect(() => () => {
+    disconnectRef.current?.();
+    disconnectNativeBlurRef.current?.();
+  });
 
   const contextValue = useMemo(
     () => ({
