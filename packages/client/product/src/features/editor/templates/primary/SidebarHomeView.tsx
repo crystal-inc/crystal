@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
@@ -39,38 +39,43 @@ import {
  *
  * ## And how the reader divides it instead
  *
- * All of the above holds until the reader drags a rule, and then it stops
- * holding FOR THAT MODULE and goes on holding for the others. A dragged module
- * is pinned to the height it was dragged to; its neighbours keep sizing
- * themselves around it.
+ * All of the above holds until the reader drags a rule. A rule BETWEEN cards
+ * is a shared divider: one side gains exactly what the other gives, their outer
+ * footprint stays put, and both resulting heights are pinned and remembered.
+ * The last rule is different because it is an outside edge; it pins only the
+ * last module.
  *
  * That is a deliberate trade rather than a compromise between the two. A rule
  * that also kept the automatic behaviour would have to decide what a ceiling
  * means for a card the reader has already put at a height of their own, and
  * every answer to that is a card that moves when nobody moved it.
  *
- * There are three rules, and each names the module ABOVE it, because that is
- * the one it resizes: between Tasks and Layers, between Layers and Tokens, and
- * on the bottom edge of Tokens — which has no card under it to divide from, so
- * its rule rides its own edge instead of floating in the space below.
+ * There are three rules, and each names the module whose bottom edge it moves:
+ * between Tasks and Layers, between Layers and Tokens, and on the bottom edge
+ * of Tokens — which has no card under it to divide from, so its rule rides its
+ * own edge instead of floating in the space below.
  *
- * A rule moves the edge it sits on and NOTHING ABOVE IT. The two rules between
- * cards get that for free: whatever grows takes it from what is below, and
- * everything above keeps its place. The last rule does not, because there is
- * nothing below it to take from — a full column would find the height by
- * shrinking Layers, and Layers' bottom edge is the Tokens card's TOP, so the
- * reader would drag the bottom edge down and watch the whole card slide up.
+ * A rule moves the edge it sits on and NOTHING ABOVE IT. Between two cards the
+ * inverse deltas make that literal: the lower card changes height rather than
+ * translating, so its bottom edge and every module below remain fixed. The
+ * last rule has nothing below it to take from — a full column would find the
+ * height by shrinking Layers, and Layers' bottom edge is the Tokens card's
+ * TOP, so the reader would drag the bottom edge down and watch the whole card
+ * slide up.
  * That is what `pinnedClaim` is for: a pinned module claims from the column
  * exactly what it claimed before it was pinned, and PAINTS the rest past the
  * column's own bottom, over the canvas the column already floats on.
  *
  * ## What a DRAG is calculated against
  *
- * Painting past the region is exactly why a drag needs a bound, and the bound
- * is the one place in this column where a module is stated in terms of the
- * others. That is not a retreat from the rule above — it is the other regime.
- * The modules still never MEASURE each other; a drag is held to what everything
- * under it DECLARES it claims:
+ * A shared divider keeps its pair's total height. Its range is therefore only
+ * that total less each side's hard floor: no viewport ceiling is needed,
+ * because the pair's outer edges do not move. Both ranges are frozen for the
+ * gesture so observer reports cannot make the split chase its own layout.
+ *
+ * The outside edge DOES change the column's footprint. Painting past the
+ * region is why that drag needs the measured bound below. Modules still never
+ * measure each other; the edge is held to what everything under it DECLARES:
  *
  *     max = the column's own bottom          (`COLUMN_BOTTOM_INSET`, not the
  *                                             window's — the column stops short
@@ -78,11 +83,6 @@ import {
  *         − the dragged module's top edge     the one measurement
  *         − Σ (claim + gap) below it          declared numbers, `reservedBelow`
  *         − the rule's own thickness          so all of it stays grabbable
- *
- * Bounding a drag by what the panes below DECLARE they need is the settled
- * answer to this problem — VS Code's split view, Swing's `JSplitPane`, Qt's
- * `QSplitter` and GTK's `GtkPaned` all state it that way, and all of them run
- * an automatic regime alongside it exactly as this column does.
  *
  * And that is the WHOLE bound — there is no ceiling of taste over it. A ceiling
  * says how much of a module anyone would want to SEE; a reader dragging a rule
@@ -96,13 +96,10 @@ import {
  * ## What a module CLAIMS, which is not always its floor
  *
  * A module's claim is its floor — until the reader pins it SHORTER than that,
- * and then it is what they pinned it to. The floor is this column's opinion
- * about how small a card may usefully be; a reader who has dragged it below
- * that has already overruled the opinion, and going on booking the floor for it
- * reserves room nobody is using and stops the rule above at a line that
- * corresponds to nothing on screen. Measured: a Tokens card pinned to 68 held
- * 160 in the reserve, so the Layers rule stopped with 92px of the column
- * provably empty beneath the card.
+ * and then it is what they pinned it to. The floor is this column's automatic
+ * opinion about how small a card may usefully be; a reader who has dragged it
+ * below that has already overruled the opinion, and going on booking the floor
+ * reserves room nobody is using when the column validates its outer edges.
  *
  * Pinning a module TALLER leaves the claim at the floor, which is not a
  * symmetry failure but the same sentence: a claim is what the column must find
@@ -125,9 +122,12 @@ import {
  * it. A pinned height refuses to shrink, so it stands over space the column no
  * longer has the moment something above it grows — a chat arriving in Tasks,
  * the rule above being dragged, Tokens appearing. Each module watches its OWN
- * box for that, which is the same event seen from the other end and needs no
- * sibling measured. The trigger, and the argument that a correction settles,
- * are in `useSidebarModuleHeight` under `onRegionResize`.
+ * box and tells the COLUMN when it changes; the column broadcasts that fact so
+ * every module re-checks its own top edge. The broadcast matters where there is
+ * spare room: a sibling can move a module down without resizing its box, so the
+ * moved module has no observer event of its own to wait for. Nothing measures a
+ * sibling; each observer still reads only the box it owns. The trigger, and the
+ * argument that a correction settles, are in `useSidebarModuleHeight`.
  *
  * A module with nothing to scale offers no rule at all, and is not the one at
  * the bottom for the purpose of drawing one. An empty Tokens card is a single
@@ -271,6 +271,16 @@ export function SidebarHomeView() {
   const rootLayerIds = useSceneRootIds();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  // A region resizing is the column saying that every module's top edge may
+  // have moved. Broadcast the fact rather than making a module wait for its
+  // OWN box to resize: an automatic Tasks card can grow into spare room and
+  // push Layers down without changing Layers' height, so Layers' observer is
+  // not guaranteed to fire even though its drag range changed.
+  const [columnLayoutVersion, setColumnLayoutVersion] = useState(0);
+  const reportColumnLayout = useCallback(
+    () => setColumnLayoutVersion((version) => version + 1),
+    [],
+  );
   const hasLayers = rootLayerIds.length > 0;
   const canvasTokensRequested = useCanvasTokensStore(
     (state) => state.requested,
@@ -433,6 +443,8 @@ export function SidebarHomeView() {
     minHeight: MODULE_MIN_HEIGHT,
     reservedBelow: reservedBelow('tokens'),
     resizable: canvasTokensHaveContent,
+    columnLayoutVersion,
+    reportColumnLayout,
   });
   const tokensClaim = claimOf(tokensFloor, tokensHeight.height);
   claims.set('tokens', tokensClaim);
@@ -442,6 +454,8 @@ export function SidebarHomeView() {
     seedHeight: LAYERS_SEED_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
     reservedBelow: reservedBelow('layers'),
+    columnLayoutVersion,
+    reportColumnLayout,
   });
   claims.set('layers', claimOf(MODULE_MIN_HEIGHT, layersHeight.height));
 
@@ -450,6 +464,8 @@ export function SidebarHomeView() {
     seedHeight: TASKS_MAX_HEIGHT,
     minHeight: MODULE_MIN_HEIGHT,
     reservedBelow: reservedBelow('tasks'),
+    columnLayoutVersion,
+    reportColumnLayout,
   });
 
   return (
@@ -501,6 +517,13 @@ export function SidebarHomeView() {
           // its own edge on the rare column where Tasks is all there is.
           <SidebarModuleRegion
             module={tasksHeight}
+            below={
+              hasLayers
+                ? layersHeight
+                : canvasTokensShown
+                  ? tokensHeight
+                  : null
+            }
             handle={ruleFor('tasks', 'Resize Tasks')}
             shrink={0}
           >
@@ -583,6 +606,7 @@ export function SidebarHomeView() {
           // the last to be asked for height it is not using.
           <SidebarModuleRegion
             module={layersHeight}
+            below={canvasTokensShown ? tokensHeight : null}
             handle={ruleFor('layers', 'Resize Layers')}
             shrink={1}
             shrinkPastContent

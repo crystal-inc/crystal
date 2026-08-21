@@ -30,6 +30,25 @@ export interface SidebarModuleHeight {
   readonly height: number | null;
   /** Panel state for the module's region and its handle. */
   readonly panel: PanelContextValue;
+  /** Whether this module currently has content whose height can be chosen. */
+  readonly resizable: boolean;
+  /**
+   * Starts and ends this module's frozen resize range.
+   *
+   * Exposed beside `panel` for a divider shared by two modules: it needs both
+   * exact frozen ranges to find the delta that both sides can accept. The
+   * ordinary one-module handle calls the same functions through `panel`.
+   */
+  readonly resizeGesture: {
+    begin: () => SidebarModuleDragRange;
+    end: () => void;
+    /**
+     * Pins an exact shared-divider size after the divider has enforced both
+     * modules' floors. Its footprint does not grow, so the one-panel viewport
+     * ceiling does not apply to either half independently.
+     */
+    resizeShared: (size: number) => void;
+  };
   /**
    * Goes on the region. While the module sizes itself, this is what tells the
    * drag where the module actually IS.
@@ -38,7 +57,7 @@ export interface SidebarModuleHeight {
 }
 
 /** The bounds a resize is held to: the floor it may reach, and the ceiling. */
-interface SidebarModuleDragRange {
+export interface SidebarModuleDragRange {
   readonly min: number;
   readonly max: number;
 }
@@ -65,6 +84,18 @@ interface SidebarModuleHeightOptions {
    */
   reservedBelow: number;
   /**
+   * Changes whenever any region in this column reports a resize.
+   *
+   * A module's range depends on its TOP edge, and a sibling above can move that
+   * edge without resizing this module when the column still has spare room.
+   * The column therefore broadcasts every region resize so all modules can
+   * re-check their own position instead of assuming their own observer will
+   * always fire.
+   */
+  columnLayoutVersion: number;
+  /** Reports this region's resize to the column-wide signal above. */
+  reportColumnLayout: () => void;
+  /**
    * Whether this module has anything to scale.
    *
    * A module with no content offers no rule, so it is never pinned and renders
@@ -89,8 +120,9 @@ interface SidebarModuleHeightOptions {
  * pixel, and pinning is a thing added on top rather than a second sizing model
  * running alongside the first.
  *
- * Pinning is per module. Dragging the rule under Tasks says nothing about
- * Layers, which goes on sizing itself.
+ * This hook owns one persisted height. The outside edge pins one such height;
+ * a shared divider composes two hooks in `SidebarModuleRegion`, pins both, and
+ * applies equal inverse deltas without changing either hook's storage model.
  *
  * ## Grabbing where the module is
  *
@@ -108,9 +140,10 @@ interface SidebarModuleHeightOptions {
  * never persist a height nobody asked for.
  *
  * The observer is attached for the whole life of the element, pinned or not.
- * While the module is automatic it reports the height; either way it is the
- * signal that the layout around this module has moved, which is what
- * `enforceRange` has to be re-run against. See `onRegionResize`.
+ * While the module is automatic it reports the height; either way it tells the
+ * column that some top edge may have moved. The column broadcasts that fact so
+ * every module re-runs `enforceRange` against its own position. See
+ * `onRegionResize`.
  *
  * ## The range is computed once per gesture
  *
@@ -127,6 +160,8 @@ export function useSidebarModuleHeight({
   seedHeight,
   minHeight,
   reservedBelow,
+  columnLayoutVersion,
+  reportColumnLayout,
   resizable = true,
 }: SidebarModuleHeightOptions): SidebarModuleHeight {
   // Read once, like `pageGroupCollapse` before it: both assume the editor tree
@@ -147,8 +182,9 @@ export function useSidebarModuleHeight({
   );
 
   const controller = usePanelController({
-    // The region resized is the one ABOVE the handle, and dragging down grows
-    // it — the same reading `TokensView` gives its own top region.
+    // This controller describes the module itself: dragging its bottom edge
+    // down grows it. A gap divider composes two such controllers and sends the
+    // inverse size to the module below.
     side: 'top',
     defaultSize: seedHeight,
     minSize: minHeight,
@@ -328,54 +364,60 @@ export function useSidebarModuleHeight({
   useLayoutEffect(() => {
     latestEnforceRange.current();
   }, [reservedBelow, resizable]);
+  // A sibling reported a resize, so this module's top edge may have moved even
+  // when its own box did not. Do not re-check the module producing the current
+  // gesture: its range is frozen until release, while every neighbour remains
+  // free to react to the same column change.
+  useLayoutEffect(() => {
+    if (gestureRange.current !== null) return;
+    latestEnforceRange.current();
+  }, [columnLayoutVersion]);
   // 2. The window it had to fit in is not the window any more — which moves the
   //    column's bottom, and so every module's range at once.
   useWindowEvent('resize', enforceRange);
 
   /**
-   * 3. This module's own box was re-laid-out.
+   * 3. Any module in the column was re-laid-out.
    *
-   * The third trigger, and the one the other two cannot stand in for. A range
-   * is the column's bottom less this module's TOP edge, and that edge moves
-   * whenever the column redistributes: a chat arrives and grows Tasks, the
-   * Tasks/Layers rule is dragged, Tokens appears or is dismissed. None of the
-   * three is a window resize, and until this existed none of them re-validated
-   * anything — the pinned card simply went on standing over space it no longer
-   * had, which is Layers pushed past Tokens.
+   * A range is the column's bottom less this module's TOP edge, and that edge
+   * moves whenever the column redistributes: a chat arrives and grows Tasks,
+   * the Tasks/Layers rule is dragged, Tokens appears or is dismissed. None of
+   * the three is a window resize, and until this trigger existed none of them
+   * re-validated anything — the pinned card simply went on standing over space
+   * it no longer had, which is Layers pushed past Tokens.
    *
-   * ## Why the module's own box is enough, and why it is the only honest signal
+   * ## Why one observer is not enough, and why the broadcast is honest
    *
-   * The cause is always a SIBLING changing size, and reading a sibling to learn
-   * that is exactly what this column does not do — a module bounded by its
-   * neighbour's current content is the layout-chases-gesture mistake one card
-   * further along. It does not have to. The column is a fixed box, so a sibling
-   * growing is a deficit the column must find, and it finds it by SQUEEZING the
-   * regions that will give — this one among them. A module's top edge moving
-   * down and its own region being squeezed are the same event seen from two
-   * ends, so watching its own box catches every cause without naming any of
-   * them.
+   * Watching only THIS module's region misses a real layout: while the column
+   * has spare room, Tasks can grow and move Layers' top edge down without
+   * changing Layers' own height. The browser then reports Tasks and owes Layers
+   * no resize notification at all. Waiting for Layers' observer leaves its
+   * range stale until some later change happens to squeeze it.
    *
-   * It does NOT stand in for trigger 1, and the reasoning that said it did —
-   * "a reserve that stops being satisfiable is a column that has run out, and a
-   * column that has run out squeezes" — is true only of a column with nothing
-   * to spare. A reserve that grows in a column with room to spare squeezes
-   * nothing, moves nothing, and fires none of this, which is precisely how the
-   * Layers rule came to advertise 830 while enforcing 664.
+   * Every module therefore observes only its OWN region and reports the bare
+   * fact that the column changed. `columnLayoutVersion` broadcasts that fact;
+   * each module then measures its OWN top edge and re-checks its OWN range. No
+   * module reads a sibling's box or content, so the boundary that prevents a
+   * layout from chasing its neighbour still stands.
    *
-   * The one module this leaves on the other two triggers is Tasks, which the
-   * column may never squeeze (`shrink: 0`) — and Tasks is first, so its top
-   * edge is the only one that cannot move.
+   * This trigger does NOT stand in for trigger 1. A module appearing below can
+   * change `reservedBelow` without resizing anything, so the declared terms of
+   * the bound still have their own layout effect above.
    *
    * ## Inert during this module's own gesture
    *
-   * A drag grows the card, the card re-lays out the region, the region fires
-   * this. Re-measuring there would put back precisely the feedback loop the
-   * frozen range exists to prevent, so a held `gestureRange` means silence.
-   * A NEIGHBOUR's gesture is not silenced and must not be: a rule dragged above
-   * this module is one of the three causes, and this module's own range is not
-   * the one that gesture froze.
+   * A drag grows the card, the card re-lays out the region, and the observer
+   * reports the column change. Re-measuring THIS module there would put back
+   * precisely the feedback loop the frozen range exists to prevent, so a held
+   * `gestureRange` silences its local work and its response to the broadcast.
+   * The broadcast itself still goes out: every NEIGHBOUR's gesture remains
+   * audible, because this module's range is not the one that gesture froze.
    */
   const onRegionResize = () => {
+    // Always tell the column first. During this module's own gesture the local
+    // work below is deliberately silent, but a module further down still has
+    // to hear that its top edge may have moved under the held rule.
+    reportColumnLayout();
     if (gestureRange.current !== null) return;
     const element = region.current;
     if (element === null) return;
@@ -423,50 +465,62 @@ export function useSidebarModuleHeight({
   }, []);
 
   return useMemo<SidebarModuleHeight>(
-    () => ({
-      height: pinnedHeight,
-      panel: {
-        state: {
-          ...controller.state,
-          size: pinnedHeight ?? measured,
+    () => {
+      const beginResize = (): SidebarModuleDragRange => {
+        const next = refreshRange();
+        gestureRange.current = next;
+        return next;
+      };
+      const endResize = (): void => {
+        gestureRange.current = null;
+      };
+      const resizeShared = (size: number): void => {
+        if (!resizable) return;
+        setPinned(true);
+        controller.actions.resize(Math.max(size, minHeight));
+      };
+
+      return {
+        height: pinnedHeight,
+        resizable,
+        resizeGesture: { begin: beginResize, end: endResize, resizeShared },
+        panel: {
+          state: {
+            ...controller.state,
+            size: pinnedHeight ?? measured,
+          },
+          actions: {
+            ...controller.actions,
+            // Freeze the range for the gesture, and let it go again. Everything
+            // between the two runs against the frozen numbers.
+            beginResize,
+            endResize,
+            resize: (size: number) => {
+              // Nothing to scale means no rule, so nothing should be calling
+              // this — refusing here is what makes "cannot be pinned" a fact
+              // about the module rather than about the column drawing it.
+              if (!resizable) return;
+              // The gesture's own range while one is running; a fresh measurement
+              // otherwise, which is what a keyboard step gets — one press is a
+              // discrete act, not a gesture, so it may read the layout it starts
+              // from. This is the ONLY bound: the controller behind it declares a
+              // floor and no ceiling, so nothing downstream can quietly hold the
+              // size somewhere else.
+              const { min, max } = gestureRange.current ?? refreshRange();
+              resizeShared(Math.min(Math.max(size, min), max));
+            },
+          },
+          // The range the drag ENFORCES, not the one taste declares — so the rule
+          // reports the control the reader actually has.
+          meta: { minSize: range.min, maxSize: range.max },
         },
-        actions: {
-          ...controller.actions,
-          // Freeze the range for the gesture, and let it go again. Everything
-          // between the two runs against the frozen numbers.
-          beginResize: () => {
-            gestureRange.current = refreshRange();
-          },
-          endResize: () => {
-            gestureRange.current = null;
-          },
-          resize: (size: number) => {
-            // Nothing to scale means no rule, so nothing should be calling
-            // this — refusing here is what makes "cannot be pinned" a fact
-            // about the module rather than about the column drawing it.
-            if (!resizable) return;
-            // A resize IS the pinning — there is no separate gesture for it,
-            // and the keyboard's arrows pin exactly as the pointer does.
-            setPinned(true);
-            // The gesture's own range while one is running; a fresh measurement
-            // otherwise, which is what a keyboard step gets — one press is a
-            // discrete act, not a gesture, so it may read the layout it starts
-            // from. This is the ONLY bound: the controller behind it declares a
-            // floor and no ceiling, so nothing downstream can quietly hold the
-            // size somewhere else.
-            const { min, max } = gestureRange.current ?? refreshRange();
-            controller.actions.resize(Math.min(Math.max(size, min), max));
-          },
-        },
-        // The range the drag ENFORCES, not the one taste declares — so the rule
-        // reports the control the reader actually has.
-        meta: { minSize: range.min, maxSize: range.max },
-      },
-      regionRef,
-    }),
+        regionRef,
+      };
+    },
     [
       controller,
       measured,
+      minHeight,
       pinnedHeight,
       range,
       refreshRange,

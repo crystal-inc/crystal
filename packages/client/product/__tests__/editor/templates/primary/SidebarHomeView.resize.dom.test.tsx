@@ -65,7 +65,6 @@ const DRAG_DELTA = 40;
  */
 const COLUMN_BOTTOM_INSET = 80;
 const MODULE_MIN_HEIGHT = 68;
-const TOKENS_MIN_HEIGHT = 160;
 
 function SidebarHarness() {
   const [open, setOpen] = useState(false);
@@ -300,7 +299,7 @@ describe('SidebarHomeView — module heights', () => {
   });
 
 
-  it('names each rule after the module it resizes', async () => {
+  it('names each rule after the module edge it moves', async () => {
     useCanvasTokensStore.setState({ requested: true });
     const { user } = await renderView({ tokens: true });
     await addTask(user);
@@ -311,7 +310,7 @@ describe('SidebarHomeView — module heights', () => {
     ).toEqual(['Resize Tasks', 'Resize Layers', 'Resize Tokens']);
   });
 
-  it('pins a module to the height it was dragged to, and remembers it', async () => {
+  it('moves the Tasks/Layers divider without moving the column below it', async () => {
     const { user, doc } = await renderView();
     await addTask(user);
 
@@ -319,24 +318,88 @@ describe('SidebarHomeView — module heights', () => {
       String(TASKS_SEED_HEIGHT),
     );
 
-    await dragRule(user, 'Resize Tasks', DRAG_DELTA);
+    await dragRule(user, 'Resize Tasks', -DRAG_DELTA);
 
-    const pinned = TASKS_SEED_HEIGHT + DRAG_DELTA;
-    // The card now carries the height, and no longer its ceiling — a ceiling
-    // left behind would win over a taller height the reader dragged to.
-    expect(card('Tasks').style.height).toBe(`${pinned}px`);
+    const tasks = TASKS_SEED_HEIGHT - DRAG_DELTA;
+    const layers = LAYERS_SEED_HEIGHT + DRAG_DELTA;
+    // The upper card gives the same space to the lower card, so the lower
+    // card's bottom edge — and everything after it — stays where it was.
+    expect(card('Tasks').style.height).toBe(`${tasks}px`);
+    expect(card('Layers').style.height).toBe(`${layers}px`);
     expect(card('Tasks').style.maxHeight).toBe('');
     expect(rule('Resize Tasks').getAttribute('aria-valuenow')).toBe(
-      String(pinned),
+      String(tasks),
     );
 
-    // Pinning is per module: Layers was not touched and goes on sizing itself.
-    expect(card('Layers').style.height).toBe('');
-
-    // The write is debounced, so it lands shortly after the gesture, under this
-    // workspace's own slot.
+    // Both sides were manually chosen by the one gesture, so both are pinned
+    // and remembered under this workspace's own slot.
     await waitFor(() =>
-      expect(storedHeights()).toEqual({ [doc.id]: { tasks: pinned } }),
+      expect(storedHeights()).toEqual({
+        [doc.id]: { tasks, layers },
+      }),
+    );
+  });
+
+  it('lets Layers grow into the space Tasks releases at the viewport limit', async () => {
+    installResizeObserver();
+    const { user } = await renderView();
+    await addTask(user);
+
+    report(regionOf('Tasks'), { top: 60, height: TASKS_SEED_HEIGHT });
+    // Layers already reaches the column's usable bottom. Its one-panel maximum
+    // is therefore exactly its current height, but moving this shared divider
+    // up also moves Layers' top up and creates the space it is growing into.
+    report(regionOf('Layers'), {
+      top:
+        window.innerHeight -
+        COLUMN_BOTTOM_INSET -
+        RULE_THICKNESS -
+        LAYERS_SEED_HEIGHT,
+      height: LAYERS_SEED_HEIGHT,
+    });
+
+    await dragRule(user, 'Resize Tasks', -DRAG_DELTA);
+
+    expect(card('Tasks').style.height).toBe(
+      `${TASKS_SEED_HEIGHT - DRAG_DELTA}px`,
+    );
+    expect(card('Layers').style.height).toBe(
+      `${LAYERS_SEED_HEIGHT + DRAG_DELTA}px`,
+    );
+  });
+
+  it('moves the Layers/Tokens divider without moving Tokens bottom edge', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const { user, doc } = await renderView({ tokens: true });
+
+    await dragRule(user, 'Resize Layers', -DRAG_DELTA);
+
+    const layers = LAYERS_SEED_HEIGHT - DRAG_DELTA;
+    const tokens = TOKENS_SEED_HEIGHT + DRAG_DELTA;
+    expect(card('Layers').style.height).toBe(`${layers}px`);
+    expect(tokensBox().style.minHeight).toBe(`${tokens}px`);
+    expect(tokensBox().style.maxHeight).toBe(`${tokens}px`);
+
+    await waitFor(() =>
+      expect(storedHeights()).toEqual({
+        [doc.id]: { layers, tokens },
+      }),
+    );
+  });
+
+  it('moves both sides of a shared divider from the keyboard', async () => {
+    const { user, doc } = await renderView();
+    await addTask(user);
+
+    rule('Resize Tasks').focus();
+    await user.keyboard('{ArrowUp}');
+
+    const tasks = TASKS_SEED_HEIGHT - 8;
+    const layers = LAYERS_SEED_HEIGHT + 8;
+    expect(card('Tasks').style.height).toBe(`${tasks}px`);
+    expect(card('Layers').style.height).toBe(`${layers}px`);
+    await waitFor(() =>
+      expect(storedHeights()[doc.id]).toEqual({ tasks, layers }),
     );
   });
 
@@ -525,52 +588,11 @@ describe('SidebarHomeView — module heights', () => {
   });
 
 
-  it('stops Layers where the Tokens floor begins', async () => {
+  it('stops the shared divider at Tokens hard minimum', async () => {
     useCanvasTokensStore.setState({ requested: true });
     const { user } = await renderView({ tokens: true });
 
-    const room = 500;
-    place(regionFor('Resize Layers'), {
-      top: window.innerHeight - room,
-      height: LAYERS_SEED_HEIGHT,
-    });
-
-    await dragRule(user, 'Resize Layers', DRAG_DELTA);
-
-    // Tokens is below, and it DECLARES a floor of 160 plus the gap above it.
-    // Layers stops there — 500 − 80 − 166 − 6 = 248 — rather than running on to
-    // the column's bottom at 414 and taking the room out of the card under it.
-    // Nothing measured the Tokens card to find that out.
-    expect(card('Layers').style.height).toBe(
-      `${room - COLUMN_BOTTOM_INSET - (TOKENS_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
-    );
-  });
-
-  /**
-   * The floor a module declares is what a rule above it must LEAVE — until the
-   * reader drags that module SHORTER than its floor, which is them saying they
-   * want less of it than the column's taste would give. Going on booking the
-   * floor after that reserves room nobody is using, and the rule above stops at
-   * a line corresponding to nothing on screen.
-   *
-   * Measured in the product before this held: a Tokens card dragged to 68 still
-   * held 160, so the Layers rule would not move with 92px of column provably
-   * empty under the card.
-   */
-  it('stops holding a floor for a card the reader made shorter', async () => {
-    useCanvasTokensStore.setState({ requested: true });
-    const { user } = await renderView({ tokens: true });
-
-    // The reader makes the Tokens card as short as a card may be.
-    await dragRule(user, 'Resize Tokens', -400);
-    expect(tokensBox().style.maxHeight).toBe(`${MODULE_MIN_HEIGHT}px`);
-    // And it claims that of the column, rather than the floor it no longer
-    // stands on — the same number the rule above is about to be bounded by.
-    expect(regionFor('Resize Tokens').style.minHeight).toBe(
-      `${MODULE_MIN_HEIGHT}px`,
-    );
-
-    const room = 500;
+    const room = 760;
     place(regionFor('Resize Layers'), {
       top: window.innerHeight - room,
       height: LAYERS_SEED_HEIGHT,
@@ -578,11 +600,40 @@ describe('SidebarHomeView — module heights', () => {
 
     await dragRule(user, 'Resize Layers', 400);
 
-    // 500 − 80 (the column's bottom) − 74 (what Tokens now claims, and its gap)
-    // − 6. Under the old rule it stopped at 248, holding 160 for a card drawing
-    // 68 — 92px of column the rule refused to cross and nothing was using.
+    // Their outer footprint stays fixed. Layers may therefore take everything
+    // Tokens can give, but no more than leaves Tokens at its hard 68px minimum.
     expect(card('Layers').style.height).toBe(
-      `${room - COLUMN_BOTTOM_INSET - (MODULE_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
+      `${LAYERS_SEED_HEIGHT + TOKENS_SEED_HEIGHT - MODULE_MIN_HEIGHT}px`,
+    );
+    expect(tokensBox().style.minHeight).toBe(`${MODULE_MIN_HEIGHT}px`);
+  });
+
+  it('does not take space from a lower card already at its minimum', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const { user } = await renderView({ tokens: true });
+
+    // The reader makes the Tokens card as short as a card may be.
+    await dragRule(user, 'Resize Tokens', -400);
+    expect(tokensBox().style.maxHeight).toBe(`${MODULE_MIN_HEIGHT}px`);
+    // And it claims that of the column, rather than the automatic floor it no
+    // longer stands on.
+    expect(regionFor('Resize Tokens').style.minHeight).toBe(
+      `${MODULE_MIN_HEIGHT}px`,
+    );
+
+    const room = 760;
+    place(regionFor('Resize Layers'), {
+      top: window.innerHeight - room,
+      height: LAYERS_SEED_HEIGHT,
+    });
+
+    await dragRule(user, 'Resize Layers', 400);
+
+    // This is now a shared divider. Tokens is already at its hard minimum, so
+    // it cannot give Layers another pixel and their common bottom stays fixed.
+    expect(card('Layers').style.height).toBe(`${LAYERS_SEED_HEIGHT}px`);
+    expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe(
+      String(LAYERS_SEED_HEIGHT),
     );
   });
 
@@ -609,33 +660,21 @@ describe('SidebarHomeView — module heights', () => {
 
     await dragRule(user, 'Resize Tasks', 600);
 
-    // 700 − 80 − 74 (Layers' floor and its gap) − 6 = 540, which is the room.
-    // The old ceiling was 480 — three times the automatic height, and 60px
-    // short of a column that had them going spare.
-    const reach =
-      room - COLUMN_BOTTOM_INSET - (MODULE_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS;
+    // The divider may take everything Layers can give above its hard minimum.
+    // That is well past Tasks' automatic 160px ceiling, without moving the
+    // bottom edge shared by Layers and the rest of the column.
+    const reach = TASKS_SEED_HEIGHT + LAYERS_SEED_HEIGHT - MODULE_MIN_HEIGHT;
     expect(card('Tasks').style.height).toBe(`${reach}px`);
     expect(rule('Resize Tasks').getAttribute('aria-valuemax')).toBe(
       String(reach),
     );
   });
 
-  /**
-   * A module arriving BELOW takes room the rule above it may no longer promise.
-   * Nothing resizes when it happens in a column with space to spare — the
-   * newcomer simply occupies some of the spare — so no observer fires and the
-   * only thing that changed is what the column reserves.
-   *
-   * Measured in the product before this held: with Tokens shown under Layers,
-   * the Layers rule went on reporting 830 while its drag enforced 664. A rule
-   * that advertises a control the reader does not have is worst for the reader
-   * who can only hear the advertisement.
-   */
-  it('re-reports its range when a module appears below it', async () => {
+  it('reports the shared range when a module appears below it', async () => {
     // Tokens seeded in the document, but not yet asked onto the canvas.
     const { user } = await renderView({ tokens: true });
 
-    const room = 500;
+    const room = 760;
     place(regionFor('Resize Layers'), {
       top: window.innerHeight - room,
       height: LAYERS_SEED_HEIGHT,
@@ -651,20 +690,15 @@ describe('SidebarHomeView — module heights', () => {
     // file installs none here — so the reserve is the only thing that moved.
     act(() => useCanvasTokensStore.setState({ requested: true }));
 
+    const sharedMax =
+      LAYERS_SEED_HEIGHT + TOKENS_SEED_HEIGHT - MODULE_MIN_HEIGHT;
     expect(rule('Resize Layers').getAttribute('aria-valuemax')).toBe(
-      String(
-        room -
-          COLUMN_BOTTOM_INSET -
-          (TOKENS_MIN_HEIGHT + COLUMN_GAP) -
-          RULE_THICKNESS,
-      ),
+      String(sharedMax),
     );
 
     // And the drag lands where the rule says it does.
     await dragRule(user, 'Resize Layers', 400);
-    expect(card('Layers').style.height).toBe(
-      `${room - COLUMN_BOTTOM_INSET - (TOKENS_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
-    );
+    expect(card('Layers').style.height).toBe(`${sharedMax}px`);
   });
 
   it('brings a stored height back within reach of a smaller window', async () => {
@@ -673,8 +707,9 @@ describe('SidebarHomeView — module heights', () => {
     await dragRule(user, 'Resize Tasks', DRAG_DELTA);
 
     const pinned = TASKS_SEED_HEIGHT + DRAG_DELTA;
+    const layers = LAYERS_SEED_HEIGHT - DRAG_DELTA;
     await waitFor(() =>
-      expect(storedHeights()[doc.id]).toEqual({ tasks: pinned }),
+      expect(storedHeights()[doc.id]).toEqual({ tasks: pinned, layers }),
     );
 
     cleanup();
@@ -708,6 +743,16 @@ describe('SidebarHomeView — module heights', () => {
     expect(card('Tasks').style.height).toBe(
       `${room - COLUMN_BOTTOM_INSET - (MODULE_MIN_HEIGHT + COLUMN_GAP) - RULE_THICKNESS}px`,
     );
+    await waitFor(() =>
+      expect(storedHeights()[doc.id]).toEqual({
+        tasks:
+          room -
+          COLUMN_BOTTOM_INSET -
+          (MODULE_MIN_HEIGHT + COLUMN_GAP) -
+          RULE_THICKNESS,
+        layers,
+      }),
+    );
   });
 
   /**
@@ -726,7 +771,7 @@ describe('SidebarHomeView — module heights', () => {
    * arrives through the `ResizeObserver` stub, which is precisely the seam the
    * trigger consumes: the module's own box, reported at its new place.
    */
-  it('brings a pinned height back when a module above it grows', async () => {
+  it('brings a pinned height back when a module above it reports its growth', async () => {
     installResizeObserver();
     const { user } = await renderView();
 
@@ -741,13 +786,17 @@ describe('SidebarHomeView — module heights', () => {
     expect(card('Layers').style.height).toBe(`${pinned}px`);
 
     // A chat arrives. Tasks is a whole module above Layers now, so the column
-    // pushes Layers down — and the browser says where to.
+    // pushes Layers down. The browser certainly reports that Tasks GREW; it
+    // does not owe Layers a resize notification merely because Layers MOVED.
+    // Put Layers at its new top edge, but report only the box that changed its
+    // own content-driven size.
     await addTask(user);
     const room = 300;
-    report(regionFor('Resize Layers'), {
+    place(regionFor('Resize Layers'), {
       top: window.innerHeight - room,
       height: pinned,
     });
+    report(regionOf('Tasks'), { height: 102 });
 
     // Corrected to the range it now has, with nobody dragging anything. Left
     // alone it would still be 360, i.e. 146px past the bottom of the column and
@@ -766,7 +815,7 @@ describe('SidebarHomeView — module heights', () => {
     expect(card('Layers').style.height).toBe(`${corrected}px`);
   });
 
-  it('brings a pinned height back while the rule ABOVE it is held', async () => {
+  it('keeps both sides on the frozen shared range while its rule is held', async () => {
     installResizeObserver();
     const { user } = await renderView();
     await addTask(user);
@@ -779,8 +828,8 @@ describe('SidebarHomeView — module heights', () => {
     const pinned = LAYERS_SEED_HEIGHT + DRAG_DELTA;
     expect(card('Layers').style.height).toBe(`${pinned}px`);
 
-    // The reader now grabs the rule ABOVE and pulls it down, and keeps holding
-    // it: Tasks grows under the pointer, and Layers goes down with it.
+    // The reader now grabs their shared rule and pulls it down, and keeps
+    // holding it: Tasks grows by exactly what Layers gives back.
     place(regionFor('Resize Tasks'), { top: 60, height: TASKS_SEED_HEIGHT });
     const above = rule('Resize Tasks');
     await user.pointer([
@@ -794,13 +843,10 @@ describe('SidebarHomeView — module heights', () => {
       height: pinned,
     });
 
-    // Corrected DURING the neighbour's gesture, which is the point: the range
-    // that gesture froze is Tasks', and Layers is not the module being dragged.
-    // Waiting for the release would leave the card over the toolbar for as long
-    // as the reader held the rule, which is exactly when they are looking.
-    expect(card('Layers').style.height).toBe(
-      `${room - COLUMN_BOTTOM_INSET - RULE_THICKNESS}px`,
-    );
+    // A layout report during the gesture cannot make the lower side chase the
+    // moving layout: both ranges belong to this one gesture and remain frozen
+    // until release.
+    expect(card('Layers').style.height).toBe(`${pinned - 80}px`);
 
     await user.pointer([
       { keys: '[/MouseLeft]', target: above, coords: { x: 10, y: 180 } },
@@ -902,15 +948,11 @@ describe('SidebarHomeView — module heights', () => {
     });
     act(() => window.dispatchEvent(new Event('resize')));
 
-    // 468 − 80 (the column's bottom) − 74 (Layers' floor and its gap) − 6 —
-    // and NOT the 480 the taste ceiling declares, which no drag here reaches.
+    // A shared divider keeps the pair's outer footprint fixed, so its range is
+    // their current total less Layers' hard minimum — not a taste ceiling and
+    // not a second measurement to the window bottom.
     expect(rule('Resize Tasks').getAttribute('aria-valuemax')).toBe(
-      String(
-        room -
-          COLUMN_BOTTOM_INSET -
-          (MODULE_MIN_HEIGHT + COLUMN_GAP) -
-          RULE_THICKNESS,
-      ),
+      String(TASKS_SEED_HEIGHT + LAYERS_SEED_HEIGHT - MODULE_MIN_HEIGHT),
     );
     expect(rule('Resize Tasks').getAttribute('aria-valuemin')).toBe(
       String(MODULE_MIN_HEIGHT),
@@ -1056,8 +1098,9 @@ describe('SidebarHomeView — module heights', () => {
     await dragRule(first.user, 'Resize Tasks', DRAG_DELTA);
 
     const pinned = TASKS_SEED_HEIGHT + DRAG_DELTA;
+    const layers = LAYERS_SEED_HEIGHT - DRAG_DELTA;
     await waitFor(() =>
-      expect(storedHeights()[first.doc.id]).toEqual({ tasks: pinned }),
+      expect(storedHeights()[first.doc.id]).toEqual({ tasks: pinned, layers }),
     );
 
     cleanup();
@@ -1075,7 +1118,7 @@ describe('SidebarHomeView — module heights', () => {
       String(TASKS_SEED_HEIGHT),
     );
     // …and the first document's arrangement is still there to go back to.
-    expect(storedHeights()[first.doc.id]).toEqual({ tasks: pinned });
+    expect(storedHeights()[first.doc.id]).toEqual({ tasks: pinned, layers });
   });
 
   it('re-opens a workspace on the height it was left at', async () => {
@@ -1084,8 +1127,9 @@ describe('SidebarHomeView — module heights', () => {
     await dragRule(user, 'Resize Tasks', DRAG_DELTA);
 
     const pinned = TASKS_SEED_HEIGHT + DRAG_DELTA;
+    const layers = LAYERS_SEED_HEIGHT - DRAG_DELTA;
     await waitFor(() =>
-      expect(storedHeights()[doc.id]).toEqual({ tasks: pinned }),
+      expect(storedHeights()[doc.id]).toEqual({ tasks: pinned, layers }),
     );
 
     cleanup();
@@ -1105,5 +1149,6 @@ describe('SidebarHomeView — module heights', () => {
     // left behind.
     expect(card('Tasks').style.height).toBe(`${pinned}px`);
     expect(card('Tasks').style.maxHeight).toBe('');
+    expect(card('Layers').style.height).toBe(`${layers}px`);
   });
 });
