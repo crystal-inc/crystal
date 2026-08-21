@@ -9,6 +9,7 @@ import type {
 } from '@repo/product/platform';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createAgentProcessHost } from './agentProcess';
+import { createNativeProfileRecordingHost } from './profileRecording';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
@@ -89,6 +90,13 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     toolbarGlass: createToolbarGlassHost(),
     agentProcess: createAgentProcessHost(),
+    ...(import.meta.env.DEV
+      ? {
+          profileRecording: createNativeProfileRecordingHost((command, args) =>
+            invoke(command, args as Parameters<typeof invoke>[1]),
+          ),
+        }
+      : {}),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);
       const removePlatformClass = applyNativePlatformClass(document);

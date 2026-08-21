@@ -1,0 +1,452 @@
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, BufWriter, Write},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use serde::{Deserialize, Serialize};
+use tauri::{
+    plugin::{Builder, TauriPlugin},
+    AppHandle, Manager, Runtime, State,
+};
+
+static SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProfileRecordingStart {
+    started_at_unix_ms: u64,
+    platform: String,
+    build: String,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProfileRecordingStop {
+    finished_at_unix_ms: u64,
+    seq: u64,
+    react_commit_count: u64,
+    render_frame_count: u64,
+    dropped_count: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProfileRecordingSession {
+    session_id: String,
+    path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionStartRecord<'a> {
+    v: u8,
+    kind: &'static str,
+    session_id: &'a str,
+    seq: u64,
+    started_at_unix_ms: u64,
+    platform: &'a str,
+    build: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionStopRecord<'a> {
+    v: u8,
+    kind: &'static str,
+    session_id: &'a str,
+    seq: u64,
+    finished_at_unix_ms: u64,
+    react_commit_count: u64,
+    render_frame_count: u64,
+    dropped_count: u64,
+}
+
+struct ActiveSession {
+    session_id: String,
+    path: PathBuf,
+    writer: BufWriter<File>,
+}
+
+#[derive(Default)]
+struct ProfileWriter {
+    active: Option<ActiveSession>,
+}
+
+#[derive(Default)]
+struct ProfileWriterState {
+    writer: Arc<Mutex<ProfileWriter>>,
+}
+
+fn unix_ms() -> io::Result<u64> {
+    let duration = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(io::Error::other)?;
+    Ok(duration.as_millis().try_into().unwrap_or(u64::MAX))
+}
+
+fn write_json_line(writer: &mut BufWriter<File>, value: &impl Serialize) -> io::Result<()> {
+    serde_json::to_writer(&mut *writer, value).map_err(io::Error::other)?;
+    writer.write_all(b"\n")
+}
+
+impl ProfileWriter {
+    fn begin(
+        &mut self,
+        directory: &Path,
+        start: ProfileRecordingStart,
+    ) -> io::Result<ProfileRecordingSession> {
+        self.begin_at(directory, start, unix_ms()?)
+    }
+
+    fn begin_at(
+        &mut self,
+        directory: &Path,
+        start: ProfileRecordingStart,
+        base_unix_ms: u64,
+    ) -> io::Result<ProfileRecordingSession> {
+        self.close_abandoned()?;
+        fs::create_dir_all(directory)?;
+
+        let (path, file, filename_unix_ms) = (0..10_000_u64)
+            .find_map(|offset| {
+                let filename_unix_ms = base_unix_ms.saturating_add(offset);
+                let path = directory.join(format!(
+                    "crystal-profile-{filename_unix_ms}.ndjson"
+                ));
+                match OpenOptions::new().write(true).create_new(true).open(&path) {
+                    Ok(file) => Some(Ok((path, file, filename_unix_ms))),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => None,
+                    Err(error) => Some(Err(error)),
+                }
+            })
+            .transpose()?
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "unable to allocate a unique profile filename",
+                )
+            })?;
+
+        let counter = SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let session_id = format!("profile-{filename_unix_ms}-{counter}");
+        let mut writer = BufWriter::new(file);
+        write_json_line(
+            &mut writer,
+            &SessionStartRecord {
+                v: 1,
+                kind: "session-start",
+                session_id: &session_id,
+                seq: 0,
+                started_at_unix_ms: start.started_at_unix_ms,
+                platform: &start.platform,
+                build: &start.build,
+            },
+        )?;
+        writer.flush()?;
+
+        let session = ProfileRecordingSession {
+            session_id: session_id.clone(),
+            path: path.to_string_lossy().into_owned(),
+        };
+        self.active = Some(ActiveSession {
+            session_id,
+            path,
+            writer,
+        });
+        Ok(session)
+    }
+
+    fn append(&mut self, session_id: &str, ndjson: &str) -> io::Result<()> {
+        let active = self.active_mut(session_id)?;
+        active.writer.write_all(ndjson.as_bytes())?;
+        active.writer.flush()
+    }
+
+    fn finish(&mut self, session_id: &str, stop: ProfileRecordingStop) -> io::Result<String> {
+        self.active_mut(session_id)?;
+        let mut active = self.active.take().expect("validated active session");
+        write_json_line(
+            &mut active.writer,
+            &SessionStopRecord {
+                v: 1,
+                kind: "session-stop",
+                session_id,
+                seq: stop.seq.saturating_add(1),
+                finished_at_unix_ms: stop.finished_at_unix_ms,
+                react_commit_count: stop.react_commit_count,
+                render_frame_count: stop.render_frame_count,
+                dropped_count: stop.dropped_count,
+            },
+        )?;
+        active.writer.flush()?;
+        Ok(active.path.to_string_lossy().into_owned())
+    }
+
+    fn active_mut(&mut self, session_id: &str) -> io::Result<&mut ActiveSession> {
+        match self.active.as_mut() {
+            Some(active) if active.session_id == session_id => Ok(active),
+            Some(_) => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "stale profile recording session",
+            )),
+            None => Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "no active profile recording session",
+            )),
+        }
+    }
+
+    fn close_abandoned(&mut self) -> io::Result<()> {
+        if let Some(mut active) = self.active.take() {
+            active.writer.flush()?;
+        }
+        Ok(())
+    }
+}
+
+fn lock_writer(
+    writer: &Arc<Mutex<ProfileWriter>>,
+) -> Result<std::sync::MutexGuard<'_, ProfileWriter>, String> {
+    writer
+        .lock()
+        .map_err(|_| "profile writer state is unavailable".to_owned())
+}
+
+fn fallback_directory<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+    app.path()
+        .app_log_dir()
+        .map(|directory| directory.join("profiles"))
+        .map_err(|error| format!("profile fallback directory is unavailable: {error}"))
+}
+
+#[tauri::command]
+async fn begin<R: Runtime>(
+    app: AppHandle<R>,
+    state: State<'_, ProfileWriterState>,
+    start: ProfileRecordingStart,
+) -> Result<ProfileRecordingSession, String> {
+    let downloads = app.path().download_dir().ok();
+    let fallback = fallback_directory(&app)?;
+    let writer = Arc::clone(&state.writer);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut writer = lock_writer(&writer)?;
+        if let Some(downloads) = downloads {
+            match writer.begin(&downloads, start.clone()) {
+                Ok(session) => return Ok(session),
+                Err(_downloads_error) => {}
+            }
+        }
+        writer
+            .begin(&fallback, start)
+            .map_err(|error| format!("failed to create profile recording: {error}"))
+    })
+    .await
+    .map_err(|_| "profile writer task failed".to_owned())?
+}
+
+#[tauri::command]
+async fn append(
+    state: State<'_, ProfileWriterState>,
+    session_id: String,
+    ndjson: String,
+) -> Result<(), String> {
+    let writer = Arc::clone(&state.writer);
+    tauri::async_runtime::spawn_blocking(move || {
+        lock_writer(&writer)?
+            .append(&session_id, &ndjson)
+            .map_err(|error| format!("failed to append profile recording: {error}"))
+    })
+    .await
+    .map_err(|_| "profile writer task failed".to_owned())?
+}
+
+#[tauri::command]
+async fn finish(
+    state: State<'_, ProfileWriterState>,
+    session_id: String,
+    stop: ProfileRecordingStop,
+) -> Result<String, String> {
+    let writer = Arc::clone(&state.writer);
+    tauri::async_runtime::spawn_blocking(move || {
+        lock_writer(&writer)?
+            .finish(&session_id, stop)
+            .map_err(|error| format!("failed to finish profile recording: {error}"))
+    })
+    .await
+    .map_err(|_| "profile writer task failed".to_owned())?
+}
+
+#[must_use]
+pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("crystal-dev-profile")
+        .setup(|app, _api| {
+            app.manage(ProfileWriterState::default());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![begin, append, finish])
+        .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        fs,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+
+    use serde_json::Value;
+
+    use super::*;
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn unique_test_directory() -> PathBuf {
+        let counter = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+        std::env::temp_dir().join(format!(
+            "crystal-profile-writer-{}-{}-{counter}",
+            std::process::id(),
+            unix_ms().unwrap()
+        ))
+    }
+
+    fn start() -> ProfileRecordingStart {
+        ProfileRecordingStart {
+            started_at_unix_ms: 1_700_000_000_000,
+            platform: "macos".to_owned(),
+            build: "dev".to_owned(),
+        }
+    }
+
+    fn stop(seq: u64) -> ProfileRecordingStop {
+        ProfileRecordingStop {
+            finished_at_unix_ms: 1_700_000_000_500,
+            seq,
+            react_commit_count: 1,
+            render_frame_count: 1,
+            dropped_count: 0,
+        }
+    }
+
+    fn lines(path: &str) -> Vec<Value> {
+        fs::read_to_string(path)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn begin_creates_and_flushes_a_session_start_record() {
+        let directory = unique_test_directory();
+        let mut writer = ProfileWriter::default();
+        let session = writer.begin(&directory, start()).unwrap();
+
+        let records = lines(&session.path);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0]["v"], 1);
+        assert_eq!(records[0]["kind"], "session-start");
+        assert_eq!(records[0]["sessionId"], session.session_id);
+        assert_eq!(records[0]["seq"], 0);
+
+        drop(writer);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn append_preserves_batches_byte_for_byte_and_flushes_each_one() {
+        let directory = unique_test_directory();
+        let mut writer = ProfileWriter::default();
+        let session = writer.begin(&directory, start()).unwrap();
+        let first = "{\"kind\":\"react-commit\",\"seq\":1}\n";
+        let second = "{\"kind\":\"render-frame\",\"seq\":2}\n";
+
+        writer.append(&session.session_id, first).unwrap();
+        assert!(fs::read_to_string(&session.path).unwrap().ends_with(first));
+        writer.append(&session.session_id, second).unwrap();
+        let contents = fs::read_to_string(&session.path).unwrap();
+        assert!(contents.ends_with(&format!("{first}{second}")));
+
+        drop(writer);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn stale_session_ids_are_rejected() {
+        let directory = unique_test_directory();
+        let mut writer = ProfileWriter::default();
+        writer.begin(&directory, start()).unwrap();
+
+        let error = writer.append("stale", "{}\n").unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+
+        drop(writer);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn finish_writes_session_stop_closes_writer_and_returns_path() {
+        let directory = unique_test_directory();
+        let mut writer = ProfileWriter::default();
+        let session = writer.begin(&directory, start()).unwrap();
+        writer
+            .append(
+                &session.session_id,
+                "{\"kind\":\"react-commit\",\"seq\":1}\n",
+            )
+            .unwrap();
+
+        let path = writer.finish(&session.session_id, stop(1)).unwrap();
+        assert_eq!(path, session.path);
+        assert!(writer.active.is_none());
+        let records = lines(&path);
+        assert_eq!(records.last().unwrap()["kind"], "session-stop");
+        assert_eq!(records.last().unwrap()["seq"], 2);
+
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn begin_closes_an_abandoned_session_before_replacing_it() {
+        let directory = unique_test_directory();
+        let mut writer = ProfileWriter::default();
+        let first = writer.begin(&directory, start()).unwrap();
+        writer.append(&first.session_id, "{\"seq\":1}\n").unwrap();
+        let second = writer.begin(&directory, start()).unwrap();
+
+        assert_ne!(first.session_id, second.session_id);
+        assert_ne!(first.path, second.path);
+        assert!(fs::read_to_string(&first.path).unwrap().ends_with("{\"seq\":1}\n"));
+
+        drop(writer);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn an_existing_generated_filename_is_never_overwritten() {
+        let directory = unique_test_directory();
+        fs::create_dir_all(&directory).unwrap();
+        let occupied_timestamp = unix_ms().unwrap();
+        let occupied = directory.join(format!(
+            "crystal-profile-{occupied_timestamp}.ndjson"
+        ));
+        fs::write(&occupied, "sentinel\n").unwrap();
+
+        let mut writer = ProfileWriter::default();
+        let session = writer
+            .begin_at(&directory, start(), occupied_timestamp)
+            .unwrap();
+
+        assert_eq!(fs::read_to_string(&occupied).unwrap(), "sentinel\n");
+        assert_ne!(Path::new(&session.path), occupied);
+
+        drop(writer);
+        fs::remove_dir_all(directory).unwrap();
+    }
+}
