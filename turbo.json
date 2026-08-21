@@ -6,7 +6,6 @@
     "PERF_GATE",
     "UPDATE_FIXTURES",
     "UPDATE_GOLDEN",
-    "VITE_AI_DEV_PANEL",
     "VITE_QUERY_DEVTOOLS"
   ],
   "tasks": {
@@ -22,14 +21,30 @@
       "cache": false,
       "dependsOn": ["//#ensure:links"],
       "env": ["RUSTFLAGS"],
-      "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/build-wasm.sh", "scripts/ensure-wasm.sh", "scripts/wasm-input-fingerprint.sh"],
+      "inputs": [
+        "src/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "scripts/build-wasm.sh",
+        "scripts/ensure-wasm.sh",
+        "scripts/wasm-input-fingerprint.sh"
+      ],
       "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
     },
     "ensure:wasm": {
       "cache": false,
       "dependsOn": ["//#ensure:links"],
       "env": ["RUSTFLAGS"],
-      "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/build-wasm.sh", "scripts/ensure-wasm.sh", "scripts/wasm-input-fingerprint.sh"],
+      "inputs": [
+        "src/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
+        "scripts/build-wasm.sh",
+        "scripts/ensure-wasm.sh",
+        "scripts/wasm-input-fingerprint.sh"
+      ],
       "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
     },
     "lint": {
@@ -84,7 +99,11 @@
     },
     "native#build": {
       "cache": false,
-      "dependsOn": ["^build", "//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "dependsOn": [
+        "^build",
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ],
       "env": ["RUSTFLAGS"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
@@ -102,14 +121,22 @@
     },
     "web#build": {
       "cache": false,
-      "dependsOn": ["^build", "//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "dependsOn": [
+        "^build",
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ],
       "env": ["RUSTFLAGS"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
     "web#build:e2e": {
       "cache": false,
-      "dependsOn": ["^build", "//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "dependsOn": [
+        "^build",
+        "//#ensure:links",
+        "@repo/render-core#ensure:wasm"
+      ],
       "env": ["RUSTFLAGS"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]

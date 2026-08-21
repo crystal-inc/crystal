@@ -25,14 +25,16 @@ const INITIAL_TASK: AiTask = {
 
 function Harness({
   draft,
-}: Readonly<{ draft?: React.ComponentProps<typeof AiChatSpace>['draft'] }> = {}) {
+}: Readonly<{
+  draft?: React.ComponentProps<typeof AiChatSpace>['draft'];
+}> = {}) {
   const [task, setTask] = useState<AiTask>(INITIAL_TASK);
 
   return (
     <AiChatSpace
       draft={draft}
       task={task}
-      onSendMessage={(content) =>
+      onRecordPrompt={(content) =>
         setTask((current) => ({
           ...current,
           messages: [
@@ -65,28 +67,73 @@ function HeaderHarness() {
 afterEach(cleanup);
 
 describe('AiChatSpace', () => {
-  it('starts a draft from the panel input and records the prompt in the transcript', async () => {
+  it('records the prompt and starts exactly one Frontier draft', async () => {
     const user = userEvent.setup();
-    const start = vi.fn();
+    const start = vi.fn(() => true);
+    const onRecordPrompt = vi.fn();
     render(
-      <Harness
-        draft={{ state: { kind: 'idle' }, start, cancel: () => undefined }}
+      <AiChatSpace
+        task={INITIAL_TASK}
+        onRecordPrompt={onRecordPrompt}
+        draft={{
+          state: { kind: 'idle' },
+          start,
+          finish: () => undefined,
+          cancel: () => undefined,
+        }}
       />,
     );
 
     await user.type(
       screen.getByRole('textbox', { name: 'Ask AI' }),
-      'A pricing page{Enter}',
+      'A pricing page',
     );
+    await user.click(screen.getByRole('button', { name: /send/i }));
 
-    // Both: the draft acts on the prompt, and the conversation keeps the record of
-    // what was asked.
+    expect(onRecordPrompt).toHaveBeenCalledOnce();
+    expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page');
+    expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith('A pricing page');
-    expect(
-      within(screen.getByRole('log', { name: 'Conversation' })).getByText(
-        'A pricing page',
-      ),
-    ).toBeTruthy();
+  });
+
+  it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {
+    const user = userEvent.setup();
+    const gatewayRun = vi.fn((_prompt: string) => undefined);
+    gatewayRun('already running');
+    const start = vi.fn((_prompt: string) => false);
+    const onRecordPrompt = vi.fn();
+    const requestFrame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation(() => 1);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        onRecordPrompt={onRecordPrompt}
+        draft={{
+          // The run is authoritative even if React has not painted its latest state yet.
+          state: { kind: 'idle' },
+          start: (prompt) => {
+            const accepted = start(prompt);
+            if (accepted) gatewayRun(prompt);
+            return accepted;
+          },
+          finish: () => undefined,
+          cancel: () => undefined,
+        }}
+      />,
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+
+    await user.type(input, 'A second request');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(start).toHaveBeenCalledOnce();
+    expect(gatewayRun).toHaveBeenCalledOnce();
+    expect(onRecordPrompt).not.toHaveBeenCalled();
+    expect(input.value).toBe('A second request');
+    expect(requestFrame).not.toHaveBeenCalled();
   });
 
   it('reports the planned sections and lets a running draft be cancelled', async () => {
@@ -94,22 +141,75 @@ describe('AiChatSpace', () => {
     const cancel = vi.fn();
     const drafting: LiveDraftStateV1 = {
       kind: 'drafting',
-      committing: false,
       slots: [
         { sectionId: 's1', intent: 'Hero', complete: true },
         { sectionId: 's2', intent: 'Pricing table', complete: false },
       ],
     };
     render(
-      <Harness draft={{ state: drafting, start: vi.fn(), cancel }} />,
+      <Harness
+        draft={{
+          state: drafting,
+          start: vi.fn(() => false),
+          finish: vi.fn(),
+          cancel,
+        }}
+      />,
     );
 
     const sections = screen.getByRole('list', { name: 'Planned sections' });
     expect(within(sections).getByText('Hero')).toBeTruthy();
     expect(within(sections).getByText('Pricing table')).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
     expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('forwards explicit acceptance for a ready draft', async () => {
+    const user = userEvent.setup();
+    const finish = vi.fn();
+    const ready: LiveDraftStateV1 = {
+      kind: 'ready',
+      candidate: {
+        kind: 'candidate',
+        candidateId: 'cand-1',
+        rootIds: ['root-1'],
+        operations: [{ kind: 'insertNode' }],
+        snapshot: { schemaVersion: 3 },
+        resources: { schemaVersion: 1 },
+      },
+      projection: {
+        runId: 'run-1',
+        revision: 1,
+        sourceHash: `sha256:${'1'.repeat(64)}`,
+      },
+      committing: false,
+    };
+
+    render(
+      <Harness
+        draft={{
+          state: ready,
+          start: vi.fn(() => false),
+          finish,
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(true);
+    await user.click(screen.getByRole('button', { name: 'Keep draft' }));
+    expect(finish).toHaveBeenCalledOnce();
   });
 
   it('is chat only when the build cannot run a draft', () => {
@@ -117,6 +217,31 @@ describe('AiChatSpace', () => {
 
     expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+  });
+
+  it.each([
+    { kind: 'idle' } as const,
+    { kind: 'failed' } as const,
+    { kind: 'kept', rootIds: ['root-1'] } as const,
+  ])('keeps submission enabled in $kind state', (state) => {
+    render(
+      <Harness
+        draft={{
+          state,
+          start: () => true,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(false);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(false);
   });
 
   it('presents the transcript without repeating titlebar task controls', () => {

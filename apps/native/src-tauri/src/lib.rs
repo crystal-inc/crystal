@@ -9,7 +9,6 @@
 //! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
-mod acp_agent;
 mod commands;
 mod detached_renderer;
 mod platform;
@@ -200,8 +199,6 @@ pub fn run() {
                 plugin_artifact_store,
             ));
 
-            app.manage(acp_agent::AcpAgentState::default());
-
             #[cfg(target_os = "macos")]
             app.manage(platform::macos::sandbox::PlatformSandboxState::new(
                 &app.path().resource_dir()?,
@@ -311,10 +308,6 @@ pub fn run() {
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
-            acp_agent::acp_agent_spawn,
-            acp_agent::acp_agent_write,
-            acp_agent::acp_agent_kill,
-            acp_agent::acp_agent_working_dir,
             plugin_artifact_store::plugin_artifact_store_list,
             plugin_artifact_store::plugin_artifact_store_read,
             plugin_artifact_store::plugin_artifact_store_activate,

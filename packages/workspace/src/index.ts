@@ -67,9 +67,11 @@ export type {
 
 export {
   WorkspaceDoc,
+  type WorkspaceBinaryResourceBundle,
   type WorkspaceDocOptions,
   type WorkspaceDocumentSnapshot,
   type WorkspaceFontResource,
+  type WorkspaceImageResource,
 } from './doc/WorkspaceDoc';
 export {
   workspaceDbName,
@@ -114,6 +116,7 @@ export {
 } from './undo/Undo';
 export { Persistence } from './persistence/Persistence';
 export { AtomicError } from './atomic/AtomicError';
+export { atomicWithBinaryResources } from './atomic/atomicWithBinaryResources';
 export {
   WorkspaceActionRunner,
   type WorkspaceActionCommitted,

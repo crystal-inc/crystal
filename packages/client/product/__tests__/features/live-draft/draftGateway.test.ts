@@ -1,3 +1,4 @@
+import fc from 'fast-check';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ZodError } from 'zod';
 import {
@@ -36,6 +37,21 @@ const CANDIDATE_ON_THE_WIRE = {
   operations: [{ kind: 'insertNode' }],
   snapshot: { schemaVersion: 1 },
   resources: { fonts: [] },
+} as const;
+
+const CANDIDATE_REVISION_ON_THE_WIRE = {
+  kind: 'candidate-revision',
+  runId: 'run-1',
+  candidateId: 'candidate-1',
+  revision: 2,
+  baseRevision: 1,
+  sourceHash: `sha256:${'a'.repeat(64)}`,
+  rootIds: ['root-1'],
+  operations: [{ kind: 'insertNode' }],
+  snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+  resources: { schemaVersion: 1, fonts: [] },
+  diagnostics: [{ code: 'layout:warning', message: 'kept on the wire' }],
+  serverOnlyTraceId: 'trace-1',
 } as const;
 
 interface TransportRecord {
@@ -109,6 +125,36 @@ describe('draft gateway', () => {
       },
     ]);
     expect(record.prompt).toBe('a pricing page');
+  });
+
+  it('maps a complete candidate revision and strips fields outside the client contract', async () => {
+    const { transport } = stubTransport(async function* () {
+      yield CANDIDATE_REVISION_ON_THE_WIRE;
+    });
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(received).toEqual([
+      {
+        kind: 'candidate-revision',
+        runId: 'run-1',
+        candidateId: 'candidate-1',
+        revision: 2,
+        baseRevision: 1,
+        sourceHash: `sha256:${'a'.repeat(64)}`,
+        rootIds: ['root-1'],
+        operations: [{ kind: 'insertNode' }],
+        snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+        resources: { schemaVersion: 1, fonts: [] },
+        diagnostics: [{ code: 'layout:warning', message: 'kept on the wire' }],
+      },
+    ]);
+    expect('serverOnlyTraceId' in (received[0] ?? {})).toBe(false);
   });
 
   it('collapses every failure stage to one failed event', async () => {
@@ -249,6 +295,7 @@ describe('draft gateway', () => {
   });
 
   it('ends with failed when a known event kind arrives misshapen', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield { kind: 'section-complete' };
@@ -263,9 +310,35 @@ describe('draft gateway', () => {
     );
 
     expect(received.map((event) => event.kind)).toEqual(['planned', 'failed']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
+  });
+
+  it('ends with failed when a candidate revision has invalid lineage', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { transport } = stubTransport(async function* () {
+      yield {
+        ...CANDIDATE_REVISION_ON_THE_WIRE,
+        revision: 2,
+        baseRevision: 2,
+      };
+      yield CANDIDATE_ON_THE_WIRE;
+    });
+
+    const received = await collect(
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        new AbortController().signal,
+      ),
+    );
+
+    expect(received).toEqual([{ kind: 'failed' }]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
   });
 
   it('ends with failed when a candidate arrives without a payload', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { snapshot: _dropped, ...withoutSnapshot } = CANDIDATE_ON_THE_WIRE;
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
@@ -280,6 +353,8 @@ describe('draft gateway', () => {
     );
 
     expect(received.map((event) => event.kind)).toEqual(['planned', 'failed']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
   });
 
   it('keeps its outcome when closing the stream throws', async () => {
@@ -356,7 +431,10 @@ describe('draft gateway', () => {
       throw new Error('The operation was aborted');
     });
     await collect(
-      createDraftGateway(transport).generate('a pricing page', midStream.signal),
+      createDraftGateway(transport).generate(
+        'a pricing page',
+        midStream.signal,
+      ),
     );
 
     expect(warn).not.toHaveBeenCalled();
@@ -367,6 +445,7 @@ describe('draft gateway', () => {
     // that is already loaded: the unknown event is passed over and the run reaches its candidate.
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
+      yield CANDIDATE_REVISION_ON_THE_WIRE;
       yield { kind: 'section-started', sectionId: 's1', ordinal: 0 };
       yield CANDIDATE_ON_THE_WIRE;
     });
@@ -380,6 +459,7 @@ describe('draft gateway', () => {
 
     expect(received.map((event) => event.kind)).toEqual([
       'planned',
+      'candidate-revision',
       'candidate',
     ]);
   });
@@ -401,5 +481,55 @@ describe('draft view event schema', () => {
 
     expect(DraftViewEventSchema.safeParse(withNullSnapshot).success).toBe(true);
     expect(DraftViewEventSchema.safeParse(withoutSnapshot).success).toBe(false);
+  });
+
+  it('strips a server-only field from a candidate revision', () => {
+    const parsed = DraftViewEventSchema.parse(CANDIDATE_REVISION_ON_THE_WIRE);
+
+    expect('serverOnlyTraceId' in parsed).toBe(false);
+  });
+
+  it('accepts every positive revision with a smaller or null base revision', () => {
+    const validLineage = fc
+      .integer({ min: 1, max: 10_000 })
+      .chain((revision) =>
+        fc
+          .oneof(fc.constant(null), fc.integer({ min: 0, max: revision - 1 }))
+          .map((baseRevision) => ({ revision, baseRevision })),
+      );
+
+    fc.assert(
+      fc.property(validLineage, ({ revision, baseRevision }) => {
+        const parsed = DraftViewEventSchema.parse({
+          ...CANDIDATE_REVISION_ON_THE_WIRE,
+          revision,
+          baseRevision,
+        });
+
+        expect(parsed).toMatchObject({ revision, baseRevision });
+      }),
+    );
+  });
+
+  it('rejects every base revision that is not older than its revision', () => {
+    const invalidLineage = fc
+      .integer({ min: 1, max: 10_000 })
+      .chain((revision) =>
+        fc
+          .integer({ min: revision, max: revision + 100 })
+          .map((baseRevision) => ({ revision, baseRevision })),
+      );
+
+    fc.assert(
+      fc.property(invalidLineage, ({ revision, baseRevision }) => {
+        expect(
+          DraftViewEventSchema.safeParse({
+            ...CANDIDATE_REVISION_ON_THE_WIRE,
+            revision,
+            baseRevision,
+          }).success,
+        ).toBe(false);
+      }),
+    );
   });
 });

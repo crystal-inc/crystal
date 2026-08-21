@@ -1,7 +1,3 @@
-[submodule ".private/crystal-ai"]
-	path = .private/crystal-ai
-	url = git@github.com:crystal-inc/crystal-ai.git
-	ignore = dirty
 [submodule ".private/crystal-server"]
 	path = .private/crystal-server
 	url = git@github.com:crystal-inc/crystal-server.git
