@@ -6,7 +6,6 @@ import {
   type CanvasContextValue,
 } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
-import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { RendererFatalOverlay } from './RendererFatalOverlay';
 import { getClientHost } from '@/platform';
@@ -81,9 +80,6 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
           {/* Visible typed fatal state when render-core can't run (no fallback rung). */}
           <RendererFatalOverlay />
         </ReactProfilerBoundary>
-        {/* DEV-only editor devtools (Cmd/Ctrl+Shift+P). Stripped from
-            production by the build's import.meta.env.DEV dead-code elimination. */}
-        {import.meta.env.DEV && <EditorDevtools />}
       </div>
     </CanvasContext>
   );

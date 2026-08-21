@@ -29,7 +29,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
     backend,
     view,
     spikes,
-    recording,
+    profileRecording,
     recordCount,
     debugTiles,
     phantomCheck,
@@ -44,18 +44,90 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
     onSparkClick,
     startRecording,
     stopRecording,
+    exportCanvasFrames,
     setSelectedFrame,
     toggleDebugTiles,
     togglePhantomCheck,
   } = state;
 
   const isRenderCore = backend === 'render-core';
+  const shouldStopRecording =
+    profileRecording.status === 'recording' ||
+    (profileRecording.status === 'failed' && profileRecording.path !== null);
+  const recordingActionDisabled =
+    !profileRecording.available ||
+    profileRecording.status === 'starting' ||
+    profileRecording.status === 'stopping';
+  const recordingActionLabel =
+    profileRecording.status === 'starting'
+      ? 'starting…'
+      : profileRecording.status === 'stopping'
+        ? 'stopping…'
+        : profileRecording.status === 'recording'
+          ? 'stop'
+          : shouldStopRecording
+            ? 'retry stop'
+            : 'record';
+  const recordingPath =
+    profileRecording.path ?? profileRecording.lastCompletedPath;
 
   return (
     <div className="max-h-[80vh] overflow-y-auto overscroll-contain p-3">
+      <section aria-label="Continuous profile recording" className="mb-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <span className="font-semibold">continuous profile</span>{' '}
+            <span
+              className={
+                profileRecording.status === 'recording'
+                  ? 'text-red-400'
+                  : 'text-foreground-muted'
+              }
+            >
+              {profileRecording.status === 'recording' ? '● ' : ''}
+              {profileRecording.status}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={recordingActionDisabled}
+            onClick={shouldStopRecording ? stopRecording : startRecording}
+          >
+            {recordingActionLabel}
+          </button>
+        </div>
+        {!profileRecording.available ? (
+          <p className="mt-1 text-amber-400">
+            continuous recording unavailable in this host
+          </p>
+        ) : null}
+        {recordingPath ? (
+          <p className="mt-1 break-all text-foreground-muted">
+            file: {recordingPath}
+          </p>
+        ) : null}
+        <p className="mt-1 text-foreground-muted">
+          React commits: {profileRecording.reactCommitCount} · canvas frames:{' '}
+          {profileRecording.renderFrameCount} · queued:{' '}
+          {profileRecording.queuedRecordCount} · dropped:{' '}
+          {profileRecording.droppedCount}
+        </p>
+        {profileRecording.persistenceDegraded ? (
+          <p className="mt-1 text-amber-400">
+            persistence degraded — retrying the last unacknowledged batch
+          </p>
+        ) : null}
+        {profileRecording.error ? (
+          <p role="alert" className="mt-1 text-red-400">
+            {profileRecording.error}
+          </p>
+        ) : null}
+      </section>
+
       {!isRenderCore ? (
         <p className="text-foreground-muted">
-          render-core not active ({backend}). Per-pass metrics are only available under the render-core backend.
+          canvas inactive ({backend}) — React commits are still recorded
         </p>
       ) : (
         <>
@@ -245,7 +317,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
             <CountersStrip frame={view.last} phantomEnabled={phantomCheck} phantomPixels={lastPhantomPixels} />
           )}
 
-          {/* 6 — spike capture + record */}
+          {/* 6 — spike capture + backward-compatible flat canvas export */}
           <section className="mt-3 border-t border-border pt-2">
             <div className="mb-1 flex items-center justify-between">
               <label className="flex items-center gap-1">
@@ -261,13 +333,13 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
                 ms
               </label>
               <div className="flex items-center gap-2">
-                {recording && <span className="text-red-400">● rec {recordCount}</span>}
                 <button
                   type="button"
-                  className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
-                  onClick={recording ? stopRecording : startRecording}
+                  className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50 disabled:cursor-not-allowed disabled:opacity-50"
+                  disabled={recordCount === 0}
+                  onClick={exportCanvasFrames}
                 >
-                  {recording ? 'stop + export' : 'record'}
+                  export canvas frames ({recordCount})
                 </button>
               </div>
             </div>
