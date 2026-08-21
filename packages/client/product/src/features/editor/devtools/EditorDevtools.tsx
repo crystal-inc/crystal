@@ -70,7 +70,9 @@ export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {
         aria-labelledby={editorDevtoolsTabId("performance")}
         hidden={activeTab !== "performance"}
       >
-        <PerformanceTab state={performance} />
+        {activeTab === "performance" ? (
+          <PerformanceTab state={performance} />
+        ) : null}
       </div>
       <div
         role="tabpanel"

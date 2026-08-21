@@ -1,5 +1,6 @@
 /** Presentational content for the editor devtools Performance tab. */
 
+import { useCallback, useSyncExternalStore } from 'react';
 import { FRAME_BUDGET_MS } from './profilerReducers';
 import { AVG_FRAMES, type PerformanceTabState } from './usePerformanceTab';
 import { CurrentFramePanel } from './components/CurrentFramePanel';
@@ -29,7 +30,7 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
     backend,
     view,
     spikes,
-    profileRecording,
+    profileRecorder,
     recordCount,
     debugTiles,
     phantomCheck,
@@ -49,6 +50,24 @@ export function PerformanceTab({ state }: PerformanceTabProps) {
     toggleDebugTiles,
     togglePhantomCheck,
   } = state;
+
+  // PerformanceTab is mounted only while its panel is visible. Keeping the
+  // external-store subscription here lets the global controller continue to
+  // record with zero React rerenders from high-frequency snapshot publication
+  // while the profiler is closed or the Logs tab is selected.
+  const subscribeProfileRecorder = useCallback(
+    (listener: () => void) => profileRecorder.subscribe(listener),
+    [profileRecorder],
+  );
+  const getProfileRecorderSnapshot = useCallback(
+    () => profileRecorder.getSnapshot(),
+    [profileRecorder],
+  );
+  const profileRecording = useSyncExternalStore(
+    subscribeProfileRecorder,
+    getProfileRecorderSnapshot,
+    getProfileRecorderSnapshot,
+  );
 
   const isRenderCore = backend === 'render-core';
   const shouldStopRecording =
