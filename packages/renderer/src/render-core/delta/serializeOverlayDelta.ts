@@ -16,7 +16,7 @@ export interface OverlayEmitState {
 }
 
 /** Content-key sentinel for a hidden id (effective node is undefined). */
-const HIDDEN_KEY = 'hidden';
+const HIDDEN_KEY = '\0hidden';
 
 /**
  * A cheap content key for an effective node — the change detector for the
@@ -33,12 +33,12 @@ const HIDDEN_KEY = 'hidden';
  */
 function overlayContentKey(node: BaseNode): string {
   if (node.components.text !== undefined) {
-    return `text:${node.id}:${overlayKeyCounter++}`;
+    return `\0text:${node.id}:${overlayKeyCounter++}`;
   }
   try {
     return JSON.stringify(node.components);
   } catch {
-    return `nonjson:${node.id}:${overlayKeyCounter++}`;
+    return `\0nonjson:${node.id}:${overlayKeyCounter++}`;
   }
 }
 

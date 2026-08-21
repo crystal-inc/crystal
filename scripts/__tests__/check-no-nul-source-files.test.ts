@@ -70,3 +70,20 @@ test('allows NUL bytes in tracked non-source fixtures', () => {
   expect(result.status).toBe(0);
   expect(result.stderr).toBe('');
 });
+
+test('allows an escaped NUL spelling in tracked source', () => {
+  const root = makeRepository();
+  writeFileSync(
+    join(root, 'src', 'escaped-nul.ts'),
+    "export const sentinel = '\\0hidden';\n",
+  );
+  execFileSync('git', ['add', 'src/escaped-nul.ts'], { cwd: root });
+
+  const result = spawnSync('bash', ['.githooks/pre-commit'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
+
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe('');
+});
