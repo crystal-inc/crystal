@@ -153,7 +153,7 @@ jobs:
           git config submodule.recurse false
           # No --depth 1: the recorded pointer is frequently NOT the remote tip
           # (that is the whole point of a pin), and a shallow fetch of a
-          # non-tip SHA is fragile. crystal-server is small; take the full clone.
+          # non-tip SHA is fragile. Take bounded, non-recursive full clones.
           git -c "url.https://x-access-token:${CRYSTAL_PRIVATE_TOKEN}@github.com/.insteadOf=git@github.com:" \
               submodule update --init .private/crystal-server .private/crystal-ai
           echo "Pinned server: $(git rev-parse HEAD:.private/crystal-server)"
@@ -199,8 +199,6 @@ jobs:
       #     `pnpm dlx oneagent@latest` — an unpinned network fetch that also
       #     REWRITES tracked files. A gate must be hermetic and must not dirty
       #     the tree it is judging.
-      #   * it also stops a dependency's install script from running with the
-      #     private-workspace token still in the job.
       # Nothing tsc needs comes from an install script — the workspace packages
       # are all source-first ("types": "src/index.ts", no build step), so there
       # is no dist/ to produce first.

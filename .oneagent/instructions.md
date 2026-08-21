@@ -19,27 +19,32 @@ apps/web · apps/native  — composition roots: install a ClientHost, render Pro
 
 ## Private submodules
 
-The server workspace lives in a separate private repository, mounted as a git submodule under `.private/` and exposed at its normal workspace path by a tracked symlink. `scripts/links.manifest.sh` is the single source of truth for those links; `scripts/ensure-links.sh` creates and repairs them.
+Private repositories are mounted as git submodules under `.private/` and exposed at normal workspace paths by tracked symlinks. `scripts/links.manifest.sh` is the single source of truth for these links; `scripts/ensure-links.sh` creates and repairs them.
 
-| Workspace path | Private repository | Submodule path |
-|---|---|---|
-| `apps/server` | `crystal-inc/crystal-server` | `.private/crystal-server` |
+| Workspace path | Package | Private repository | Submodule path | Pointer workflow |
+|---|---|---|---|---|
+| `apps/server` | `server` | `crystal-inc/crystal-server` | `.private/crystal-server` | `.github/workflows/bump-server-submodule.yml` |
+| `packages/ai` | `@repo/ai` | `crystal-inc/crystal-ai` | `.private/crystal-ai` | `.github/workflows/bump-ai-submodule.yml` |
+| `packages/ai-mcp` | `@repo/ai-mcp` | `crystal-inc/crystal-ai` | `.private/crystal-ai` | `.github/workflows/bump-ai-submodule.yml` |
 
-`apps/server` is an ordinary working path — everything resolves through the symlink, so `pnpm --filter server test` and `pnpm server:dev` are unchanged. `pnpm setup:submodules --bootstrap` initializes it.
+These are workspace mounts, not product integration. The AI packages remain available for isolated private-repository work and compatibility checks, but `@repo/product`, `apps/web`, and `apps/native` do not import or host their runtime.
 
-Without access to the private repository its slot stays an empty gitlink stub, and the blast radius is wider than that one workspace: `scripts/ensure-links.sh` exits non-zero when the submodule is uninitialized, and `apps/web` wires it as `predev` / `prebuild` / `pretest` / `precheck-types`. A missing `crystal-server` therefore fails `pnpm --filter web dev|build|test|check-types` at the `pre*` step. `pnpm install` does NOT fail: its `postinstall` runs `pnpm setup:submodules`, and when that aborts it names the uninitialized submodule plus the workspace path derived from `scripts/links.manifest.sh` and exits 0, so the install completes without the server workspace. A setup failure with the submodule checked out is a real bug and does fail the install. The `pre*` guard above, not `install`, is what stops you — and there is no supported skip flag. Never work around a missing submodule by recreating its files in `crystal` — say the submodule is missing and stop.
+The mounted paths behave like ordinary workspaces, so commands such as `pnpm --filter server test`, `pnpm server:dev`, `pnpm --filter @repo/ai test`, and `pnpm --filter @repo/ai-mcp test` run unchanged. `pnpm setup:submodules --bootstrap` initializes both direct submodules without recursively following their back-links into `crystal`.
 
-**Editing a file under one of these paths writes into the private repository, so it is a two-repo change — but only the first commit is yours to make:**
+Without access to either private repository its slot stays an empty gitlink stub, and the blast radius is wider than that workspace: `scripts/ensure-links.sh` exits non-zero when any declared submodule is uninitialized, and `apps/web` wires it as `predev` / `prebuild` / `pretest` / `precheck-types`. A missing `crystal-server` or `crystal-ai` therefore fails `pnpm --filter web dev|build|test|check-types` at the `pre*` step. `pnpm install` does NOT fail merely because access is missing: its `postinstall` runs `pnpm setup:submodules`, names every uninitialized submodule plus the workspace paths derived from `scripts/links.manifest.sh`, and exits 0. A setup failure with the relevant submodule already checked out is a real bug and does fail the install. The `pre*` guard above, not `install`, is what stops you — and there is no supported skip flag. Never recreate private workspace files in `crystal`; report the missing submodule and stop.
 
-1. Commit and push inside the submodule (use `sub_git`, below).
+**Editing a mounted path writes into its private repository, so it is a two-repo change — but only the private-repository commit is yours to make:**
+
+1. Commit and push inside the owning submodule (use `sub_git`, below).
 2. Do NOT stage the pointer. `.githooks/pre-commit` unstages any staged submodule pointer BUMP and, if it was the only staged change, aborts with `nothing else was staged — aborting`. `BUMP_SUBMODULE=1 git commit …` is the deliberate override. Registering a NEW submodule is the one exception the hook keeps staged — a `.gitmodules` entry without its gitlink would leave every teammate with an uninitializable stub.
-3. The bump arrives on its own: pushing the private repo's `main` dispatches `.github/workflows/bump-server-submodule.yml`, which advances the pointer on a `submodule-bump/…` branch and opens a PR to merge.
+3. The pointer bump arrives through the matching workflow: a push to `crystal-server/main` dispatches `.github/workflows/bump-server-submodule.yml`; a push to `crystal-ai/main` dispatches `.github/workflows/bump-ai-submodule.yml`. Each advances only its own gitlink on a `submodule-bump/…` branch and opens a PR.
 
 Run git inside a submodule through the `sub_git` helper — it strips git's exported `GIT_DIR` and friends, so a hook context cannot make git operate on the superproject by mistake:
 
 ```bash
 source scripts/sub-git.sh
 sub_git .private/crystal-server status
+sub_git .private/crystal-ai status
 ```
 
 `.githooks/post-checkout`, `post-merge` and `post-rewrite` restore the symlinks on every such event, and when a git event moves a recorded pointer between two refs they re-run `setup-submodules.sh --update`, re-run `pnpm sync:rules`, and warn if that submodule's `pnpm-lock.yaml` moved. A fresh clone or `git worktree add` (all-zero previous HEAD, so there is no pointer diff to gate on) runs the same setup unconditionally; it prompts for an ssh passphrase / host key only when stdin is a TTY and forces `--non-interactive` otherwise, so a scripted or IDE-driven checkout fails fast instead of hanging invisibly. Whether setup succeeds or fails, the workspace symlinks are restored and the checkout is never failed — a failure prints `this checkout is incomplete` and tells you to run `pnpm setup:submodules --bootstrap`. `setup-submodules.sh` refuses to detach a submodule carrying local work. The hooks do NOT detect drift on their own — a submodule sitting on stale contents with no git event triggers nothing.
@@ -58,7 +63,7 @@ Two scripts keep AI-agent integrations (`.claude/`, `.cursor/`, `.windsurf/`, et
 
 `pnpm sync:rules` chains into `sync:agents`, so you never need to call both manually. `postinstall` runs `sync:rules` automatically after `pnpm install`.
 
-**A README that lives in a private submodule (`apps/server`) is NEVER published as a rule here.** `crystal` is public and `scripts/sync-readme-rules.ts` runs automatically from `postinstall` and from the git hooks, so generating a rule from a private README would republish a private design into the public tree with nobody deciding to. The generator resolves each package directory and skips any that lands inside a submodule listed in `scripts/links.manifest.sh` (and deletes such a rule if an older run left one behind). The exclusion is derived, so another submodule would be covered by its manifest data line alone. When editing that README, the private repository is the only place the change lands — agents working in `apps/server` read the README directly.
+**A README that lives in a private submodule (`apps/server`, `packages/ai`, or `packages/ai-mcp`) is NEVER published as a rule here.** `crystal` is public and `scripts/sync-readme-rules.ts` runs automatically from `postinstall` and from the git hooks, so generating a rule from a private README would republish a private design into the public tree with nobody deciding to. The generator resolves each package directory and skips any that lands inside a submodule listed in `scripts/links.manifest.sh` (and deletes such a rule if an older run left one behind). The exclusion is derived, so another submodule would be covered by its manifest data line alone. When editing such a README, the private repository is the only place the change lands — agents working there read the README directly.
 
 For deeper context on how rules, skills, and instructions are authored and propagated across agent integrations, see the `oneagent` skill in `.oneagent/skills/oneagent/`.
 
