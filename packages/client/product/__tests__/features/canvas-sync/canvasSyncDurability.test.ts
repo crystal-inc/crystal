@@ -281,8 +281,19 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
       await moveInCrystal('Hero', 10, 10);
       expect(record().seatOrderVersion).toBe(1);
 
+      // Reconnecting while paused is still not a migration: no reconcile ran.
+      // Restart once more before Resume to prove the durable legacy marker was
+      // not consumed by the paused client's whole-file report.
+      harness.sync.pause(pairingId());
+      const paused = await reopen(legacyReversed);
+      await paused.client.pair('client');
+      await paused.bridge.settle();
+      expect(record().seatOrderVersion).toBe(1);
+
       const next = await reopen(legacyReversed);
       await next.client.pair('client');
+      await next.bridge.settle();
+      await next.sync.resume(pairingId());
       await next.bridge.settle();
 
       expect(childNames()).toEqual(['Title', 'Body', 'Footer']);
