@@ -14,8 +14,7 @@
  * leave its caller to invent the write, and that is how the second copy starts.
  */
 
-import type { BaseNode, CornerRadius, NodeComponents } from '@repo/engine/nodes';
-import { hasComponent } from '@repo/engine/nodes';
+import { hasComponent, type BaseNode, type CornerRadius, type NodeComponents } from '@repo/engine/nodes';
 import { isUniformValue, perCornerValue, uniformValue } from '@repo/shared';
 import { createColorStop, strokeScalarWidth, type Fill, type Paint, type Stroke } from '@repo/paint';
 import type {

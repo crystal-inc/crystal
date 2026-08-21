@@ -10,7 +10,7 @@
 
 import { devTrace, type DevTraceEvent } from '@repo/shared';
 import { CAPABILITIES } from '@crystal/universal-plugin';
-import { encodeFrame, LOCAL_BRIDGE_PORT } from '@repo/canvas-sync/protocol';
+import { encodeFrame, LOCAL_BRIDGE_PORT, type PageAdoption } from '@repo/canvas-sync/protocol';
 import type { SyncRecordStore } from '@repo/canvas-sync/record';
 import {
   createCanvasSyncSession,
@@ -20,7 +20,6 @@ import {
   type CanvasSyncReturnRequest,
   type SyncDocumentPort,
 } from '@repo/canvas-sync/session';
-import type { PageAdoption } from '@repo/canvas-sync/protocol';
 import type { LocalBridgeHostV1, LocalBridgePairingBurnV1 } from '@/platform';
 import { CRYSTAL_CAPABILITY_HOST } from './workspaceDocumentPort';
 

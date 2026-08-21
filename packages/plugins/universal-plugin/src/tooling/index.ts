@@ -8,7 +8,6 @@ export {
   projectHostManifest,
   type BuildHost,
   type FigmaDistributionProfile,
-  type FigmaDocumentAccess,
   type FigmaPluginIdStatus,
   type FigmaProjectionOptions,
   type HostManifestProjection,

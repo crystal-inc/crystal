@@ -701,6 +701,32 @@ describe('the port answers about the whole DOCUMENT, pages and all', () => {
       apply([{ kind: 'place', nodeId: hero.id, pageId: second, parentId: null, after: null }]),
     ).rejects.toThrow(/cross-page move/);
   });
+
+  it('refuses creates and placements under a node that cannot contain children', async () => {
+    const shape = await draw(rectangle('Shape'));
+    const child = await draw(rectangle('Child'));
+
+    await expect(
+      apply([
+        {
+          kind: 'create',
+          ref: 'ref-impossible-child',
+          nodeKind: 'rect',
+          pageId,
+          parentId: shape.id,
+          after: null,
+          componentId: null,
+          properties: { name: 'Impossible child', x: 0, y: 0, width: 10, height: 10 },
+        },
+      ]),
+    ).rejects.toThrow(/cannot create "Impossible child" under "Shape"/);
+    expect(graph().getChildren(shape.id)).toEqual([]);
+
+    await expect(
+      apply([{ kind: 'place', nodeId: child.id, pageId, parentId: shape.id, after: null }]),
+    ).rejects.toThrow(/cannot place "Child" under "Shape"/);
+    expect(graph().getNode(child.id)?.parentId).toBeNull();
+  });
 });
 
 describe('a whole subtree arriving in one frame', () => {

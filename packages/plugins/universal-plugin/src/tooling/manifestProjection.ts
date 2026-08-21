@@ -10,14 +10,6 @@ export type BuildHost = 'figma' | 'penpot';
  */
 export type FigmaDistributionProfile = 'development' | 'public-community';
 
-/**
- * Figma documents `dynamic-page` as the only accepted `documentAccess` value and
- * requires the field on every new plugin. The union exists so the caller states
- * the choice instead of the projection assuming it, and it grows if Figma ever
- * accepts a second value.
- */
-export type FigmaDocumentAccess = 'dynamic-page';
-
 /** The `networkAccess` block of a projected Figma manifest. */
 interface FigmaNetworkAccess {
   readonly allowedDomains: readonly string[];
@@ -34,7 +26,7 @@ export interface FigmaProjectionOptions {
   readonly pluginIdStatus: FigmaPluginIdStatus;
   readonly distribution: FigmaDistributionProfile;
   /** Defaults to `dynamic-page`. */
-  readonly documentAccess?: FigmaDocumentAccess;
+  readonly documentAccess?: 'dynamic-page';
   /**
    * Match patterns the plugin may reach in every artifact, unioned with the
    * canonical policy's origins. This is where a pattern the Crystal origin policy

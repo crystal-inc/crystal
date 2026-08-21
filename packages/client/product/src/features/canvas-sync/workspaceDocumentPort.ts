@@ -35,6 +35,7 @@ import { generateId } from '@repo/shared';
 import {
   createInstanceNode,
   createNode,
+  canAcceptChildInGraph,
   hasComponent,
   NODE_TYPES,
   readPlainText,
@@ -115,6 +116,30 @@ export const CRYSTAL_CAPABILITY_HOST = 'crystal';
  * upstream, with a reason.
  */
 const isNodeType = (kind: string): kind is NodeType => (NODE_TYPES as readonly string[]).includes(kind);
+
+function requireAcceptingParent(
+  graph: SceneGraphLike,
+  parentId: string | null,
+  child: BaseNode,
+  verb: 'create' | 'place',
+  requestedName?: string,
+): void {
+  if (parentId === null) return;
+  const parent = graph.getNode(parentId);
+  const childName = requestedName || child.name || child.id;
+  if (parent === undefined) {
+    throw new Error(`canvas sync cannot ${verb} "${childName}" under missing parent "${parentId}"`);
+  }
+  // A fresh node has not been attached yet, while component-set validation
+  // deliberately recognises a variant as local only when its parent link names
+  // that set. Validate the state the create is about to commit; an existing node
+  // keeps its current parent so moving a foreign variant into another set still
+  // refuses.
+  const candidate = verb === 'create' ? { ...child, parentId } : child;
+  if (!canAcceptChildInGraph(graph, parent, candidate)) {
+    throw new Error(`canvas sync cannot ${verb} "${childName}" under "${parent.name || parent.id}"`);
+  }
+}
 
 /**
  * The one scene-graph method the component writers need, named so they can be
@@ -1522,6 +1547,13 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
               const transform = transformFrom(operation.properties);
               const parent = resolve(operation.parentId);
               const node = bornAs(operation, transform, resolve(operation.componentId), graph);
+              requireAcceptingParent(
+                graph,
+                parent,
+                node,
+                'create',
+                typeof operation.properties.name === 'string' ? operation.properties.name : undefined,
+              );
               graph.addNode(node, parent, indexAfter(graph, parent, resolve(operation.after)));
               realOf.set(operation.ref, node.id);
               created.push({ ref: operation.ref, nodeId: node.id });
@@ -1567,6 +1599,9 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
                 );
               }
               const parent = resolve(operation.parentId);
+              const node = page.sceneGraph.getNode(operation.nodeId);
+              if (node === undefined) break;
+              requireAcceptingParent(page.sceneGraph, parent, node, 'place');
               page.sceneGraph.moveNode(
                 operation.nodeId,
                 parent,
