@@ -313,6 +313,14 @@ describe('canvas-sync Figma artifact', () => {
     expect(connected.slice(0, 1_200)).toContain("clientMessage('session.hello'");
   });
 
+  it('names why a self-rebuild has no pre-connect removal count', () => {
+    const ui = uiSource();
+
+    expect(ui).toMatch(
+      /Exact removal counts appear after you connect, because the plugin reads nothing from this\s+file until then\./,
+    );
+  });
+
   it('does not let a stored token skip the asking', () => {
     // Reopening the plugin brings the token back so a pairing can resume — but
     // the button still has to be pressed, and nothing is read before it is.

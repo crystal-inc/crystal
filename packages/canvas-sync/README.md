@@ -196,6 +196,14 @@ was added to the surface a hostile local page can reach. The button's label says
 session refuses on, because the one press whose effect is nothing must not look
 like the one press that destroys a file.
 
+The apparent count asymmetry on the client's own rebuild is deliberate and
+load-bearing. Counting removals requires reading that file. Opening or installing
+the plugin reads nothing until the person presses Connect, and an exact count is
+not grounds to move that consent boundary earlier. Before connection the panel
+therefore names the destructive effect and says when exact counts become
+available; after connection the measured adoption plan supplies them. The
+artifact test pins both the no-read-before-press gate and this explanation.
+
 **A refused answer is named, never silent.** A proposal outlives an answer that
 could not be acted on and carries the reason on `refusal`: a mode only the other
 side can agree to, a client no longer connected, a document closed since the

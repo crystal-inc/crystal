@@ -1,5 +1,6 @@
 export {
   createMemorySyncRecordStore,
+  CURRENT_SEAT_ORDER_VERSION,
   MAX_RECORD_NODES,
   MAX_RECORD_PAGES,
   MAX_RECORD_TEXT_LENGTH,

@@ -39,6 +39,8 @@ import { CAPABILITIES } from '@crystal/universal-plugin';
 import {
   SYNC_CAPABILITY_RIDES_ON,
   SYNC_CUT_CAPABILITIES,
+  SYNC_CUT_CAPABILITY_EXEMPTIONS,
+  SYNC_CUT_CAPABILITY_SURFACE,
 } from '../../src/capability/boundary';
 import {
   SYNC_BUILDABLE_KINDS,
@@ -260,6 +262,18 @@ describe('a carried property is read by at least one real port', () => {
 });
 
 describe('the two declaration tables say something checkable', () => {
+  it('routes every recorded cut to a designer or to one explicit exemption', () => {
+    const surfaced = new Set(SYNC_CUT_CAPABILITY_SURFACE.keys());
+    const exempted = new Set(SYNC_CUT_CAPABILITY_EXEMPTIONS.keys());
+
+    expect([...SYNC_CUT_CAPABILITIES.keys()].filter((method) => surfaced.has(method) === exempted.has(method))).toEqual([]);
+    expect([...surfaced, ...exempted].filter((method) => !SYNC_CUT_CAPABILITIES.has(method))).toEqual([]);
+  });
+
+  it('surfaces image bytes by name rather than implying an image hash carries the picture', () => {
+    expect(SYNC_CUT_CAPABILITY_SURFACE.get('runtime.image')).toBe('image bytes');
+  });
+
   it('every buildable kind is one the boundary reports carried', () => {
     // The set is a claim about this code, so it is checked against the registry
     // rather than trusted: a kind declared buildable whose capability the

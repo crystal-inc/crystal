@@ -22,6 +22,27 @@ function rect(id: string): BaseNode {
 }
 
 describe('history amendment receipts', () => {
+  it('records an already-applied sidecar without applying it twice', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'receipt-applied' });
+    const page = doc.getPages()[0]!;
+    const action = await new WorkspaceActionRunner(doc).run(
+      'Create node',
+      (mutation) => mutation.scene(page.id).addNode(rect('created')),
+    );
+    if (!action.ok) throw new Error('action failed');
+    const apply = vi.fn();
+    const revert = vi.fn();
+
+    doc.createHistoryReceipt(action.origin).recordApplied({ apply, revert });
+
+    expect(apply).not.toHaveBeenCalled();
+    await doc.undo.undoAsync();
+    expect(revert).toHaveBeenCalledOnce();
+    await doc.undo.redoAsync();
+    expect(apply).toHaveBeenCalledOnce();
+    await doc.destroy();
+  });
+
   it('keeps the exact history action visible while amendment sidecars run', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'receipt-history-action',

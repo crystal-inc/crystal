@@ -467,6 +467,33 @@ export const SYNC_CUT_CAPABILITIES: ReadonlyMap<string, string> = new Map(
   }),
 );
 
+/** Authored document cuts shown on both designer-facing pairing surfaces. */
+export const SYNC_CUT_CAPABILITY_SURFACE: ReadonlyMap<string, string> = new Map([
+  ['variables.createSet', 'variable collections'],
+  ['variables.set', 'variable values'],
+  ['runtime.image', 'image bytes'],
+  ['node.export.png', 'PNG export'],
+  ['node.export.jpg', 'JPEG export'],
+  ['node.export.svg', 'SVG export'],
+  ['node.export.pdf', 'PDF export'],
+]);
+
+/** Explicit reasons recorded cuts are not promises about portable content. */
+export const SYNC_CUT_CAPABILITY_EXEMPTIONS: ReadonlyMap<string, string> = new Map([
+  ['node.group', 'Grouping is represented by carried parent and sibling placement; showing it would report a loss twice.'],
+  ['node.ungroup', 'Ungrouping is represented by carried parent and sibling placement; showing it would report a loss twice.'],
+  ['node.renderedBounds', 'Rendered bounds are derived from carried authored geometry, not document content of their own.'],
+  ['selection.read', 'Selection is per-designer transient state, not content of either paired file.'],
+  ['pluginData.set', 'Pairing identity is Crystal bookkeeping and canvas sync deliberately writes no plugin data into the client file.'],
+  ['pluginData.shared.set', 'Shared plugin data is plugin bookkeeping, not canvas content the pairing promises to transfer.'],
+  ['runtime.events', 'The event subscription is transport machinery used by sync itself, not document content.'],
+  ['runtime.ui', 'The plugin panel is a sync control surface, not content of the paired file.'],
+  ['runtime.notify', 'A host notification is transient interface state, not content of the paired file.'],
+  ['runtime.viewport', 'The viewport belongs to the person at each tool and moving it remotely would be interference.'],
+  ['runtime.clientStorage', 'Client storage holds plugin-local bookkeeping, not content of the paired file.'],
+  ['runtime.fonts', 'Font loading is a host runtime service; authored text and style references are accounted for separately.'],
+]);
+
 /**
  * Why the boundary cut something, in the registry's own terms.
  *

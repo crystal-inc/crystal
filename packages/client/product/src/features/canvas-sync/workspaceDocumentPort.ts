@@ -24,6 +24,7 @@
 import {
   applyEditIntents,
   META,
+  META_UPDATED_AT,
   META_WORKSPACE_ID,
   META_WORKSPACE_NAME,
   WorkspaceActionRunner,
@@ -1406,19 +1407,33 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
 
       const created: SyncDocumentCreated[] = [];
       const createdPages: SyncDocumentCreatedPage[] = [];
+      const pageIdsBefore = doc.getPages().map((page) => page.id);
+      const deletedPageIds = pageOperations
+        .filter((operation) => operation.kind === 'delete-page')
+        .map((operation) => operation.pageId);
+      const pageHistoryBefore = doc.capturePageHistory(
+        [...pageIdsBefore, ...deletedPageIds],
+        deletedPageIds,
+      );
 
       // ONE labeled action for the whole frame — pages included. The other side
       // made one edit, so this side grows one undo entry.
       //
-      // TODO: The page half of that frame is NOT undone with it. Crystal's page
-      // registry is outside the UndoManager scope for every writer — `WorkspaceDoc`
-      // scopes each page's node map and never `yPages`, so the product's own Add
-      // Page button is not undoable either — which means an incoming frame that
-      // makes a page and draws on it spends its one entry on the content, and
-      // undoing leaves an empty page behind. Putting `yPages` in scope is a
-      // `@repo/workspace` decision with consequences well outside sync, so it is
-      // named here rather than taken.
-      const result = await runner.run(label, (mutation) => {
+      // Page registry changes travel as a sidecar on this exact action. `yPages`
+      // stays out of UndoManager scope because observing that ancestor changes
+      // SceneGraph event paths.
+      const result = await runner.run(label, (mutation, action) => {
+        if (pageOperations.length > 0) {
+          action.onRollback(() => {
+            const currentIds = doc.getPages().map((page) => page.id);
+            const current = doc.capturePageHistory([
+              ...currentIds,
+              ...pageIdsBefore,
+              ...createdPages.map((page) => page.pageId),
+            ]);
+            doc.ephemeralLive(() => doc.restorePageHistory(current, pageHistoryBefore));
+          });
+        }
         // Edit intents are planned against ONE page, so they are collected per
         // page rather than in one list that would then have to be told apart.
         const intentsByPage = new Map<string, EditIntent[]>();
@@ -1582,8 +1597,28 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         for (const [pageId, forPage] of intentsByPage) {
           if (forPage.length > 0) applyEditIntents(doc, mutation, { pageId, intents: forPage });
         }
+
+        if (pageOperations.length > 0) {
+          const meta = doc.ydoc.getMap<unknown>(META);
+          const previous = meta.get(META_UPDATED_AT);
+          const previousNumber = typeof previous === 'number' ? previous : 0;
+          doc.ydoc.transact(() => {
+            meta.set(META_UPDATED_AT, Math.max(Date.now(), previousNumber + 1));
+          }, doc);
+        }
       });
       if (!result.ok) throw new Error(`canvas sync could not apply a change: ${result.error.message}`);
+      if (pageOperations.length > 0) {
+        const pageIdsAfter = doc.getPages().map((page) => page.id);
+        const pageHistoryAfter = doc.capturePageHistory(
+          [...pageIdsBefore, ...pageIdsAfter],
+          createdPages.map((page) => page.pageId),
+        );
+        doc.createHistoryReceipt(result.origin).recordApplied({
+          apply: () => doc.restorePageHistory(pageHistoryBefore, pageHistoryAfter),
+          revert: () => doc.restorePageHistory(pageHistoryAfter, pageHistoryBefore),
+        });
+      }
       return { nodes: created, pages: createdPages };
     },
 

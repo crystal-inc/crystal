@@ -1960,7 +1960,7 @@ export async function run(universal: Universal): Promise<void> {
           ? ''
           : `${cut} element${cut === 1 ? '' : 's'} not carried:\n` +
             rejected.map((entry) => `• ${entry.name || entry.nodeKey} (${entry.kind}) — ${entry.detail}`).join('\n'),
-        cutProperties === '' ? '' : `Not carried on any element: ${cutProperties}.`,
+        cutProperties === '' ? '' : `Not carried by this pairing: ${cutProperties}.`,
         // The refusals this side produced, in this host's own words. Without
         // this line a write that could not land was invisible everywhere: the
         // cause was discarded here, and Crystal was told only "this document

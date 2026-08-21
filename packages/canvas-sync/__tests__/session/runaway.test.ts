@@ -103,7 +103,9 @@ function stubborn(document: FakeDocument) {
    * elements on it are cut with it. Both are real, and each needs the other out
    * of the way to be seen at all.
    */
-  const answer = async ({ pages = true }: { pages?: boolean } = {}): Promise<void> => {
+  const answer = async (
+    { pages = true, claimNodes = false }: { pages?: boolean; claimNodes?: boolean } = {},
+  ): Promise<void> => {
     const write = lastWrite(pushed);
     const asked = pages
       ? (write?.body.pages ?? []).flatMap((operation) =>
@@ -121,7 +123,13 @@ function stubborn(document: FakeDocument) {
           ...(write === undefined ? {} : { writeId: write.id }),
           observedAt: 200,
           applied: 0,
-          created: [],
+          created: claimNodes
+            ? (write?.body.operations ?? []).flatMap((operation) =>
+                operation.kind === 'create'
+                  ? [{ ref: operation.ref, nodeKey: `claimed-${operation.ref}` }]
+                  : [],
+              )
+            : [],
           createdPages: asked.map(({ ref }) => ({ ref, pageKey: `built-${ref}` })),
           rejected: [],
           rejectedPages: [],
@@ -141,6 +149,21 @@ function stubborn(document: FakeDocument) {
 }
 
 describe('an element the client keeps failing to make', () => {
+  it('does not believe a claimed creation absent from the reported file', async () => {
+    const harness = stubborn(fakeDocument([documentNode('doc-a', { properties: { name: 'Hero' } })]));
+    await harness.pair();
+    for (let round = 0; round < ROUNDS; round += 1) await harness.answer({ claimNodes: true });
+
+    const asked = harness
+      .writes()
+      .flatMap((body) => body.operations)
+      .filter((operation) => operation.kind === 'create').length;
+    expect(asked).toBe(MAX_CREATE_ATTEMPTS);
+    expect(harness.pairing().rejected.find((entry) => entry.name === 'Hero')?.reason).toBe(
+      'CreateAbandoned',
+    );
+  });
+
   it('is asked for a bounded number of times, and then named rather than asked again', async () => {
     const harness = stubborn(fakeDocument([documentNode('doc-a', { properties: { name: 'Hero' } })]));
     await harness.pair();

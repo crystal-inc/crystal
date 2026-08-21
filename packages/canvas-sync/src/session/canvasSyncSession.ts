@@ -67,6 +67,8 @@
 import {
   createCapabilityBoundary,
   describeVerdict,
+  SYNC_CUT_CAPABILITIES,
+  SYNC_CUT_CAPABILITY_SURFACE,
   SYNC_PAGE_STRUCTURE,
   type CapabilityRow,
   type SyncCapabilityBoundary,
@@ -118,6 +120,7 @@ import {
   type SyncRejection,
 } from '../reconcile';
 import {
+  CURRENT_SEAT_ORDER_VERSION,
   pairingRecordKey,
   readStoredPairings,
   parseFileLink,
@@ -600,6 +603,8 @@ interface Pairing {
   readonly documentId: string;
   readonly mapping: Mapping;
   readonly boundary: SyncCapabilityBoundary;
+  /** One reconnect-only migration for records written before create seating was fixed. */
+  seatOrderVersion: 1 | typeof CURRENT_SEAT_ORDER_VERSION;
   /** The credential the client authenticated with, or `null` before it returns. */
   sessionToken: string | null;
   /** Nothing is applied and nothing is sent while this holds. */
@@ -1289,7 +1294,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       if (counterpart === undefined) continue;
       const nodeId = pairing.mapping.documentOfSync.get(node.nodeKey);
       const held = nodeId === undefined ? undefined : pairing.nodeSync.get(nodeId);
-      nodes.push(held?.isSynchronized[pairing.target] === true ? node : counterpart);
+      if (held?.isSynchronized[pairing.target] !== true) {
+        nodes.push(counterpart);
+        continue;
+      }
+      nodes.push(
+        pairing.seatOrderVersion < CURRENT_SEAT_ORDER_VERSION
+          ? { ...node, pageKey: counterpart.pageKey, parentKey: counterpart.parentKey, index: counterpart.index }
+          : node,
+      );
     }
 
     // PAGES take the document's reading, always, and the difference from the
@@ -1603,6 +1616,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     if (pairings.get(pairing.pairingId) !== pairing) return;
     const record: StoredPairing = {
       version: STORED_PAIRING_VERSION,
+      seatOrderVersion: CURRENT_SEAT_ORDER_VERSION,
       documentId: pairing.documentId,
       target: pairing.target,
       fileKey: pairing.fileKey,
@@ -2652,6 +2666,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       const verdict = boundary.structure(change);
       return verdict.carried ? [] : [{ property: STRUCTURE_NAMES[change], detail: describeVerdict(verdict) }];
     }),
+    ...[...SYNC_CUT_CAPABILITY_SURFACE].map(([method, property]) => ({
+      property,
+      detail: SYNC_CUT_CAPABILITIES.get(method)!,
+    })),
   ];
 
   /**
@@ -2704,7 +2722,10 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // record is what says who moved what while Crystal was closed — see
     // `resumeBaseline`. A pairing that has been running all along keeps the
     // baseline it earned.
-    if (pairing.clientState === null) pairing.baseline = resumeBaseline(pairing, clientState);
+    if (pairing.clientState === null) {
+      pairing.baseline = resumeBaseline(pairing, clientState);
+      pairing.seatOrderVersion = CURRENT_SEAT_ORDER_VERSION;
+    }
     bindToken(pairing, sessionToken);
     // A whole-file report is a settled state by construction, and a returning
     // client cannot be mid-gesture as far as this pairing is concerned: whatever
@@ -3037,6 +3058,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentId: file.id,
       mapping,
       boundary,
+      seatOrderVersion: CURRENT_SEAT_ORDER_VERSION,
       // Both sides start from nothing agreed. The adoption pass below is what
       // turns that into a full correspondence, by building one side from the
       // other rather than by matching them up — which is the whole of page
@@ -3481,8 +3503,12 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       // counting towards a bound on a loop that plainly settled.
       noteCreated(pairing.outstanding, created.ref);
     }
+    const reportedNodeKeys = new Set(message.body.nodes.map((node) => node.nodeKey));
     for (const created of message.body.created) {
       if (!awaitingNode(pairing.outstanding, created.ref)) continue;
+      // A creation exists only when the claim and the client's whole-file
+      // report agree; otherwise a broken client can reset this retry forever.
+      if (!reportedNodeKeys.has(created.nodeKey)) continue;
       if (clientKeyIsSpokenFor(pairing.mapping.syncOfClient.get(created.nodeKey), created.ref)) continue;
       bindClientTo(pairing.mapping, created.ref, created.nodeKey);
       noteCreated(pairing.outstanding, created.ref);
@@ -3615,6 +3641,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       documentId: stored.documentId,
       mapping,
       boundary,
+      seatOrderVersion: stored.seatOrderVersion,
       // Not stored, and deliberately: the record holds the CORRESPONDENCE two
       // files built, not the history of how they came to have one. A plan read
       // back after a restart would report counts measured against a state

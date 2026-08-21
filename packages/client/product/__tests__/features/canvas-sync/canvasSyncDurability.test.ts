@@ -54,7 +54,11 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
     return { doc, bridge, sync, pageId };
   };
 
-  const client = (bridge: FakeLocalBridge, connectionId: string): FakeCanvasClient =>
+  const client = (
+    bridge: FakeLocalBridge,
+    connectionId: string,
+    nodes: Record<string, Partial<ClientNode>> = PAGE,
+  ): FakeCanvasClient =>
     fakeCanvasClient({
       bridge,
       connectionId,
@@ -66,7 +70,7 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
       fileUrl: FIGMA_URL,
       pageKey: 'client-page-1',
       pageName: 'Cover',
-      nodes: PAGE,
+      nodes,
     });
 
   beforeEach(async () => {
@@ -164,7 +168,7 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
 
   describe('a pairing that survives closing Crystal', () => {
     /** Tear the document down and open a fresh one from its persisted state. */
-    const reopen = async (): Promise<Harness> => {
+    const reopen = async (nodes: Record<string, Partial<ClientNode>> = PAGE): Promise<Harness> => {
       const update = Y.encodeStateAsUpdate(harness.doc.ydoc);
       await harness.sync.stop();
       await harness.doc.destroy();
@@ -177,7 +181,7 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
       open = [reopened];
       const wired = wire(reopened);
       await wired.sync.start();
-      const next: Harness = { ...wired, client: client(wired.bridge, 'c2') };
+      const next: Harness = { ...wired, client: client(wired.bridge, 'c2', nodes) };
       harness = next;
       return next;
     };
@@ -239,6 +243,54 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
       // Recorded as agreed when Crystal closed, so the difference can only be
       // the client's — and it lands.
       expect(built('Badge').components.transform).toMatchObject({ x: 700, y: 700 });
+    });
+
+    it('does not adopt the reversed child order held by a client created before the seat fix', async () => {
+      await harness.client.create('fig-card', { kind: 'frame', index: 2, properties: { name: 'Card' } });
+      for (const [index, name] of ['Title', 'Body', 'Footer'].entries()) {
+        await harness.client.create(`fig-${name.toLowerCase()}`, {
+          parentKey: 'fig-card', index, properties: { name },
+        });
+      }
+      await harness.bridge.settle();
+
+      const records = canvasSyncRecordsFor(harness.doc);
+      const [storedEntry] = [...records.read()];
+      if (storedEntry === undefined) throw new Error('the pairing wrote no record');
+      const [recordKey, stored] = storedEntry;
+      const { seatOrderVersion: _current, ...legacy } = stored as StoredPairing;
+      records.write(recordKey, legacy);
+
+      const card = built('Card');
+      const childNames = (): readonly string[] =>
+        graph().getChildIds(card.id).map((id) => graph().getNode(id)?.name ?? '');
+      expect(childNames()).toEqual(['Title', 'Body', 'Footer']);
+
+      const legacyReversed = {
+        ...PAGE,
+        'fig-card': { kind: 'frame', index: 2, properties: { name: 'Card' } },
+        'fig-title': { parentKey: 'fig-card', index: 2, properties: { name: 'Title' } },
+        'fig-body': { parentKey: 'fig-card', index: 1, properties: { name: 'Body' } },
+        'fig-footer': { parentKey: 'fig-card', index: 0, properties: { name: 'Footer' } },
+      } satisfies Record<string, Partial<ClientNode>>;
+      const next = await reopen(legacyReversed);
+      await next.client.pair('client');
+      await next.bridge.settle();
+
+      expect(childNames()).toEqual(['Title', 'Body', 'Footer']);
+      expect(record().seatOrderVersion).toBe(2);
+
+      const genuinelyReordered = {
+        ...legacyReversed,
+        'fig-title': { parentKey: 'fig-card', index: 1, properties: { name: 'Title' } },
+        'fig-body': { parentKey: 'fig-card', index: 0, properties: { name: 'Body' } },
+        'fig-footer': { parentKey: 'fig-card', index: 2, properties: { name: 'Footer' } },
+      } satisfies Record<string, Partial<ClientNode>>;
+      const afterMigration = await reopen(genuinelyReordered);
+      await afterMigration.client.pair('client');
+      await afterMigration.bridge.settle();
+
+      expect(childNames()).toEqual(['Body', 'Title', 'Footer']);
     });
 
     describe('coming back is one press in Crystal', () => {
