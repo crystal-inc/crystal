@@ -12,11 +12,16 @@ interface DraggableRowProps {
    */
   dataAttribute: string;
   /**
-   * Optional indent level for the drop indicator (layer tree). When set,
-   * drop lines push in by `depth * 16 + 8` px on the left to align with
-   * the row's nested visual indentation.
+   * Optional left indent for the drop indicator, in pixels — where the row's
+   * own content starts (the layer tree passes `layerRowIndent(depth)`), so the
+   * line begins under the row it will land beside rather than under the box.
+   *
+   * The number rather than a depth: how a tree turns depth into pixels is the
+   * tree's rule, and a shared row wrapper restating it is a second copy that
+   * only looks right until one of them changes. Omit for flat lists (pages,
+   * sets), which take the same inset on both sides.
    */
-  depth?: number;
+  indent?: number;
   /** Extra wrapper class names — typically margins (e.g. page rows use `mx-2`). */
   className?: string;
   insertLineBefore?: boolean;
@@ -26,7 +31,7 @@ interface DraggableRowProps {
 
 /**
  * Shared draggable wrapper used by every list-row drag UX in the app:
- * layer tree rows, page rows, variable-set rows. All three previously had
+ * layer tree rows, page rows, token-set rows. All three previously had
  * near-identical clones; this single component subsumes them.
  *
  * Renders a wrapper `<div>` that:
@@ -44,7 +49,7 @@ interface DraggableRowProps {
 export function DraggableRow({
   id,
   dataAttribute,
-  depth,
+  indent,
   className,
   insertLineBefore,
   insertLineAfter,
@@ -58,29 +63,29 @@ export function DraggableRow({
       {...{ [dataAttribute]: id }}
       className={cn('relative', (isDragging || isGroupMember) && 'opacity-40', className)}
     >
-      {insertLineBefore && <DropLine position="top" depth={depth} />}
+      {insertLineBefore && <DropLine position="top" indent={indent} />}
       {children}
-      {insertLineAfter && <DropLine position="bottom" depth={depth} />}
+      {insertLineAfter && <DropLine position="bottom" indent={indent} />}
     </div>
   );
 }
 
 interface DropLineProps {
   position: 'top' | 'bottom';
-  /** Indent in tree-row units. Omit for flat lists (pages, sets). */
-  depth?: number;
+  /** Left indent in pixels. Omit for flat lists (pages, sets). */
+  indent?: number;
 }
 
-function DropLine({ position, depth }: DropLineProps) {
-  const hasDepth = depth !== undefined;
+function DropLine({ position, indent }: DropLineProps) {
+  const indented = indent !== undefined;
   return (
     <div
       className={cn(
         'absolute h-0.5 pointer-events-none',
-        hasDepth ? 'left-0 right-0' : 'left-2 right-2',
+        indented ? 'left-0 right-0' : 'left-2 right-2',
         position === 'top' ? '-top-px' : '-bottom-px',
       )}
-      style={hasDepth ? { marginLeft: depth * 16 + 8, marginRight: 8 } : undefined}
+      style={indented ? { marginLeft: indent, marginRight: 8 } : undefined}
     >
       <div className="absolute inset-0 bg-primary rounded-full" />
       <div className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full border-2 border-primary bg-transparent" />

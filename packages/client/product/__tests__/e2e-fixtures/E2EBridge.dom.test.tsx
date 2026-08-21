@@ -176,7 +176,10 @@ describe('E2EBridge', () => {
     act(() =>
       useCanvasViewportSizeStore
         .getState()
-        .setVisible({ x: 6, y: 42, width: 1188, height: 752 }),
+        .setVisible(
+          { x: 6, y: 42, width: 1188, height: 752 },
+          { x: 6, y: 42, width: 1188, height: 752 },
+        ),
     );
 
     expect(JSON.parse(geometry.getAttribute('value') ?? '')).toEqual({

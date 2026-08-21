@@ -174,7 +174,7 @@ export function createRasterizerRequestWithImages() {
   }
   const snapshot = encodeNativeSceneSnapshot(graph, [root.id]);
   const resources = createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [],
     images: imageIds.map((id, index) => ({
       id,
@@ -183,10 +183,10 @@ export function createRasterizerRequestWithImages() {
       height: index + 2,
       bytes: [index + 1, index + 2],
     })),
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
   return {
     materialization: {
@@ -219,7 +219,7 @@ export function createRasterizerRequest(
   }
   const snapshot = encodeNativeSceneSnapshot(graph, rootIds);
   const resources = createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [
       {
         id: 'font',
@@ -230,10 +230,10 @@ export function createRasterizerRequest(
       },
     ],
     images: [],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
   return {
     materialization: {

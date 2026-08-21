@@ -19,7 +19,7 @@
                 "type": "fontFamily",
                 "attrs": {
                   "value": "Inter",
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],
@@ -32,7 +32,7 @@
                 "type": "fontFamily",
                 "attrs": {
                   "value": "Courier",
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],

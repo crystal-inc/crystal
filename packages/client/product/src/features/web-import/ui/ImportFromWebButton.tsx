@@ -165,7 +165,6 @@ export function ImportFromWebButton({
         onClose={handleClose}
         ariaLabel='Import from website'
         closeOnOutsideClick
-        glass={false}
         className='w-[440px] max-w-[calc(100vw-2rem)] p-0'
       >
         <div className='flex items-center justify-between px-5 py-4 border-b border-[var(--panel-separator)]'>

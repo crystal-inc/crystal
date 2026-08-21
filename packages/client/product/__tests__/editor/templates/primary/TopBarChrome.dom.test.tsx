@@ -81,7 +81,7 @@ describe('primary editor top-bar chrome', () => {
   });
 
   it('renders nothing while no view is surfaced at window level', () => {
-    // Variables switches what the panel SHOWS, so it lives in the panel's own
+    // Tokens switches what the panel SHOWS, so it lives in the panel's own
     // nav; Assets and Plugins do not ship. An empty cluster must collapse
     // rather than hold its place in the trailing row's layout.
     const { container } = render(<TopBarResources />);

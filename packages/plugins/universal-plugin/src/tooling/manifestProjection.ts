@@ -106,8 +106,8 @@ export type HostManifestProjection =
 const PENPOT_PERMISSIONS = {
   'document.read': ['content:read'],
   'document.write': ['content:write'],
-  'variables.read': ['library:read'],
-  'variables.write': ['library:write'],
+  'tokens.read': ['library:read'],
+  'tokens.write': ['library:write'],
   'pluginData.private': ['content:write'],
   'pluginData.shared': ['content:write'],
   clientStorage: ['allow:localstorage'],

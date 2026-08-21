@@ -1,11 +1,11 @@
 import {
-  resolveVariableValue,
+  resolveTokenValue,
   hasParts,
   hasSource,
-  type AnyVariableValue,
-  type VariableType,
-  type VariableResolutionContextInput,
-} from '@repo/engine/variables';
+  type TokenValue,
+  type TokenSourceGrammar,
+  type TokenResolutionContextInput,
+} from '@repo/engine/tokens';
 import { formatResolved, hasRefOrExpression } from './format';
 
 export interface ResolveResult {
@@ -17,19 +17,19 @@ export interface ResolveResult {
  * Return true when a token has a source that contains references or expressions,
  * meaning it needs resolution to display a concrete value.
  */
-function valueNeedsResolution(value: AnyVariableValue): boolean {
+function valueNeedsResolution(value: TokenValue): boolean {
   if (hasParts(value)) return false;
   if (hasSource(value)) return hasRefOrExpression(value.source);
   return false;
 }
 
-/** Resolve an AnyVariableValue for display. Returns formatted text + error flag, or null if no resolution needed. */
+/** Resolve an TokenValue for display. Returns formatted text + error flag, or null if no resolution needed. */
 export function resolveToDisplay(
-  value: AnyVariableValue,
-  context: VariableResolutionContextInput,
+  value: TokenValue,
+  context: TokenResolutionContextInput,
 ): ResolveResult | null {
   if (!valueNeedsResolution(value)) return null;
-  const result = resolveVariableValue(value, value.type, context);
+  const result = resolveTokenValue(value, value.type, context);
   if (result.kind !== 'Resolved') return { text: 'unresolved', error: true };
   return { text: formatResolved(result.value), error: false };
 }
@@ -37,14 +37,18 @@ export function resolveToDisplay(
 /** Resolve raw text (with potential {refs}) for preview hints. Returns null if no resolution needed. */
 export function resolveRawTextToDisplay(
   text: string,
-  variableType: VariableType,
-  context: VariableResolutionContextInput,
+  tokenType: TokenSourceGrammar,
+  context: TokenResolutionContextInput,
 ): ResolveResult | null {
   if (!hasRefOrExpression(text)) return null;
 
   // Build a synthetic value for the text and attempt resolution
-  const syntheticValue = { type: variableType, source: text } as AnyVariableValue;
-  const result = resolveVariableValue(syntheticValue, variableType, context);
+  const syntheticValue = { type: tokenType, source: text } as TokenValue;
+  const result = resolveTokenValue(
+    syntheticValue,
+    syntheticValue.type,
+    context,
+  );
   if (result.kind !== 'Resolved') return { text: 'unresolved', error: true };
 
   return { text: formatResolved(result.value), error: false };

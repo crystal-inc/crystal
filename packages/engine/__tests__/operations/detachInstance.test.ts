@@ -360,7 +360,7 @@ describe('detachInstanceInPlace', () => {
             marks: [
               {
                 type: 'fontSize',
-                attrs: { value: 24, variableRef: null },
+                attrs: { value: 24, tokenRef: null },
               },
             ],
           },
@@ -422,7 +422,7 @@ describe('detachInstanceInPlace', () => {
               marks: [
                 {
                   type: 'fontSize',
-                  attrs: { value: 24, variableRef: null },
+                  attrs: { value: 24, tokenRef: null },
                 },
               ],
             },

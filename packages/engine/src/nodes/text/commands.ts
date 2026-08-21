@@ -27,14 +27,14 @@ export type ParagraphAlign = 'left' | 'center' | 'right' | 'justify';
 function setMarkValue(
   fragmentResolver: () => Y.XmlFragment | null,
   markType: MarkType,
-  attrs: { value: unknown; variableRef?: string | null },
+  attrs: { value: unknown; tokenRef?: string | null },
 ): Command {
   return (state) => {
     const fragment = fragmentResolver();
     if (!fragment) return false;
     const { from, to } = state.selection;
     applyMarkToYFragment(fragment, markType.name, attrs.value, {
-      variableRef: attrs.variableRef ?? null,
+      tokenRef: attrs.tokenRef ?? null,
       range: { from, to },
     });
     return true;

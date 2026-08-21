@@ -14,6 +14,42 @@ export interface RebuiltE2EScenario {
   readonly pageIds: ReadonlyMap<string, string>;
   readonly activePageId: string;
   readonly sceneFingerprints: ReadonlyMap<string, string>;
+  readonly tokenFingerprint: string;
+}
+
+/** The Token domain a scenario is entitled to see: its Sets, and the Themes and
+ *  Groups that decide which of them a path resolves in. Recorded at rebuild and
+ *  checked again at validation, so anything an earlier scenario left behind is
+ *  named where it happened rather than misread as a broken apply five tests
+ *  later. */
+interface TokenDomainReads {
+  getSets(): ReadonlyMap<string, { readonly id: string; readonly name: string }>;
+  getTokenThemes(): ReadonlyMap<
+    string,
+    { readonly id: string; readonly name: string }
+  >;
+  getTokenThemeGroups(): ReadonlyMap<
+    string,
+    { readonly id: string; readonly name: string }
+  >;
+  getActiveTokenThemes(): ReadonlyMap<string, string>;
+}
+
+export function tokenDomainFingerprint(tokens: TokenDomainReads): string {
+  return JSON.stringify({
+    sets: [...tokens.getSets().values()]
+      .map((set) => `${set.id}:${set.name}`)
+      .sort(),
+    themes: [...tokens.getTokenThemes().values()]
+      .map((theme) => `${theme.id}:${theme.name}`)
+      .sort(),
+    groups: [...tokens.getTokenThemeGroups().values()]
+      .map((group) => `${group.id}:${group.name}`)
+      .sort(),
+    active: [...tokens.getActiveTokenThemes().entries()]
+      .map(([groupId, themeId]) => `${groupId}=${themeId}`)
+      .sort(),
+  });
 }
 
 function serializeNode(node: BaseNode): unknown {
@@ -75,10 +111,32 @@ function reconcilePages(
   return pageIds;
 }
 
-function clearVariables(mutation: WorkspaceMutationContext): void {
-  const variables = mutation.variables();
-  for (const setId of [...variables.getSets().keys()]) {
-    variables.removeSet(setId);
+/**
+ * Take the WHOLE Token domain back to empty — Sets, Token Themes, and the
+ * Groups that hold them.
+ *
+ * The Sets alone are not the whole of it. A Token Theme decides WHICH Set a
+ * path resolves in, and the Group holds the one that is active, so a Theme
+ * surviving into the next scenario keeps answering lookups that scenario never
+ * asked it — and a Theme naming Sets that have just been removed answers with
+ * nothing at all, leaving every freshly seeded Set out of the resolution
+ * context. The symptom is silent and looks nothing like its cause: a Token
+ * applies, the binding is written, and the property simply keeps its old value.
+ *
+ * Groups go first: removing a Group is what drops its active choice, so
+ * clearing them before the Themes leaves no entry pointing at a Theme that is
+ * about to disappear.
+ */
+function clearTokens(mutation: WorkspaceMutationContext): void {
+  const tokens = mutation.tokens();
+  for (const groupId of [...tokens.getTokenThemeGroups().keys()]) {
+    tokens.removeTokenThemeGroup(groupId);
+  }
+  for (const themeId of [...tokens.getTokenThemes().keys()]) {
+    tokens.removeTokenTheme(themeId);
+  }
+  for (const setId of [...tokens.getSets().keys()]) {
+    tokens.removeSet(setId);
   }
 }
 
@@ -102,8 +160,8 @@ export function rebuildE2EScenario(
     pages.set(definition.key, scene);
   }
 
-  clearVariables(mutation);
-  entry.build({ pages, variables: mutation.variables() });
+  clearTokens(mutation);
+  entry.build({ pages, tokens: mutation.tokens() });
 
   const activePageId = pageIds.get(entry.activePageKey);
   if (!activePageId) {
@@ -117,5 +175,6 @@ export function rebuildE2EScenario(
     sceneFingerprints: new Map(
       [...pages].map(([key, graph]) => [key, sceneFingerprint(graph)]),
     ),
+    tokenFingerprint: tokenDomainFingerprint(mutation.tokens()),
   };
 }

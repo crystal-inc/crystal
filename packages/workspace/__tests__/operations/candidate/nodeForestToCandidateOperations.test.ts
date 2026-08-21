@@ -20,7 +20,7 @@ describe("nodeForestToCandidateOperations", () => {
           {
             text: "Hello",
             marks: [
-              { type: "fontWeight", attrs: { value: 700, variableRef: null } },
+              { type: "fontWeight", attrs: { value: 700, tokenRef: null } },
             ],
           },
         ],

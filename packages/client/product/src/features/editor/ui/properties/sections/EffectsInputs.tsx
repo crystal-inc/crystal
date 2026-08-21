@@ -78,9 +78,19 @@ export function EffectsInputs({
       }
     >
       <Properties.Stack>
+        {/* Index key (deliberately NOT `referenceId ?? i`) — the same reasoning
+            FillInputs and StrokeInputs already record: an effect gains its
+            `referenceId` mid-session, the first time a Token is bound to any of
+            its fields, so a referenceId-derived key FLIPS exactly then →
+            remount → the row's `expanded` state resets → the parameters
+            collapse, taking the binding readouts of the very Token that was
+            just applied with them. `referenceId` is owned by the binding
+            subsystem (not stable, not present at creation), so it can't be the
+            key. Trade-off: a middle removal briefly bleeds transient row-local
+            UI state onto the shifted item, never data. */}
         {effects.map((effect, i) => (
           <EffectRow
-            key={effect.referenceId ?? i}
+            key={i}
             nodeId={nodeId}
             index={i}
             effect={effect}

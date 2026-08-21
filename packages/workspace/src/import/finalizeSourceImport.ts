@@ -4,7 +4,7 @@
  * Every importer (svg / figma / web) normalizes its native output into ONE
  * off-document {@link SourceImportIR}; this function is the single place that
  * validates that IR and applies it to a live `WorkspaceDoc` as one atomic,
- * undoable action. It mirrors the variable store's
+ * undoable action. It mirrors the token store's
  * "validate a complete plan off-document, then apply in one transaction" model
  * (`preflightCompleteImportPlan` → `applyImportPlan`), one layer up at the
  * scene-node level.

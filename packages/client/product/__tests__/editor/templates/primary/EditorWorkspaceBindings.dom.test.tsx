@@ -39,8 +39,30 @@ const bootstrap = vi.hoisted(() => ({
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
+vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
+  // This file is about where the shell puts its chrome. The Tokens module reads
+  // the Token store, which these tests deliberately do not stand up.
+  CanvasTokensModule: () => null,
+}));
+vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
+  // The canvas column reads the same store for itself now: a module with
+  // nothing to scale offers no rule, and only the Token store knows whether
+  // there is anything in it. An empty answer is the honest one for a shell
+  // with no document — everything else in the barrel stays real.
+  ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
+  useActiveSetApplicableTokens: () => ({
+    setName: null,
+    tokens: [],
+    applicable: false,
+    emptyReason: 'no-sets' as const,
+  }),
+}));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   WorkspaceDocProvider: ({ children }: { children: ReactNode }) => children,
+  // The shell holds no document here, but chrome inside it reads the open
+  // workspace's identity to scope per-document preferences (the canvas
+  // column's module heights). Its id is all any of them needs.
+  useWorkspaceDoc: () => ({ id: 'workspace-1' }),
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
   WorkspaceSurfaceProvider: ({ children }: { children: ReactNode }) => children,
@@ -52,6 +74,8 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorContent: () => 'selection',
   usePages: () => ({ pages: [], activePageId: null }),
   useSceneRootIds: () => [],
+  useCanvasTokensRequested: () => false,
+  useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
 }));
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({
@@ -86,24 +110,6 @@ vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
 vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => null,
 }));
-vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
-  ModeSwitcher: () => null,
-}));
-vi.mock('@/features/variables/manager/components/VariableManager', () => ({
-  VariableManager: () => null,
-}));
-vi.mock(
-  '@/features/variables/manager/hooks/useVariableManagerVisibility',
-  () => ({
-    VariableManagerVisibilityProvider: ({
-      children,
-    }: {
-      children: ReactNode;
-    }) => children,
-    useVariableManagerVisibilityValue: () => ({}),
-  }),
-);
-
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 
 const workspaceId = 'workspace-1';

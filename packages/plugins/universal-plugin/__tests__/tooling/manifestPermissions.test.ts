@@ -123,8 +123,8 @@ describe('the gate did not close a door that was open', () => {
         manifestDeclaring([
           'document.read',
           'document.write',
-          'variables.read',
-          'variables.write',
+          'tokens.read',
+          'tokens.write',
           'pluginData.private',
           'pluginData.shared',
           'clientStorage',

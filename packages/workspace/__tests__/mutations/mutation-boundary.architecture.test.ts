@@ -13,7 +13,7 @@
  * logical-action boundary is `WorkspaceActionRunner`; the low-level atomic
  * mechanism (`src/atomic/`) and the runner (`src/mutations/`) are the only
  * production homes of `WorkspaceDoc.atomic` / `attachAtomic`. Every UI, renderer,
- * operation, import, plugin, and variable writer commits through the runner.
+ * operation, import, plugin, and token writer commits through the runner.
  *
  * Precedent in this program: the plugin-network transport is guarded by an
  * architecture test forbidding ambient network access. This is the same spirit,
@@ -24,7 +24,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../');
+const REPO_ROOT = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../../',
+);
 
 /** Directory names never scanned (non-production or harness). */
 const SKIP_DIRS = new Set([
@@ -80,7 +83,8 @@ function walk(dir: string, out: string[]): void {
     const full = join(dir, name);
     const st = statSync(full);
     if (st.isDirectory()) walk(full, out);
-    else if (/\.(ts|tsx)$/.test(name) && !/\.test\.(ts|tsx)$/.test(name)) out.push(full);
+    else if (/\.(ts|tsx)$/.test(name) && !/\.test\.(ts|tsx)$/.test(name))
+      out.push(full);
   }
 }
 
@@ -102,7 +106,8 @@ function stripComments(src: string): string {
     .replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 }
 
-const rel = (abs: string): string => relative(REPO_ROOT, abs).split('\\').join('/');
+const rel = (abs: string): string =>
+  relative(REPO_ROOT, abs).split('\\').join('/');
 
 const FILES = productionFiles();
 
@@ -110,7 +115,10 @@ interface Cached {
   path: string;
   code: string;
 }
-const CACHE: Cached[] = FILES.map((path) => ({ path: rel(path), code: stripComments(readFileSync(path, 'utf8')) }));
+const CACHE: Cached[] = FILES.map((path) => ({
+  path: rel(path),
+  code: stripComments(readFileSync(path, 'utf8')),
+}));
 
 function violators(
   predicate: (entry: Cached) => boolean,
@@ -118,7 +126,8 @@ function violators(
 ): string[] {
   return CACHE.filter(
     (entry) =>
-      predicate(entry) && !authorizedPrefixes.some((prefix) => entry.path.startsWith(prefix)),
+      predicate(entry) &&
+      !authorizedPrefixes.some((prefix) => entry.path.startsWith(prefix)),
   )
     .map((entry) => entry.path)
     .sort();
@@ -151,23 +160,24 @@ describe('mutation boundary architecture invariant', () => {
   it('never registers or references a retired geometry system', () => {
     // Replaced by the single `SceneGeometryProjection`. These names must not
     // reappear anywhere in production.
-    const retired = /\b(AutoLayoutSystem|BoundsFitSystem|ConstraintsSystem|TextAutoResizeSystem)\b/;
+    const retired =
+      /\b(AutoLayoutSystem|BoundsFitSystem|ConstraintsSystem|TextAutoResizeSystem)\b/;
     const found = violators((e) => retired.test(e.code), []);
     expect(found).toEqual([]);
   });
 
   it('reaches the raw CRDT write primitive (`transact`) only from storage owners', () => {
     // The raw `transact(ydoc, origin, fn)` — the only thing that writes Yjs
-    // document maps directly — stays inside the scene / variable / doc storage
+    // document maps directly — stays inside the scene / token / doc storage
     // implementation (+ each package's own public barrel). No UI, renderer,
     // plugin, or import call site touches it.
     const importsRawTransact = (code: string): boolean =>
-      /import\s*(type\s*)?\{[^}]*\btransact\b[^}]*\}\s*from\s*['"](@repo\/engine\/scene|@repo\/engine\/variables|\.\.?(\/[^'"]*)?\/(crdt\/)?transact)['"]/.test(
+      /import\s*(type\s*)?\{[^}]*\btransact\b[^}]*\}\s*from\s*['"](@repo\/engine\/scene|@repo\/engine\/tokens|\.\.?(\/[^'"]*)?\/(crdt\/)?transact)['"]/.test(
         code,
       );
     const found = violators((e) => importsRawTransact(e.code), [
       'packages/engine/src/scene/',
-      'packages/engine/src/variables/',
+      'packages/engine/src/tokens/',
       'packages/engine/src/crdt/',
       'packages/engine/src/index.ts',
       'packages/workspace/src/doc/',
@@ -182,7 +192,10 @@ describe('mutation boundary architecture invariant', () => {
     const localScene = CACHE.find(
       (e) => e.path === 'packages/engine/src/scene/LocalScene.ts',
     );
-    expect(localScene, 'LocalScene.ts must exist under the scanned surface').toBeDefined();
+    expect(
+      localScene,
+      'LocalScene.ts must exist under the scanned surface',
+    ).toBeDefined();
     const ambientPublicMethod =
       /^ {2}(addNode|removeNode|override|reparent|reorder|hide|setEnabled|clear|setLocalPreview)\s*\(/m;
     expect(ambientPublicMethod.test(localScene!.code)).toBe(false);
@@ -198,7 +211,10 @@ describe('mutation boundary architecture invariant', () => {
     // runner is the only public labeled-action boundary" is convention, not
     // enforced.
     const found = violators(
-      (e) => /\b(atomicWithStackItemMeta|atomicWithPreSelectionSnapshot)\s*\(/.test(e.code),
+      (e) =>
+        /\b(atomicWithStackItemMeta|atomicWithPreSelectionSnapshot)\s*\(/.test(
+          e.code,
+        ),
       [
         'packages/workspace/src/atomic/',
         'packages/client/product/src/features/editor/core/workspace/atomicWithPreSelectionSnapshot.ts',
@@ -206,5 +222,22 @@ describe('mutation boundary architecture invariant', () => {
       ],
     );
     expect(found).toEqual([]);
+  });
+
+  it('opens the binary-resource atomic only through its mechanism and draft acceptance', () => {
+    const wrapperCallers = violators(
+      (e) => /\batomicWithBinaryResources\s*\(/.test(e.code),
+      [
+        'packages/workspace/src/atomic/atomicWithBinaryResources.ts',
+        'packages/client/product/src/features/live-draft/applyDraftCandidate.ts',
+      ],
+    );
+    expect(wrapperCallers).toEqual([]);
+
+    const stagingCallers = violators(
+      (e) => /\.stageBinaryResourcesForAtomic\s*\(/.test(e.code),
+      ['packages/workspace/src/atomic/atomicWithBinaryResources.ts'],
+    );
+    expect(stagingCallers).toEqual([]);
   });
 });

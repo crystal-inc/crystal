@@ -26,13 +26,13 @@ function renderControls() {
       <Panel.Provider
         state={{
           collapsed,
-          width: 264,
+          size: 264,
           side: 'right',
           offset: 12,
           topOffset: 84,
         }}
         actions={{ toggle, resize: () => undefined }}
-        meta={{ minWidth: 200, maxWidth: 600 }}
+        meta={{ minSize: 200, maxSize: 600 }}
       >
         <AppShell.Provider
           state={{ leftCollapsed: false, rightCollapsed: collapsed }}
@@ -91,20 +91,6 @@ describe('EditorZoomControl', () => {
         name: 'Open view options, 125%',
       }).textContent,
     ).toContain('125%');
-  });
-
-  it('keeps the closed percentage control on a white raised tile', () => {
-    renderControls();
-
-    const zoom = screen.getByRole('button', {
-      name: 'Open view options, 125%',
-    });
-
-    expect(zoom.classList.contains('bg-app-surface')).toBe(true);
-    expect(
-      zoom.classList.contains('[box-shadow:var(--app-surface-shadow)]'),
-    ).toBe(true);
-    expect(zoom.classList.contains('bg-app-control')).toBe(false);
   });
 
   it('exposes and toggles the floating view menu', async () => {

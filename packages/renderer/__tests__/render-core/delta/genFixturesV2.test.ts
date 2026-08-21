@@ -482,7 +482,7 @@ function buildReorderAfterBulk(): Fixture {
 
 /**
  * `v2-remove-cascade-with-sections` — bulk a frame whose children carry
- * variable sections (multi-fill rect, polyline line), plus a surviving root
+ * token sections (multi-fill rect, polyline line), plus a surviving root
  * sibling; then `removeNode(frame)` → incremental buffer whose REMOVE must
  * cascade the sectioned children on the reader side. Expected dump = only the
  * sibling remains.

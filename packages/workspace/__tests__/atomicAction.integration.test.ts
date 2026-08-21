@@ -5,10 +5,18 @@ import type { BaseNode } from '@repo/engine/nodes';
 
 function rect(id: string): BaseNode {
   return {
-    id, type: 'rect', name: 'R', parentId: null,
+    id,
+    type: 'rect',
+    name: 'R',
+    parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     },
   };
 }
@@ -54,8 +62,32 @@ describe('doc.atomic — integration', () => {
     await doc.destroy();
   });
 
+  it('runs deduplicated out-of-undo rollback callbacks in LIFO order', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'atomic-rollback-callback-order',
+    });
+    const order: string[] = [];
+    const first = () => order.push('first');
+    const second = () => order.push('second');
+
+    await expect(
+      doc.atomic('failing with callbacks', () => {
+        doc.registerAtomicRollback(first);
+        doc.registerAtomicRollback(second);
+        doc.registerAtomicRollback(first);
+        throw new Error('boom');
+      }),
+    ).rejects.toBeInstanceOf(AtomicError);
+
+    expect(order).toEqual(['second', 'first']);
+    expect(doc.undo.undoStackLength).toBe(0);
+    await doc.destroy();
+  });
+
   it('reentrant inner atomic is a no-op; outer label wins', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'atomic-reentrant' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'atomic-reentrant',
+    });
     const page = doc.getPages()[0]!;
     await doc.atomic('outer', async () => {
       page.sceneGraph.addNode(rect('n1'));
@@ -76,8 +108,12 @@ describe('doc.atomic — integration', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'atomic-parallel' });
     const page = doc.getPages()[0]!;
     await Promise.all([
-      doc.atomic('A', async () => { page.sceneGraph.addNode(rect('a')); }),
-      doc.atomic('B', async () => { page.sceneGraph.addNode(rect('b')); }),
+      doc.atomic('A', async () => {
+        page.sceneGraph.addNode(rect('a'));
+      }),
+      doc.atomic('B', async () => {
+        page.sceneGraph.addNode(rect('b'));
+      }),
     ]);
     expect(doc.undo.undoStackLength).toBe(2);
     await doc.destroy();

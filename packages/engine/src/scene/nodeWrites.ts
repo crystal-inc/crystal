@@ -29,7 +29,7 @@ import type {
   PointsComponent,
   TextComponent,
   ValueSourcesComponent,
-  VariableModeOverridesComponent,
+  TokenThemeOverridesComponent,
 } from '../nodes/types';
 import type { AddNodeOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
@@ -98,7 +98,7 @@ import {
   LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ORDER_PREFIX,
   LAYOUT_GRID_ROW_PREFIX,
-  MODE_OVERRIDES,
+  TOKEN_THEME_OVERRIDES,
   PATH,
   POINTS,
   RADIAL_SHAPE_INNER_RATIO,
@@ -267,8 +267,8 @@ export function populateNestedYTypes(
   if (node.components.text) writeText(yNode, node.components.text);
   if (node.components.valueSources)
     writeValueSources(yNode, node.components.valueSources);
-  if (node.components.variableModeOverrides)
-    writeModeOverrides(yNode, node.components.variableModeOverrides);
+  if (node.components.themeOverrides)
+    writeModeOverrides(yNode, node.components.themeOverrides);
   if (node.components.componentPropertyDefs) {
     writeComponentPropertyDefs(yNode, node.components.componentPropertyDefs);
   }
@@ -517,10 +517,10 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
     case 'valueSources':
       writeValueSources(yNode, partial as Partial<ValueSourcesComponent>);
       return;
-    case 'variableModeOverrides':
+    case 'themeOverrides':
       writeModeOverrides(
         yNode,
-        partial as Partial<VariableModeOverridesComponent>,
+        partial as Partial<TokenThemeOverridesComponent>,
       );
       return;
     default: {
@@ -696,8 +696,8 @@ export function clearComponent(
     case 'valueSources':
       yNode.delete(VALUE_SOURCES);
       return;
-    case 'variableModeOverrides':
-      yNode.delete(MODE_OVERRIDES);
+    case 'themeOverrides':
+      yNode.delete(TOKEN_THEME_OVERRIDES);
       return;
     default: {
       const _exhaustive: never = key;
@@ -805,13 +805,13 @@ function writeValueSources(
 
 function writeModeOverrides(
   yNode: Y.Map<unknown>,
-  m: Partial<VariableModeOverridesComponent>,
+  m: Partial<TokenThemeOverridesComponent>,
 ): void {
   if (!m.overrides) return;
-  let yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
+  let yMap = yNode.get(TOKEN_THEME_OVERRIDES) as Y.Map<string> | undefined;
   if (!yMap) {
     yMap = new Y.Map<string>();
-    yNode.set(MODE_OVERRIDES, yMap);
+    yNode.set(TOKEN_THEME_OVERRIDES, yMap);
   }
   // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
   const nextKeys = new Set(Object.keys(m.overrides));
@@ -876,7 +876,7 @@ function writeRadialShape(
 
 /**
  * Nested `Y.Map<defId, value>` — mirrors `writeModeOverrides`'s CRDT-friendly
- * per-key write, but is ADDITIVE: unlike modeOverrides (which treats the
+ * per-key write, but is ADDITIVE: unlike themeOverrides (which treats the
  * partial as the full desired set and deletes absent keys), this NEVER deletes
  * keys absent from the incoming partial. Each `setInstanceProperty` writes ONE
  * defId, so a second write on a different defId must not clobber the first —

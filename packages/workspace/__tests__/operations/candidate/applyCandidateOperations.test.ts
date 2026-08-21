@@ -13,7 +13,7 @@ import {
 } from '../../../src/operations/candidate/applyCandidateOperations';
 import {
   candidateNode,
-  variableSetFromPaths,
+  tokenSetFromPaths,
   EMPTY_CONTEXT,
   EMPTY_RESOURCE_BUNDLE,
 } from './_fixtures';
@@ -122,7 +122,7 @@ describe('applyCandidateOperations', () => {
           kind: 'applyTextMark',
           nodeId: 'child',
           range: { paragraphId: 'p-1', from: 0, to: 5 },
-          mark: { type: 'fontWeight', value: 700, variableRef: null },
+          mark: { type: 'fontWeight', value: 700, tokenRef: null },
         },
         {
           kind: 'applyParagraphAttr',
@@ -167,7 +167,7 @@ describe('applyCandidateOperations', () => {
     await workspace.destroy();
   });
 
-  it('supports collections, variables, bindings, modes, and immutable component refs', async () => {
+  it('supports collections, tokens, bindings, modes, and immutable component refs', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'candidate-rich',
     });
@@ -210,12 +210,12 @@ describe('applyCandidateOperations', () => {
           },
         },
         {
-          kind: 'createVariableSet',
+          kind: 'createTokenSet',
           set: { id: 'candidate-set', name: 'candidate' },
         },
         {
-          kind: 'setVariable',
-          variable: {
+          kind: 'setToken',
+          token: {
             setId: 'candidate-set',
             path: 'brand',
             definition: {
@@ -226,7 +226,7 @@ describe('applyCandidateOperations', () => {
           },
         },
         {
-          kind: 'applyVariable',
+          kind: 'applyToken',
           nodeId: 'rect-1',
           binding: {
             setId: 'candidate-set',
@@ -235,23 +235,23 @@ describe('applyCandidateOperations', () => {
           },
         },
         {
-          kind: 'createVariableCollection',
-          collection: { id: 'candidate-collection', name: 'Theme' },
+          kind: 'createThemeGroup',
+          themeGroup: { id: 'candidate-collection', name: 'Theme' },
         },
         {
-          kind: 'addVariableMode',
-          collectionId: 'candidate-collection',
-          mode: {
+          kind: 'addTheme',
+          themeGroupId: 'candidate-collection',
+          theme: {
             id: 'candidate-mode',
             name: 'Default',
-            group: 'theme',
-            selectedSets: [{ setId: 'candidate-set', status: 'enabled' }],
+            groupId: 'theme',
+            sets: [{ setId: 'candidate-set', status: 'enabled' }],
           },
         },
         {
-          kind: 'setActiveVariableMode',
-          collectionId: 'candidate-collection',
-          modeId: 'candidate-mode',
+          kind: 'setActiveTheme',
+          themeGroupId: 'candidate-collection',
+          themeId: 'candidate-mode',
         },
         {
           kind: 'createInstance',
@@ -269,15 +269,15 @@ describe('applyCandidateOperations', () => {
       'fill:fill-1:paint': { source: '{brand}' },
     });
     expect(
-      workspace.variableStore.getVariableAtPath('candidate-set', 'brand'),
+      workspace.tokenStore.getTokenAtPath('candidate-set', 'brand'),
     ).toMatchObject({ kind: 'Found' });
     expect(
-      workspace.variableStore.getVariableCollection('candidate-collection')
-        ?.modeIds,
+      workspace.tokenStore.getTokenThemeGroup('candidate-collection')
+        ?.themeIds,
     ).toEqual(['candidate-mode']);
     expect(
-      workspace.variableStore
-        .getActiveVariableModes()
+      workspace.tokenStore
+        .getActiveTokenThemes()
         .get('candidate-collection'),
     ).toBe('candidate-mode');
     expect(page.sceneGraph.getNode('instance-1')?.components.instance).toEqual({
@@ -286,6 +286,189 @@ describe('applyCandidateOperations', () => {
     });
     await workspace.destroy();
   });
+
+  it('rejects candidate numeric bindings that violate the canonical Property contract', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'candidate-canonical-property-contract',
+    });
+    const page = workspace.getPages()[0]!;
+    const before = Y.encodeStateAsUpdate(workspace.ydoc);
+
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        { kind: 'insertNode', node: candidateNode('percentage-width') },
+        {
+          kind: 'createTokenSet',
+          set: { id: 'dimension-set', name: 'dimensions' },
+        },
+        {
+          kind: 'setToken',
+          token: {
+            setId: 'dimension-set',
+            path: 'layout.percentage-width',
+            definition: {
+              name: 'percentage width',
+              type: 'dimension',
+              value: { type: 'dimension', source: '50%' },
+            },
+          },
+        },
+        {
+          kind: 'applyToken',
+          nodeId: 'percentage-width',
+          binding: {
+            setId: 'dimension-set',
+            path: 'layout.percentage-width',
+            target: { kind: 'transform', field: 'width' },
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'invalid-operation', operationIndex: 3 }],
+    });
+    expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+    await workspace.destroy();
+  });
+
+  it('rejects candidate Property bindings from a Reference-only Set', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: 'candidate-reference-only-property-source',
+    });
+    const page = workspace.getPages()[0]!;
+    const frozenSet = tokenSetFromPaths('frozen-dimensions', 'dimensions', {
+      'layout.width': {
+        name: 'layout.width',
+        type: 'dimension',
+        value: { type: 'dimension', source: '120px' },
+      },
+    });
+    workspace.tokenStore.addSet(frozenSet);
+    workspace.tokenStore.setTokenSetStatus(
+      'frozen-dimensions',
+      'reference-only',
+    );
+    const resources = createCandidateImmutableResourceContext({
+      snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
+      resources: createNativeSceneResourceBundle({
+        schemaVersion: 2,
+        fonts: [],
+        images: [],
+        tokenSets: [
+          {
+            id: 'frozen-dimensions',
+            name: 'dimensions',
+            tokens: {
+              'layout.width': {
+                name: 'layout.width',
+                type: 'dimension',
+                value: { type: 'dimension', source: '120px' },
+              },
+            },
+          },
+        ],
+        tokenSetStatuses: { 'frozen-dimensions': 'reference-only' },
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
+      }),
+    });
+    const before = Y.encodeStateAsUpdate(workspace.ydoc);
+
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources,
+      operations: [
+        { kind: 'insertNode', node: candidateNode('reference-only-width') },
+        {
+          kind: 'applyToken',
+          nodeId: 'reference-only-width',
+          binding: {
+            setId: 'frozen-dimensions',
+            path: 'layout.width',
+            target: { kind: 'transform', field: 'width' },
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: 'invalid-operation', operationIndex: 1 }],
+    });
+    expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+    await workspace.destroy();
+  });
+
+  it.each([
+    ['order', (workspace: Awaited<ReturnType<typeof WorkspaceTesting.open>>) => {
+      workspace.tokenStore.reorderSets(['b', 'a']);
+    }],
+    ['status', (workspace: Awaited<ReturnType<typeof WorkspaceTesting.open>>) => {
+      workspace.tokenStore.setTokenSetStatus('a', 'disabled');
+    }],
+  ] as const)(
+    'rejects live Token Set %s drift from immutable candidate resources before writing',
+    async (_field, mutateLiveStore) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `candidate-frozen-token-set-${_field}`,
+      });
+      const page = workspace.getPages()[0]!;
+      workspace.tokenStore.addSet({ id: 'a', name: 'A', tokens: {} });
+      workspace.tokenStore.addSet({ id: 'b', name: 'B', tokens: {} });
+      const resources = createCandidateImmutableResourceContext({
+        snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
+        resources: createNativeSceneResourceBundle({
+          schemaVersion: 2,
+          fonts: [],
+          images: [],
+          tokenSets: [
+            { id: 'a', name: 'A', tokens: {} },
+            { id: 'b', name: 'B', tokens: {} },
+          ],
+          tokenSetOrder: ['a', 'b'],
+          tokenSetStatuses: { a: 'enabled', b: 'enabled' },
+          themes: [],
+          themeGroups: [],
+          activeThemes: [],
+        }),
+      });
+      let afterDrift: Uint8Array | undefined;
+      let afterDriftUndo: number | undefined;
+
+      const result = await applyCandidateOperations(
+        {
+          workspace,
+          page,
+          resources,
+          operations: [{ kind: 'insertNode', node: candidateNode('must-not-land') }],
+        },
+        {
+          beforeTargetCommit: () => {
+            mutateLiveStore(workspace);
+            afterDrift = Y.encodeStateAsUpdate(workspace.ydoc);
+            afterDriftUndo = workspace.undo.undoStackLength;
+          },
+        },
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'frozen-definition', operationIndex: null }],
+      });
+      expect(afterDrift).toBeDefined();
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(afterDrift);
+      expect(workspace.undo.undoStackLength).toBe(afterDriftUndo);
+      expect(page.sceneGraph.getNode('must-not-land')).toBeUndefined();
+      await workspace.destroy();
+    },
+  );
 
   it('rejects forward/cyclic refs and attempts to mutate frozen definitions before writing', async () => {
     const workspace = await WorkspaceTesting.open({
@@ -334,18 +517,18 @@ describe('applyCandidateOperations', () => {
     });
     expect(frozenMutation.ok).toBe(false);
 
-    const cyclicVariable = await applyCandidateOperations({
+    const cyclicToken = await applyCandidateOperations({
       workspace,
       page,
       resources: EMPTY_CONTEXT,
       operations: [
         {
-          kind: 'createVariableSet',
+          kind: 'createTokenSet',
           set: { id: 'candidate-set', name: 'candidate' },
         },
         {
-          kind: 'setVariable',
-          variable: {
+          kind: 'setToken',
+          token: {
             setId: 'candidate-set',
             path: 'self',
             definition: {
@@ -357,7 +540,7 @@ describe('applyCandidateOperations', () => {
         },
       ],
     });
-    expect(cyclicVariable.ok).toBe(false);
+    expect(cyclicToken.ok).toBe(false);
 
     const incompatibleBinding = await applyCandidateOperations({
       workspace,
@@ -380,12 +563,12 @@ describe('applyCandidateOperations', () => {
           },
         },
         {
-          kind: 'createVariableSet',
+          kind: 'createTokenSet',
           set: { id: 'number-set', name: 'numbers' },
         },
         {
-          kind: 'setVariable',
-          variable: {
+          kind: 'setToken',
+          token: {
             setId: 'number-set',
             path: 'amount',
             definition: {
@@ -396,7 +579,7 @@ describe('applyCandidateOperations', () => {
           },
         },
         {
-          kind: 'applyVariable',
+          kind: 'applyToken',
           nodeId: 'candidate-rect',
           binding: {
             setId: 'number-set',
@@ -418,12 +601,12 @@ describe('applyCandidateOperations', () => {
       operations: [
         { kind: 'insertNode', node: candidateNode('opacity-rect') },
         {
-          kind: 'createVariableSet',
+          kind: 'createTokenSet',
           set: { id: 'opacity-set', name: 'opacity' },
         },
         {
-          kind: 'setVariable',
-          variable: {
+          kind: 'setToken',
+          token: {
             setId: 'opacity-set',
             path: 'opacity.invalid',
             definition: {
@@ -434,7 +617,7 @@ describe('applyCandidateOperations', () => {
           },
         },
         {
-          kind: 'applyVariable',
+          kind: 'applyToken',
           nodeId: 'opacity-rect',
           binding: {
             setId: 'opacity-set',
@@ -452,13 +635,13 @@ describe('applyCandidateOperations', () => {
     await workspace.destroy();
   });
 
-  it('authorizes every external font, image, and variable mark through the frozen context', async () => {
+  it('authorizes every external font, image, and token mark through the frozen context', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: 'candidate-resource-authority',
     });
     const page = workspace.getPages()[0]!;
     const resourceBundle = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [
         {
           id: 'font-inter',
@@ -477,11 +660,11 @@ describe('applyCandidateOperations', () => {
           bytes: [137, 80, 78, 71],
         },
       ],
-      variableSets: [
+      tokenSets: [
         {
           id: 'frozen-vars',
           name: 'frozen',
-          variables: {
+          tokens: {
             'type.family': {
               name: 'type.family',
               type: 'fontFamily',
@@ -490,9 +673,9 @@ describe('applyCandidateOperations', () => {
           },
         },
       ],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     workspace.addFont({
       id: 'font-inter',
@@ -502,8 +685,8 @@ describe('applyCandidateOperations', () => {
       bytes: new Uint8Array([1, 2, 3]),
     });
     workspace.addImage('a'.repeat(40), new Uint8Array([137, 80, 78, 71]));
-    workspace.variableStore.addSet(
-      variableSetFromPaths('frozen-vars', 'frozen', {
+    workspace.tokenStore.addSet(
+      tokenSetFromPaths('frozen-vars', 'frozen', {
         'type.family': {
           name: 'type.family',
           type: 'fontFamily',
@@ -512,7 +695,7 @@ describe('applyCandidateOperations', () => {
       }),
     );
     const resources = createCandidateImmutableResourceContext({
-      snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+      snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
       resources: resourceBundle,
     });
 
@@ -560,7 +743,7 @@ describe('applyCandidateOperations', () => {
           mark: {
             type: 'fontFamily',
             value: 'Inter',
-            variableRef: 'type.family',
+            tokenRef: 'type.family',
           },
         },
       ],
@@ -578,11 +761,11 @@ describe('applyCandidateOperations', () => {
         kind: 'applyTextMark',
         nodeId: 'text-node',
         range: { paragraphId: 'p-1', from: 0, to: 1 },
-        mark: { type: 'fontFamily', value: 'Unauthorized', variableRef: null },
+        mark: { type: 'fontFamily', value: 'Unauthorized', tokenRef: null },
       },
     ],
     [
-      'text variable ref',
+      'text token ref',
       {
         kind: 'applyTextMark',
         nodeId: 'text-node',
@@ -590,7 +773,7 @@ describe('applyCandidateOperations', () => {
         mark: {
           type: 'fontFamily',
           value: 'Unauthorized',
-          variableRef: 'missing.path',
+          tokenRef: 'missing.path',
         },
       },
     ],
@@ -648,7 +831,7 @@ describe('applyCandidateOperations', () => {
           mark: {
             type: 'hyperlink',
             value: { type: 'node', value: 'missing-node' },
-            variableRef: null,
+            tokenRef: null,
           },
         },
       ],
@@ -662,13 +845,13 @@ describe('applyCandidateOperations', () => {
     await workspace.destroy();
   });
 
-  it('rejects a text mark variable whose type is incompatible with the mark', async () => {
+  it('rejects a text mark token whose type is incompatible with the mark', async () => {
     const workspace = await WorkspaceTesting.open({
-      workspaceId: 'candidate-incompatible-mark-variable',
+      workspaceId: 'candidate-incompatible-mark-token',
     });
     const page = workspace.getPages()[0]!;
-    workspace.variableStore.addSet(
-      variableSetFromPaths('frozen-vars', 'frozen', {
+    workspace.tokenStore.addSet(
+      tokenSetFromPaths('frozen-vars', 'frozen', {
         'type.family': {
           name: 'type.family',
           type: 'fontFamily',
@@ -677,16 +860,16 @@ describe('applyCandidateOperations', () => {
       }),
     );
     const resources = createCandidateImmutableResourceContext({
-      snapshot: { schemaVersion: 3, nodes: [], rootIds: [] },
+      snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
       resources: createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [
+        tokenSets: [
           {
             id: 'frozen-vars',
             name: 'frozen',
-            variables: {
+            tokens: {
               'type.family': {
                 name: 'type.family',
                 type: 'fontFamily',
@@ -695,9 +878,9 @@ describe('applyCandidateOperations', () => {
             },
           },
         ],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
     });
     const result = await applyCandidateOperations({
@@ -718,7 +901,7 @@ describe('applyCandidateOperations', () => {
           mark: {
             type: 'fontSize',
             value: 16,
-            variableRef: 'type.family',
+            tokenRef: 'type.family',
           },
         },
       ],

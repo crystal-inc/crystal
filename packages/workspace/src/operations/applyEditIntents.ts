@@ -4,17 +4,17 @@ import {
   type EditIntent,
   type PlannedEditIntent,
 } from '@repo/engine/operations';
-import type {
-  CollectionItem,
-  CollectionKey,
-  SceneGraphLike,
+import {
+  collectionItemIndexByIdentity,
+  type CollectionItem,
+  type CollectionKey,
+  type SceneGraphLike,
 } from '@repo/engine/scene';
-import type { NodeComponents } from '@repo/engine/nodes';
-import type { PropertyTarget } from '@repo/engine/nodes';
+import type { NodeComponents, PropertyTarget } from '@repo/engine/nodes';
 import {
   clearValueSourceEntries,
   writeValueSourceEntries,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { WorkspaceMutationContext } from '../mutations';
 
@@ -34,7 +34,15 @@ export function applyEditIntents(
   mutation: WorkspaceMutationContext,
   input: ApplyEditIntentsInput,
 ): readonly PlannedEditIntent[] {
-  const graph = mutation.scene(input.pageId);
+  return applyEditIntentsToGraph(doc, mutation.scene(input.pageId), input);
+}
+
+/** @internal Shared executor for already-authorized Workspace operation paths. */
+export function applyEditIntentsToGraph(
+  doc: WorkspaceDoc,
+  graph: SceneGraphLike,
+  input: ApplyEditIntentsInput,
+): readonly PlannedEditIntent[] {
   const result = planEditIntents(
     {
       pageId: input.pageId,
@@ -258,12 +266,15 @@ function resolveCollectionItemIndex(
   itemId: string,
   itemIndex: number | undefined,
 ): number {
-  const stableIndex = graph.findCollectionItemIndex(nodeId, collection, itemId);
-  if (stableIndex >= 0 || itemIndex === undefined) return stableIndex;
-  return graph.getCollectionItem(nodeId, collection, itemIndex)?.referenceId ===
-    undefined
-    ? itemIndex
-    : -1;
+  const node = graph.getNode(nodeId);
+  const component = node?.components[collection] as
+    | Record<string, readonly { readonly referenceId?: string }[]>
+    | undefined;
+  return collectionItemIndexByIdentity(
+    component?.[collection] ?? [],
+    itemId,
+    itemIndex,
+  );
 }
 
 function applyCollectionItemField(

@@ -24,7 +24,7 @@
                 "type": "textDecoration",
                 "attrs": {
                   "value": "underline",
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],

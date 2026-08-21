@@ -25,8 +25,8 @@ const rulesDir = join(root, ".oneagent", "rules");
 /**
  * Private-submodule exclusion.
  *
- * `apps/server` and `packages/ai` are tracked SYMLINKS into private submodules
- * under `.private/`. Reading their README through the symlink and writing a rule
+ * `apps/server` is a tracked SYMLINK into a private submodule under `.private/`.
+ * Reading its README through the symlink and writing a rule
  * file would republish a private design into this public repo — and `sync:rules`
  * runs automatically from `.githooks/post-checkout` and `_lib.sh`, so nobody
  * would ever decide to publish it.

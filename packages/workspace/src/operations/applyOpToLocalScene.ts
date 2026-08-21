@@ -91,8 +91,8 @@ function patchOpacity(node: BaseNode, alpha: number): BaseNode {
  *  - **reorder** — z-order changes (reorderChildren).
  *
  * Ops with no canvas-visible effect are DELIBERATE no-ops (not warns):
- * lock ops, variable-authoring (VariableStore-only), applyVariable /
- * clearVariableBinding (resolved value needs the VariableStore, unavailable
+ * lock ops, token-authoring (TokenStore-only), applyToken /
+ * clearTokenBinding (resolved value needs the TokenStore, unavailable
  * here; binding metadata is invisible), convertNodeType (type isn't a
  * component slot — flip is visually identical), renameSelection (name isn't a
  * component slot, surfaces only in labels/layers), and detachInstance
@@ -419,15 +419,15 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── Variable binding — intentional no-op ──────────────────────────────
-    // applyVariable / clearVariableBinding need the VariableStore to resolve
+    // ── Token binding — intentional no-op ──────────────────────────────
+    // applyToken / clearTokenBinding need the TokenStore to resolve
     // the literal that lands on the bound component (fill color, width, …) —
     // and the interpreter only receives `localScene` + `mainScene`, never the
     // store. The binding METADATA (valueSources component) is invisible to
     // the renderer on its own, so overriding it would produce no visible
     // preview change. Deliberately drawn as nothing here rather than warned.
-    case 'applyVariable':
-    case 'clearVariableBinding':
+    case 'applyToken':
+    case 'clearTokenBinding':
       return;
 
     case 'setTextContent': {
@@ -617,7 +617,7 @@ export function applyOpToLocalScene(
         const fragment = clone.components.text!.doc;
         if (op.kind === 'applyTextMark') {
           applyMarkToYFragment(fragment, op.input.markName, op.input.value, {
-            variableRef: op.input.variableRef ?? null,
+            tokenRef: op.input.tokenRef ?? null,
             range: op.input.range,
           });
         } else if (op.kind === 'applyParagraphAttr') {
@@ -715,7 +715,7 @@ export function applyOpToLocalScene(
     // visibility/text/swap to one, mutates the component set's defs or a child's
     // refs — authoring-time changes with no live-edit projection to draw (the
     // instance re-render is a committed effect, not a preview overlay).
-    // Intentional no-op, like the variable-authoring group below.
+    // Intentional no-op, like the token-authoring group below.
     case 'addComponentProperty':
     case 'editComponentProperty':
     case 'deleteComponentProperty':
@@ -729,16 +729,16 @@ export function applyOpToLocalScene(
     case 'clearLocks':
       return;
 
-    // ── Group F: variable authoring — VariableStore mutations, no node visual ──
+    // ── Group F: token authoring — TokenStore mutations, no node visual ──
     // These never change a node's appearance, so the preview overlay has nothing
     // to draw. Intentional no-op (not a warn).
-    case 'createVariableSet':
-    case 'setVariable':
-    case 'removeVariable':
-    case 'renameVariable':
-    case 'createVariableCollection':
-    case 'addVariableMode':
-    case 'setActiveVariableMode':
+    case 'createTokenSet':
+    case 'setToken':
+    case 'removeToken':
+    case 'renameToken':
+    case 'createThemeGroup':
+    case 'addTheme':
+    case 'setActiveTheme':
       return;
 
     case 'unwrapContainer': {

@@ -17,8 +17,8 @@ describe('host + capabilities + errors', () => {
   });
 
   it('Unavailable carries a reason', () => {
-    const e = new Unavailable(cap('variables'), 'penpot', 'no variables API on host');
-    expect(e.reason).toContain('no variables');
+    const e = new Unavailable(cap('tokens'), 'penpot', 'no tokens API on host');
+    expect(e.reason).toContain('no tokens');
     expect(e.name).toBe('Unavailable');
   });
 });

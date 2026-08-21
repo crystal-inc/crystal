@@ -35,7 +35,7 @@ void EXHAUSTIVE_EFFECT_TYPES;
 
 export interface Effect {
   /**
-   * Stable reference identifier for external systems (variable binding,
+   * Stable reference identifier for external systems (Token binding,
    * animations, component overrides). Generated lazily via generateId()
    * when first referenced externally. Not an entity identity — purely a
    * handle for referencing this specific effect within the node's effects array.

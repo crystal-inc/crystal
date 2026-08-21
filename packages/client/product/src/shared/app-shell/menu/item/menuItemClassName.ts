@@ -16,6 +16,16 @@ type MenuItemSelectionSurface = 'menu' | 'toolbar';
  */
 type MenuItemEmphasis = 'chrome' | 'content';
 
+/**
+ * The leading glyph's size, per emphasis, in pixels.
+ *
+ * Stated as a number as well as a class because it is also a LAYOUT fact: a
+ * surface lining rows up under a row that leads with an icon has to know how
+ * wide that icon is, and reading it off the class name is how the two drift.
+ * The pair below is the one place they are declared together.
+ */
+export const MENU_ITEM_GLYPH_PX = { chrome: 14, content: 12 } as const;
+
 interface MenuItemClassNameOptions {
   density?: MenuItemDensity;
   selectionSurface?: MenuItemSelectionSurface;
@@ -53,7 +63,13 @@ export function menuItemClassName(
     selectionSurface === 'toolbar' ? 'rounded-[10px]' : 'rounded-md',
     // One class only — `cn` is clsx, not tailwind-merge, so emitting both
     // sizes would leave the winner to stylesheet order rather than intent.
-    content ? 'text-section-label' : 'text-menu-item',
+    //
+    // The GLYPH follows the emphasis too: `content` claims to match the rows a
+    // document surface already shows, and the layer rows it sits among draw
+    // their icons at 12. Keep these in step with `MENU_ITEM_GLYPH_PX`.
+    content
+      ? 'text-section-label [&>svg]:size-3'
+      : 'text-menu-item [&>svg]:size-3.5',
     density === 'comfortable' ? 'h-8 px-3' : 'h-7 px-2',
     presentation === 'interactive'
       ? cn(

@@ -1,6 +1,4 @@
 export type {
-  AgentProcessHandleV1,
-  AgentProcessHost,
   ClientHost,
   FileHost,
   LocalBridgeConnectionV1,

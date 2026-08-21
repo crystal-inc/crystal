@@ -8,7 +8,6 @@ import type {
   ToolbarGlassMode,
 } from '@repo/product/platform';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
-import { createAgentProcessHost } from './agentProcess';
 import { createLocalBridgeHost } from './localBridge';
 import type { HostPlatform } from './hostPlatform';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
@@ -46,7 +45,10 @@ function createToolbarGlassHost(): ToolbarGlassHost {
       });
     },
     async clear() {
-      await invoke('set_toolbar_glass_rects', { rects: [], viewportH: viewportHeight });
+      await invoke('set_toolbar_glass_rects', {
+        rects: [],
+        viewportH: viewportHeight,
+      });
     },
   };
 }
@@ -116,12 +118,13 @@ export function createNativeHost(options: CreateNativeHostOptions): ClientHost {
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     toolbarGlass: createToolbarGlassHost(),
-    agentProcess: createAgentProcessHost(),
     // PRESENT ONLY where the shell can keep a loopback listener alive — see
     // `canListenLocally`. Omitting it is what makes calling the sync entry point
     // from a build that cannot listen a compile error rather than a runtime one:
     // the property is optional on `ClientHost`, so a caller has to check.
-    ...(canListenLocally(options.platform) ? { localBridge: createLocalBridgeHost() } : {}),
+    ...(canListenLocally(options.platform)
+      ? { localBridge: createLocalBridgeHost() }
+      : {}),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);
       const removePlatformClass = applyNativePlatformClass(document);

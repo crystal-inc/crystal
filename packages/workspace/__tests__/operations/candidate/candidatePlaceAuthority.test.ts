@@ -160,7 +160,7 @@ describe("candidate-place authority", () => {
 
   it("admits a create-only prefix followed by the exact ordered placement suffix", () => {
     const envelopes = [
-      envelope(0, "createVariableSet"),
+      envelope(0, "createTokenSet"),
       envelope(1, "insertNode", { declaresNodeId: "root-1" }),
       envelope(2, "insertNode", { declaresNodeId: "root-2" }),
       placement(3, "root-1"),
@@ -205,7 +205,7 @@ describe("candidate-place authority", () => {
         envelope(0, "insertNode", { declaresNodeId: "root-1" }),
         envelope(1, "insertNode", { declaresNodeId: "root-2" }),
         placement(2, "root-1"),
-        envelope(3, "setVariable"),
+        envelope(3, "setToken"),
         placement(4, "root-2"),
       ],
     ],

@@ -1,5 +1,6 @@
 import {
   buildTextDocFragment,
+  canAcceptChildInGraph,
   createInstanceNode,
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -17,10 +18,14 @@ import {
 } from '@repo/engine/scene';
 import type { Effect, Fill, Stroke } from '@repo/paint';
 import {
-  parseVariableId,
-  type Variable,
-  type VariableStore,
-} from '@repo/engine/variables';
+  parseTokenId,
+  type ColorModifier,
+  type Token,
+  type TokenSetStatus,
+  type TokenStore,
+  type TokenType,
+  type TokenValue,
+} from '@repo/engine/tokens';
 
 export const E2E_WORKSPACE = {
   id: 'e2e-workspace',
@@ -43,7 +48,9 @@ export type E2EScenarioId =
   | 'empty'
   | 'text-properties'
   | 'component-instance-property-overrides'
-  | 'selection-transforms';
+  | 'selection-transforms'
+  | 'tokens'
+  | 'tokens-library';
 export type E2ESessionStorageMode = 'clear' | 'preserve';
 
 /**
@@ -140,7 +147,7 @@ export interface E2EScenarioPage {
 
 export interface E2EScenarioBuildContext {
   readonly pages: ReadonlyMap<string, SceneGraphLike>;
-  readonly variables: VariableStore;
+  readonly tokens: TokenStore;
 }
 
 export interface E2EScenarioEntry {
@@ -158,7 +165,7 @@ interface TextFixture {
   readonly componentLayer?: BaseNode['components']['componentLayer'];
   readonly properties?: TextCreationProperties;
   readonly paragraphs?: readonly TextDocParagraph[];
-  readonly variableSources?: Readonly<Record<string, string>>;
+  readonly tokenSources?: Readonly<Record<string, string>>;
   readonly appearance?: {
     readonly visible?: boolean;
     readonly locked?: boolean;
@@ -272,51 +279,74 @@ function requirePage(
   return page;
 }
 
-function addGlobalSet(
-  variables: VariableStore,
-  entries: readonly {
+interface SeededTokenEntry {
+  readonly id: string;
+  readonly path: string;
+  readonly token: Token;
+}
+
+/**
+ * Create one Token Set and write its Tokens into it.
+ *
+ * The status is seeded AT CREATION on purpose: `setTokenSetStatus` asserts a
+ * manual override and clears every active Token Theme as it does so, which is a
+ * user's decision rather than a precondition. A Set being created has no status
+ * to override, so seeding its fallback here states the starting condition
+ * without also stating that the document stopped deriving statuses.
+ */
+function addSeededSet(
+  tokens: TokenStore,
+  set: {
     readonly id: string;
-    readonly path: string;
-    readonly variable: Variable;
-  }[] = [],
+    readonly name: string;
+    readonly status?: TokenSetStatus;
+  },
+  entries: readonly SeededTokenEntry[] = [],
 ): void {
-  const setId = 'e2e-global';
-  const result = variables.addSet({
-    id: setId,
-    name: 'global',
-    variables: {},
-  });
+  const result = tokens.addSet(
+    { id: set.id, name: set.name, tokens: {} },
+    set.status === undefined ? undefined : { status: set.status },
+  );
   if (!result.ok) {
-    throw new Error(`Could not create the E2E variable set: ${result.reason}`);
+    throw new Error(
+      `Could not create the E2E token set ${JSON.stringify(set.name)}: ${result.reason}`,
+    );
   }
   for (const entry of entries) {
-    const variableId = parseVariableId(entry.id);
-    const write = variables.setVariable(setId, variableId, {
-      ...entry.variable,
-      id: variableId,
-      setId,
+    const tokenId = parseTokenId(entry.id);
+    const write = tokens.setToken(set.id, tokenId, {
+      ...entry.token,
+      id: tokenId,
+      setId: set.id,
       path: entry.path,
       name: entry.path,
     });
     if (!write.ok) {
       throw new Error(
-        `Could not create E2E variable ${JSON.stringify(entry.path)}: ${write.reason}`,
+        `Could not create E2E token ${JSON.stringify(entry.path)}: ${write.reason}`,
       );
     }
   }
 }
 
+function addGlobalSet(
+  tokens: TokenStore,
+  entries: readonly SeededTokenEntry[] = [],
+): void {
+  addSeededSet(tokens, { id: 'e2e-global', name: 'global' }, entries);
+}
+
 function mark(
   type: string,
   value: unknown,
-  variableRef: string | null = null,
+  tokenRef: string | null = null,
 ): TextMark {
-  return { type, attrs: { value, variableRef } };
+  return { type, attrs: { value, tokenRef } };
 }
 
 function stickyMarks(
   properties: TextCreationProperties,
-  variableRefs: Readonly<
+  tokenRefs: Readonly<
     Partial<
       Record<
         | 'fontFamily'
@@ -330,14 +360,14 @@ function stickyMarks(
   > = {},
 ): readonly TextMark[] {
   return [
-    mark('fontFamily', properties.fontFamily, variableRefs.fontFamily ?? null),
-    mark('fontWeight', properties.fontWeight, variableRefs.fontWeight ?? null),
-    mark('fontSize', properties.fontSize, variableRefs.fontSize ?? null),
-    mark('lineHeight', properties.lineHeight, variableRefs.lineHeight ?? null),
+    mark('fontFamily', properties.fontFamily, tokenRefs.fontFamily ?? null),
+    mark('fontWeight', properties.fontWeight, tokenRefs.fontWeight ?? null),
+    mark('fontSize', properties.fontSize, tokenRefs.fontSize ?? null),
+    mark('lineHeight', properties.lineHeight, tokenRefs.lineHeight ?? null),
     mark(
       'letterSpacing',
       properties.letterSpacing,
-      variableRefs.letterSpacing ?? null,
+      tokenRefs.letterSpacing ?? null,
     ),
   ];
 }
@@ -346,7 +376,7 @@ function paragraph(
   text: string,
   properties: TextCreationProperties,
   options: {
-    readonly variableRefs?: Parameters<typeof stickyMarks>[1];
+    readonly tokenRefs?: Parameters<typeof stickyMarks>[1];
     readonly extraMarks?: readonly TextMark[];
     readonly paragraphSpacing?: number;
     readonly paragraphIndent?: number;
@@ -362,7 +392,7 @@ function paragraph(
       {
         text,
         marks: [
-          ...stickyMarks(properties, options.variableRefs),
+          ...stickyMarks(properties, options.tokenRefs),
           ...(options.extraMarks ?? []),
         ],
       },
@@ -425,19 +455,17 @@ function addTextFixture(
       ...(fixture.componentLayer
         ? { componentLayer: fixture.componentLayer }
         : {}),
-      ...(fixture.variableSources
+      ...(fixture.tokenSources
         ? {
             valueSources: {
               sources: Object.fromEntries(
-                Object.entries(fixture.variableSources).map(
-                  ([field, source]) => [
-                    `text:${field}`,
-                    {
-                      source: `{${source}}`,
-                      ...(source === TYPOGRAPHY ? { subField: field } : {}),
-                    },
-                  ],
-                ),
+                Object.entries(fixture.tokenSources).map(([field, source]) => [
+                  `text:${field}`,
+                  {
+                    source: `{${source}}`,
+                    ...(source === TYPOGRAPHY ? { subField: field } : {}),
+                  },
+                ]),
               ),
             },
           }
@@ -450,17 +478,17 @@ function addTextFixture(
 
 function buildEmptyScenario(context: E2EScenarioBuildContext): void {
   requirePage(context, 'main');
-  addGlobalSet(context.variables);
+  addGlobalSet(context.tokens);
 }
 
 function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   const graph = requirePage(context, 'main');
   requirePage(context, 'secondary');
-  addGlobalSet(context.variables, [
+  addGlobalSet(context.tokens, [
     {
       id: 'e2e-font-size-50-a',
       path: FONT_SIZE_50_A,
-      variable: {
+      token: {
         name: FONT_SIZE_50_A,
         type: 'fontSize',
         value: { type: 'fontSize', source: '50' },
@@ -469,7 +497,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
     {
       id: 'e2e-font-size-50-b',
       path: FONT_SIZE_50_B,
-      variable: {
+      token: {
         name: FONT_SIZE_50_B,
         type: 'fontSize',
         value: { type: 'fontSize', source: '50' },
@@ -478,7 +506,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
     {
       id: 'e2e-typography',
       path: TYPOGRAPHY,
-      variable: {
+      token: {
         name: TYPOGRAPHY,
         type: 'typography',
         value: {
@@ -659,21 +687,21 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
   addTextFixture(
     graph,
     {
-      name: 'T-VARIABLE',
+      name: 'T-TOKEN',
       properties: size50,
       paragraphs: [
-        paragraph('T-VARIABLE', size50, {
-          variableRefs: { fontSize: FONT_SIZE_50_A },
+        paragraph('T-TOKEN', size50, {
+          tokenRefs: { fontSize: FONT_SIZE_50_A },
         }),
       ],
-      variableSources: { fontSize: FONT_SIZE_50_A },
+      tokenSources: { fontSize: FONT_SIZE_50_A },
     },
     index++,
   );
   addTextFixture(
     graph,
     {
-      name: 'T-DIFFERENT-VARIABLES-SAME50',
+      name: 'T-DIFFERENT-TOKENS-SAME50',
       properties: size50,
       paragraphs: [
         {
@@ -694,14 +722,14 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
           ],
         },
       ],
-      variableSources: { fontSize: FONT_SIZE_50_A },
+      tokenSources: { fontSize: FONT_SIZE_50_A },
     },
     index++,
   );
   addTextFixture(
     graph,
     {
-      name: 'T-VARIABLE-AND-LITERAL50',
+      name: 'T-TOKEN-AND-LITERAL50',
       properties: size50,
       paragraphs: [
         {
@@ -719,20 +747,20 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
           ],
         },
       ],
-      variableSources: { fontSize: FONT_SIZE_50_A },
+      tokenSources: { fontSize: FONT_SIZE_50_A },
     },
     index++,
   );
   addTextFixture(
     graph,
     {
-      name: 'T-UNRESOLVABLE-VARIABLE',
+      name: 'T-UNRESOLVABLE-TOKEN',
       paragraphs: [
-        paragraph('T-UNRESOLVABLE-VARIABLE', BASELINE, {
-          variableRefs: { fontSize: DANGLING_FONT_SIZE },
+        paragraph('T-UNRESOLVABLE-TOKEN', BASELINE, {
+          tokenRefs: { fontSize: DANGLING_FONT_SIZE },
         }),
       ],
-      variableSources: { fontSize: DANGLING_FONT_SIZE },
+      tokenSources: { fontSize: DANGLING_FONT_SIZE },
     },
     index++,
   );
@@ -743,7 +771,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
       properties: typographyProperties,
       paragraphs: [
         paragraph('T-TYPOGRAPHY', typographyProperties, {
-          variableRefs: {
+          tokenRefs: {
             fontFamily: TYPOGRAPHY,
             fontWeight: TYPOGRAPHY,
             fontSize: TYPOGRAPHY,
@@ -758,7 +786,7 @@ function buildTextPropertiesScenario(context: E2EScenarioBuildContext): void {
           ],
         }),
       ],
-      variableSources: {
+      tokenSources: {
         fontFamily: TYPOGRAPHY,
         fontWeight: TYPOGRAPHY,
         fontSize: TYPOGRAPHY,
@@ -818,7 +846,7 @@ function buildComponentInstancePropertyOverridesScenario(
   context: E2EScenarioBuildContext,
 ): void {
   const graph = requirePage(context, 'main');
-  addGlobalSet(context.variables);
+  addGlobalSet(context.tokens);
   const set = {
     ...createNode('frame', {
       transform: { x: 60, y: 60, width: 280, height: 320, rotation: 0 },
@@ -1060,7 +1088,7 @@ function buildSelectionTransformsScenario(
   context: E2EScenarioBuildContext,
 ): void {
   const graph = requirePage(context, MAIN_PAGE.key);
-  addGlobalSet(context.variables);
+  addGlobalSet(context.tokens);
   for (const fixture of SELECTION_TRANSFORM_FIXTURES) {
     const base = (() => {
       switch (fixture.type) {
@@ -1075,6 +1103,837 @@ function buildSelectionTransformsScenario(
       'parentId' in fixture ? fixture.parentId : undefined,
     );
   }
+}
+
+/**
+ * The four Token subjects, and the one property of each that makes it a
+ * subject: a shape carrying paint, a container carrying auto-layout, a text
+ * node, and a node carrying an effect. Four subjects rather than one because
+ * the target a Token can reach is decided by which components a node carries,
+ * and no single node carries them all.
+ *
+ * The names are the E2E selectors, so they are declared once here and asserted
+ * unique at module load — before any workspace can be built from them.
+ */
+const TOKENS_FIXTURE_NAMES = {
+  rectangle: 'Rectangle',
+  shadowed: 'Shadowed',
+  autoFrame: 'Auto Frame',
+  autoItemA: 'Auto Item A',
+  autoItemB: 'Auto Item B',
+  text: 'Text',
+  componentSet: 'Token Component',
+  componentVariant: 'Token Component Default',
+  componentLayer: 'Token Component Layer',
+  instanceA: 'Token Instance A',
+  instanceB: 'Token Instance B',
+} as const;
+
+assertUniqueE2EPublicNodeNames(
+  Object.values(TOKENS_FIXTURE_NAMES).map((name) => ({ name })),
+);
+
+/**
+ * Fills paint in array order, so the second one is the one you see. Keeping it
+ * a 20% white tint rather than an opaque colour is what makes BOTH fills
+ * observable on the canvas: applying a colour Token to either one moves the
+ * composite, so "which fill did it land on" has a pixel answer, not just a
+ * panel answer.
+ */
+const TOKENS_RECTANGLE_FILLS: readonly Fill[] = [
+  {
+    paint: { type: 'solid', color: { r: 0.2, g: 0.4, b: 1, a: 1 } },
+    opacity: 1,
+    visible: true,
+  },
+  {
+    paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
+    opacity: 0.2,
+    visible: true,
+  },
+];
+
+const TOKENS_RECTANGLE_STROKES: readonly Stroke[] = [
+  {
+    paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+    weight: { kind: 'uniform', value: 4 },
+    opacity: 1,
+    position: 'center',
+    visible: true,
+  },
+];
+
+const TOKENS_SHADOW_EFFECTS: readonly Effect[] = [
+  {
+    type: 'dropShadow',
+    visible: true,
+    color: { r: 0, g: 0, b: 0, a: 0.35 },
+    offset: { x: 0, y: 4 },
+    radius: 8,
+    spread: 0,
+  },
+];
+
+const TOKENS_AUTO_LAYOUT = {
+  mode: 'horizontal',
+  gap: 20,
+  paddingTop: 20,
+  paddingRight: 20,
+  paddingBottom: 20,
+  paddingLeft: 20,
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  itemReverseZIndex: false,
+  widthSizing: 'fixed',
+  heightSizing: 'fixed',
+} as const;
+
+const TOKENS_AUTO_ITEM_SIZE = 60;
+
+/**
+ * Per-child layout config is what exposes the four min/max sizing targets, so
+ * the auto-layout children carry it explicitly rather than relying on a parent
+ * that only positions them.
+ */
+const TOKENS_AUTO_ITEM_LAYOUT_CHILD = {
+  sizingAlongPrimary: 'fixed',
+  sizingAlongCross: 'fixed',
+  isAbsolute: false,
+} as const;
+
+const TOKENS_TEXT_PROPERTIES: TextCreationProperties = {
+  ...BASELINE,
+  fontSize: 32,
+};
+
+/**
+ * The editor chrome a Tokens spec runs underneath, in WORLD units.
+ *
+ * Measured in a real browser at 1200 x 687 with the `tokens` scenario prepared
+ * and the Tokens work space open. The renderer surface is the whole window and
+ * this scenario freezes the viewport at `{ x: 0, y: 0, scale: 1 }`, so a world
+ * point lands at `screen = world + (6, 42)` — 42 for the top bar, 6 for the
+ * work-surface gutter. Each rect below is the measured screen rect shifted back
+ * by that offset.
+ *
+ *   surface        screen                   world
+ *   top bar          0..1200 x   0.. 42     -6..1194 x -42..  0
+ *   work space       0.. 420 x  42..687     -6.. 414 x   0..645
+ *   Layers card    432.. 696 x  84..250    426.. 690 x  42..208
+ *   inspector      924..1200 x  84..687    918..1194 x  42..645
+ *   AI prompt      575..1045 x 517..687    569..1039 x 475..645
+ *
+ * Every one of them is OPAQUE, so a fixture underneath one is not merely hard to
+ * click — it reads as that surface's white fill to a pixel probe, which is a
+ * passing assertion about the wrong thing.
+ *
+ * They do not all relate to the canvas the same way, and the difference matters
+ * to whoever re-measures this. The work space is DOCKED: it takes its width out
+ * of the work surface, so the surface's own origin moves when it opens. The
+ * Layers card, the inspector and the AI prompt float over the surface and take
+ * nothing from it. The camera a scenario installs is aimed at the surface
+ * measured as if NOTHING were docked, precisely so a fixture's coordinates do
+ * not depend on which panels a previous case left open — the numbers above are
+ * where these surfaces sit on screen, not a description of what the canvas
+ * thinks its frame is.
+ *
+ * Three edges are structural rather than observed, and hold on any window: the
+ * work space is 420 wide, the Layers card is 264 wide one gutter in from it,
+ * and the inspector is 264 wide inset 12 from the right — which is what puts
+ * its left edge on screen 924 here. The inspector is absent until something is
+ * selected, and every apply case selects first, so it is present for all of
+ * them.
+ *
+ * Two edges MOVE, in opposite directions, and the placement answers to both:
+ *
+ * - The AI prompt is anchored to the BOTTOM. The E2E window is 1200 x 800,
+ *   where the whole stack sits 113px lower and this bound stops binding; 687 is
+ *   the tighter dev-loop window, so its measurement is the one to place against.
+ * - The Layers card is anchored to the TOP and sized by the document it lists.
+ *   250 is where it ends with the tree as prepared — four roots, every parent
+ *   collapsed. Revealing a selection expands ancestors, so a spec reaching an
+ *   auto-layout child adds two 28px rows and pushes that edge to 306.
+ *   `layersCardExpanded` is that reach. It is also why the three subjects a
+ *   spec samples a pixel on sit to the RIGHT of the card rather than merely
+ *   below it: clearing 264 fixed pixels sideways is a fact about the card,
+ *   while clearing however many rows happen to be showing is a measurement.
+ */
+export const TOKENS_CHROME_RECTS = {
+  canvas: { x: -6, y: -42, width: 1200, height: 687 },
+  topBar: { x: -6, y: -42, width: 1200, height: 42 },
+  workSpace: { x: -6, y: 0, width: 420, height: 645 },
+  layersCard: { x: 426, y: 42, width: 264, height: 166 },
+  layersCardExpanded: { x: 426, y: 42, width: 264, height: 222 },
+  inspector: { x: 918, y: 42, width: 276, height: 603 },
+  aiPromptStack: { x: 569, y: 475, width: 470, height: 170 },
+} as const;
+
+/**
+ * The Token subjects as scene data.
+ *
+ * Shared by both Token scenarios rather than copied into each: `tokens` and
+ * `tokens-library` differ ONLY in whether a Token library is seeded, and the
+ * measured placement below is the expensive half. Two copies of it would drift
+ * the moment one of them was re-solved against the chrome.
+ *
+ * Geometry answers to `TOKENS_CHROME_RECTS`, which leaves an L: a 228-wide
+ * column to the right of the Layers card, and the band underneath the card.
+ * The three subjects a spec probes on the canvas take the column, because the
+ * column is the part that stays clear when the layer tree grows. Auto Frame is
+ * 250 wide and cannot fit there, so it takes the band — the right trade, since
+ * auto-layout is read back through the properties panel and never off the
+ * canvas, and its centre clears the expanded card anyway.
+ *
+ * Subjects keep at least 20 world units between their boxes so a probe aimed at
+ * one centre cannot land on a neighbour, and every centre — the two auto-layout
+ * children included — clears `layersCardExpanded`. What is left over is the
+ * pocket below `Text`, which `tokens.edges` draws its fresh shape into.
+ */
+function seedTokensSubjects(graph: SceneGraphLike): void {
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 710, y: 10, width: 190, height: 130, rotation: 0 },
+      fills: { fills: [...TOKENS_RECTANGLE_FILLS] },
+      strokes: { strokes: [...TOKENS_RECTANGLE_STROKES] },
+    }),
+    id: 'e2e-tokens-rectangle',
+    name: TOKENS_FIXTURE_NAMES.rectangle,
+  });
+
+  graph.addNode({
+    ...createNode('rect', {
+      // Its shadow reaches 12 world units past the box in every direction as
+      // far as `getNodeRotatedVisualBounds` is concerned, so this is the
+      // widest of the three column subjects and the one that sets how far the
+      // column can be pushed either way.
+      transform: { x: 710, y: 165, width: 190, height: 130, rotation: 0 },
+      effects: { effects: [...TOKENS_SHADOW_EFFECTS] },
+    }),
+    id: 'e2e-tokens-shadowed',
+    name: TOKENS_FIXTURE_NAMES.shadowed,
+  });
+
+  // Seed the geometry auto-layout already resolves to, so renderer settlement
+  // is a no-op and the fixture the spec measures is the fixture it was given.
+  const autoFrameId = 'e2e-tokens-auto-frame';
+  graph.addNode({
+    ...createNode('frame', {
+      transform: { x: 430, y: 235, width: 250, height: 220, rotation: 0 },
+      children: { clipContent: false, layout: TOKENS_AUTO_LAYOUT },
+    }),
+    id: autoFrameId,
+    name: TOKENS_FIXTURE_NAMES.autoFrame,
+  });
+  const itemStride = TOKENS_AUTO_ITEM_SIZE + TOKENS_AUTO_LAYOUT.gap;
+  for (const [index, name] of [
+    TOKENS_FIXTURE_NAMES.autoItemA,
+    TOKENS_FIXTURE_NAMES.autoItemB,
+  ].entries()) {
+    const item = {
+      ...createNode('rect', {
+        transform: {
+          x: TOKENS_AUTO_LAYOUT.paddingLeft + index * itemStride,
+          y: TOKENS_AUTO_LAYOUT.paddingTop,
+          width: TOKENS_AUTO_ITEM_SIZE,
+          height: TOKENS_AUTO_ITEM_SIZE,
+          rotation: 0,
+        },
+        layoutChild: { ...TOKENS_AUTO_ITEM_LAYOUT_CHILD },
+      }),
+      id: `e2e-tokens-auto-item-${index}`,
+      name,
+    };
+    const parent = graph.getNode(autoFrameId);
+    if (!parent || !canAcceptChildInGraph(graph, parent, item)) {
+      throw new Error('Token E2E auto-layout fixture rejected its child');
+    }
+    graph.addNode(item, autoFrameId);
+  }
+
+  const textBase = createNode(
+    'text',
+    { transform: { x: 710, y: 325, width: 140, height: 70, rotation: 0 } },
+    { creationProperties: TOKENS_TEXT_PROPERTIES },
+  );
+  const textComponent = textBase.components.text;
+  if (!textComponent) throw new Error('Text factory omitted text data');
+  graph.addNode({
+    ...textBase,
+    id: 'e2e-tokens-text',
+    name: TOKENS_FIXTURE_NAMES.text,
+    components: {
+      ...textBase.components,
+      text: {
+        ...textComponent,
+        autoResize: 'fixed',
+        verticalAlign: TOKENS_TEXT_PROPERTIES.verticalAlignment,
+        doc: buildTextDocFragment([
+          paragraph('Tokens', TOKENS_TEXT_PROPERTIES),
+        ]),
+      },
+    },
+  });
+
+  const tokenLayerId = componentLayerId('e2e-token-component-layer');
+  const componentSet = {
+    ...createNode('frame', {
+      transform: { x: 430, y: 480, width: 80, height: 60, rotation: 0 },
+      componentSet: {
+        defaultVariantId: 'e2e-token-component-variant',
+        variantAxes: [],
+      },
+    }),
+    id: 'e2e-token-component-set',
+    name: TOKENS_FIXTURE_NAMES.componentSet,
+  };
+  graph.addNode(componentSet);
+  const storedComponentSet = graph.getNode(componentSet.id);
+  if (!storedComponentSet) {
+    throw new Error('Token E2E component set was not stored');
+  }
+  const componentVariant = {
+    ...createNode('frame', {
+      transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
+      componentVariant: { coordinates: {} },
+    }),
+    id: 'e2e-token-component-variant',
+    name: TOKENS_FIXTURE_NAMES.componentVariant,
+    parentId: componentSet.id,
+  };
+  if (!canAcceptChildInGraph(graph, storedComponentSet, componentVariant)) {
+    throw new Error('Token E2E component set rejected its variant');
+  }
+  graph.addNode(componentVariant, componentSet.id);
+  const storedComponentVariant = graph.getNode(componentVariant.id);
+  if (!storedComponentVariant) {
+    throw new Error('Token E2E component variant was not stored');
+  }
+  const componentLayer = {
+    ...createNode('rect', {
+      transform: { x: 10, y: 10, width: 60, height: 40, rotation: 0 },
+      componentLayer: { id: tokenLayerId },
+    }),
+    id: 'e2e-token-component-layer',
+    name: TOKENS_FIXTURE_NAMES.componentLayer,
+  };
+  if (!canAcceptChildInGraph(graph, storedComponentVariant, componentLayer)) {
+    throw new Error('Token E2E component variant rejected its layer');
+  }
+  graph.addNode(componentLayer, componentVariant.id);
+
+  for (const [id, name, x] of [
+    ['e2e-token-instance-a', TOKENS_FIXTURE_NAMES.instanceA, 710],
+    ['e2e-token-instance-b', TOKENS_FIXTURE_NAMES.instanceB, 810],
+  ] as const) {
+    const instance = createInstanceNode({
+      transform: { x, y: 410, width: 80, height: 60, rotation: 0 },
+      componentSetId: componentSet.id,
+      variantId: componentVariant.id,
+    });
+    graph.addNode(withInstanceNameOverride({ ...instance, id }, name));
+  }
+}
+
+/**
+ * Scene data only. Token Sets and Tokens are deliberately absent, which is what
+ * makes this the AUTHORING scenario: writing a Set and a Token through the real
+ * modal is the behaviour those specs are about, and a seeded Set would let one
+ * pass without ever exercising it.
+ *
+ * Every spec that is about something ELSE — applying, type scope, Set statuses,
+ * selection, the edge cases — takes `tokens-library` instead, where the same
+ * four subjects arrive with a Token library already written.
+ */
+function buildTokensScenario(context: E2EScenarioBuildContext): void {
+  seedTokensSubjects(requirePage(context, MAIN_PAGE.key));
+}
+
+// ── The seeded Token library ────────────────────────────────────────────────
+
+/**
+ * The three Token Sets the library is spread across, in cascade order.
+ *
+ * One per status, because a status only means anything against the other two:
+ * `Core` is what a Property may be given, `Primitives` is what a Token may
+ * REFERENCE but a Property may not be given, and `Retired` is neither. Seeding
+ * all three is what lets a status spec start at its assertion instead of
+ * building its own precondition through the panel.
+ *
+ * `Core` comes first because the panel selects the first Set in cascade order,
+ * so the seventeen type exemplars are on screen the moment the panel opens and
+ * a spec that only applies Tokens needs no set-up gesture at all. Nothing else
+ * depends on the order: the three Sets share no path, so none of them shadows
+ * another whatever the cascade does.
+ */
+export const TOKENS_LIBRARY_SETS = {
+  core: { id: 'e2e-tokens-set-core', name: 'Core', status: 'enabled' },
+  primitives: {
+    id: 'e2e-tokens-set-primitives',
+    name: 'Primitives',
+    status: 'reference-only',
+  },
+  retired: {
+    id: 'e2e-tokens-set-retired',
+    name: 'Retired',
+    status: 'disabled',
+  },
+} as const satisfies Record<
+  string,
+  {
+    readonly id: string;
+    readonly name: string;
+    readonly status: TokenSetStatus;
+  }
+>;
+
+type TokensLibrarySetKey = keyof typeof TOKENS_LIBRARY_SETS;
+
+/** Cascade order — the order the panel lists the Sets in. */
+const TOKENS_LIBRARY_SET_ORDER: readonly TokensLibrarySetKey[] = [
+  'core',
+  'primitives',
+  'retired',
+];
+
+/**
+ * What the resolver yields for one seeded Token, in the terms a spec compares.
+ *
+ * Resolved rather than authored, because that is the question every apply
+ * assertion asks: a reference, an expression and a literal are three different
+ * Tokens that must land the same value on a Property.
+ */
+export type TokensLibraryResolved =
+  | { readonly kind: 'number'; readonly value: number }
+  /**
+   * Always eight-digit lowercase `#rrggbbaa`. A pixel probe compares the opaque
+   * part, so it slices the first seven characters; the alpha is kept here
+   * because a Token that carries one is a different Token.
+   */
+  | { readonly kind: 'color'; readonly hex: string }
+  | { readonly kind: 'text'; readonly value: string }
+  /** One entry per resolved field; colours inside are the same eight-digit hex. */
+  | {
+      readonly kind: 'composite';
+      readonly fields: Readonly<Record<string, string | number>>;
+    }
+  /**
+   * A Token that does not resolve at all, and the reason. A disabled Set is
+   * absent from the resolution context entirely, so its Tokens have no value
+   * to compare against — which is exactly what a Set-status spec asserts.
+   */
+  | { readonly kind: 'unresolvable'; readonly reason: 'disabled-set' };
+
+/** One seeded Token, said in everything a spec needs to address and check it. */
+export interface TokensLibraryEntry {
+  readonly type: TokenType;
+  /** The dotted path, which is both the Token's identity and its place in the tree. */
+  readonly path: string;
+  /** The Set it lives in, by the name that Set's row carries in the panel. */
+  readonly setName: string;
+  /** The authored source, or `null` when the Token is authored as parts. */
+  readonly source: string | null;
+  /** The authored composite parts, or `null` for a scalar Token. */
+  readonly parts: Readonly<Record<string, string>> | null;
+  /** The colour modifier riding on the source, said as the panel says it. */
+  readonly modifier: string | null;
+  readonly resolved: TokensLibraryResolved;
+}
+
+interface TokensLibrarySeed {
+  readonly type: TokenType;
+  readonly path: string;
+  readonly set: TokensLibrarySetKey;
+  readonly source?: string;
+  readonly parts?: Readonly<Record<string, string>>;
+  readonly modifier?: ColorModifier;
+  readonly resolved: TokensLibraryResolved;
+}
+
+/**
+ * The library, as one table.
+ *
+ * It is the SEED and the published surface at once — the Tokens written into
+ * the document are derived from these rows, and so are the constants a spec
+ * addresses them by. A spec that hard-coded `'color.primary.500'` beside a
+ * fixture that also hard-codes it would eventually be asserting against a
+ * Token that no longer exists, and nothing would say so.
+ *
+ * Every value is chosen to DIFFER visibly from what the four subjects already
+ * carry — the rectangle is 190 x 130 in a blue that is not `#ff00ff`, its
+ * stroke is 4 wide, the auto-layout frame's gap is 20, the text is Inter 32 at
+ * weight 400 — because a Token that resolves to what the node already showed
+ * proves nothing when it is applied.
+ */
+const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
+  // The seventeen types, one exemplar each, all in the enabled Set.
+  {
+    type: 'color',
+    path: 'color.primary.500',
+    set: 'core',
+    source: '#ff00ff',
+    resolved: { kind: 'color', hex: '#ff00ffff' },
+  },
+  {
+    // A Token that is a SIBLING of the `color.primary` folder rather than one
+    // of its shades. The tree has to place it above that folder, and only a
+    // Token in this position can say whether it does.
+    type: 'color',
+    path: 'color.400',
+    set: 'core',
+    source: '#00c853',
+    resolved: { kind: 'color', hex: '#00c853ff' },
+  },
+  {
+    type: 'number',
+    path: 'number.rotation',
+    set: 'core',
+    source: '45',
+    resolved: { kind: 'number', value: 45 },
+  },
+  {
+    type: 'dimension',
+    path: 'dimension.md',
+    set: 'core',
+    source: '48',
+    resolved: { kind: 'number', value: 48 },
+  },
+  {
+    type: 'opacity',
+    path: 'opacity.half',
+    set: 'core',
+    source: '0.5',
+    resolved: { kind: 'number', value: 0.5 },
+  },
+  {
+    type: 'sizing',
+    path: 'sizing.card',
+    set: 'core',
+    source: '96',
+    resolved: { kind: 'number', value: 96 },
+  },
+  {
+    type: 'spacing',
+    path: 'spacing.lg',
+    set: 'core',
+    source: '36',
+    resolved: { kind: 'number', value: 36 },
+  },
+  {
+    type: 'borderRadius',
+    path: 'radius.lg',
+    set: 'core',
+    source: '24',
+    resolved: { kind: 'number', value: 24 },
+  },
+  {
+    type: 'strokeWidth',
+    path: 'stroke.width.thick',
+    set: 'core',
+    source: '12',
+    resolved: { kind: 'number', value: 12 },
+  },
+  {
+    type: 'fontSize',
+    path: 'font.size.xl',
+    set: 'core',
+    source: '44',
+    resolved: { kind: 'number', value: 44 },
+  },
+  {
+    type: 'letterSpacing',
+    path: 'font.letterSpacing.wide',
+    set: 'core',
+    source: '6',
+    resolved: { kind: 'number', value: 6 },
+  },
+  {
+    type: 'fontFamily',
+    path: 'font.family.serif',
+    set: 'core',
+    source: 'Georgia',
+    resolved: { kind: 'text', value: 'Georgia' },
+  },
+  {
+    type: 'fontWeight',
+    path: 'font.weight.bold',
+    set: 'core',
+    source: '700',
+    resolved: { kind: 'number', value: 700 },
+  },
+  {
+    type: 'textCase',
+    path: 'text.case.upper',
+    set: 'core',
+    source: 'upper',
+    resolved: { kind: 'text', value: 'upper' },
+  },
+  {
+    type: 'textDecoration',
+    path: 'text.decoration.underline',
+    set: 'core',
+    source: 'underline',
+    resolved: { kind: 'text', value: 'underline' },
+  },
+  {
+    // Every optional field is authored too, so applying it to the text node
+    // moves every text property at once — which is the whole claim a
+    // typography Token makes.
+    type: 'typography',
+    path: 'typography.heading',
+    set: 'core',
+    parts: {
+      fontFamily: 'Georgia',
+      fontSize: '44',
+      fontWeight: '700',
+      lineHeight: '56',
+      letterSpacing: '6',
+      paragraphSpacing: '18',
+      paragraphIndent: '12',
+      textCase: 'upper',
+      textDecoration: 'underline',
+    },
+    // The resolved read model now includes every authored typography part;
+    // write-back still reads the exact authored source to preserve its unit.
+    resolved: {
+      kind: 'composite',
+      fields: {
+        fontFamily: 'Georgia',
+        fontSize: 44,
+        fontWeight: 700,
+        lineHeight: 56,
+        letterSpacing: 6,
+        paragraphSpacing: 18,
+        paragraphIndent: 12,
+        textCase: 'upper',
+        textDecoration: 'underline',
+      },
+    },
+  },
+  {
+    // Distinct from `Shadowed`'s own effect in every field, so a spec can tell
+    // "the Token landed" from "the node already looked like that".
+    type: 'shadow',
+    path: 'shadow.raised',
+    set: 'core',
+    parts: {
+      type: 'dropShadow',
+      color: '#ff00ffcc',
+      x: '8',
+      y: '12',
+      blur: '20',
+      spread: '4',
+    },
+    resolved: {
+      kind: 'composite',
+      fields: {
+        type: 'dropShadow',
+        color: '#ff00ffcc',
+        x: 8,
+        y: 12,
+        blur: 20,
+        spread: 4,
+      },
+    },
+  },
+  {
+    // A second sibling-of-a-folder: it sits beside the `stroke.width` folder
+    // that `stroke.width.thick` creates.
+    type: 'stroke',
+    path: 'stroke.accent',
+    set: 'core',
+    parts: { color: '#00c853', width: '12', style: 'dashed' },
+    resolved: {
+      kind: 'composite',
+      fields: { color: '#00c853ff', width: 12, style: 'dashed' },
+    },
+  },
+
+  // The three derived Tokens — a reference, an expression, a modifier. Each
+  // resolves through a different path in the resolver and each lands on a
+  // Property the same way a literal does, which is the claim.
+  {
+    type: 'color',
+    path: 'color.brand',
+    set: 'core',
+    source: '{primitives.color.base}',
+    resolved: { kind: 'color', hex: '#ff6d00ff' },
+  },
+  {
+    // The same base colour, modified. Its resolved value is measured from the
+    // resolver rather than computed by hand: lighten runs in OKLCH, so no hex
+    // written here would be a claim anyone could check by reading it.
+    type: 'color',
+    path: 'color.tint',
+    set: 'core',
+    source: '{primitives.color.base}',
+    modifier: { type: 'lighten', value: '0.35', space: 'srgb' },
+    resolved: { kind: 'color', hex: '#ffd083ff' },
+  },
+  {
+    type: 'spacing',
+    path: 'spacing.double',
+    set: 'core',
+    source: '{primitives.spacing.base} * 2',
+    resolved: { kind: 'number', value: 32 },
+  },
+
+  // The reference-only Set. Its Tokens are what the derived three are built
+  // from, and a Property may not be given either of them directly.
+  {
+    type: 'color',
+    path: 'primitives.color.base',
+    set: 'primitives',
+    source: '#ff6d00',
+    resolved: { kind: 'color', hex: '#ff6d00ff' },
+  },
+  {
+    type: 'spacing',
+    path: 'primitives.spacing.base',
+    set: 'primitives',
+    source: '16',
+    resolved: { kind: 'number', value: 16 },
+  },
+
+  // The disabled Set. Two types rather than one because a paint Property and a
+  // numeric Property are written by different code, so "a disabled Set means
+  // nothing can be applied" is two claims.
+  {
+    type: 'color',
+    path: 'retired.color.legacy',
+    set: 'retired',
+    source: '#b0bec5',
+    resolved: { kind: 'unresolvable', reason: 'disabled-set' },
+  },
+  {
+    type: 'spacing',
+    path: 'retired.spacing.legacy',
+    set: 'retired',
+    source: '99',
+    resolved: { kind: 'unresolvable', reason: 'disabled-set' },
+  },
+];
+
+function tokensLibraryEntry(seed: TokensLibrarySeed): TokensLibraryEntry {
+  return Object.freeze({
+    type: seed.type,
+    path: seed.path,
+    setName: TOKENS_LIBRARY_SETS[seed.set].name,
+    source: seed.source ?? null,
+    parts: seed.parts ? Object.freeze({ ...seed.parts }) : null,
+    modifier:
+      seed.modifier === undefined
+        ? null
+        : `${seed.modifier.type} ${seed.modifier.value}`,
+    resolved: seed.resolved,
+  });
+}
+
+/** Every seeded Token, in the order the Sets and their rows are written. */
+export const TOKENS_LIBRARY_ENTRIES: readonly TokensLibraryEntry[] =
+  Object.freeze(TOKENS_LIBRARY_SEEDS.map(tokensLibraryEntry));
+
+/** The library by path — how a spec looks one Token up. */
+export const TOKENS_LIBRARY_BY_PATH: ReadonlyMap<string, TokensLibraryEntry> =
+  new Map(TOKENS_LIBRARY_ENTRIES.map((entry) => [entry.path, entry]));
+
+/**
+ * One exemplar per Token type — the matrix a per-type spec walks.
+ *
+ * Exactly seventeen rows, and the assertion that it is exactly seventeen lives
+ * in the catalogue test rather than here: a registry that grew an eighteenth
+ * type would otherwise leave this table quietly one short.
+ */
+export const TOKENS_LIBRARY_BY_TYPE: ReadonlyMap<
+  TokenType,
+  TokensLibraryEntry
+> = TOKENS_LIBRARY_ENTRIES.filter(
+  (entry) => entry.setName === TOKENS_LIBRARY_SETS.core.name,
+).reduce<Map<TokenType, TokensLibraryEntry>>(
+  // The FIRST row of each type is its exemplar. The later rows of a type are
+  // the sibling and the derived cases, which exist for their placement or
+  // their resolution — a per-type matrix that walked them would be applying
+  // `color` three times and calling it three types.
+  (byType, entry) =>
+    byType.has(entry.type) ? byType : byType.set(entry.type, entry),
+  new Map(),
+);
+
+/**
+ * The cases that exist for their RESOLUTION or their PLACEMENT rather than for
+ * their type, named so a spec asks for the case instead of remembering which
+ * path happens to carry it.
+ */
+export const TOKENS_LIBRARY_CASES = {
+  /** Resolves through a reference into the reference-only Set. */
+  reference: 'color.brand',
+  /** Resolves through an expression over a Token in the reference-only Set. */
+  arithmetic: 'spacing.double',
+  /** The same base as `reference`, lightened — so the two must not be equal. */
+  modifier: 'color.tint',
+  /** A Token sitting beside a folder, which the tree has to order above it. */
+  folderSibling: 'color.400',
+  /** The folder that sibling sits beside, by one of its members. */
+  folderMember: 'color.primary.500',
+  /** The base both derived colours are built from; not applicable directly. */
+  referenceOnlyBase: 'primitives.color.base',
+  /** A Token in the disabled Set; neither applicable nor referenceable. */
+  disabledColor: 'retired.color.legacy',
+  /** The same, on the numeric write path. */
+  disabledSpacing: 'retired.spacing.legacy',
+} as const;
+
+/**
+ * The authored value, rebuilt from its row.
+ *
+ * The cast is the union's shape rather than a claim: `TokenValue` is a union
+ * over concrete type discriminants, and this table carries the type as data,
+ * so no narrowing exists here to satisfy it. `validateTokenValue` runs on every
+ * row in the catalogue test, which is where the claim is actually checked.
+ */
+function tokensLibraryValue(seed: TokensLibrarySeed): TokenValue {
+  if (seed.parts) return { type: seed.type, parts: seed.parts } as TokenValue;
+  return {
+    type: seed.type,
+    source: seed.source ?? '',
+    ...(seed.modifier ? { modifier: seed.modifier } : {}),
+  } as TokenValue;
+}
+
+function seedTokensLibrary(tokens: TokenStore): void {
+  for (const key of TOKENS_LIBRARY_SET_ORDER) {
+    const set = TOKENS_LIBRARY_SETS[key];
+    addSeededSet(
+      tokens,
+      set,
+      TOKENS_LIBRARY_SEEDS.filter((seed) => seed.set === key).map((seed) => ({
+        id: `e2e-token-${seed.path.replaceAll('.', '-')}`,
+        path: seed.path,
+        token: {
+          name: seed.path,
+          type: seed.type,
+          value: tokensLibraryValue(seed),
+        },
+      })),
+    );
+  }
+}
+
+/**
+ * The same four subjects as `tokens`, plus a Token library already written.
+ *
+ * The split exists because authoring and applying are two contracts. A spec
+ * about applying that wrote its own Tokens first failed inside its authoring
+ * loop and said nothing about applying; it also paid for that loop once per
+ * Token, which capped how many Tokens a spec could afford to cover. Seeded
+ * Tokens are nearly free, so this scenario carries every type and every
+ * resolution shape a spec might want to reach for.
+ *
+ * Sets and Tokens are DOCUMENT DATA, exactly as the nodes are — this seeds them
+ * the way it seeds a rectangle, and performs no user action to do it.
+ */
+function buildTokensLibraryScenario(context: E2EScenarioBuildContext): void {
+  seedTokensSubjects(requirePage(context, MAIN_PAGE.key));
+  seedTokensLibrary(context.tokens);
 }
 
 export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
@@ -1105,6 +1964,20 @@ export const E2E_SCENARIOS: Record<E2EScenarioId, E2EScenarioEntry> = {
     activePageKey: MAIN_PAGE.key,
     viewport: { x: 20, y: 20, scale: 0.6 },
     build: buildSelectionTransformsScenario,
+  },
+  tokens: {
+    id: 'tokens',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 0, y: 0, scale: 1 },
+    build: buildTokensScenario,
+  },
+  'tokens-library': {
+    id: 'tokens-library',
+    pages: [MAIN_PAGE],
+    activePageKey: MAIN_PAGE.key,
+    viewport: { x: 0, y: 0, scale: 1 },
+    build: buildTokensLibraryScenario,
   },
 };
 

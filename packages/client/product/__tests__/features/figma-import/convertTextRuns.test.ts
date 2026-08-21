@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { buildStyledParagraphs } from '@/features/figma-import/convertTextRuns';
 import type { FigmaNodeChange, FigmaTextData } from '@/features/figma-import/parseFigFile';
 
-type RunMark = { type: string; attrs: { value: unknown; variableRef: null } };
+type RunMark = { type: string; attrs: { value: unknown; tokenRef: null } };
 
 function makeNode(textData: FigmaTextData, overrides: Partial<FigmaNodeChange> = {}): FigmaNodeChange {
   return { type: 'TEXT', textData, ...overrides } as FigmaNodeChange;

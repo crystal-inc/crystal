@@ -1023,7 +1023,7 @@ describe('applyOpToLocalScene', () => {
     });
   });
 
-  describe('9f — auto-layout + variable-binding ghosts', () => {
+  describe('9f — auto-layout + token-binding ghosts', () => {
     it('applyAutoLayout overrides a host frame children.layout', () => {
       const graph = createStandaloneSceneGraph();
       const frame = createNode('frame');
@@ -1115,7 +1115,7 @@ describe('applyOpToLocalScene', () => {
       ).toBe(null);
     });
 
-    it('applyVariable / clearVariableBinding are intentional no-ops (no store access, binding metadata is invisible)', () => {
+    it('applyToken / clearTokenBinding are intentional no-ops (no store access, binding metadata is invisible)', () => {
       const graph = createStandaloneSceneGraph();
       const rect = createNode('rect');
       graph.addNode(rect);
@@ -1123,11 +1123,11 @@ describe('applyOpToLocalScene', () => {
 
       applyOpToLocalScene(
         {
-          kind: 'applyVariable',
+          kind: 'applyToken',
           input: {
             nodeId: rect.id,
-            variablePath: 'color.primary',
-            variableSetId: 's1',
+            tokenPath: 'color.primary',
+            tokenSetId: 's1',
             target: { kind: 'fill', field: '0.color' },
           },
         },
@@ -1136,7 +1136,7 @@ describe('applyOpToLocalScene', () => {
       );
       applyOpToLocalScene(
         {
-          kind: 'clearVariableBinding',
+          kind: 'clearTokenBinding',
           input: {
             nodeId: rect.id,
             target: { kind: 'fill', field: '0.color' },
@@ -1715,23 +1715,23 @@ describe('applyOpToLocalScene', () => {
     );
   });
 
-  describe('Group F — variable-authoring no-ops (VariableStore-only, no node visual)', () => {
+  describe('Group F — token-authoring no-ops (TokenStore-only, no node visual)', () => {
     const cases = [
       {
-        kind: 'createVariableSet',
-        input: { set: { id: 's', name: 'X', variables: {} } },
+        kind: 'createTokenSet',
+        input: { set: { id: 's', name: 'X', tokens: {} } },
       },
-      { kind: 'setVariable', input: { setId: 's', path: 'a', variable: {} } },
-      { kind: 'removeVariable', input: { setId: 's', path: 'a' } },
+      { kind: 'setToken', input: { setId: 's', path: 'a', token: {} } },
+      { kind: 'removeToken', input: { setId: 's', path: 'a' } },
       {
-        kind: 'renameVariable',
+        kind: 'renameToken',
         input: { setId: 's', oldPath: 'a', newPath: 'b' },
       },
-      { kind: 'createVariableCollection', input: { collection: {} } },
-      { kind: 'addVariableMode', input: { mode: {} } },
+      { kind: 'createThemeGroup', input: { collection: {} } },
+      { kind: 'addTheme', input: { tokenTheme: {} } },
       {
-        kind: 'setActiveVariableMode',
-        input: { collectionId: 'c', modeId: 'm' },
+        kind: 'setActiveTheme',
+        input: { themeGroupId: 'c', themeId: 'm' },
       },
     ] as const;
 

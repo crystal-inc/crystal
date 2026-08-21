@@ -23,6 +23,7 @@ import {
   setInstancePropertyOverride,
 } from '../scene/instanceOverrideStorage';
 import { resolveInstanceCollectionItemsFromSource } from '../scene/instanceAppearance';
+import { collectionItemIndexByIdentity } from '../scene/collectionItemIdentity';
 import { isInstanceRootOverrideProperty } from '../scene/instanceOverrideGroups';
 import {
   resolveSceneTarget,
@@ -46,7 +47,7 @@ import { sceneTargetKey } from '../scene/targets';
 import {
   bindingTargetKey,
   bindingTargetToPropertyTarget,
-} from '../variables/binding/targets';
+} from '../tokens/binding/targets';
 
 export interface EditIntentPlanningContext extends Omit<
   ResolveSceneTargetInput,
@@ -249,7 +250,12 @@ function planBindingIntent(
   effectiveNode: BaseNode,
 ): PlanEditIntentResult {
   const property = bindingTargetToPropertyTarget(intent.binding);
-  const decision = resolveEditDecision({
+  const bindingKey = bindingTargetKey(intent.binding);
+  const clearsOrphanNodeBinding =
+    intent.kind === 'clear-binding' &&
+    intent.target.kind === 'node' &&
+    effectiveNode.components.valueSources?.sources[bindingKey] !== undefined;
+  const shapeDecision = resolveEditDecision({
     property,
     targets: [
       {
@@ -261,9 +267,18 @@ function planBindingIntent(
       },
     ],
   });
+  const decision =
+    shapeDecision.enabled === false &&
+    shapeDecision.reason === 'unsupported' &&
+    clearsOrphanNodeBinding
+      ? context.readOnly
+        ? ({ enabled: false, reason: 'read-only' } as const)
+        : effectiveNode.components.appearance.locked
+          ? ({ enabled: false, reason: 'locked' } as const)
+          : ({ enabled: true } as const)
+      : shapeDecision;
   if (!decision.enabled) return { ok: false, decision };
 
-  const bindingKey = bindingTargetKey(intent.binding);
   const writesInstanceOverride =
     resolved.rootInstance !== undefined &&
     isInstanceRootOverrideProperty(property);
@@ -325,7 +340,15 @@ function planBindingIntent(
   ) {
     return { ok: true, decision, plan: null };
   }
-  const value = readPropertyValue(effectiveNode, property);
+  // A prior intent in the same composite batch may already have materialized
+  // this exact instance override. Prefer that canonical serialized value when
+  // attaching its source metadata. Text fields are document-backed and do not
+  // have a scalar `readPropertyValue`, so reading only the effective node
+  // would incorrectly turn their value into `undefined`.
+  const value =
+    existing?.value.kind === 'value'
+      ? existing.value.value
+      : readPropertyValue(effectiveNode, property);
   return planPropertyValue(
     context,
     intent,
@@ -579,7 +602,7 @@ function applyCollectionIntent<Key extends CollectionKey>(
 ): readonly CollectionItem<Key>[] | null {
   switch (intent.kind) {
     case 'update-collection-item': {
-      const index = collectionItemIndex(
+      const index = collectionItemIndexByIdentity(
         current,
         intent.itemId,
         intent.itemIndex,
@@ -608,7 +631,7 @@ function applyCollectionIntent<Key extends CollectionKey>(
       return next;
     }
     case 'remove-collection-item': {
-      const index = collectionItemIndex(
+      const index = collectionItemIndexByIdentity(
         current,
         intent.itemId,
         intent.itemIndex,
@@ -619,20 +642,6 @@ function applyCollectionIntent<Key extends CollectionKey>(
     case 'replace-collection':
       return cloneCanonicalJson(intent.items) as readonly CollectionItem<Key>[];
   }
-}
-
-function collectionItemIndex<Key extends CollectionKey>(
-  items: readonly CollectionItem<Key>[],
-  itemId: string,
-  itemIndex: number | undefined,
-): number {
-  const stableIndex = items.findIndex((item) => item.referenceId === itemId);
-  if (stableIndex >= 0) return stableIndex;
-  if (itemIndex === undefined) return -1;
-  const hinted = items[itemIndex];
-  return hinted !== undefined && hinted.referenceId === undefined
-    ? itemIndex
-    : -1;
 }
 
 function collectionValuesEqual<Key extends CollectionKey>(

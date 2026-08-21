@@ -23,7 +23,7 @@ import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
-  type NativeSceneSnapshotV3,
+  type NativeSceneSnapshotV4,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 import {
@@ -37,9 +37,10 @@ export {
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
   type NativeSceneReadonly,
-  /** The version-stable alias. Prefer it over `…V3` so a version bump does not touch consumers. */
+  /** The version-stable alias. Prefer it over `…V4` so a version bump does not touch consumers. */
   type NativeSceneSnapshot,
-  type NativeSceneSnapshotV3,
+  type NativeSceneSnapshotV4,
+  type NativeTokenThemeOverridesSnapshot,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
 
@@ -52,7 +53,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV3 {
+function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV4 {
   const input = cloneCanonicalJson(candidate, {
     label: 'snapshot',
     maxBytes: NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
@@ -72,7 +73,7 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV3 {
     new Set(['schemaVersion', 'nodes', 'rootIds']),
     'snapshot',
   );
-  if (input.schemaVersion !== 3)
+  if (input.schemaVersion !== 4)
     throw new Error('Unsupported native scene snapshot schemaVersion');
   if (!Array.isArray(input.nodes) || !Array.isArray(input.rootIds))
     throw new Error('snapshot nodes/rootIds must be arrays');
@@ -258,7 +259,7 @@ function validateAndCloneSnapshot(candidate: unknown): NativeSceneSnapshotV3 {
     );
   }
 
-  return deepFreeze(input as unknown as NativeSceneSnapshotV3);
+  return deepFreeze(input as unknown as NativeSceneSnapshotV4);
 }
 
 function dependencyRoot(graph: SceneGraph, id: string): string {
@@ -267,7 +268,7 @@ function dependencyRoot(graph: SceneGraph, id: string): string {
 }
 
 export function collectNativeSceneSelectedNodeIds(
-  snapshot: NativeSceneSnapshotV3,
+  snapshot: NativeSceneSnapshotV4,
   rootIds: readonly string[],
 ): readonly string[] {
   if (rootIds.length === 0)
@@ -335,7 +336,7 @@ export function collectNativeSceneSelectedNodeIds(
 export function encodeNativeSceneSnapshot(
   graph: SceneGraph,
   rootIds: readonly string[],
-): NativeSceneSnapshotV3 {
+): NativeSceneSnapshotV4 {
   if (rootIds.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots)
     throw new Error('Too many snapshot roots');
   const selected = new Set<string>();
@@ -495,7 +496,7 @@ export function encodeNativeSceneSnapshot(
   for (const id of dependencies) emit(id, null);
 
   return validateAndCloneSnapshot({
-    schemaVersion: 3,
+    schemaVersion: 4,
     nodes,
     rootIds: [...rootIds],
   });
@@ -519,6 +520,8 @@ function runtimeNodeToSnapshot(
         hangingList: text.hangingList,
         doc: textFragmentToPmJson(text.doc),
       };
+    } else if (key === 'themeOverrides') {
+      components.themeOverrides = cloneCanonicalJson(component);
     } else {
       components[key] = cloneCanonicalJson(component);
     }
@@ -554,6 +557,8 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
             cloneCanonicalJson(text.doc) as TextDocJson,
           ),
         };
+      } else if (key === 'themeOverrides') {
+        components.themeOverrides = cloneCanonicalJson(component);
       } else {
         components[key] = cloneCanonicalJson(component);
       }
@@ -607,7 +612,7 @@ function paintItemWithoutStopIdentity(item: NativeScenePaintItem): unknown {
  * `referenceId`s, component ids and every other identifier reach the hash
  * untouched.
  */
-function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV3): unknown {
+function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV4): unknown {
   return {
     ...snapshot,
     nodes: snapshot.nodes.map((node) => {
@@ -682,6 +687,6 @@ export function hashNativeSceneSnapshot(input: unknown): string {
 
 export function parseNativeSceneSnapshot(
   input: unknown,
-): NativeSceneSnapshotV3 {
+): NativeSceneSnapshotV4 {
   return validateAndCloneSnapshot(input);
 }

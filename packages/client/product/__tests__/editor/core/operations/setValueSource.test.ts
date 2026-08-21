@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { resolveInstanceCollectionItems, type SceneGraph } from '@repo/engine/scene';
-import type { Variable, VariableSet } from '@repo/engine/variables';
+import type { Token, TokenSet } from '@repo/engine/tokens';
 import {
   createInstanceNode,
   createNode,
@@ -15,7 +15,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
   setValueSource,
 } from '@/features/editor/core/operations/values';
-import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
+import { addTestSet, setTestToken } from '../../../_tokenTestUtils';
 
 /**
  * Integration tests for `setValueSource`. Each test boots
@@ -42,8 +42,8 @@ async function setup() {
   return { doc, graph: page.sceneGraph };
 }
 
-function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
-  return { id, name: id, variables };
+function makeSet(id: string, tokens: Record<string, Token>): TokenSet {
+  return { id, name: id, tokens };
 }
 
 async function addNode(
@@ -54,16 +54,16 @@ async function addNode(
   await doc.atomic('add node', () => graph.addNode(node));
 }
 
-async function addVariable(
+async function addToken(
   doc: WorkspaceDoc,
   setId: string,
-  variable: Variable,
+  token: Token,
 ) {
-  await doc.atomic('seed variable', () => {
-    if (!doc.variableStore.getSet(setId)) {
-      addTestSet(doc.variableStore, makeSet(setId, {}));
+  await doc.atomic('seed token', () => {
+    if (!doc.tokenStore.getSet(setId)) {
+      addTestSet(doc.tokenStore, makeSet(setId, {}));
     }
-    setTestVariable(doc.variableStore, setId, variable.name, variable);
+    setTestToken(doc.tokenStore, setId, token.name, token);
   });
 }
 
@@ -163,10 +163,10 @@ describe('setValueSource', () => {
       transform: { width: 10, x: 0, y: 0, height: 100, rotation: 0 },
     });
     await addNode(doc, graph, node);
-    await addVariable(doc, 'spacing', {
+    await addToken(doc, 'spacing', {
       name: 'spacing.base',
       type: 'sizing',
-      value: { type: 'sizing', source: '24' } as Variable['value'],
+      value: { type: 'sizing', source: '24' } as Token['value'],
     });
 
     const res = await setValueSource({
@@ -183,7 +183,7 @@ describe('setValueSource', () => {
     ).toBe('{spacing.base}');
   });
 
-  it('invalid "abc" → ok:false, width unchanged, no entry', async () => {
+  it('invalid "abc" retains the source and last valid width', async () => {
     const { doc, graph } = await setup();
     const node = createNode('rect', {
       transform: { width: 42, x: 0, y: 0, height: 100, rotation: 0 },
@@ -198,15 +198,12 @@ describe('setValueSource', () => {
     expect(res.ok).toBe(false);
     const updated = graph.getNode(node.id)!;
     expect(updated.components.transform.width).toBe(42);
-    expect(updated.components.valueSources).toBeUndefined();
+    expect(
+      updated.components.valueSources?.sources['transform:width']?.source,
+    ).toBe('abc');
   });
 
-  it('valid-but-unresolvable "{does.not.exist}" → ok:false, NO orphan entry, width unchanged', async () => {
-    // Regression: a syntactically-valid reference that can't resolve (no such
-    // variable) parses fine, so the non-trivial branch writes the source entry
-    // BEFORE resolve fails. Since the op RETURNS (not throws), doc.atomic does
-    // not roll back → a dead `{does.not.exist}` entry would be committed. The
-    // op must clear the just-written entry when resolve fails.
+  it('unresolvable reference retains the source and last valid width', async () => {
     const { doc, graph } = await setup();
     const node = createNode('rect', {
       transform: { width: 42, x: 0, y: 0, height: 100, rotation: 0 },
@@ -222,8 +219,9 @@ describe('setValueSource', () => {
     expect(res.ok).toBe(false);
     const updated = graph.getNode(node.id)!;
     expect(updated.components.transform.width).toBe(42);
-    // No orphan entry left behind.
-    expect(updated.components.valueSources).toBeUndefined();
+    expect(
+      updated.components.valueSources?.sources['transform:width']?.source,
+    ).toBe('{does.not.exist}');
   });
 });
 
@@ -326,13 +324,13 @@ describe('setValueSource — stroke width (collection target)', () => {
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 
-  it('reference "{border.w}" → resolved px + entry (variable binding not regressed)', async () => {
+  it('reference "{border.w}" → resolved px + entry (token binding not regressed)', async () => {
     const { doc, graph } = await setup();
     const node = await addRectWithStroke(doc, graph);
-    await addVariable(doc, 'border', {
+    await addToken(doc, 'stroke', {
       name: 'border.w',
-      type: 'borderWidth',
-      value: { type: 'borderWidth', source: '3' } as Variable['value'],
+      type: 'strokeWidth',
+      value: { type: 'strokeWidth', source: '3' } as Token['value'],
     });
 
     const res = await setValueSource({

@@ -38,7 +38,7 @@ beforeEach(async () => {
   useCanvasViewportSizeStore.getState().setSize(1200, 800);
   useCanvasViewportSizeStore
     .getState()
-    .setVisible({ x: 260, y: 40, width: 800, height: 600 });
+    .setVisible({ x: 260, y: 40, width: 800, height: 600 }, { x: 260, y: 40, width: 800, height: 600 });
   doc = await WorkspaceTesting.open({
     workspaceId: `focus-nodes-${crypto.randomUUID()}`,
   });
@@ -69,7 +69,7 @@ afterEach(async () => {
   useCanvasViewportSizeStore.getState().setSize(0, 0);
   useCanvasViewportSizeStore
     .getState()
-    .setVisible({ x: 0, y: 0, width: 0, height: 0 });
+    .setVisible({ x: 0, y: 0, width: 0, height: 0 }, { x: 0, y: 0, width: 0, height: 0 });
 });
 
 describe('focusNodes', () => {

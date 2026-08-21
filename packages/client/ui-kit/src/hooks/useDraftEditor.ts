@@ -65,6 +65,14 @@ export interface DraftEditorConfig<TExternal, TParsed = string> {
   parse?: (input: string) => ParseResult<TParsed>;
   /** Called on a successful commit. */
   onCommit: (parsed: TParsed) => void;
+  /**
+   * Called when Escape abandons the edit.
+   *
+   * Renaming needs nothing here — the field reverts and the row goes on showing
+   * what it showed. CREATING does: there is no value to revert to, and the row
+   * only exists for the edit, so whoever put it there has to take it away.
+   */
+  onCancel?: () => void;
 }
 
 export interface DraftEditorBindings {
@@ -88,7 +96,7 @@ export interface DraftEditorState {
 export function useDraftEditor<TExternal, TParsed = string>(
   config: DraftEditorConfig<TExternal, TParsed>,
 ): DraftEditorState {
-  const { external, format, parse, onCommit } = config;
+  const { external, format, parse, onCommit, onCancel } = config;
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const skipNextCommitRef = useRef(false);
@@ -135,6 +143,7 @@ export function useDraftEditor<TExternal, TParsed = string>(
         if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
         if (e.key === 'Escape') {
           cancel();
+          onCancel?.();
           (e.currentTarget as HTMLInputElement).blur();
         }
       },

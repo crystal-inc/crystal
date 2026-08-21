@@ -1,16 +1,20 @@
 import { useState, useRef, useMemo } from 'react';
 import { FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { useVariableSets } from '@/features/editor/core/variables';
+import { useParticipatingTokenSets } from '@/features/editor/core/tokens';
 import { Braces } from '@repo/ui-kit/icons';
-import type { VariableType } from '@repo/engine/variables';
+import type { TokenType } from '@repo/engine/tokens';
 import { MAX_AUTOCOMPLETE_SUGGESTIONS } from './ValueSourceInput';
-import { filterVariables } from '@/features/editor/core/values/autocomplete/filterTokens';
+import { filterTokens } from '@/features/editor/core/values/autocomplete/filterTokens';
 
 interface ReferenceInputProps {
   /** Current reference path, or null if in raw mode */
   referencePath: string | null;
-  /** Expected variable type for filtering autocomplete */
-  expectedType: VariableType;
+  /**
+   * The Token type a reference here must have, for autocomplete filtering.
+   * `undefined` when the slot has no Token type at all — a composite KEYWORD
+   * part — so nothing is ever suggested and no reference can be made.
+   */
+  expectedType: TokenType | undefined;
   /** Called when user selects a reference */
   onSetReference: (path: string) => void;
   /** Called when user clears the reference (back to raw) */
@@ -30,14 +34,14 @@ export function ReferenceInput({
   const [query, setQuery] = useState(referencePath ?? '');
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputEl, setInputEl] = useState<HTMLInputElement | null>(null);
-  const sets = useVariableSets();
+  const sets = useParticipatingTokenSets();
 
   // Compute suggestions
   const suggestions = useMemo(() => {
     if (!editing) return [];
-    return filterVariables(sets, {
+    return filterTokens(sets, {
       query,
-      compatibleTypes: [expectedType],
+      compatibleTypes: expectedType === undefined ? [] : [expectedType],
       limit: MAX_AUTOCOMPLETE_SUGGESTIONS,
     });
   }, [editing, query, sets, expectedType]);
@@ -106,7 +110,7 @@ export function ReferenceInput({
             }
           }}
           onBlur={() => setEditing(false)}
-          placeholder="variable.path"
+          placeholder="token.path"
           className="w-full px-1.5 py-0.5 text-caption font-mono bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded border border-[var(--color-accent)] outline-none"
         />
         {dropdownOpen && (
@@ -146,7 +150,7 @@ export function ReferenceInput({
       <button
         type="button"
         className="shrink-0 text-[var(--foreground-muted)] hover:text-[var(--foreground)] opacity-50 hover:opacity-100"
-        title="Use variable reference"
+        title="Use token reference"
         onClick={() => {
           setEditing(true);
           setQuery('');
