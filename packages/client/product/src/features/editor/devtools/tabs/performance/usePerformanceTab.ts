@@ -5,7 +5,7 @@
  * visible.
  */
 
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { readInstrumentation } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
 import {
@@ -68,6 +68,12 @@ import {
   getPhantomCheckOverlay,
   type ProfilerBackend,
 } from './frameMetricsBus';
+import { subscribeReactProfiler } from './reactProfilerBus';
+import {
+  ContinuousProfileRecorder,
+  type ProfileRecorderSnapshot,
+} from './ContinuousProfileRecorder';
+import { getClientHost, type ProfileRecordingHost } from '@/platform';
 import { saveFile } from '@/platform/saveFile';
 import { paintSparkline } from './paintSparkline';
 
@@ -191,7 +197,8 @@ export interface PerformanceTabState {
   backend: ProfilerBackend;
   view: OverlayView;
   spikes: SpikeCapture[];
-  recording: boolean;
+  profileRecording: ProfileRecorderSnapshot;
+  /** Frames retained for the backward-compatible flat canvas export. */
   recordCount: number;
   debugTiles: boolean;
   phantomCheck: boolean;
@@ -210,16 +217,36 @@ export interface PerformanceTabState {
   onSparkClick: (e: React.MouseEvent<HTMLCanvasElement>) => void;
   startRecording: () => void;
   stopRecording: () => void;
+  exportCanvasFrames: () => void;
   setSelectedFrame: (frame: ProfilerFrame | null) => void;
   toggleDebugTiles: (checked: boolean) => void;
   togglePhantomCheck: (checked: boolean) => void;
 }
 
-export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState {
+export function usePerformanceTab(
+  isVisible: () => boolean,
+  profileRecordingHost: ProfileRecordingHost | undefined =
+    getClientHost().profileRecording,
+): PerformanceTabState {
+  const [profileRecorder] = useState(
+    () => new ContinuousProfileRecorder(profileRecordingHost),
+  );
+  const subscribeProfileRecorder = useCallback(
+    (listener: () => void) => profileRecorder.subscribe(listener),
+    [profileRecorder],
+  );
+  const getProfileRecorderSnapshot = useCallback(
+    () => profileRecorder.getSnapshot(),
+    [profileRecorder],
+  );
+  const profileRecording = useSyncExternalStore(
+    subscribeProfileRecorder,
+    getProfileRecorderSnapshot,
+    getProfileRecorderSnapshot,
+  );
   const [backend, setBackend] = useState<ProfilerBackend>(getProfilerBackend());
   const [view, setView] = useState<OverlayView>(EMPTY_VIEW);
   const [spikes, setSpikes] = useState<SpikeCapture[]>([]);
-  const [recording, setRecording] = useState(false);
   const [recordCount, setRecordCount] = useState(0);
   const [debugTiles, setDebugTiles] = useState(getDebugTilesOverlay());
   const [phantomCheck, setPhantomCheck] = useState(getPhantomCheckOverlay());
@@ -247,7 +274,6 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   const windowRef = useRef<ProfilerFrame[]>([]);
   const recordRef = useRef<ProfilerFrame[]>([]);
   const recordDroppedRef = useRef(0);
-  const recordingRef = useRef(false);
   const thresholdRef = useRef(thresholdMs);
   const latencyThresholdRef = useRef(latencyThresholdMs);
   const originRef = useRef<number | null>(null);
@@ -270,6 +296,30 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
     latencyThresholdRef.current = ms;
     setLatencyThresholdMs(ms);
   }, []);
+
+  const beginProfileRecording = useCallback(
+    (trigger: LatencyTrigger | null, retryFailed = false) => {
+      const snapshot = profileRecorder.getSnapshot();
+      if (
+        snapshot.status !== 'idle' &&
+        !(retryFailed && snapshot.status === 'failed')
+      ) {
+        return;
+      }
+
+      recordRef.current = [];
+      recordDroppedRef.current = 0;
+      setRecordCount(0);
+      setLatencyTrigger(trigger);
+      const host = getClientHost();
+      void profileRecorder.start({
+        startedAtUnixMs: Date.now(),
+        platform: host.renderer.kind,
+        build: 'development',
+      });
+    },
+    [profileRecorder],
+  );
 
   // LoAF observer — captures recent long-animation-frame entries (the browser's
   // own "what blocked main thread"). Graceful no-op where unsupported.
@@ -319,6 +369,9 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   // the heavy DOM work happens on the throttled tick below, not here.
   useMountEffect(() => {
     const offBackend = subscribeProfilerBackend(setBackend);
+    const offReact = subscribeReactProfiler((commit) => {
+      profileRecorder.recordReactCommit(commit);
+    });
     const offFrames = subscribeFrameMetrics((published) => {
       if (originRef.current === null) originRef.current = published.timestampMs;
       // Join the browser's long-animation-frame reports to the sample they
@@ -331,6 +384,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       pendingLoafRef.current = remaining;
       const frame: ProfilerFrame =
         attributed.length > 0 ? { ...published, loaf: attributed } : published;
+      profileRecorder.recordRenderFrame(frame);
       // STICKY phantom: only refresh the readout on a frame that actually RAN the
       // probe (`phantomChecked === 1`); other frames keep the last value rather
       // than reverting the display to "off".
@@ -348,12 +402,16 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       // window around a bad gesture is retained rather than reconstructed from
       // memory afterwards.
       const latencySpike = latencySpikeMs(frame, latencyThresholdRef.current);
-      if (latencySpike !== null && !recordingRef.current) {
-        recordRef.current = [...windowRef.current];
-        recordDroppedRef.current = 0;
-        recordingRef.current = true;
-        setRecording(true);
-        setLatencyTrigger({ latencyMs: latencySpike, atMs: frame.timestampMs });
+      const recorderSnapshot = profileRecorder.getSnapshot();
+      if (
+        latencySpike !== null &&
+        recorderSnapshot.available &&
+        recorderSnapshot.status === 'idle'
+      ) {
+        beginProfileRecording({
+          latencyMs: latencySpike,
+          atMs: frame.timestampMs,
+        });
       }
       // Spike capture (uses the live threshold ref so the slider takes effect now).
       const spike = captureSpike(frame, originRef.current, thresholdRef.current);
@@ -364,7 +422,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         });
       }
       // Recording buffer (bounded).
-      if (recordingRef.current) {
+      if (profileRecorder.getSnapshot().status === 'recording') {
         const { buffer, dropped } = pushBounded(recordRef.current, frame, RECORD_CAP);
         recordRef.current = buffer;
         recordDroppedRef.current += dropped;
@@ -372,6 +430,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
     });
     return () => {
       offBackend();
+      offReact();
       offFrames();
     };
   });
@@ -446,7 +505,9 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         blitStretch,
         blitStretchPeak,
       });
-      if (recordingRef.current) setRecordCount(recordRef.current.length);
+      if (profileRecorder.getSnapshot().status === 'recording') {
+        setRecordCount(recordRef.current.length);
+      }
       paintSparkline(sparkRef.current, ft.frameMs, thresholdRef.current);
     };
     const id = window.setInterval(tick, REFRESH_MS);
@@ -467,18 +528,15 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   }, []);
 
   const startRecording = useCallback(() => {
-    setLatencyTrigger(null);
-    recordRef.current = [];
-    recordDroppedRef.current = 0;
-    recordingRef.current = true;
-    setRecording(true);
-    setRecordCount(0);
-  }, []);
+    beginProfileRecording(null, true);
+  }, [beginProfileRecording]);
 
   const stopRecording = useCallback(() => {
     setLatencyTrigger(null);
-    recordingRef.current = false;
-    setRecording(false);
+    void profileRecorder.stop();
+  }, [profileRecorder]);
+
+  const exportCanvasFrames = useCallback(() => {
     const frames = recordRef.current;
     if (frames.length === 0) return;
     const ndjson = serializeNdjson(frames);
@@ -506,7 +564,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
     backend,
     view,
     spikes,
-    recording,
+    profileRecording,
     recordCount,
     debugTiles,
     phantomCheck,
@@ -521,6 +579,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
     onSparkClick,
     startRecording,
     stopRecording,
+    exportCanvasFrames,
     setSelectedFrame,
     toggleDebugTiles,
     togglePhantomCheck,

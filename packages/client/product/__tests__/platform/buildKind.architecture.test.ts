@@ -87,4 +87,22 @@ describe('product build-kind gates', () => {
       /URLSearchParams\(window\.location\.search\)[\s\S]*has\(['"]stream['"]\)[\s\S]*import\(\s*['"]@\/features\/editor\/devtools\/tabs\/performance\/profilerFeed['"]\s*\)/,
     );
   });
+
+  it('owns one development-only profiler shell at the product runtime', () => {
+    const app = readProductSource('ProductApp.tsx');
+    const canvas = readProductSource(
+      'features/editor/ui/editor/components/CanvasRoot.tsx',
+    );
+    const devtools = readProductSource(
+      'features/editor/devtools/EditorDevtools.tsx',
+    );
+
+    expect(app).toContain("import { EditorDevtools }");
+    expect(app).toMatch(
+      /import\.meta\.env\.DEV\s*\?\s*<EditorDevtools\s*\/>\s*:\s*null/,
+    );
+    expect(canvas).not.toContain('EditorDevtools');
+    expect(devtools).toContain('className="fixed ');
+    expect(devtools).not.toContain('className="absolute ');
+  });
 });

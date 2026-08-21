@@ -1,7 +1,19 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { setProfilerBackend } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
+import type { ProfileRecordingHost } from '@/platform';
+
+function fakeProfileRecordingHost(): ProfileRecordingHost {
+  return {
+    begin: vi.fn(async () => ({
+      sessionId: 'session-1',
+      path: '/tmp/crystal-profile-session-1.ndjson',
+    })),
+    append: vi.fn(async () => {}),
+    finish: vi.fn(async () => '/tmp/crystal-profile-session-1.ndjson'),
+  };
+}
 
 function toggleDevtools(modifier: 'meta' | 'ctrl' = 'meta'): void {
   act(() => {
@@ -56,24 +68,32 @@ describe('EditorDevtools', () => {
     expect(screen.queryByRole('dialog', { name: 'Editor devtools' })).toBeNull();
   });
 
-  it('keeps the active Performance controller alive across close and reopen', () => {
+  it('keeps the active Performance controller alive across close and reopen', async () => {
     setProfilerBackend('render-core');
-    render(<EditorDevtools />);
+    render(<EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />);
     openDevtools();
 
-    fireEvent.click(screen.getByRole('button', { name: 'record' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'record' }));
+    });
     toggleDevtools('ctrl');
     toggleDevtools();
 
-    expect(screen.getByRole('button', { name: 'stop + export' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'stop' })).toBeTruthy();
+    expect(screen.getByText(/crystal-profile-session-1\.ndjson/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'stop' }));
+    });
   });
 
-  it('keeps active Performance recording through a Performance → Logs → Performance switch', () => {
+  it('keeps active Performance recording through a Performance → Logs → Performance switch', async () => {
     setProfilerBackend('render-core');
-    render(<EditorDevtools />);
+    render(<EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />);
     openDevtools();
 
-    fireEvent.click(screen.getByRole('button', { name: 'record' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'record' }));
+    });
     fireEvent.click(screen.getByRole('tab', { name: 'Logs' }));
 
     expect(screen.getByRole('tab', { name: 'Logs' }).getAttribute('aria-selected')).toBe('true');
@@ -81,7 +101,36 @@ describe('EditorDevtools', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Performance' }));
 
     expect(screen.getByRole('tab', { name: 'Performance' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('button', { name: 'stop + export' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'stop' })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'stop' }));
+    });
+  });
+
+  it('keeps recording controls available without a canvas backend', async () => {
+    render(<EditorDevtools profileRecordingHost={fakeProfileRecordingHost()} />);
+    openDevtools();
+
+    expect(screen.getByText(/canvas inactive/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'record' }).hasAttribute('disabled')).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'record' }));
+    });
+
+    expect(screen.getByText(/React commits: 0/)).toBeTruthy();
+    expect(screen.getByText(/canvas frames: 0/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'stop' }));
+    });
+  });
+
+  it('reports an unavailable continuous recorder instead of arming memory-only capture', () => {
+    render(<EditorDevtools />);
+    openDevtools();
+
+    expect(screen.getByText(/continuous recording unavailable/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'record' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('defaults to the Performance tab with connected tab semantics', () => {

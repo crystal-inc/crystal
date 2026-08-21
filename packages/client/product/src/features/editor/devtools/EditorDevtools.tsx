@@ -1,4 +1,5 @@
 import { useCallback, useRef, type CSSProperties } from "react";
+import type { ProfileRecordingHost } from "@/platform";
 import { DevtoolsHeader } from "./components/DevtoolsHeader";
 import {
   DevtoolsTabs,
@@ -12,7 +13,12 @@ import { usePerformanceTab } from "./tabs/performance/usePerformanceTab";
 import { LogsTab } from "./tabs/logs/LogsTab";
 import { useLogsTab } from "./tabs/logs/useLogsTab";
 
-export function EditorDevtools() {
+interface EditorDevtoolsProps {
+  /** Test seam; product builds use the capability installed on ClientHost. */
+  profileRecordingHost?: ProfileRecordingHost;
+}
+
+export function EditorDevtools({ profileRecordingHost }: EditorDevtoolsProps = {}) {
   const logsVisibleRef = useRef(false);
   const isLogsVisible = useCallback(() => logsVisibleRef.current, []);
   const logs = useLogsTab(isLogsVisible);
@@ -30,7 +36,10 @@ export function EditorDevtools() {
     () => isVisible("performance"),
     [isVisible],
   );
-  const performance = usePerformanceTab(isPerformanceVisible);
+  const performance = usePerformanceTab(
+    isPerformanceVisible,
+    profileRecordingHost,
+  );
   const { pos, onHeaderPointerDown, onHeaderPointerMove, onHeaderPointerUp } =
     usePanelPosition();
 
@@ -46,7 +55,7 @@ export function EditorDevtools() {
       aria-label="Editor devtools"
       data-editor-devtools-marker="CRYSTAL_EDITOR_DEVTOOLS"
       style={panelStyle}
-      className="absolute z-50 rounded-md border border-border bg-bg/95 font-mono text-section-label text-foreground shadow-lg backdrop-blur"
+      className="fixed z-50 rounded-md border border-border bg-bg/95 font-mono text-section-label text-foreground shadow-lg backdrop-blur"
     >
       <DevtoolsHeader
         onClose={close}

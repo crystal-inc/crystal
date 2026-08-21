@@ -61,6 +61,7 @@ const E2EWorkspaceLauncher =
     : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
+import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import {
@@ -249,17 +250,22 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // its preview bakes. Neither one is allowed to gate a route — the screens that
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   return (
-    <ReactProfilerBoundary id='product'>
-      <ApiProvider>
-        <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-          <WorkspacePreviewRuntimeProvider
-            service={composition.services.workspacePreview}
-          >
-            {routes}
-          </WorkspacePreviewRuntimeProvider>
-        </WorkspaceCatalogProvider>
-      </ApiProvider>
-    </ReactProfilerBoundary>
+    <>
+      <ReactProfilerBoundary id='product'>
+        <ApiProvider>
+          <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
+            <WorkspacePreviewRuntimeProvider
+              service={composition.services.workspacePreview}
+            >
+              {routes}
+            </WorkspacePreviewRuntimeProvider>
+          </WorkspaceCatalogProvider>
+        </ApiProvider>
+      </ReactProfilerBoundary>
+      {/* One route-independent profiler shell. It sits outside the product
+          boundary so opening the profiler never records the tool itself. */}
+      {import.meta.env.DEV ? <EditorDevtools /> : null}
+    </>
   );
 }
 
