@@ -161,6 +161,10 @@ export class ContinuousProfileRecorder {
       this.path = session.path;
       this.status = 'recording';
       this.interval = setInterval(() => {
+        // UI observers sample at a fixed cadence even while an append remains
+        // in flight. Measurement callbacks and size-triggered microtasks never
+        // schedule React work themselves.
+        this.publishSnapshot();
         void this.flushOne();
       }, this.options.flushIntervalMs);
     } catch (error) {
@@ -250,7 +254,6 @@ export class ContinuousProfileRecorder {
       this.pending.splice(0, overflow);
       this.droppedCount += overflow;
       this.unreportedDroppedCount += overflow;
-      this.publishSnapshot();
     }
 
     if (this.pending.length >= this.options.maxBatchRecords) {
@@ -273,14 +276,12 @@ export class ContinuousProfileRecorder {
     if (this.status !== 'recording' && this.status !== 'stopping')
       return Promise.resolve(false);
 
-    const prepared = this.retryBatch === null;
     const batch = this.retryBatch ?? this.prepareBatch();
     if (!batch) return Promise.resolve(true);
     this.retryBatch = batch;
 
     const append = this.append(batch);
     this.inFlight = append;
-    if (prepared) this.publishSnapshot();
     void append.finally(() => {
       if (this.inFlight === append) this.inFlight = null;
     });
@@ -319,11 +320,13 @@ export class ContinuousProfileRecorder {
   private async append(batch: SerializedRetryBatch): Promise<boolean> {
     try {
       await this.host!.append(this.sessionId!, batch.ndjson);
+      const recoveredPersistence =
+        this.persistenceDegraded || this.error !== null;
       if (this.retryBatch === batch) this.retryBatch = null;
       this.acknowledgedSeq = batch.lastSeq;
       this.persistenceDegraded = false;
       this.error = null;
-      this.publishSnapshot();
+      if (recoveredPersistence) this.publishSnapshot();
       return true;
     } catch (error) {
       if (isProfileRecordingTerminalError(error)) {
