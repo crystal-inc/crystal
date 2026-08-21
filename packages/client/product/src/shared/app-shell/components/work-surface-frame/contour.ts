@@ -16,7 +16,13 @@ interface WorkSurfaceContourOptions {
   rightInset: number;
   bottomInset: number;
   cornerRadius: number;
-  extension: WorkSurfaceTopExtension;
+  /**
+   * The tab bump on the top edge. Omit it for the bare rounded rect — the shape
+   * the shadow raster slices for every part of the frame the tab is not near.
+   * Keeping that case here rather than transcribing a rectangle elsewhere is
+   * what stops the two from drifting apart on a radius or an inset.
+   */
+  extension?: WorkSurfaceTopExtension | null;
 }
 
 export function createWorkSurfaceContourPath({
@@ -31,35 +37,23 @@ export function createWorkSurfaceContourPath({
 }: WorkSurfaceContourOptions): string {
   const right = frameWidth - rightInset;
   const bottom = frameHeight - bottomInset;
-  const tabLeft = extension.left;
-  const tabRight = tabLeft + extension.width;
-  const tabTop = topInset - extension.height;
-  const tabShoulderTop = topInset - extension.shoulderRadius;
-  const tabTopCornerBottom = tabTop + extension.topRadius;
 
   if (
     frameWidth <= 0 ||
     frameHeight <= 0 ||
     right <= leftInset ||
-    bottom <= topInset ||
-    extension.width <= extension.topRadius * 2 ||
-    extension.height <= extension.topRadius ||
-    tabLeft - extension.shoulderRadius < leftInset + cornerRadius ||
-    tabRight + extension.shoulderRadius > right - cornerRadius
+    bottom <= topInset
   ) {
     throw new Error('Invalid work-surface contour geometry');
   }
 
+  const topEdge = extension
+    ? tabSegments(extension, topInset, leftInset, cornerRadius, right)
+    : [];
+
   return [
     `M ${leftInset + cornerRadius} ${topInset}`,
-    `H ${tabLeft - extension.shoulderRadius}`,
-    `A ${extension.shoulderRadius} ${extension.shoulderRadius} 0 0 0 ${tabLeft} ${tabShoulderTop}`,
-    `V ${tabTopCornerBottom}`,
-    `A ${extension.topRadius} ${extension.topRadius} 0 0 1 ${tabLeft + extension.topRadius} ${tabTop}`,
-    `H ${tabRight - extension.topRadius}`,
-    `A ${extension.topRadius} ${extension.topRadius} 0 0 1 ${tabRight} ${tabTopCornerBottom}`,
-    `V ${tabShoulderTop}`,
-    `A ${extension.shoulderRadius} ${extension.shoulderRadius} 0 0 0 ${tabRight + extension.shoulderRadius} ${topInset}`,
+    ...topEdge,
     `H ${right - cornerRadius}`,
     `A ${cornerRadius} ${cornerRadius} 0 0 1 ${right} ${topInset + cornerRadius}`,
     `V ${bottom - cornerRadius}`,
@@ -70,4 +64,39 @@ export function createWorkSurfaceContourPath({
     `A ${cornerRadius} ${cornerRadius} 0 0 1 ${leftInset + cornerRadius} ${topInset}`,
     'Z',
   ].join(' ');
+}
+
+/** The tab bump, from the top edge's left run to where it rejoins that edge. */
+function tabSegments(
+  extension: WorkSurfaceTopExtension,
+  topInset: number,
+  leftInset: number,
+  cornerRadius: number,
+  right: number,
+): string[] {
+  const tabLeft = extension.left;
+  const tabRight = tabLeft + extension.width;
+  const tabTop = topInset - extension.height;
+  const tabShoulderTop = topInset - extension.shoulderRadius;
+  const tabTopCornerBottom = tabTop + extension.topRadius;
+
+  if (
+    extension.width <= extension.topRadius * 2 ||
+    extension.height <= extension.topRadius ||
+    tabLeft - extension.shoulderRadius < leftInset + cornerRadius ||
+    tabRight + extension.shoulderRadius > right - cornerRadius
+  ) {
+    throw new Error('Invalid work-surface contour geometry');
+  }
+
+  return [
+    `H ${tabLeft - extension.shoulderRadius}`,
+    `A ${extension.shoulderRadius} ${extension.shoulderRadius} 0 0 0 ${tabLeft} ${tabShoulderTop}`,
+    `V ${tabTopCornerBottom}`,
+    `A ${extension.topRadius} ${extension.topRadius} 0 0 1 ${tabLeft + extension.topRadius} ${tabTop}`,
+    `H ${tabRight - extension.topRadius}`,
+    `A ${extension.topRadius} ${extension.topRadius} 0 0 1 ${tabRight} ${tabTopCornerBottom}`,
+    `V ${tabShoulderTop}`,
+    `A ${extension.shoulderRadius} ${extension.shoulderRadius} 0 0 0 ${tabRight + extension.shoulderRadius} ${topInset}`,
+  ];
 }
