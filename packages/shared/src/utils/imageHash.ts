@@ -10,7 +10,7 @@
  * already inside a Yjs transaction.
  *
  * It no longer carries any cross-repository compatibility contract — it used to
- * be pinned byte-for-byte to a second copy in the `@repo/ai` render agent, and
+ * be pinned byte-for-byte to a second copy in an external render agent, and
  * that agent is gone. Changing the digest now only invalidates existing
  * registry keys, which is still a migration, but nothing outside this repo
  * needs to agree with it.

@@ -47,9 +47,7 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   // nothing to scale offers no rule, and only the Token store knows whether
   // there is anything in it. An empty answer is the honest one for a shell
   // with no document — everything else in the barrel stays real.
-  ...(await importOriginal<
-    typeof import('@/features/tokens/shared/hooks')
-  >()),
+  ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
   useActiveSetApplicableTokens: () => ({
     setName: null,
     tokens: [],
@@ -83,6 +81,8 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorContent: () => inspectorContent.current,
   usePages: () => ({ pages: [], activePageId: null }),
   useSceneRootIds: () => [],
+  useCanvasTokensRequested: () => false,
+  useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
@@ -259,7 +259,6 @@ describe('primary editor AppShell composition', () => {
     expect(rail.className).toContain('inset-x-0');
   });
 
-
   it('keeps prompt entry off the canvas and leaves the toolbar column click-through', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
     const toolbar = screen.getByText('Editor toolbar');
@@ -354,9 +353,7 @@ describe('primary editor AppShell composition', () => {
     expect(surface?.contains(workspaceActions)).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
-    expect(
-      screen.getByRole('button', { name: 'Close Tokens' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close Tokens' })).toBeTruthy();
   });
 
   it('overlays the inspector and keeps editor-only right controls available', () => {

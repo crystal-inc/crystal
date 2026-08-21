@@ -450,7 +450,7 @@ describe('PropertiesPanel — live authored edits', () => {
       localScene.forOwner('local-only-test').overrideNode('target', {
         transform: { x: 999, y: 999, width: 999, height: 999, rotation: 0 },
       });
-      presenceProvider.setLocalKey('ai/preview/test', {
+      presenceProvider.setLocalKey('plugin/preview/test', {
         nodeId: 'target',
         transform: { x: 777, y: 777, width: 777, height: 777, rotation: 0 },
       });

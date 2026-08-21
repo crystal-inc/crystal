@@ -11,7 +11,9 @@ import { useTokenActions } from '@/features/editor/core/tokens';
 import { addTestSet } from '../../_tokenTestUtils';
 
 async function setup(seed: (doc: WorkspaceDoc) => void) {
-  const doc = await WorkspaceTesting.open({ workspaceId: `batch-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `batch-${crypto.randomUUID()}`,
+  });
   seed(doc);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
@@ -26,8 +28,16 @@ describe('useTokenActions simultaneous batches', () => {
         id: 'set',
         name: 'Set',
         tokens: {
-          a: { name: 'a', type: 'number', value: { type: 'number', source: '1' } },
-          b: { name: 'b', type: 'number', value: { type: 'number', source: '2' } },
+          a: {
+            name: 'a',
+            type: 'number',
+            value: { type: 'number', source: '1' },
+          },
+          b: {
+            name: 'b',
+            type: 'number',
+            value: { type: 'number', source: '2' },
+          },
           consumer: {
             name: 'consumer',
             type: 'number',
@@ -43,11 +53,16 @@ describe('useTokenActions simultaneous batches', () => {
         parentId: null,
         components: {
           transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
-          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
           valueSources: {
             sources: {
-              width: { source: '{a}' },
-              height: { source: '$b' },
+              'transform:width': { source: '{a}' },
+              'transform:height': { source: '$b' },
             },
           },
         },
@@ -59,7 +74,9 @@ describe('useTokenActions simultaneous batches', () => {
       { oldPath: 'a', newPath: 'b' },
       { oldPath: 'b', newPath: 'a' },
     ];
-    let renamed: Awaited<ReturnType<typeof result.current.bulkRenameTokens>> | undefined;
+    let renamed:
+      | Awaited<ReturnType<typeof result.current.bulkRenameTokens>>
+      | undefined;
     await act(async () => {
       renamed = await result.current.bulkRenameTokens('set', pairs);
       expect(renamed.ok).toBe(true);
@@ -79,12 +96,16 @@ describe('useTokenActions simultaneous batches', () => {
     const consumerLookup = doc.tokenStore.getTokenAtPath('set', 'consumer');
     if (consumerLookup.kind !== 'Found') throw new Error('missing consumer');
     expect(
-      (doc.tokenStore.getToken(consumerLookup.tokenId)!.value as { source: string })
-        .source,
+      (
+        doc.tokenStore.getToken(consumerLookup.tokenId)!.value as {
+          source: string;
+        }
+      ).source,
     ).toBe('{b} + {a}');
-    const sources = doc.getPages()[0]!.sceneGraph.getNode('node')!.components.valueSources!.sources;
-    expect(sources.width?.source).toBe('{b}');
-    expect(sources.height?.source).toBe('$a');
+    const sources = doc.getPages()[0]!.sceneGraph.getNode('node')!.components
+      .valueSources!.sources;
+    expect(sources['transform:width']?.source).toBe('{b}');
+    expect(sources['transform:height']?.source).toBe('$a');
   });
 
   it('freezes bulk-rename failures and group-rename reports', async () => {
@@ -102,8 +123,12 @@ describe('useTokenActions simultaneous batches', () => {
       });
     });
     const { result } = renderHook(() => useTokenActions(), { wrapper });
-    let missing: Awaited<ReturnType<typeof result.current.bulkRenameTokens>> | undefined;
-    let group: Awaited<ReturnType<typeof result.current.renameTokenGroup>> | undefined;
+    let missing:
+      | Awaited<ReturnType<typeof result.current.bulkRenameTokens>>
+      | undefined;
+    let group:
+      | Awaited<ReturnType<typeof result.current.renameTokenGroup>>
+      | undefined;
     await act(async () => {
       missing = await result.current.bulkRenameTokens('set', [
         { oldPath: 'missing', newPath: 'next' },
@@ -139,8 +164,14 @@ describe('useTokenActions simultaneous batches', () => {
           },
         },
       });
-      addTestSet(workspace.tokenStore, { id: 'other', name: 'Other', tokens: {} });
-      const other = workspace.ydoc.getMap<Y.Map<unknown>>('sets').get('other')!;
+      addTestSet(workspace.tokenStore, {
+        id: 'other',
+        name: 'Other',
+        tokens: {},
+      });
+      const other = workspace.ydoc
+        .getMap<Y.Map<unknown>>('tokenSets')
+        .get('other')!;
       const tokens = other.get('tokens') as Y.Map<Y.Map<unknown>>;
       const duplicate = new Y.Map<unknown>();
       duplicate.set('path', 'remote.b');

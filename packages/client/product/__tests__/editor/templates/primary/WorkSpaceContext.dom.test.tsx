@@ -41,7 +41,7 @@ function Harness() {
       <button
         type='button'
         onClick={() => {
-          if (activeTask) value.sendMessage(activeTask.id, 'Tighten spacing');
+          if (activeTask) value.recordPrompt(activeTask.id, 'Tighten spacing');
         }}
       >
         Send
@@ -75,11 +75,9 @@ describe('useWorkSpaceValue', () => {
     await user.click(screen.getByRole('button', { name: 'Rename active' }));
     expect(screen.getByLabelText('Task title').textContent).toBe('Hero polish');
 
-    // A send produces TWO entries: the user's turn, plus the assistant bubble
-    // the reply streams into — appended up front so the send reads as answered
-    // rather than swallowed.
+    // Recording a prompt only appends the user's request; Frontier owns the AI run.
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(screen.getByLabelText('Message count').textContent).toBe('2');
+    expect(screen.getByLabelText('Message count').textContent).toBe('1');
 
     await user.click(screen.getByRole('button', { name: 'Delete active' }));
     expect(screen.getByLabelText('Workspace view').textContent).toBe(

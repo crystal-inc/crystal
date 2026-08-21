@@ -10,7 +10,10 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import * as Y from 'yjs';
 import { screen, cleanup, waitFor } from '@testing-library/react';
-import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import {
+  clearAllToasts,
+  getToastsSnapshot,
+} from '@repo/ui-kit/feedback/notify';
 import { parseTokenId, type Token } from '@repo/engine/tokens';
 import { WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
 import { useTokenListActions } from '@/features/tokens/shared/hooks';
@@ -63,40 +66,59 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
       <div>editingPath: {editingPath ?? 'null'}</div>
       <div>editingSetId: {editingSetId ?? 'null'}</div>
       <div>creatingType: {creatingType ?? 'null'}</div>
-      <button type="button" onClick={() => handleDeleteToken('color.brand')}>
+      <button type='button' onClick={() => handleDeleteToken('color.brand')}>
         Delete brand
       </button>
-      <button type="button" onClick={() => handleMoveToken('color.brand', SET_ID)}>
+      <button
+        type='button'
+        onClick={() => handleMoveToken('color.brand', SET_ID)}
+      >
         Move brand to its own set
       </button>
-      <button type="button" onClick={() => handleRenameGroup('color', 'palette')}>
+      <button
+        type='button'
+        onClick={() => handleRenameGroup('color', 'palette')}
+      >
         Rename group
       </button>
-      <button type="button" onClick={() => handleDuplicateGroup('color')}>
+      <button type='button' onClick={() => handleDuplicateGroup('color')}>
         Duplicate group
       </button>
-      <button type="button" onClick={() => handleDeleteGroup('color')}>
+      <button type='button' onClick={() => handleDeleteGroup('color')}>
         Trigger delete group
       </button>
-      <button type="button" onClick={() => bulkRenameTokens(SET_ID, [
-        { oldPath: 'color.brand', newPath: 'color.cta' },
-        { oldPath: 'color.cta', newPath: 'color.brand' },
-      ])}>
+      <button
+        type='button'
+        onClick={() =>
+          bulkRenameTokens(SET_ID, [
+            { oldPath: 'color.brand', newPath: 'color.cta' },
+            { oldPath: 'color.cta', newPath: 'color.brand' },
+          ])
+        }
+      >
         Swap tokens
       </button>
-      <button type="button" onClick={() => bulkRenameTokens(SET_ID, [
-        { oldPath: 'color.brand', newPath: 'next.brand' },
-        { oldPath: 'color.cta', newPath: 'palette.blocked' },
-      ])}>
+      <button
+        type='button'
+        onClick={() =>
+          bulkRenameTokens(SET_ID, [
+            { oldPath: 'color.brand', newPath: 'next.brand' },
+            { oldPath: 'color.cta', newPath: 'palette.blocked' },
+          ])
+        }
+      >
         Late conflict rename
       </button>
-      <button type="button" onClick={() => startEdit(SET_ID, BRAND_ID, 'color.brand')}>
+      <button
+        type='button'
+        onClick={() => startEdit(SET_ID, BRAND_ID, 'color.brand')}
+      >
         Edit brand
       </button>
-      <button type="button" onClick={() => startCreate('color')}>
+      <button type='button' onClick={() => startCreate('color')}>
         Create color
       </button>
-      <button type="button" onClick={handleCloseEdit}>
+      <button type='button' onClick={handleCloseEdit}>
         Close edit
       </button>
       {confirmDialog}
@@ -111,9 +133,12 @@ describe('useTokenListActions', () => {
   });
 
   it('deleting a token asks for confirmation, then removes it on confirm', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
 
     await user.click(screen.getByRole('button', { name: 'Delete brand' }));
 
@@ -130,9 +155,12 @@ describe('useTokenListActions', () => {
   });
 
   it('cancelling the delete confirmation leaves the token in place', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
 
     await user.click(screen.getByRole('button', { name: 'Delete brand' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -145,9 +173,12 @@ describe('useTokenListActions', () => {
    * not reach the document: no write, no undo entry, and the Token stays put.
    */
   it('moving a Token to its own Set does not touch the document', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
     const before = Y.encodeStateAsUpdate(doc.ydoc);
     const undoDepth = doc.undo.undoStackLength;
 
@@ -162,9 +193,12 @@ describe('useTokenListActions', () => {
   });
 
   it('renaming a group calls through to the store', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
 
     await user.click(screen.getByRole('button', { name: 'Rename group' }));
 
@@ -174,44 +208,63 @@ describe('useTokenListActions', () => {
   });
 
   it('duplicating a group calls through to the store', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
 
     await user.click(screen.getByRole('button', { name: 'Duplicate group' }));
 
     // Originals stay; a `-copy` group lands alongside them.
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color-copy.brand')).toBeDefined();
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color-copy.cta')).toBeDefined();
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'color-copy.brand'),
+    ).toBeDefined();
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'color-copy.cta'),
+    ).toBeDefined();
   });
 
   it('bulk group rename supports swaps through one complete batch plan', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
     const brandBefore = getTestToken(doc.tokenStore, SET_ID, 'color.brand');
     const ctaBefore = getTestToken(doc.tokenStore, SET_ID, 'color.cta');
 
     await user.click(screen.getByRole('button', { name: 'Swap tokens' }));
 
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')?.id).toBe(ctaBefore?.id);
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color.cta')?.id).toBe(brandBefore?.id);
+    expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')?.id).toBe(
+      ctaBefore?.id,
+    );
+    expect(getTestToken(doc.tokenStore, SET_ID, 'color.cta')?.id).toBe(
+      brandBefore?.id,
+    );
   });
 
   it('bulk group rename leaves every source untouched when a later destination conflicts', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: (workspace) => {
-        seedSet(workspace);
-        setTestToken(workspace.tokenStore, SET_ID, 'palette.blocked', {
-          name: 'palette.blocked',
-          type: 'color',
-          value: { type: 'color', source: '#000000ff' },
-        });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: (workspace) => {
+          seedSet(workspace);
+          setTestToken(workspace.tokenStore, SET_ID, 'palette.blocked', {
+            name: 'palette.blocked',
+            type: 'color',
+            value: { type: 'color', source: '#000000ff' },
+          });
+        },
       },
-    });
+    );
 
-    await user.click(screen.getByRole('button', { name: 'Late conflict rename' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Late conflict rename' }),
+    );
 
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.cta')).toBeDefined();
@@ -219,10 +272,13 @@ describe('useTokenListActions', () => {
   });
 
   it('duplicate group persists zero copies when remote duplicate sources project to one destination', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
-    const ySet = doc.ydoc.getMap<Y.Map<unknown>>('sets').get(SET_ID)!;
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
+    const ySet = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get(SET_ID)!;
     const yTokens = ySet.get('tokens') as Y.Map<Y.Map<unknown>>;
     const duplicate = new Y.Map<unknown>();
     duplicate.set('path', 'color.brand');
@@ -232,19 +288,33 @@ describe('useTokenListActions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Duplicate group' }));
 
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color-copy.brand')).toBeUndefined();
-    expect(getTestToken(doc.tokenStore, SET_ID, 'color-copy.cta')).toBeUndefined();
-    await waitFor(() => expect(getToastsSnapshot()).toEqual([
-      expect.objectContaining({ error: true, message: expect.stringContaining('duplicate') }),
-    ]));
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'color-copy.brand'),
+    ).toBeUndefined();
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'color-copy.cta'),
+    ).toBeUndefined();
+    await waitFor(() =>
+      expect(getToastsSnapshot()).toEqual([
+        expect.objectContaining({
+          error: true,
+          message: expect.stringContaining('duplicate'),
+        }),
+      ]),
+    );
   });
 
   it('deleting a group asks for confirmation, then removes every member on confirm', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
 
-    await user.click(screen.getByRole('button', { name: 'Trigger delete group' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Trigger delete group' }),
+    );
     expect(screen.getByText(/Delete group "color"/)).toBeTruthy();
 
     // The confirm dialog's destructive button is labelled "Delete group".
@@ -308,9 +378,14 @@ describe('useTokenListActions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Rename group' }));
 
-    await waitFor(() => expect(getToastsSnapshot()).toEqual([
-      expect.objectContaining({ error: true, message: expect.stringContaining('rename') }),
-    ]));
+    await waitFor(() =>
+      expect(getToastsSnapshot()).toEqual([
+        expect.objectContaining({
+          error: true,
+          message: expect.stringContaining('rename'),
+        }),
+      ]),
+    );
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
   });
 
@@ -341,11 +416,18 @@ describe('useTokenListActions', () => {
     });
     release();
 
-    await waitFor(() => expect(getToastsSnapshot()).toEqual([
-      expect.objectContaining({ error: true, message: expect.stringContaining('rename') }),
-    ]));
+    await waitFor(() =>
+      expect(getToastsSnapshot()).toEqual([
+        expect.objectContaining({
+          error: true,
+          message: expect.stringContaining('rename'),
+        }),
+      ]),
+    );
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.brand')).toBeDefined();
     expect(getTestToken(doc.tokenStore, SET_ID, 'color.cta')).toBeDefined();
-    expect(getTestToken(doc.tokenStore, SET_ID, 'palette.brand')).toBeUndefined();
+    expect(
+      getTestToken(doc.tokenStore, SET_ID, 'palette.brand'),
+    ).toBeUndefined();
   });
 });

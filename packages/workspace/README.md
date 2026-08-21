@@ -28,14 +28,14 @@ src/
 │   ├── PropertySourceDiagnostics.ts — runtime invalid-binding state by ConsumerAddress
 │   └── ComponentRegistry.ts  — componentSet ids per page
 │
-├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract consumed by @repo/ai (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
+├── surface/                  — @repo/workspace/surface subpath export — types-only surface contract for product integrations (WorkspaceSurface, events, reads, awareness, actions, plus event/snapshot/view shapes)
 │   ├── index.ts              — barrel of surface types
 │   └── types.ts              — WorkspaceSurface, WorkspaceEvents/Reads/Awareness/Actions, all *Event / *View / SceneSnapshot / PageMeta / WorkspaceMeta
 │
 ├── operations/               — @repo/workspace/operations subpath export — typed operation specs, LocalScene preview interpreter, committed-doc mutation helpers
 │   ├── index.ts              — barrel
 │   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
-│   ├── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
+│   ├── applyOpToLocalScene.ts — isolated preview interpreter (Operation → LocalScene ghosts)
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
 │   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceId, workspaceName, register }, populate): the shared "import → NEW workspace" document orchestration. The product application supplies the canonical ID and metadata callback; this helper owns the pooled WorkspaceDoc open, populate-before-register transaction boundary, failure cleanup, and warm handoff lifecycle. Successful imports hold their document until editor bootstrap claims the handoff (or the safety net expires), so the pool refcount never drops to zero during navigation.
 │   ├── values/                — direct atomic Property-source prepare+edit, indexed propagation, and consumer routing
@@ -85,10 +85,10 @@ Barrel exports from `./src/index.ts`:
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | `WorkspaceDoc`, `WorkspaceDocOptions`, `workspaceDbName(id)`, `WorkspacePage`                            | document composition                                                                      |
 | `ValueSourceIndex`, `ConsumerAddress`, `PropertySourceDiagnostics`, `ComponentRegistry`                  | cross-page source ownership, runtime diagnostics, and component indexes                   |
-| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`                                                    | labeled undo and atomic writes                                                            |
+| `Undo`, `AtomicError`, `atomicWithStackItemMeta(...)`, `atomicWithBinaryResources(...)`                  | labeled undo plus rollback-safe candidate resource writes                                 |
 | `Persistence`                                                                                            | IndexedDB persistence                                                                     |
 | `createLocalWorkspaceCatalog`, `WorkspaceCatalog`                                                        | product workspace metadata and visits                                                     |
-| `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`                  | native snapshot hydration and Token Set resource mapping                               |
+| `createWorkspaceFromNativeSnapshot`, `identityKeyedTokenSet`, `resourceShapeFromSet`                     | native snapshot hydration and Token Set resource mapping                                  |
 | `createToken`, `setPropertySource`, `propagateValueSources`, `propagateAllValueSources`                  | lazy first-Token creation, atomic Property-source apply/detach, and indexed re-evaluation |
 | candidate-operation parsers, applicators, placement binders, commit contracts, and producers             | validated generator-to-workspace contract                                                 |
 | `createPostInsertEditCaptureSession`, `parsePostInsertEditBatch`, `POST_INSERT_EDIT_BATCH_CONTRACT_HASH` | consented, bounded post-insert edit summaries                                             |

@@ -165,7 +165,7 @@ describe('Panel.ResizeHandle', () => {
     expect(aside().style.width).toBe('600px');
   });
 
-  it('coalesces resize persistence and writes the final clamped width after 200ms', () => {
+  it('coalesces pointer moves and persists the final clamped width on pointer-up', () => {
     vi.useFakeTimers();
     try {
       const sizeKey = 'panel:left:width';
@@ -177,15 +177,19 @@ describe('Panel.ResizeHandle', () => {
         persistence: { storage, sizeKey },
       });
 
-      drag(240, 280, 360, 5000);
+      const handle = screen.getByRole('separator');
+      fireEvent.pointerDown(handle, { clientX: 240, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 280, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 360, pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 5000, pointerId: 1 });
       expect(set).not.toHaveBeenCalled();
 
-      act(() => vi.advanceTimersByTime(199));
-      expect(set).not.toHaveBeenCalled();
-
-      act(() => vi.advanceTimersByTime(1));
+      fireEvent.pointerUp(handle, { clientX: 5000, pointerId: 1 });
       expect(set).toHaveBeenCalledOnce();
       expect(set).toHaveBeenCalledWith(sizeKey, 600);
+
+      act(() => vi.advanceTimersByTime(200));
+      expect(set).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }
@@ -281,7 +285,12 @@ describe('Panel.ResizeHandle — vertical axis', () => {
   });
 
   it('clamps a vertical drag to its own min and max', () => {
-    renderVertical({ side: 'top', defaultSize: 240, minSize: 100, maxSize: 400 });
+    renderVertical({
+      side: 'top',
+      defaultSize: 240,
+      minSize: 100,
+      maxSize: 400,
+    });
 
     dragY(500, 5000);
     expect(aside().style.height).toBe('400px');
@@ -303,7 +312,12 @@ describe('Panel.ResizeHandle — resting rule', () => {
 
   function renderWithHandle(showSeparator: boolean) {
     return render(
-      <TestPanelProvider side='top' defaultSize={240} minSize={100} maxSize={400}>
+      <TestPanelProvider
+        side='top'
+        defaultSize={240}
+        minSize={100}
+        maxSize={400}
+      >
         <Panel.Region>
           <div>content</div>
           <Panel.ResizeHandle showSeparator={showSeparator} />

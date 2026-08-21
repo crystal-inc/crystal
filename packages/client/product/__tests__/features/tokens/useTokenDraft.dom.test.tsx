@@ -11,7 +11,13 @@ import React, { type ReactNode } from 'react';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import { createTokenId, parseTokenId, type Token, type TokenId, type TokenType } from '@repo/engine/tokens';
+import {
+  createTokenId,
+  parseTokenId,
+  type Token,
+  type TokenId,
+  type TokenType,
+} from '@repo/engine/tokens';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useTokenDraft } from '@/features/tokens/shared/hooks/useTokenDraft';
@@ -27,7 +33,9 @@ async function setup(seed?: (doc: WorkspaceDoc) => void): Promise<{
   doc: WorkspaceDoc;
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element;
 }> {
-  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const doc = await WorkspaceTesting.open({
+    workspaceId: `t-${crypto.randomUUID()}`,
+  });
   setCurrentDoc(doc);
   doc.tokenStore.addSet({ id: SET_ID, name: 'Tokens', tokens: {} });
   seed?.(doc);
@@ -39,12 +47,20 @@ async function setup(seed?: (doc: WorkspaceDoc) => void): Promise<{
 
 function renderDraft(
   wrapper: ({ children }: { children: ReactNode }) => React.JSX.Element,
-  init: { editTokenId: TokenId | null; editPath: string | null; defaultType: TokenType | null },
+  init: {
+    editTokenId: TokenId | null;
+    editPath: string | null;
+    defaultType: TokenType | null;
+  },
 ) {
-  return renderHook(() => useTokenDraft(SET_ID, {
-    editSetId: init.editTokenId === null ? null : SET_ID,
-    ...init,
-  }), { wrapper });
+  return renderHook(
+    () =>
+      useTokenDraft(SET_ID, {
+        editSetId: init.editTokenId === null ? null : SET_ID,
+        ...init,
+      }),
+    { wrapper },
+  );
 }
 
 describe('useTokenDraft', () => {
@@ -235,7 +251,11 @@ describe('useTokenDraft', () => {
 
   it('awaits a failed create, keeps the draft, and exposes a visible save error', async () => {
     const { doc, wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: 'fontFamily' });
+    const { result } = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'fontFamily',
+    });
     act(() => {
       result.current.setName('message');
       result.current.setValue({ type: 'fontFamily', source: 'Inter' });
@@ -271,7 +291,9 @@ describe('useTokenDraft', () => {
     const { result } = renderHook(() => useTokenActions(), { wrapper });
     const baselineUndoDepth = doc.undo.undoStackLength;
 
-    let outcome: Awaited<ReturnType<typeof result.current.setToken>> | undefined;
+    let outcome:
+      | Awaited<ReturnType<typeof result.current.setToken>>
+      | undefined;
     await act(async () => {
       outcome = await result.current.setToken(SET_ID, 'message', {
         name: 'message',
@@ -310,7 +332,11 @@ describe('useTokenDraft', () => {
     };
     const { wrapper } = await setup(seed);
 
-    const { result } = renderDraft(wrapper, { editTokenId: brandId, editPath: 'brand', defaultType: null });
+    const { result } = renderDraft(wrapper, {
+      editTokenId: brandId,
+      editPath: 'brand',
+      defaultType: null,
+    });
 
     expect(result.current.isEditMode).toBe(true);
     expect(result.current.name).toBe('brand');
@@ -360,7 +386,11 @@ describe('useTokenDraft', () => {
   it('seeds create mode from a default type at mount', async () => {
     const { wrapper } = await setup();
 
-    const { result } = renderDraft(wrapper, { editTokenId: null, editPath: null, defaultType: 'spacing' });
+    const { result } = renderDraft(wrapper, {
+      editTokenId: null,
+      editPath: null,
+      defaultType: 'spacing',
+    });
 
     expect(result.current.isEditMode).toBe(false);
     expect(result.current.name).toBe('');
@@ -378,15 +408,15 @@ describe('useTokenDraft', () => {
       });
     });
     const { result } = renderHook(() => useTokenActions(), { wrapper });
-    const set = doc.ydoc.getMap<Y.Map<unknown>>('sets').get(SET_ID)!;
+    const set = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get(SET_ID)!;
     const tokens = set.get('tokens') as Y.Map<Y.Map<unknown>>;
     const replacementId = createTokenId();
     doc.ydoc.transact(() => {
       tokens.delete(originalId);
       const replacement = new Y.Map<unknown>();
       replacement.set('path', 'brand');
-      replacement.set('type', 'string');
-      replacement.set('value', { type: 'string', source: 'remote' });
+      replacement.set('type', 'number');
+      replacement.set('value', { type: 'number', source: '7' });
       tokens.set(replacementId, replacement);
     }, 'remote');
     const before = Y.encodeStateAsUpdate(doc.ydoc);
@@ -406,11 +436,14 @@ describe('useTokenDraft', () => {
       throw new Error('expected stale edit rejection');
     } catch (error) {
       expect(error).toBeInstanceOf(AtomicError);
-      expect((error as AtomicError).cause).toBeInstanceOf(TokenEditPreconditionError);
+      expect((error as AtomicError).cause).toBeInstanceOf(
+        TokenEditPreconditionError,
+      );
     }
     expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...before]);
     expect(doc.tokenStore.getToken(replacementId)?.value).toEqual({
-      type: 'string', source: 'remote',
+      type: 'number',
+      source: '7',
     });
   });
 });

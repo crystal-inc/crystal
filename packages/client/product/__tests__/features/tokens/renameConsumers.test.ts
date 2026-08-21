@@ -7,7 +7,11 @@ import {
   type WorkspaceDoc,
   type WorkspaceMutationContext,
 } from '@repo/workspace';
-import { asPureReference, type Token, type TokenSet } from '@repo/engine/tokens';
+import {
+  asPureReference,
+  type Token,
+  type TokenSet,
+} from '@repo/engine/tokens';
 import { addTestSet, getTestToken } from '../../_tokenTestUtils';
 
 function makeSet(id: string, tokens: Record<string, Token>): TokenSet {
@@ -93,12 +97,8 @@ describe('renameTokenWithConsumers', () => {
     });
 
     // Rename.
-    const primaryId = doc.tokenStore.getTokenAtPath(
-      'colors',
-      'colors.primary',
-    );
-    if (primaryId.kind !== 'Found')
-      throw new Error('expected primary token');
+    const primaryId = doc.tokenStore.getTokenAtPath('colors', 'colors.primary');
+    if (primaryId.kind !== 'Found') throw new Error('expected primary token');
     await runAction(doc, (mutation) => {
       renameTokenWithConsumers(
         doc,
@@ -115,18 +115,24 @@ describe('renameTokenWithConsumers', () => {
     // Assert — background source is rewritten.
     const bgAfter = getTestToken(doc.tokenStore, 'colors', 'colors.background');
     expect(bgAfter).toBeDefined();
-    expect((bgAfter!.value as { source: string }).source).toBe('{colors.brand.primary}');
+    expect((bgAfter!.value as { source: string }).source).toBe(
+      '{colors.brand.primary}',
+    );
 
     // Primary moved to the new path.
-    expect(getTestToken(doc.tokenStore, 'colors', 'colors.primary')).toBeUndefined();
-    expect(getTestToken(doc.tokenStore, 'colors', 'colors.brand.primary')).toBeDefined();
+    expect(
+      getTestToken(doc.tokenStore, 'colors', 'colors.primary'),
+    ).toBeUndefined();
+    expect(
+      getTestToken(doc.tokenStore, 'colors', 'colors.brand.primary'),
+    ).toBeDefined();
 
     // Node binding is rewritten.
     const nodeAfter = page.sceneGraph.getNode('rect1');
     const sourcesAfter = nodeAfter?.components.valueSources?.sources;
-    expect(asPureReference(sourcesAfter?.['fill:fill-1:paint']?.source ?? '')).toBe(
-      'colors.brand.primary',
-    );
+    expect(
+      asPureReference(sourcesAfter?.['fill:fill-1:paint']?.source ?? ''),
+    ).toBe('colors.brand.primary');
 
     doc.destroy();
   });
@@ -152,12 +158,8 @@ describe('renameTokenWithConsumers', () => {
         }),
       );
     });
-    const primaryId = doc.tokenStore.getTokenAtPath(
-      's',
-      'colors.primary',
-    );
-    if (primaryId.kind !== 'Found')
-      throw new Error('expected primary token');
+    const primaryId = doc.tokenStore.getTokenAtPath('s', 'colors.primary');
+    if (primaryId.kind !== 'Found') throw new Error('expected primary token');
     await runAction(doc, (mutation) => {
       renameTokenWithConsumers(
         doc,
@@ -195,16 +197,9 @@ describe('renameTokenWithConsumers', () => {
     if (self.kind !== 'Found') throw new Error('expected self token');
 
     const report = await runAction(doc, (mutation) =>
-      renameTokenWithConsumers(
-        doc,
-        mutation,
-        self.tokenId,
-        'self',
-        'renamed',
-        {
-          updateConsumers: true,
-        },
-      ),
+      renameTokenWithConsumers(doc, mutation, self.tokenId, 'self', 'renamed', {
+        updateConsumers: true,
+      }),
     );
 
     expect(report.conflict).toBe(false);
@@ -292,7 +287,7 @@ describe('renameTokenWithConsumers', () => {
     duplicateConsumer.set('value', { type: 'color', source: '{primary}' });
     duplicateTokens.set(consumer.tokenId, duplicateConsumer);
     duplicateSet.set('tokens', duplicateTokens);
-    doc.ydoc.getMap<Y.Map<unknown>>('sets').set('duplicate', duplicateSet);
+    doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').set('duplicate', duplicateSet);
 
     const before = Y.encodeStateAsUpdate(doc.ydoc);
     const report = await runAction(doc, (mutation) =>
@@ -340,7 +335,7 @@ describe('renameTokenWithConsumers', () => {
     const selected = doc.tokenStore.getTokenAtPath('s', 'primary');
     if (selected.kind !== 'Found') throw new Error('expected selected token');
     const remoteId = asTokenId('var-remote-primary');
-    const ySet = doc.ydoc.getMap<Y.Map<unknown>>('sets').get('s')!;
+    const ySet = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get('s')!;
     const yTokens = ySet.get('tokens') as Y.Map<Y.Map<unknown>>;
     const remote = new Y.Map<unknown>();
     remote.set('path', 'primary');
@@ -384,7 +379,9 @@ describe('renameTokenWithConsumers', () => {
       ).source,
     ).toBe('{primary}');
 
-    expect(doc.tokenStore.renameToken(selected.tokenId, 'primary', 'renamed')).toEqual({
+    expect(
+      doc.tokenStore.renameToken(selected.tokenId, 'primary', 'renamed'),
+    ).toEqual({
       ok: true,
     });
     expect(doc.tokenStore.getNameConflicts()).toEqual([]);

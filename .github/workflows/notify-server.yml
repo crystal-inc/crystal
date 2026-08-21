@@ -125,8 +125,7 @@ jobs:
             echo "  Repo scope: Settings > Secrets and variables > Actions > Variables tab"
             echo "  Org scope:  https://github.com/organizations/crystal-inc/settings/variables/actions"
             echo
-            echo "Convention: the sibling pointers use the same full owner/repo form,"
-            echo "e.g. CRYSTAL_AI_REPO_NAME = crystal-inc/crystal-ai."
+            echo "Use the full owner/repo form shown above."
             exit 1
           fi
           echo "Dispatch target: ${TARGET_REPO}"
