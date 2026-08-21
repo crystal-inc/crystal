@@ -5,7 +5,7 @@
  * visible.
  */
 
-import { useRef, useState, useCallback, useSyncExternalStore } from 'react';
+import { useRef, useState, useCallback } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { readInstrumentation } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
 import {
@@ -69,10 +69,7 @@ import {
   type ProfilerBackend,
 } from './frameMetricsBus';
 import { subscribeReactProfiler } from './reactProfilerBus';
-import {
-  ContinuousProfileRecorder,
-  type ProfileRecorderSnapshot,
-} from './ContinuousProfileRecorder';
+import { ContinuousProfileRecorder } from './ContinuousProfileRecorder';
 import { getClientHost, type ProfileRecordingHost } from '@/platform';
 import { saveFile } from '@/platform/saveFile';
 import { paintSparkline } from './paintSparkline';
@@ -197,7 +194,8 @@ export interface PerformanceTabState {
   backend: ProfilerBackend;
   view: OverlayView;
   spikes: SpikeCapture[];
-  profileRecording: ProfileRecorderSnapshot;
+  /** Stable global recorder; its UI snapshot is subscribed only while visible. */
+  profileRecorder: ContinuousProfileRecorder;
   /** Frames retained for the backward-compatible flat canvas export. */
   recordCount: number;
   debugTiles: boolean;
@@ -230,19 +228,6 @@ export function usePerformanceTab(
 ): PerformanceTabState {
   const [profileRecorder] = useState(
     () => new ContinuousProfileRecorder(profileRecordingHost),
-  );
-  const subscribeProfileRecorder = useCallback(
-    (listener: () => void) => profileRecorder.subscribe(listener),
-    [profileRecorder],
-  );
-  const getProfileRecorderSnapshot = useCallback(
-    () => profileRecorder.getSnapshot(),
-    [profileRecorder],
-  );
-  const profileRecording = useSyncExternalStore(
-    subscribeProfileRecorder,
-    getProfileRecorderSnapshot,
-    getProfileRecorderSnapshot,
   );
   const [backend, setBackend] = useState<ProfilerBackend>(getProfilerBackend());
   const [view, setView] = useState<OverlayView>(EMPTY_VIEW);
@@ -368,7 +353,24 @@ export function usePerformanceTab(
   // Subscribe to the metrics bus + backend, accumulate into refs. Runs once;
   // the heavy DOM work happens on the throttled tick below, not here.
   useMountEffect(() => {
-    const offBackend = subscribeProfilerBackend(setBackend);
+    const offBackend = subscribeProfilerBackend((next) => {
+      setBackend(next);
+      if (next !== 'loading') return;
+
+      // Canvas readouts describe the currently mounted engine. Drop stale live
+      // presentation data on editor teardown, but deliberately retain
+      // `recordRef`: the separate flat export remains available after leaving
+      // the editor and the continuous recorder owns its own session history.
+      windowRef.current = [];
+      originRef.current = null;
+      loafRef.current = [];
+      pendingLoafRef.current = [];
+      setView(EMPTY_VIEW);
+      setSpikes([]);
+      setSelectedFrame(null);
+      setLastPhantomPixels(null);
+      setRecordCount(recordRef.current.length);
+    });
     const offReact = subscribeReactProfiler((commit) => {
       profileRecorder.recordReactCommit(commit);
     });
@@ -564,7 +566,7 @@ export function usePerformanceTab(
     backend,
     view,
     spikes,
-    profileRecording,
+    profileRecorder,
     recordCount,
     debugTiles,
     phantomCheck,

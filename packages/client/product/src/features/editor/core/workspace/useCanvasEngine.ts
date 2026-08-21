@@ -245,6 +245,11 @@ export function useCanvasEngine(
      * Each `?.` is a no-op for the backend that doesn't own that resource.
      */
     function teardownCurrentEngine(): void {
+      // The profiler backend is canvas activity, not a sticky capability flag.
+      // Reset it for both normal route teardown and fatal backend teardown so a
+      // global profiler opened on the dashboard cannot present the last editor
+      // canvas as still live.
+      if (import.meta.env.DEV) setProfilerBackend('loading');
       if (resetPort) {
         publishCurrentCanvasEngine(null);
         resetPort = null;
