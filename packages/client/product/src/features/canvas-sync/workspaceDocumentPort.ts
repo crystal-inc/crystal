@@ -24,7 +24,6 @@
 import {
   applyEditIntents,
   META,
-  META_UPDATED_AT,
   META_WORKSPACE_ID,
   META_WORKSPACE_NAME,
   WorkspaceActionRunner,
@@ -1599,12 +1598,7 @@ export function createWorkspaceDocumentPort(options: WorkspaceDocumentPortOption
         }
 
         if (pageOperations.length > 0) {
-          const meta = doc.ydoc.getMap<unknown>(META);
-          const previous = meta.get(META_UPDATED_AT);
-          const previousNumber = typeof previous === 'number' ? previous : 0;
-          doc.ydoc.transact(() => {
-            meta.set(META_UPDATED_AT, Math.max(Date.now(), previousNumber + 1));
-          }, doc);
+          doc.anchorPageHistoryAction();
         }
       });
       if (!result.ok) throw new Error(`canvas sync could not apply a change: ${result.error.message}`);

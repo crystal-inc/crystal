@@ -41,9 +41,6 @@ import { createRefCountedPool, sha256 } from '@repo/shared';
 import {
   indexAfter,
   indexBetween,
-  SYS_INDEX,
-  SYS_NAME,
-  SYS_PARENT_ID,
   transact,
   type ComponentIndexReader,
   type LocalOrigin,
@@ -56,6 +53,7 @@ import {
 import {
   META,
   META_STORE_VERSION,
+  META_UPDATED_AT,
   PLUGIN_DATA,
   bindWorkspaceRoots,
   inspectHydratedRootTypes,
@@ -79,7 +77,12 @@ import {
   type PageStripEntry,
   type PageStripGroup,
 } from './pageStripOrder';
-import { deepCloneYMap } from './pageClone';
+import {
+  anchorPageHistoryAction as anchorPageHistoryActionIn,
+  capturePageHistory as capturePageHistoryFrom,
+  restorePageHistory as restorePageHistoryIn,
+  type WorkspacePageHistorySnapshot,
+} from './pageHistory';
 
 export interface WorkspaceDocOptions {
   workspaceId: string;
@@ -91,20 +94,6 @@ export interface WorkspaceDocumentSnapshot {
   workspaceId: string;
   update: Uint8Array;
   revision: string;
-}
-
-interface WorkspacePageHistoryEntry {
-  readonly present: boolean;
-  readonly name?: unknown;
-  readonly index?: unknown;
-  readonly groupId?: unknown;
-  /** Detached full page, carried only across a presence change. */
-  template?: Y.Map<unknown>;
-}
-
-/** Opaque page-registry state used by exact action history sidecars. */
-export interface WorkspacePageHistorySnapshot {
-  readonly entries: ReadonlyMap<string, WorkspacePageHistoryEntry>;
 }
 
 /**
@@ -139,18 +128,6 @@ function copyFontResource(
     italic: resource.italic,
     bytes: resource.bytes.slice(),
   };
-}
-
-function pageMetadataMatches(yPage: Y.Map<unknown>, expected: WorkspacePageHistoryEntry): boolean {
-  return Object.is(yPage.get(SYS_NAME), expected.name)
-    && Object.is(yPage.get(SYS_INDEX), expected.index)
-    && Object.is(yPage.get(SYS_PARENT_ID), expected.groupId);
-}
-
-function restorePageField(yPage: Y.Map<unknown>, key: string, expected: unknown, desired: unknown): void {
-  if (!Object.is(yPage.get(key), expected)) return;
-  if (desired === undefined) yPage.delete(key);
-  else yPage.set(key, desired);
 }
 
 /**
@@ -707,23 +684,7 @@ export class WorkspaceDoc {
     pageIds: readonly string[],
     fullPageIds: readonly string[] = [],
   ): WorkspacePageHistorySnapshot {
-    const full = new Set(fullPageIds);
-    const entries = new Map<string, WorkspacePageHistoryEntry>();
-    for (const id of new Set(pageIds)) {
-      const yPage = this.yPages.get(id);
-      if (yPage === undefined) {
-        entries.set(id, { present: false });
-        continue;
-      }
-      entries.set(id, {
-        present: true,
-        name: yPage.get(SYS_NAME),
-        index: yPage.get(SYS_INDEX),
-        groupId: yPage.get(SYS_PARENT_ID),
-        ...(full.has(id) ? { template: deepCloneYMap(yPage) } : {}),
-      });
-    }
-    return { entries };
+    return capturePageHistoryFrom(this.yPages, pageIds, fullPageIds);
   }
 
   /**
@@ -734,26 +695,12 @@ export class WorkspaceDoc {
     expected: WorkspacePageHistorySnapshot,
     desired: WorkspacePageHistorySnapshot,
   ): void {
-    const ids = new Set([...expected.entries.keys(), ...desired.entries.keys()]);
-    for (const id of ids) {
-      const from = expected.entries.get(id) ?? { present: false };
-      const to = desired.entries.get(id) ?? { present: false };
-      const current = this.yPages.get(id);
-      if (!to.present) {
-        if (current !== undefined && from.present && pageMetadataMatches(current, from)) this.yPages.delete(id);
-        continue;
-      }
-      if (!from.present && to.template !== undefined) {
-        const template = to.template;
-        this.yPages.set(id, template);
-        to.template = deepCloneYMap(template);
-        continue;
-      }
-      if (current === undefined || !from.present) continue;
-      restorePageField(current, SYS_NAME, from.name, to.name);
-      restorePageField(current, SYS_INDEX, from.index, to.index);
-      restorePageField(current, SYS_PARENT_ID, from.groupId, to.groupId);
-    }
+    restorePageHistoryIn(this.yPages, expected, desired);
+  }
+
+  /** Give a page-only action one tracked native item to own its sidecar. */
+  anchorPageHistoryAction(): void {
+    anchorPageHistoryActionIn(this.ydoc, this.yMeta, META_UPDATED_AT, this);
   }
 
   getPages(): readonly WorkspacePage[] {
