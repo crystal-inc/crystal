@@ -364,10 +364,12 @@ export function usePerformanceTab(
   // Subscribe to the metrics bus + backend, accumulate into refs. Runs once;
   // the heavy DOM work happens on the throttled tick below, not here.
   useMountEffect(() => {
-    const offBackend = subscribeProfilerBackend((next) => {
+    const reconcileBackend = (next: ProfilerBackend): void => {
       setBackend(next);
       if (next === 'render-core') {
         canvasActivatedAtRef.current = performance.now();
+        loafRef.current = [];
+        pendingLoafRef.current = [];
         return;
       }
 
@@ -386,7 +388,13 @@ export function usePerformanceTab(
       setSelectedFrame(null);
       setLastPhantomPixels(null);
       setRecordCount(recordRef.current.length);
-    });
+    };
+    const offBackend = subscribeProfilerBackend(reconcileBackend);
+    // The backend can change after render read `getProfilerBackend()` but before
+    // this mount subscription exists. Subscribe first, then reconcile the
+    // current value through the same transition path so no activity edge is
+    // lost and the LoAF activation epoch matches the live canvas.
+    reconcileBackend(getProfilerBackend());
     const offReact = subscribeReactProfiler((commit) => {
       profileRecorder.recordReactCommit(commit);
     });
