@@ -317,7 +317,7 @@ describe('DirtyTracker', () => {
     dt.poll();
     dt.flush();
 
-    presence.setLocalKey('ai/preview/run-1', { ops: [] });
+    presence.setLocalKey('plugin/preview/run-1', { ops: [] });
     dt.poll();
     expect(dt.flush().background).toBe(false);
   });

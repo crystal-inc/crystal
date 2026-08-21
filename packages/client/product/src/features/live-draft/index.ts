@@ -1,6 +1,9 @@
 export {
   applyDraftCandidate,
+  prepareDraftCandidate,
+  type DraftCandidatePayloadV1,
   type DraftFontSourceV1,
+  type PreparedDraftCandidateV1,
 } from './applyDraftCandidate';
 export { LiveDraftStatus } from './LiveDraftStatus';
 export { liveDraftDependencies } from './liveDraftDependencies';
@@ -11,14 +14,26 @@ export {
   type DraftSlotSpecV1,
 } from './draftSlots';
 export {
+  type CandidateRevisionV1,
   type DraftGatewayV1,
   type DraftTransportV1,
   type DraftViewEventV1,
 } from './contract';
 export {
+  type DraftCommitTargetV1,
+  type DraftProjectionLeaseV1,
+  type DraftProjectionResultV1,
+  type DraftProjectionV1,
+} from './draftProjection';
+export {
+  createLocalSceneDraftProjection,
+  type LocalSceneDraftProjectionDependenciesV1,
+} from './localSceneDraftProjection';
+export {
   createLiveDraftRun,
   type LiveDraftCandidateV1,
   type LiveDraftDependenciesV1,
+  type LiveDraftProjectedRevisionV1,
   type LiveDraftRunV1,
   type LiveDraftStateV1,
 } from './liveDraftRun';

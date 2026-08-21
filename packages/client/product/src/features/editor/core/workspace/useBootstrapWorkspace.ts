@@ -193,11 +193,6 @@ async function bootstrapWorkspace(
       bootAttemptId,
       surface: devTraceObjectId(surface, 'surface'),
     }));
-    if (import.meta.env.DEV) {
-      const { startDevAi } = await import('@/dev/DevAi');
-      signal.throwIfAborted();
-      await startDevAi(surface, signal);
-    }
 
     const firstPage = doc.getPages()[0];
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
