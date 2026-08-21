@@ -189,5 +189,8 @@ describe('readHostPlatform', () => {
 
     vi.mocked(invoke).mockResolvedValue('freebsd');
     await expect(readHostPlatform()).resolves.toBe('other');
+
+    vi.mocked(invoke).mockResolvedValue('constructor');
+    await expect(readHostPlatform()).resolves.toBe('other');
   });
 });

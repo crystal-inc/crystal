@@ -6,8 +6,7 @@ import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import { canonicalJsonStringify } from '@repo/shared';
 import * as Y from 'yjs';
 import { describe, expect, it, vi } from 'vitest';
-import { EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN } from '../../../src/doc/WorkspacePage';
-import type { WorkspacePage } from '../../../src/doc/WorkspacePage';
+import { EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN, type WorkspacePage } from '../../../src/doc/WorkspacePage';
 import * as candidatePublicApi from '../../../src/operations/candidate';
 import {
   WorkspaceActionRunner,

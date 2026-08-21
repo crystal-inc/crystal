@@ -10,7 +10,9 @@ import { invoke } from '@tauri-apps/api/core';
  */
 export type HostPlatform = 'macos' | 'ios' | 'other';
 
-const KNOWN: Record<HostPlatform, true> = { macos: true, ios: true, other: true };
+const KNOWN = new Set<HostPlatform>(['macos', 'ios', 'other']);
+
+const isHostPlatform = (value: string): value is HostPlatform => KNOWN.has(value as HostPlatform);
 
 /**
  * Ask the shell which OS it was built for.
@@ -24,7 +26,7 @@ const KNOWN: Record<HostPlatform, true> = { macos: true, ios: true, other: true 
 export async function readHostPlatform(): Promise<HostPlatform> {
   try {
     const platform = await invoke<string>('host_platform');
-    return platform in KNOWN ? (platform as HostPlatform) : 'other';
+    return isHostPlatform(platform) ? platform : 'other';
   } catch {
     return 'other';
   }
