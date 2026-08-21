@@ -424,6 +424,31 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     });
   });
 
+  it('does not mislabel an unsupported hydrated node kind as a registry capability', async () => {
+    const fake = createFakeFigma();
+    const unsupported = fake.makeNode('VECTOR');
+    const failure = await createFigmaBackend(fake.figma)
+      .hydrate([nodeId(unsupported.id)])
+      .then(() => undefined, (cause: unknown) => cause);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(Unavailable);
+    expect((failure as Error).message).toContain('VECTOR');
+  });
+
+  it('names a hand-crafted characters scalar refusal after its text capability', async () => {
+    const fake = createFakeFigma();
+    const node = fake.makeNode('RECTANGLE');
+    const failure = await createFigmaBackend(fake.figma)
+      .commit('invalid text scalar', [
+        { kind: 'set-scalar', ref: nodeId(node.id), prop: 'characters', value: 'hi' },
+      ])
+      .then(() => undefined, (cause: unknown) => cause);
+
+    expect(failure).toBeInstanceOf(Unavailable);
+    expect((failure as Unavailable).capability).toBe('text.setCharacters');
+  });
+
   it('exposes the figma host on the universal surface', async () => {
     const { figma } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));

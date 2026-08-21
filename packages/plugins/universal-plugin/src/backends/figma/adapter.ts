@@ -480,7 +480,7 @@ const scalarSetter = (prop: string): ScalarSetter => {
   if (setter === undefined) {
     // characters (async setter) — no faithful converter yet, so degrade honestly
     // instead of writing garbage.
-    throw new Unavailable('node.transform', 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
+    throw new Unavailable('text.setCharacters', 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
   }
   return setter;
 };
@@ -564,7 +564,7 @@ const FIGMA_TYPE_TO_KIND: ReadonlyMap<string, ReadableNodeKind> = new Map(Object
 const figmaTypeToKind = (type: string): ReadableNodeKind => {
   const kind = FIGMA_TYPE_TO_KIND.get(type);
   if (kind === undefined) {
-    throw new Unavailable('node.create', 'figma', `figma node type "${type}" is not a mappable neutral kind`);
+    throw new Error(`figma node type "${type}" is not a mappable neutral kind`);
   }
   return kind;
 };

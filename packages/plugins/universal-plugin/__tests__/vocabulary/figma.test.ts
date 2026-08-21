@@ -105,6 +105,17 @@ describe('the shared table registry cannot omit an exported decision table', () 
     }
     expect(unregistered).toEqual([]);
   });
+
+  it('exports the live registry so a table declared later cannot miss a frozen snapshot', () => {
+    const path = fileURLToPath(new URL('../../src/vocabulary/figma.ts', import.meta.url));
+    const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
+    const declaration = source.statements
+      .filter(ts.isVariableStatement)
+      .flatMap((statement) => [...statement.declarationList.declarations])
+      .find((candidate) => ts.isIdentifier(candidate.name) && candidate.name.text === 'FIGMA_TABLES');
+
+    expect(declaration?.initializer?.getText(source)).toBe('registeredFigmaTables');
+  });
 });
 
 describe('what the blend table claims about the neutral vocabulary is true of it', () => {

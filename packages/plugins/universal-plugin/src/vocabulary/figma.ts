@@ -503,7 +503,7 @@ export const FIGMA_PAINT_KINDS = defineFigmaTable('paint kind', {
  * Both consumer trees derive their owned spellings from this export, while a
  * source guard rejects any exported table that bypasses `defineFigmaTable`.
  */
-export const FIGMA_TABLES: ReadonlyArray<RegisteredFigmaTable> = Object.freeze([...registeredFigmaTables]);
+export const FIGMA_TABLES: ReadonlyArray<RegisteredFigmaTable> = registeredFigmaTables;
 
 // ---------------------------------------------------------------------------
 // Gradient transform
