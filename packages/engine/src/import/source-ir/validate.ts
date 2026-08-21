@@ -89,7 +89,7 @@ export type SourceIRValidationResult =
  *     entry) resolves in the IR's content-addressed `assets` map,
  *   - every parent→child edge is `canAcceptChild`-legal.
  *
- * Mirrors the variable store's off-document preflight
+ * Mirrors the token store's off-document preflight
  * (`preflightCompleteImportPlan`), but returns TYPED problems instead of
  * throwing — never-silent, and collects all defects rather than the first.
  */

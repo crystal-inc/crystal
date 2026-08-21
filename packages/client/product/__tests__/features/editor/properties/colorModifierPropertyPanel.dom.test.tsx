@@ -1,7 +1,7 @@
 import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
 /**
  * Integration test — structured color modifiers in the property-panel COLOR
- * PICKER popover (the swatch popover), available on ANY solid color: variable
+ * PICKER popover (the swatch popover), available on ANY solid color: token
  * bound AND plain hex.
  *
  * The modifier UI lives behind the picker's "Advanced" disclosure (a `Settings2`
@@ -28,17 +28,17 @@ import {
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { rgbaToHex, type RGBA, type SolidPaint } from '@repo/paint';
-import { parseVariableId, type ColorModifier } from '@repo/engine/variables';
+import { parseTokenId, type ColorModifier } from '@repo/engine/tokens';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
-import { applyVariable } from '@/features/editor/core/operations/values/apply';
+import { applyToken } from '@/features/editor/core/operations/values/apply';
 import { FillInputs } from '@/features/editor/ui/properties/sections/FillInputs';
 import { renderWithDoc } from '../../../_test-utils';
 
 const SET_ID = 'colors';
-const VAR_PATH = 'brand';
-const VAR_ID = parseVariableId('var_brand');
+const TOKEN_PATH = 'brand';
+const VAR_ID = parseTokenId('var_brand');
 // A mid blue so darken/mix produce a clearly different RGBA.
 const BRAND_HEX = '#3366ccff';
 // A mid grey plain fill — darken visibly drops its luma.
@@ -55,15 +55,15 @@ interface Seeded {
 async function setupBoundFill(): Promise<Seeded> {
   const rendered = await renderWithDoc(<div />, {
     setup: (doc) => {
-      doc.variableStore.addSet({
+      doc.tokenStore.addSet({
         id: SET_ID,
         name: 'Colors',
-        variables: {
+        tokens: {
           [VAR_ID]: {
             id: VAR_ID,
             setId: SET_ID,
-            path: VAR_PATH,
-            name: VAR_PATH,
+            path: TOKEN_PATH,
+            name: TOKEN_PATH,
             type: 'color',
             value: { type: 'color', source: BRAND_HEX },
           },
@@ -82,14 +82,14 @@ async function setupBoundFill(): Promise<Seeded> {
   });
   page.sceneGraph.addNode(rect);
 
-  // Bind fill[0]'s paint to {brand} — mirror useVariablePicker.bind.
+  // Bind fill[0]'s paint to {brand} — mirror useTokenPicker.bind.
   const fill = page.sceneGraph.getNode(rect.id)?.components.fills?.fills[0];
   const fillKey = fill?.referenceId ?? 'fill-0';
-  await doc.atomic('Bind variable', () => {
-    applyVariable(
+  await doc.atomic('Bind token', () => {
+    applyToken(
       rect.id,
-      { name: VAR_PATH, type: 'color' },
-      { variableStore: doc.variableStore },
+      { name: TOKEN_PATH, type: 'color' },
+      { tokenStore: doc.tokenStore },
       {
         target: { kind: 'fill', fillKey, field: 'paint' },
       },
@@ -217,7 +217,7 @@ describe('Fill row layout', () => {
   it('does not add an extra right gap for the collapsed color action', async () => {
     await setupPlainFill();
 
-    const action = screen.getByRole('button', { name: 'Bind color variable' });
+    const action = screen.getByRole('button', { name: 'Token binding: Fill 1 color' });
     expect(action.classList.contains('-ml-1.5')).toBe(true);
     expect(action.classList.contains('group-hover:ml-0')).toBe(true);
   });
@@ -362,7 +362,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
 
   it('routes Document Colors through the canonical bound-color detach path', async () => {
     const s = await setupBoundFill();
-    expect(readFillEntry(s)?.source).toBe(`{${VAR_PATH}}`);
+    expect(readFillEntry(s)?.source).toBe(`{${TOKEN_PATH}}`);
     setCurrentLocalScene(new LocalScene(s.doc.getPages()[0]!.sceneGraph));
 
     await openColorPicker(s);
@@ -528,7 +528,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     await s.user.keyboard('{Enter}');
 
     const entry = readFillEntry(s);
-    expect(entry?.source).toBe(`{${VAR_PATH}}`);
+    expect(entry?.source).toBe(`{${TOKEN_PATH}}`);
     expect(entry?.modifier).toEqual<ColorModifier>({
       type: 'darken',
       value: '0.3',
@@ -554,7 +554,7 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     await s.user.click(screen.getByRole('button', { name: 'Remove' }));
 
     const entry = readFillEntry(s);
-    expect(entry?.source).toBe(`{${VAR_PATH}}`); // binding preserved
+    expect(entry?.source).toBe(`{${TOKEN_PATH}}`); // binding preserved
     expect(entry?.modifier).toBeUndefined();
     expect(luma(readFillPaint(s))).toBeCloseTo(baseLuma, 5);
   });

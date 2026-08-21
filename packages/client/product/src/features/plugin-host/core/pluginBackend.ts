@@ -9,7 +9,7 @@ import {
   type InvalidNodeGeometryError,
   type NodeType,
 } from '@repo/engine/nodes';
-import { createVariableId } from '@repo/engine/variables';
+import { createTokenId } from '@repo/engine/tokens';
 import { generateId } from '@repo/shared';
 import type {
   CreateInstanceInput,
@@ -221,27 +221,29 @@ function createCrystalSurface(
     },
     createVariableSet: async ({ name }) => {
       const setId = generateId();
-      const result = await getActions().createVariableSet({
-        set: { id: setId, name, variables: {} },
+      const result = await getActions().createTokenSet({
+        set: { id: setId, name, tokens: {} },
       });
       return result.ok
         ? { ok: true, data: { setId } }
         : { ok: false, error: result.error };
     },
     createVariable: async ({ setId, name, value }) => {
-      const variableId = createVariableId();
-      const result = await getActions().setVariable({
+      const tokenId = createTokenId();
+      const result = await getActions().setToken({
         setId,
-        variableId,
+        tokenId,
         path: name,
-        variable: {
+        token: {
           name,
           type: value.type,
           value: { type: value.type, source: String(value.value) },
         },
       });
       return result.ok
-        ? { ok: true, data: { variableId: String(variableId) } }
+        ? // `variableId` is the SDK's response field, not ours — the
+          // `createVariable` contract is the universal plugin API's.
+          { ok: true, data: { variableId: String(tokenId) } }
         : { ok: false, error: result.error };
     },
     insertNode: (input) => {
@@ -255,7 +257,9 @@ function createCrystalSurface(
           ? ({
               ...input,
               patch: {
-                cornerRadius: fromCrystalCorner(input.patch as CrystalCornerRadius),
+                cornerRadius: fromCrystalCorner(
+                  input.patch as CrystalCornerRadius,
+                ),
               },
             } as UpdateComponentInput)
           : (input as UpdateComponentInput),
@@ -318,17 +322,25 @@ function createCrystalSurface(
     // and fill, on this host or on the one the neutral operation was written
     // against, which is why the neutral shape takes its members too.
     createComponentSet: async (input) => {
-      const result = await getActions().createComponent({ nodeIds: input.nodeIds });
+      const result = await getActions().createComponent({
+        nodeIds: input.nodeIds,
+      });
       const setId = result.data?.setId;
       if (!result.ok || setId === undefined) {
         return {
           ok: false,
-          error: result.error ?? { code: 'create-component-failed', message: 'createComponent returned no set id' },
+          error: result.error ?? {
+            code: 'create-component-failed',
+            message: 'createComponent returned no set id',
+          },
         };
       }
       return {
         ok: true,
-        data: { setId: String(setId), variantIds: (result.data?.variantIds ?? []).map(String) },
+        data: {
+          setId: String(setId),
+          variantIds: (result.data?.variantIds ?? []).map(String),
+        },
       };
     },
     createInstance: async (input) => {
@@ -341,7 +353,10 @@ function createCrystalSurface(
       if (!result.ok || instanceId === undefined) {
         return {
           ok: false,
-          error: result.error ?? { code: 'create-instance-failed', message: 'createInstance returned no instance id' },
+          error: result.error ?? {
+            code: 'create-instance-failed',
+            message: 'createInstance returned no instance id',
+          },
         };
       }
       return { ok: true, data: { instanceId: String(instanceId) } };

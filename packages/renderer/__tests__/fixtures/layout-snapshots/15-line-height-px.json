@@ -22,7 +22,7 @@
                     "unit": "px",
                     "value": 30
                   },
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],
@@ -48,7 +48,7 @@
                     "unit": "px",
                     "value": 30
                   },
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],

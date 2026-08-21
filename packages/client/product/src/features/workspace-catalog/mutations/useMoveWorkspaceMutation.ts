@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import type { WorkspaceId, WorkspaceLocation } from '@repo/workspace';
 import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
 
-interface MoveWorkspaceVariables {
+interface MoveWorkspaceTokens {
   id: WorkspaceId;
   location: WorkspaceLocation;
 }
@@ -10,7 +10,7 @@ interface MoveWorkspaceVariables {
 export function useMoveWorkspaceMutation() {
   const { catalog, identity, mutationOptions } = useWorkspaceCatalog();
   return useMutation({
-    mutationFn: ({ id, location }: MoveWorkspaceVariables) =>
+    mutationFn: ({ id, location }: MoveWorkspaceTokens) =>
       catalog.moveWorkspace({
         id,
         location,

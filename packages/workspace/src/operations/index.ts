@@ -14,7 +14,7 @@ export type {
   ToggleAutoLayoutInput,
   CreateComponentInput,
   CreateInstanceInput,
-  ApplyVariableInput,
+  ApplyTokenInput,
   ClearBindingInput,
   NodeLockInput,
   ConvertNodeTypeInput,
@@ -42,13 +42,13 @@ export type {
   DeleteComponentPropertyInput,
   SetComponentPropertyRefInput,
   ComponentPropertyRefField,
-  CreateVariableSetInput,
-  SetVariableInput,
-  RemoveVariableInput,
-  RenameVariableInput,
-  CreateVariableCollectionInput,
-  AddVariableModeInput,
-  SetActiveVariableModeInput,
+  CreateTokenSetInput,
+  SetTokenInput,
+  RemoveTokenInput,
+  RenameTokenInput,
+  CreateTokenThemeGroupInput,
+  AddTokenThemeInput,
+  SetActiveTokenThemeInput,
 } from './types';
 export {
   applyOpToLocalScene,
@@ -74,6 +74,7 @@ export {
   type FinalizeSourceImportOptions,
   type FinalizeSourceImportResult,
 } from '../import';
+export * from './tokens';
 export {
   createImportedWorkspace,
   claimImportHandoff,
@@ -81,7 +82,13 @@ export {
   type CreateImportedWorkspaceResult,
 } from './createImportedWorkspace';
 export {
+  createToken,
   propagateValueSources,
   propagateAllValueSources,
-  renameVariableWithConsumers,
+  renameTokenWithConsumers,
+  setPropertySource,
+  type CreateTokenFailure,
+  type CreateTokenInput,
+  type CreateTokenResult,
+  type SetPropertySourceInput,
 } from './values';

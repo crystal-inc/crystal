@@ -12,13 +12,9 @@ name: Bump crystal-server submodule
 # label/prefix were ever set on something unexpected. So only the latest bump PR
 # is alive at any time. User merges manually.
 #
-# Coexistence with bump-ai-submodule.yml: crystal has TWO bump bots. They cannot
-# close each other's PRs because the stale-close filter requires the PR's single
-# changed path to equal THIS workflow's submodule path. The branch names are
-# additionally namespaced per submodule (crystal-ai keeps the flat
-# submodule-bump/<sha>, this one nests under submodule-bump/crystal-server/), so
-# two bots can never collide on the same head ref via a short-SHA coincidence.
-# Both forms still satisfy the shared `submodule-bump/` prefix filter.
+# Branch names remain namespaced under `submodule-bump/crystal-server/`; the
+# stale-close filter also requires the PR's only changed path to equal the
+# server gitlink before it may close anything.
 
 on:
   repository_dispatch:

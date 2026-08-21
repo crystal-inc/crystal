@@ -41,7 +41,7 @@ packages/engine/__tests__/
 │       ├── scene-graph.invariants.test.ts
 │       ├── _arbitraries.ts
 │       └── _invariantChecks.ts
-└── variables/
+└── tokens/
     └── ...
 ```
 
@@ -176,8 +176,8 @@ HTML implicitly associates the wrapped input with the label — RTL's `getByLabe
 Each `apps/web` DOM test goes through a `renderWithDoc` helper in `apps/web/__tests__/_test-utils.tsx`. It opens a fresh in-memory `WorkspaceDoc`, wraps the UI in `WorkspaceDocProvider`, returns the underlying `doc` plus a pre-configured `userEvent` instance. The `setup` callback seeds sets/modes before render.
 
 ```tsx
-const { user, doc } = await renderWithDoc(<EditVariableModal ... />, {
-  setup: (doc) => doc.variableStore.addSet({ id: 's', name: 'X', variables: {} }),
+const { user, doc } = await renderWithDoc(<EditTokenModal ... />, {
+  setup: (doc) => doc.tokenStore.addSet({ id: 's', name: 'X', tokens: {} }),
 });
 ```
 

@@ -1,7 +1,7 @@
 /**
  * Top-level composition. Owns the Y.Doc for one workspace. Composes:
  *   - WorkspacePage per page (each wraps a SceneGraph)
- *   - VariableStore (sets/modes/collections/activeModes/setStatuses)
+ *   - TokenStore (sets/modes/collections/activeModes/setStatuses)
  *   - ValueSourceIndex + ComponentRegistry (cross-page via per-page hooks)
  *   - Undo (Y.UndoManager with all relevant maps in scope)
  *   - Persistence (optional y-indexeddb binding)
@@ -14,6 +14,7 @@
 
 import * as Y from 'yjs';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
+import { PropertySourceDiagnostics } from '../indexes/PropertySourceDiagnostics';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
 import {
@@ -22,11 +23,8 @@ import {
   type WorkspacePersistenceFactory,
   type WorkspacePersistenceProvider,
 } from '../persistence/types';
-import {
-  Undo,
-  type HistoryReceipt,
-} from '../undo/Undo';
-import { VariableStore } from '@repo/engine/variables';
+import { Undo, type HistoryReceipt } from '../undo/Undo';
+import { TokenThemeStore, TokenStore } from '@repo/engine/tokens';
 import {
   EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN,
   WorkspacePage,
@@ -46,6 +44,7 @@ import {
   type LocalOrigin,
 } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
+import { reconcileAllPropertySourceDiagnostics } from '../operations/values/propagateValueSources';
 import {
   assertCurrentWorkspaceSchemaVersion,
   WorkspaceSchemaVersionError,
@@ -108,12 +107,30 @@ export interface WorkspaceFontResource {
   bytes: Uint8Array;
 }
 
+/** Exact image bytes keyed by their caller-owned durable id. */
+export interface WorkspaceImageResource {
+  id: string;
+  bytes: Uint8Array;
+}
+
+/**
+ * Binary cache entries staged for one atomic document operation.
+ *
+ * The registries deliberately remain outside normal undo. A successful action therefore keeps
+ * these bytes after Cmd+Z, while a failed action restores the exact entries that existed before
+ * the first staged write.
+ */
+export interface WorkspaceBinaryResourceBundle {
+  readonly fonts: readonly WorkspaceFontResource[];
+  readonly images: readonly WorkspaceImageResource[];
+}
+
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
 export interface WorkspaceRuntimeAttachmentState {
   pageObserverAttached: boolean;
   editingObserverAttached: boolean;
   undoInitialized: boolean;
-  variableStoreInitialized: boolean;
+  tokenStoreInitialized: boolean;
 }
 
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
@@ -148,21 +165,31 @@ const docPool = createRefCountedPool<WorkspaceDoc>();
 export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
+  readonly propertySourceDiagnostics: PropertySourceDiagnostics;
   readonly componentRegistry: ComponentRegistry;
   /** Engine-facing read-only component lookup capability. */
   get componentIndex(): ComponentIndexReader {
     return this.componentRegistry;
   }
-  private _variableStore: VariableStore | null = null;
+  private _tokenStore: TokenStore | null = null;
+  private _tokenThemeStore: TokenThemeStore | null = null;
   private _pluginData: PluginDataStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
-  get variableStore(): VariableStore {
-    if (!this._variableStore) {
+  get tokenStore(): TokenStore {
+    if (!this._tokenStore) {
       throw new Error(
-        'WorkspaceDoc variableStore is unavailable before schema initialization',
+        'WorkspaceDoc tokenStore is unavailable before schema initialization',
       );
     }
-    return this._variableStore;
+    return this._tokenStore;
+  }
+  get tokenThemeStore(): TokenThemeStore {
+    if (!this._tokenThemeStore) {
+      throw new Error(
+        'WorkspaceDoc tokenThemeStore is unavailable before schema initialization',
+      );
+    }
+    return this._tokenThemeStore;
   }
   get pluginData(): PluginDataStore {
     if (!this._pluginData)
@@ -199,8 +226,9 @@ export class WorkspaceDoc {
   };
 
   /** @internal Registers compensation for metadata outside the undo scope.
-   * The callback runs only when the current atomic action rolls back. */
-  registerAtomicRollback: (callback: () => void) => void = () => undefined;
+   * The callback runs only when the current atomic action rolls back. Returns
+   * false when no atomic action is active, before the callback can be lost. */
+  registerAtomicRollback: (callback: () => void) => boolean = () => false;
 
   /** Run an async write that should NOT appear in the undo stack — the async,
    *  untracked counterpart of `ephemeralLive` (which is sync-only). All
@@ -251,6 +279,7 @@ export class WorkspaceDoc {
   private stripEntriesCache: readonly PageStripEntry[] | null = null;
   private orderedPagesCache: readonly WorkspacePage[] | null = null;
   private stripCacheCleanup: Array<() => void> = [];
+  private undoDiagnosticsCleanup: (() => void) | null = null;
   private roots: WorkspaceRoots | null = null;
   private get yMeta(): Y.Map<unknown> {
     return this.requireRoots().meta;
@@ -264,13 +293,13 @@ export class WorkspaceDoc {
   private get ySets(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().sets;
   }
-  private get yModes(): Y.Map<Y.Map<unknown>> {
+  private get yTokenThemes(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().modes;
   }
-  private get yCollections(): Y.Map<Y.Map<unknown>> {
+  private get yTokenThemeGroups(): Y.Map<Y.Map<unknown>> {
     return this.requireRoots().collections;
   }
-  private get yActiveModes(): Y.Map<string> {
+  private get yActiveTokenThemes(): Y.Map<string> {
     return this.requireRoots().activeModes;
   }
   private get ySetStatuses(): Y.Map<string> {
@@ -536,7 +565,10 @@ export class WorkspaceDoc {
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
 
-    this.valueSourceIndex = new ValueSourceIndex();
+    this.propertySourceDiagnostics = new PropertySourceDiagnostics();
+    this.valueSourceIndex = new ValueSourceIndex(
+      this.propertySourceDiagnostics,
+    );
     this.componentRegistry = new ComponentRegistry();
     // The `yPages` registry is bound after schema hydration, so hand the
     // manager a late-bound accessor rather than the Y.Map itself.
@@ -931,6 +963,67 @@ export class WorkspaceDoc {
   // --- Image registry (content-hash → bytes) ---
 
   /**
+   * @internal Stage binary cache entries for the atomic mechanism.
+   *
+   * Font/image maps are outside `UndoManager`, so the normal scene rollback cannot restore them.
+   * This storage-owned operation snapshots every touched key before the first write and registers
+   * compensation on the already-active atomic. Newly introduced ids are deleted and overwritten
+   * entries are restored with defensive byte copies and complete font tuple metadata.
+   *
+   * Labeled-action ownership stays in `src/atomic/atomicWithBinaryResources.ts`; calling this
+   * without an active atomic fails before any registry write.
+   */
+  stageBinaryResourcesForAtomic(
+    resources: WorkspaceBinaryResourceBundle,
+  ): void {
+    const stagedFonts = resources.fonts.map(copyFontResource);
+    const stagedImages = resources.images.map(({ id, bytes }) => ({
+      id,
+      bytes: bytes.slice(),
+    }));
+
+    const priorFonts = new Map<string, WorkspaceFontResource | null>();
+    const priorImages = new Map<string, Uint8Array | null>();
+    for (const font of stagedFonts) {
+      if (!priorFonts.has(font.id)) {
+        priorFonts.set(font.id, this.getFont(font.id));
+      }
+    }
+    for (const image of stagedImages) {
+      if (!priorImages.has(image.id)) {
+        priorImages.set(image.id, this.getImage(image.id));
+      }
+    }
+
+    const registered = this.registerAtomicRollback(() => {
+      transact(this.ydoc, this, () => {
+        for (const [id, resource] of priorFonts) {
+          if (resource === null) this.yFonts.delete(id);
+          else this.yFonts.set(id, copyFontResource(resource));
+        }
+        for (const [id, bytes] of priorImages) {
+          if (bytes === null) this.yImages.delete(id);
+          else this.yImages.set(id, bytes.slice());
+        }
+      });
+    });
+    if (!registered) {
+      throw new Error(
+        'Binary resources can only be staged inside an active atomic action',
+      );
+    }
+
+    transact(this.ydoc, this, () => {
+      for (const font of stagedFonts) {
+        this.yFonts.set(font.id, copyFontResource(font));
+      }
+      for (const image of stagedImages) {
+        this.yImages.set(image.id, image.bytes.slice());
+      }
+    });
+  }
+
+  /**
    * Register image bytes under their content hash. The caller computes `hash`
    * through `computeImageHash`, so the same bytes always map to the same key
    * regardless of which producer registered them. Idempotent: re-adding the same
@@ -1038,10 +1131,15 @@ export class WorkspaceDoc {
       );
     }
     this.editingSessionsObserver = null;
+    if (this.undoDiagnosticsCleanup) {
+      await attempt(this.undoDiagnosticsCleanup);
+      this.undoDiagnosticsCleanup = null;
+    }
     await attempt(() => this._undo?.destroy());
     this._undo = null;
-    await attempt(() => this._variableStore?.destroy());
-    this._variableStore = null;
+    await attempt(() => this._tokenStore?.destroy());
+    this._tokenStore = null;
+    this._tokenThemeStore = null;
     this._pluginData = null;
     await attempt(() => this.persistence?.destroy());
     this.persistence = undefined;
@@ -1069,8 +1167,8 @@ export class WorkspaceDoc {
   // --- Internals ---
 
   /**
-   * Seeds meta + a default page + a default `global` variable set if (and
-   * only if) the underlying Y.Doc is empty. Idempotent — no-op when pages
+   * Seeds meta + a default page if (and only if) the underlying Y.Doc is
+   * empty. Token Sets stay empty until the first Token is authored. Idempotent — no-op when pages
    * or meta already exist. Implemented by `seedFreshWorkspace` in
    * `./seedWorkspace`; this wrapper keeps the destroyed-guard + threads the
    * bound roots.
@@ -1157,9 +1255,9 @@ export class WorkspaceDoc {
     const scope: Y.AbstractType<any>[] = [
       ...this._pages.yNodesList(),
       this.ySets,
-      this.yModes,
-      this.yCollections,
-      this.yActiveModes,
+      this.yTokenThemes,
+      this.yTokenThemeGroups,
+      this.yActiveTokenThemes,
       this.ySetStatuses,
       this.yMeta,
       this.yEditingSessions,
@@ -1171,15 +1269,19 @@ export class WorkspaceDoc {
     this._pages.attachUndo(this._undo);
 
     attachAtomic(this);
-    this._variableStore = new VariableStore(
+    this._tokenStore = new TokenStore(
       this.ydoc,
       this.ySets,
-      this.yModes,
-      this.yCollections,
-      this.yActiveModes,
+      this.yTokenThemes,
+      this.yTokenThemeGroups,
+      this.yActiveTokenThemes,
       this.ySetStatuses,
       this,
     );
+    this._tokenThemeStore = new TokenThemeStore(this._tokenStore);
+    this.undoDiagnosticsCleanup = this._undo.on('stack-item-popped', () => {
+      reconcileAllPropertySourceDiagnostics(this);
+    });
     this.runtimeInitialized = true;
   }
 
@@ -1202,7 +1304,7 @@ export class WorkspaceDoc {
       pageObserverAttached: this._pages.isPageObserverAttached(),
       editingObserverAttached: this.editingSessionsObserver !== null,
       undoInitialized: this._undo !== null,
-      variableStoreInitialized: this._variableStore !== null,
+      tokenStoreInitialized: this._tokenStore !== null,
     };
   }
 

@@ -257,7 +257,7 @@ describe('candidate resource decoder', () => {
   it('accepts canonical codec hashes for frozen font and image resources', async () => {
     const imageId = 'b'.repeat(40);
     const bundle = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [{
         id: 'canonical-font',
         family: 'Canonical Font',
@@ -272,10 +272,10 @@ describe('candidate resource decoder', () => {
         height: 3,
         bytes: Array.from(png(2, 3)),
       }],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const frozenSource = createFrozenSceneResourceSource(bundle);
     const fontResource = frozenSource.getFontById('canonical-font')!;
@@ -297,7 +297,7 @@ describe('candidate resource decoder', () => {
   it('rejects byte mutations against canonical font and image entry hashes', async () => {
     const imageId = 'c'.repeat(40);
     const bundle = createNativeSceneResourceBundle({
-      schemaVersion: 1,
+      schemaVersion: 2,
       fonts: [{
         id: 'mutation-font',
         family: 'Mutation Font',
@@ -312,10 +312,10 @@ describe('candidate resource decoder', () => {
         height: 3,
         bytes: Array.from(png(2, 3)),
       }],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const canonical = createFrozenSceneResourceSource(bundle);
     const requiredFont = canonical.getFontById('mutation-font')!;

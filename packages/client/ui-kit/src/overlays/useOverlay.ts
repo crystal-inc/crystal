@@ -41,8 +41,12 @@ export interface UseOverlayOptions {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /**
-   * The element / rect / point to anchor against. May be `null` before the
-   * trigger element exists — positioning is then skipped until it's set.
+   * The element / rect / point to anchor against, or `null` for an overlay
+   * that is not positioned FROM anything: one whose trigger has not mounted
+   * yet, and one that places itself (a centered or free-dragged `Dialog`).
+   * Positioning — and with it `autoUpdate` — is skipped for as long as it is
+   * `null`, so the rest of the composition (Escape, outside-press, role) is
+   * available without an anchor to hang it on.
    * IMPORTANT: pass a STABLE value (an element from state, or a memoised rect) —
    * a fresh object every render (e.g. `triggerEl ?? new DOMRect()`) re-runs the
    * positioning effect each render and loops. Use `null` as the "not ready yet"

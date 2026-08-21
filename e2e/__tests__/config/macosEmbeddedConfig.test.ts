@@ -32,6 +32,17 @@ const EMBEDDED_EDITOR_SPECS = [
   "specs/editor/creation/create-section.e2e.ts",
   "specs/editor/creation/create-slice.e2e.ts",
   "specs/editor/creation/create-star.e2e.ts",
+  "specs/editor/creation/frame-held-capture.e2e.ts",
+  "specs/editor/tokens/tokens.apply-defaults.e2e.ts",
+  "specs/editor/tokens/tokens.apply-targets.e2e.ts",
+  "specs/editor/tokens/tokens.authoring.e2e.ts",
+  "specs/editor/tokens/tokens.cascade.e2e.ts",
+  "specs/editor/tokens/tokens.edges.e2e.ts",
+  "specs/editor/tokens/tokens.instance-ownership.e2e.ts",
+  "specs/editor/tokens/tokens.persistence.e2e.ts",
+  "specs/editor/tokens/tokens.selection.e2e.ts",
+  "specs/editor/tokens/tokens.sets.e2e.ts",
+  "specs/editor/tokens/tokens.type-scope.e2e.ts",
 ] as const;
 const DIAGNOSTIC_CREATION_SPECS = [
   "specs/editor/creation/native-pointer.delivery.gate.e2e.ts",

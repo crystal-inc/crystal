@@ -48,7 +48,7 @@ export {
 export { rebuildShadow } from './shadow';
 export { SceneSchemaError, type SceneSchemaIssue } from './errors';
 // Key constants + fractional-index helpers — re-exported so `@repo/workspace`
-// (VariableStore, catalog adapters, WorkspaceDoc) can share the same Y.Map
+// (TokenStore, catalog adapters, WorkspaceDoc) can share the same Y.Map
 // conventions without reaching into engine internals via relative paths.
 export * from './keys';
 export {
@@ -63,6 +63,7 @@ export {
 export { deepClone } from '../utils/clone';
 export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
+export { collectionItemIndexByIdentity } from './collectionItemIdentity';
 export {
   hitTest,
   nodeHitDistance,

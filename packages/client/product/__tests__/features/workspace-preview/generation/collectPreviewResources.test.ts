@@ -28,17 +28,17 @@ function pageWithText(
                   marks: [
                     {
                       type: 'fontFamily',
-                      attrs: { value: font.family, variableRef: null },
+                      attrs: { value: font.family, tokenRef: null },
                     },
                     {
                       type: 'fontWeight',
-                      attrs: { value: font.weight, variableRef: null },
+                      attrs: { value: font.weight, tokenRef: null },
                     },
                     {
                       type: 'fontStyle',
                       attrs: {
                         value: font.italic ? 'italic' : 'normal',
-                        variableRef: null,
+                        tokenRef: null,
                       },
                     },
                   ],

@@ -1,6 +1,6 @@
 /**
- * End-to-end test for the "click a variable to bind it" flow. Mirrors the
- * UI path: `doc.atomic('Bind variable', () => graph.updateComponent(id, 'valueSources', ...))`.
+ * End-to-end test for the "click a token to bind it" flow. Mirrors the
+ * UI path: `doc.atomic('Bind token', () => graph.updateComponent(id, 'valueSources', ...))`.
  *
  * Added after a user report that binding stopped working after the
  * ephemeralLive / drag rewrite landed. Verifies the write path itself
@@ -31,7 +31,7 @@ describe('value source binding flow (end-to-end)', () => {
     const graph = page.sceneGraph;
     graph.addNode(rect('n1'));
 
-    await doc.atomic('Bind variable', () => {
+    await doc.atomic('Bind token', () => {
       graph.updateComponent('n1', 'valueSources', {
         sources: {
           'fill:paint': { source: '{color.primary}' },
@@ -56,7 +56,7 @@ describe('value source binding flow (end-to-end)', () => {
     const graph = page.sceneGraph;
     graph.addNode(rect('n1'));
 
-    await doc.atomic('Bind variable', () => {
+    await doc.atomic('Bind token', () => {
       graph.updateComponent('n1', 'valueSources', {
         sources: {
           'fill:paint': { source: '{color.primary}' },

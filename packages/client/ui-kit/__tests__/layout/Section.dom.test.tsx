@@ -26,6 +26,35 @@ describe('<Section>', () => {
     expect(body!.classList.contains('pb-2.5')).toBe(true);
   });
 
+  /**
+   * The hairline under a section is the component's own chrome, not the
+   * caller's. It stays on by default — every existing consumer relies on it —
+   * and a surface that stacks sections without dividers opts out explicitly.
+   *
+   * This asserts the DOM contract (the inline declaration React writes), not a
+   * rendered rule: jsdom computes no layout and this makes no visual claim.
+   */
+  it('draws the separator by default and omits it when opted out', () => {
+    const sectionRoot = () =>
+      screen.getByRole('button', { name: 'Fill' }).parentElement!.parentElement!;
+
+    const { rerender } = render(
+      <Section label='Fill'>
+        <div>Fill controls</div>
+      </Section>,
+    );
+    expect(sectionRoot().getAttribute('style')).toContain('border-bottom');
+
+    rerender(
+      <Section label='Fill' showSeparator={false}>
+        <div>Fill controls</div>
+      </Section>,
+    );
+    expect(sectionRoot().getAttribute('style') ?? '').not.toContain(
+      'border-bottom',
+    );
+  });
+
   it('keeps the header action separate from the collapse action', async () => {
     const user = userEvent.setup();
     const onAdd = vi.fn();

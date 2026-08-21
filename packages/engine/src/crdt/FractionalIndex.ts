@@ -8,7 +8,7 @@ import { SYS_INDEX } from '../scene/keys';
 /**
  * Fractional-index helpers used wherever siblings need a reorder-safe order:
  * scene-graph children, page tab order, fills/strokes/effects/points entries,
- * subpaths, variable sets, workspace-index entries.
+ * subpaths, token sets, workspace-index entries.
  *
  * Spec §9. Uses jittered keys so concurrent inserts between identical
  * neighbors almost never collide; read-side sort falls back to `(index, id)`

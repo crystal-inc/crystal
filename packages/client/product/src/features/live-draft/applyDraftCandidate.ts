@@ -1,9 +1,10 @@
 import {
   createNativeSceneResourceBundle,
   decodeNativeSceneResourceBundle,
-  type NativeSceneResourceBundleV1,
+  type NativeSceneResourceBundleV2,
 } from '@repo/engine/serialization';
 import {
+  atomicWithBinaryResources,
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
   parseCandidateOperations,
@@ -14,7 +15,6 @@ import {
   type WorkspacePage,
 } from '@repo/workspace';
 import type { DraftSlotPlacementV1 } from './draftSlots';
-import type { LiveDraftCandidateV1 } from './liveDraftRun';
 
 type CandidateTransform = Extract<
   CandidateComponentPatch,
@@ -162,6 +162,18 @@ export interface DraftFontSourceV1 {
   ): readonly { readonly bytes: Uint8Array }[];
 }
 
+export interface DraftCandidatePayloadV1 {
+  readonly rootIds: readonly string[];
+  readonly operations: unknown;
+  readonly snapshot: unknown;
+  readonly resources: unknown;
+}
+
+export interface PreparedDraftCandidateV1 {
+  readonly operations: readonly CandidateOperation[];
+  readonly resources: CandidateImmutableResourceContext;
+}
+
 /**
  * Give every bundle font real bytes, or refuse the candidate.
  *
@@ -197,10 +209,10 @@ export interface DraftFontSourceV1 {
  * changed`, which points at the document instead of at the bundle that is actually wrong.
  */
 async function resolveBundleFonts(
-  bundle: NativeSceneResourceBundleV1,
+  bundle: NativeSceneResourceBundleV2,
   page: Pick<WorkspacePage, 'sceneGraph'>,
   fonts: DraftFontSourceV1,
-): Promise<NativeSceneResourceBundleV1> {
+): Promise<NativeSceneResourceBundleV2> {
   const suspect = bundle.fonts.filter((font) => !looksLikeFont(font.bytes));
   if (suspect.length === 0) return bundle;
   // Best effort, and awaited before any lookup: a face the editor has not needed yet is not
@@ -234,44 +246,50 @@ async function resolveBundleFonts(
   // given, so the substituted bundle is internally consistent before either bundle-level hash is
   // taken over it.
   return createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: resolved,
     images: bundle.images,
-    variableSets: bundle.variableSets,
-    variableModes: bundle.variableModes,
-    variableCollections: bundle.variableCollections,
-    activeVariableModes: bundle.activeVariableModes,
+    tokenSets: bundle.tokenSets,
+    tokenSetOrder: bundle.tokenSetOrder,
+    tokenSetStatuses: bundle.tokenSetStatuses,
+    themes: bundle.themes,
+    themeGroups: bundle.themeGroups,
+    activeThemes: bundle.activeThemes,
   });
 }
 
 /**
- * Register the bundle's binary resources, which the candidate's nodes reference by id. This runs
- * BEFORE the apply because the applier's frozen-resource check reads them off the document and
- * refuses a reference it cannot resolve.
+ * Validate and place a candidate without writing to the user's document.
  *
- * Only fonts and images. A bundle's variable sets, modes and collections name definitions the
- * candidate treats as ALREADY present — the applier verifies them against the store, and the
- * `createVariableSet` / `setVariable` operations are what introduce new ones. So there is nothing
- * for this function to install, and equally nothing to refuse: a bundle carrying variables is a
- * legitimate candidate, and the dev harness's outright rejection of one is a limitation of that
- * harness, not a rule of the product.
+ * Preview and final acceptance both pass through this boundary. Font authority handles are
+ * replaced here, before either caller owns a workspace to write to, and the returned resource
+ * context is the exact immutable context both executors consume. Token Sets, Themes and Theme
+ * Groups name definitions the candidate treats as already present: the applier verifies them
+ * against the store, while `createTokenSet` / `setToken` operations introduce new ones. A bundle
+ * carrying Tokens is therefore legitimate and requires no separate resource installation here.
  */
-function installBinaryResources(
-  doc: WorkspaceDoc,
-  context: CandidateImmutableResourceContext,
-): void {
-  for (const font of context.resources.fonts) {
-    doc.addFont({
-      id: font.id,
-      family: font.family,
-      weight: font.weight,
-      italic: font.style === 'italic',
-      bytes: Uint8Array.from(font.bytes),
-    });
-  }
-  for (const image of context.resources.images) {
-    doc.addImage(image.id, Uint8Array.from(image.bytes));
-  }
+export async function prepareDraftCandidate(input: {
+  readonly page: Pick<WorkspacePage, 'sceneGraph'>;
+  readonly candidate: DraftCandidatePayloadV1;
+  readonly placement: DraftSlotPlacementV1;
+  readonly fonts: DraftFontSourceV1;
+}): Promise<PreparedDraftCandidateV1> {
+  const operations = parseCandidateOperations(input.candidate.operations);
+  const bundle = await resolveBundleFonts(
+    decodeNativeSceneResourceBundle(input.candidate.resources),
+    input.page,
+    input.fonts,
+  );
+  const resources = createCandidateImmutableResourceContext({
+    snapshot: input.candidate.snapshot,
+    resources: bundle,
+  });
+  const placed = shiftRootsTo(
+    operations,
+    input.candidate.rootIds,
+    input.placement.x,
+  );
+  return Object.freeze({ operations: placed, resources });
 }
 
 /**
@@ -295,42 +313,46 @@ function installBinaryResources(
 export async function applyDraftCandidate(input: {
   readonly doc: WorkspaceDoc;
   readonly page: WorkspacePage;
-  readonly candidate: LiveDraftCandidateV1;
+  readonly candidate: DraftCandidatePayloadV1;
   readonly placement: DraftSlotPlacementV1;
   readonly fonts: DraftFontSourceV1;
 }): Promise<readonly string[]> {
-  const operations = parseCandidateOperations(input.candidate.operations);
-  // EVERY refusal happens before the first write, and the substitution with them. The registries
-  // are content-addressed and outside undo scope, so a resource registered ahead of a throw is one
-  // the user can neither see nor take back.
-  const bundle = await resolveBundleFonts(
-    decodeNativeSceneResourceBundle(input.candidate.resources),
-    input.page,
-    input.fonts,
+  // Parsing, bundle repair and placement all refuse before the first write. Resource-dependent
+  // candidate validation has to see the binary entries on the document, so resource staging and
+  // execution share one outer atomic below; its workspace-owned compensation restores the caches
+  // if any later validation or target write fails.
+  const prepared = await prepareDraftCandidate(input);
+  return atomicWithBinaryResources(
+    input.doc,
+    'Apply draft candidate',
+    {
+      fonts: prepared.resources.resources.fonts.map((font) => ({
+        id: font.id,
+        family: font.family,
+        weight: font.weight,
+        italic: font.style === 'italic',
+        bytes: Uint8Array.from(font.bytes),
+      })),
+      images: prepared.resources.resources.images.map((image) => ({
+        id: image.id,
+        bytes: Uint8Array.from(image.bytes),
+      })),
+    },
+    async () => {
+      // The executor's WorkspaceActionRunner reenters the outer atomic. It therefore contributes
+      // its entire batch to this one action rather than opening a second undo entry.
+      const applied = await applyCandidateOperations({
+        workspace: input.doc,
+        page: input.page,
+        operations: prepared.operations,
+        resources: prepared.resources,
+      });
+      if (!applied.ok) {
+        throw new Error(
+          applied.diagnostics[0]?.message ?? 'The draft could not be applied',
+        );
+      }
+      return applied.rootIds;
+    },
   );
-  const resources = createCandidateImmutableResourceContext({
-    snapshot: input.candidate.snapshot,
-    resources: bundle,
-  });
-  const placed = shiftRootsTo(
-    operations,
-    input.candidate.rootIds,
-    input.placement.x,
-  );
-  installBinaryResources(input.doc, resources);
-  // ONE call, so the whole batch lands inside the executor's single labeled action and the user
-  // takes the draft back with one Cmd+Z. Splitting it would give them a design that comes back in
-  // pieces.
-  const applied = await applyCandidateOperations({
-    workspace: input.doc,
-    page: input.page,
-    operations: placed,
-    resources,
-  });
-  if (!applied.ok) {
-    throw new Error(
-      applied.diagnostics[0]?.message ?? 'The draft could not be applied',
-    );
-  }
-  return applied.rootIds;
 }

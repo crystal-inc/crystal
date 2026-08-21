@@ -46,6 +46,20 @@ function toDraftViewEvent(
       };
     case 'section-complete':
       return { kind: 'section-complete', sectionId: parsed.sectionId };
+    case 'candidate-revision':
+      return {
+        kind: 'candidate-revision',
+        runId: parsed.runId,
+        candidateId: parsed.candidateId,
+        revision: parsed.revision,
+        baseRevision: parsed.baseRevision,
+        sourceHash: parsed.sourceHash,
+        rootIds: parsed.rootIds,
+        operations: parsed.operations,
+        snapshot: parsed.snapshot,
+        resources: parsed.resources,
+        diagnostics: parsed.diagnostics,
+      };
     case 'candidate':
       return {
         kind: 'candidate',

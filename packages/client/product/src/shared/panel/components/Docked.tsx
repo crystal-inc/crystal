@@ -1,6 +1,6 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { usePanelContext } from '../context/PanelContext';
+import { PanelRegion } from './Region';
 
 interface PanelDockedProps
   extends Omit<ComponentPropsWithoutRef<'aside'>, 'children'> {
@@ -8,29 +8,27 @@ interface PanelDockedProps
   as?: 'aside' | 'div';
 }
 
+/**
+ * A docked panel surface: `Panel.Region`'s geometry plus the chrome a panel
+ * docked against the shell carries — its own background, stacking order, and
+ * clipping.
+ */
 export function PanelDocked({
   children,
   as: Element = 'aside',
   className,
-  style,
   ...props
 }: PanelDockedProps) {
-  const {
-    state: { collapsed, width },
-  } = usePanelContext();
-
-  if (collapsed) return null;
-
   return (
-    <Element
+    <PanelRegion
       {...props}
+      as={Element}
       className={cn(
-        'relative z-40 flex h-full shrink-0 flex-col overflow-hidden bg-app-shell pointer-events-auto',
+        'z-40 overflow-hidden bg-app-shell pointer-events-auto',
         className,
       )}
-      style={{ width, ...style }}
     >
       {children}
-    </Element>
+    </PanelRegion>
   );
 }

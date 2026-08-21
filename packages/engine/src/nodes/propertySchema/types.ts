@@ -20,7 +20,7 @@ export type EditCapability =
   | 'component-swap'
   | 'lock'
   | 'export'
-  | 'variable-mode'
+  | 'theme'
   | 'vector-geometry'
   | 'structure';
 
@@ -195,6 +195,7 @@ export interface TextFieldValues {
   readonly lineHeight: LineHeightValue;
   readonly letterSpacing: LetterSpacingValue;
   readonly paragraphSpacing: number;
+  readonly paragraphIndent: number;
   readonly textAlign: 'left' | 'center' | 'right' | 'justify';
   readonly listStyle: ListKind;
   readonly textCase: 'none' | 'upper' | 'lower' | 'title' | 'small-caps';

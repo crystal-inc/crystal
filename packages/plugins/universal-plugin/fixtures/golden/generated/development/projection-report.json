@@ -26,7 +26,7 @@
             "status": "host-implicit"
           },
           {
-            "permission": "variables.write",
+            "permission": "tokens.write",
             "status": "host-implicit"
           }
         ],
@@ -56,7 +56,7 @@
             ]
           },
           {
-            "permission": "variables.write",
+            "permission": "tokens.write",
             "status": "mapped",
             "values": [
               "library:write"

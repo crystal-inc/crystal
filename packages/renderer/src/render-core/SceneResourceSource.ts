@@ -1,4 +1,4 @@
-import type { NativeSceneResourceBundleV1 } from '@repo/engine/serialization';
+import type { NativeSceneResourceBundleV2 } from '@repo/engine/serialization';
 
 import type { CandidateRenderRequiredResourceV1 } from './candidateRenderContracts';
 
@@ -66,7 +66,7 @@ function compareFonts(
 }
 
 export function createFrozenSceneResourceSource(
-  bundle: NativeSceneResourceBundleV1,
+  bundle: NativeSceneResourceBundleV2,
 ): FrozenSceneResourceSourceV1 {
   const fonts = bundle.fonts
     .map(

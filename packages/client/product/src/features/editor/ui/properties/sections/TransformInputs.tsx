@@ -369,6 +369,13 @@ export function TransformInputs({
               )}
             >
               <PropertyInput
+                // Same three as its siblings above. Without them `sourceable`
+                // is false, so the one target a Token can reach here —
+                // `geometry.rotation`, via a `number` Token — could be bound
+                // and then never shown as bound nor detached from the panel.
+                nodeId={firstId}
+                sceneTarget={singleSceneTarget}
+                target={{ kind: 'transform', field: 'rotation' }}
                 label={<RotateCw size={12} />}
                 ariaLabel='Rotation'
                 value={valueOrFallback<number>(rotation, 0)}

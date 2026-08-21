@@ -1,4 +1,4 @@
-import type { ColorModifier } from '@repo/engine/variables';
+import type { ColorModifier } from '@repo/engine/tokens';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 
 const OPTIONS = [

@@ -121,6 +121,10 @@ function setup(decoded: DecodedCandidateResources = EMPTY_DECODED) {
       order.push('resolve-font');
       return 31;
     }),
+    resolveFontFaceId: vi.fn(() => {
+      order.push('resolve-font-face');
+      return 32;
+    }),
     resolveAssetId: vi.fn(() => {
       order.push('resolve-asset');
       return 41;
@@ -347,6 +351,7 @@ describe('detached render-core host through Full readiness', () => {
       'serializer',
       'serialize',
       'resolve-font',
+      'resolve-font-face',
       'register-font',
       'resolve-asset',
       'register-rgba',
@@ -359,10 +364,15 @@ describe('detached render-core host through Full readiness', () => {
       'intern-second',
       'geometry-12',
     ]);
-    expect(fakes.core.registerFont).toHaveBeenCalledWith(31, decoded.fonts[0]!.bytes, {
-      weight: 600,
-      italic: true,
-    });
+    expect(fakes.core.registerFont).toHaveBeenCalledWith(
+      31,
+      32,
+      decoded.fonts[0]!.bytes,
+      {
+        weight: 600,
+        italic: true,
+      },
+    );
     expect(fakes.core.registerAssetRgba).toHaveBeenCalledWith(
       41,
       decoded.images[0]!.rgba,
@@ -746,8 +756,8 @@ describe('detached render-core host through Full readiness', () => {
       fakes.dependencies.createExportChannel as ReturnType<typeof vi.fn>
     ).mock.calls[0]!;
     expect(rasterExport).toBe(fakes.core.rasterExport);
-    expect(resolveId('first')).toBe(11);
-    expect(resolveId('second')).toBe(12);
+    expect(resolveId('first')).toEqual({ id: 11, generation: fakes.serializer });
+    expect(resolveId('second')).toEqual({ id: 12, generation: fakes.serializer });
     expect(resolveId('foreign')).toBeUndefined();
     expect(fakes.typedExportChannel.exportNode).toHaveBeenCalledWith('first', {
       ...options,

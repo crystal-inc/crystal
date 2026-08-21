@@ -22,7 +22,7 @@
                     "unit": "percent",
                     "value": 150
                   },
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],
@@ -48,7 +48,7 @@
                     "unit": "percent",
                     "value": 150
                   },
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],

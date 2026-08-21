@@ -79,7 +79,7 @@ export function findActiveMark(state: EditorState, type: MarkType): Mark | null 
 }
 
 interface ApplyMarkOptions {
-  variableRef?: string | null;
+  tokenRef?: string | null;
   range?: { from: number; to: number };
 }
 
@@ -119,7 +119,7 @@ export function applyMarkToYFragment(
   const range = options.range ?? { from: 0, to: doc.content.size };
   const mark = markSpec.create({
     value: canonicalValue,
-    variableRef: options.variableRef ?? null,
+    tokenRef: options.tokenRef ?? null,
   });
   const tr = EditorState.create({ schema: textSchema, doc }).tr.addMark(
     range.from,

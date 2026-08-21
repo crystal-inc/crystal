@@ -236,9 +236,9 @@ function cloneNodeWithIdentity(
     }
     components.valueSources = { sources: clonedSources };
   }
-  if (c.variableModeOverrides) {
-    components.variableModeOverrides = {
-      overrides: { ...c.variableModeOverrides.overrides },
+  if (c.themeOverrides) {
+    components.themeOverrides = {
+      overrides: { ...c.themeOverrides.overrides },
     };
   }
   if (c.layoutChild) {

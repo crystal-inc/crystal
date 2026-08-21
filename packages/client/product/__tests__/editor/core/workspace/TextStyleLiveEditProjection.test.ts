@@ -77,7 +77,7 @@ async function setup(options: { withFontSizeSource?: boolean } = {}) {
           marks: [
             {
               type: 'fontSize',
-              attrs: { value: 16, variableRef: null },
+              attrs: { value: 16, tokenRef: null },
             },
           ],
         },

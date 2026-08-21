@@ -350,7 +350,7 @@ test("owned WDIO creation belongs to one resettable Embedded group", () => {
   )?.specs;
 
   assert.deepEqual(config.suites?.creation, expectedSpecs);
-  assert.equal(creationSpecs.length, 21);
+  assert.equal(creationSpecs.length, 22);
 });
 
 test("owned WDIO smoke runs only Frame on Embedded", () => {
@@ -593,7 +593,7 @@ test("web WDIO config binds the built app to a fixed Chromium window", async () 
       browserName: "chrome",
       webSocketUrl: true,
       "goog:chromeOptions": {
-        args: ["--window-size=1200,800"],
+        args: ["--window-size=1200,800", "--force-color-profile=srgb"],
       },
     },
   ]);

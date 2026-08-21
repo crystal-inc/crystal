@@ -17,6 +17,7 @@ import {
   recordingPointerInput,
 } from "../core/input/_fakeInput.ts";
 import { testExecution } from "../../support/executionTestUtils.ts";
+import { webNameSelector } from "../core/accessibility/_fakeAccessibility.ts";
 
 const CANVAS_BOUNDS: Rect = { x: 0, y: 0, width: 1000, height: 800 };
 const VISIBLE_CANVAS_BOUNDS: Rect = {
@@ -107,7 +108,7 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
         ) {
           return [{ elementId: `canvas-${rootResolutions++}` }];
         }
-        assert.equal(selector, "aria/E2E canvas visible rect");
+        assert.equal(selector, webNameSelector("E2E canvas visible rect"));
         return [
           {
             async getAttribute(name: string) {

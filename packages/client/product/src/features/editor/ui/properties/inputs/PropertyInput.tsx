@@ -5,12 +5,12 @@ import {
   asPureReference,
   bindingTargetKey,
   type BindingTarget,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
-import { useVariablePicker } from '@/features/editor/core/values/hooks';
-import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
+import { useTokenPicker } from '@/features/editor/core/values/hooks';
+import { TokenBindingPill } from '@/features/editor/ui/values/binding/TokenBindingPill';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
-import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+import { TokenPicker } from '@/features/tokens/picker/components/TokenPicker';
 import type { NumberEditBinding } from './NumberEditBinding';
 import type { SceneTarget } from '@repo/engine/scene';
 
@@ -70,8 +70,9 @@ export function PropertyInput({
     openPicker,
     closePicker,
     bind,
+    setSource,
     detach: detachBinding,
-  } = useVariablePicker(nodeId, target);
+  } = useTokenPicker(nodeId, target, sceneTarget);
   const { begin, end, cancel } = useOwnedLiveEditSession();
   const stringLabel = typeof label === 'string' ? label : undefined;
   const inputAriaLabel =
@@ -80,16 +81,16 @@ export function PropertyInput({
       : undefined;
 
   // A field is "sourceable" only when it carries both a node id and a binding
-  // target — then advanced values (math, units, refs) + the variable picker
+  // target — then advanced values (math, units, refs) + the token picker
   // make sense. Without a target there's nowhere to store a source string, so
   // the plain-number fast path stays.
   const sourceable = !!(nodeId && target);
   const boundPath = binding ? asPureReference(binding.source) : null;
-  const bindingAccessibleName = `Variable binding: ${
+  const bindingAccessibleName = `Token binding: ${
     ariaLabel ?? stringLabel ?? (target ? bindingTargetKey(target) : 'property')
   }`;
 
-  // The variable picker affordance — a pill when a pure-reference binding
+  // The token picker affordance — a pill when a pure-reference binding
   // exists, else a hover-only `Braces` trigger. Rendered INSIDE the input row
   // (the sourceable path slots it into `SourceablePropertyInput`'s `Input.Root`
   // via the `affordance` prop; the plain path renders it directly).
@@ -101,7 +102,7 @@ export function PropertyInput({
         onClick={openPicker}
         className='max-w-[60px]'
       >
-        <VariableBindingPill path={boundPath} />
+        <TokenBindingPill path={boundPath} />
       </Input.Action>
     ) : (
       <Input.HoverAction
@@ -115,11 +116,14 @@ export function PropertyInput({
 
   // The picker popover — shared by both paths once an anchor rect is set.
   const picker = anchorRect && sourceable && target && (
-    <VariablePicker
+    <TokenPicker
       target={target}
+      sceneTarget={sceneTarget ?? { kind: 'node', nodeId }}
       anchorRect={anchorRect}
       currentBinding={boundPath ?? undefined}
+      currentSource={binding?.source}
       onBind={bind}
+      onSourceCommit={setSource}
       onDetach={detachBinding}
       onClose={closePicker}
     />
@@ -161,7 +165,7 @@ export function PropertyInput({
 
   // Non-sourceable (no node/target) or read-only: the original plain-number
   // path, unchanged. Still surfaces the picker affordance when sourceable
-  // (read-only fields can still be bound/unbound from a variable).
+  // (read-only fields can still be bound/unbound from a token).
   return (
     <>
       <Input.Provider

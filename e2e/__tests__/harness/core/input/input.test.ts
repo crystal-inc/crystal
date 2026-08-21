@@ -56,6 +56,7 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
+import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from './_fakeInput.ts';
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const ACTIVATE_CRYSTAL = Object.freeze({
@@ -94,8 +95,15 @@ function installWebBrowser(options?: {
         classicCalls.push("action");
         throw new Error("classic action must not be used");
       },
+      // `executeCalls` means "a NAMED command was run", which is what every
+      // assertion below reads it as. Scrolling a control into view also travels
+      // this channel — it asks the document to do it rather than firing a wheel
+      // (see `scrollControlIntoView`) — and it arrives as a FUNCTION, so it is
+      // told apart here instead of being counted as a command nobody sent.
       async execute(...parameters: unknown[]) {
+        if (typeof parameters[0] === "function") return undefined;
         executeCalls.push(parameters);
+        return undefined;
       },
       async browsingContextGetTree() {
         return { contexts: [{ context: "top-level-context" }] };
@@ -366,6 +374,7 @@ test("public pointer input exposes only the approved physical day-zero surface",
       "movePointerTo",
       "pinch",
       "rightClick",
+      "rightClickControl",
       "releaseAll",
       "sequence",
       "wheel",
@@ -908,7 +917,8 @@ test("control activation is adapter-keyed: Mac2 names a control, aims only when 
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).clickControl({
     elementId: "web-control",
     async scrollIntoView() {},
-    async execute() {
+    async execute(_script: unknown, question?: unknown) {
+      if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
       return JSON.stringify(BOUNDS);
     },
   } as unknown as WebdriverIO.Element);
@@ -1293,6 +1303,12 @@ test("web control activation resolves visual geometry only through its supplied 
       async getElementRect() {
         throw new Error("global browser geometry must not be read");
       },
+      // Scrolling the control into view is asked of the document, not read off
+      // it — this answers that request without offering any GEOMETRY, which is
+      // the thing this test forbids the global browser to supply.
+      async execute() {
+        return undefined;
+      },
     },
     false,
   );
@@ -1306,7 +1322,8 @@ test("web control activation resolves visual geometry only through its supplied 
   const element = {
     elementId,
     async scrollIntoView() {},
-    async execute() {
+    async execute(_script: unknown, question?: unknown) {
+      if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
       domRectCalls.push(elementId);
       return JSON.stringify(visualRect);
     },

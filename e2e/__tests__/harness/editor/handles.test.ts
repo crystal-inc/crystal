@@ -13,6 +13,7 @@ import {
   POINTER_TARGET_ACTION_COUNT,
   recordingPointerInput,
 } from "../core/input/_fakeInput.ts";
+import { webNameSelector } from "../core/accessibility/_fakeAccessibility.ts";
 
 const HANDLE_NAME = "Movable rectangle — bottom right resize handle";
 const HANDLE_BOUNDS: Rect = { x: 300, y: 260, width: 8, height: 8 };
@@ -20,7 +21,7 @@ const HANDLE_BOUNDS: Rect = { x: 300, y: 260, width: 8, height: 8 };
 function installBrowser(matches: readonly unknown[]): void {
   const canvasRoot = {
     async $$(selector: string) {
-      assert.equal(selector, `aria/${HANDLE_NAME}`);
+      assert.equal(selector, webNameSelector(HANDLE_NAME));
       return matches;
     },
   };
@@ -86,7 +87,7 @@ test("a handle re-resolves bounds once for every shared physical action", async 
   );
   const canvasRoot = {
     async $$(selector: string) {
-      assert.equal(selector, `aria/${HANDLE_NAME}`);
+      assert.equal(selector, webNameSelector(HANDLE_NAME));
       const resolution = namedResolutions++;
       return [{ elementId: `handle-${resolution}` }];
     },

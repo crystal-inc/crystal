@@ -18,6 +18,7 @@ import {
   WEB_TARGET,
 } from "../../../../harness/core/runtime/target.ts";
 import { noopInput } from "../input/_fakeInput.ts";
+import { webNameSelector } from "../accessibility/_fakeAccessibility.ts";
 
 describe("scenario reset lifecycle", () => {
   it("uses cold boot when no reset control exists", async () => {
@@ -159,8 +160,9 @@ describe("scenario reset lifecycle", () => {
       "browser",
       {
         async $$(selector: string) {
-          if (selector === "aria/E2E reset status") return [statusElement];
-          if (selector === "aria/E2E viewport precondition")
+          if (selector === webNameSelector("E2E reset status"))
+            return [statusElement];
+          if (selector === webNameSelector("E2E viewport precondition"))
             return [viewportInput];
           return [];
         },
@@ -238,8 +240,9 @@ describe("scenario reset lifecycle", () => {
       {
         async $$(selector: string) {
           selectors.push(selector);
-          if (selector === "aria/E2E reset status") return [statusElement];
-          if (selector === "aria/E2E viewport precondition")
+          if (selector === webNameSelector("E2E reset status"))
+            return [statusElement];
+          if (selector === webNameSelector("E2E viewport precondition"))
             return [viewportInput];
           return [];
         },
@@ -285,7 +288,7 @@ describe("scenario reset lifecycle", () => {
     assert.deepEqual(report.viewport, viewport);
     assert.equal(scenarioActivations, 1);
     assert.equal(
-      selectors.includes("aria/Focus E2E viewport precondition"),
+      selectors.includes(webNameSelector("Focus E2E viewport precondition")),
       false,
     );
   });
@@ -427,7 +430,7 @@ describe("scenario reset lifecycle", () => {
 
     assert.equal(status.state, "ready");
     assert.equal(status.generation, 1);
-    assert.deepEqual(selectors, ["aria/E2E reset status"]);
+    assert.deepEqual(selectors, [webNameSelector("E2E reset status")]);
     assert.deepEqual(attributes, ["value"]);
   });
 });

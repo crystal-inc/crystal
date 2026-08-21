@@ -109,10 +109,10 @@ export async function runDetachedRendererRealWasmProbe() {
       height: 2,
       bytes: Array.from(greenPng),
     }],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
   graph.destroy();
   const request = Object.freeze({

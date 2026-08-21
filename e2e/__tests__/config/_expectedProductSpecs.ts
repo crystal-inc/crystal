@@ -47,13 +47,32 @@ export const TRANSFORM_SPECS = [
   'specs/editor/transforms/selection-transforms.e2e.ts',
 ] as const;
 
+export const TOKENS_SPECS = [
+  'specs/editor/tokens/tokens.apply-defaults.e2e.ts',
+  'specs/editor/tokens/tokens.authoring.e2e.ts',
+  'specs/editor/tokens/tokens.apply-targets.e2e.ts',
+  'specs/editor/tokens/tokens.cascade.e2e.ts',
+  'specs/editor/tokens/tokens.edges.e2e.ts',
+  'specs/editor/tokens/tokens.instance-ownership.e2e.ts',
+  'specs/editor/tokens/tokens.persistence.e2e.ts',
+  'specs/editor/tokens/tokens.selection.e2e.ts',
+  'specs/editor/tokens/tokens.sets.e2e.ts',
+  'specs/editor/tokens/tokens.type-scope.e2e.ts',
+] as const;
+
+export const RENDERER_SPECS = [
+  'specs/renderer/candidate-render.exact-png.e2e.ts',
+] as const;
+
 export const ORDINARY_PRODUCT_SPECS = [
   ...ORDINARY_CREATION_SPECS,
   ...COMPONENT_OVERRIDE_SPECS,
   ...TRANSFORM_SPECS,
+  ...TOKENS_SPECS,
 ].toSorted();
 
 export const ALL_PRODUCT_SPECS = [
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,
+  ...RENDERER_SPECS,
 ].toSorted();

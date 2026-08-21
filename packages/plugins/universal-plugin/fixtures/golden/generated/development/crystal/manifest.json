@@ -9,6 +9,6 @@
   },
   "permissions": [
     "document.write",
-    "variables.write"
+    "tokens.write"
   ]
 }

@@ -45,12 +45,8 @@ pnpm setup:submodules || setup_status=$?
 if [ "$setup_status" -ne 0 ]; then
   # Distinguish "a private submodule is out of reach" (expected for anyone
   # without access — the install must still finish) from any other setup failure
-  # (a real bug, must surface). Previously this test named crystal-ai specifically,
-  # so a developer WITH server access but WITHOUT AI access got exit 0 even when
-  # the SERVER init had also failed: an incomplete install, reported green.
-  #
-  # Now every registered submodule is reported by name, so the message always
-  # matches what is actually missing.
+  # (a real bug, must surface). Every registered submodule is reported by name,
+  # so the message always matches what is actually missing.
   unavailable=()
   if [ "${#SUBMODULES[@]}" -gt 0 ]; then
     for sub in "${SUBMODULES[@]}"; do
@@ -82,11 +78,7 @@ fi
 # dependencies.
 #
 # The set of workspaces to check is DERIVED from the manifest — its workspace
-# mounts (apps/server, packages/ai) are exactly the paths that carry installed
-# deps. Special-casing `packages/ai` here used to mean that with the AI submodule
-# already installed the second pass never ran, so apps/server/node_modules was
-# never created and `pnpm --filter server check-types` failed on unresolved deps
-# after a fresh clone.
+# mounts (currently apps/server) are exactly the paths that carry installed deps.
 link_inside_submodule() {
   local link="$1" sub
   [ "${#SUBMODULES[@]}" -gt 0 ] || return 1

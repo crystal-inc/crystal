@@ -396,7 +396,7 @@ describe('WebWorkspacePreviewRenderer', () => {
     const fixture = createFixture();
     fixture.host.rasterExport._export_step.mockReturnValue(1);
     // The only writer is the `schedule` callback below, and the compiler cannot
-    // see that it ever runs — so a bare variable stays narrowed to `null` at
+    // see that it ever runs — so a bare token stays narrowed to `null` at
     // every read here and `step?.()` becomes a call on `null`. Reading through a
     // function returns the declared union instead of a narrowing, and the
     // take-then-clear it wraps is what this test does twice anyway.

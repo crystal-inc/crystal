@@ -70,9 +70,9 @@ const COMPONENT_COMPONENTS = new Set<keyof NodeComponents>([
   'instance',
   'instanceOverrides',
 ]);
-const VARIABLE_COMPONENTS = new Set<keyof NodeComponents>([
+const TOKEN_COMPONENTS = new Set<keyof NodeComponents>([
   'valueSources',
-  'variableModeOverrides',
+  'themeOverrides',
 ]);
 const METADATA_COMPONENTS = new Set<keyof NodeComponents>(['exportSettings']);
 const KNOWN_COMPONENTS = new Set<string>(COMPONENT_PREFIXES);
@@ -213,7 +213,7 @@ function changedCategories(
     if (STYLE_COMPONENTS.has(key)) categories.add('style');
     if (CONTENT_COMPONENTS.has(key)) categories.add('content');
     if (COMPONENT_COMPONENTS.has(key)) categories.add('component');
-    if (VARIABLE_COMPONENTS.has(key)) categories.add('variable');
+    if (TOKEN_COMPONENTS.has(key)) categories.add('token');
     if (METADATA_COMPONENTS.has(key)) categories.add('metadata');
   }
   if (

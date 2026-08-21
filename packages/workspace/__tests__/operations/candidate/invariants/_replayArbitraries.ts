@@ -1,17 +1,17 @@
-import { fc } from "@fast-check/vitest";
+import { fc } from '@fast-check/vitest';
 import {
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
-} from "@repo/engine/serialization";
-import type { CandidateOperation } from "../../../../src/operations/candidate/candidateOperation";
+} from '@repo/engine/serialization';
+import type { CandidateOperation } from '../../../../src/operations/candidate/candidateOperation';
 import {
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
-} from "../../../../src/operations/candidate/applyCandidateOperations";
-import { WorkspaceTesting } from "../../../../src/testing";
-import { candidateNode, EMPTY_RESOURCE_BUNDLE } from "../_fixtures";
+} from '../../../../src/operations/candidate/applyCandidateOperations';
+import { WorkspaceTesting } from '../../../../src/testing';
+import { candidateNode, EMPTY_RESOURCE_BUNDLE } from '../_fixtures';
 
-const EMPTY_SNAPSHOT = { schemaVersion: 3 as const, nodes: [], rootIds: [] };
+const EMPTY_SNAPSHOT = { schemaVersion: 4 as const, nodes: [], rootIds: [] };
 
 /**
  * A forest of insertNode operations, parents always before children. Ids are
@@ -25,9 +25,9 @@ export function candidateBatchArbitrary(): fc.Arbitrary<
     .array(
       fc.record({
         type: fc.constantFrom(
-          "rect" as const,
-          "frame" as const,
-          "ellipse" as const,
+          'rect' as const,
+          'frame' as const,
+          'ellipse' as const,
         ),
         attachToPrevious: fc.boolean(),
       }),
@@ -43,10 +43,10 @@ export function candidateBatchArbitrary(): fc.Arbitrary<
             ? frameIds[frameIds.length - 1]!
             : null;
         operations.push({
-          kind: "insertNode",
+          kind: 'insertNode',
           node: candidateNode(id, entry.type, parentId),
         });
-        if (entry.type === "frame") frameIds.push(id);
+        if (entry.type === 'frame') frameIds.push(id);
       });
       return operations;
     });
@@ -85,7 +85,7 @@ export async function replayOnceDetailed(
     });
     if (!result.ok) {
       throw new Error(
-        `replay failed: ${result.diagnostics.map((d) => d.message).join("; ")}`,
+        `replay failed: ${result.diagnostics.map((d) => d.message).join('; ')}`,
       );
     }
     // Roots are read back from the GRAPH, not from the plan's declared roots:

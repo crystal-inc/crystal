@@ -1,10 +1,10 @@
-import type { Variable } from '../variables/types';
-import { collectReferencedPaths } from '../variables/usage';
+import type { Token } from '../tokens/types';
+import { collectReferencedPaths } from '../tokens/usage';
 import {
   isResolved,
   resolveFromContext,
-  type VariableResolutionMemo,
-} from '../variables/resolution';
+  type TokenResolutionMemo,
+} from '../tokens/resolution';
 import {
   assertCanonicalJsonValue,
   canonicalJsonStringify,
@@ -12,17 +12,17 @@ import {
   hashCanonicalJsonValue,
 } from '@repo/shared';
 import type { NativeSceneReadonly } from './nativeSceneSnapshotTypes';
-import { validateVariable } from './nativeSceneVariableValidation';
+import { validateToken } from './nativeSceneTokenValidation';
 import { assertNativeSceneLimit } from './nativeSceneLimitValidation';
 
 export const NATIVE_SCENE_RESOURCE_LIMITS = Object.freeze({
   maxFonts: 128,
   maxImages: 512,
-  maxVariableSets: 256,
-  maxVariableModes: 256,
-  maxVariableCollections: 128,
-  maxActiveVariableModes: 128,
-  maxVariablesPerSet: 10_000,
+  maxTokenSets: 256,
+  maxTokenThemes: 256,
+  maxTokenThemeGroups: 128,
+  maxActiveTokenThemes: 128,
+  maxTokensPerSet: 10_000,
   maxEntryBytes: 20 * 1024 * 1024,
   maxBundleBytes: 128 * 1024 * 1024,
   maxImageDimension: 32_768,
@@ -82,58 +82,66 @@ export interface NativeSceneImageResourceV1 {
   readonly contentHash: string;
 }
 
-export interface NativeSceneVariableSetResourceV1 {
+export interface NativeSceneTokenSetResourceV2 {
   readonly id: string;
   readonly name: string;
-  readonly variables: Readonly<Record<string, NativeSceneReadonly<Variable>>>;
+  readonly tokens: Readonly<Record<string, NativeSceneReadonly<Token>>>;
   readonly contentHash: string;
 }
 
-export interface NativeSceneVariableModeResourceV1 {
+export interface NativeSceneTokenThemeResourceV2 {
   readonly id: string;
   readonly name: string;
-  readonly group: string;
-  readonly selectedSets: readonly {
-    readonly setId: string;
-    readonly status: 'enabled' | 'source' | 'disabled';
+  readonly themeGroupId: string;
+  readonly tokenSetStatuses: readonly {
+    readonly tokenSetId: string;
+    readonly status: 'enabled' | 'reference-only' | 'disabled';
   }[];
   readonly contentHash: string;
 }
 
-export interface NativeSceneVariableCollectionResourceV1 {
+export interface NativeSceneTokenThemeGroupResourceV2 {
   readonly id: string;
   readonly name: string;
-  readonly modeIds: readonly string[];
+  readonly themeIds: readonly string[];
   readonly contentHash: string;
 }
 
-export interface NativeSceneActiveVariableModeResourceV1 {
-  readonly collectionId: string;
-  readonly modeId: string;
+export interface NativeSceneActiveTokenThemeResourceV2 {
+  readonly themeGroupId: string;
+  readonly themeId: string;
   readonly contentHash: string;
 }
 
-export interface NativeSceneResourceBundleV1 {
-  readonly schemaVersion: 1;
+export interface NativeSceneResourceBundleV2 {
+  readonly schemaVersion: 2;
   readonly fonts: readonly NativeSceneFontResourceV1[];
   readonly images: readonly NativeSceneImageResourceV1[];
-  readonly variableSets: readonly NativeSceneVariableSetResourceV1[];
-  readonly variableModes: readonly NativeSceneVariableModeResourceV1[];
-  readonly variableCollections: readonly NativeSceneVariableCollectionResourceV1[];
-  readonly activeVariableModes: readonly NativeSceneActiveVariableModeResourceV1[];
+  readonly tokenSets: readonly NativeSceneTokenSetResourceV2[];
+  readonly tokenSetOrder: readonly string[];
+  readonly tokenSetStatuses: Readonly<
+    Record<string, 'enabled' | 'reference-only' | 'disabled'>
+  >;
+  readonly themes: readonly NativeSceneTokenThemeResourceV2[];
+  readonly themeGroups: readonly NativeSceneTokenThemeGroupResourceV2[];
+  readonly activeThemes: readonly NativeSceneActiveTokenThemeResourceV2[];
 }
 
 type WithoutHash<T> = Omit<T, 'contentHash'> & {
   readonly contentHash?: string;
 };
-export interface NativeSceneResourceBundleInputV1 {
-  readonly schemaVersion: 1;
+export interface NativeSceneResourceBundleInputV2 {
+  readonly schemaVersion: 2;
   readonly fonts: readonly WithoutHash<NativeSceneFontResourceV1>[];
   readonly images: readonly WithoutHash<NativeSceneImageResourceV1>[];
-  readonly variableSets: readonly WithoutHash<NativeSceneVariableSetResourceV1>[];
-  readonly variableModes: readonly WithoutHash<NativeSceneVariableModeResourceV1>[];
-  readonly variableCollections: readonly WithoutHash<NativeSceneVariableCollectionResourceV1>[];
-  readonly activeVariableModes: readonly WithoutHash<NativeSceneActiveVariableModeResourceV1>[];
+  readonly tokenSets: readonly WithoutHash<NativeSceneTokenSetResourceV2>[];
+  readonly tokenSetOrder?: readonly string[];
+  readonly tokenSetStatuses?: Readonly<
+    Record<string, 'enabled' | 'reference-only' | 'disabled'>
+  >;
+  readonly themes: readonly WithoutHash<NativeSceneTokenThemeResourceV2>[];
+  readonly themeGroups: readonly WithoutHash<NativeSceneTokenThemeGroupResourceV2>[];
+  readonly activeThemes: readonly WithoutHash<NativeSceneActiveTokenThemeResourceV2>[];
 }
 
 const HASH_PATTERN = /^sha256:[a-f0-9]{64}$/;
@@ -141,10 +149,12 @@ const BUNDLE_KEYS = new Set([
   'schemaVersion',
   'fonts',
   'images',
-  'variableSets',
-  'variableModes',
-  'variableCollections',
-  'activeVariableModes',
+  'tokenSets',
+  'tokenSetOrder',
+  'tokenSetStatuses',
+  'themes',
+  'themeGroups',
+  'activeThemes',
 ]);
 const FONT_PAYLOAD_KEYS = new Set(['id', 'family', 'weight', 'style', 'bytes']);
 const IMAGE_PAYLOAD_KEYS = new Set([
@@ -154,10 +164,15 @@ const IMAGE_PAYLOAD_KEYS = new Set([
   'height',
   'bytes',
 ]);
-const SET_PAYLOAD_KEYS = new Set(['id', 'name', 'variables']);
-const MODE_PAYLOAD_KEYS = new Set(['id', 'name', 'group', 'selectedSets']);
-const COLLECTION_PAYLOAD_KEYS = new Set(['id', 'name', 'modeIds']);
-const ACTIVE_PAYLOAD_KEYS = new Set(['collectionId', 'modeId']);
+const SET_PAYLOAD_KEYS = new Set(['id', 'name', 'tokens']);
+const MODE_PAYLOAD_KEYS = new Set([
+  'id',
+  'name',
+  'themeGroupId',
+  'tokenSetStatuses',
+]);
+const COLLECTION_PAYLOAD_KEYS = new Set(['id', 'name', 'themeIds']);
+const ACTIVE_PAYLOAD_KEYS = new Set(['themeGroupId', 'themeId']);
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -263,10 +278,10 @@ function payloadWithoutHash(
 export type NativeSceneResourceEntryKind =
   | 'font'
   | 'image'
-  | 'variable-set'
-  | 'variable-mode'
-  | 'variable-collection'
-  | 'active-variable-mode';
+  | 'token-set'
+  | 'theme'
+  | 'theme-group'
+  | 'active-theme';
 
 function resourceEntryPayloadKeys(
   kind: NativeSceneResourceEntryKind,
@@ -276,13 +291,13 @@ function resourceEntryPayloadKeys(
       return FONT_PAYLOAD_KEYS;
     case 'image':
       return IMAGE_PAYLOAD_KEYS;
-    case 'variable-set':
+    case 'token-set':
       return SET_PAYLOAD_KEYS;
-    case 'variable-mode':
+    case 'theme':
       return MODE_PAYLOAD_KEYS;
-    case 'variable-collection':
+    case 'theme-group':
       return COLLECTION_PAYLOAD_KEYS;
-    case 'active-variable-mode':
+    case 'active-theme':
       return ACTIVE_PAYLOAD_KEYS;
     default:
       throw new Error(`Unknown native scene resource entry kind "${kind}"`);
@@ -340,67 +355,67 @@ function validateResourceEntryShape(
         throw new Error(`${label} exceeds the image pixel bound`);
       bytes(entry.bytes, `${label}.bytes`);
       break;
-    case 'variable-set':
+    case 'token-set':
       string(entry.id, `${label}.id`);
       string(entry.name, `${label}.name`);
-      object(entry.variables, `${label}.variables`);
+      object(entry.tokens, `${label}.tokens`);
       if (
-        Object.keys(entry.variables).length >
-        NATIVE_SCENE_RESOURCE_LIMITS.maxVariablesPerSet
+        Object.keys(entry.tokens).length >
+        NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet
       )
-        throw new Error(`${label} has too many variables`);
-      for (const [path, variable] of Object.entries(entry.variables)) {
-        string(path, `${label}.variables path`);
-        validateVariable(variable, `${label}.variables.${path}`);
+        throw new Error(`${label} has too many tokens`);
+      for (const [path, token] of Object.entries(entry.tokens)) {
+        string(path, `${label}.tokens path`);
+        validateToken(token, `${label}.tokens.${path}`);
       }
       break;
-    case 'variable-mode': {
+    case 'theme': {
       string(entry.id, `${label}.id`);
       string(entry.name, `${label}.name`);
-      string(entry.group, `${label}.group`);
-      if (!Array.isArray(entry.selectedSets))
-        throw new Error(`${label}.selectedSets must be an array`);
+      string(entry.themeGroupId, `${label}.themeGroupId`);
+      if (!Array.isArray(entry.tokenSetStatuses))
+        throw new Error(`${label}.tokenSetStatuses must be an array`);
       if (
-        entry.selectedSets.length > NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets
+        entry.tokenSetStatuses.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets
       )
-        throw new Error(`${label}.selectedSets has too many entries`);
+        throw new Error(`${label}.tokenSetStatuses has too many entries`);
       const selectedSetIds = new Set<string>();
-      entry.selectedSets.forEach((selected, selectedIndex) => {
-        const selectedLabel = `${label}.selectedSets[${selectedIndex}]`;
+      entry.tokenSetStatuses.forEach((selected, selectedIndex) => {
+        const selectedLabel = `${label}.tokenSetStatuses[${selectedIndex}]`;
         object(selected, selectedLabel);
-        exactKeys(selected, new Set(['setId', 'status']), selectedLabel);
-        string(selected.setId, `${selectedLabel}.setId`);
-        if (selectedSetIds.has(selected.setId))
+        exactKeys(selected, new Set(['tokenSetId', 'status']), selectedLabel);
+        string(selected.tokenSetId, `${selectedLabel}.tokenSetId`);
+        if (selectedSetIds.has(selected.tokenSetId))
           throw new Error(
-            `${label}.selectedSets has duplicate set "${selected.setId}"`,
+            `${label}.tokenSetStatuses has duplicate Set "${selected.tokenSetId}"`,
           );
-        selectedSetIds.add(selected.setId);
+        selectedSetIds.add(selected.tokenSetId);
         if (
-          !['enabled', 'source', 'disabled'].includes(selected.status as string)
+          !['enabled', 'reference-only', 'disabled'].includes(selected.status as string)
         )
           throw new Error(`${selectedLabel}.status is invalid`);
       });
       break;
     }
-    case 'variable-collection': {
+    case 'theme-group': {
       string(entry.id, `${label}.id`);
       string(entry.name, `${label}.name`);
-      if (!Array.isArray(entry.modeIds))
-        throw new Error(`${label}.modeIds must be an array`);
-      if (entry.modeIds.length > NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes)
-        throw new Error(`${label}.modeIds has too many entries`);
-      const modeIds = new Set<string>();
-      entry.modeIds.forEach((modeId, modeIndex) => {
-        string(modeId, `${label}.modeIds[${modeIndex}]`);
-        if (modeIds.has(modeId))
-          throw new Error(`${label}.modeIds has duplicate mode "${modeId}"`);
-        modeIds.add(modeId);
+      if (!Array.isArray(entry.themeIds))
+        throw new Error(`${label}.themeIds must be an array`);
+      if (entry.themeIds.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes)
+        throw new Error(`${label}.themeIds has too many entries`);
+      const themeIds = new Set<string>();
+      entry.themeIds.forEach((themeId, modeIndex) => {
+        string(themeId, `${label}.themeIds[${modeIndex}]`);
+        if (themeIds.has(themeId))
+          throw new Error(`${label}.themeIds has duplicate Theme "${themeId}"`);
+        themeIds.add(themeId);
       });
       break;
     }
-    case 'active-variable-mode':
-      string(entry.collectionId, `${label}.collectionId`);
-      string(entry.modeId, `${label}.modeId`);
+    case 'active-theme':
+      string(entry.themeGroupId, `${label}.themeGroupId`);
+      string(entry.themeId, `${label}.themeId`);
       break;
   }
 }
@@ -459,41 +474,61 @@ function withHash<T extends object>(
 }
 
 export function createNativeSceneResourceBundle(
-  input: NativeSceneResourceBundleInputV1,
-): NativeSceneResourceBundleV1 {
+  input: NativeSceneResourceBundleInputV2,
+): NativeSceneResourceBundleV2 {
   assertCanonicalJsonValue(input, 'resource bundle input');
   object(input, 'resource bundle input');
-  exactKeys(input, BUNDLE_KEYS, 'resource bundle input');
-  if (input.schemaVersion !== 1) {
+  allowedKeys(input, BUNDLE_KEYS, 'resource bundle input');
+  for (const key of [
+    'schemaVersion',
+    'fonts',
+    'images',
+    'tokenSets',
+    'themes',
+    'themeGroups',
+    'activeThemes',
+  ] as const) {
+    if (!(key in input))
+      throw new Error(`resource bundle input.${key} is required`);
+  }
+  if (input.schemaVersion !== 2) {
     throw new Error('Unsupported native scene resource bundle schemaVersion');
   }
   for (const key of [
     'fonts',
     'images',
-    'variableSets',
-    'variableModes',
-    'variableCollections',
-    'activeVariableModes',
+    'tokenSets',
+    'themes',
+    'themeGroups',
+    'activeThemes',
   ] as const) {
     if (!Array.isArray(input[key]))
       throw new Error(`resource bundle input.${key} must be an array`);
   }
   const created = {
-    schemaVersion: 1 as const,
+    schemaVersion: 2 as const,
     fonts: input.fonts.map((entry) => withHash('font', entry)).sort(byId),
     images: input.images.map((entry) => withHash('image', entry)).sort(byId),
-    variableSets: input.variableSets
-      .map((entry) => withHash('variable-set', entry))
+    tokenSets: input.tokenSets
+      .map((entry) => withHash('token-set', entry))
       .sort(byId),
-    variableModes: input.variableModes
-      .map((entry) => withHash('variable-mode', entry))
+    tokenSetOrder: [
+      ...(input.tokenSetOrder ?? input.tokenSets.map(({ id }) => id)),
+    ],
+    tokenSetStatuses: Object.fromEntries(
+      input.tokenSetStatuses === undefined
+        ? input.tokenSets.map(({ id }) => [id, 'enabled'] as const)
+        : Object.entries(input.tokenSetStatuses),
+    ),
+    themes: input.themes
+      .map((entry) => withHash('theme', entry))
       .sort(byId),
-    variableCollections: input.variableCollections
-      .map((entry) => withHash('variable-collection', entry))
+    themeGroups: input.themeGroups
+      .map((entry) => withHash('theme-group', entry))
       .sort(byId),
-    activeVariableModes: input.activeVariableModes
-      .map((entry) => withHash('active-variable-mode', entry))
-      .sort((a, b) => compareCanonicalStrings(a.collectionId, b.collectionId)),
+    activeThemes: input.activeThemes
+      .map((entry) => withHash('active-theme', entry))
+      .sort((a, b) => compareCanonicalStrings(a.themeGroupId, b.themeGroupId)),
   };
   return decodeNativeSceneResourceBundle(created);
 }
@@ -509,7 +544,7 @@ function compareCanonicalStrings(a: string, b: string): number {
 export function decodeNativeSceneResourceBundle(
   candidate: unknown,
   options: NativeSceneResourceDecodeOptions = {},
-): NativeSceneResourceBundleV1 {
+): NativeSceneResourceBundleV2 {
   const validateOptionalLimit = (
     value: number | undefined,
     label: string,
@@ -551,20 +586,24 @@ export function decodeNativeSceneResourceBundle(
     ['resource bundle.fonts', NATIVE_SCENE_RESOURCE_LIMITS.maxFonts],
     ['resource bundle.images', NATIVE_SCENE_RESOURCE_LIMITS.maxImages],
     [
-      'resource bundle.variableSets',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets,
+      'resource bundle.tokenSets',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
     ],
     [
-      'resource bundle.variableModes',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes,
+      'resource bundle.tokenSetOrder',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
     ],
     [
-      'resource bundle.variableCollections',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxVariableCollections,
+      'resource bundle.themes',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes,
     ],
     [
-      'resource bundle.activeVariableModes',
-      NATIVE_SCENE_RESOURCE_LIMITS.maxActiveVariableModes,
+      'resource bundle.themeGroups',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups,
+    ],
+    [
+      'resource bundle.activeThemes',
+      NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes,
     ],
   ]);
   const input = cloneCanonicalJson(candidate, {
@@ -611,30 +650,37 @@ export function decodeNativeSceneResourceBundle(
           );
         }
       }
-      if (/^resource bundle\.variableModes\[(?:0|[1-9]\d*)\]\.selectedSets$/.test(path)) {
+      if (/^resource bundle\.themes\[(?:0|[1-9]\d*)\]\.tokenSetStatuses$/.test(path)) {
         assertNativeSceneLimit(
           length,
-          NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
           `${path} count`,
         );
       }
-      if (/^resource bundle\.variableCollections\[(?:0|[1-9]\d*)\]\.modeIds$/.test(path)) {
+      if (/^resource bundle\.themeGroups\[(?:0|[1-9]\d*)\]\.themeIds$/.test(path)) {
         assertNativeSceneLimit(
           length,
-          NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes,
           `${path} count`,
         );
       }
     },
     beforeObjectAllocation: ({ path, keyCount }) => {
+      if (path === 'resource bundle.tokenSetStatuses') {
+        assertNativeSceneLimit(
+          keyCount,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets,
+          `${path} count`,
+        );
+      }
       if (
-        /^resource bundle\.variableSets\[(?:0|[1-9]\d*)\]\.variables$/.test(
+        /^resource bundle\.tokenSets\[(?:0|[1-9]\d*)\]\.tokens$/.test(
           path,
         )
       ) {
         assertNativeSceneLimit(
           keyCount,
-          NATIVE_SCENE_RESOURCE_LIMITS.maxVariablesPerSet,
+          NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet,
           `${path} count`,
         );
       }
@@ -642,15 +688,15 @@ export function decodeNativeSceneResourceBundle(
   });
   object(input, 'resource bundle');
   exactKeys(input, BUNDLE_KEYS, 'resource bundle');
-  if (input.schemaVersion !== 1)
+  if (input.schemaVersion !== 2)
     throw new Error('Unsupported native scene resource bundle schemaVersion');
   const arrays = [
     'fonts',
     'images',
-    'variableSets',
-    'variableModes',
-    'variableCollections',
-    'activeVariableModes',
+    'tokenSets',
+    'themes',
+    'themeGroups',
+    'activeThemes',
   ] as const;
   for (const key of arrays)
     if (!Array.isArray(input[key]))
@@ -658,29 +704,29 @@ export function decodeNativeSceneResourceBundle(
 
   const fonts = input.fonts as unknown[];
   const images = input.images as unknown[];
-  const variableSets = input.variableSets as unknown[];
-  const variableModes = input.variableModes as unknown[];
-  const variableCollections = input.variableCollections as unknown[];
-  const activeVariableModes = input.activeVariableModes as unknown[];
+  const tokenSets = input.tokenSets as unknown[];
+  const themes = input.themes as unknown[];
+  const themeGroups = input.themeGroups as unknown[];
+  const activeThemes = input.activeThemes as unknown[];
 
   if (fonts.length > NATIVE_SCENE_RESOURCE_LIMITS.maxFonts)
     throw new Error('Too many font resources');
   if (images.length > NATIVE_SCENE_RESOURCE_LIMITS.maxImages)
     throw new Error('Too many image resources');
-  if (variableSets.length > NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets)
-    throw new Error('Too many variable sets');
-  if (variableModes.length > NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes)
-    throw new Error('Too many variable modes');
+  if (tokenSets.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenSets)
+    throw new Error('Too many Token Sets');
+  if (themes.length > NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemes)
+    throw new Error('Too many Themes');
   if (
-    variableCollections.length >
-    NATIVE_SCENE_RESOURCE_LIMITS.maxVariableCollections
+    themeGroups.length >
+    NATIVE_SCENE_RESOURCE_LIMITS.maxTokenThemeGroups
   )
-    throw new Error('Too many variable collections');
+    throw new Error('Too many Theme Groups');
   if (
-    activeVariableModes.length >
-    NATIVE_SCENE_RESOURCE_LIMITS.maxActiveVariableModes
+    activeThemes.length >
+    NATIVE_SCENE_RESOURCE_LIMITS.maxActiveTokenThemes
   )
-    throw new Error('Too many active variable modes');
+    throw new Error('Too many active Themes');
 
   let totalBytes = 0;
   fonts.forEach((candidate, index) => {
@@ -703,93 +749,146 @@ export function decodeNativeSceneResourceBundle(
     'Resource bundle total byte bound',
   );
 
-  variableSets.forEach((candidate, index) => {
-    const label = `resource bundle.variableSets[${index}]`;
+  tokenSets.forEach((candidate, index) => {
+    const label = `resource bundle.tokenSets[${index}]`;
     object(candidate, label);
-    validateResourceEntryShape('variable-set', candidate, label, true);
-    validateResourceEntryHash('variable-set', candidate, label, true);
+    validateResourceEntryShape('token-set', candidate, label, true);
+    validateResourceEntryHash('token-set', candidate, label, true);
   });
-  variableModes.forEach((candidate, index) => {
-    const label = `resource bundle.variableModes[${index}]`;
+  themes.forEach((candidate, index) => {
+    const label = `resource bundle.themes[${index}]`;
     object(candidate, label);
-    validateResourceEntryShape('variable-mode', candidate, label, true);
-    validateResourceEntryHash('variable-mode', candidate, label, true);
+    validateResourceEntryShape('theme', candidate, label, true);
+    validateResourceEntryHash('theme', candidate, label, true);
   });
-  variableCollections.forEach((candidate, index) => {
-    const label = `resource bundle.variableCollections[${index}]`;
+  themeGroups.forEach((candidate, index) => {
+    const label = `resource bundle.themeGroups[${index}]`;
     object(candidate, label);
-    validateResourceEntryShape('variable-collection', candidate, label, true);
-    validateResourceEntryHash('variable-collection', candidate, label, true);
+    validateResourceEntryShape('theme-group', candidate, label, true);
+    validateResourceEntryHash('theme-group', candidate, label, true);
   });
-  activeVariableModes.forEach((candidate, index) => {
-    const label = `resource bundle.activeVariableModes[${index}]`;
+  activeThemes.forEach((candidate, index) => {
+    const label = `resource bundle.activeThemes[${index}]`;
     object(candidate, label);
-    validateResourceEntryShape('active-variable-mode', candidate, label, true);
-    validateResourceEntryHash('active-variable-mode', candidate, label, true);
+    validateResourceEntryShape('active-theme', candidate, label, true);
+    validateResourceEntryHash('active-theme', candidate, label, true);
   });
 
-  const value = input as unknown as NativeSceneResourceBundleV1;
+  const value = input as unknown as NativeSceneResourceBundleV2;
   assertSortedUnique(value.fonts, ({ id }) => id, 'font');
   assertSortedUnique(value.images, ({ id }) => id, 'image');
-  assertSortedUnique(value.variableSets, ({ id }) => id, 'variable set');
-  assertSortedUnique(value.variableModes, ({ id }) => id, 'variable mode');
+  assertSortedUnique(value.tokenSets, ({ id }) => id, 'Token Set');
+  assertSortedUnique(value.themes, ({ id }) => id, 'Theme');
   assertSortedUnique(
-    value.variableCollections,
+    value.themeGroups,
     ({ id }) => id,
-    'variable collection',
+    'Theme Group',
   );
   assertSortedUnique(
-    value.activeVariableModes,
-    ({ collectionId }) => collectionId,
-    'active variable mode',
+    value.activeThemes,
+    ({ themeGroupId }) => themeGroupId,
+    'active Theme',
   );
 
-  const setIds = new Set(value.variableSets.map(({ id }) => id));
-  const modeIds = new Set(value.variableModes.map(({ id }) => id));
-  const collectionIds = new Set(value.variableCollections.map(({ id }) => id));
-  for (const mode of value.variableModes) {
-    for (const selected of mode.selectedSets)
-      if (!setIds.has(selected.setId))
+  const setIds = new Set(value.tokenSets.map(({ id }) => id));
+  const themeIds = new Set(value.themes.map(({ id }) => id));
+  const themeGroupIds = new Set(value.themeGroups.map(({ id }) => id));
+  if (!Array.isArray(value.tokenSetOrder))
+    throw new Error('resource bundle.tokenSetOrder must be an array');
+  if (
+    value.tokenSetOrder.length !== setIds.size ||
+    new Set(value.tokenSetOrder).size !== value.tokenSetOrder.length ||
+    value.tokenSetOrder.some(
+      (setId) => typeof setId !== 'string' || !setIds.has(setId),
+    )
+  ) {
+    throw new Error(
+      'resource bundle.tokenSetOrder must be an exact Token Set permutation',
+    );
+  }
+  object(value.tokenSetStatuses, 'resource bundle.tokenSetStatuses');
+  if (
+    Object.keys(value.tokenSetStatuses).length !== setIds.size ||
+    [...setIds].some(
+      (setId) =>
+        !Object.hasOwn(value.tokenSetStatuses, setId) ||
+        !['enabled', 'reference-only', 'disabled'].includes(
+          value.tokenSetStatuses[setId] as string,
+        ),
+    ) ||
+    Object.keys(value.tokenSetStatuses).some((setId) => !setIds.has(setId))
+  ) {
+    throw new Error(
+      'resource bundle.tokenSetStatuses must exactly cover every Token Set',
+    );
+  }
+  for (const mode of value.themes) {
+    for (const selected of mode.tokenSetStatuses)
+      if (!setIds.has(selected.tokenSetId))
         throw new Error(
-          `Variable mode "${mode.id}" references missing set "${selected.setId}"`,
+          `Theme "${mode.id}" references missing Set "${selected.tokenSetId}"`,
         );
   }
-  for (const collection of value.variableCollections) {
-    for (const modeId of collection.modeIds)
-      if (!modeIds.has(modeId))
+  for (const collection of value.themeGroups) {
+    for (const themeId of collection.themeIds)
+      if (!themeIds.has(themeId))
         throw new Error(
-          `Variable collection "${collection.id}" references missing mode "${modeId}"`,
+          `Theme Group "${collection.id}" references missing Theme "${themeId}"`,
         );
   }
-  for (const active of value.activeVariableModes) {
-    if (!collectionIds.has(active.collectionId))
+  const ownerByTokenThemeId = new Map<string, NativeSceneTokenThemeGroupResourceV2>();
+  for (const group of value.themeGroups) {
+    for (const themeId of group.themeIds) {
+      const existingOwner = ownerByTokenThemeId.get(themeId);
+      if (existingOwner)
+        throw new Error(
+          `Theme "${themeId}" has multiple Theme Group owners "${existingOwner.id}" and "${group.id}"`,
+        );
+      ownerByTokenThemeId.set(themeId, group);
+    }
+  }
+  for (const tokenTheme of value.themes) {
+    const owner = ownerByTokenThemeId.get(tokenTheme.id);
+    if (!owner)
+      throw new Error(`Theme "${tokenTheme.id}" is orphaned without a Theme Group owner`);
+    if (owner.id !== tokenTheme.themeGroupId)
       throw new Error(
-        `Active mode references missing collection "${active.collectionId}"`,
+        `Theme "${tokenTheme.id}" names Theme Group "${tokenTheme.themeGroupId}" but is owned by "${owner.id}"`,
       );
-    if (!modeIds.has(active.modeId))
-      throw new Error(`Active mode references missing mode "${active.modeId}"`);
-    const collection = value.variableCollections.find(
-      ({ id }) => id === active.collectionId,
-    )!;
-    if (!collection.modeIds.includes(active.modeId))
+  }
+  for (const active of value.activeThemes) {
+    if (!themeGroupIds.has(active.themeGroupId))
       throw new Error(
-        `Active mode "${active.modeId}" is not in collection "${active.collectionId}"`,
+        `Active Theme references missing Theme Group "${active.themeGroupId}"`,
+      );
+    if (!themeIds.has(active.themeId))
+      throw new Error(`Active Theme references missing Theme "${active.themeId}"`);
+    const collection = value.themeGroups.find(
+      ({ id }) => id === active.themeGroupId,
+    )!;
+    if (!collection.themeIds.includes(active.themeId))
+      throw new Error(
+        `Active Theme "${active.themeId}" is not in Theme Group "${active.themeGroupId}"`,
       );
   }
 
   const contextForStatuses = (
-    statuses: ReadonlyMap<string, 'enabled' | 'source' | 'disabled'>,
-  ): Map<string, Variable> => {
-    const context = new Map<string, Variable>();
-    for (const set of value.variableSets) {
+    statuses: ReadonlyMap<string, 'enabled' | 'reference-only' | 'disabled'>,
+  ): Map<string, Token> => {
+    const context = new Map<string, Token>();
+    const tokenSetsById = new Map(
+      value.tokenSets.map((set) => [set.id, set] as const),
+    );
+    for (const setId of value.tokenSetOrder) {
+      const set = tokenSetsById.get(setId)!;
       if ((statuses.get(set.id) ?? 'disabled') === 'disabled') continue;
-      for (const [path, variable] of Object.entries(set.variables))
-        context.set(path, variable as Variable);
+      for (const [path, token] of Object.entries(set.tokens))
+        context.set(path, token as Token);
     }
     return context;
   };
   const validateContext = (
-    context: ReadonlyMap<string, Variable>,
+    context: ReadonlyMap<string, Token>,
     label: string,
   ): void => {
     const state = new Map<string, 0 | 1 | 2>();
@@ -815,10 +914,10 @@ export function decodeNativeSceneResourceBundle(
         }
         if (!context.has(reference))
           throw new Error(
-            `${label} variable "${current.path}" references missing variable "${reference}"`,
+            `${label} token "${current.path}" references missing token "${reference}"`,
           );
         if (state.get(reference) === 1)
-          throw new Error(`${label} variable "${reference}" has a cycle`);
+          throw new Error(`${label} token "${reference}" has a cycle`);
         if (state.get(reference) === 2) continue;
         state.set(reference, 1);
         stack.push({
@@ -829,7 +928,7 @@ export function decodeNativeSceneResourceBundle(
       }
     }
 
-    const memo: VariableResolutionMemo = new Map();
+    const memo: TokenResolutionMemo = new Map();
     for (const path of order) {
       // One memo for the whole pass: `order` is topological, so each path finds
       // its predecessor cached and costs a single hop. `resolveFromContext`
@@ -838,42 +937,53 @@ export function decodeNativeSceneResourceBundle(
       const result = resolveFromContext(path, context, undefined, memo);
       if (!isResolved(result))
         throw new Error(
-          `${label} variable "${path}" has an unresolvable source`,
+          `${label} token "${path}" has an unresolvable source`,
         );
     }
   };
-  if (value.variableModes.length === 0) {
-    validateContext(
-      contextForStatuses(
-        new Map(value.variableSets.map(({ id }) => [id, 'enabled'] as const)),
-      ),
-      'Resource bundle',
-    );
-  } else {
-    for (const mode of value.variableModes) {
+  if (value.themes.length > 0) {
+    for (const mode of value.themes) {
       validateContext(
         contextForStatuses(
           new Map(
-            mode.selectedSets.map(({ setId, status }) => [setId, status]),
+            mode.tokenSetStatuses.map(({ tokenSetId, status }) => [tokenSetId, status]),
           ),
         ),
-        `Variable mode "${mode.id}"`,
+        `Theme "${mode.id}"`,
       );
     }
-    if (value.activeVariableModes.length > 0) {
-      const statuses = new Map<string, 'enabled' | 'source' | 'disabled'>();
-      for (const active of value.activeVariableModes) {
-        const mode = value.variableModes.find(
-          ({ id }) => id === active.modeId,
-        )!;
-        for (const { setId, status } of mode.selectedSets)
-          statuses.set(setId, status);
+  }
+  if (value.activeThemes.length > 0) {
+    const statuses = new Map<
+      string,
+      'enabled' | 'reference-only' | 'disabled'
+    >();
+    const statusPriority = {
+      disabled: 0,
+      'reference-only': 1,
+      enabled: 2,
+    } as const;
+    for (const active of value.activeThemes) {
+      const mode = value.themes.find(({ id }) => id === active.themeId)!;
+      for (const { tokenSetId, status } of mode.tokenSetStatuses) {
+        const current = statuses.get(tokenSetId);
+        if (
+          current === undefined ||
+          statusPriority[status] > statusPriority[current]
+        ) {
+          statuses.set(tokenSetId, status);
+        }
       }
-      validateContext(contextForStatuses(statuses), 'Active variable modes');
     }
+    validateContext(contextForStatuses(statuses), 'Active Themes');
+  } else {
+    validateContext(
+      contextForStatuses(new Map(Object.entries(value.tokenSetStatuses))),
+      'Manual Token Set fallback',
+    );
   }
 
-  return deepFreeze(input as unknown as NativeSceneResourceBundleV1);
+  return deepFreeze(input as unknown as NativeSceneResourceBundleV2);
 }
 
 export function canonicalizeNativeSceneResourceBundle(input: unknown): string {
