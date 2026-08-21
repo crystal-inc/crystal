@@ -273,6 +273,14 @@ describe('canvas sync — a pairing a designer can trust twice', () => {
         'fig-body': { parentKey: 'fig-card', index: 1, properties: { name: 'Body' } },
         'fig-footer': { parentKey: 'fig-card', index: 0, properties: { name: 'Footer' } },
       } satisfies Record<string, Partial<ClientNode>>;
+
+      // A restored legacy pairing can persist again before its client returns.
+      // That write must not claim the migration ran merely because Crystal was
+      // edited while the client was absent.
+      await reopen(legacyReversed);
+      await moveInCrystal('Hero', 10, 10);
+      expect(record().seatOrderVersion).toBe(1);
+
       const next = await reopen(legacyReversed);
       await next.client.pair('client');
       await next.bridge.settle();

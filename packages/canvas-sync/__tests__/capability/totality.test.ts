@@ -39,8 +39,7 @@ import { CAPABILITIES } from '@crystal/universal-plugin';
 import {
   SYNC_CAPABILITY_RIDES_ON,
   SYNC_CUT_CAPABILITIES,
-  SYNC_CUT_CAPABILITY_EXEMPTIONS,
-  SYNC_CUT_CAPABILITY_SURFACE,
+  SYNC_CUT_CAPABILITY_DECISIONS,
 } from '../../src/capability/boundary';
 import {
   SYNC_BUILDABLE_KINDS,
@@ -262,16 +261,33 @@ describe('a carried property is read by at least one real port', () => {
 });
 
 describe('the two declaration tables say something checkable', () => {
-  it('routes every recorded cut to a designer or to one explicit exemption', () => {
-    const surfaced = new Set(SYNC_CUT_CAPABILITY_SURFACE.keys());
-    const exempted = new Set(SYNC_CUT_CAPABILITY_EXEMPTIONS.keys());
+  it('classifies every recorded cut exactly once with the fields its audience requires', () => {
+    expect([...SYNC_CUT_CAPABILITY_DECISIONS.keys()].sort()).toEqual([...SYNC_CUT_CAPABILITIES.keys()].sort());
 
-    expect([...SYNC_CUT_CAPABILITIES.keys()].filter((method) => surfaced.has(method) === exempted.has(method))).toEqual([]);
-    expect([...surfaced, ...exempted].filter((method) => !SYNC_CUT_CAPABILITIES.has(method))).toEqual([]);
+    const surfaced: string[] = [];
+    const exempted: string[] = [];
+    for (const [method, decision] of SYNC_CUT_CAPABILITY_DECISIONS) {
+      expect(decision.reason.trim(), method).not.toBe('');
+      if (decision.audience === 'surface') {
+        expect(decision.label.trim(), method).not.toBe('');
+        expect('exemption' in decision, method).toBe(false);
+        surfaced.push(method);
+      } else {
+        expect(decision.exemption.trim(), method).not.toBe('');
+        expect('label' in decision, method).toBe(false);
+        exempted.push(method);
+      }
+    }
+
+    expect(surfaced).toHaveLength(7);
+    expect(exempted).toHaveLength(12);
   });
 
   it('surfaces image bytes by name rather than implying an image hash carries the picture', () => {
-    expect(SYNC_CUT_CAPABILITY_SURFACE.get('runtime.image')).toBe('image bytes');
+    expect(SYNC_CUT_CAPABILITY_DECISIONS.get('runtime.image')).toMatchObject({
+      audience: 'surface',
+      label: 'image bytes',
+    });
   });
 
   it('every buildable kind is one the boundary reports carried', () => {

@@ -67,8 +67,7 @@
 import {
   createCapabilityBoundary,
   describeVerdict,
-  SYNC_CUT_CAPABILITIES,
-  SYNC_CUT_CAPABILITY_SURFACE,
+  SYNC_CUT_CAPABILITY_DECISIONS,
   SYNC_PAGE_STRUCTURE,
   type CapabilityRow,
   type SyncCapabilityBoundary,
@@ -1616,7 +1615,7 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     if (pairings.get(pairing.pairingId) !== pairing) return;
     const record: StoredPairing = {
       version: STORED_PAIRING_VERSION,
-      seatOrderVersion: CURRENT_SEAT_ORDER_VERSION,
+      seatOrderVersion: pairing.seatOrderVersion,
       documentId: pairing.documentId,
       target: pairing.target,
       fileKey: pairing.fileKey,
@@ -2666,10 +2665,11 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
       const verdict = boundary.structure(change);
       return verdict.carried ? [] : [{ property: STRUCTURE_NAMES[change], detail: describeVerdict(verdict) }];
     }),
-    ...[...SYNC_CUT_CAPABILITY_SURFACE].map(([method, property]) => ({
-      property,
-      detail: SYNC_CUT_CAPABILITIES.get(method)!,
-    })),
+    ...[...SYNC_CUT_CAPABILITY_DECISIONS.values()].flatMap((decision) =>
+      decision.audience === 'surface'
+        ? [{ property: decision.label, detail: decision.reason }]
+        : [],
+    ),
   ];
 
   /**
@@ -2718,13 +2718,14 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     body: ReconnectReport,
   ): Promise<HostMessage[]> => {
     const clientState = clientStateFor(pairing.mapping, body.pages, body.nodes, now());
+    const repairingLegacySeatOrder =
+      pairing.clientState === null && pairing.seatOrderVersion < CURRENT_SEAT_ORDER_VERSION;
     // The FIRST meeting since a restart. There is no baseline in memory, and the
     // record is what says who moved what while Crystal was closed — see
     // `resumeBaseline`. A pairing that has been running all along keeps the
     // baseline it earned.
     if (pairing.clientState === null) {
       pairing.baseline = resumeBaseline(pairing, clientState);
-      pairing.seatOrderVersion = CURRENT_SEAT_ORDER_VERSION;
     }
     bindToken(pairing, sessionToken);
     // A whole-file report is a settled state by construction, and a returning
@@ -2748,6 +2749,13 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // again from the state it just reported.
     forgetOutstandingWrites(pairing);
     const resumed = await pairingPass(pairing, clientState);
+    // Upgrade only after the reconnect pass has actually applied the repair.
+    // `pairingPass` persisted the legacy marker while it ran, so a failure or
+    // restart before this point will retry rather than bless reversed seats.
+    if (repairingLegacySeatOrder) {
+      pairing.seatOrderVersion = CURRENT_SEAT_ORDER_VERSION;
+      persist(pairing);
+    }
 
     cutListIsNews(pairing);
     return [
