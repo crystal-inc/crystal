@@ -20,8 +20,12 @@
 # teammate's ensure-links.sh reports "submodule not initialized" forever, with no
 # pointer to fix it from. An add is also not what this guard exists for — there is
 # no pre-existing pointer being swept along, so CI's bump bot is not the owner.
-[ -n "${BUMP_SUBMODULE:-}" ] && exit 0
 cd "$(git rev-parse --show-toplevel)"
+
+# Run the repository-wide source integrity guard before any special-case exit.
+bash scripts/check-no-nul-source-files.sh
+
+[ -n "${BUMP_SUBMODULE:-}" ] && exit 0
 # No manifest (e.g. a branch predating the submodule wiring) → nothing to guard.
 [ -f scripts/links.manifest.sh ] || exit 0
 # shellcheck source=scripts/links.manifest.sh
