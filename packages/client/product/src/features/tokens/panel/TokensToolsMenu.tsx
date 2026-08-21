@@ -63,9 +63,8 @@ function ToolsActionButton({
  *
  * It is the panel's home for the whole-document Token verbs, the ones that act
  * on the store rather than on a row: they do not belong in the header beside
- * "close", and they do not belong under any one section. The panel is on its way
- * to being the ONE Tokens surface, so this is where the advanced manager's
- * functions land as they move across.
+ * "close", and they do not belong under any one section. The panel is the ONE
+ * Tokens surface, so this is where the retained management functions live.
  *
  * Import and Export run one shared unit each — `useTokenImportPicker` and
  * `exportTokens` — so the product keeps ONE import path and one export path

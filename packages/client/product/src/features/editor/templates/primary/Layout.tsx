@@ -2,7 +2,6 @@ import type { CSSProperties } from 'react';
 import { ArrowRight } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Editor } from '@/features/editor/ui/editor';
-import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { Panel } from '@/shared/panel';
 import {
   AppShell,
@@ -27,6 +26,7 @@ import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBoots
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
+  useCanvasTokensActions,
   useDisableBrowserZoom,
   useInspectorContent,
   usePages,
@@ -206,7 +206,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const liveDraft = useLiveDraft(liveDraftDependencies());
   const draft = import.meta.env.DEV ? liveDraft : undefined;
   const activeView = workSpace.view;
-  const revealCanvasTokens = useCanvasTokensStore((state) => state.reveal);
+  const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activeTask =
     activeView.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)

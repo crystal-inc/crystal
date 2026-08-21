@@ -4,8 +4,8 @@ import type { UseTokenListActions } from '../../shared/hooks';
 interface ListViewProps {
   activeSetId: string | null;
   /**
-   * The Token list's edit/create state and mutation handlers — the SAME unit
-   * the advanced manager drives, so both surfaces mutate through one path.
+   * The Token list's edit/create state and mutation handlers — one unit, so
+   * every list state mutates through the same path.
    */
   actions: UseTokenListActions;
 }

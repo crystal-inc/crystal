@@ -16,8 +16,7 @@ export interface AiTask {
 
 /**
  * What the work space shows. Tokens has no surface dimension here: the aside
- * always holds the BASIC panel, and the advanced manager is a floating modal
- * owned by its own visibility state, not a second thing this region can be.
+ * always holds the single Tokens panel, not a second view mode of this region.
  */
 export type WorkSpaceView =
   | { readonly kind: 'tokens' }

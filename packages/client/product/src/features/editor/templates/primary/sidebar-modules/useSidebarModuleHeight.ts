@@ -473,6 +473,7 @@ export function useSidebarModuleHeight({
       };
       const endResize = (): void => {
         gestureRange.current = null;
+        controller.actions.endResize?.();
       };
       const resizeShared = (size: number): void => {
         if (!resizable) return;

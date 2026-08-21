@@ -2,7 +2,11 @@ import { useCallback, useRef, useState } from 'react';
 import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
-import { useSceneRootIds } from '@/features/editor/core/hooks';
+import {
+  useCanvasTokensActions,
+  useCanvasTokensRequested,
+  useSceneRootIds,
+} from '@/features/editor/core/hooks';
 import { Layers } from '@/features/editor/ui/layers';
 import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
 import {
@@ -14,7 +18,6 @@ import {
   WORK_SURFACE_GUTTER,
 } from '@/shared/app-shell';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
-import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useWorkSpace } from './WorkSpaceContext';
@@ -282,10 +285,8 @@ export function SidebarHomeView() {
     [],
   );
   const hasLayers = rootLayerIds.length > 0;
-  const canvasTokensRequested = useCanvasTokensStore(
-    (state) => state.requested,
-  );
-  const dismissCanvasTokens = useCanvasTokensStore((state) => state.dismiss);
+  const canvasTokensRequested = useCanvasTokensRequested();
+  const { dismiss: dismissCanvasTokens } = useCanvasTokensActions();
   // Asked for, and the panel not already doing the job. The ask comes first:
   // the module stands IN FOR the Tokens panel, and standing in for something
   // nobody wanted is just clutter on the canvas.

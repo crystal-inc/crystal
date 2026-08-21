@@ -322,4 +322,3 @@ indexes.
 Rejected because the current defect class is orchestration and ownership, not
 only parsing. Shared parsing would still allow picker, typed entry, instance
 override, and propagation to write different state.
-

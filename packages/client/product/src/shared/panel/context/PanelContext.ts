@@ -24,9 +24,10 @@ export interface PanelContextValue {
      * reader asking for it.
      *
      * Optional, because most providers have a declared range that no gesture
-     * can move — `usePanelController` implements neither. A keyboard resize is
-     * a single discrete step rather than a gesture, so it is deliberately NOT
-     * bracketed: each press may measure afresh.
+     * can move — `usePanelController` uses only the end signal to flush size
+     * persistence. A keyboard resize is a single discrete step rather than a
+     * gesture, so it is deliberately NOT bracketed: each press may measure
+     * afresh.
      */
     beginResize?: () => void;
     endResize?: () => void;

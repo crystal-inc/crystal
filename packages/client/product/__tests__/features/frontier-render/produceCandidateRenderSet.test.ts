@@ -1629,8 +1629,14 @@ describe('produceCandidateRenderSet', () => {
   it('accepts a genuine AbortSignal from a distinct jsdom realm', async () => {
     const { JSDOM } = await import('jsdom');
     const dom = new JSDOM('<!doctype html><iframe></iframe>');
-    const outerWindow = dom.window;
-    const foreignWindow = outerWindow.document.querySelector('iframe')!.contentWindow!;
+    type WindowWithAbortGlobals = Window &
+      Pick<
+        typeof globalThis,
+        'AbortController' | 'AbortSignal' | 'EventTarget'
+      >;
+    const outerWindow = dom.window as unknown as WindowWithAbortGlobals;
+    const foreignWindow = outerWindow.document.querySelector('iframe')!
+      .contentWindow as unknown as WindowWithAbortGlobals;
     const originalGlobals = {
       AbortSignal: Object.getOwnPropertyDescriptor(globalThis, 'AbortSignal')!,
       AbortController: Object.getOwnPropertyDescriptor(globalThis, 'AbortController')!,

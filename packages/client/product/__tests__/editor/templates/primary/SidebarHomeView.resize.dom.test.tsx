@@ -1121,17 +1121,15 @@ describe('SidebarHomeView — module heights', () => {
     expect(storedHeights()[first.doc.id]).toEqual({ tasks: pinned, layers });
   });
 
-  it('re-opens a workspace on the height it was left at', async () => {
+  it('re-opens a workspace on the height it was left at after an immediate close', async () => {
     const { user, doc } = await renderView();
     await addTask(user);
     await dragRule(user, 'Resize Tasks', DRAG_DELTA);
 
     const pinned = TASKS_SEED_HEIGHT + DRAG_DELTA;
     const layers = LAYERS_SEED_HEIGHT - DRAG_DELTA;
-    await waitFor(() =>
-      expect(storedHeights()[doc.id]).toEqual({ tasks: pinned, layers }),
-    );
-
+    // Closing immediately after pointer-up must not cancel the pending
+    // persistence write for either panel moved by the shared divider.
     cleanup();
     useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 

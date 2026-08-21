@@ -22,9 +22,9 @@ interface TokenSetListProps {
    * that Set — deleting any other Set must not move the selection.
    */
   onActiveSetDeleted?: (remainingSetIds: readonly string[]) => void;
-  /** Restrict the listing (the advanced manager's search). Omit to list all. */
+  /** Restrict the listing for a filtered consumer. Omit to list all. */
   visibleSetIds?: ReadonlySet<string> | undefined;
-  /** Optional trailing badge per row (the manager's search-match count). */
+  /** Optional trailing badge per row, such as a search-match count. */
   badge?: (setId: string) => string | undefined;
   /**
    * A row's Duplicate landed — surfaces select the copy so the user sees it.
@@ -149,7 +149,7 @@ export function TokenSetList({
               // The menu wraps only the NAME button: a ContextMenu nested
               // inside another one's trigger is read as a submenu and never
               // opens, which would make the trailing control's own
-              // "Reference" entry unreachable.
+              // "Reference only" entry unreachable.
               menu={(nameButton) => (
                 <TokenSetRowMenu
                   context={{

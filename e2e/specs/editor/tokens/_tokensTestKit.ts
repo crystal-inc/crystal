@@ -1005,7 +1005,7 @@ export async function deleteTokenSet(
 /** How a Set row spells each status it can be in. */
 export const TOKEN_SET_STATUS_LABEL = {
   enabled: 'Enabled',
-  'reference-only': 'Reference',
+  'reference-only': 'Reference only',
   disabled: 'Disabled',
 } as const;
 

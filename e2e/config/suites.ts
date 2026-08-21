@@ -22,6 +22,7 @@ const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 const COMPONENT_SPECS_DIR = "specs/editor/components";
 const CREATION_SPECS_DIR = "specs/editor/creation";
 const TOKEN_SPECS_DIR = "specs/editor/tokens";
+const RENDERER_SPECS_DIR = "specs/renderer";
 const FRAME_CREATION_SPEC = "specs/editor/creation/create-frame.e2e.ts";
 const HELD_FRAME_CAPTURE_SPEC =
   "specs/editor/creation/frame-held-capture.e2e.ts";
@@ -44,7 +45,7 @@ export function e2eSpec(relativePath: string): string {
   return resolve(e2eRoot, relativePath);
 }
 
-export type PrimarySuiteName = "editor";
+export type PrimarySuiteName = "editor" | "renderer";
 export type ComposedSuiteName =
   | "full"
   | "components"
@@ -74,10 +75,19 @@ export const PRIMARY_SUITES = {
     expectedRed: false,
     execution: "resettable",
   },
+  renderer: {
+    dir: RENDERER_SPECS_DIR,
+    platforms: ["web"],
+    requires: ["visualComparison", "webPageExecution"],
+    cost: "expensive",
+    expectedRed: false,
+    execution: "isolated",
+  },
 } as const satisfies Record<PrimarySuiteName, PrimarySuiteDef>;
 
 export const PRIMARY_SUITE_NAMES = [
   "editor",
+  "renderer",
 ] as const satisfies readonly PrimarySuiteName[];
 
 export const COMPOSED_SUITE_NAMES = [
@@ -96,10 +106,12 @@ export const SUITE_NAMES = [
   "creation",
   "smoke",
   "tokens",
+  "renderer",
 ] as const satisfies readonly SuiteName[];
 
 export const FULL_SUITE_MEMBERS = [
   "editor",
+  "renderer",
 ] as const satisfies readonly PrimarySuiteName[];
 
 export interface SpecEligibility {
@@ -502,8 +514,10 @@ export function wdioSuitesForTarget(
 ): Record<string, WdioSuiteSpecs> {
   const editor =
     primarySuitePatterns("editor", target, automationProfile) ?? [];
+  const renderer =
+    primarySuitePatterns("renderer", target, automationProfile) ?? [];
   return {
-    full: editor,
+    full: [...editor, ...renderer],
     editor,
     components: domainSuitePatterns(
       COMPONENT_SPECS_DIR,
@@ -517,6 +531,7 @@ export function wdioSuitesForTarget(
     ),
     smoke: [[e2eSpec(FRAME_CREATION_SPEC)]],
     tokens: domainSuitePatterns(TOKEN_SPECS_DIR, target, automationProfile),
+    renderer,
   };
 }
 
