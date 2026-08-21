@@ -246,4 +246,3 @@ export function baseNodeToCrystalRich(
     childrenIds: [...childrenIds],
   };
 }
-

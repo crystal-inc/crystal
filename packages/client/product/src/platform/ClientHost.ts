@@ -130,10 +130,11 @@ export interface LocalBridgePairingBurnV1 {
 /**
  * The loopback listener local clients reach Crystal's document API through.
  *
- * The shell owns the socket and the gate — bind `127.0.0.1`, refuse every
- * connection without a valid pairing code or session token — and hands the
- * product opaque frames. The product owns the protocol, so a shell cannot be the
- * place a malformed message turns into behaviour.
+ * The shell owns the socket and the gate — bind only the IPv4 and IPv6 loopback
+ * addresses reached by `localhost`, refuse every connection without a valid
+ * pairing code or session token — and hands the product opaque frames. The
+ * product owns the protocol, so a shell cannot be the place a malformed message
+ * turns into behaviour.
  *
  * PRESENT ONLY where the shell can bind a socket — the browser build omits it,
  * and canvas sync is offered only when it is present.
