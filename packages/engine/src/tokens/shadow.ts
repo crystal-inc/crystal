@@ -26,8 +26,7 @@ import {
   SYS_VERSION,
 } from './keys';
 import { decodePersistedTokenRecord } from './persistedToken';
-import { isTokenSetStatus } from './preparedEntities';
-import { prepareTokenThemeGroup, prepareTokenTheme } from './preparedEntities';
+import { isTokenSetStatus, prepareTokenThemeGroup, prepareTokenTheme } from './preparedEntities';
 import {
   assertMatchingIdentityString,
   assertExactPersistedRecordKeys,

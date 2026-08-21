@@ -53,6 +53,8 @@ export const TOKENS_SPECS = [
   'specs/editor/tokens/tokens.apply-targets.e2e.ts',
   'specs/editor/tokens/tokens.cascade.e2e.ts',
   'specs/editor/tokens/tokens.edges.e2e.ts',
+  'specs/editor/tokens/tokens.instance-ownership.e2e.ts',
+  'specs/editor/tokens/tokens.persistence.e2e.ts',
   'specs/editor/tokens/tokens.selection.e2e.ts',
   'specs/editor/tokens/tokens.sets.e2e.ts',
   'specs/editor/tokens/tokens.type-scope.e2e.ts',

@@ -15,7 +15,7 @@
  * `WorkspaceDoc`, drive it like a user, assert against the node in
  * `page.sceneGraph`.
  */
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import {
   act,
   cleanup,
@@ -26,7 +26,8 @@ import {
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene } from '@repo/engine/scene';
+import { componentLayerId, LocalScene } from '@repo/engine/scene';
+import { createTestNode } from '@repo/engine/testing';
 import { parseTokenId } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -237,6 +238,80 @@ describe('SourceablePropertyInput — percent fields', () => {
 
 describe('SourceablePropertyInput', () => {
   afterEach(() => cleanup());
+
+  it('routes an instance descendant through the canonical Property source operation', async () => {
+    const { doc, user } = await renderWithDoc(<div />);
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    setCurrentLocalScene(new LocalScene(page.sceneGraph));
+    const layerId = componentLayerId('content');
+    const componentSet = createTestNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    componentSet.id = 'set';
+    const variant = createTestNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    const child = createTestNode('rect', {
+      componentLayer: { id: layerId },
+      transform: { x: 0, y: 0, width: 100, height: 70, rotation: 0 },
+    });
+    child.id = 'component-child';
+    const instance = createTestNode('frame', {
+      instance: { componentSetId: componentSet.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'instance';
+    await doc.atomic('Seed component instance', () => {
+      page.sceneGraph.addNode(componentSet);
+      page.sceneGraph.addNode(variant, componentSet.id);
+      page.sceneGraph.addNode(child, variant.id);
+      page.sceneGraph.addNode(instance);
+    });
+    const onChange = vi.fn();
+    cleanup();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <SourceablePropertyInput
+          nodeId={instance.id}
+          sceneTarget={{
+            kind: 'instance-layer',
+            instanceId: instance.id,
+            layerPath: [layerId],
+          }}
+          target={{ kind: 'appearance', field: 'opacity' }}
+          value={1}
+          onChange={onChange}
+          label='Opacity'
+          ariaLabel='Instance opacity'
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    const input = screen.getByLabelText('Instance opacity');
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '200%');
+    await user.tab();
+    await act(async () => awaitWorkspaceActionsIdle(doc));
+
+    await waitFor(() => {
+      expect(
+        doc.propertySourceDiagnostics.get({
+          pageId: page.id,
+          sceneTarget: {
+            kind: 'instance-layer',
+            instanceId: instance.id,
+            layerPath: [layerId],
+          },
+          bindingTarget: { kind: 'appearance', field: 'opacity' },
+        }),
+      ).toMatchObject({ code: 'out-of-range' });
+    });
+    expect(onChange).not.toHaveBeenCalled();
+  });
 
   it('blurred shows resolved px', async () => {
     const { doc } = await renderWithDoc(<div />);

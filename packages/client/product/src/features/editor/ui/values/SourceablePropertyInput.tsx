@@ -14,6 +14,7 @@ import {
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useScenePageId } from '@/features/editor/core/hooks';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -185,7 +186,15 @@ export function SourceablePropertyInput({
       : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
-  const entry = getBindingForTarget(sources, target);
+  useSceneStore((state) => state.version);
+  const entry =
+    sceneTarget && pageId && isPropertySourceTarget(target)
+      ? doc.valueSourceIndex.getSource({
+          pageId,
+          sceneTarget,
+          bindingTarget: target,
+        })
+      : getBindingForTarget(sources, target);
   const entrySource = entry?.source ?? null;
 
   const tokenType = expectedTypeForTarget(target) as TokenType;
@@ -270,7 +279,7 @@ export function SourceablePropertyInput({
     const authoredSource = isBarePercent
       ? formatNumberLiteral(numericValue / 100)
       : committed;
-    if (sceneTarget?.kind === 'node' && isPropertySourceTarget(target)) {
+    if (sceneTarget && isPropertySourceTarget(target)) {
       if (!pageId) {
         setError(true);
         return;

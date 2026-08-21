@@ -994,5 +994,82 @@ describe('resolveAndWriteSource', () => {
       expect(ok).toBe(true);
       expect(readTextMarkValue(graph, id, 'fontSize')).toBe(18);
     });
+
+    it('preserves typography units and paragraph indent from authored parts', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addTextNode(graph, true);
+      const store = createStandaloneTokenStore();
+      store.addSet({ id: 's', name: 'Set', tokens: {} });
+      const tokenId = parseTokenId('var-type-unitful');
+      store.setToken('s', tokenId, {
+        id: tokenId,
+        setId: 's',
+        path: 'type.unitful',
+        name: 'Unitful',
+        type: 'typography',
+        value: {
+          type: 'typography',
+          parts: {
+            fontFamily: 'Inter',
+            fontSize: '18px',
+            fontWeight: '400',
+            lineHeight: '120%',
+            letterSpacing: '5%',
+            paragraphIndent: '-0.5rem',
+          },
+        },
+      });
+      const context = store.getFlatContext();
+
+      expect(
+        resolveAndWriteSource(
+          graph,
+          id,
+          { kind: 'text', field: 'lineHeight' },
+          '{type.unitful}',
+          context,
+          20,
+          undefined,
+          'lineHeight',
+        ),
+      ).toBe(true);
+      expect(
+        resolveAndWriteSource(
+          graph,
+          id,
+          { kind: 'text', field: 'letterSpacing' },
+          '{type.unitful}',
+          context,
+          20,
+          undefined,
+          'letterSpacing',
+        ),
+      ).toBe(true);
+      expect(
+        resolveAndWriteSource(
+          graph,
+          id,
+          { kind: 'text', field: 'paragraphIndent' },
+          '{type.unitful}',
+          context,
+          20,
+          undefined,
+          'paragraphIndent',
+        ),
+      ).toBe(true);
+
+      expect(readTextMarkValue(graph, id, 'lineHeight')).toEqual({
+        unit: 'percent',
+        value: 120,
+      });
+      expect(readTextMarkValue(graph, id, 'letterSpacing')).toEqual({
+        unit: 'percent',
+        value: 5,
+      });
+      const node = graph.getNode(id);
+      if (!node?.components.text) throw new Error('text not present');
+      const json = yXmlFragmentToProsemirrorJSON(node.components.text.doc);
+      expect(json.content?.[0]?.attrs?.paragraphIndent).toBe(-10);
+    });
   });
 });

@@ -56,8 +56,12 @@ const STORAGE_RESET_STATUS = {
  * primitive emits. It answers the accessible-name lookup + control click that
  * `reset` performs so the whole visible-launcher path is observable per target.
  */
-function installSessionBrowser(): { readonly log: string[] } {
+function installSessionBrowser(currentUrl = 'http://localhost:5173/'): {
+  readonly log: string[];
+  readonly executedFunctionArgs: unknown[][];
+} {
   const log: string[] = [];
+  const executedFunctionArgs: unknown[][] = [];
   let currentWindow = 'window-1';
   let nextWindow = 2;
   _setGlobal(
@@ -70,7 +74,7 @@ function installSessionBrowser(): { readonly log: string[] } {
       },
       async getUrl() {
         log.push('getUrl');
-        return 'http://localhost:5173/';
+        return currentUrl;
       },
       async getWindowHandle() {
         log.push('getWindowHandle');
@@ -155,19 +159,27 @@ function installSessionBrowser(): { readonly log: string[] } {
       // The log records NAMED commands. Bringing a control into view travels
       // the same channel as a FUNCTION — it asks the document to scroll rather
       // than firing a wheel — and is not a command this log is about.
-      async execute(script: string | ((...args: never[]) => unknown)) {
-        if (typeof script === 'function') return undefined;
+      async execute(
+        script: string | ((...args: never[]) => unknown),
+        ...args: unknown[]
+      ) {
+        if (typeof script === 'function') {
+          executedFunctionArgs.push(args);
+          return undefined;
+        }
         log.push(`execute:${script}`);
         return undefined;
       },
     },
     false,
   );
-  return { log };
+  return { log, executedFunctionArgs };
 }
 
 test('web session launch/reload/close use the SPA entry point without replacing the session', async () => {
-  const { log } = installSessionBrowser();
+  const { log, executedFunctionArgs } = installSessionBrowser(
+    'http://localhost:5173/editor/e2e-workspace',
+  );
   const session = createSession(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
@@ -180,11 +192,13 @@ test('web session launch/reload/close use the SPA entry point without replacing 
 
   assert.deepEqual(log, [
     'url:/',
+    'getUrl',
     'url:/',
     'waitUntil',
     `$$:${webNameSelector('E2E reset status')}`,
     'deleteSession',
   ]);
+  assert.deepEqual(executedFunctionArgs, [['/editor/e2e-workspace']]);
 });
 
 test('Mac2 launch relaunches, but current-session reload preserves driver and native boot', async () => {

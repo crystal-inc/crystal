@@ -72,7 +72,7 @@ export function PropertyInput({
     bind,
     setSource,
     detach: detachBinding,
-  } = useTokenPicker(nodeId, target);
+  } = useTokenPicker(nodeId, target, sceneTarget);
   const { begin, end, cancel } = useOwnedLiveEditSession();
   const stringLabel = typeof label === 'string' ? label : undefined;
   const inputAriaLabel =

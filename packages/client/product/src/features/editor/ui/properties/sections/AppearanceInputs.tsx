@@ -61,7 +61,13 @@ export function AppearanceInputs({
   // Single-selection callers thread token-binding state via the first id;
   // multi-selection legs deliberately bypass binding plumbing (binding fan-out
   // lives on the token picker, not the property panel).
-  const nodeId = selection.bindingNodeId;
+  const singleSceneTarget =
+    selection.targets.length === 1 ? selection.targets[0]?.target : undefined;
+  const nodeId =
+    selection.bindingNodeId ??
+    (singleSceneTarget?.kind === 'instance-layer'
+      ? singleSceneTarget.instanceId
+      : undefined);
 
   return (
     <Properties.Section label='Appearance' defaultOpen={false}>
@@ -71,6 +77,7 @@ export function AppearanceInputs({
         <Properties.Field>
           <PropertyInput
             nodeId={nodeId}
+            sceneTarget={singleSceneTarget}
             target={{ kind: 'appearance', field: 'opacity' }}
             label={<Blend size={12} />}
             // The label is a glyph, so without this the field has no accessible

@@ -1,7 +1,7 @@
 import type { ParsedLiteral } from './literalParsers';
 import type { ParsedSource } from './parseSource';
 import { parseSource } from './parseSource';
-import { substituteReferences } from './references';
+import { findReferences, substituteReferences } from './references';
 import {
   derivedExpressionUnit,
   normalizeExpressionUnits,
@@ -9,10 +9,8 @@ import {
 } from './expressionUnits';
 import { hardenedParser, EXPRESSION_WHITELIST } from './hardenedParser';
 import { narrowDimension } from '../narrowing';
-import type { TokenType } from '../types';
+import type { TokenId, TokenType } from '../types';
 import type { ResolutionResult } from '../resolution/types';
-import type { TokenId } from '../types';
-import { findReferences } from './references';
 
 export type EvalLookupResult =
   | { readonly kind: 'Found'; readonly source: string }

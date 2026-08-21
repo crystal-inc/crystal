@@ -1,5 +1,6 @@
 import {
   buildTextDocFragment,
+  canAcceptChildInGraph,
   createInstanceNode,
   createNode,
   DEFAULT_TEXT_CREATION_PROPERTIES,
@@ -1121,6 +1122,11 @@ const TOKENS_FIXTURE_NAMES = {
   autoItemA: 'Auto Item A',
   autoItemB: 'Auto Item B',
   text: 'Text',
+  componentSet: 'Token Component',
+  componentVariant: 'Token Component Default',
+  componentLayer: 'Token Component Layer',
+  instanceA: 'Token Instance A',
+  instanceB: 'Token Instance B',
 } as const;
 
 assertUniqueE2EPublicNodeNames(
@@ -1263,7 +1269,7 @@ export const TOKENS_CHROME_RECTS = {
 } as const;
 
 /**
- * The four Token subjects as scene data.
+ * The Token subjects as scene data.
  *
  * Shared by both Token scenarios rather than copied into each: `tokens` and
  * `tokens-library` differ ONLY in whether a Token library is seeded, and the
@@ -1323,23 +1329,25 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
     TOKENS_FIXTURE_NAMES.autoItemA,
     TOKENS_FIXTURE_NAMES.autoItemB,
   ].entries()) {
-    graph.addNode(
-      {
-        ...createNode('rect', {
-          transform: {
-            x: TOKENS_AUTO_LAYOUT.paddingLeft + index * itemStride,
-            y: TOKENS_AUTO_LAYOUT.paddingTop,
-            width: TOKENS_AUTO_ITEM_SIZE,
-            height: TOKENS_AUTO_ITEM_SIZE,
-            rotation: 0,
-          },
-          layoutChild: { ...TOKENS_AUTO_ITEM_LAYOUT_CHILD },
-        }),
-        id: `e2e-tokens-auto-item-${index}`,
-        name,
-      },
-      autoFrameId,
-    );
+    const item = {
+      ...createNode('rect', {
+        transform: {
+          x: TOKENS_AUTO_LAYOUT.paddingLeft + index * itemStride,
+          y: TOKENS_AUTO_LAYOUT.paddingTop,
+          width: TOKENS_AUTO_ITEM_SIZE,
+          height: TOKENS_AUTO_ITEM_SIZE,
+          rotation: 0,
+        },
+        layoutChild: { ...TOKENS_AUTO_ITEM_LAYOUT_CHILD },
+      }),
+      id: `e2e-tokens-auto-item-${index}`,
+      name,
+    };
+    const parent = graph.getNode(autoFrameId);
+    if (!parent || !canAcceptChildInGraph(graph, parent, item)) {
+      throw new Error('Token E2E auto-layout fixture rejected its child');
+    }
+    graph.addNode(item, autoFrameId);
   }
 
   const textBase = createNode(
@@ -1365,6 +1373,65 @@ function seedTokensSubjects(graph: SceneGraphLike): void {
       },
     },
   });
+
+  const tokenLayerId = componentLayerId('e2e-token-component-layer');
+  const componentSet = {
+    ...createNode('frame', {
+      transform: { x: 430, y: 480, width: 80, height: 60, rotation: 0 },
+      componentSet: {
+        defaultVariantId: 'e2e-token-component-variant',
+        variantAxes: [],
+      },
+    }),
+    id: 'e2e-token-component-set',
+    name: TOKENS_FIXTURE_NAMES.componentSet,
+  };
+  graph.addNode(componentSet);
+  const storedComponentSet = graph.getNode(componentSet.id);
+  if (!storedComponentSet) {
+    throw new Error('Token E2E component set was not stored');
+  }
+  const componentVariant = {
+    ...createNode('frame', {
+      transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
+      componentVariant: { coordinates: {} },
+    }),
+    id: 'e2e-token-component-variant',
+    name: TOKENS_FIXTURE_NAMES.componentVariant,
+    parentId: componentSet.id,
+  };
+  if (!canAcceptChildInGraph(graph, storedComponentSet, componentVariant)) {
+    throw new Error('Token E2E component set rejected its variant');
+  }
+  graph.addNode(componentVariant, componentSet.id);
+  const storedComponentVariant = graph.getNode(componentVariant.id);
+  if (!storedComponentVariant) {
+    throw new Error('Token E2E component variant was not stored');
+  }
+  const componentLayer = {
+    ...createNode('rect', {
+      transform: { x: 10, y: 10, width: 60, height: 40, rotation: 0 },
+      componentLayer: { id: tokenLayerId },
+    }),
+    id: 'e2e-token-component-layer',
+    name: TOKENS_FIXTURE_NAMES.componentLayer,
+  };
+  if (!canAcceptChildInGraph(graph, storedComponentVariant, componentLayer)) {
+    throw new Error('Token E2E component variant rejected its layer');
+  }
+  graph.addNode(componentLayer, componentVariant.id);
+
+  for (const [id, name, x] of [
+    ['e2e-token-instance-a', TOKENS_FIXTURE_NAMES.instanceA, 710],
+    ['e2e-token-instance-b', TOKENS_FIXTURE_NAMES.instanceB, 810],
+  ] as const) {
+    const instance = createInstanceNode({
+      transform: { x, y: 410, width: 80, height: 60, rotation: 0 },
+      componentSetId: componentSet.id,
+      variantId: componentVariant.id,
+    });
+    graph.addNode(withInstanceNameOverride({ ...instance, id }, name));
+  }
 }
 
 /**
@@ -1625,12 +1692,8 @@ const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
       textCase: 'upper',
       textDecoration: 'underline',
     },
-    // `paragraphIndent` is authored but absent below on purpose. The store's
-    // typography projection has no field for it, so `resolve()` drops it —
-    // while the composite Property contract still maps the PART onto
-    // `text.paragraphIndent`, so applying the Token does write it. A spec that
-    // wants the expected indent reads the authored part; every other field is
-    // the same value either way.
+    // The resolved read model now includes every authored typography part;
+    // write-back still reads the exact authored source to preserve its unit.
     resolved: {
       kind: 'composite',
       fields: {
@@ -1640,6 +1703,7 @@ const TOKENS_LIBRARY_SEEDS: readonly TokensLibrarySeed[] = [
         lineHeight: 56,
         letterSpacing: 6,
         paragraphSpacing: 18,
+        paragraphIndent: 12,
         textCase: 'upper',
         textDecoration: 'underline',
       },

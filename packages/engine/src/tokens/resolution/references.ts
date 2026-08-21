@@ -12,9 +12,8 @@ import { isRGBA } from '@repo/paint';
 import { deepFreeze } from '@repo/shared';
 import { resolveCompositeTokenValue } from './composite';
 import { applyColorModifier } from './modifier';
-import { makeEvalContext } from './context';
+import { asTokenResolutionContext, makeEvalContext, resolutionBaseFontSize } from './context';
 import { narrowDimension } from '../narrowing';
-import { asTokenResolutionContext, resolutionBaseFontSize } from './context';
 import { asPureReference } from '../source/references';
 import {
   freezeResolutionResult,

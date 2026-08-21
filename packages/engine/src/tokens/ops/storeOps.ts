@@ -13,8 +13,7 @@ import {
   assertOptionalMatchingIdentityString,
   assertValidIdentityString,
 } from '../validation';
-import type { TokenId, TokenImportPlan } from '../types';
-import { TokenSetPreparationError } from '../types';
+import { TokenSetPreparationError, type TokenId, type TokenImportPlan } from '../types';
 import { indexAfter } from '../../crdt/FractionalIndex';
 import { SET_TOKENS, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '../keys';
 import {

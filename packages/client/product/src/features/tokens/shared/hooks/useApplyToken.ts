@@ -1,16 +1,24 @@
 import { useCallback } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { asPureReference, defaultTargetsForToken, type BindingTarget, type TokenType, compositePropertySourceTargetForToken, isPropertySourceTarget, nodeAcceptsCompositePropertySource, type PropertySourceTarget } from '@repo/engine/tokens';
-import { setPropertySource } from '@repo/workspace';
-import type { BaseNode } from '@repo/engine/nodes';
 import {
-  applyToken,
-  removeToken,
-  isTokenApplied,
-  canApplyToken,
-} from '@/features/editor/core/operations/values';
-import { requireGraph } from '@/features/editor/core/stores/scene';
-import { useScenePageId, useSelectedIds } from '@/features/editor/core/hooks';
+  asPureReference,
+  defaultTargetsForToken,
+  type BindingTarget,
+  type TokenType,
+  compositePropertySourceTargetForToken,
+  isPropertySourceTarget,
+  nodeAcceptsCompositePropertySource,
+  type PropertySourceTarget,
+} from '@repo/engine/tokens';
+import {
+  sceneTargetKey,
+  type ResolvedSceneTarget,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import { setPropertySource, type WorkspaceDoc } from '@repo/workspace';
+import type { BaseNode } from '@repo/engine/nodes';
+import { applyToken, removeToken, isTokenApplied } from '@/features/editor/core/operations/values';
+import { useScenePageId, useSelectedScene } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
@@ -33,12 +41,30 @@ export interface ApplyOptions {
   targets?: readonly BindingTarget[];
 }
 
-function hasCompositeSource(node: BaseNode, tokenPath: string): boolean {
-  return Object.values(node.components.valueSources?.sources ?? {}).some(
-    (entry) =>
-      entry.subField !== undefined &&
-      asPureReference(entry.source) === tokenPath,
-  );
+function hasPropertySource(
+  doc: WorkspaceDoc,
+  pageId: string,
+  sceneTarget: SceneTarget,
+  target: PropertySourceTarget,
+  tokenPath: string,
+): boolean {
+  if (target.kind !== 'composite') {
+    const source = doc.valueSourceIndex.getSource({
+      pageId,
+      sceneTarget,
+      bindingTarget: target,
+    });
+    return asPureReference(source?.source ?? '') === tokenPath;
+  }
+  return doc.valueSourceIndex
+    .getConsumersForSceneTarget(pageId, sceneTarget)
+    .some((address) => {
+      const source = doc.valueSourceIndex.getSource(address);
+      return (
+        source?.subField !== undefined &&
+        asPureReference(source.source) === tokenPath
+      );
+    });
 }
 
 /**
@@ -54,7 +80,7 @@ function hasCompositeSource(node: BaseNode, tokenPath: string): boolean {
  * selection or no compatible nodes exist (caller can show a hint).
  */
 export function useApplyToken() {
-  const selectedIds = useSelectedIds();
+  const { targets: selectedTargets } = useSelectedScene();
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
   return useCallback(
@@ -62,11 +88,8 @@ export function useApplyToken() {
       token: { name: string; type: TokenType },
       opts?: ApplyOptions,
     ): Promise<ApplyResult> => {
-      const ids = Array.from(selectedIds);
-      if (ids.length === 0)
+      if (selectedTargets.length === 0)
         return { applied: 0, skipped: 0, total: 0, toggledOff: false };
-
-      const graph = requireGraph();
 
       // Filter the selection to nodes that can carry this token.
       // For atomic types: a default target (or override) must exist.
@@ -74,26 +97,32 @@ export function useApplyToken() {
       // typography needs a text node, border needs at least one stroke).
       const explicitTarget = opts?.target;
       const applicable: Array<{
-        nodeId: string;
+        resolved: ResolvedSceneTarget;
         targetOverride:
           | ReturnType<NonNullable<typeof explicitTarget>>
           | undefined;
         targets: readonly BindingTarget[] | undefined;
         propertyTargets: readonly PropertySourceTarget[] | undefined;
       }> = [];
-      for (const nodeId of ids) {
-        const node = graph.getNode(nodeId);
-        if (!node) continue;
+      for (const resolved of selectedTargets) {
+        const { node, target: sceneTarget } = resolved;
         const compositeTarget = compositePropertySourceTargetForToken(
           token.type,
         );
         if (compositeTarget !== null) {
           if (
             nodeAcceptsCompositePropertySource(node, compositeTarget) ||
-            hasCompositeSource(node, token.name)
+            (pageId !== undefined &&
+              hasPropertySource(
+                doc,
+                pageId,
+                sceneTarget,
+                compositeTarget,
+                token.name,
+              ))
           ) {
             applicable.push({
-              nodeId,
+              resolved,
               targetOverride: undefined,
               targets: undefined,
               propertyTargets: [compositeTarget],
@@ -102,26 +131,27 @@ export function useApplyToken() {
           continue;
         }
         if (opts?.targets) {
-          const targets = opts.targets.filter((target) =>
-            canApplyToken(nodeId, token, { target }),
-          );
+          const targets = opts.targets;
           if (targets.length > 0) {
             applicable.push({
-              nodeId,
+              resolved,
               targetOverride: undefined,
               targets,
-              propertyTargets: undefined,
+              propertyTargets: targets.filter(isPropertySourceTarget),
             });
           }
           continue;
         }
         const targetOverride = explicitTarget?.(node);
-        if (canApplyToken(nodeId, token, { target: targetOverride })) {
+        const targets = targetOverride
+          ? [targetOverride]
+          : defaultTargetsForToken(node, token.type);
+        if (targets.length > 0) {
           applicable.push({
-            nodeId,
+            resolved,
             targetOverride,
-            targets: undefined,
-            propertyTargets: undefined,
+            targets,
+            propertyTargets: targets.filter(isPropertySourceTarget),
           });
         }
       }
@@ -131,19 +161,31 @@ export function useApplyToken() {
         notify(`No selected layer accepts “${token.name}”`);
         return {
           applied: 0,
-          skipped: ids.length,
-          total: ids.length,
+          skipped: selectedTargets.length,
+          total: selectedTargets.length,
           toggledOff: false,
         };
       }
 
       const allBound =
         opts?.targets === undefined &&
-        applicable.every(({ nodeId, targetOverride, propertyTargets }) => {
-          const node = graph.getNode(nodeId);
-          return propertyTargets?.some((target) => target.kind === 'composite')
-            ? node !== undefined && hasCompositeSource(node, token.name)
-            : isTokenApplied(nodeId, token, { target: targetOverride });
+        applicable.every(({ resolved, targetOverride, propertyTargets }) => {
+          if (pageId !== undefined && propertyTargets?.length) {
+            return propertyTargets.every((target) =>
+              hasPropertySource(
+                doc,
+                pageId,
+                resolved.target,
+                target,
+                token.name,
+              ),
+            );
+          }
+          return resolved.target.kind === 'node'
+            ? isTokenApplied(resolved.target.nodeId, token, {
+                target: targetOverride,
+              })
+            : false;
         });
 
       const label = allBound
@@ -155,19 +197,17 @@ export function useApplyToken() {
           const succeeded = new Set<string>();
           const errors: string[] = [];
           for (const {
-            nodeId,
+            resolved,
             targetOverride,
             targets: explicitTargets,
             propertyTargets: preparedPropertyTargets,
           } of applicable) {
-            const node = graph.getNode(nodeId);
+            const { node, target: sceneTarget } = resolved;
             const targets =
               explicitTargets ??
               (targetOverride
                 ? [targetOverride]
-                : node
-                  ? defaultTargetsForToken(node, token.type)
-                  : []);
+                : defaultTargetsForToken(node, token.type));
             const propertyTargets =
               preparedPropertyTargets ?? targets.filter(isPropertySourceTarget);
             if (propertyTargets.length > 0) {
@@ -180,18 +220,23 @@ export function useApplyToken() {
               for (const target of propertyTargets) {
                 const result = setPropertySource(doc, mutation, {
                   pageId,
-                  sceneTarget: { kind: 'node', nodeId },
+                  sceneTarget,
                   bindingTarget: target,
                   authoredSource: allBound ? null : `{${token.name}}`,
                 });
                 if (result.ok) {
-                  succeeded.add(nodeId);
+                  succeeded.add(sceneTargetKey(sceneTarget));
                 } else {
                   errors.push(result.error.message);
                 }
               }
               continue;
             }
+            if (sceneTarget.kind !== 'node') {
+              errors.push('Instance Property is not supported by this target');
+              continue;
+            }
+            const nodeId = sceneTarget.nodeId;
             const changed = allBound
               ? removeToken(nodeId, token, { target: targetOverride })
               : applyToken(
@@ -210,8 +255,8 @@ export function useApplyToken() {
         });
         return {
           applied: 0,
-          skipped: ids.length,
-          total: ids.length,
+          skipped: selectedTargets.length,
+          total: selectedTargets.length,
           toggledOff: allBound,
         };
       }
@@ -221,8 +266,8 @@ export function useApplyToken() {
         notify(outcome.errors[0] ?? `${label} failed`, { error: true });
         return {
           applied: 0,
-          skipped: ids.length,
-          total: ids.length,
+          skipped: selectedTargets.length,
+          total: selectedTargets.length,
           toggledOff: allBound,
         };
       }
@@ -238,11 +283,11 @@ export function useApplyToken() {
 
       return {
         applied: n,
-        skipped: ids.length - n,
-        total: ids.length,
+        skipped: selectedTargets.length - n,
+        total: selectedTargets.length,
         toggledOff: allBound,
       };
     },
-    [selectedIds, doc, pageId],
+    [selectedTargets, doc, pageId],
   );
 }

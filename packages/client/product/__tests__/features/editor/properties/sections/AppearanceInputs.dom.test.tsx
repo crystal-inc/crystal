@@ -1,9 +1,11 @@
-import { PropertyPanelSelectionHarness } from '@test/_sceneTargetTestUtils';
+import {
+  PropertyPanelSelectionHarness,
+  useResolvedNodeTargets,
+} from '@test/_sceneTargetTestUtils';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import { perCornerValue } from '@repo/shared';
-import { useResolvedNodeTargets } from '@test/_sceneTargetTestUtils';
 import { createPropertyPanelSelection } from '@/features/editor/ui/properties/propertyPanelRegistry';
 import { renderWithDoc } from '../../../../_test-utils';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -16,9 +18,7 @@ afterEach(cleanup);
 function CornerHarness() {
   const targets = useResolvedNodeTargets(['rect']);
   const selection = createPropertyPanelSelection(targets);
-  return (
-    <CornerRadiusInputs selection={selection} />
-  );
+  return <CornerRadiusInputs selection={selection} />;
 }
 
 describe('AppearanceInputs', () => {

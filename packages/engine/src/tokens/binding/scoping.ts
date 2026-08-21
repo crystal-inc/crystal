@@ -1,5 +1,5 @@
 import type { Token } from '../types';
-import type { BindingTarget } from './targets';
+import { bindingTargetToPropertyTarget, type BindingTarget } from './targets';
 import type { TokenSourceGrammar } from '../source/literalParsers';
 import { EXPECTED_TYPE_FOR_TEXT_FIELD } from './textFields';
 import { COMPILED_TOKEN_REGISTRY } from '../registry';
@@ -9,7 +9,6 @@ import type {
   EditDecision,
   EditTargetContext,
 } from '../../nodes/propertySchema/types';
-import { bindingTargetToPropertyTarget } from './targets';
 
 /**
  * The literal grammar a binding target's authored source is read with.

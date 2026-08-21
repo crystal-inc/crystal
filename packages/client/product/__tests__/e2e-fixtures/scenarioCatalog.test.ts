@@ -552,7 +552,7 @@ describe('scenarioCatalog', () => {
   });
 
   it.each(['tokens', 'tokens-library'] as const)(
-    'seeds the four Token subjects in %s, unobscured and non-overlapping',
+    'seeds the Token subjects in %s, unobscured and non-overlapping',
     (scenarioId) => {
       const scenario = E2E_SCENARIOS[scenarioId];
       expect(scenario).toMatchObject({
@@ -601,6 +601,11 @@ describe('scenarioCatalog', () => {
       'Auto Item A',
       'Auto Item B',
       'Text',
+      'Token Component',
+      'Token Component Default',
+      'Token Component Layer',
+      'Token Instance A',
+      'Token Instance B',
     ]);
 
     // The exact placement, pinned. These are the numbers the chrome table in
