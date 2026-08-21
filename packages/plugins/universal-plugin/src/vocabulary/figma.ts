@@ -90,6 +90,14 @@ export interface FigmaReading {
 /** A decision table: every canonical reading, and the Figma spellings that produce it. */
 export type FigmaTable<C extends string> = Readonly<Record<C, FigmaReading>>;
 
+type RegisteredFigmaTable = readonly [string, Readonly<Record<string, FigmaReading>>];
+const registeredFigmaTables: RegisteredFigmaTable[] = [];
+
+const defineFigmaTable = <const T extends Readonly<Record<string, FigmaReading>>>(name: string, table: T): T => {
+  registeredFigmaTables.push([name, table]);
+  return table;
+};
+
 // ---------------------------------------------------------------------------
 // Blend mode
 // ---------------------------------------------------------------------------
@@ -101,7 +109,7 @@ export type FigmaTable<C extends string> = Readonly<Record<C, FigmaReading>>;
  */
 export type FigmaBlendReading = NeutralBlendMode | 'linear-dodge' | 'linear-burn';
 
-export const FIGMA_BLEND_MODES = {
+export const FIGMA_BLEND_MODES = defineFigmaTable('blend mode', {
   normal: {
     figma: 'NORMAL',
     alsoRead: ['PASS_THROUGH'],
@@ -148,7 +156,7 @@ export const FIGMA_BLEND_MODES = {
     neutral: false,
     note: 'subtractive compositing, the darkening twin of linear-dodge. Outside the neutral 16 CSS modes, so this SDK refuses it; a reader whose own vocabulary has it — Crystal\'s `.fig` importer does — carries it under this canonical spelling',
   },
-} as const satisfies FigmaTable<FigmaBlendReading>;
+} as const satisfies FigmaTable<FigmaBlendReading>);
 
 // ---------------------------------------------------------------------------
 // Constraints
@@ -158,24 +166,24 @@ export const FIGMA_BLEND_MODES = {
  * Figma's `ConstraintType` is the SAME five-value model as the neutral one, so
  * every row is a total 1:1 rename and nothing here degrades.
  */
-export const FIGMA_CONSTRAINTS = {
+export const FIGMA_CONSTRAINTS = defineFigmaTable('constraints', {
   min: { figma: 'MIN', neutral: true },
   max: { figma: 'MAX', neutral: true },
   center: { figma: 'CENTER', neutral: true },
   stretch: { figma: 'STRETCH', neutral: true },
   scale: { figma: 'SCALE', neutral: true },
-} as const satisfies FigmaTable<ConstraintValue>;
+} as const satisfies FigmaTable<ConstraintValue>);
 
 // ---------------------------------------------------------------------------
 // Stroke alignment and stroke cap
 // ---------------------------------------------------------------------------
 
 /** Figma's `strokeAlign` is the neutral alignment UPPERCASED — lossless both ways. */
-export const FIGMA_STROKE_ALIGNS = {
+export const FIGMA_STROKE_ALIGNS = defineFigmaTable('stroke align', {
   inside: { figma: 'INSIDE', neutral: true },
   outside: { figma: 'OUTSIDE', neutral: true },
   center: { figma: 'CENTER', neutral: true },
-} as const satisfies FigmaTable<StrokeAlign>;
+} as const satisfies FigmaTable<StrokeAlign>);
 
 /**
  * Figma's `strokeCap` carries both line caps and connector ENDPOINT DECORATIONS in
@@ -184,7 +192,7 @@ export const FIGMA_STROKE_ALIGNS = {
  * the stroke is still a stroke and only its endpoint decoration is lost. Both
  * consumers model the decoration itself as a separate arrowhead concept.
  */
-export const FIGMA_STROKE_CAPS = {
+export const FIGMA_STROKE_CAPS = defineFigmaTable('stroke cap', {
   butt: {
     figma: 'NONE',
     alsoRead: [
@@ -199,7 +207,7 @@ export const FIGMA_STROKE_CAPS = {
   },
   round: { figma: 'ROUND', neutral: true },
   square: { figma: 'SQUARE', neutral: true },
-} as const satisfies FigmaTable<StrokeCap>;
+} as const satisfies FigmaTable<StrokeCap>);
 
 /**
  * Figma vocabularies NEITHER consumer models, named here rather than left to be
@@ -237,7 +245,7 @@ export interface FigmaScaleModeReading extends FigmaReading {
   readonly capability: string;
 }
 
-export const FIGMA_IMAGE_SCALE_MODES = {
+export const FIGMA_IMAGE_SCALE_MODES = defineFigmaTable('image scale mode', {
   fill: {
     figma: 'FILL',
     fit: 'cover',
@@ -248,7 +256,7 @@ export const FIGMA_IMAGE_SCALE_MODES = {
   fit: { figma: 'FIT', fit: 'contain', neutral: true, capability: 'node.imageAdjust' },
   crop: { figma: 'CROP', fit: 'crop', neutral: true, capability: 'node.imageAdjust' },
   tile: { figma: 'TILE', fit: 'tile', neutral: true, capability: 'node.imageAdjust' },
-} as const satisfies Readonly<Record<ImageScaleMode, FigmaScaleModeReading>>;
+} as const satisfies Readonly<Record<ImageScaleMode, FigmaScaleModeReading>>);
 
 // ---------------------------------------------------------------------------
 // Layout grid
@@ -258,11 +266,11 @@ export const FIGMA_IMAGE_SCALE_MODES = {
  * Figma's layout-grid PATTERN. `COLUMNS` and `ROWS` carry an alignment, a count,
  * a section and gutter size and an offset; `GRID` carries only a section size.
  */
-export const FIGMA_LAYOUT_GRID_PATTERNS = {
+export const FIGMA_LAYOUT_GRID_PATTERNS = defineFigmaTable('layout grid pattern', {
   columns: { figma: 'COLUMNS', neutral: true },
   rows: { figma: 'ROWS', neutral: true },
   grid: { figma: 'GRID', neutral: true },
-} as const satisfies FigmaTable<LayoutGridPattern>;
+} as const satisfies FigmaTable<LayoutGridPattern>);
 
 /**
  * Figma's layout-grid ALIGNMENT — a four-value model that REUSES the words the
@@ -270,12 +278,12 @@ export const FIGMA_LAYOUT_GRID_PATTERNS = {
  * rather than a shared one. A grid aligned `MIN` and a node constrained `MIN` are
  * not the same decision and must not become one by accident of spelling.
  */
-export const FIGMA_LAYOUT_GRID_ALIGNMENTS = {
+export const FIGMA_LAYOUT_GRID_ALIGNMENTS = defineFigmaTable('layout grid alignment', {
   min: { figma: 'MIN', neutral: true },
   max: { figma: 'MAX', neutral: true },
   center: { figma: 'CENTER', neutral: true },
   stretch: { figma: 'STRETCH', neutral: true },
-} as const satisfies FigmaTable<LayoutGridAlignment>;
+} as const satisfies FigmaTable<LayoutGridAlignment>);
 
 // ---------------------------------------------------------------------------
 // Auto layout (flex)
@@ -299,7 +307,7 @@ export const FIGMA_LAYOUT_GRID_ALIGNMENTS = {
  */
 export type FigmaFlexModeReading = FlexLayoutMode | 'none' | 'grid';
 
-export const FIGMA_FLEX_MODES = {
+export const FIGMA_FLEX_MODES = defineFigmaTable('flex mode', {
   horizontal: { figma: 'HORIZONTAL', neutral: true },
   vertical: { figma: 'VERTICAL', neutral: true },
   none: {
@@ -317,7 +325,7 @@ export const FIGMA_FLEX_MODES = {
     neutral: false,
     note: "figma's two-dimensional auto layout. The neutral FlexLayoutConfig is one-dimensional, so a GRID container's layout is refused rather than flattened into a row",
   },
-} as const satisfies FigmaTable<FigmaFlexModeReading>;
+} as const satisfies FigmaTable<FigmaFlexModeReading>);
 
 /**
  * Figma's `primaryAxisAlignItems`, keyed by the neutral alignment.
@@ -328,7 +336,7 @@ export const FIGMA_FLEX_MODES = {
  * naming `node.autoLayoutFlex`, which is right — and it is still thrown there —
  * but the FACT that figma has no spelling now lives beside the value it is about.
  */
-export const FIGMA_FLEX_PRIMARY_ALIGNS = {
+export const FIGMA_FLEX_PRIMARY_ALIGNS = defineFigmaTable('flex primary align', {
   min: { figma: 'MIN', neutral: true },
   center: { figma: 'CENTER', neutral: true },
   max: { figma: 'MAX', neutral: true },
@@ -348,18 +356,18 @@ export const FIGMA_FLEX_PRIMARY_ALIGNS = {
     neutral: true,
     note: "figma's primaryAxisAlignItems has no SPACE_EVENLY; approximating it with SPACE_BETWEEN would move every child, so the value is refused under node.autoLayoutFlex",
   },
-} as const satisfies FigmaTable<FlexPrimaryAxisAlign>;
+} as const satisfies FigmaTable<FlexPrimaryAxisAlign>);
 
 /**
  * Figma's `counterAxisAlignItems`, keyed by the neutral cross-axis alignment — a
  * total 1:1 rename in both directions.
  */
-export const FIGMA_FLEX_CROSS_ALIGNS = {
+export const FIGMA_FLEX_CROSS_ALIGNS = defineFigmaTable('flex cross align', {
   min: { figma: 'MIN', neutral: true },
   center: { figma: 'CENTER', neutral: true },
   max: { figma: 'MAX', neutral: true },
   baseline: { figma: 'BASELINE', neutral: true },
-} as const satisfies FigmaTable<FlexCrossAxisAlign>;
+} as const satisfies FigmaTable<FlexCrossAxisAlign>);
 
 /**
  * Figma's `layoutSizingHorizontal` / `layoutSizingVertical`, keyed by the neutral
@@ -373,7 +381,7 @@ export const FIGMA_FLEX_CROSS_ALIGNS = {
  * would restate two of these three rows, and two spellings of one decision is
  * exactly what this module exists to prevent.
  */
-export const FIGMA_FLEX_SIZINGS = {
+export const FIGMA_FLEX_SIZINGS = defineFigmaTable('flex sizing', {
   fixed: { figma: 'FIXED', neutral: true },
   hug: { figma: 'HUG', neutral: true },
   fill: {
@@ -381,7 +389,7 @@ export const FIGMA_FLEX_SIZINGS = {
     neutral: true,
     note: "a CHILD sizing. Read as a CONTAINER's own widthSizing/heightSizing it has no neutral value — the neutral FlexContainerSizing is fixed|hug — and the container's fill is carried by its flex-child config instead",
   },
-} as const satisfies FigmaTable<FlexChildSizing>;
+} as const satisfies FigmaTable<FlexChildSizing>);
 
 /**
  * Figma's `layoutWrap`, keyed by whether the container's flow breaks onto more
@@ -397,14 +405,14 @@ export const FIGMA_FLEX_SIZINGS = {
  */
 export type FigmaFlexWrapReading = 'noWrap' | 'wrap';
 
-export const FIGMA_FLEX_WRAP = {
+export const FIGMA_FLEX_WRAP = defineFigmaTable('flex wrap', {
   noWrap: { figma: 'NO_WRAP', neutral: true },
   wrap: {
     figma: 'WRAP',
     neutral: false,
     note: "the neutral FlexLayoutConfig is a canonical no-wrap container and has no wrap field, so a wrapping figma container's layout is refused rather than read as a single line. Crystal's engine models a wrap; the neutral vocabulary does not",
   },
-} as const satisfies FigmaTable<FigmaFlexWrapReading>;
+} as const satisfies FigmaTable<FigmaFlexWrapReading>);
 
 /**
  * Figma's `layoutPositioning`, keyed by whether the child is out of the flow.
@@ -415,10 +423,10 @@ export const FIGMA_FLEX_WRAP = {
  */
 export type FigmaFlexPositioningReading = 'inFlow' | 'absolute';
 
-export const FIGMA_FLEX_POSITIONING = {
+export const FIGMA_FLEX_POSITIONING = defineFigmaTable('flex positioning', {
   inFlow: { figma: 'AUTO', neutral: true },
   absolute: { figma: 'ABSOLUTE', neutral: true },
-} as const satisfies FigmaTable<FigmaFlexPositioningReading>;
+} as const satisfies FigmaTable<FigmaFlexPositioningReading>);
 
 // ---------------------------------------------------------------------------
 // Paint kind
@@ -460,7 +468,7 @@ export type FigmaPaintKindReadingName =
   | 'diamond-gradient'
   | 'emoji';
 
-export const FIGMA_PAINT_KINDS = {
+export const FIGMA_PAINT_KINDS = defineFigmaTable('paint kind', {
   solid: { figma: 'SOLID', neutral: true, capability: 'node.solidFill' },
   'linear-gradient': { figma: 'GRADIENT_LINEAR', neutral: true, capability: 'node.gradientFill' },
   'radial-gradient': {
@@ -488,29 +496,14 @@ export const FIGMA_PAINT_KINDS = {
     capability: null,
     note: 'a `.fig` FILE-FORMAT paint (an emoji sticker). The Plugin API never surfaces it, so this SDK can neither read nor write one; the .fig importer drops it and names the drop',
   },
-} as const satisfies Readonly<Record<FigmaPaintKindReadingName, FigmaPaintKindReading>>;
+} as const satisfies Readonly<Record<FigmaPaintKindReadingName, FigmaPaintKindReading>>);
 
 /**
- * Every shared Figma decision table, in one list for invariants and duplicate
- * guards. A new table is registered here once; both consumer trees derive their
- * owned spellings from this export, so their coverage cannot diverge.
+ * Every shared Figma decision table, accumulated as each table is declared.
+ * Both consumer trees derive their owned spellings from this export, while a
+ * source guard rejects any exported table that bypasses `defineFigmaTable`.
  */
-export const FIGMA_TABLES: ReadonlyArray<readonly [string, Readonly<Record<string, FigmaReading>>]> = [
-  ['blend mode', FIGMA_BLEND_MODES],
-  ['constraints', FIGMA_CONSTRAINTS],
-  ['stroke align', FIGMA_STROKE_ALIGNS],
-  ['stroke cap', FIGMA_STROKE_CAPS],
-  ['image scale mode', FIGMA_IMAGE_SCALE_MODES],
-  ['paint kind', FIGMA_PAINT_KINDS],
-  ['layout grid pattern', FIGMA_LAYOUT_GRID_PATTERNS],
-  ['layout grid alignment', FIGMA_LAYOUT_GRID_ALIGNMENTS],
-  ['flex mode', FIGMA_FLEX_MODES],
-  ['flex primary align', FIGMA_FLEX_PRIMARY_ALIGNS],
-  ['flex cross align', FIGMA_FLEX_CROSS_ALIGNS],
-  ['flex sizing', FIGMA_FLEX_SIZINGS],
-  ['flex positioning', FIGMA_FLEX_POSITIONING],
-  ['flex wrap', FIGMA_FLEX_WRAP],
-];
+export const FIGMA_TABLES: ReadonlyArray<RegisteredFigmaTable> = Object.freeze([...registeredFigmaTables]);
 
 // ---------------------------------------------------------------------------
 // Gradient transform

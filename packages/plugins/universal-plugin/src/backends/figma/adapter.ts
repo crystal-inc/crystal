@@ -480,7 +480,7 @@ const scalarSetter = (prop: string): ScalarSetter => {
   if (setter === undefined) {
     // characters (async setter) — no faithful converter yet, so degrade honestly
     // instead of writing garbage.
-    throw new Unavailable('node.' + prop, 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
+    throw new Unavailable('node.transform', 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
   }
   return setter;
 };
@@ -564,7 +564,7 @@ const FIGMA_TYPE_TO_KIND: ReadonlyMap<string, ReadableNodeKind> = new Map(Object
 const figmaTypeToKind = (type: string): ReadableNodeKind => {
   const kind = FIGMA_TYPE_TO_KIND.get(type);
   if (kind === undefined) {
-    throw new Unavailable('node.hydrate', 'figma', `figma node type "${type}" is not a mappable neutral kind`);
+    throw new Unavailable('node.create', 'figma', `figma node type "${type}" is not a mappable neutral kind`);
   }
   return kind;
 };
@@ -1392,7 +1392,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       // silently start describing a different document.
       const page = pageId === undefined ? figma.currentPage : await figma.getNodeByIdAsync(pageId);
       if (page === null || page.type !== 'PAGE') {
-        throw new Unavailable('page.read', 'figma', `no page with id "${String(pageId)}"`);
+        throw new Unavailable('node.children', 'figma', `no page with id "${String(pageId)}"`);
       }
       if (pageId !== undefined) await page.loadAsync();
       const nodes: PageNodeSnapshot[] = [];
@@ -1509,7 +1509,7 @@ function assertUniformFigmaStrokeScalars(figmaStrokes: readonly FigmaStroke[]): 
       !samePerSide(fs.perSideWeight, first.perSideWeight)
     ) {
       throw new Unavailable(
-        'node.stroke',
+        'node.solidStroke',
         'figma',
         'figma shares one node-level strokeWeight/strokeAlign/dashPattern/strokeCap/per-side weight set across all paints; the strokes disagree on a scalar',
       );
