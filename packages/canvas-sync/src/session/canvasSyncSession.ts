@@ -2050,7 +2050,15 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // document last moved — and a preview has settled nothing. Writing one would
     // also put the record into the document twice a second for as long as
     // somebody is dragging, into a file that keeps its history.
-    if (!live) persist(pairing);
+    if (!live) {
+      // A legacy seat-order marker advances only after a settled pass reaches
+      // this point. Paused/unconfirmed reconnects return above, so a restart
+      // will still retry the repair they did not perform.
+      if (pairing.seatOrderVersion < CURRENT_SEAT_ORDER_VERSION) {
+        pairing.seatOrderVersion = CURRENT_SEAT_ORDER_VERSION;
+      }
+      persist(pairing);
+    }
     // Every pass ends here, in both directions, so this is the one place a cut
     // computed mid-session can reach a surface without anyone asking for it.
     announcePairings();
@@ -2718,8 +2726,6 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     body: ReconnectReport,
   ): Promise<HostMessage[]> => {
     const clientState = clientStateFor(pairing.mapping, body.pages, body.nodes, now());
-    const repairingLegacySeatOrder =
-      pairing.clientState === null && pairing.seatOrderVersion < CURRENT_SEAT_ORDER_VERSION;
     // The FIRST meeting since a restart. There is no baseline in memory, and the
     // record is what says who moved what while Crystal was closed — see
     // `resumeBaseline`. A pairing that has been running all along keeps the
@@ -2749,13 +2755,6 @@ export function createCanvasSyncSession(options: CanvasSyncSessionOptions): Canv
     // again from the state it just reported.
     forgetOutstandingWrites(pairing);
     const resumed = await pairingPass(pairing, clientState);
-    // Upgrade only after the reconnect pass has actually applied the repair.
-    // `pairingPass` persisted the legacy marker while it ran, so a failure or
-    // restart before this point will retry rather than bless reversed seats.
-    if (repairingLegacySeatOrder) {
-      pairing.seatOrderVersion = CURRENT_SEAT_ORDER_VERSION;
-      persist(pairing);
-    }
 
     cutListIsNews(pairing);
     return [
