@@ -75,6 +75,31 @@ export interface AgentProcessHost {
   workingDirectory(): Promise<string>;
 }
 
+export interface ProfileRecordingStart {
+  startedAtUnixMs: number;
+  platform: string;
+  build: string;
+}
+
+export interface ProfileRecordingStop {
+  finishedAtUnixMs: number;
+  seq: number;
+  reactCommitCount: number;
+  renderFrameCount: number;
+  droppedCount: number;
+}
+
+export interface ProfileRecordingSession {
+  sessionId: string;
+  path: string;
+}
+
+export interface ProfileRecordingHost {
+  begin(start: ProfileRecordingStart): Promise<ProfileRecordingSession>;
+  append(sessionId: string, ndjson: string): Promise<void>;
+  finish(sessionId: string, stop: ProfileRecordingStop): Promise<string>;
+}
+
 export interface NativeRenderCoreHost extends RenderCoreHost {
   /**
    * Show or hide the native canvas layer — lifecycle, not geometry.
@@ -126,4 +151,6 @@ export interface ClientHost {
   toolbarGlass?: ToolbarGlassHost;
   /** Present only when the shell can spawn an external agent CLI. */
   agentProcess?: AgentProcessHost;
+  /** Present only when the shell can persist development profile recordings. */
+  profileRecording?: ProfileRecordingHost;
 }
