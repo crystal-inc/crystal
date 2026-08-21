@@ -94,6 +94,37 @@ export interface ProfileRecordingSession {
   path: string;
 }
 
+export type ProfileRecordingTerminalErrorCode =
+  | 'stale-session'
+  | 'no-active-session';
+
+/** A native session ownership failure that cannot succeed through retry. */
+export class ProfileRecordingTerminalError extends Error {
+  readonly code: ProfileRecordingTerminalErrorCode;
+  readonly terminal = true;
+
+  constructor(code: ProfileRecordingTerminalErrorCode, message: string) {
+    super(message);
+    this.name = 'ProfileRecordingTerminalError';
+    this.code = code;
+  }
+}
+
+export function isProfileRecordingTerminalError(
+  error: unknown,
+): error is ProfileRecordingTerminalError {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as {
+    code?: unknown;
+    terminal?: unknown;
+  };
+  return (
+    candidate.terminal === true &&
+    (candidate.code === 'stale-session' ||
+      candidate.code === 'no-active-session')
+  );
+}
+
 export interface ProfileRecordingHost {
   begin(start: ProfileRecordingStart): Promise<ProfileRecordingSession>;
   append(sessionId: string, ndjson: string): Promise<void>;

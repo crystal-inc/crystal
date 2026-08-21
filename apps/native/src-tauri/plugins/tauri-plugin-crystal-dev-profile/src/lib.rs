@@ -44,6 +44,26 @@ struct ProfileRecordingSession {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ProfileWriterCommandError {
+    code: &'static str,
+    message: String,
+}
+
+impl ProfileWriterCommandError {
+    fn new(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn io(context: &str, error: io::Error) -> Self {
+        Self::new("profile-io", format!("{context}: {error}"))
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SessionStartRecord<'a> {
     v: u8,
     kind: &'static str,
@@ -252,7 +272,15 @@ impl ProfileWriter {
 
     fn close_abandoned(&mut self) -> io::Result<()> {
         if let Some(active) = self.active.as_mut() {
-            active.writer.flush()?;
+            if let Some(pending) = self.pending_append.as_mut() {
+                // A prior append may have been accepted only in part before its
+                // command reply failed. Complete those exact retained bytes
+                // before replacing the session; dropping the remainder could
+                // leave a truncated final NDJSON line in the abandoned file.
+                write_pending_append(&mut active.writer, pending)?;
+            } else {
+                active.writer.flush()?;
+            }
         }
         self.active.take();
         self.pending_append = None;
@@ -287,17 +315,46 @@ fn write_pending_append(
 
 fn lock_writer(
     writer: &Arc<Mutex<ProfileWriter>>,
-) -> Result<std::sync::MutexGuard<'_, ProfileWriter>, String> {
+) -> Result<std::sync::MutexGuard<'_, ProfileWriter>, ProfileWriterCommandError> {
     writer
         .lock()
-        .map_err(|_| "profile writer state is unavailable".to_owned())
+        .map_err(|_| {
+            ProfileWriterCommandError::new(
+                "profile-state",
+                "profile writer state is unavailable",
+            )
+        })
 }
 
-fn fallback_directory<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
+fn validate_active_session(
+    writer: &ProfileWriter,
+    session_id: &str,
+) -> Result<(), ProfileWriterCommandError> {
+    match writer.active.as_ref() {
+        Some(active) if active.session_id == session_id => Ok(()),
+        Some(_) => Err(ProfileWriterCommandError::new(
+            "stale-session",
+            "stale profile recording session",
+        )),
+        None => Err(ProfileWriterCommandError::new(
+            "no-active-session",
+            "no active profile recording session",
+        )),
+    }
+}
+
+fn fallback_directory<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<PathBuf, ProfileWriterCommandError> {
     app.path()
         .app_log_dir()
         .map(|directory| directory.join("profiles"))
-        .map_err(|error| format!("profile fallback directory is unavailable: {error}"))
+        .map_err(|error| {
+            ProfileWriterCommandError::new(
+                "profile-path",
+                format!("profile fallback directory is unavailable: {error}"),
+            )
+        })
 }
 
 #[tauri::command]
@@ -305,7 +362,7 @@ async fn begin<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, ProfileWriterState>,
     start: ProfileRecordingStart,
-) -> Result<ProfileRecordingSession, String> {
+) -> Result<ProfileRecordingSession, ProfileWriterCommandError> {
     let downloads = app.path().download_dir().ok();
     // Resolve the fallback eagerly while the AppHandle is available, but do
     // not require it unless Downloads is unavailable or unwritable. A broken
@@ -324,10 +381,20 @@ async fn begin<R: Runtime>(
         let fallback = fallback?;
         writer
             .begin(&fallback, start)
-            .map_err(|error| format!("failed to create profile recording: {error}"))
+            .map_err(|error| {
+                ProfileWriterCommandError::io(
+                    "failed to create profile recording",
+                    error,
+                )
+            })
     })
     .await
-    .map_err(|_| "profile writer task failed".to_owned())?
+    .map_err(|_| {
+        ProfileWriterCommandError::new(
+            "profile-task",
+            "profile writer task failed",
+        )
+    })?
 }
 
 #[tauri::command]
@@ -335,15 +402,27 @@ async fn append(
     state: State<'_, ProfileWriterState>,
     session_id: String,
     ndjson: String,
-) -> Result<(), String> {
+) -> Result<(), ProfileWriterCommandError> {
     let writer = Arc::clone(&state.writer);
     tauri::async_runtime::spawn_blocking(move || {
-        lock_writer(&writer)?
+        let mut writer = lock_writer(&writer)?;
+        validate_active_session(&writer, &session_id)?;
+        writer
             .append(&session_id, &ndjson)
-            .map_err(|error| format!("failed to append profile recording: {error}"))
+            .map_err(|error| {
+                ProfileWriterCommandError::io(
+                    "failed to append profile recording",
+                    error,
+                )
+            })
     })
     .await
-    .map_err(|_| "profile writer task failed".to_owned())?
+    .map_err(|_| {
+        ProfileWriterCommandError::new(
+            "profile-task",
+            "profile writer task failed",
+        )
+    })?
 }
 
 #[tauri::command]
@@ -351,15 +430,27 @@ async fn finish(
     state: State<'_, ProfileWriterState>,
     session_id: String,
     stop: ProfileRecordingStop,
-) -> Result<String, String> {
+) -> Result<String, ProfileWriterCommandError> {
     let writer = Arc::clone(&state.writer);
     tauri::async_runtime::spawn_blocking(move || {
-        lock_writer(&writer)?
+        let mut writer = lock_writer(&writer)?;
+        validate_active_session(&writer, &session_id)?;
+        writer
             .finish(&session_id, stop)
-            .map_err(|error| format!("failed to finish profile recording: {error}"))
+            .map_err(|error| {
+                ProfileWriterCommandError::io(
+                    "failed to finish profile recording",
+                    error,
+                )
+            })
     })
     .await
-    .map_err(|_| "profile writer task failed".to_owned())?
+    .map_err(|_| {
+        ProfileWriterCommandError::new(
+            "profile-task",
+            "profile writer task failed",
+        )
+    })?
 }
 
 #[must_use]

@@ -93,6 +93,14 @@ const LOAF_CAP = 12;
  */
 const DEFAULT_LATENCY_TRIGGER_MS = 100;
 
+function profilePlatformIdentifier(): string {
+  if (typeof navigator === 'undefined') return 'unknown';
+  const userAgentData = (
+    navigator as Navigator & { userAgentData?: { platform?: string } }
+  ).userAgentData;
+  return userAgentData?.platform || navigator.platform || 'unknown';
+}
+
 /** Why a recording started, when input latency is what started it. */
 export interface LatencyTrigger {
   /** The confirmed latency that crossed the threshold (ms). */
@@ -303,10 +311,9 @@ export function usePerformanceTab(
       recordDroppedRef.current = 0;
       setRecordCount(0);
       setLatencyTrigger(trigger);
-      const host = getClientHost();
       void profileRecorder.start({
         startedAtUnixMs: Date.now(),
-        platform: host.renderer.kind,
+        platform: profilePlatformIdentifier(),
         build: 'development',
       });
     },

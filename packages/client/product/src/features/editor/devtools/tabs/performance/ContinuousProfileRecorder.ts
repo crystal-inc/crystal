@@ -1,7 +1,9 @@
-import type {
-  ProfileRecordingHost,
-  ProfileRecordingStart,
-  ProfileRecordingStop,
+import {
+  isProfileRecordingTerminalError,
+  type ProfileRecordingHost,
+  type ProfileRecordingStart,
+  type ProfileRecordingStop,
+  type ProfileRecordingTerminalError,
 } from '@/platform';
 import {
   measurementRecord,
@@ -65,7 +67,16 @@ function positiveInteger(value: number | undefined, fallback: number): number {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof Error) return error.message;
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'message' in error &&
+    typeof error.message === 'string'
+  ) {
+    return error.message;
+  }
+  return String(error);
 }
 
 export class ContinuousProfileRecorder {
@@ -218,8 +229,12 @@ export class ContinuousProfileRecorder {
       this.error = null;
       this.persistenceDegraded = false;
     } catch (error) {
-      this.status = 'failed';
-      this.error = errorMessage(error);
+      if (isProfileRecordingTerminalError(error)) {
+        this.releaseTerminalSession(error);
+      } else {
+        this.status = 'failed';
+        this.error = errorMessage(error);
+      }
     }
 
     this.publishSnapshot();
@@ -227,13 +242,16 @@ export class ContinuousProfileRecorder {
 
   private enqueue(sample: ProfileMeasurementSample): void {
     this.pending.push(sample);
+    // React can invoke several nested Profiler boundaries for one commit. Do
+    // not notify the external store here: the cadence/size flush publishes the
+    // accumulated counters without scheduling React work per sample.
     if (this.pending.length > this.options.maxQueuedRecords) {
       const overflow = this.pending.length - this.options.maxQueuedRecords;
       this.pending.splice(0, overflow);
       this.droppedCount += overflow;
       this.unreportedDroppedCount += overflow;
+      this.publishSnapshot();
     }
-    this.publishSnapshot();
 
     if (this.pending.length >= this.options.maxBatchRecords) {
       this.requestEarlyFlush();
@@ -308,6 +326,11 @@ export class ContinuousProfileRecorder {
       this.publishSnapshot();
       return true;
     } catch (error) {
+      if (isProfileRecordingTerminalError(error)) {
+        this.releaseTerminalSession(error);
+        this.publishSnapshot();
+        return false;
+      }
       this.persistenceDegraded = true;
       this.error = errorMessage(error);
       this.publishSnapshot();
@@ -321,6 +344,7 @@ export class ContinuousProfileRecorder {
       await activeAppend;
       if (this.inFlight === activeAppend) this.inFlight = null;
     }
+    if (this.sessionId === null) return false;
 
     while (
       this.retryBatch ||
@@ -330,6 +354,20 @@ export class ContinuousProfileRecorder {
       if (!(await this.flushOne())) return false;
     }
     return true;
+  }
+
+  private releaseTerminalSession(error: ProfileRecordingTerminalError): void {
+    this.clearInterval();
+    this.lastCompletedPath = this.path ?? this.lastCompletedPath;
+    this.sessionId = null;
+    this.path = null;
+    this.pending.length = 0;
+    this.retryBatch = null;
+    this.unreportedDroppedCount = 0;
+    this.earlyFlushScheduled = false;
+    this.status = 'failed';
+    this.persistenceDegraded = false;
+    this.error = errorMessage(error);
   }
 
   private resetSession(): void {
