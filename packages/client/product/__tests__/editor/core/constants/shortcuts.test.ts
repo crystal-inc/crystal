@@ -52,6 +52,15 @@ describe('SHORTCUT_KEYS', () => {
   it('returns undefined for unknown tool', () => {
     expect(SHORTCUT_KEYS['nonexistent']).toBeUndefined()
   })
+
+  it('wrap-in-frame does NOT steal the Frame tool’s own badge', () => {
+    // `SHORTCUT_KEYS` is built with last-wins `Object.fromEntries`, so a
+    // wrap-in-frame entry indexed under 'frame' would silently relabel the
+    // toolbar's Frame tool from `F` to `⌘⌥G`. They are two different verbs and
+    // must stay two different ids.
+    expect(SHORTCUT_KEYS['frame']).toEqual(['F'])
+    expect(SHORTCUT_KEYS['wrap-in-frame']).toEqual(['ctrl', 'alt', 'G'])
+  })
 })
 
 describe('matchesShortcut', () => {
@@ -94,5 +103,48 @@ describe('matchesShortcut', () => {
   it('rejects modifier shortcut without modifiers pressed', () => {
     const shortcut = SHORTCUTS.find((s) => s.key === 'k')!
     expect(matchesShortcut(fakeKeyEvent({ key: 'k' }), shortcut)).toBe(false)
+  })
+
+  describe('the G family — one key, four distinct verbs', () => {
+    // Resolution is what `useToolShortcuts` actually does: the FIRST entry the
+    // event matches wins. Asserting through `.find` rather than against a
+    // hand-picked entry is what makes these tests able to catch a collision.
+    const resolve = (e: KeyboardEvent) => SHORTCUTS.find((s) => matchesShortcut(e, s))
+
+    /** `ctrl` in a shortcut definition means Cmd on Apple, Ctrl elsewhere. */
+    const mod = (extra: Partial<KeyboardEvent> = {}) => ({
+      ...(isApplePlatform ? { metaKey: true } : { ctrlKey: true }),
+      ...extra,
+    })
+
+    it('Cmd/Ctrl+Alt+G resolves to wrap-in-frame', () => {
+      const match = resolve(fakeKeyEvent({ key: 'g', ...mod({ altKey: true }) }))
+      expect(match?.subTool).toBe('wrap-in-frame')
+    })
+
+    it('macOS ⌥G types “©” — the physical key still resolves to wrap-in-frame', () => {
+      // With Alt held, macOS rewrites `e.key`; `matchesShortcut` falls back to
+      // `e.code` for any non-plain-alphanumeric key. Without that fallback this
+      // shortcut would be unreachable on a Mac, which is its primary platform.
+      const match = resolve(
+        fakeKeyEvent({ key: '©', code: 'KeyG', ...mod({ altKey: true }) }),
+      )
+      expect(match?.subTool).toBe('wrap-in-frame')
+    })
+
+    it('the other three G bindings are unmoved by it', () => {
+      expect(resolve(fakeKeyEvent({ key: 'g' }))?.subTool).toBe('polygon')
+      expect(resolve(fakeKeyEvent({ key: 'g', ...mod() }))?.subTool).toBe('group')
+      expect(
+        resolve(fakeKeyEvent({ key: 'g', ...mod({ shiftKey: true }) }))?.subTool,
+      ).toBe('ungroup')
+    })
+
+    it('no two shortcuts claim the same key + modifier set', () => {
+      const signatures = SHORTCUTS.map(
+        (s) => `${s.key}+${[...(s.modifiers ?? [])].sort().join(',')}`,
+      )
+      expect(signatures).toEqual([...new Set(signatures)])
+    })
   })
 })

@@ -66,7 +66,7 @@ const text = (t: string, marks: unknown[] = []): Record<string, unknown> => ({
 });
 const mark = (type: string, value: unknown): Record<string, unknown> => ({
   type,
-  attrs: { value, variableRef: null },
+  attrs: { value, tokenRef: null },
 });
 const listItem = (paragraphs: unknown[]): Record<string, unknown> => ({
   type: 'list_item',

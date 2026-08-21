@@ -64,10 +64,32 @@ function createSearchRoot<Element>(matches: readonly Element[]): {
 
 test("accessible-name transport is ARIA on web and an escaped title predicate on macOS", () => {
   assert.deepEqual(WDIO_ROOT_TYPE_PROOF, [true, true]);
-  assert.equal(
-    selectorForAccessibleName(WEB_TARGET, WEB_CHROMIUM_PROFILE, "O'Brien"),
-    "aria/O'Brien",
+  const web = selectorForAccessibleName(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    "O'Brien",
   );
+  // Every WAI-ARIA naming route WDIO's own `aria/` expansion asks about, asked
+  // here instead. An apostrophe is ordinary, because the literal is
+  // double-quoted.
+  for (const clause of [
+    './/*[@aria-labelledby][@aria-labelledby=(//*[normalize-space(text()) = "O\'Brien"]/@id)]',
+    './/*[@aria-describedby][@aria-describedby=(//*[normalize-space(text()) = "O\'Brien"]/@id)]',
+    './/*[@aria-label = "O\'Brien"]',
+    './/input[@id = (//label[normalize-space() = "O\'Brien"]/@for)]',
+    './/textarea[@id = (//label[normalize-space() = "O\'Brien"]/@for)]',
+    './/input[ancestor::label[normalize-space(text()) = "O\'Brien"]]',
+    './/textarea[ancestor::label[normalize-space(text()) = "O\'Brien"]]',
+    './/input[@placeholder="O\'Brien"]',
+    './/textarea[@placeholder="O\'Brien"]',
+    './/input[@aria-placeholder="O\'Brien"]',
+    './/textarea[@aria-placeholder="O\'Brien"]',
+    './/*[not(self::label)][@title="O\'Brien"]',
+    './/img[@alt="O\'Brien"]',
+    './/*[not(self::label)][normalize-space(text()) = "O\'Brien"]',
+  ]) {
+    assert.ok(web.includes(clause), clause);
+  }
   assert.equal(
     selectorForAccessibleName(
       MACOS_TARGET,
@@ -75,6 +97,47 @@ test("accessible-name transport is ARIA on web and an escaped title predicate on
       "Folder \\ O'Brien\nnext\trow\rcarriage\bback\fpage",
     ),
     "-ios predicate string:title == 'Folder \\\\ O\\'Brien\\nnext\\trow\\rcarriage\\bback\\fpage'",
+  );
+});
+
+/**
+ * The clause this pins is the one that killed a spec file. WDIO's `aria/`
+ * expansion asks the aria-labelledby question as
+ * `.//*[@aria-labelledby=(//*[normalize-space(text()) = "X"]/@id)]`, which walks
+ * every element in the document and re-runs a whole-document scan inside the
+ * predicate for each one — 444ms a lookup on this editor's DOM, and eventually
+ * one such command the driver never answered at all, taking the BiDi session
+ * with it. Testing for the attribute FIRST cannot change the answer (an empty
+ * node-set compares false to anything), and it is the difference between
+ * thousands of candidates and the one element that carries the attribute.
+ */
+test("the aria-labelledby and aria-describedby clauses filter by the attribute before comparing", () => {
+  const web = selectorForAccessibleName(WEB_TARGET, WEB_CHROMIUM_PROFILE, "X");
+
+  for (const relation of ["aria-labelledby", "aria-describedby"]) {
+    assert.ok(
+      web.includes(
+        `.//*[@${relation}][@${relation}=(//*[normalize-space(text()) = "X"]/@id)]`,
+      ),
+      relation,
+    );
+    // …and never the unguarded form, whichever order the clauses are written in.
+    assert.ok(
+      !web.includes(
+        `.//*[@${relation}=(//*[normalize-space(text()) = "X"]/@id)]`,
+      ),
+      relation,
+    );
+  }
+});
+
+test("a web name carrying the quote its XPath is written with is refused, not mangled", () => {
+  // `aria/` interpolated the name raw, so `Say "hi"` silently became a selector
+  // that meant something else. Every clause is now quoted through one guard.
+  assert.throws(
+    () =>
+      selectorForAccessibleName(WEB_TARGET, WEB_CHROMIUM_PROFILE, 'Say "hi"'),
+    /double quote/i,
   );
 });
 
@@ -103,7 +166,13 @@ test("findAllByAccessibleName returns every match from the supplied scope", asyn
     ),
     [first, second],
   );
-  assert.deepEqual(selectors, ["aria/Movable rectangle"]);
+  assert.deepEqual(selectors, [
+    selectorForAccessibleName(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      "Movable rectangle",
+    ),
+  ]);
 });
 
 test("findUniqueByAccessibleName returns the sole scoped match", async () => {
@@ -337,11 +406,12 @@ test("waitForUniqueByAccessibleName retries a zero-match name until it materiali
     only,
   );
   // Polled the SAME accessible-name selector each retry.
-  assert.deepEqual(recording.selectors, [
-    "aria/Late control",
-    "aria/Late control",
-    "aria/Late control",
-  ]);
+  const polled = selectorForAccessibleName(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    "Late control",
+  );
+  assert.deepEqual(recording.selectors, [polled, polled, polled]);
 });
 
 test("waitForUniqueByAccessibleName treats a stale-element lookup error as retryable", async () => {

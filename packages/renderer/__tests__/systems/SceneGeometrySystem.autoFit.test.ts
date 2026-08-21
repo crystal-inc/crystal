@@ -3,7 +3,7 @@
  *
  * Formerly ComponentSetResizer (componentSet-only). Now gates on the engine
  * predicate `isAutoFittingContainer(node)`, which ORs the node-type flag
- * (group: `parenting.autoFitsToChildren`) with the auto-fitting component marker
+ * (groupId: `parenting.autoFitsToChildren`) with the auto-fitting component marker
  * (componentSet). Both refit here — a group hugs its content TIGHT (no padding),
  * a componentSet uses the padding declared by its Engine component config.
  */

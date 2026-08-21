@@ -18,11 +18,11 @@ export interface CreationPropertyCaptureContext {
         readonly components: ComponentIndexReader;
       }
     | null;
-  isVariableResolvable(reference: string): boolean;
+  isTokenResolvable(reference: string): boolean;
 }
 
-function isVariableResolvable(doc: WorkspaceDoc, reference: string): boolean {
-  const store = doc.variableStore;
+function isTokenResolvable(doc: WorkspaceDoc, reference: string): boolean {
+  const store = doc.tokenStore;
   if (!store) return false;
   try {
     return store.resolve(reference).kind === 'Resolved';
@@ -39,8 +39,8 @@ export function createCreationPropertyCaptureContext(
   return {
     graph,
     resolution: { pageId: page.id, components: doc.componentIndex },
-    isVariableResolvable: (reference) =>
-      isVariableResolvable(doc, reference),
+    isTokenResolvable: (reference) =>
+      isTokenResolvable(doc, reference),
   };
 }
 
@@ -55,7 +55,7 @@ export function currentCreationPropertyCaptureContext(): CreationPropertyCapture
   return {
     graph,
     resolution: null,
-    isVariableResolvable: () => false,
+    isTokenResolvable: () => false,
   };
 }
 
@@ -90,9 +90,9 @@ export function currentCreationPropertyNodes(
   return context ? creationPropertyNodes(targets, context) : [];
 }
 
-export function isCurrentVariableResolvable(reference: string): boolean {
+export function isCurrentTokenResolvable(reference: string): boolean {
   return (
-    currentCreationPropertyCaptureContext()?.isVariableResolvable(reference) ??
+    currentCreationPropertyCaptureContext()?.isTokenResolvable(reference) ??
     false
   );
 }

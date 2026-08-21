@@ -15,7 +15,12 @@ import {
   type WaitObservation,
 } from '../core/wait.ts';
 import { createEditorCanvas, type CanvasHarness } from './canvas.ts';
+import {
+  createContextMenu,
+  type ContextMenuHarness,
+} from './contextMenu.ts';
 import { createCreationActions, type CreationActions } from './creation.ts';
+import { createDialog, type DialogHarness } from './dialog.ts';
 import { createEditorHandle, type EditorHandle } from './handles.ts';
 import { createLayerActions, type LayerPath } from './layers.ts';
 import {
@@ -37,10 +42,17 @@ import { createTextEditor, type TextEditorHarness } from './text.ts';
 
 export interface EditorHarness extends CreationActions {
   readonly canvas: CanvasHarness;
+  readonly contextMenu: ContextMenuHarness;
   readonly text: TextEditorHarness;
   node(name: string): Promise<EditorNode>;
   handle(name: string): Promise<EditorHandle>;
   property(name: string): Promise<PropertyControl>;
+  /**
+   * The open dialog with this accessible name, as a place to look controls up
+   * IN — for when the app shows one name twice at once and the document-scoped
+   * `property` above can only call that an ambiguity.
+   */
+  dialog(title: string): DialogHarness;
   appearance(kind: AppearanceCollectionKind): AppearanceCollectionControl;
   selectLayerPath(path: LayerPath): Promise<void>;
   renameSelectedLayer(name: string): Promise<void>;
@@ -143,6 +155,7 @@ export function createEditor(
   const pageActions = createPageActions(target, automationProfile, input);
   return Object.freeze({
     canvas,
+    contextMenu: createContextMenu(target, automationProfile, input),
     text: createTextEditor(target, automationProfile, input),
     ...createCreationActions(target, automationProfile, input, canvas),
     node: (name: string) =>
@@ -151,6 +164,8 @@ export function createEditor(
       createEditorHandle(target, automationProfile, input, name),
     property: (name: string) =>
       createPropertyControl(target, automationProfile, input, name),
+    dialog: (title: string) =>
+      createDialog(target, automationProfile, input, title),
     appearance: (kind: AppearanceCollectionKind) =>
       createAppearanceCollectionControl(target, automationProfile, input, kind),
     ...createLayerActions(target, automationProfile, input),

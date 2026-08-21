@@ -11,6 +11,9 @@ describe('createColorPickerAnchor', () => {
     vi.spyOn(panel, 'getBoundingClientRect').mockImplementation(() => panelRect);
 
     const anchor = createColorPickerAnchor(trigger, panel);
+    // A sidecar boundary means a VIRTUAL anchor, not the trigger element —
+    // narrowing here is what lets the `contextElement` read below typecheck.
+    if (anchor instanceof HTMLElement) throw new Error('expected a virtual anchor');
     expect(anchor.getBoundingClientRect()).toMatchObject({ x: 590, y: 240 });
 
     triggerRect = new DOMRect(720, 310, 18, 18);

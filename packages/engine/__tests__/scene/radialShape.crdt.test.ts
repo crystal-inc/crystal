@@ -162,7 +162,7 @@ describe('radialShape — undo', () => {
   });
 });
 
-describe('radialShape — variable bindings on radial params + corner radius / smoothing', () => {
+describe('radialShape — token bindings on radial params + corner radius / smoothing', () => {
   it('carries + round-trips + clones valueSources bindings targeting radial params, cornerRadius, and cornerSmoothing', () => {
     const { graph } = freshGraph();
     const node = createNode('star', {

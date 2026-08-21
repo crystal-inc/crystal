@@ -25,7 +25,7 @@ import {
 } from '@repo/ui-kit/icons';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 /** Per-side stroke-width inputs, ordered + iconed to mirror the padding grid

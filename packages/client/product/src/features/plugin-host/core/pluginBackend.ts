@@ -10,7 +10,7 @@ import type {
   NodeComponents,
 } from '@repo/engine/nodes';
 import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
-import { createVariableId } from '@repo/engine/variables';
+import { createTokenId } from '@repo/engine/tokens';
 import {
   generateId,
   isUniformValue,
@@ -433,27 +433,29 @@ function createCrystalSurface(
     },
     createVariableSet: async ({ name }) => {
       const setId = generateId();
-      const result = await getActions().createVariableSet({
-        set: { id: setId, name, variables: {} },
+      const result = await getActions().createTokenSet({
+        set: { id: setId, name, tokens: {} },
       });
       return result.ok
         ? { ok: true, data: { setId } }
         : { ok: false, error: result.error };
     },
     createVariable: async ({ setId, name, value }) => {
-      const variableId = createVariableId();
-      const result = await getActions().setVariable({
+      const tokenId = createTokenId();
+      const result = await getActions().setToken({
         setId,
-        variableId,
+        tokenId,
         path: name,
-        variable: {
+        token: {
           name,
           type: value.type,
           value: { type: value.type, source: String(value.value) },
         },
       });
       return result.ok
-        ? { ok: true, data: { variableId: String(variableId) } }
+        // `variableId` is the SDK's response field, not ours — the
+        // `createVariable` contract is the universal plugin API's.
+        ? { ok: true, data: { variableId: String(tokenId) } }
         : { ok: false, error: result.error };
     },
     insertNode: (input) => {

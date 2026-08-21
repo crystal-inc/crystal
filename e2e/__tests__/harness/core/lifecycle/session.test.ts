@@ -19,7 +19,8 @@ import {
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
 } from '../../../../harness/core/runtime/automationProfile.ts';
-import { noopPointerInput } from '../input/_fakeInput.ts';
+import { noopPointerInput, isPointerAimQuestion, UNOBSTRUCTED_AIM } from '../input/_fakeInput.ts';
+import { webNameSelector } from '../accessibility/_fakeAccessibility.ts';
 
 /**
  * The launcher as it really sits on screen: inside the app window, clear of the
@@ -32,7 +33,8 @@ const LAUNCHER_RECT = { x: 620, y: 430, width: 200, height: 44 } as const;
 const LAUNCHER = {
   elementId: 'reset-launcher',
   async scrollIntoView() {},
-  async execute() {
+  async execute(_script: unknown, question?: unknown) {
+    if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
     return JSON.stringify(LAUNCHER_RECT);
   },
 } as const;
@@ -54,8 +56,12 @@ const STORAGE_RESET_STATUS = {
  * primitive emits. It answers the accessible-name lookup + control click that
  * `reset` performs so the whole visible-launcher path is observable per target.
  */
-function installSessionBrowser(): { readonly log: string[] } {
+function installSessionBrowser(currentUrl = 'http://localhost:5173/'): {
+  readonly log: string[];
+  readonly executedFunctionArgs: unknown[][];
+} {
   const log: string[] = [];
+  const executedFunctionArgs: unknown[][] = [];
   let currentWindow = 'window-1';
   let nextWindow = 2;
   _setGlobal(
@@ -68,7 +74,7 @@ function installSessionBrowser(): { readonly log: string[] } {
       },
       async getUrl() {
         log.push('getUrl');
-        return 'http://localhost:5173/';
+        return currentUrl;
       },
       async getWindowHandle() {
         log.push('getWindowHandle');
@@ -150,17 +156,30 @@ function installSessionBrowser(): { readonly log: string[] } {
       async inputReleaseActions() {
         log.push('inputReleaseActions');
       },
-      async execute(script: string) {
+      // The log records NAMED commands. Bringing a control into view travels
+      // the same channel as a FUNCTION — it asks the document to scroll rather
+      // than firing a wheel — and is not a command this log is about.
+      async execute(
+        script: string | ((...args: never[]) => unknown),
+        ...args: unknown[]
+      ) {
+        if (typeof script === 'function') {
+          executedFunctionArgs.push(args);
+          return undefined;
+        }
         log.push(`execute:${script}`);
+        return undefined;
       },
     },
     false,
   );
-  return { log };
+  return { log, executedFunctionArgs };
 }
 
 test('web session launch/reload/close use the SPA entry point without replacing the session', async () => {
-  const { log } = installSessionBrowser();
+  const { log, executedFunctionArgs } = installSessionBrowser(
+    'http://localhost:5173/editor/e2e-workspace',
+  );
   const session = createSession(
     WEB_TARGET,
     WEB_CHROMIUM_PROFILE,
@@ -173,11 +192,13 @@ test('web session launch/reload/close use the SPA entry point without replacing 
 
   assert.deepEqual(log, [
     'url:/',
+    'getUrl',
     'url:/',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
     'deleteSession',
   ]);
+  assert.deepEqual(executedFunctionArgs, [['/editor/e2e-workspace']]);
 });
 
 test('Mac2 launch relaunches, but current-session reload preserves driver and native boot', async () => {
@@ -217,7 +238,7 @@ test('embedded current-session reload also preserves driver and native boot', as
     'runtimeIdentity',
     'reloadMainWebview',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
     'runtimeIdentity',
   ]);
 });
@@ -241,13 +262,13 @@ test('application recovery navigates web and relaunches both native profiles', a
   assert.deepEqual(log, [
     'url:/',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
     'reloadSession',
     'waitUntil',
     "$$:-ios predicate string:title == 'E2E reset status'",
     'reloadSession',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
   ]);
 });
 
@@ -270,7 +291,7 @@ test('web fresh session replaces the old tab with a new sessionStorage context',
     'closeWindow:window-1',
     'switchToWindow:window-2',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
   ]);
 });
 
@@ -328,12 +349,12 @@ test('web reset restarts to the picker then rebuilds the workspace through its v
   assert.deepEqual(log, [
     'url:/',
     'waitUntil',
-    '$$:aria/Clear E2E application storage',
+    `$$:${webNameSelector('Clear E2E application storage')}`,
     'browsingContextGetTree',
     'inputPerformActions',
     'inputReleaseActions',
     'waitUntil',
-    '$$:aria/E2E application storage reset status',
+    `$$:${webNameSelector('E2E application storage reset status')}`,
     'getWindowHandle',
     'getUrl',
     'newWindow:http://localhost:5173/',
@@ -342,14 +363,14 @@ test('web reset restarts to the picker then rebuilds the workspace through its v
     'closeWindow:window-1',
     'switchToWindow:window-2',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
     'waitUntil',
-    '$$:aria/Open E2E workspace',
+    `$$:${webNameSelector('Open E2E workspace')}`,
     'browsingContextGetTree',
     'inputPerformActions',
     'inputReleaseActions',
     'waitUntil',
-    '$$:aria/E2E reset status',
+    `$$:${webNameSelector('E2E reset status')}`,
   ]);
 });
 
@@ -395,6 +416,8 @@ test('embedded reset clears persisted state, replaces the app context, and uses 
 
   assert.ok(log.includes('reloadSession'));
   assert.ok(!log.some((entry) => entry.startsWith('url:')));
-  assert.ok(log.includes('$$:aria/Clear E2E application storage'));
-  assert.ok(log.includes('$$:aria/Open E2E workspace'));
+  assert.ok(
+    log.includes(`$$:${webNameSelector('Clear E2E application storage')}`),
+  );
+  assert.ok(log.includes(`$$:${webNameSelector('Open E2E workspace')}`));
 });

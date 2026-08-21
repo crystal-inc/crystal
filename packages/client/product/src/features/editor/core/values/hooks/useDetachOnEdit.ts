@@ -4,10 +4,10 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 
 /**
- * Hook that returns a detach function for auto-detaching variable bindings
+ * Hook that returns a detach function for auto-detaching token bindings
  * when user manually edits a property value.
  *
  * Usage in property sections:
@@ -29,9 +29,9 @@ export function useDetachOnEdit(nodeId: string) {
   return useCallback(
     (target: BindingTarget) => {
       if (getBindingForTarget(bindings, target)) {
-        runWorkspaceAction(doc, 'Unbind variable', () => {
+        runWorkspaceAction(doc, 'Unbind token', () => {
           clearBindingAt(nodeId, target);
-        }).catch((e) => console.error('Unbind variable failed:', e));
+        }).catch((e) => console.error('Unbind token failed:', e));
       }
     },
     [bindings, nodeId, doc],

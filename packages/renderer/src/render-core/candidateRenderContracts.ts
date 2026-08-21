@@ -1,11 +1,11 @@
 import type {
-  NativeSceneResourceBundleV1,
-  NativeSceneSnapshotV3,
+  NativeSceneResourceBundleV2,
+  NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 
 export interface CanonicalMaterializationForRenderV1 {
-  readonly snapshot: NativeSceneSnapshotV3;
-  readonly resources: NativeSceneResourceBundleV1;
+  readonly snapshot: NativeSceneSnapshotV4;
+  readonly resources: NativeSceneResourceBundleV2;
   readonly snapshotHash: string;
 }
 

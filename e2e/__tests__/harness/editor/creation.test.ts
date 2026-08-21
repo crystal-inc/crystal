@@ -17,6 +17,7 @@ import {
   selectFramePreset,
 } from '../../../harness/editor/creation.ts';
 import type { CanvasHarness } from '../../../harness/editor/canvas.ts';
+import { webNameSelector } from '../core/accessibility/_fakeAccessibility.ts';
 
 /**
  * The accessibility bridge does not activate a menu item by name — the menu
@@ -81,7 +82,7 @@ test('frame preset selection activates the one button with the exact visible nam
     'browser',
     {
       async $$(selector: string) {
-        if (selector === 'aria/Create Frame') {
+        if (selector === webNameSelector('Create Frame')) {
           return [{ elementId: 'create-frame-heading' }];
         }
         assert.equal(selector, 'button');

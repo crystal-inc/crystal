@@ -10,6 +10,7 @@ import {
   setEffectItem,
   setFillItem,
 } from '../../specs/editor/components/instance-property-overrides/_instancePropertyOverridesTestKit.ts';
+import { webNameSelector } from '../harness/core/accessibility/_fakeAccessibility.ts';
 
 function asHarness(value: unknown): Harness {
   return value as Harness;
@@ -153,7 +154,7 @@ test('effect numeric edits reopen details after a color edit remounts the row', 
     'browser',
     {
       async $$(selector: string) {
-        assert.equal(selector, 'aria/Hex color');
+        assert.equal(selector, webNameSelector('Hex color'));
         return [];
       },
     },

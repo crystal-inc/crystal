@@ -1,16 +1,47 @@
 import { nodeSceneTargets } from '@repo/engine/scene';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import {
+  getCurrentDoc,
+  subscribeCurrentDoc,
+} from '@/features/editor/core/engine/currentDoc';
+import {
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
 import { focusBounds } from '@/features/editor/core/operations/interactive/focusBounds';
 import { focusNodes } from '@/features/editor/core/operations/interactive/focusNodes';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { editorPreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
 import { applyDraftCandidate } from './applyDraftCandidate';
 import { createDraftGateway } from './draftGateway';
+import { createLocalSceneDraftProjection } from './localSceneDraftProjection';
 import type { LiveDraftDependenciesV1 } from './liveDraftRun';
 import { resolveDraftPage } from './resolveDraftPage';
 import { slotColumnPlacement } from './slotPlacement';
+
+function currentDraftCommitTarget() {
+  const doc = getCurrentDoc();
+  if (doc === null) return null;
+  try {
+    return Object.freeze({ doc, page: resolveDraftPage(doc) });
+  } catch {
+    return null;
+  }
+}
+
+function subscribeDraftTarget(listener: () => void): () => void {
+  const unsubscribeDoc = subscribeCurrentDoc(listener);
+  const unsubscribeScene = subscribeCurrentLocalScene(listener);
+  const unsubscribePage = useActivePageStore.subscribe((state, previous) => {
+    if (state.activePageId !== previous.activePageId) listener();
+  });
+  return () => {
+    unsubscribeDoc();
+    unsubscribeScene();
+    unsubscribePage();
+  };
+}
 
 /**
  * What the live-draft run is wired to in the product.
@@ -28,12 +59,27 @@ function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
   return {
     gateway: createDraftGateway(),
     getLocalScene: getCurrentLocalScene,
-    getDoc: getCurrentDoc,
+    getCommitTarget: currentDraftCommitTarget,
     getSlotPlacement: () => slotColumnPlacement(requireGraph()),
-    applyCandidate: ({ doc, candidate, placement }) =>
+    projection: createLocalSceneDraftProjection({
+      getTarget: () => {
+        const target = currentDraftCommitTarget();
+        const localScene = getCurrentLocalScene();
+        return target === null || localScene === null
+          ? null
+          : Object.freeze({
+              doc: target.doc,
+              localScene,
+              sourcePage: target.page,
+            });
+      },
+      subscribeTarget: subscribeDraftTarget,
+      fonts: editorPreviewFontSource,
+    }),
+    applyCandidate: ({ doc, page, candidate, placement }) =>
       applyDraftCandidate({
         doc,
-        page: resolveDraftPage(doc),
+        page,
         candidate,
         placement,
         // The editor's own residency path, which is where the real Inter bytes are. The candidate

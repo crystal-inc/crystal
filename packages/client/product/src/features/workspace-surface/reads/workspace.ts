@@ -7,7 +7,7 @@ export function createWorkspaceReads(doc: WorkspaceDoc) {
       const meta = doc.ydoc.getMap<unknown>('meta');
       const workspaceId = (meta.get('workspaceId') as string | undefined) ?? '';
       const workspaceName = (meta.get('workspaceName') as string | undefined) ?? 'Untitled';
-      const baseFontSize = doc.variableStore.getBaseFontSize();
+      const baseFontSize = doc.tokenStore.getBaseFontSize();
       return { workspaceId, workspaceName, baseFontSize };
     },
   };

@@ -103,7 +103,14 @@ describe('buildFrontierRenderCorpus', () => {
     });
 
     const text = nodes.get('Typography: mixed runs');
-    const paragraphs = text?.components.text?.doc.content ?? [];
+    const paragraphs = (text?.components.text?.doc.content ?? []) as ReadonlyArray<{
+      readonly content?: ReadonlyArray<{
+        readonly marks?: ReadonlyArray<{
+          readonly type: string;
+          readonly attrs?: { readonly value?: unknown };
+        }>;
+      }>;
+    }>;
     const runs = paragraphs.flatMap((paragraph) => paragraph.content ?? []);
     const runStyles = runs.map((run) =>
       Object.fromEntries(

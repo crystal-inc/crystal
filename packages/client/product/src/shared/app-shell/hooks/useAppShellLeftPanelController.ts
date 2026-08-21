@@ -10,19 +10,19 @@ import {
 } from '../metrics';
 
 interface AppShellLeftPanelControllerOptions {
-  defaultWidth?: number;
+  defaultSize?: number;
   persistence?: PanelPersistence;
 }
 
 export function useAppShellLeftPanelController({
-  defaultWidth = NAVIGATION_PANEL_DEFAULT_WIDTH,
+  defaultSize = NAVIGATION_PANEL_DEFAULT_WIDTH,
   persistence,
 }: AppShellLeftPanelControllerOptions = {}) {
   return usePanelController({
     side: 'left',
-    defaultWidth,
-    minWidth: SIDEBAR_MIN_WIDTH,
-    maxWidth: SIDEBAR_MAX_WIDTH,
+    defaultSize,
+    minSize: SIDEBAR_MIN_WIDTH,
+    maxSize: SIDEBAR_MAX_WIDTH,
     offset: SIDEBAR_OFFSET,
     persistence,
   });

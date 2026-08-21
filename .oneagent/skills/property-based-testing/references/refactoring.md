@@ -61,15 +61,15 @@ function handleDrop(event: DragEvent, graph: SceneGraph): void {
 
 ```ts
 // BEFORE — only export
-export function serializeVariableStore(store: VariableStore): SerializedVariableStore {
+export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
   // ...
 }
 
 // AFTER — parse also, roundtrip testable
-export function serializeVariableStore(store: VariableStore): SerializedVariableStore {
+export function serializeTokenStore(store: TokenStore): SerializedTokenStoreV1 {
   // ...
 }
-export function deserializeVariableStore(data: SerializedVariableStore): VariableStore {
+export function deserializeTokenStore(data: SerializedTokenStoreV1): TokenStore {
   // ...
 }
 ```
@@ -132,9 +132,9 @@ function pathFor(...parts: string[]): string {
 }
 
 // AFTER — structured + render/parse pair
-export type VariablePath = readonly string[];
-export const renderPath = (p: VariablePath): string => p.filter((s) => s.length > 0).join('.');
-export const parsePath = (s: string): VariablePath => s.split('.').filter((s) => s.length > 0);
+export type TokenPath = readonly string[];
+export const renderPath = (p: TokenPath): string => p.filter((s) => s.length > 0).join('.');
+export const parsePath = (s: string): TokenPath => s.split('.').filter((s) => s.length > 0);
 // Now roundtrip testable: parsePath(renderPath(p)) === p (for normalized p)
 ```
 
@@ -144,12 +144,12 @@ export const parsePath = (s: string): VariablePath => s.split('.').filter((s) =>
 
 ```ts
 // BEFORE — only a checker
-canBindVariable(variable, target);
+canBindToken(token, target);
 
 // AFTER — export an arbitrary of valid pairs
-export const arbValidVariableBinding = fc
-  .tuple(arbVariable(), arbBindingTarget())
-  .filter(([v, t]) => canBindVariable(v, t));
+export const arbValidTokenBinding = fc
+  .tuple(arbToken(), arbBindingTarget())
+  .filter(([v, t]) => canBindToken(v, t));
 // Property: any valid (v, t) actually binds without throwing.
 ```
 

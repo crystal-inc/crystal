@@ -15,7 +15,7 @@ function TestPanelProvider({
   const value: PanelContextValue = {
     state: {
       collapsed,
-      width: 240,
+      size: 240,
       side: 'left',
       offset: 8,
       topOffset: 8,
@@ -25,8 +25,8 @@ function TestPanelProvider({
       resize: () => undefined,
     },
     meta: {
-      minWidth: 200,
-      maxWidth: 600,
+      minSize: 200,
+      maxSize: 600,
     },
   };
   return <Panel.Provider {...value}>{children}</Panel.Provider>;

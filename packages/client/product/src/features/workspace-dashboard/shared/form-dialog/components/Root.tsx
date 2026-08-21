@@ -22,7 +22,6 @@ export function FormDialogRoot({
       onClose={onClose}
       ariaLabel={ariaLabel}
       closeOnOutsideClick={closeOnOutsideClick}
-      glass={false}
       className='w-[440px] max-w-[calc(100vw-2rem)] p-0'
     >
       <form onSubmit={onSubmit}>{children}</form>

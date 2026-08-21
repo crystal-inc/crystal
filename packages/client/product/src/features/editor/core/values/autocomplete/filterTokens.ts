@@ -1,33 +1,50 @@
-import type { VariableType, MaterializedVariableSet, Variable } from '@repo/engine/variables';
-
-export interface VariableMatch {
+import { type BindingTarget, type TokenType, type MaterializedTokenSet, type Token, propertyTargetForBindingTarget, TOKEN_DOMAIN } from '@repo/engine/tokens';
+export interface TokenMatch {
   path: string;
   setName: string;
-  variable: Variable;
+  token: Token;
 }
 
-/** Filter variables across all sets by query, compatible types, and excluded paths. */
-export function filterVariables(
-  sets: ReadonlyMap<string, MaterializedVariableSet>,
+/** Canonical autocomplete matrix for a concrete Property target. */
+export function compatibleTokenTypesForTarget(
+  target: BindingTarget,
+): readonly TokenType[] {
+  return (
+    TOKEN_DOMAIN.forProperty(propertyTargetForBindingTarget(target))?.types ??
+    []
+  );
+}
+
+/** Filter tokens across all sets by query, compatible types, and excluded paths. */
+export function filterTokens(
+  sets: ReadonlyMap<string, MaterializedTokenSet>,
   options: {
     query?: string;
-    compatibleTypes?: VariableType[];
+    compatibleTypes?: TokenType[];
+    allowedPaths?: ReadonlySet<string>;
     excludePath?: string;
     limit?: number;
   },
-): VariableMatch[] {
+): TokenMatch[] {
   const lower = options.query?.toLowerCase() ?? '';
-  const results: VariableMatch[] = [];
+  const results: TokenMatch[] = [];
 
   for (const [, set] of sets) {
-    for (const variable of set.variables.values()) {
-      const path = variable.path ?? variable.name;
+    for (const token of set.tokens.values()) {
+      const path = token.path ?? token.name;
       if (path === options.excludePath) continue;
-      if (options.compatibleTypes && !options.compatibleTypes.includes(variable.type)) continue;
+      if (options.allowedPaths && !options.allowedPaths.has(path)) continue;
+      if (
+        options.compatibleTypes &&
+        !options.compatibleTypes.includes(token.type)
+      )
+        continue;
       if (lower && !path.toLowerCase().includes(lower)) continue;
-      results.push({ path, setName: set.name, variable });
+      results.push({ path, setName: set.name, token });
     }
   }
 
-  return options.limit !== undefined ? results.slice(0, options.limit) : results;
+  return options.limit !== undefined
+    ? results.slice(0, options.limit)
+    : results;
 }

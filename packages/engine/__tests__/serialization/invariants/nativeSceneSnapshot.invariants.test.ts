@@ -286,7 +286,7 @@ describe('Native scene serialization properties', () => {
         }),
         (ids, bytes) => {
           const created = createNativeSceneResourceBundle({
-            schemaVersion: 1,
+            schemaVersion: 2,
             fonts: ids.map((id) => ({
               id,
               family: id,
@@ -301,25 +301,25 @@ describe('Native scene serialization properties', () => {
               height: 1,
               bytes,
             })),
-            variableSets:
+            tokenSets:
               ids.length > 0
                 ? [
                     {
                       id: 'generated-set',
                       name: 'Generated',
-                      variables: {
+                      tokens: {
                         [ids[0]!]: {
                           name: ids[0]!,
-                          type: 'string' as const,
-                          value: { type: 'string' as const, source: ids[0]! },
+                          type: 'fontFamily' as const,
+                          value: { type: 'fontFamily' as const, source: ids[0]! },
                         },
                       },
                     },
                   ]
                 : [],
-            variableModes: [],
-            variableCollections: [],
-            activeVariableModes: [],
+            themes: [],
+            themeGroups: [],
+            activeThemes: [],
           });
           const input = JSON.parse(JSON.stringify(created));
           const decoded = decodeNativeSceneResourceBundle(input);
@@ -713,23 +713,29 @@ describe('Native scene serialization properties', () => {
     );
   });
 
-  it('rejects invalid variable source grammar and unresolved generated references', () => {
+  it('rejects invalid token source grammar and unresolved generated references', () => {
+    // `100%-10` used to sit in this list. It is legal arithmetic now that the
+    // evaluator reads units (it is `1 - 10`), so asserting it is rejected would
+    // pin the workaround rather than the rule. `16pt * 2` replaces it and makes
+    // the same point more sharply: the unit is UNKNOWN, so it survives
+    // normalization, reaches the evaluator as a bare identifier, and is
+    // refused there.
     const invalidSourceArb = fc.oneof(
-      fc.constantFrom('', 'not-a-number', '{unclosed', '100%-10'),
+      fc.constantFrom('', 'not-a-number', '{unclosed', '16pt * 2'),
       idArb.map((path) => `{missing.${path}}`),
     );
     fc.assert(
       fc.property(invalidSourceArb, (source) => {
         expect(() =>
           createNativeSceneResourceBundle({
-            schemaVersion: 1,
+            schemaVersion: 2,
             fonts: [],
             images: [],
-            variableSets: [
+            tokenSets: [
               {
                 id: 'set',
                 name: 'Set',
-                variables: {
+                tokens: {
                   generated: {
                     name: 'Generated',
                     type: 'number',
@@ -738,11 +744,11 @@ describe('Native scene serialization properties', () => {
                 },
               },
             ],
-            variableModes: [],
-            variableCollections: [],
-            activeVariableModes: [],
+            themes: [],
+            themeGroups: [],
+            activeThemes: [],
           }),
-        ).toThrow(/source|reference|variable|parse/i);
+        ).toThrow(/source|reference|token|parse/i);
       }),
       { numRuns: 100 },
     );

@@ -35,13 +35,14 @@ import {
   applyListKindAtScope,
 } from '@/features/editor/core/text/applyTextEdit';
 import type { ListKind } from '@repo/engine/nodes';
-import type { BindingTarget } from '@repo/engine/variables';
+import type { BindingTarget } from '@repo/engine/tokens';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
 import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
 import { createSetPropertyIntent } from '@repo/engine/operations';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 import { PROPERTY_TARGET } from '../propertyTargets';
+import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
 
 interface ToggleOption<T extends string> {
   value: T;
@@ -216,7 +217,7 @@ const TEXT_PARAGRAPH_PROPERTY = {
  *    value passed to inputs.
  *  - Writes fan out to all selected nodes via the canonical mark / paragraph
  *    ops (which accept `nodeIds[]`) and semantic intents for container fields.
- *  - Variable binding affordances target the first selected id — same
+ *  - Token binding affordances target the first selected id — same
  *    convention as `TransformInputs` (single-node binding picker, multi-node
  *    detach is a known follow-up across the whole property panel).
  */
@@ -372,39 +373,63 @@ export function TextInputs({
     >
       <Properties.Stack>
         <Properties.Field>
-          <FontPicker
-            value={fontFamilyValue}
-            mixed={isMixed(fontFamily)}
-            onChange={(v) => {
-              const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
-              detach(FONT_FAMILY_TARGET);
-              mark('fontFamily', v);
-              // Preload the (new family, current weight) tuple — MIXED weight
-              // falls back to 400 because there's no single tuple to preload;
-              // the per-weight load fires when the user touches that select.
-              ensureCanvasFont(v, weight);
-            }}
-          />
+          <div className='group flex min-w-0 items-center gap-1'>
+            <div className='min-w-0 flex-1'>
+              <FontPicker
+                value={fontFamilyValue}
+                mixed={isMixed(fontFamily)}
+                onChange={(v) => {
+                  const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
+                  detach(FONT_FAMILY_TARGET);
+                  mark('fontFamily', v);
+                  // Preload the (new family, current weight) tuple — MIXED weight
+                  // falls back to 400 because there's no single tuple to preload;
+                  // the per-weight load fires when the user touches that select.
+                  ensureCanvasFont(v, weight);
+                }}
+              />
+            </div>
+            {firstId && (
+              <TokenBindTrigger
+                nodeId={firstId}
+                target={FONT_FAMILY_TARGET}
+                binding={getBindingForTarget(bindings, FONT_FAMILY_TARGET)}
+                ariaLabel='Token binding: Font family'
+              />
+            )}
+          </div>
         </Properties.Field>
         <Properties.Field>
           <Properties.Grid>
-            <Select
-              aria-label='Font weight'
-              value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
-              onChange={(v) => {
-                if (v === MIXED_SENTINEL) return;
-                detach(FONT_WEIGHT_TARGET);
-                mark('fontWeight', Number(v));
-                if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
-                  ensureCanvasFont(fontFamily, Number(v));
+            <div className='group flex min-w-0 items-center gap-1'>
+              <Select
+                aria-label='Font weight'
+                value={
+                  isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)
                 }
-              }}
-              options={
-                isMixed(fontWeight)
-                  ? [MIXED_OPTION, ...weightOptions]
-                  : weightOptions
-              }
-            />
+                onChange={(v) => {
+                  if (v === MIXED_SENTINEL) return;
+                  detach(FONT_WEIGHT_TARGET);
+                  mark('fontWeight', Number(v));
+                  if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
+                    ensureCanvasFont(fontFamily, Number(v));
+                  }
+                }}
+                options={
+                  isMixed(fontWeight)
+                    ? [MIXED_OPTION, ...weightOptions]
+                    : weightOptions
+                }
+              />
+              {firstId && (
+                <TokenBindTrigger
+                  nodeId={firstId}
+                  target={FONT_WEIGHT_TARGET}
+                  binding={getBindingForTarget(bindings, FONT_WEIGHT_TARGET)}
+                  ariaLabel='Token binding: Font weight'
+                />
+              )}
+            </div>
             <PropertyInput
               nodeId={firstId}
               target={FONT_SIZE_TARGET}
@@ -465,28 +490,51 @@ export function TextInputs({
           <>
             <Properties.Field>
               <Properties.Row label='Decoration'>
-                <ToggleGroup
-                  label='Decoration'
-                  options={DECORATION_OPTIONS}
-                  value={textDecoration}
-                  onChange={(v) => {
-                    detach(TEXT_DECORATION_TARGET);
-                    mark('textDecoration', v);
-                  }}
-                />
+                <div className='group flex min-w-0 flex-1 items-center gap-1'>
+                  <ToggleGroup
+                    label='Decoration'
+                    options={DECORATION_OPTIONS}
+                    value={textDecoration}
+                    onChange={(v) => {
+                      detach(TEXT_DECORATION_TARGET);
+                      mark('textDecoration', v);
+                    }}
+                  />
+                  {firstId && (
+                    <TokenBindTrigger
+                      nodeId={firstId}
+                      target={TEXT_DECORATION_TARGET}
+                      binding={getBindingForTarget(
+                        bindings,
+                        TEXT_DECORATION_TARGET,
+                      )}
+                      ariaLabel='Token binding: Text decoration'
+                    />
+                  )}
+                </div>
               </Properties.Row>
             </Properties.Field>
             <Properties.Field>
               <Properties.Row label='Case'>
-                <ToggleGroup
-                  label='Case'
-                  options={CASE_OPTIONS}
-                  value={textCase}
-                  onChange={(v) => {
-                    detach(TEXT_CASE_TARGET);
-                    mark('textCase', v);
-                  }}
-                />
+                <div className='group flex min-w-0 flex-1 items-center gap-1'>
+                  <ToggleGroup
+                    label='Case'
+                    options={CASE_OPTIONS}
+                    value={textCase}
+                    onChange={(v) => {
+                      detach(TEXT_CASE_TARGET);
+                      mark('textCase', v);
+                    }}
+                  />
+                  {firstId && (
+                    <TokenBindTrigger
+                      nodeId={firstId}
+                      target={TEXT_CASE_TARGET}
+                      binding={getBindingForTarget(bindings, TEXT_CASE_TARGET)}
+                      ariaLabel='Token binding: Text case'
+                    />
+                  )}
+                </div>
               </Properties.Row>
             </Properties.Field>
             <Properties.Divider />

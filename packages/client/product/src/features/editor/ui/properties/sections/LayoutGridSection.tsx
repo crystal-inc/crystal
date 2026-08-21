@@ -242,7 +242,7 @@ function GridRow({
   );
 }
 
-/** A plain color swatch → picker for the grid tint (no variable binding on grids). */
+/** A plain color swatch → picker for the grid tint (no token binding on grids). */
 function GridColorControl({
   color,
   onChange,

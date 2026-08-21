@@ -173,8 +173,13 @@ export function AutoLayoutDetails({
       {perSidePadding && (
         <Properties.Field>
           <Properties.Grid>
+            {/* Each label is a glyph, so without an `ariaLabel` the field has
+                no accessible name and its Token-binding readout falls back to
+                the internal key — `layout:paddingTop` where a designer says
+                "Padding top". Same gap the whole-layer opacity had. */}
             <PropertyInput
               label={<PaddingTopIcon />}
+              ariaLabel='Padding top'
               value={layout!.paddingTop}
               onChange={setPaddingTop}
               editBinding={paddingTopEdit}
@@ -184,6 +189,7 @@ export function AutoLayoutDetails({
             />
             <PropertyInput
               label={<PaddingRightIcon />}
+              ariaLabel='Padding right'
               value={layout!.paddingRight}
               onChange={setPaddingRight}
               editBinding={paddingRightEdit}
@@ -193,6 +199,7 @@ export function AutoLayoutDetails({
             />
             <PropertyInput
               label={<PaddingBottomIcon />}
+              ariaLabel='Padding bottom'
               value={layout!.paddingBottom}
               onChange={setPaddingBottom}
               editBinding={paddingBottomEdit}
@@ -202,6 +209,7 @@ export function AutoLayoutDetails({
             />
             <PropertyInput
               label={<PaddingLeftIcon />}
+              ariaLabel='Padding left'
               value={layout!.paddingLeft}
               onChange={setPaddingLeft}
               editBinding={paddingLeftEdit}

@@ -6,8 +6,8 @@ import {
   type LineHeightValue,
   type ValueSource,
 } from '@repo/engine/nodes';
-import type { BindingTarget } from '@repo/engine/variables';
-import { VariableBindTrigger } from '@/features/editor/ui/values/binding/VariableBindTrigger';
+import type { BindingTarget } from '@repo/engine/tokens';
+import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
 import type { TextFieldValue } from '../../hooks/useText';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 
@@ -60,11 +60,11 @@ export function LineHeightInput({
         className='flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary'
       />
       {nodeId && target && (
-        <VariableBindTrigger
+        <TokenBindTrigger
           nodeId={nodeId}
           target={target}
           binding={binding}
-          ariaLabel="Variable binding: Line height"
+          ariaLabel="Token binding: Line height"
         />
       )}
     </InputRow>
