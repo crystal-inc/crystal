@@ -74,7 +74,7 @@ describe('useTextMarkNumberEditBinding', () => {
                   marks: [
                     {
                       type: 'fontSize',
-                      attrs: { value: 16, variableRef: null },
+                      attrs: { value: 16, tokenRef: null },
                     },
                   ],
                 },
@@ -142,7 +142,7 @@ describe('useTextMarkNumberEditBinding', () => {
                 marks: [
                   {
                     type: 'fontSize',
-                    attrs: { value: 16, variableRef: null },
+                    attrs: { value: 16, tokenRef: null },
                   },
                 ],
               },

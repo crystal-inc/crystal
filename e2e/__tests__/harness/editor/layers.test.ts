@@ -14,6 +14,7 @@ import {
   WEB_TARGET,
 } from '../../../harness/core/runtime/target.ts';
 import { createLayerActions } from '../../../harness/editor/layers.ts';
+import { webNameSelector } from '../core/accessibility/_fakeAccessibility.ts';
 
 interface FakeLayer {
   readonly name: string;
@@ -148,8 +149,9 @@ test('macOS Embedded expands a collapsed layer through its visible chevron', asy
   } as WebdriverIO.Element;
   const tree = {
     async $$(selector: string) {
-      if (selector === 'aria/Parent') return [parent];
-      if (selector === 'aria/Child') return childMaterialized ? [child] : [];
+      if (selector === webNameSelector('Parent')) return [parent];
+      if (selector === webNameSelector('Child'))
+        return childMaterialized ? [child] : [];
       return [];
     },
   };
@@ -157,7 +159,7 @@ test('macOS Embedded expands a collapsed layer through its visible chevron', asy
     'browser',
     {
       async $$(selector: string) {
-        return selector === 'aria/Layer tree' ? [tree] : [];
+        return selector === webNameSelector('Layer tree') ? [tree] : [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
         if (await condition()) return true;
@@ -262,9 +264,11 @@ test('renames the selected logical layer through the visible Inspector UI', asyn
     'browser',
     {
       async $$(selector: string) {
-        if (selector === 'aria/Inspector') return [inspector];
-        if (selector === 'aria/Rename selected layer') return [rename];
-        if (selector === 'aria/Node name') return editing ? [layerName] : [];
+        if (selector === webNameSelector('Inspector')) return [inspector];
+        if (selector === webNameSelector('Rename selected layer'))
+          return [rename];
+        if (selector === webNameSelector('Node name'))
+          return editing ? [layerName] : [];
         return [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
@@ -446,10 +450,10 @@ test('waits for the Inspector name control to materialize after entering edit mo
     'browser',
     {
       async $$(selector: string) {
-        if (selector === 'aria/Inspector') return [inspector];
-        if (selector === 'aria/Rename selected layer')
+        if (selector === webNameSelector('Inspector')) return [inspector];
+        if (selector === webNameSelector('Rename selected layer'))
           return editing ? [] : [rename];
-        if (selector !== 'aria/Node name') return [];
+        if (selector !== webNameSelector('Node name')) return [];
         if (!layerNameMaterialized) {
           observedMissingLayerName = true;
           return [];

@@ -27,7 +27,7 @@ function makeParagraphJSON(text: string) {
 function makeTrackedParagraphJSON(text: string) {
   const tracking = textSchema.marks.letterSpacing.create({
     value: { unit: 'percent', value: 5 },
-    variableRef: null,
+    tokenRef: null,
   });
   return textSchema.nodes
     .doc!.create(null, [

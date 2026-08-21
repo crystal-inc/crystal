@@ -2,9 +2,10 @@
  * Canonical top-level Y.Map roots of a workspace document, plus the keys inside
  * its `meta` root and the helpers that BIND / INSPECT those roots.
  *
- * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages, sets,
- * modes, collections, activeModes, setStatuses, editingSessions, images, fonts,
- * pluginData, candidateCommits). This module is the single source of truth for their names, packs
+ * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages,
+ * tokenSets, themes, themeGroups, activeThemes, tokenSetStatuses,
+ * editingSessions, images, fonts, pluginData, candidateCommits). This module
+ * is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
  * hydrated document's roots for schema compatibility (`inspectHydratedRootTypes`).
  */
@@ -16,11 +17,11 @@ import type { WorkspaceFontResource } from './WorkspaceDoc';
 export const META = 'meta';
 export const PAGES = 'pages';
 export const PAGE_GROUPS = 'pageGroups';
-export const SETS = 'sets';
-export const MODES = 'modes';
-export const COLLECTIONS = 'collections';
-export const ACTIVE_MODES = 'activeModes';
-export const SET_STATUSES = 'setStatuses';
+export const SETS = 'tokenSets';
+export const MODES = 'themes';
+export const COLLECTIONS = 'themeGroups';
+export const ACTIVE_MODES = 'activeThemes';
+export const SET_STATUSES = 'tokenSetStatuses';
 export const EDITING_SESSIONS = 'editingSessions';
 export const IMAGES = 'images';
 export const FONTS = 'fonts';

@@ -4,13 +4,18 @@ import {
   decodeNativeSceneResourceBundle,
   decodeNativeSceneSnapshot,
   parseNativeSceneSnapshot,
-  type NativeSceneResourceBundleV1,
-  type NativeSceneSnapshotV3,
+  type NativeSceneResourceBundleV2,
+  type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../doc/WorkspacePage';
-import { findReferences, type Variable } from '@repo/engine/variables';
-import { identityKeyedVariableSet } from './variableSetResourceShape';
+import {
+  findReferences,
+  TokenDataValidationError,
+  type TokenSetStatus,
+  type Token,
+} from '@repo/engine/tokens';
+import { identityKeyedTokenSet } from './tokenSetResourceShape';
 
 export interface NativeSnapshotWorkspace {
   readonly workspace: WorkspaceDoc;
@@ -27,10 +32,10 @@ export async function createWorkspaceFromNativeSnapshot(
   snapshotInput: unknown,
   resourcesInput: unknown,
 ): Promise<NativeSnapshotWorkspace> {
-  const snapshot: NativeSceneSnapshotV3 =
+  const snapshot: NativeSceneSnapshotV4 =
     parseNativeSceneSnapshot(snapshotInput);
   const decodedGraph = decodeNativeSceneSnapshot(snapshot);
-  let resources: NativeSceneResourceBundleV1;
+  let resources: NativeSceneResourceBundleV2;
   try {
     resources = decodeNativeSceneResourceBundle(resourcesInput);
     validateNativeSnapshotResourceClosure(decodedGraph, resources);
@@ -47,8 +52,8 @@ export async function createWorkspaceFromNativeSnapshot(
 
   try {
     await workspace.ephemeral(() => {
-      for (const setId of workspace.variableStore.getSets().keys()) {
-        workspace.variableStore.removeSet(setId);
+      for (const setId of workspace.tokenStore.getSets().keys()) {
+        workspace.tokenStore.removeSet(setId);
       }
 
       for (const nodeSnapshot of snapshot.nodes) {
@@ -72,50 +77,79 @@ export async function createWorkspaceFromNativeSnapshot(
       for (const image of resources.images) {
         workspace.addImage(image.id, Uint8Array.from(image.bytes));
       }
-      for (const set of resources.variableSets) {
-        // A resource bundle addresses variables by PATH — identity is
+      // The bundle validator guarantees a status per Set, so a missing one is
+      // a broken invariant rather than a default to fall back on. It is the
+      // bundle's own relation that failed, so it is reported in the engine's
+      // structured vocabulary for that — a caller can discriminate on
+      // `failure.reason` instead of matching a message.
+      const requireStatus = (setId: string): TokenSetStatus => {
+        const status = resources.tokenSetStatuses[setId];
+        if (status === undefined) {
+          throw new TokenDataValidationError({
+            reason: 'InvalidRelation',
+            field: 'resourceBundle.tokenSetStatuses',
+            value: setId,
+          });
+        }
+        return status;
+      };
+      const tokenSetsById = new Map(
+        resources.tokenSets.map((set) => [set.id, set] as const),
+      );
+      for (const setId of resources.tokenSetOrder) {
+        const set = tokenSetsById.get(setId)!;
+        // A resource bundle addresses Tokens by path — identity is
         // workspace-local and deliberately absent from the portable, content-
         // hashed wire shape. Hydration therefore allocates one fresh id per
         // path and hands the store its id-keyed record.
-        const variablesByPath = structuredClone(set.variables) as Record<
+        const tokensByPath = structuredClone(set.tokens) as Record<
           string,
-          Variable
+          Token
         >;
-        const result = workspace.variableStore.addSet(
-          identityKeyedVariableSet(
+        // The status is seeded as part of CREATING the Set. Asserting it
+        // afterwards would go through the manual-override write, which clears
+        // every active Token Theme — correct for a designer changing a status
+        // by hand, wrong for hydration, and correct here today only because
+        // this loop happens to run before the active Token Themes are selected.
+        const result = workspace.tokenStore.addSet(
+          identityKeyedTokenSet(
             set.id,
             set.name,
-            variablesByPath,
-            workspace.variableStore.allocateVariableIdentities(
-              Object.keys(variablesByPath).length,
+            tokensByPath,
+            workspace.tokenStore.allocateTokenIdentities(
+              Object.keys(tokensByPath).length,
             ),
           ),
+          { status: requireStatus(set.id) },
         );
         if (!result.ok) {
           throw new Error(
-            `Native snapshot variable set "${set.id}" was rejected: ${result.reason}`,
+            `Native snapshot Token Set "${set.id}" was rejected: ${result.reason}`,
           );
         }
       }
-      for (const mode of resources.variableModes) {
-        workspace.variableStore.addVariableMode({
+      for (const mode of resources.themes) {
+        workspace.tokenStore.addTokenTheme({
           id: mode.id,
           name: mode.name,
-          group: mode.group,
-          selectedSets: mode.selectedSets.map((selected) => ({ ...selected })),
+          groupId: mode.themeGroupId,
+          sets: mode.tokenSetStatuses.map(({ tokenSetId, status }) => ({
+            setId: tokenSetId,
+            status,
+          })),
         });
       }
-      for (const collection of resources.variableCollections) {
-        workspace.variableStore.addVariableCollection({
+      for (const collection of resources.themeGroups) {
+        workspace.tokenStore.addTokenThemeGroup({
           id: collection.id,
           name: collection.name,
-          modeIds: [...collection.modeIds],
+          themeIds: [...collection.themeIds],
         });
       }
-      for (const active of resources.activeVariableModes) {
-        workspace.variableStore.setActiveVariableMode(
-          active.collectionId,
-          active.modeId,
+      for (const active of resources.activeThemes) {
+        workspace.tokenStore.setActiveTokenTheme(
+          active.themeGroupId,
+          active.themeId,
         );
       }
     });
@@ -140,24 +174,24 @@ export async function createWorkspaceFromNativeSnapshot(
 
 interface PmNodeJson {
   readonly marks?: readonly {
-    readonly attrs?: { readonly variableRef?: unknown };
+    readonly attrs?: { readonly tokenRef?: unknown };
   }[];
   readonly content?: readonly PmNodeJson[];
 }
 
 export function validateNativeSnapshotResourceClosure(
   graph: SceneGraph,
-  resources: NativeSceneResourceBundleV1,
+  resources: NativeSceneResourceBundleV2,
 ): void {
   const imageIds = new Set(resources.images.map(({ id }) => id));
-  const variablePaths = new Set(
-    resources.variableSets.flatMap(({ variables }) => Object.keys(variables)),
+  const tokenPaths = new Set(
+    resources.tokenSets.flatMap(({ tokens }) => Object.keys(tokens)),
   );
   const modesById = new Map(
-    resources.variableModes.map((mode) => [mode.id, mode]),
+    resources.themes.map((mode) => [mode.id, mode]),
   );
   const collectionsById = new Map(
-    resources.variableCollections.map((collection) => [
+    resources.themeGroups.map((collection) => [
       collection.id,
       collection,
     ]),
@@ -168,22 +202,22 @@ export function validateNativeSnapshotResourceClosure(
       throw new Error(`Node "${nodeId}" references missing image "${id}"`);
     }
   };
-  const requireVariable = (path: string, nodeId: string): void => {
-    if (!variablePaths.has(path)) {
-      throw new Error(`Node "${nodeId}" references missing variable "${path}"`);
+  const requireToken = (path: string, nodeId: string): void => {
+    if (!tokenPaths.has(path)) {
+      throw new Error(`Node "${nodeId}" references missing Token "${path}"`);
     }
   };
-  const collectTextVariableRefs = (
+  const collectTextTokenRefs = (
     value: PmNodeJson,
     out: Set<string>,
   ): void => {
     for (const mark of value.marks ?? []) {
-      const reference = mark.attrs?.variableRef;
+      const reference = mark.attrs?.tokenRef;
       if (typeof reference === 'string' && reference.length > 0)
         out.add(reference);
     }
     for (const child of value.content ?? [])
-      collectTextVariableRefs(child, out);
+      collectTextTokenRefs(child, out);
   };
 
   for (const node of graph.getAllNodes().values()) {
@@ -200,29 +234,29 @@ export function validateNativeSnapshotResourceClosure(
       node.components.valueSources?.sources ?? {},
     )) {
       for (const path of findReferences(source.source))
-        requireVariable(path, node.id);
+        requireToken(path, node.id);
     }
     if (node.components.text) {
       const references = new Set<string>();
-      collectTextVariableRefs(
+      collectTextTokenRefs(
         textFragmentToPmJson(node.components.text.doc) as PmNodeJson,
         references,
       );
-      for (const path of references) requireVariable(path, node.id);
+      for (const path of references) requireToken(path, node.id);
     }
 
-    for (const [collectionId, modeId] of Object.entries(
-      node.components.variableModeOverrides?.overrides ?? {},
+    for (const [themeGroupId, themeId] of Object.entries(
+      node.components.themeOverrides?.overrides ?? {},
     )) {
-      const collection = collectionsById.get(collectionId);
+      const collection = collectionsById.get(themeGroupId);
       if (!collection) {
         throw new Error(
-          `Node "${node.id}" references missing variable collection "${collectionId}"`,
+          `Node "${node.id}" references missing Theme Group "${themeGroupId}"`,
         );
       }
-      if (!modesById.has(modeId) || !collection.modeIds.includes(modeId)) {
+      if (!modesById.has(themeId) || !collection.themeIds.includes(themeId)) {
         throw new Error(
-          `Node "${node.id}" references missing variable mode "${modeId}"`,
+          `Node "${node.id}" references missing Theme "${themeId}"`,
         );
       }
     }

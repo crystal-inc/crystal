@@ -3,6 +3,12 @@ import test from 'node:test';
 
 import { _setGlobal } from '@wdio/globals';
 
+import {
+  isLabelledControlQuery,
+  nameFromSelector,
+  webNameSelector,
+} from '../core/accessibility/_fakeAccessibility.ts';
+
 import { noopInput } from '../core/input/_fakeInput.ts';
 import {
   MACOS_MAC2_PROFILE,
@@ -40,9 +46,10 @@ function collectionBrowser(
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         selectors.push(selector);
-        const name = selector.replace(/^aria\//, '');
-        if (!present.has(name)) return [];
+        const name = nameFromSelector(selector);
+        if (name === null || !present.has(name)) return [];
         return [
           {
             async getValue() {
@@ -86,12 +93,12 @@ test('appearance collections enumerate and act through indexed accessible names'
   await fills.item(2).remove();
   await fills.add();
 
-  assert.ok(selectors.includes('aria/Fill 1'));
-  assert.ok(selectors.includes('aria/Fill 2'));
-  assert.ok(selectors.includes('aria/Fill 3'));
-  assert.ok(selectors.includes('aria/Fill 2 opacity'));
-  assert.ok(selectors.includes('aria/Remove fill 2'));
-  assert.ok(selectors.includes('aria/Add fill'));
+  assert.ok(selectors.includes(webNameSelector('Fill 1')));
+  assert.ok(selectors.includes(webNameSelector('Fill 2')));
+  assert.ok(selectors.includes(webNameSelector('Fill 3')));
+  assert.ok(selectors.includes(webNameSelector('Fill 2 opacity')));
+  assert.ok(selectors.includes(webNameSelector('Remove fill 2')));
+  assert.ok(selectors.includes(webNameSelector('Add fill')));
   assert.deepEqual(calls, ['click', 'click']);
 });
 
@@ -108,7 +115,10 @@ test('appearance collections choose a real menu option after adding', async () =
 
   await effects.add('Drop Shadow');
 
-  assert.deepEqual(selectors, ['aria/Add effect', 'aria/Drop Shadow']);
+  assert.deepEqual(selectors, [
+    webNameSelector('Add effect'),
+    webNameSelector('Drop Shadow'),
+  ]);
   assert.deepEqual(calls, ['click', 'click']);
 });
 
@@ -117,6 +127,7 @@ test('Mac2 aims at both the appearance menu trigger and its menu item', async ()
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         return [{ elementId: selector }];
       },
       async waitUntil(condition: () => Promise<boolean>) {
@@ -169,6 +180,7 @@ test('hasControl observes an accessible control once without waiting', async () 
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         selectors.push(selector);
         return [];
       },
@@ -187,7 +199,7 @@ test('hasControl observes an accessible control once without waiting', async () 
   );
 
   assert.equal(await fills.item(2).hasControl('opacity'), false);
-  assert.deepEqual(selectors, ['aria/Fill 2 opacity']);
+  assert.deepEqual(selectors, [webNameSelector('Fill 2 opacity')]);
   assert.equal(waitCalled, false);
 });
 
@@ -198,8 +210,9 @@ test('waitForCount polls indexed row visibility until the expected count appears
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         selectors.push(selector);
-        const match = /^aria\/Fill (\d+)$/.exec(selector);
+        const match = /^Fill (\d+)$/.exec(nameFromSelector(selector) ?? '');
         return match !== null && Number(match[1]) <= count ? [{}] : [];
       },
       async waitUntil(condition: () => Promise<boolean>) {
@@ -221,11 +234,11 @@ test('waitForCount polls indexed row visibility until the expected count appears
   await fills.waitForCount(2);
 
   assert.deepEqual(selectors, [
-    'aria/Fill 1',
-    'aria/Fill 2',
-    'aria/Fill 1',
-    'aria/Fill 2',
-    'aria/Fill 3',
+    webNameSelector('Fill 1'),
+    webNameSelector('Fill 2'),
+    webNameSelector('Fill 1'),
+    webNameSelector('Fill 2'),
+    webNameSelector('Fill 3'),
   ]);
 });
 
@@ -236,8 +249,10 @@ test('appearance collections wait for an indexed control to become visible', asy
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         selectors.push(selector);
-        if (selector !== 'aria/Effect 1 radius' || !radiusVisible) return [];
+        if (selector !== webNameSelector('Effect 1 radius') || !radiusVisible)
+          return [];
         return [
           {
             async getValue() {
@@ -266,10 +281,10 @@ test('appearance collections wait for an indexed control to become visible', asy
 
   assert.equal(await radius.value(), '4');
   assert.deepEqual(selectors, [
-    'aria/Effect 1 radius',
-    'aria/Effect 1 radius',
-    'aria/Effect 1 radius',
-    'aria/Effect 1 radius',
+    webNameSelector('Effect 1 radius'),
+    webNameSelector('Effect 1 radius'),
+    webNameSelector('Effect 1 radius'),
+    webNameSelector('Effect 1 radius'),
   ]);
 });
 
@@ -289,6 +304,7 @@ test('Mac2 uses the same indexed names through native title selectors', async ()
     'browser',
     {
       async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
         selectors.push(selector);
         const match = /title == '(.+)'/.exec(selector);
         if (match === null || !present.has(match[1] ?? '')) return [];

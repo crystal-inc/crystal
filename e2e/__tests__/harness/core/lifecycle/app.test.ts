@@ -5,6 +5,7 @@ import { _setGlobal } from "@wdio/globals";
 
 import { createApp } from "../../../../harness/core/lifecycle/app.ts";
 import { selectorForAccessibleName } from "../../../../harness/core/accessibility/element.ts";
+import { isAccessibleNameQuery } from "../accessibility/_fakeAccessibility.ts";
 import { configureExecution } from "../../../../harness/core/runtime/execution.ts";
 import {
   configureAutomationProfile,
@@ -31,6 +32,7 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
+import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from '../input/_fakeInput.ts';
 
 interface FakeElement {
   readonly name: string;
@@ -100,7 +102,8 @@ function installScenarioBrowser(
       name,
       elementId: name,
       async scrollIntoView() {},
-      async execute() {
+      async execute(_script: unknown, question?: unknown) {
+        if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
         return JSON.stringify(rects.get(name));
       },
       async $$() {
@@ -430,6 +433,16 @@ function installScenarioBrowser(
       ) {
         const firstArgument = commandArguments[0];
         if (typeof script === "function") {
+          // Bringing a control into view asks the DOCUMENT to scroll it rather
+          // than firing a wheel at it (see `scrollControlIntoView`), so it
+          // arrives here as a function over (node, block). It is a precondition
+          // for the click that follows, not one of the commands this fake is
+          // about, and it can carry ANY control — so it is recognised by the
+          // block it names and answered before the command branches below.
+          const lastArgument = commandArguments[commandArguments.length - 1];
+          if (lastArgument === "nearest" || lastArgument === "center") {
+            return undefined;
+          }
           if (typeof firstArgument === "string") {
             assert.equal(firstArgument, "E2E reset status");
             return await resetStatus.getAttribute?.("value");
@@ -712,7 +725,7 @@ test("one canonical target survives active-target mutation across app, editor, l
   assert.equal(
     recording.selectors.every(
       (selector) =>
-        selector.startsWith("aria/") ||
+        isAccessibleNameQuery(selector) ||
         selector ===
           '[data-canvas-accessibility-root][role="main"][aria-label="Canvas"]',
     ),

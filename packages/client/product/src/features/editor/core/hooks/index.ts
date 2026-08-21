@@ -40,7 +40,12 @@ export {
 export {
   useResolvedSceneTargets,
   useSceneGraph,
+  useScenePageId,
   useSelectedScene,
 } from './useSelectedScene';
 export { useAuthoredEditProjection } from './useAuthoredEditProjection';
 export { useSceneRootIds } from './useSceneRootIds';
+export {
+  useCanvasTokensActions,
+  useCanvasTokensRequested,
+} from './useCanvasTokens';

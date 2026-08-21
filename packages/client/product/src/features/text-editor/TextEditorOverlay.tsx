@@ -245,7 +245,7 @@ function TextEditorOverlayInner({ nodeId }: { nodeId: string }) {
           but z-index intentionally LOWER than side panels (z-40) and the
           toolbar (z-50) so clicks on those widgets do NOT pass through the
           catcher. Only canvas-area clicks should exit text-editing — every
-          other surface (panels, toolbar, ModeSwitcher) is allowed to focus
+          other surface (panels, toolbar, ThemeSwitcher) is allowed to focus
           its own inputs while the edit session stays alive. The ActiveTextEditor
           host (z-50) still sits above this so clicks on the edited text
           itself reach the PM contenteditable. */}

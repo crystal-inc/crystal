@@ -39,7 +39,7 @@ export class DirtyTracker {
   private _background = false;
   private _cursor = false;
   private _editing = false;
-  private _variables = false;
+  private _tokens = false;
   private _presence = false;
 
   private lastSceneVersion = 0;
@@ -62,7 +62,7 @@ export class DirtyTracker {
   private lastEditingCursorPos = 0;
   private lastEditingSelStart: number | null = null;
   private lastEditingSelEnd: number | null = null;
-  private lastVariableVersion = 0;
+  private lastTokenVersion = 0;
   private lastLocalPresence: GesturePresence | null = null;
   private lastRemotePresences: ReadonlyMap<number, GesturePresence> | null = null;
   private lastRemotePresenceSize = 0;
@@ -184,12 +184,12 @@ export class DirtyTracker {
       this.lastEditingSelEnd = editing.selectionEnd;
     }
 
-    const varStore = this.state.getVariableStore?.();
+    const varStore = this.state.getTokenStore?.();
     if (varStore) {
       const vv = varStore.getVersion();
-      if (vv !== this.lastVariableVersion) {
-        this._variables = true;
-        this.lastVariableVersion = vv;
+      if (vv !== this.lastTokenVersion) {
+        this._tokens = true;
+        this.lastTokenVersion = vv;
       }
     }
 
@@ -230,7 +230,7 @@ export class DirtyTracker {
       ? new Map<string, Set<keyof NodeComponents>>()
       : new Map(Array.from(this._nodeTouches, ([id, keys]) => [id, new Set(keys)]));
     const flags: DirtyFlags = {
-      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing && !this._variables && !this._presence,
+      isEmpty: nodes.size === 0 && !this._viewport && !this._selection && !this._background && !this._cursor && !this._editing && !this._tokens && !this._presence,
       nodes,
       nodeTouches,
       viewport: this._viewport,
@@ -238,7 +238,7 @@ export class DirtyTracker {
       background: this._background,
       cursor: this._cursor,
       editing: this._editing,
-      variables: this._variables,
+      tokens: this._tokens,
       presence: this._presence,
     };
     this._nodes.clear();
@@ -248,7 +248,7 @@ export class DirtyTracker {
     this._background = false;
     this._cursor = false;
     this._editing = false;
-    this._variables = false;
+    this._tokens = false;
     this._presence = false;
     return flags;
   }
@@ -270,7 +270,7 @@ export class DirtyTracker {
       this._background ||
       this._cursor ||
       this._editing ||
-      this._variables ||
+      this._tokens ||
       this._presence
     );
   }
@@ -286,7 +286,7 @@ export class DirtyTracker {
     this._background = true;
     this._cursor = true;
     this._editing = true;
-    this._variables = true;
+    this._tokens = true;
     this._presence = true;
   }
 
@@ -317,9 +317,9 @@ export class DirtyTracker {
     this.lastEditingCursorPos = editing.cursorPos;
     this.lastEditingSelStart = editing.selectionStart;
     this.lastEditingSelEnd = editing.selectionEnd;
-    const varStore = this.state.getVariableStore?.();
+    const varStore = this.state.getTokenStore?.();
     if (varStore) {
-      this.lastVariableVersion = varStore.getVersion();
+      this.lastTokenVersion = varStore.getVersion();
     }
     if (this.presenceProvider) {
       this.lastLocalPresence = this.presenceProvider.getLocalPresence();

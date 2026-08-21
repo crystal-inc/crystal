@@ -323,14 +323,14 @@ export function isTouchableNodeId(
   return declared.has(id) || mutableRegion.has(id);
 }
 
-const PATCH_VARIABLE_NAMESPACE_AUTHORING_KINDS: ReadonlySet<
+const PATCH_TOKEN_NAMESPACE_AUTHORING_KINDS: ReadonlySet<
   CandidateOperationEnvelope["kind"]
 > = new Set([
-  "createVariableSet",
-  "setVariable",
-  "createVariableCollection",
-  "addVariableMode",
-  "setActiveVariableMode",
+  "createTokenSet",
+  "setToken",
+  "createThemeGroup",
+  "addTheme",
+  "setActiveTheme",
 ]);
 
 /**
@@ -411,17 +411,17 @@ export function assertAuthority(
         `Operation kind "${envelope.kind}" is not authorized under ${authority.mode}`,
       );
     }
-    // P3A defines authority over NODES only. These global variable-namespace
+    // P3A defines authority over NODES only. These global token-namespace
     // writes carry no node target, so allowing them under patch would bypass
-    // the mutable/protected region entirely. Node-level `applyVariable` stays
+    // the mutable/protected region entirely. Node-level `applyToken` stays
     // governed by `requireTouchable` below.
     if (
       authority.mode === "candidate-patch" &&
-      PATCH_VARIABLE_NAMESPACE_AUTHORING_KINDS.has(envelope.kind)
+      PATCH_TOKEN_NAMESPACE_AUTHORING_KINDS.has(envelope.kind)
     ) {
       throw new CandidateAuthorityError(
         envelope.index,
-        `Operation kind "${envelope.kind}" authors the global variable namespace and is not authorized under ${authority.mode}`,
+        `Operation kind "${envelope.kind}" authors the global token namespace and is not authorized under ${authority.mode}`,
       );
     }
     // §20.3 — a patch operation must target the mutable region or create a

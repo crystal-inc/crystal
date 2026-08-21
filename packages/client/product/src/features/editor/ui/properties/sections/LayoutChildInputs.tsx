@@ -8,6 +8,11 @@ import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import type { SizingMode } from '@repo/engine/layout';
+import type { ValueSource } from '@repo/engine/nodes';
+import type { BindingTarget } from '@repo/engine/tokens';
+import { useNodeValueSources } from '@/features/editor/core/values/hooks';
+import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
+import { TokenBindTrigger } from '@/features/editor/ui/values/binding/TokenBindTrigger';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 // 'hug' is defined in SizingMode but not yet implemented in computeLayout
@@ -16,6 +21,17 @@ const SIZING_OPTIONS: { value: SizingMode; label: string }[] = [
   { value: 'fixed', label: 'Fixed' },
   { value: 'fill', label: 'Fill' },
 ];
+
+const MIN_WIDTH_TARGET: BindingTarget = { kind: 'transform', field: 'minWidth' };
+const MAX_WIDTH_TARGET: BindingTarget = { kind: 'transform', field: 'maxWidth' };
+const MIN_HEIGHT_TARGET: BindingTarget = {
+  kind: 'transform',
+  field: 'minHeight',
+};
+const MAX_HEIGHT_TARGET: BindingTarget = {
+  kind: 'transform',
+  field: 'maxHeight',
+};
 
 export function LayoutChildInputs({
   selection,
@@ -35,6 +51,10 @@ export function LayoutChildInputs({
     setMinHeight,
     setMaxHeight,
   } = useLayoutChild(selection.targets);
+  // Same convention as the neighbouring sections: binding affordances address
+  // the first selected id.
+  const nodeId = selection.bindingNodeId;
+  const bindings = useNodeValueSources(nodeId ?? '');
 
   // Min/max clamps are an advanced control — collapsed unless the child already
   // has one set (then it stays open so the value is visible).
@@ -129,24 +149,36 @@ export function LayoutChildInputs({
               ariaLabel='Min width'
               value={layoutChild?.minWidth}
               onCommit={setMinWidth}
+              nodeId={nodeId}
+              target={MIN_WIDTH_TARGET}
+              binding={getBindingForTarget(bindings, MIN_WIDTH_TARGET)}
             />
             <SizeLimitInput
               label='Max W'
               ariaLabel='Max width'
               value={layoutChild?.maxWidth}
               onCommit={setMaxWidth}
+              nodeId={nodeId}
+              target={MAX_WIDTH_TARGET}
+              binding={getBindingForTarget(bindings, MAX_WIDTH_TARGET)}
             />
             <SizeLimitInput
               label='Min H'
               ariaLabel='Min height'
               value={layoutChild?.minHeight}
               onCommit={setMinHeight}
+              nodeId={nodeId}
+              target={MIN_HEIGHT_TARGET}
+              binding={getBindingForTarget(bindings, MIN_HEIGHT_TARGET)}
             />
             <SizeLimitInput
               label='Max H'
               ariaLabel='Max height'
               value={layoutChild?.maxHeight}
               onCommit={setMaxHeight}
+              nodeId={nodeId}
+              target={MAX_HEIGHT_TARGET}
+              binding={getBindingForTarget(bindings, MAX_HEIGHT_TARGET)}
             />
           </Properties.Grid>
         </Properties.Field>
@@ -157,17 +189,29 @@ export function LayoutChildInputs({
 
 /** Optional non-negative numeric input for a min/max clamp. Empty ⇒ clears the
  *  clamp (commits `undefined`); a number sets it. Uses `useDraftEditor` so an
- *  empty field is a first-class "no clamp" state, not `0`. */
+ *  empty field is a first-class "no clamp" state, not `0`.
+ *
+ *  Carries the Token-binding trigger the same way `LineHeightInput` does — a
+ *  draft-editor field owns its own `<input>`, so `PropertyInput`'s affordance
+ *  is not available to it and the pill/`{x}` pair is composed here. Without it
+ *  a Token bound to `layout.minWidth` (right-click reaches all four whenever
+ *  the layer is an auto-layout child) is written and then never shown. */
 function SizeLimitInput({
   label,
   ariaLabel,
   value,
   onCommit,
+  nodeId,
+  target,
+  binding,
 }: {
   label: string;
   ariaLabel: string;
   value: number | undefined;
   onCommit: (v: number | undefined) => void;
+  nodeId?: string;
+  target?: BindingTarget;
+  binding?: ValueSource;
 }) {
   const { bindings } = useDraftEditor<number | undefined, number | undefined>({
     external: value,
@@ -184,7 +228,7 @@ function SizeLimitInput({
   });
 
   return (
-    <InputRow>
+    <InputRow className='group'>
       <span className='shrink-0 text-label text-foreground-muted'>{label}</span>
       <input
         {...bindings}
@@ -193,6 +237,14 @@ function SizeLimitInput({
         inputMode='numeric'
         className='min-w-0 flex-1 border-none bg-transparent text-right text-label tabular-nums text-foreground outline-none'
       />
+      {nodeId && target && (
+        <TokenBindTrigger
+          nodeId={nodeId}
+          target={target}
+          binding={binding}
+          ariaLabel={`Token binding: ${ariaLabel}`}
+        />
+      )}
     </InputRow>
   );
 }

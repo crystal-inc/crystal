@@ -78,13 +78,13 @@ fc.assert(fc.property(fc.commands([arbCommand], { maxCommands: 50 }), ...), {
 ```ts
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { serializeVariableStore, deserializeVariableStore } from '@repo/engine/variables';
+import { serializeTokenStore, deserializeTokenStore } from '@repo/engine/tokens';
 
 it('roundtrip: deserialize(serialize(store)) === store', () => {
   fc.assert(
-    fc.property(arbVariableStore(), (store) => {
-      const serialized = serializeVariableStore(store);
-      const back = deserializeVariableStore(serialized);
+    fc.property(arbTokenStore(), (store) => {
+      const serialized = serializeTokenStore(store);
+      const back = deserializeTokenStore(serialized);
       expect(back).toEqual(store);
     }),
   );

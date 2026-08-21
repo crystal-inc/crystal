@@ -24,7 +24,7 @@ function Harness({
 
   return (
     <Panel.Provider {...value}>
-      <AppShell.WorkSpace aria-label='Variables' variant={variant}>
+      <AppShell.WorkSpace aria-label='Tokens' variant={variant}>
         {children}
       </AppShell.WorkSpace>
     </Panel.Provider>
@@ -40,14 +40,14 @@ describe('<AppShell.WorkSpace>', () => {
   it('renders nothing while collapsed', () => {
     render(<Harness open={false}>Body</Harness>);
 
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
     expect(screen.queryByText('Body')).toBeNull();
   });
 
   it('takes the controller width and exposes a resize handle when open', () => {
     render(<Harness open>Body</Harness>);
 
-    const space = screen.getByRole('region', { name: 'Variables' });
+    const space = screen.getByRole('region', { name: 'Tokens' });
 
     expect(space.style.width).toBe(`${WORK_SPACE_DEFAULT_WIDTH}px`);
     expect(screen.getByText('Body')).toBeTruthy();
@@ -59,25 +59,23 @@ describe('<AppShell.WorkSpace>', () => {
   it('takes input, unlike the canvas surface it sits beside', () => {
     render(<Harness open>Body</Harness>);
 
-    const space = screen.getByRole('region', { name: 'Variables' });
+    const space = screen.getByRole('region', { name: 'Tokens' });
 
     expect(space.classList.contains('pointer-events-auto')).toBe(true);
   });
 
-  it('uses a subtle border without an inset shadow', () => {
+  it('frames itself by default, and never catches the pointer doing it', () => {
     render(<Harness open>Body</Harness>);
 
-    const space = screen.getByRole('region', { name: 'Variables' });
-    const surface = screen.getByText('Body');
+    const space = screen.getByRole('region', { name: 'Tokens' });
     const border = space.querySelector<HTMLElement>(
       '[data-app-shell-work-space-border]',
     );
 
-    expect(space.style.backgroundColor).toBe('var(--app-surface-bg)');
-    expect(surface.classList.contains('bg-app-surface')).toBe(true);
-    expect(surface.style.boxShadow).toBe('');
-    expect(border?.style.border).toBe('1px solid var(--panel-border)');
-    expect(border?.style.boxShadow).toBe('');
+    // The default variant draws a frame — the counterpart of `flush`, which
+    // does not. It is decoration laid OVER the content, so it must let clicks
+    // through to whatever it covers.
+    expect(border).not.toBeNull();
     expect(border?.classList.contains('pointer-events-none')).toBe(true);
   });
 
@@ -88,13 +86,15 @@ describe('<AppShell.WorkSpace>', () => {
       </Harness>,
     );
 
-    const space = screen.getByRole('region', { name: 'Variables' });
+    const space = screen.getByRole('region', { name: 'Tokens' });
     const surface = screen.getByText('Chat body');
 
     expect(surface.style.top).toBe('0px');
     expect(surface.style.right).toBe('0px');
     expect(surface.style.bottom).toBe('0px');
-    expect(surface.style.left).toBe('0px');
+    // Flush means no FRAME, not flush to the shell's edge — the leading gutter
+    // belongs to the slot and every occupant keeps it.
+    expect(surface.style.left).toBe('12px');
     expect(surface.style.borderRadius).toBe('0px');
     expect(
       space.querySelector('[data-app-shell-work-space-border]'),

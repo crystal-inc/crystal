@@ -15,34 +15,34 @@ export function buildTextCreationMarks(
   const fontSize =
     canonicalizeTextFontSize(runs.fontSize) ?? DEFAULT_TEXT_FONT_SIZE;
   return [
-    textSchema.marks.fontSize.create({ value: fontSize, variableRef: null }),
+    textSchema.marks.fontSize.create({ value: fontSize, tokenRef: null }),
     textSchema.marks.fontFamily.create({
       value: runs.fontFamily,
-      variableRef: null,
+      tokenRef: null,
     }),
     textSchema.marks.fontWeight.create({
       value: runs.fontWeight,
-      variableRef: null,
+      tokenRef: null,
     }),
     textSchema.marks.color.create({
       value: preset.runs.color,
-      variableRef: null,
+      tokenRef: null,
     }),
     textSchema.marks.lineHeight.create({
       value: runs.lineHeight,
-      variableRef: null,
+      tokenRef: null,
     }),
     textSchema.marks.letterSpacing.create({
       value: runs.letterSpacing,
-      variableRef: null,
+      tokenRef: null,
     }),
     textSchema.marks.textDecoration.create({
       value: preset.runs.textDecoration,
-      variableRef: null,
+      tokenRef: null,
     }),
     textSchema.marks.textCase.create({
       value: preset.runs.textCase,
-      variableRef: null,
+      tokenRef: null,
     }),
   ];
 }

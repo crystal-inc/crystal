@@ -12,10 +12,10 @@ export const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 /**
  * A push-driven fake `AsyncIterable` factory — the INVERSE shape of
- * `@repo/ai`'s `makeAsyncStream` (callback → iterable) — that additionally tracks
- * `started` (a consumer began iterating) and `ended` (the iterator was torn down
- * via signal abort or `return()`), so tests can assert lazy start + leak-free
- * teardown.
+ * a legacy `makeAsyncStream` adapter (callback → iterable) — that additionally
+ * tracks `started` (a consumer began iterating) and `ended` (the iterator was
+ * torn down via signal abort or `return()`), so tests can assert lazy start +
+ * leak-free teardown.
  */
 export function fakeStream<T>() {
   let started = 0;

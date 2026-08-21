@@ -5,7 +5,7 @@
 # pointer), so `git add -A` / `git commit -a` would otherwise sweep that bump
 # into an unrelated commit — and `submodule.<name>.ignore` does NOT stop the
 # staging (it only hides the change from `status`). Pointer bumps are CI's job
-# (the bump-ai-submodule workflow); locally we never commit them.
+# (the bump-server-submodule workflow); locally we never commit them.
 #
 # So: silently UNSTAGE any staged submodule pointer and let the rest of the
 # commit through (a visible notice prints what was dropped). If the pointer was

@@ -8,3 +8,15 @@ export function findScenePage(
 ): WorkspacePage | undefined {
   return doc.getPages().find((page) => page.sceneGraph === graph);
 }
+
+/** Prefer the explicit active page, then fall back to the mounted scene. */
+export function resolveScenePageId(
+  doc: WorkspaceDoc,
+  graph: SceneGraphLike,
+  activePageId: string | null,
+): string | undefined {
+  return (
+    (activePageId && doc.getPage(activePageId)?.id) ??
+    findScenePage(doc, graph)?.id
+  );
+}

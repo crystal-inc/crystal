@@ -25,18 +25,63 @@ import {
 } from '../../overlays';
 import { type SelectNode, flattenSelect, findSelectPath } from './types';
 
-interface SelectProps {
-  value: string;
-  onChange: (value: string) => void;
+interface SelectBaseProps {
   /** Flat options, or nested `{ label, options }` groups for a tree. */
   options: SelectNode[];
   className?: string;
   /** Inline z-index for the portaled menu when nested inside another overlay. */
   menuZIndex?: number;
-  /** Shown on the trigger when no option matches `value`. */
+  /** Shown on the trigger when nothing is selected. */
   placeholder?: string;
+  /**
+   * Inert: the trigger still shows its summary but will not open.
+   *
+   * For "there is nothing to choose from yet" — an empty menu is a worse answer
+   * than no menu. Deliberately NOT dimmed: the summary is still true and worth
+   * reading, so it is only the OPENING that is withheld.
+   */
+  disabled?: boolean;
   'aria-label'?: string;
 }
+
+/** One value at a time — the native `<select>` shape, and the default. */
+interface SelectSingleProps extends SelectBaseProps {
+  multiple?: false;
+  value: string;
+  onChange: (value: string) => void;
+  values?: never;
+  onToggle?: never;
+  summary?: never;
+}
+
+/** Several values at once — the native `<select multiple>` shape. */
+interface SelectMultipleProps extends SelectBaseProps {
+  multiple: true;
+  /** The selected leaf values. Order is the caller's. */
+  values: readonly string[];
+  /**
+   * The leaf the user acted on — fired for an already-selected value too, so
+   * the caller can deselect it. What "toggled" MEANS is the caller's: nothing
+   * here assumes plain set membership, which is what lets a domain with its own
+   * exclusivity rules (one active Token Theme per Group) drive this control.
+   */
+  onToggle: (value: string) => void;
+  /**
+   * Trigger text for the current selection, when the domain has a better name
+   * for it than a list ("2 active themes"). Defaults to the selected leaves.
+   */
+  summary?: string;
+  value?: never;
+  onChange?: never;
+}
+
+/**
+ * The two modes are mutually exclusive by construction: each branch declares
+ * the other's props as `never`, so no caller can pass a single value and a
+ * value set together and leave the component to pick a winner. Pinned by
+ * `__tests__/inputs/Select.types.test.ts`.
+ */
+export type SelectProps = SelectSingleProps | SelectMultipleProps;
 
 const INDENT_BASE = 8;
 const INDENT_STEP = 12;
@@ -49,24 +94,41 @@ const INDENT_STEP = 12;
  * arrow-key navigation, type-to-jump (typeahead), Enter/click to pick, Escape /
  * outside-click to close. Width is inherited from `className` / the parent, like
  * the native control it replaces.
+ *
+ * `multiple` mirrors the native attribute: several leaves can be selected, the
+ * menu stays open across picks, and the listbox reports `aria-multiselectable`.
+ * Only the SELECTION semantics change — grouping, navigation and typeahead are
+ * the same derivation in both modes.
  */
-export function Select({
-  value,
-  onChange,
-  options,
-  className,
-  menuZIndex,
-  placeholder = '',
-  'aria-label': ariaLabel,
-}: SelectProps): JSX.Element {
+export function Select(props: SelectProps): JSX.Element {
+  const {
+    options,
+    className,
+    disabled = false,
+    menuZIndex,
+    placeholder = '',
+    'aria-label': ariaLabel,
+  } = props;
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
   const { items, leafValues, leafLabels } = flattenSelect(options);
-  const selectedLabel = findSelectPath(options, value);
+  // One derivation for both modes: single mode is the cardinality-1 case.
+  const selectedValues = props.multiple ? props.values : [props.value];
+  const selected = new Set(selectedValues);
+  const selectedPaths = selectedValues.flatMap((selectedValue) => {
+    const path = findSelectPath(options, selectedValue);
+    return path === undefined ? [] : [path];
+  });
+  const joinedPaths = selectedPaths.join(', ');
+  const selectedLabel = props.multiple
+    ? (props.summary ?? (joinedPaths === '' ? undefined : joinedPaths))
+    : selectedPaths[0];
   // `-1` (the controlled value isn't among the options) → null, so list-nav
   // seeds no initial selection instead of indexing `listRef[-1]`.
-  const selectedIndex = leafValues.indexOf(value);
+  const firstSelected = selectedValues[0];
+  const selectedIndex =
+    firstSelected === undefined ? -1 : leafValues.indexOf(firstSelected);
 
   const { refs, floatingStyles, context } = useFloating({
     open,
@@ -115,21 +177,31 @@ export function Select({
       listRef: labelsRef,
       activeIndex,
       // Open list → move the highlight; closed → pick the match directly, the
-      // way a native <select> selects on type.
+      // way a native <select> selects on type. A CLOSED multiple select has no
+      // single value to replace, and toggling one on a keystroke would be an
+      // edit the user never saw — so it does nothing until the list is open.
       onMatch: open
         ? setActiveIndex
-        : (index) => {
-            const next = leafValues[index];
-            if (next !== undefined) {
-              onChange(next);
-              setOpen(false);
-            }
-          },
+        : props.multiple
+          ? undefined
+          : (index) => {
+              const next = leafValues[index];
+              if (next !== undefined) {
+                props.onChange(next);
+                setOpen(false);
+              }
+            },
     }),
   ]);
 
+  // Picking in `multiple` mode keeps the menu open — several picks are one
+  // visit, and closing after each would defeat the mode.
   const choose = (next: string) => {
-    onChange(next);
+    if (props.multiple) {
+      props.onToggle(next);
+      return;
+    }
+    props.onChange(next);
     setOpen(false);
   };
 
@@ -138,14 +210,20 @@ export function Select({
       <button
         ref={refs.setReference}
         type='button'
-        value={value}
+        value={props.multiple ? undefined : props.value}
         role="combobox"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
-        {...getReferenceProps()}
+        aria-disabled={disabled || undefined}
+        // `aria-disabled` rather than `disabled`: the trigger keeps its place in
+        // the tab order and still reads its summary out, it just has nothing to
+        // open. Floating UI's reference props are withheld so no interaction
+        // reaches the open state at all.
+        {...(disabled ? {} : getReferenceProps())}
         className={cn(
-          'relative flex items-center h-7 rounded-md pl-2 pr-6 text-left text-label text-foreground-secondary cursor-pointer',
+          'relative flex items-center h-7 rounded-md pl-2 pr-6 text-left text-label text-foreground-secondary',
+          disabled ? 'cursor-default' : 'cursor-pointer',
           'focus:outline-none focus:ring-1 focus:ring-primary transition-colors',
           className,
         )}
@@ -158,12 +236,13 @@ export function Select({
         />
       </button>
 
-      {open && (
+      {open && !disabled && (
         <FloatingPortal>
           <FloatingFocusManager context={context} modal={false}>
             <div
               ref={refs.setFloating}
               {...getFloatingProps()}
+              aria-multiselectable={props.multiple ? true : undefined}
               style={{
                 ...floatingStyles,
                 background: 'var(--panel-bg)',
@@ -185,14 +264,14 @@ export function Select({
                     </div>
                   );
                 }
-                const selected = item.value === value;
+                const isSelected = selected.has(item.value);
                 const active = activeIndex === item.navIndex;
                 return (
                   <button
                     key={item.key}
                     type="button"
                     role="option"
-                    aria-selected={selected}
+                    aria-selected={isSelected}
                     ref={(node) => {
                       listRef.current[item.navIndex] = node;
                     }}
@@ -201,7 +280,7 @@ export function Select({
                     style={{ paddingLeft: INDENT_BASE + item.depth * INDENT_STEP }}
                     className={cn(
                       'flex h-7 w-full items-center gap-1.5 rounded-[5px] pr-2 text-left text-label outline-none transition-colors',
-                      selected
+                      isSelected
                         ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
                         : active
                           ? 'bg-[var(--panel-bg)] text-foreground ring-1 ring-inset ring-[var(--panel-border)]'
@@ -209,7 +288,7 @@ export function Select({
                     )}
                   >
                     <span className="w-3 shrink-0 flex items-center justify-center">
-                      {selected && <Check size={12} />}
+                      {isSelected && <Check size={12} />}
                     </span>
                     <span className="truncate">{item.label}</span>
                   </button>

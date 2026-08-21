@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { sceneTargetKey } from '@repo/engine/scene';
+import { layerRowIndent } from '@/features/editor/ui/layers/layerRowMetrics';
 import { renderWithDoc } from '../../../_test-utils';
 import { SidebarHomeView } from '@/features/editor/templates/primary/SidebarHomeView';
 import {
@@ -10,6 +11,7 @@ import {
   useSceneStore,
 } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { useCanvasTokensStore } from '@/features/editor/core/stores/canvasTokens';
 import { nodeSceneTarget } from '@repo/engine/scene';
 import {
   WorkSpaceContext,
@@ -21,6 +23,10 @@ afterEach(() => {
   vi.clearAllMocks();
   useSelectionStore.getState().clearSelection();
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+  // The ask outlives a render — it is the reader's, and it is persisted — so
+  // each case states its own starting point, in memory and on disk.
+  useCanvasTokensStore.setState({ requested: false });
+  window.localStorage.removeItem('editor:canvasTokensRequested');
   vi.restoreAllMocks();
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
@@ -75,11 +81,11 @@ describe('SidebarHomeView', () => {
     expect(stack.style.gap).toBe('6px');
   });
 
-  it('uses the Colors icon for the Variables action', async () => {
+  it('uses the Colors icon for the Tokens action', async () => {
     await renderView();
 
-    const variables = screen.getByRole('button', { name: 'Variables' });
-    const paths = variables.querySelectorAll('svg path');
+    const tokens = screen.getByRole('button', { name: 'Tokens' });
+    const paths = tokens.querySelectorAll('svg path');
 
     expect(paths).toHaveLength(1);
     expect(paths[0]?.getAttribute('d')).toContain('M17.5798 9.71016');
@@ -139,17 +145,17 @@ describe('SidebarHomeView', () => {
         .getAttribute('aria-pressed'),
     ).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(
       screen
-        .getByRole('button', { name: 'Variables' })
+        .getByRole('button', { name: 'Tokens' })
         .getAttribute('aria-pressed'),
     ).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(
       screen
-        .getByRole('button', { name: 'Variables' })
+        .getByRole('button', { name: 'Tokens' })
         .getAttribute('aria-pressed'),
     ).toBe('false');
 
@@ -157,6 +163,48 @@ describe('SidebarHomeView', () => {
     for (const name of ['Marketplace', 'Assets', 'Plugins']) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
+  });
+
+  /**
+   * The module stands IN FOR the panel, so the two are never up together: the
+   * view computes its own visibility from where the panel is. Opening the panel
+   * from the module therefore reads as a hand-off — the card gives way to the
+   * surface it was standing in for — and closing the panel brings it straight
+   * back, because the ASK it was shown for is untouched by either.
+   */
+  it('hands the reader over to the Tokens panel, and takes them back', async () => {
+    act(() => {
+      useCanvasTokensStore.getState().reveal();
+    });
+    const { user } = await renderView();
+
+    const tokensAction = screen.getByRole('button', { name: 'Tokens' });
+    expect(tokensAction.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open the Tokens panel' }),
+    );
+
+    // The panel is up — the same state the workspace-actions button reports,
+    // because it is the same act.
+    expect(
+      screen
+        .getByRole('button', { name: 'Tokens' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    // …and the stand-in has given way rather than doubling it.
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: 'Open the Tokens panel' }),
+    ).toBeNull();
+
+    // Closing the panel again returns the module: dismissing is a separate act
+    // and nothing here performed it.
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+    expect(useCanvasTokensStore.getState().requested).toBe(true);
   });
 
   it('offers the empty Tasks section a `+` instead of a placeholder sentence', async () => {
@@ -267,8 +315,16 @@ describe('SidebarHomeView', () => {
 
     expect(heading.classList.contains('px-2')).toBe(true);
     expect(rootRows?.classList.contains('px-2')).toBe(true);
-    expect(firstRoot.style.paddingLeft).toBe('0px');
-    expect(firstRoot.firstElementChild?.querySelector('svg')).not.toBeNull();
+    // A root row starts where the dashboard's and the Tokens panel's rows do,
+    // less the air its own disclosure column already carries — see
+    // `layerRowMetrics`. It used to sit flush against the panel edge.
+    expect(firstRoot.style.paddingLeft).toBe(`${layerRowIndent(0)}px`);
+    // The row LEADS with its disclosure column, rendered whether or not this
+    // row has an arrow to put in it — that reservation is what keeps a leaf's
+    // icon in the same column as a frame's. So the icon is no longer the first
+    // child; it is the one after the slot.
+    expect(firstRoot.firstElementChild).not.toBeNull();
+    expect(firstRoot.querySelector('svg')).not.toBeNull();
   });
 
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {

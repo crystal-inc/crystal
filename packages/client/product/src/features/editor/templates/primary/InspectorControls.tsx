@@ -5,11 +5,12 @@ import { cn } from '@repo/ui-kit/utils/cn';
 import type { InspectorContent } from '@/features/editor/core/hooks';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { ZoomPanel } from './ZoomPanel';
-import { CONTROL_HEIGHT } from '@/shared/app-shell';
-
-/** Shared shape of both control tiles. */
-const TILE_CLASS =
-  'flex items-center rounded-xl transition-[color,background-color,transform] active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
+import {
+  CONTROL_HEIGHT,
+  CONTROL_TILE_ACTIVE_CLASS,
+  CONTROL_TILE_CLASS,
+  CONTROL_TILE_RESTING_CLASS,
+} from '@/shared/app-shell';
 
 interface CanvasInspectorTriggerProps {
   expanded: boolean;
@@ -32,11 +33,9 @@ export function CanvasInspectorTrigger({
       onClick={onToggle}
       style={{ height: CONTROL_HEIGHT }}
       className={cn(
-        TILE_CLASS,
+        CONTROL_TILE_CLASS,
         'w-full justify-between gap-1.5 px-2.5 text-section-label font-medium',
-        expanded
-          ? 'bg-app-inverted text-app-inverted-foreground hover:bg-app-inverted'
-          : 'bg-app-surface text-foreground-secondary hover:bg-app-surface [box-shadow:var(--app-surface-shadow)]',
+        expanded ? CONTROL_TILE_ACTIVE_CLASS : CONTROL_TILE_RESTING_CLASS,
       )}
     >
       <Grid3X3 aria-hidden='true' size={14} strokeWidth={1.75} />
@@ -144,11 +143,9 @@ export function EditorZoomControl() {
         onClick={() => setZoomOpen((open) => !open)}
         style={{ height: CONTROL_HEIGHT }}
         className={cn(
-          TILE_CLASS,
+          CONTROL_TILE_CLASS,
           'gap-2 px-2.5',
-          zoomOpen
-            ? 'bg-app-inverted text-app-inverted-foreground hover:bg-app-inverted'
-            : 'bg-app-surface text-foreground-secondary hover:bg-app-surface [box-shadow:var(--app-surface-shadow)]',
+          zoomOpen ? CONTROL_TILE_ACTIVE_CLASS : CONTROL_TILE_RESTING_CLASS,
         )}
       >
         <span

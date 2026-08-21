@@ -115,7 +115,7 @@ function externalCaptureAdapters(
       captureTextCreationProperties(
         {
           nodes,
-          isVariableResolvable: context.isVariableResolvable,
+          isTokenResolvable: context.isTokenResolvable,
         },
         {
           capture: (_type, value) => target.capture('text', value),

@@ -32,7 +32,7 @@ import {
 import {
   bindingTargetCollection,
   type BindingTarget,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 
 /**
  * Whether two collections hold the same rendered items. Per key, because each

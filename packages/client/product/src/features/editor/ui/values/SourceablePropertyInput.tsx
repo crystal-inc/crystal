@@ -1,13 +1,6 @@
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { Input, useInputContext } from '@repo/ui-kit/inputs/Input';
-import {
-  asPureReference,
-  bindingTargetKey,
-  formatNumberLiteral,
-  type BindingTarget,
-  type VariableType,
-  expectedTypeForTarget,
-} from '@repo/engine/variables';
+import { asPureReference, bindingTargetKey, formatNumberLiteral, type BindingTarget, type TokenType, expectedTypeForTarget, isPropertySourceTarget } from '@repo/engine/tokens';
 import type {
   ClearBindingIntent,
   SetBindingSourceIntent,
@@ -15,13 +8,18 @@ import type {
 import type { SceneTarget } from '@repo/engine/scene';
 import {
   resolveNumericValueSource,
+  setNumericPropertySource,
   setValueSource,
 } from '@/features/editor/core/operations/values';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useScenePageId } from '@/features/editor/core/hooks';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
 import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
+import { compatibleTokenTypesForTarget } from '@/features/editor/core/values/autocomplete/filterTokens';
 
 interface SourceablePropertyInputProps {
   nodeId: string;
@@ -62,7 +60,7 @@ interface SourceablePropertyInputProps {
   /**
    * Optional affordance rendered inside the input row, between the value cell
    * (`=` glyph included) and the suffix. The parent (`PropertyInput`) uses this
-   * slot to mount the variable-binding pill / picker trigger so it sits inside
+   * slot to mount the token-binding pill / picker trigger so it sits inside
    * the shared `Input.Root` (gets the `group` hover behavior + the same
    * baseline). Pure-reference bindings own the pill here; this component keeps
    * the `=` glyph suppressed for them, so there's never a pill + glyph double-up.
@@ -87,29 +85,49 @@ type ScrubAwareValueSourceInputProps = Omit<
   focused: boolean;
   draft: string;
   precision: number;
+  /** The selection disagrees about this value — see the blanking below. */
+  mixed?: boolean;
 };
 
 function ScrubAwareValueSourceInput({
   focused,
   draft,
   precision,
+  mixed,
   ...props
 }: ScrubAwareValueSourceInputProps) {
   const { state } = useInputContext();
   const displayText = formatPx(Number(state.displayValue), precision);
-  return <ValueSourceInput {...props} text={focused ? draft : displayText} />;
+  // A mixed field shows NOTHING while it is not being edited, so its "Mixed"
+  // placeholder is what the reader sees.
+  //
+  // The placeholder was always set; it just never got the chance to render,
+  // because a placeholder only shows in an empty field and every caller hands
+  // this one a concrete number — a `valueOrFallback(x, 0)`, or a corner
+  // radius's top-left standing in for four that disagree. So the field stated
+  // one of the values as though it were THE value, and the reader had no way
+  // to tell a genuine 4 from four corners of which one happens to be 4.
+  //
+  // Focused is different: the draft is what the reader is typing, and typing
+  // into a mixed field is how they make it uniform.
+  return (
+    <ValueSourceInput
+      {...props}
+      text={focused ? draft : mixed ? '' : displayText}
+    />
+  );
 }
 
 /**
  * A property-panel number field that ALSO accepts advanced values — math
- * (`25 + 3`), unit literals (`1rem`, `50%`), and variable references
+ * (`25 + 3`), unit literals (`1rem`, `50%`), and token references
  * (`{spacing.base}`).
  *
  * - **Blurred (idle):** shows the resolved px number. The label is a
  *   drag-to-scrub handle, exactly like the plain numeric field.
  * - **Focused:** swaps to an editable text field showing the *source string*
  *   for the target (from the node's stored `valueSources` entry, or the
- *   formatted px when there's no entry). Typing `{` opens variable
+ *   formatted px when there's no entry). Typing `{` opens token
  *   autocomplete and a `= <resolved>` hint shows live (reusing
  *   `ValueSourceInput`).
  * - **Commit (Enter/blur):** a plain number with an exact scene target uses the
@@ -125,7 +143,7 @@ function ScrubAwareValueSourceInput({
  *
  * A very subtle `=` glyph indicates a non-trivial source entry (a unit literal
  * or expression) exists. A pure-reference entry is rendered by the parent's
- * `VariableBindingPill` instead, and a plain number shows no glyph.
+ * `TokenBindingPill` instead, and a plain number shows no glyph.
  *
  * `@repo/ui-kit` stays untouched — the scrub handle (`Input.DragLabel` +
  * `useScrub` inside `Input.Provider`) is composed as-is, while the value cell
@@ -157,6 +175,8 @@ export function SourceablePropertyInput({
   affordance,
   editBinding,
 }: SourceablePropertyInputProps) {
+  const doc = useWorkspaceDoc();
+  const pageId = useScenePageId();
   const generatedInputId = useId();
   const inputId = suppliedInputId ?? generatedInputId;
   const stringLabel = typeof label === 'string' ? label : undefined;
@@ -166,10 +186,19 @@ export function SourceablePropertyInput({
       : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
-  const entry = getBindingForTarget(sources, target);
+  useSceneStore((state) => state.version);
+  const entry =
+    sceneTarget && pageId && isPropertySourceTarget(target)
+      ? doc.valueSourceIndex.getSource({
+          pageId,
+          sceneTarget,
+          bindingTarget: target,
+        })
+      : getBindingForTarget(sources, target);
   const entrySource = entry?.source ?? null;
 
-  const variableType = expectedTypeForTarget(target) as VariableType;
+  const tokenType = expectedTypeForTarget(target) as TokenType;
+  const compatibleTypes = compatibleTokenTypesForTarget(target);
 
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState('');
@@ -250,6 +279,21 @@ export function SourceablePropertyInput({
     const authoredSource = isBarePercent
       ? formatNumberLiteral(numericValue / 100)
       : committed;
+    if (sceneTarget && isPropertySourceTarget(target)) {
+      if (!pageId) {
+        setError(true);
+        return;
+      }
+      const result = await setNumericPropertySource({
+        doc,
+        pageId,
+        sceneTarget,
+        target,
+        text: authoredSource,
+      });
+      setError(!result.ok);
+      return;
+    }
     if (sceneTarget) {
       const resolved = resolveNumericValueSource(target, authoredSource);
       if (!resolved) {
@@ -357,11 +401,13 @@ export function SourceablePropertyInput({
             focused={focused}
             draft={draft}
             precision={precision}
+            mixed={mixed}
             onTextChange={handleDraftChange}
             onCommit={commit}
             onFocus={seedDraftOnFocus}
-            variableType={variableType}
-            compatibleTypes={[variableType]}
+            tokenType={tokenType}
+            compatibleTypes={[...compatibleTypes]}
+            directBindingOnly
             ariaLabel={inputAriaLabel}
             placeholder={mixed ? 'Mixed' : undefined}
             // The wrapper is the flex child of `Input.Root` — it must grow/shrink

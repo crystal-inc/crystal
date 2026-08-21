@@ -122,7 +122,7 @@ interface Fill {
   opacity: number; // 0-1
   visible: boolean;
   blendMode?: BlendMode;
-  referenceId?: string; // lazy stable handle for variable binding etc.
+  referenceId?: string; // lazy stable handle for Token binding etc.
 }
 
 interface Stroke {
@@ -168,7 +168,7 @@ type BlendMode =
 uniform/per-side operations come from `@repo/shared`; `strokeWeight.ts` contains
 only stroke-specific semantics.
 
-`referenceId` is a lazy handle generated when an external system (variable binding, animation, component override) first needs to refer to this specific fill/stroke/effect inside its parent's array. It's not entity identity — moving the fill to a different node keeps the same handle.
+`referenceId` is a lazy handle generated when an external system (Token binding, animation, component override) first needs to refer to this specific fill/stroke/effect inside its parent's array. It's not entity identity — moving the fill to a different node keeps the same handle.
 
 ## Usage
 

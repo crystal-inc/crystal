@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
-import { aiProxy } from '@repo/ai/vite';
 import {
   e2eBuildFlagPlugin,
   viteExtensions,
@@ -32,7 +31,6 @@ export default defineConfig({
     tailwindcss(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),
-    aiProxy(),
   ],
   optimizeDeps: { include: ['kiwi-schema', 'pako', 'jszip'] },
   build: {

@@ -3,7 +3,7 @@ import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { convertText } from '@/features/figma-import/convertText';
 import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
 
-interface MarkAttrs { value?: unknown; variableRef?: unknown }
+interface MarkAttrs { value?: unknown; tokenRef?: unknown }
 interface MarkJson { type: string; attrs?: MarkAttrs }
 interface RunJson { type: 'text'; text?: string; marks?: MarkJson[] }
 interface ParagraphJson { type: 'paragraph'; attrs?: Record<string, unknown>; content?: RunJson[] }

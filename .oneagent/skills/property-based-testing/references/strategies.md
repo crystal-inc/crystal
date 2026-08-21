@@ -127,11 +127,11 @@ For invariant tests we prefer op sequences — they generate more realistic hist
 
 ### `TypedValue<T>` variants
 
-The variables system's `TypedValue` is a discriminated union of `raw | reference | expression | modifier`. An arbitrary per type:
+The Token system's `TypedValue` is a discriminated union of `raw | reference | expression | modifier`. An arbitrary per type:
 
 ```ts
 import fc from 'fast-check';
-import type { TypedValue } from '@repo/engine/variables';
+import type { TypedValue } from '@repo/engine/tokens';
 import type { RGBA } from '@repo/paint';
 
 const arbRGBA: fc.Arbitrary<RGBA> = fc.record({

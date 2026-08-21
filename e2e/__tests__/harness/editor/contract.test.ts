@@ -131,9 +131,12 @@ test("shared creation author sources contain no transport, raw selector, or prod
 
     assert.doesNotMatch(source, /\bbrowser\s*\./, name);
     assert.doesNotMatch(source, /\bcapabilit(?:y|ies)\b/i, name);
+    // `.\/\/` is here because the web accessible-name query is now an XPath
+    // union the harness builds itself: hand-writing one beside a spec would be
+    // the same mistake `aria/` used to be.
     assert.doesNotMatch(
       source,
-      /(?:aria\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/,
+      /(?:aria\/|\.\/\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/,
       name,
     );
   }

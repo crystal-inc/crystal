@@ -13,11 +13,11 @@ export {
   type CandidateTextParagraph,
   type CandidateTextRange,
   type CandidateTextSettings,
-  type CandidateVariableBinding,
-  type CandidateVariableCollectionInput,
-  type CandidateVariableInput,
-  type CandidateVariableModeInput,
-  type CandidateVariableSetInput,
+  type CandidateTokenBinding,
+  type CandidateTokenThemeGroupInput,
+  type CandidateTokenInput,
+  type CandidateTokenThemeInput,
+  type CandidateTokenSetInput,
 } from './candidateOperation';
 export {
   applyCandidateOperations,

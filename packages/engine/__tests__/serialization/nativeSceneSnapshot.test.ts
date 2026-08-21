@@ -15,7 +15,7 @@ import {
   hashNativeSceneSnapshot,
   parseNativeSceneSnapshot,
 } from '../../src/serialization';
-import { variantAxisId } from '../../src/scene';
+import { componentLayerId, variantAxisId } from '../../src/scene';
 
 function node(
   type: Parameters<typeof createNode>[0],
@@ -44,7 +44,85 @@ interface MutableMarkedTextDoc {
   ];
 }
 
-describe('NativeSceneSnapshotV3', () => {
+describe('NativeSceneSnapshotV4', () => {
+  it('rejects the legacy V3 discriminator without a compatibility reader', () => {
+    expect(() =>
+      parseNativeSceneSnapshot({ schemaVersion: 3, nodes: [], rootIds: [] }),
+    ).toThrow('Unsupported native scene snapshot schemaVersion');
+  });
+  it('uses canonical Theme overrides and preserves node and instance Token sources exactly', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'set', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    }));
+    graph.addNode(node('frame', 'variant', {
+      componentVariant: { coordinates: {} },
+    }), 'set');
+    graph.addNode(node('rect', 'layer', {
+      componentLayer: { id: componentLayerId('card-layer') },
+    }), 'variant');
+    graph.addNode(node('frame', 'root', {
+      instance: { componentSetId: 'set', variantId: 'variant' },
+      valueSources: {
+        sources: {
+          'fills.fill-ref.color': {
+            source: '{color.brand}',
+            subField: 'color',
+            modifier: {
+              type: 'mix',
+              value: '25%',
+              space: 'p3',
+              color: '#ffffffff',
+            },
+          },
+        },
+      },
+      themeOverrides: { overrides: { scheme: 'dark' } },
+      instanceOverrides: {
+        properties: [{
+          layerPath: [componentLayerId('card-layer')],
+          property: {
+            kind: 'component-field',
+            component: 'appearance',
+            path: ['opacity'],
+          },
+          value: {
+            kind: 'value',
+            value: 0.5,
+            valueSource: { source: '{opacity.muted}' },
+          },
+        }],
+      },
+    }));
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
+
+    expect(snapshot.schemaVersion).toBe(4);
+    expect(snapshot.nodes[0]?.components).toMatchObject({
+      themeOverrides: { overrides: { scheme: 'dark' } },
+      valueSources: graph.getNode('root')?.components.valueSources,
+      instanceOverrides: graph.getNode('root')?.components.instanceOverrides,
+    });
+    expect(snapshot.nodes[0]?.components).not.toHaveProperty('variableModeOverrides');
+    expect(snapshot).not.toHaveProperty('propertySourceDiagnostics');
+    expect(
+      decodeNativeSceneSnapshot(snapshot).getNode('root')?.components,
+    ).toMatchObject({
+      themeOverrides: { overrides: { scheme: 'dark' } },
+      valueSources: graph.getNode('root')?.components.valueSources,
+      instanceOverrides: graph.getNode('root')?.components.instanceOverrides,
+    });
+    expect(() => decodeNativeSceneSnapshot({
+      ...snapshot,
+      nodes: snapshot.nodes.map((snapshotNode) => ({
+        ...snapshotNode,
+        components: {
+          ...snapshotNode.components,
+          variableModeOverrides: { overrides: { scheme: 'dark' } },
+        },
+      })),
+    })).toThrow(/variableModeOverrides/);
+  });
   it('checks the native node cap before inspecting or allocating the clone array', () => {
     const nodeOwnKeys = vi.fn(() => {
       throw new Error('node entries must not be inspected');
@@ -93,7 +171,7 @@ describe('NativeSceneSnapshotV3', () => {
     const graph = createStandaloneSceneGraph();
     const snapshot = encodeNativeSceneSnapshot(graph, []);
 
-    expect(snapshot).toEqual({ schemaVersion: 3, nodes: [], rootIds: [] });
+    expect(snapshot).toEqual({ schemaVersion: 4, nodes: [], rootIds: [] });
     expect(hashNativeSceneSnapshot(snapshot)).toMatch(/^sha256:[a-f0-9]{64}$/);
     expect([...decodeNativeSceneSnapshot(snapshot).getAllNodes()]).toEqual([]);
   });
@@ -247,7 +325,7 @@ describe('NativeSceneSnapshotV3', () => {
       valueSources: {
         sources: { 'fills.fill-ref.color': { source: '{brand.primary}' } },
       },
-      variableModeOverrides: { overrides: { theme: 'dark' } },
+      themeOverrides: { overrides: { tokenTheme: 'dark' } },
       exportSettings: {
         settings: [
           {
@@ -981,7 +1059,7 @@ describe('NativeSceneSnapshotV3', () => {
     [
       'duplicate id',
       {
-        schemaVersion: 3,
+        schemaVersion: 4,
         rootIds: ['a'],
         nodes: [
           {
@@ -1004,7 +1082,7 @@ describe('NativeSceneSnapshotV3', () => {
     [
       'missing parent',
       {
-        schemaVersion: 3,
+        schemaVersion: 4,
         rootIds: [],
         nodes: [
           {

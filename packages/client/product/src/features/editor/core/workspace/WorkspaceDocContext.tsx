@@ -1,6 +1,6 @@
 /**
  * React context for the current workspace's `WorkspaceDoc`. Consumers read
- * it via `useWorkspaceDoc()` / `useVariableStore()`. Reactive node/children
+ * it via `useWorkspaceDoc()` / `useTokenStore()`. Reactive node/children
  * subscriptions go through the scene-store shim (`useSceneNode`, etc.) —
  * the shim handles page switches automatically.
  *
@@ -10,7 +10,7 @@
  */
 
 import { createContext, use, type ReactNode } from 'react';
-import type { VariableStore } from '@repo/engine/variables';
+import type { TokenStore } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 const WorkspaceDocCtx = createContext<WorkspaceDoc | null>(null);
@@ -31,6 +31,6 @@ export function useWorkspaceDoc(): WorkspaceDoc {
   return doc;
 }
 
-export function useVariableStore(): VariableStore {
-  return useWorkspaceDoc().variableStore;
+export function useTokenStore(): TokenStore {
+  return useWorkspaceDoc().tokenStore;
 }

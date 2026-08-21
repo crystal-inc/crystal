@@ -24,7 +24,7 @@
                 "type": "textDecoration",
                 "attrs": {
                   "value": "strike",
-                  "variableRef": null
+                  "tokenRef": null
                 }
               }
             ],

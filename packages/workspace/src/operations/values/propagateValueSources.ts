@@ -1,16 +1,16 @@
 /**
- * Re-resolve bound node properties when variables or modes change.
+ * Re-resolve bound node properties when tokens or modes change.
  *
  * A node carries a `valueSources.sources` bag: each entry maps a targetKey
  * (e.g. `"transform:width"`, `"text:fontSize"`) to a `ValueSource`
  * (`{ source, subField?, modifier? }`). The source string may reference 0..n
- * variables; when those variables (or the active mode) change we walk every
+ * tokens; when those tokens (or the active mode) change we walk every
  * affected node and re-run `resolveAndWriteSource` per entry so the cached
  * component value tracks the new resolution.
  *
  * This is pure doc / index / store / graph orchestration — no React, no editor
  * state. It lives in `@repo/workspace` because it composes the
- * `ValueSourceIndex`, the `VariableStore`, and each page's `SceneGraph` write
+ * `ValueSourceIndex`, the `TokenStore`, and each page's `SceneGraph` write
  * path, all of which are workspace-owned.
  *
  * The inner resolve uses the engine's direct, unit-faithful
@@ -18,19 +18,23 @@
  * single narrow inside `writeResolvedValue`; composite path picks `subField`).
  */
 
-import type { SceneGraphLike } from '@repo/engine/scene';
-import {
-  parseBindingTargetKey,
-  resolveAndWriteSource,
-  asPureReference,
-  type VariablePreviewOwner,
-  type VariableStore,
-} from '@repo/engine/variables';
+import { resolveSceneTarget, type SceneGraphLike } from '@repo/engine/scene';
+import type { ValueSource } from '@repo/engine/nodes';
+import { compositePropertySourceTargetForBinding, compositePropertySourceTargetForToken, isPropertySourceTarget, preparePropertySource, type PropertySourceResult, resolveAndWriteSource, asPureReference, type TokenPreviewOwner, type TokenStore } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import {
+  consumerAddressKey,
+  type ConsumerAddress,
+} from '../../indexes/ValueSourceIndex';
 import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
+import { setPropertySource } from './setPropertySource';
+import {
+  getNodeAwareResolutionSnapshot,
+  toPropertySourceTokenSnapshot,
+} from './effectiveTokenSnapshot';
 
 export interface ValueSourcePropagationOptions {
-  readonly excludePreviewOwner?: VariablePreviewOwner;
+  readonly excludePreviewOwner?: TokenPreviewOwner;
 }
 
 /**
@@ -46,143 +50,280 @@ export function propagateValueSources(
   mutation: WorkspaceMutationContext,
   changedPaths: Set<string>,
   options: ValueSourcePropagationOptions = {},
-): void {
-  const { variableStore, valueSourceIndex } = doc;
-  const affectedPaths = variableStore.getAffectedVariablePaths(changedPaths);
+): readonly PropertySourceResult[] {
+  const { tokenStore, valueSourceIndex } = doc;
+  // A removed Token no longer exists in the dependency index, but its direct
+  // consumers still need one final preparation attempt so they receive the
+  // canonical missing-source error and retain their last materialized value.
+  const affectedPaths = new Set([
+    ...changedPaths,
+    ...tokenStore.getAffectedTokenPaths(changedPaths),
+  ]);
+  const propertySourceResults: PropertySourceResult[] = [];
 
-  // Collect affected nodes per page.
-  const nodesToUpdate = new Map<string, Set<string>>();
+  // Snapshot exact consumers before writes mutate the live reverse index.
+  const consumersToUpdate = new Map<string, Map<string, ConsumerAddress>>();
   for (const path of affectedPaths) {
-    for (const ref of valueSourceIndex.getNodesForVariable(path)) {
-      let set = nodesToUpdate.get(ref.pageId);
-      if (!set) {
-        set = new Set();
-        nodesToUpdate.set(ref.pageId, set);
+    for (const address of valueSourceIndex.getConsumersForToken(path)) {
+      let consumers = consumersToUpdate.get(address.pageId);
+      if (!consumers) {
+        consumers = new Map();
+        consumersToUpdate.set(address.pageId, consumers);
       }
-      set.add(ref.nodeId);
+      consumers.set(consumerAddressKey(address), address);
     }
   }
 
-  for (const [pageId, nodeIds] of nodesToUpdate) {
+  for (const [pageId, consumers] of consumersToUpdate) {
     if (!doc.getPage(pageId)) continue;
     const graph = mutation.scene(pageId);
+    const preparedComposites = new Set<string>();
     graph.batchUpdate(() => {
-      for (const nodeId of nodeIds) {
-        resolveAndWriteNode(variableStore, graph, nodeId, options);
+      for (const address of consumers.values()) {
+        propertySourceResults.push(
+          ...resolveAndWriteConsumer(
+            doc,
+            mutation,
+            tokenStore,
+            graph,
+            address,
+            preparedComposites,
+            options,
+          ),
+        );
       }
     });
   }
+  return propertySourceResults;
 }
 
 /**
- * Re-resolve every value source on every page. Use after a mode switch, where
- * any bound node may resolve differently even though no individual variable
- * path was edited.
+ * Re-resolve every indexed consumer. Use after a mode or environment switch,
+ * where any authored source may resolve differently even without a changed
+ * Token path. This walks the reverse index, never the document graph.
  */
 export function propagateAllValueSources(
   doc: WorkspaceDoc,
   mutation: WorkspaceMutationContext,
   options: ValueSourcePropagationOptions = {},
-): void {
-  const { variableStore } = doc;
-  for (const page of doc.getPages()) {
-    const graph = mutation.scene(page.id);
-    const boundNodeIds: string[] = [];
-    for (const [, node] of graph.getAllNodes()) {
-      if (node.components.valueSources) {
-        boundNodeIds.push(node.id);
-      }
-    }
-    if (boundNodeIds.length === 0) continue;
+): readonly PropertySourceResult[] {
+  const { tokenStore } = doc;
+  const propertySourceResults: PropertySourceResult[] = [];
+  const consumersByPage = new Map<string, ConsumerAddress[]>();
+  for (const address of doc.valueSourceIndex.getAllConsumers()) {
+    const consumers = consumersByPage.get(address.pageId);
+    if (consumers) consumers.push(address);
+    else consumersByPage.set(address.pageId, [address]);
+  }
+  for (const [pageId, consumers] of consumersByPage) {
+    if (!doc.getPage(pageId)) continue;
+    const graph = mutation.scene(pageId);
+    const preparedComposites = new Set<string>();
     graph.batchUpdate(() => {
-      for (const nodeId of boundNodeIds) {
-        resolveAndWriteNode(variableStore, graph, nodeId, options);
+      for (const address of consumers) {
+        propertySourceResults.push(
+          ...resolveAndWriteConsumer(
+            doc,
+            mutation,
+            tokenStore,
+            graph,
+            address,
+            preparedComposites,
+            options,
+          ),
+        );
       }
     });
+  }
+  return propertySourceResults;
+}
+
+/**
+ * Recompute runtime-only Property diagnostics after undo/redo changes Token
+ * participation or cascade order. This is deliberately read-only: Yjs has
+ * already restored every persisted Set and Property value, while diagnostics
+ * live outside history and must be derived again from the exact consumer
+ * index through the same canonical Property preparation pipeline.
+ */
+export function reconcileAllPropertySourceDiagnostics(doc: WorkspaceDoc): void {
+  const store = doc.tokenStore;
+  for (const address of doc.valueSourceIndex.getAllConsumers()) {
+    const page = doc.getPage(address.pageId);
+    const source = doc.valueSourceIndex.getSource(address);
+    if (!page || !source) continue;
+    const snapshot = getNodeAwareResolutionSnapshot(
+      doc,
+      address.pageId,
+      address.sceneTarget,
+    );
+    const pureRef = asPureReference(source.source);
+    const referencedType =
+      pureRef === null ? undefined : snapshot.flatContext.get(pureRef)?.type;
+    const compositeTarget =
+      source.subField === undefined
+        ? null
+        : referencedType === undefined
+          ? compositePropertySourceTargetForBinding(address.bindingTarget)
+          : compositePropertySourceTargetForToken(referencedType);
+    const propertyTarget =
+      compositeTarget ??
+      (isPropertySourceTarget(address.bindingTarget)
+        ? address.bindingTarget
+        : null);
+    if (!propertyTarget) {
+      doc.propertySourceDiagnostics.resolve(address);
+      continue;
+    }
+    const currentNode = resolveSceneTarget({
+      pageId: address.pageId,
+      graph: page.sceneGraph,
+      components: doc.componentIndex,
+      target: address.sceneTarget,
+    })?.node;
+    const result = preparePropertySource({
+      sceneTarget: address.sceneTarget,
+      bindingTarget: propertyTarget,
+      authoredSource: source.source,
+      tokenSnapshot: {
+        values: new Map(
+          [...snapshot.flatContext].map(([path, token]) => [
+            path,
+            token.value,
+          ]),
+        ),
+        enabledPaths: snapshot.enabledPaths,
+      },
+      environment: { baseFontSize: store.getBaseFontSize() },
+      ...(currentNode ? { currentNode } : {}),
+      ...(source.modifier === undefined ? {} : { modifier: source.modifier }),
+    });
+    if (result.ok) doc.propertySourceDiagnostics.resolve(address);
+    else doc.propertySourceDiagnostics.record(address, source, result.error);
   }
 }
 
 /**
  * Walk up from `nodeId` through the graph and merge every ancestor's
- * `variableModeOverrides.overrides` map (nearest ancestor wins per
+ * `themeOverrides.overrides` map (nearest ancestor wins per
  * collection). Returns `null` when no ancestor has overrides — callers
  * should fall back to the global flat context in that case.
  *
  * Ported verbatim from the former client propagation helper — the
- * `variableModeOverrides` component is unchanged.
+ * `themeOverrides` component is unchanged.
  */
-function collectModeOverrides(
+function resolveAndWriteConsumer(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  store: TokenStore,
   graph: SceneGraphLike,
-  nodeId: string,
-): Record<string, string> | null {
-  let merged: Record<string, string> | null = null;
-  let currentId: string | null = nodeId;
-  while (currentId) {
-    const node = graph.getNode(currentId);
-    if (!node) break;
-    const ov = node.components.variableModeOverrides?.overrides;
-    if (ov) {
-      if (!merged) merged = {};
-      // Nearest wins: only set keys not already present from a closer ancestor.
-      for (const [collectionId, modeId] of Object.entries(ov)) {
-        if (!(collectionId in merged)) merged[collectionId] = modeId;
-      }
-    }
-    currentId = node.parentId;
-  }
-  return merged;
-}
-
-function resolveAndWriteNode(
-  store: VariableStore,
-  graph: SceneGraphLike,
-  nodeId: string,
+  address: ConsumerAddress,
+  preparedComposites: Set<string>,
   options: ValueSourcePropagationOptions,
-): void {
+): readonly PropertySourceResult[] {
+  const pageId = address.pageId;
+  const nodeId =
+    address.sceneTarget.kind === 'node'
+      ? address.sceneTarget.nodeId
+      : address.sceneTarget.instanceId;
   const node = graph.getNode(nodeId);
-  if (!node || !node.components.valueSources) return;
+  const entry = doc.valueSourceIndex.getSource(address);
+  if (!node || !entry) return [];
+  const propertySourceResults: PropertySourceResult[] = [];
 
-  // If any ancestor (or this node) carries `variableModeOverrides`, resolve
+  // If any ancestor (or this node) carries `themeOverrides`, resolve
   // with a per-node context that layers those overrides over the global
   // active modes. Otherwise the cheap cached global context is fine.
-  const overrides = collectModeOverrides(graph, nodeId);
-  const snapshot = store.getResolutionSnapshot({
-    ...options,
-    ...(overrides ? { modeOverrides: overrides } : {}),
-  });
+  const snapshot = getNodeAwareResolutionSnapshot(
+    doc,
+    pageId,
+    address.sceneTarget,
+    options,
+  );
   const { flatContext: context, enabledPaths } = snapshot;
   const baseFontSize = store.getBaseFontSize();
-
-  for (const [key, entry] of Object.entries(node.components.valueSources.sources)) {
-    // Preserve the original `enabledPaths` write-gate for direct bindings: a
-    // source that is a *pure reference* to a path coming from a `'source'`-status
-    // set is referenceable-but-not-applicable, and must not clobber the node's
-    // component value. Non-pure sources (literals, expressions) are resolved
-    // directly against `context` — the engine's `resolveAndWriteSource` returns
-    // false on its own when they can't resolve.
-    const pureRef = asPureReference(entry.source);
-    if (pureRef !== null && !enabledPaths.has(pureRef)) continue;
-
-    // Isolate per-entry failures: a malformed targetKey (parseBindingTargetKey
-    // throws) or a type-mismatched composite part (a narrow* throws inside
-    // writeResolvedValue) must not abort this node's OTHER entries — nor, since
-    // this runs inside a page-wide batchUpdate, every OTHER node on the page.
-    // The clear path already guards the same way (safeParse). The component
-    // keeps its prior resolved value when an entry can't be applied.
-    try {
-      const target = parseBindingTargetKey(key);
-      resolveAndWriteSource(
-        graph,
-        nodeId,
-        target,
-        entry.source,
-        context,
-        baseFontSize,
-        entry.modifier,
-        entry.subField,
-      );
-    } catch {
-      // skip the unresolvable entry
+  const target = address.bindingTarget;
+  const pureRef = asPureReference(entry.source);
+  const referencedType =
+    pureRef === null ? undefined : context.get(pureRef)?.type;
+  const compositeTarget =
+    referencedType === undefined
+      ? entry.subField === undefined
+        ? null
+        : compositePropertySourceTargetForBinding(target)
+      : compositePropertySourceTargetForToken(referencedType);
+  if (entry.subField !== undefined && compositeTarget !== null) {
+    const compositeKey = JSON.stringify([
+      pageId,
+      address.sceneTarget,
+      entry.source,
+      compositeTarget.property,
+    ]);
+    if (!preparedComposites.has(compositeKey)) {
+      preparedComposites.add(compositeKey);
+      const result = setPropertySource(doc, mutation, {
+        pageId,
+        sceneTarget: address.sceneTarget,
+        bindingTarget: compositeTarget,
+        authoredSource: entry.source,
+        tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
+        ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
+      });
+      propertySourceResults.push(result);
+      updateCompositeDiagnostics(doc, address, entry, result);
     }
+    return propertySourceResults;
+  }
+  if (isPropertySourceTarget(target) && entry.subField === undefined) {
+    propertySourceResults.push(
+      setPropertySource(doc, mutation, {
+        pageId,
+        sceneTarget: address.sceneTarget,
+        bindingTarget: target,
+        authoredSource: entry.source,
+        tokenSnapshot: toPropertySourceTokenSnapshot(snapshot),
+        ...(entry.modifier === undefined ? {} : { modifier: entry.modifier }),
+      }),
+    );
+    return propertySourceResults;
+  }
+
+  // A non-Property direct binding still observes the same reference-only
+  // write gate.
+  if (pureRef !== null && !enabledPaths.has(pureRef)) {
+    return propertySourceResults;
+  }
+  if (address.sceneTarget.kind !== 'node') return propertySourceResults;
+  resolveAndWriteSource(
+    graph,
+    nodeId,
+    target,
+    entry.source,
+    context,
+    baseFontSize,
+    entry.modifier,
+    entry.subField,
+  );
+  return propertySourceResults;
+}
+
+function updateCompositeDiagnostics(
+  doc: WorkspaceDoc,
+  seed: ConsumerAddress,
+  source: ValueSource,
+  result: PropertySourceResult,
+): void {
+  for (const address of doc.valueSourceIndex.getConsumersForSceneTarget(
+    seed.pageId,
+    seed.sceneTarget,
+  )) {
+    const candidate = doc.valueSourceIndex.getSource(address);
+    if (
+      candidate?.source !== source.source ||
+      candidate.subField === undefined
+    ) {
+      continue;
+    }
+    if (result.ok) doc.propertySourceDiagnostics.resolve(address);
+    else doc.propertySourceDiagnostics.record(address, candidate, result.error);
   }
 }
