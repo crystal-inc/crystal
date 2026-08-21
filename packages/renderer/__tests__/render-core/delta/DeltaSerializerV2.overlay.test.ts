@@ -7,6 +7,7 @@ import { LocalScene, type ComponentIndexReader } from '@repo/engine/scene';
 import { createInstanceNode, createNode } from '@repo/engine/nodes';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
+import { snapshotOverlayEmit } from '../../../src/render-core/delta/serializeOverlayDelta';
 import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
 
 type Graph = ReturnType<typeof createStandaloneSceneGraph>;
@@ -112,6 +113,19 @@ function assertStreamEqualsBulk(
 }
 
 describe('DeltaSerializerV2 incremental overlay diff — bulk equivalence', () => {
+  it('keeps hidden-state keys in the runtime NUL sentinel namespace', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createTestNode('rect');
+    graph.addNode(node, null);
+    const overlay = new LocalScene(graph);
+    overlay.forOwner('test').setHidden(node.id, true);
+
+    const state = snapshotOverlayEmit(overlay).get(node.id);
+
+    expect(state?.key).toBe('\0hidden');
+    expect(state?.key.charCodeAt(0)).toBe(0);
+  });
+
   /**
    * Drive an overlay through a serializer, capturing the initial bulk + one
    * incremental frame, then assert the applied stream equals a fresh bulk of
