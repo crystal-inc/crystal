@@ -2,11 +2,11 @@
  * The boundary — what canvas sync can carry — DERIVED from the capability
  * registry at runtime.
  *
- * The rule this module exists to enforce: **nothing here decides what MAY
- * cross.** A second list of what is supported drifts from the registry and the
- * drift is invisible, so the registry alone answers that question, and a kind or
- * property whose capability it does not carry is cut automatically, with no edit
- * here.
+ * The registry is the CEILING: nothing here may carry a capability either host
+ * declares unavailable. Availability is not sufficient, because the registry
+ * describes host APIs and cannot prove that these two sync ports read, write or
+ * build a value. The declarations below therefore narrow that ceiling with
+ * explicit facts about this implementation.
  *
  * What IS written down here are answers the registry cannot give, because they
  * are facts about this code rather than about a host: which registry capability
@@ -15,9 +15,9 @@
  * ({@link SYNC_BUILDABLE_KINDS}), which capabilities exist only to be refused
  * ({@link SYNC_DECLARED_REFUSALS}), and which properties take their whole node
  * with them ({@link SYNC_CONSTITUTIVE_PROPERTIES}). Each is a claim a test can
- * check against the registry, which is what keeps it from becoming the
- * exception list this rule forbids — and `__tests__/capability/totality.test.ts`
- * fails on a registry row none of them accounts for.
+ * check against the registry and the real port readers.
+ * `__tests__/capability/totality.test.ts` fails on a registry row none of them
+ * accounts for, and on a carried property neither port reads.
  *
  * The corollary is the other half of the ticket: **no new design capability is
  * introduced by syncing.** If the registry says a host cannot do it, sync cannot
@@ -428,13 +428,13 @@ export const SYNC_CAPABILITY_RIDES_ON: ReadonlyMap<string, { readonly carrier: s
  * Capabilities the registry reports available on both hosts that canvas sync
  * deliberately does NOT carry, each with the reason.
  *
- * This is the OPPOSITE of a hand-maintained exception list, and the difference
- * matters. An exception list decides what crosses; this decides nothing — the
- * registry still does — and exists only so that "not carried" is a sentence
- * somebody wrote rather than a silence nobody noticed. The totality guard fails
- * on a registry row that is neither carried, nor riding on something carried,
- * nor named here, so a new available row cannot slip into the third state this
- * ticket exists to close.
+ * This is an explicit port-level veto list. It never widens the registry: a host
+ * cell can still cut a value first. It narrows capabilities both hosts expose
+ * but this sync feature deliberately does not carry, so "not carried" is a
+ * sentence somebody wrote rather than a silence nobody noticed. The totality
+ * guard fails on a registry row that is neither carried, nor riding on something
+ * carried, nor named here, so a new available row cannot slip into the third
+ * state this ticket exists to close.
  */
 export const SYNC_CUT_CAPABILITIES: ReadonlyMap<string, string> = new Map(
   Object.entries({

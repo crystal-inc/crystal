@@ -27,23 +27,36 @@ which is what makes every decision in canvas sync a table test.
 Subpath exports mirror that split: `.`, `./capability`, `./properties`,
 `./protocol`, `./observe`, `./reconcile`, `./record`, `./session`.
 
-## The registry is the boundary
+## The registry is the ceiling; the ports are the boundary
 
-What sync can carry is not decided here. `src/capability/` holds a TRANSLATION —
-which registry capability a node kind or a carried property needs — and the
-capability registry alone decides whether that capability exists and is
-available on **both** ends of the pairing. A kind whose capability the registry
-does not carry is cut, automatically, with no edit in this package.
+`src/capability/boundary.ts` first asks the capability registry whether a value
+is available on **both** ends of the pairing. An unavailable registry cell is a
+hard veto: sync never widens what either host claims it can do.
 
-Two consequences, and they are the point:
+Availability is necessary, not sufficient. The registry describes host APIs;
+it cannot prove that these two sync ports read, write or build a value. The
+boundary therefore also records facts about this implementation:
 
-- **There is no list of exceptions.** A second list drifts from the first and
-  the drift is invisible. Adding a registry row is the whole edit that changes
-  what crosses, and a test proves it.
-- **Sync decides nothing about what a host can do.** If the registry says a host
-  cannot do it, sync cannot either — it is cut and named, never approximated.
-  A capability sync needs and the product lacks is a registry row plus the
-  hosts' own implementations, never a special case in this package.
+- `SYNC_KIND_CAPABILITY`, `SYNC_PROPERTY_CAPABILITY` and
+  `SYNC_STRUCTURE_CAPABILITY` translate sync concepts to registry methods;
+- `SYNC_BUILDABLE_KINDS`, `SYNC_DECLARED_REFUSALS` and
+  `SYNC_CONSTITUTIVE_PROPERTIES` are explicit port-level vetoes;
+- `SYNC_CAPABILITY_RIDES_ON` records values carried inside another property,
+  while `SYNC_CUT_CAPABILITIES` lists available capabilities deliberately cut
+  by this feature, each with a reason;
+- `SYNC_PAGE_STRUCTURE` and its host sets decide page operations, because the
+  registry has no page capability to answer that question.
+
+The totality tests enumerate the registry and require every available method to
+be carried, ride on a carried method, or be explicitly cut. They also inspect
+both real `propertiesOf` readers, so declaring a property carried without any
+port reading it fails. Adding or flipping a registry row may therefore require
+an edit here and in a port; the build stays red until the implementation and its
+declared boundary agree.
+
+Sync still decides nothing about what a host API can do. If the registry says a
+host cannot do it, sync cannot either — it is cut and named, never approximated.
+Port-level lists can only narrow that ceiling, never widen it.
 
 Cut content is reported, not dropped: the pairing reply names each element and
 the capability that refused it, and names once (not per node) the properties

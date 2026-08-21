@@ -30,35 +30,10 @@ import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  FIGMA_BLEND_MODES,
-  FIGMA_CONSTRAINTS,
-  FIGMA_IMAGE_SCALE_MODES,
-  FIGMA_LAYOUT_GRID_ALIGNMENTS,
-  FIGMA_LAYOUT_GRID_PATTERNS,
-  FIGMA_PAINT_KINDS,
-  FIGMA_STROKE_ALIGNS,
-  FIGMA_STROKE_CAPS,
-  figmaSpellings,
-  type FigmaReading,
-} from '@crystal/universal-plugin/vocabulary/figma';
+import { FIGMA_TABLES, figmaSpellings } from '@crystal/universal-plugin/vocabulary/figma';
 
-/** Every Figma spelling the shared tables own, derived — never re-listed. */
-// Annotated, because the tables key on different canonical unions and an
-// unannotated array literal would make TypeScript infer one union across all of
-// them. Only the Figma-side spellings matter here, and every table has those.
-const TABLES: ReadonlyArray<Readonly<Record<string, FigmaReading>>> = [
-    FIGMA_BLEND_MODES,
-    FIGMA_CONSTRAINTS,
-    FIGMA_STROKE_ALIGNS,
-    FIGMA_STROKE_CAPS,
-    FIGMA_IMAGE_SCALE_MODES,
-    FIGMA_PAINT_KINDS,
-    FIGMA_LAYOUT_GRID_PATTERNS,
-    FIGMA_LAYOUT_GRID_ALIGNMENTS,
-];
-
-const OWNED: ReadonlySet<string> = new Set(TABLES.flatMap((table) => figmaSpellings(table)));
+/** Every Figma spelling the one shared table registry owns. */
+const OWNED: ReadonlySet<string> = new Set(FIGMA_TABLES.flatMap(([, table]) => figmaSpellings(table)));
 
 /**
  * The `.fig` importer — this package's reader of the tables, and the only tree
@@ -112,8 +87,8 @@ const WAIVERS: readonly Waiver[] = [
   },
   {
     file: 'src/features/figma-import/convertLayout.ts',
-    spellings: ['CENTER', 'MAX', 'STRETCH', 'NONE'],
-    reason: 'auto-layout alignment and stack mode, which reuse the constraint words for a different concept. Auto-layout is not a table CRY-168 merged',
+    spellings: ['STRETCH'],
+    reason: "a child's cross-axis `stackChildAlignSelf` spelling, a separate .fig concept from the container alignment and sizing decisions in the shared flex tables",
   },
   {
     file: 'src/features/figma-import/convertText.ts',
@@ -188,8 +163,11 @@ describe('one source of truth for what a Figma value means', () => {
   });
 
   it('carries the whole shared vocabulary in its owned set', () => {
-    // Derived, so this cannot drift — but a table dropped from the list above
-    // would silently shrink the guard, and these two prove it did not.
+    // A table dropped from the owned set silently shrinks this guard. Include
+    // one spelling from every flex table that was missing from this copy.
+    for (const spelling of ['HORIZONTAL', 'SPACE_BETWEEN', 'BASELINE', 'FIXED', 'ABSOLUTE', 'NO_WRAP']) {
+      expect(OWNED.has(spelling), spelling).toBe(true);
+    }
     expect(OWNED.has('PASS_THROUGH')).toBe(true);
     expect(OWNED.has('GRADIENT_RADIAL')).toBe(true);
     expect(OWNED.size).toBeGreaterThan(35);

@@ -11,6 +11,7 @@ import { createFakeFigma, type FakeNode } from '../../../src/testing/fakeFigma';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
 import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
 import type { ImageFit } from '../../../src/image';
+import { CAPABILITIES } from '../../../src/capabilities/descriptor';
 
 const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
 
@@ -280,12 +281,15 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     // CSS `fill` is a STRETCH and figma's four modes cannot express one, so it is
     // refused rather than approximated to the nearest.
     const { figma } = createFakeFigma();
-    await expect(
-      createFigmaBackend(figma).commit('image fit', [
+    const refusal = await createFigmaBackend(figma).commit('image fit', [
         { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: { fills: [imageFill({ imageHash: 'hash', scaleMode: 'fit' })] } },
         { kind: 'set-image-properties', ref: nodeId('image'), value: { fit: 'fill' } },
-      ]),
-    ).rejects.toThrow(/no stretch image mode/);
+      ]).then(
+        () => undefined,
+        (cause: unknown) => cause,
+      );
+    expect(refusal).toBeInstanceOf(Unavailable);
+    expect(CAPABILITIES.map((row) => row.method)).toContain((refusal as Unavailable).capability);
   });
 
   it('rejects an ambiguous image-node patch when a Figma node has multiple image paints', async () => {

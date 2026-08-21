@@ -86,7 +86,7 @@ function figmaAlignToNeutral(align: FigmaStrokeAlign): StrokeAlign {
 export function convertStrokeToFigma(s: Stroke): FigmaStroke {
   if (s.dashPhase !== undefined && s.dashPhase !== 0) {
     throw new Unavailable(
-      'stroke',
+      'node.solidStroke',
       'figma',
       `figma strokes carry no dash phase/offset; cannot represent dashPhase ${s.dashPhase}`,
     );
@@ -115,7 +115,7 @@ export function convertStrokeToFigma(s: Stroke): FigmaStroke {
 export function convertStrokeToNeutral(fs: FigmaStroke): Stroke {
   if (fs.paint.type !== FIGMA_PAINT_KINDS.solid.figma) {
     throw new Unavailable(
-      'stroke',
+      'node.solidStroke',
       'figma',
       `neutral stroke is solid-color only; cannot read a figma ${fs.paint.type} stroke`,
     );

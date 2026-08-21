@@ -1,9 +1,9 @@
 import type { FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { LayoutConfig, LayoutChildConfig, ContainerSizingMode } from '@repo/engine/layout';
+import { readFigmaFlexCrossAlign, readFigmaFlexMode, readFigmaFlexPositioning, readFigmaFlexPrimaryAlign, readFigmaFlexSizing } from '@crystal/universal-plugin/vocabulary/figma';
 
 function mapStackSizing(value: unknown): ContainerSizingMode {
-  // Figma uses 'FIXED' for fixed and 'AUTO' for hug on primary/counter sizing.
-  return value === 'FIXED' ? 'fixed' : 'hug';
+  return typeof value === 'string' && readFigmaFlexSizing(value) === 'fixed' ? 'fixed' : 'hug';
 }
 
 /**
@@ -12,9 +12,10 @@ function mapStackSizing(value: unknown): ContainerSizingMode {
  */
 export function convertLayout(nc: NodeChange): LayoutConfig | null {
   const mode = nc.stackMode;
-  if (!mode || mode === 'NONE') return null;
+  const readMode = mode === undefined ? undefined : readFigmaFlexMode(mode);
+  if (!mode || readMode === 'none') return null;
 
-  const layoutMode = mode === 'HORIZONTAL' ? 'horizontal' : 'vertical';
+  const layoutMode = readMode === 'horizontal' ? 'horizontal' : 'vertical';
 
   // Primary axis alignment. Figma's internal `StackJustify` enum carries the
   // packed modes plus a single distribution mode — spelled `SPACE_EVENLY` in
@@ -25,20 +26,14 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
   // pads Figma never had). The engine's extra distribution modes are
   // author-only (Penpot/CSS superset), never sourced from a Figma import.
   const primary = nc.stackPrimaryAlignItems ?? nc.stackJustify;
-  let primaryAxisAlign: LayoutConfig['primaryAxisAlign'] = 'min';
-  if (primary === 'CENTER') primaryAxisAlign = 'center';
-  else if (primary === 'MAX') primaryAxisAlign = 'max';
-  else if (primary === 'SPACE_EVENLY' || primary === 'SPACE_BETWEEN') primaryAxisAlign = 'space-between';
+  const primaryAxisAlign: LayoutConfig['primaryAxisAlign'] = typeof primary === 'string' ? (readFigmaFlexPrimaryAlign(primary) ?? 'min') : 'min';
 
   // Cross axis alignment. `BASELINE` is a Figma horizontal-only counter-align
   // that lines children up on their first text baseline — carried straight into
   // our `'baseline'` (the engine gates it to horizontal too, so a stray BASELINE
   // on a vertical frame degrades to top/min there, matching Figma's own gating).
   const cross = nc.stackCounterAlignItems ?? nc.stackAlign;
-  let crossAxisAlign: LayoutConfig['crossAxisAlign'] = 'min';
-  if (cross === 'CENTER') crossAxisAlign = 'center';
-  else if (cross === 'MAX') crossAxisAlign = 'max';
-  else if (cross === 'BASELINE') crossAxisAlign = 'baseline';
+  const crossAxisAlign: LayoutConfig['crossAxisAlign'] = typeof cross === 'string' ? (readFigmaFlexCrossAlign(cross) ?? 'min') : 'min';
 
   // Padding — Figma evolved its fields over time, resolve with fallbacks
   const uniformPad = nc.stackPadding ?? 0;
@@ -73,7 +68,7 @@ export function convertLayout(nc: NodeChange): LayoutConfig | null {
  * (i.e., all defaults — fixed sizing, auto positioning).
  */
 export function convertLayoutChild(nc: NodeChange): LayoutChildConfig | null {
-  const isAbsolute = nc.stackPositioning === 'ABSOLUTE';
+  const isAbsolute = readFigmaFlexPositioning(nc.stackPositioning ?? '') === 'absolute';
   // Figma's `stackChildPrimaryGrow` is the backing float for the binary "Fill
   // container" toggle — the public model only emits 0 or 1. `> 0` ⇒ the child
   // fills the primary axis; the exact value is its flex-grow weight.
