@@ -12,6 +12,9 @@
  * question, two answers, in two places that could not see each other.
  */
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { CAPABILITIES } from '../../src/capabilities/descriptor';
 import { isNeutralBlendMode, NEUTRAL_BLEND_MODES } from '../../src/blendMode';
 import { IMAGE_SCALE_MODES, isImageFit } from '../../src/image';
@@ -84,6 +87,24 @@ describe('every table inverts cleanly', () => {
       }
     });
   }
+});
+
+describe('the shared table registry cannot omit an exported decision table', () => {
+  it('requires every FIGMA_* table declaration to register itself where it is defined', () => {
+    const path = fileURLToPath(new URL('../../src/vocabulary/figma.ts', import.meta.url));
+    const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
+    const unregistered: string[] = [];
+    for (const statement of source.statements) {
+      if (!ts.isVariableStatement(statement) || !statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
+      for (const declaration of statement.declarationList.declarations) {
+        if (!ts.isIdentifier(declaration.name) || !/^FIGMA_(?!TABLES|UNMODELLED_)/.test(declaration.name.text)) continue;
+        if (!declaration.initializer || !ts.isCallExpression(declaration.initializer) || declaration.initializer.expression.getText(source) !== 'defineFigmaTable') {
+          unregistered.push(declaration.name.text);
+        }
+      }
+    }
+    expect(unregistered).toEqual([]);
+  });
 });
 
 describe('what the blend table claims about the neutral vocabulary is true of it', () => {

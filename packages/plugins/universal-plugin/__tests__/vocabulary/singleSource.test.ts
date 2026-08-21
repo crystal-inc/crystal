@@ -17,10 +17,10 @@
  * removed was written in the second shape.
  */
 import { describe, expect, it } from 'vitest';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FIGMA_TABLES, figmaSpellings } from '../../src/vocabulary/figma';
+import { sourceFiles } from '../_sourceFiles';
 
 const OWNED: ReadonlySet<string> = new Set(FIGMA_TABLES.flatMap(([, table]) => figmaSpellings(table)));
 
@@ -90,16 +90,6 @@ const SPELLING_PATTERNS: readonly RegExp[] = [
   /['"`]([A-Z][A-Z0-9_]*)['"`]/g,
   /(?:^|[{,(\s])([A-Z][A-Z0-9_]*)\s*:/gm,
 ];
-
-function sourceFiles(root: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(root)) {
-    const path = join(root, entry);
-    if (statSync(path).isDirectory()) out.push(...sourceFiles(path));
-    else if (/\.tsx?$/.test(entry)) out.push(path);
-  }
-  return out;
-}
 
 function ownedSpellingsIn(path: string): Set<string> {
   const code = readFileSync(path, 'utf8').replace(BLOCK_COMMENT, '').replace(LINE_COMMENT, '');
