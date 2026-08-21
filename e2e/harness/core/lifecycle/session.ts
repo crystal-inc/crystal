@@ -207,11 +207,19 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
     async reloadCurrentSession() {
       // The E2E web build is served as static files without an SPA history
       // fallback. Reloading an editor route would therefore request that route
-      // from the server and return `Cannot GET ...`. A same-origin navigation
-      // through the app entry point rebuilds the web app while preserving this
-      // tab's sessionStorage, which is the lifecycle property this operation
-      // promises.
+      // from the server and return `Cannot GET ...`. Rebuild the document at
+      // the entry point, then restore the same client-side route through the
+      // browser history contract. This preserves both sessionStorage and the
+      // workspace the user was actually editing.
+      const current = new URL(await browser.getUrl());
+      const route = `${current.pathname}${current.search}${current.hash}`;
       await browser.url('/');
+      if (route !== '/') {
+        await browser.execute((path) => {
+          window.history.replaceState(null, '', path);
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }, route);
+      }
     },
     async close() {
       await browser.deleteSession();

@@ -19,8 +19,7 @@
  * paints, but an existing modifier stays removable rather than being stranded.
  */
 
-import type { Paint } from '@repo/paint';
-import { rgbaToHex8 } from '@repo/paint';
+import { rgbaToHex8, type Paint } from '@repo/paint';
 import type { BindingTarget, ColorModifier } from '@repo/engine/tokens';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';

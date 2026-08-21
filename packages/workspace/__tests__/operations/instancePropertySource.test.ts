@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { setPlainTextOnYFragment } from '@repo/engine/nodes';
+import {
+  canAcceptChildInGraph,
+  setPlainTextOnYFragment,
+} from '@repo/engine/nodes';
 import {
   componentLayerId,
   getInstancePropertyOverride,
@@ -406,6 +409,100 @@ describe('instance Property source ownership', () => {
       expect(
         duplicateGraph.getNode(child.id)!.components.appearance.opacity,
       ).toBe(1);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('uses a logical component ancestor Theme override for an instance descendant', async () => {
+    const fixture = await instanceFixture('instance-logical-theme-ancestor');
+    const { doc, page, graph, child, instance, layerId } = fixture;
+    try {
+      const themedLayerId = componentLayerId('themed-frame');
+      const themedFrame = createTestNode('frame', {
+        componentLayer: { id: themedLayerId },
+        themeOverrides: { overrides: { scheme: 'dark' } },
+      });
+      themedFrame.id = 'themed-frame';
+      await doc.atomic('Nest component child under themed frame', () => {
+        const variantId = graph.getNode(child.id)?.parentId;
+        if (!variantId)
+          throw new Error('Component child must belong to a variant');
+        graph.addNode(themedFrame, variantId);
+        if (!canAcceptChildInGraph(graph, themedFrame, child)) {
+          throw new Error('The themed component frame must accept its child');
+        }
+        graph.moveNode(child.id, themedFrame.id, 0);
+      });
+
+      doc.tokenStore.addSet({ id: 'dark-tokens', name: 'Dark', tokens: {} });
+      const lightId = parseTokenId('logical-light-opacity');
+      const darkId = parseTokenId('logical-dark-opacity');
+      doc.tokenStore.setToken('tokens', lightId, {
+        id: lightId,
+        setId: 'tokens',
+        path: 'logical.opacity',
+        name: 'logical.opacity',
+        type: 'opacity',
+        value: { type: 'opacity', source: '0.2' },
+      });
+      doc.tokenStore.setToken('dark-tokens', darkId, {
+        id: darkId,
+        setId: 'dark-tokens',
+        path: 'logical.opacity',
+        name: 'logical.opacity',
+        type: 'opacity',
+        value: { type: 'opacity', source: '0.8' },
+      });
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
+        id: 'light',
+        name: 'Light',
+        groupId: 'scheme',
+        sets: [
+          { setId: 'tokens', status: 'enabled' },
+          { setId: 'dark-tokens', status: 'disabled' },
+        ],
+      });
+      doc.tokenThemeStore.createTokenTheme({
+        id: 'dark',
+        name: 'Dark',
+        groupId: 'scheme',
+        sets: [
+          { setId: 'tokens', status: 'disabled' },
+          { setId: 'dark-tokens', status: 'enabled' },
+        ],
+      });
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'light');
+
+      const sceneTarget = {
+        kind: 'instance-layer',
+        instanceId: instance.id,
+        layerPath: [themedLayerId, layerId],
+      } as const;
+      const runner = new WorkspaceActionRunner(doc);
+      const bound = await runner.run(
+        'Bind themed descendant opacity',
+        (mutation) =>
+          setPropertySource(doc, mutation, {
+            pageId: page.id,
+            sceneTarget,
+            bindingTarget: { kind: 'appearance', field: 'opacity' },
+            authoredSource: '{logical.opacity}',
+          }),
+      );
+
+      expect(bound.ok && bound.value).toMatchObject({
+        ok: true,
+        value: { resolvedValue: 0.8 },
+      });
+      expect(
+        getInstancePropertyOverride(
+          graph.getNode(instance.id)!.components.instanceOverrides!.properties,
+          sceneTarget.layerPath,
+          OPACITY,
+        )?.value,
+      ).toMatchObject({ kind: 'value', value: 0.8 });
     } finally {
       await doc.destroy();
     }

@@ -17,11 +17,10 @@ import {
   literalToResolvedValue,
   type TokenResolutionMemo,
 } from './references';
-import { makeEvalContext } from './context';
+import { asTokenResolutionContext, makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
 import { hasSource, hasParts, isMultiShadow } from '../predicates';
 import { narrowDimension } from '../narrowing';
-import { asTokenResolutionContext } from './context';
 import {
   freezeResolutionResult,
   type ResolutionResult,
@@ -225,6 +224,11 @@ function resolveTypographyParts(
     const v = resolvePartAsNumber(parts.paragraphSpacing, 'dimension', ctx);
     if (v.kind !== 'Resolved') return v;
     result.paragraphSpacing = v.value;
+  }
+  if (parts.paragraphIndent !== undefined) {
+    const v = resolvePartAsNumber(parts.paragraphIndent, 'dimension', ctx);
+    if (v.kind !== 'Resolved') return v;
+    result.paragraphIndent = v.value;
   }
   if (parts.textCase !== undefined) {
     const v = resolvePartAsString(parts.textCase, 'textCase', ctx);

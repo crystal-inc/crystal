@@ -8,10 +8,7 @@ import {
 } from '@repo/engine/tokens';
 import { ContextMenu } from '@repo/ui-kit/overlays';
 import { cn } from '@repo/ui-kit/utils/cn';
-import {
-  useSceneWithVersion,
-  useSelectedIds,
-} from '@/features/editor/core/hooks';
+import { useSelectedScene } from '@/features/editor/core/hooks';
 import { useApplyToken } from '../hooks';
 import {
   useResolvedColor,
@@ -201,9 +198,8 @@ export function TokenRow({
   // applies this token to the selection via the best-match binding target.
   // With no selection, falls back to the provided `onClick` (typically opens
   // edit form).
-  const selectedIds = useSelectedIds();
+  const { targets: selectedTargets } = useSelectedScene();
   const applyToken = useApplyToken();
-  const { getNode, version: nodeVersion } = useSceneWithVersion();
   // Inline fanout for "All paddings", "Horizontal", "Sizing All" etc. — apply
   // a token to several explicit targets in ONE labeled transaction. Each
   // target is checked for compatibility per node; incompatible legs are
@@ -213,11 +209,11 @@ export function TokenRow({
     v: { name: string; type: TokenType },
     targets: BindingTarget[],
   ) => {
-    if (selectedIds.size === 0 || targets.length === 0) return;
+    if (selectedTargets.length === 0 || targets.length === 0) return;
     void applyToken(v, { targets });
   };
   const handleClick = () => {
-    if (selectedIds.size > 0) {
+    if (selectedTargets.length > 0) {
       applyToken({ name: path, type: token.type });
     } else if (onClick) {
       onClick();
@@ -230,14 +226,10 @@ export function TokenRow({
   // confirmation. Uses the first selected node as the reference; applying
   // still iterates the whole selection via `useApplyToken`.
   const applyTargets = useMemo<BindingTarget[]>(() => {
-    if (selectedIds.size === 0) return [];
-    const firstId = selectedIds.values().next().value;
-    if (!firstId) return [];
-    const node = getNode(firstId);
+    const node = selectedTargets[0]?.node;
     if (!node) return [];
     return compatibleTargetsForToken(node, token.type);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedIds, token.type, nodeVersion, getNode]);
+  }, [selectedTargets, token.type]);
 
   const applyMenu = useMemo(
     () => buildApplyMenu(token.type, applyTargets),

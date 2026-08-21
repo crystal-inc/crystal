@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { TOKEN_DOMAIN, resolveTokenValue } from '@repo/engine/tokens';
-import type { TokenType } from '@repo/engine/tokens';
+import {
+  resolveTokenValue,
+  TOKEN_DOMAIN,
+  type TokenType,
+} from '@repo/engine/tokens';
 import { seedTokenLibrary } from '@/features/editor/core/workspace/devTokenLibrary';
 
 /**

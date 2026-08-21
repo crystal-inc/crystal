@@ -53,30 +53,13 @@ export interface ResolvedTypographyValue {
   fontFamily: string | string[];
   fontSize: number;
   fontWeight: number | string;
-  // KNOWN GAP(typography-tagged-units, COMPOSITE ONLY): `lineHeight` +
-  // `letterSpacing` ship as plain `number` on this composite-resolution
-  // output, but the text-mark schema stores them as tagged unions
-  // (`LineHeightValue = { unit: 'auto' } | { unit: 'px', value } |
-  // { unit: 'percent', value }`, same for `LetterSpacingValue`).
-  //
-  // ATOMIC sources are now FAITHFUL: a directly-bound `lineHeight`/
-  // `letterSpacing` token (or a literal/expression typed in the panel)
-  // resolves via `resolveAndWriteSource` → `resolveTokenSource`, which keeps
-  // the unit, so bound `'120%'` lands as `{ unit: 'percent', value: 120 }`.
-  //
-  // The drift remains only for a `lineHeight`/`letterSpacing` PART of a
-  // typography COMPOSITE: that part still flows through this
-  // `ResolvedTypographyValue` (plain `number`) and the
-  // `resolveFromContext → resolvedValueToParsedLiteral` roundtrip, which runs
-  // `narrowDimension` (collapsing `'120%'` → `1.2`) then hardcodes
-  // `unit: 'px'` — so a composite typography `lineHeight: '120%'` still lands
-  // `{ unit: 'px', value: 1.2 }`. Closing it needs the composite resolution
-  // to carry tagged unions for these two fields (cascades through
-  // `ResolvedValue` + `resolvedValueToParsedLiteral`), or a dedicated
-  // unit-preserving composite-part path.
+  // These read-model values are normalized numbers. Property write-back does
+  // not reconstruct authored units from them: it resolves the exact composite
+  // part source so tagged text marks retain percent/rem/em semantics.
   lineHeight: number;
   letterSpacing: number;
   paragraphSpacing?: number;
+  paragraphIndent?: number;
   // Aligned with the text-mark schema (`packages/engine/src/nodes/text/schema.ts`).
   // The engine vocabulary is the source of truth: terse, covers `small-caps`
   // and `underline-strike` which CSS-style values can't cleanly express, and

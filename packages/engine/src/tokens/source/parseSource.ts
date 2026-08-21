@@ -1,5 +1,4 @@
-import type { ParsedLiteral, TokenSourceGrammar } from './literalParsers';
-import { parseLiteral } from './literalParsers';
+import { parseLiteral, type ParsedLiteral, type TokenSourceGrammar } from './literalParsers';
 import { HAS_BRACE_RE, HAS_OPERATOR_RE } from './refPatterns';
 import { asPureReference, containsReference } from './references';
 

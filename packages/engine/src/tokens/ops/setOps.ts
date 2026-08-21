@@ -15,8 +15,7 @@ import {
   validateSetName,
   validateTokenPath,
 } from '../validation';
-import type { TokenSetStatus, Token, TokenId, TokenSet } from '../types';
-import { TokenSetPreparationError } from '../types';
+import { TokenSetPreparationError, type TokenSetStatus, type Token, type TokenId, type TokenSet } from '../types';
 import type {
   NameConflictFailure,
   TokenSetCreateResult,

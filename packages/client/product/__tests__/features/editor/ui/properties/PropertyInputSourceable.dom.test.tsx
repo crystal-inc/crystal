@@ -18,9 +18,13 @@ import { describe, expect, it, afterEach, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
-import { LocalScene } from '@repo/engine/scene';
+import { componentLayerId, LocalScene } from '@repo/engine/scene';
 import { parseTokenId } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '@repo/workspace';
+import {
+  setPropertySource,
+  WorkspaceActionRunner,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
@@ -232,6 +236,92 @@ describe('PropertyInput — sourceable delegation', () => {
     });
     // No `=` glyph alongside the pill — pure reference belongs to the pill only.
     expect(screen.queryByText('=')).toBeNull();
+  });
+
+  it('shows the exact binding owned by an instance descendant', async () => {
+    const tokenId = parseTokenId('instance_opacity');
+    const { doc } = await renderWithDoc(<div />, {
+      setup: (workspace) => {
+        workspace.tokenStore.addSet({
+          id: 's',
+          name: 'Opacity',
+          tokens: {
+            [tokenId]: {
+              id: tokenId,
+              setId: 's',
+              path: 'card.opacity',
+              name: 'card.opacity',
+              type: 'opacity',
+              value: { type: 'opacity', source: '0.4' },
+            },
+          },
+        });
+      },
+    });
+    setCurrentDoc(doc);
+    const page = doc.getPages()[0]!;
+    attachSceneGraph(page.sceneGraph);
+    setCurrentLocalScene(new LocalScene(page.sceneGraph));
+    const layerId = componentLayerId('card-layer');
+    const componentSet = createNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    componentSet.id = 'set';
+    const variant = createNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    const child = createNode('rect', {
+      componentLayer: { id: layerId },
+    });
+    child.id = 'component-child';
+    const instance = createNode('frame', {
+      instance: { componentSetId: componentSet.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'instance';
+    await doc.atomic('Seed component instance', () => {
+      page.sceneGraph.addNode(componentSet);
+      page.sceneGraph.addNode(variant, componentSet.id);
+      page.sceneGraph.addNode(child, variant.id);
+      page.sceneGraph.addNode(instance);
+    });
+    const sceneTarget = {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    } as const;
+    const runner = new WorkspaceActionRunner(doc);
+    const result = await runner.run('Bind instance opacity', (mutation) =>
+      setPropertySource(doc, mutation, {
+        pageId: page.id,
+        sceneTarget,
+        bindingTarget: { kind: 'appearance', field: 'opacity' },
+        authoredSource: '{card.opacity}',
+      }),
+    );
+    expect(result.ok && result.value).toMatchObject({ ok: true });
+
+    cleanup();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <PropertyInput
+          nodeId={instance.id}
+          sceneTarget={sceneTarget}
+          target={{ kind: 'appearance', field: 'opacity' }}
+          label='Opacity'
+          value={40}
+          onChange={() => {}}
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    const binding = await screen.findByRole('button', {
+      name: 'Token binding: Opacity',
+    });
+    expect(binding.getAttribute('value')).toBe('card.opacity');
+    expect(screen.getByText('{card.opacity}')).toBeTruthy();
+    expect(child.components.valueSources).toBeUndefined();
   });
 
   it('a target-less field keeps the plain-number path (no source entry, no pill)', async () => {

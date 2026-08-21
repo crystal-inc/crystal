@@ -135,6 +135,11 @@ export const TOKENS_FIXTURE = {
   autoItemA: 'Auto Item A',
   autoItemB: 'Auto Item B',
   text: 'Text',
+  componentSet: 'Token Component',
+  componentVariant: 'Token Component Default',
+  componentLayer: 'Token Component Layer',
+  instanceA: 'Token Instance A',
+  instanceB: 'Token Instance B',
 } as const;
 
 const SIX_DIGIT_HEX_CHANNELS = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;

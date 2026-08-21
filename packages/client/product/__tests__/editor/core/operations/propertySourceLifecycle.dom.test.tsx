@@ -2,7 +2,11 @@ import { type ReactNode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
-import { nodeSceneTarget } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  getInstancePropertyOverride,
+  nodeSceneTarget,
+} from '@repo/engine/scene';
 import {
   clearAllToasts,
   getToastsSnapshot,
@@ -252,6 +256,117 @@ describe('Sizing Property-source public lifecycle', () => {
       expect.objectContaining({ message: expect.stringContaining('Applied') }),
     ]);
 
+    detachGraph();
+    setCurrentDoc(null);
+    await doc.destroy();
+  });
+
+  it('applies a Token to the exact selected instance descendant', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `instance-descendant-apply-${crypto.randomUUID()}`,
+    });
+    setCurrentDoc(doc);
+    addTestSet(doc.tokenStore, {
+      id: 'tokens',
+      name: 'Tokens',
+      tokens: {
+        'card.opacity': {
+          name: 'card.opacity',
+          type: 'opacity',
+          value: { type: 'opacity', source: '0.4' },
+        },
+      },
+    });
+    const page = doc.getPages()[0]!;
+    const graph = page.sceneGraph;
+    const detachGraph = attachSceneGraph(graph);
+    useActivePageStore.getState().setActivePageId(page.id);
+    const layerId = componentLayerId('card-layer');
+    const componentSet = createNode('frame', {
+      componentSet: { defaultVariantId: 'variant', variantAxes: [] },
+    });
+    componentSet.id = 'set';
+    const variant = createNode('frame', {
+      componentVariant: { coordinates: {} },
+    });
+    variant.id = 'variant';
+    const child = createNode('rect', {
+      componentLayer: { id: layerId },
+      appearance: { opacity: 1, visible: true },
+    });
+    child.id = 'component-child';
+    const instance = createNode('frame', {
+      instance: { componentSetId: componentSet.id, variantId: variant.id },
+      instanceOverrides: { properties: [] },
+    });
+    instance.id = 'instance-a';
+    await doc.atomic('Seed component instance', () => {
+      graph.addNode(componentSet);
+      graph.addNode(variant, componentSet.id);
+      graph.addNode(child, variant.id);
+      graph.addNode(instance);
+    });
+    const sceneTarget = {
+      kind: 'instance-layer',
+      instanceId: instance.id,
+      layerPath: [layerId],
+    } as const;
+    useSelectionStore.getState().setSelection([sceneTarget]);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+    );
+    const apply = renderHook(() => useApplyToken(), { wrapper });
+
+    let result: Awaited<ReturnType<typeof apply.result.current>>;
+    await act(async () => {
+      result = await apply.result.current(
+        { name: 'card.opacity', type: 'opacity' },
+        { target: () => ({ kind: 'appearance', field: 'opacity' }) },
+      );
+    });
+
+    expect(result!).toEqual({
+      applied: 1,
+      skipped: 0,
+      total: 1,
+      toggledOff: false,
+    });
+    expect(
+      doc.valueSourceIndex.getSource({
+        pageId: page.id,
+        sceneTarget,
+        bindingTarget: { kind: 'appearance', field: 'opacity' },
+      }),
+    ).toEqual({ source: '{card.opacity}' });
+    expect(
+      getInstancePropertyOverride(
+        graph.getNode(instance.id)!.components.instanceOverrides!.properties,
+        [layerId],
+        {
+          kind: 'component-field',
+          component: 'appearance',
+          path: ['opacity'],
+        },
+      )?.value,
+    ).toMatchObject({ kind: 'value', value: 0.4 });
+    expect(graph.getNode(child.id)!.components.appearance.opacity).toBe(1);
+
+    await act(async () => {
+      result = await apply.result.current(
+        { name: 'card.opacity', type: 'opacity' },
+        { target: () => ({ kind: 'appearance', field: 'opacity' }) },
+      );
+    });
+    expect(result!).toMatchObject({ applied: 1, toggledOff: true });
+    expect(
+      doc.valueSourceIndex.getSource({
+        pageId: page.id,
+        sceneTarget,
+        bindingTarget: { kind: 'appearance', field: 'opacity' },
+      }),
+    ).toBeUndefined();
+
+    apply.unmount();
     detachGraph();
     setCurrentDoc(null);
     await doc.destroy();

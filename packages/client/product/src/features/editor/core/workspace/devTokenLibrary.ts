@@ -29,7 +29,11 @@
  * Paths are the ones a designer would recognise, because a token called
  * `color.token.1` teaches nobody anything about the panel that shows it.
  */
-import { createNode } from '@repo/engine/nodes';
+import {
+  canAcceptChildInGraph,
+  createNode,
+  type BaseNode,
+} from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { RGBA } from '@repo/paint';
 import { parseTokenId } from '@repo/engine/tokens';
@@ -53,6 +57,19 @@ interface LibrarySet {
   readonly name: string;
   readonly status: TokenSetStatus;
   readonly tokens: readonly LibraryToken[];
+}
+
+function addLibraryChild(
+  graph: SceneGraphLike,
+  parent: BaseNode,
+  child: BaseNode,
+): void {
+  if (!canAcceptChildInGraph(graph, parent, child)) {
+    throw new Error(
+      `Dev Token library cannot place ${child.name} inside ${parent.name}`,
+    );
+  }
+  graph.addNode(child, parent.id);
 }
 
 /** A literal, a reference or an expression — the source string is all three. */
@@ -455,7 +472,17 @@ const GAP = 40;
 const BAND = 220;
 
 function fill(hex: RGBA) {
-  return { fills: { fills: [{ paint: { type: 'solid' as const, color: hex }, opacity: 1, visible: true }] } };
+  return {
+    fills: {
+      fills: [
+        {
+          paint: { type: 'solid' as const, color: hex },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    },
+  };
 }
 
 const PALETTE: readonly RGBA[] = [
@@ -506,16 +533,13 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
       ...fill({ r: 1, g: 1, b: 1, a: 1 }),
     });
     graph.addNode({ ...parentFrame, name: 'Frame with a child' }, null);
-    graph.addNode(
-      {
-        ...createNode('rect', {
-          transform: { x: 20, y: 20, width: 100, height: 100, rotation: 0 },
-          ...fill({ r: 0.23, g: 0.51, b: 0.96, a: 1 }),
-        }),
-        name: 'Child',
-      },
-      parentFrame.id,
-    );
+    addLibraryChild(graph, parentFrame, {
+      ...createNode('rect', {
+        transform: { x: 20, y: 20, width: 100, height: 100, rotation: 0 },
+        ...fill({ r: 0.23, g: 0.51, b: 0.96, a: 1 }),
+      }),
+      name: 'Child',
+    });
 
     // Band 3 — the only layer in the scene with a GAP. Without it every
     // spacing Token in the library is unbindable.
@@ -541,16 +565,13 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
     });
     graph.addNode({ ...autoFrame, name: 'Auto Frame' }, null);
     for (const index of [0, 1, 2]) {
-      graph.addNode(
-        {
-          ...createNode('rect', {
-            transform: { x: 0, y: 0, width: 60, height: 100, rotation: 0 },
-            ...fill({ r: 0.8, g: 0.84, b: 0.9, a: 1 }),
-          }),
-          name: `Item ${String.fromCharCode(65 + index)}`,
-        },
-        autoFrame.id,
-      );
+      addLibraryChild(graph, autoFrame, {
+        ...createNode('rect', {
+          transform: { x: 0, y: 0, width: 60, height: 100, rotation: 0 },
+          ...fill({ r: 0.8, g: 0.84, b: 0.9, a: 1 }),
+        }),
+        name: `Item ${String.fromCharCode(65 + index)}`,
+      });
     }
 
     // Band 4 — a section, with a frame and a square inside it, so there is a
@@ -564,27 +585,24 @@ function seedPlaygroundScene(graph: SceneGraphLike): void {
       children: { clipContent: true },
       ...fill({ r: 1, g: 1, b: 1, a: 1 }),
     });
-    graph.addNode({ ...sectionFrame, name: 'Framed in section' }, section.id);
-    graph.addNode(
-      {
-        ...createNode('rect', {
-          transform: { x: 20, y: 20, width: 100, height: 100, rotation: 0 },
-          ...fill({ r: 0.13, g: 0.77, b: 0.37, a: 1 }),
-        }),
-        name: 'Nested square',
-      },
-      sectionFrame.id,
-    );
-    graph.addNode(
-      {
-        ...createNode('rect', {
-          transform: { x: 260, y: 40, width: 140, height: 140, rotation: 0 },
-          ...fill({ r: 0.98, g: 0.75, b: 0.14, a: 1 }),
-        }),
-        name: 'Loose in section',
-      },
-      section.id,
-    );
+    addLibraryChild(graph, section, {
+      ...sectionFrame,
+      name: 'Framed in section',
+    });
+    addLibraryChild(graph, sectionFrame, {
+      ...createNode('rect', {
+        transform: { x: 20, y: 20, width: 100, height: 100, rotation: 0 },
+        ...fill({ r: 0.13, g: 0.77, b: 0.37, a: 1 }),
+      }),
+      name: 'Nested square',
+    });
+    addLibraryChild(graph, section, {
+      ...createNode('rect', {
+        transform: { x: 260, y: 40, width: 140, height: 140, rotation: 0 },
+        ...fill({ r: 0.98, g: 0.75, b: 0.14, a: 1 }),
+      }),
+      name: 'Loose in section',
+    });
 
     // Band 5 — text, the only layer the typography half of the library can
     // reach at all.
@@ -634,7 +652,8 @@ export async function seedTokenLibrary(
     // Re-seeding is replacement, not accumulation. Groups go before Themes so
     // no active-Theme entry is left pointing at a Theme about to disappear.
     for (const group of store.getTokenThemeGroups().values()) {
-      if (group.name === THEME_GROUP_NAME) store.removeTokenThemeGroup(group.id);
+      if (group.name === THEME_GROUP_NAME)
+        store.removeTokenThemeGroup(group.id);
     }
     for (const theme of store.getTokenThemes().values()) {
       if (theme.name === LIGHT_THEME_NAME || theme.name === DARK_THEME_NAME) {
@@ -686,9 +705,7 @@ export async function seedTokenLibrary(
       themeIds,
     });
     if (!group.ok) {
-      throw new Error(
-        `Could not create the dev Theme Group: ${group.reason}`,
-      );
+      throw new Error(`Could not create the dev Theme Group: ${group.reason}`);
     }
     for (const [index, name] of [LIGHT_THEME_NAME, DARK_THEME_NAME].entries()) {
       const statuses = THEME_STATUSES[name] ?? {};

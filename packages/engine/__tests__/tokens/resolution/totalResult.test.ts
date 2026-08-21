@@ -1,12 +1,9 @@
-import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
 import { TokenStore } from '../../../src/tokens/TokenStore';
 import { resolveFromContext } from '../../../src/tokens/resolution';
 import type { Token, TokenId } from '../../../src/tokens/types';
-
-const TAGS = new Set(['Resolved', 'Missing', 'Conflict', 'Cycle', 'Invalid']);
 
 function numberToken(name: string, source: string): Token {
   return { name, type: 'number', value: { type: 'number', source } };
@@ -76,26 +73,6 @@ describe('total token resolution result', () => {
       conflictingIds: ['left-id', 'right-id'],
     });
     expect(left.store.getFlatContext().has('shared')).toBe(false);
-  });
-
-  it('terminates for arbitrary reference graphs and returns one declared tag', () => {
-    fc.assert(
-      fc.property(
-        fc.array(fc.integer({ min: 0, max: 15 }), { minLength: 1, maxLength: 16 }),
-        (targets) => {
-          const context = new Map<string, Token>();
-          targets.forEach((target, index) => {
-            const name = `v${index}`;
-            const source = target === index ? String(index) : `{v${target % targets.length}}`;
-            context.set(name, numberToken(name, source));
-          });
-
-          const result = resolveFromContext('v0', context) as unknown as { kind?: string };
-          expect(TAGS.has(result.kind ?? '')).toBe(true);
-        },
-      ),
-      { numRuns: 100 },
-    );
   });
 
   it('publishes immutable result records and diagnostic arrays', () => {

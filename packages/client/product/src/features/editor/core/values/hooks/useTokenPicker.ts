@@ -1,6 +1,12 @@
-import { useCallback, useState, type MouseEvent } from 'react';
+import { useCallback, useMemo, useState, type MouseEvent } from 'react';
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { type BindingTarget, type TokenType, isPropertySourceTarget } from '@repo/engine/tokens';
+import {
+  bindingTargetKey,
+  type BindingTarget,
+  type TokenType,
+  isPropertySourceTarget,
+} from '@repo/engine/tokens';
+import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import {
   applyToken,
   clearBindingAt,
@@ -9,6 +15,7 @@ import {
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useScenePageId } from '@/features/editor/core/hooks';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
@@ -27,14 +34,42 @@ import { getBindingForTarget } from '@/features/editor/core/values/sources/value
 export function useTokenPicker(
   nodeId: string | undefined,
   target: BindingTarget | undefined,
+  sceneTarget?: SceneTarget,
 ) {
   const bindings = useNodeValueSources(nodeId ?? '');
   const doc = useWorkspaceDoc();
   const pageId = useScenePageId();
+  const sceneVersion = useSceneStore((state) => state.version);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
 
-  const binding =
-    nodeId && target ? getBindingForTarget(bindings, target) : undefined;
+  const exactSceneTarget = useMemo(
+    () =>
+      sceneTarget ??
+      (nodeId ? ({ kind: 'node', nodeId } as const) : undefined),
+    [nodeId, sceneTarget],
+  );
+  const exactSceneTargetKey = exactSceneTarget
+    ? sceneTargetKey(exactSceneTarget)
+    : '';
+  const targetKey = target ? bindingTargetKey(target) : '';
+  const binding = useMemo(() => {
+    if (!nodeId || !target) return undefined;
+    if (
+      pageId &&
+      exactSceneTarget &&
+      isPropertySourceTarget(target)
+    ) {
+      return doc.valueSourceIndex.getSource({
+        pageId,
+        sceneTarget: exactSceneTarget,
+        bindingTarget: target,
+      });
+    }
+    return getBindingForTarget(bindings, target);
+    // Stable semantic keys keep this lookup reactive without depending on
+    // freshly allocated target objects from the panel presentation model.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bindings, doc, exactSceneTargetKey, nodeId, pageId, sceneVersion, targetKey]);
 
   const openPicker = useCallback((e: MouseEvent) => {
     setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -44,7 +79,7 @@ export function useTokenPicker(
 
   const bind = useCallback(
     async (token: { name: string; type: TokenType }) => {
-      if (!nodeId || !target) {
+      if (!nodeId || !target || !exactSceneTarget) {
         return {
           ok: false as const,
           error: {
@@ -68,7 +103,7 @@ export function useTokenPicker(
         const result = await setNumericPropertySource({
           doc,
           pageId,
-          sceneTarget: { kind: 'node', nodeId },
+          sceneTarget: exactSceneTarget,
           target,
           text: `{${token.name}}`,
         });
@@ -118,12 +153,18 @@ export function useTokenPicker(
         return result;
       }
     },
-    [nodeId, target, doc, pageId],
+    [nodeId, target, exactSceneTarget, doc, pageId],
   );
 
   const setSource = useCallback(
     async (source: string) => {
-      if (!nodeId || !target || !isPropertySourceTarget(target) || !pageId) {
+      if (
+        !nodeId ||
+        !target ||
+        !exactSceneTarget ||
+        !isPropertySourceTarget(target) ||
+        !pageId
+      ) {
         const result = {
           ok: false as const,
           error: {
@@ -137,7 +178,7 @@ export function useTokenPicker(
       const result = await setNumericPropertySource({
         doc,
         pageId,
-        sceneTarget: { kind: 'node', nodeId },
+        sceneTarget: exactSceneTarget,
         target,
         text: source,
       });
@@ -150,17 +191,17 @@ export function useTokenPicker(
       setAnchorRect(null);
       return result;
     },
-    [doc, nodeId, pageId, target],
+    [doc, exactSceneTarget, nodeId, pageId, target],
   );
 
   const detach = useCallback(() => {
-    if (nodeId && target) {
+    if (nodeId && target && exactSceneTarget) {
       if (isPropertySourceTarget(target)) {
         if (!pageId) return;
         setNumericPropertySource({
           doc,
           pageId,
-          sceneTarget: { kind: 'node', nodeId },
+          sceneTarget: exactSceneTarget,
           target,
           text: null,
         }).catch((e) => console.error('Unbind token failed:', e));
@@ -172,7 +213,7 @@ export function useTokenPicker(
       }).catch((e) => console.error('Unbind token failed:', e));
     }
     setAnchorRect(null);
-  }, [nodeId, target, doc, pageId]);
+  }, [nodeId, target, exactSceneTarget, doc, pageId]);
 
   return {
     binding,

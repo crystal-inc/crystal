@@ -33,12 +33,7 @@ import { applyColorModifier } from '../resolution/modifier';
 import { asPureReference } from '../source/references';
 import { expectedTypeForTarget } from './scoping';
 import { ensureCollectionReferenceId } from './valueSourceEntries';
-import type {
-  Token,
-  TokenType,
-  ColorModifier,
-  ResolvedValue,
-} from '../types';
+import type { Token, TokenType, ColorModifier, ResolvedValue } from '../types';
 
 export type ValueSourceWritePort = Pick<
   SceneGraphLike,
@@ -64,13 +59,9 @@ export type ValueSourceWritePort = Pick<
  * which preserves the literal's unit, so `'120%'` arrives as
  * `{ unit: '%', value: 120 }` and lands as `{ unit: 'percent', value: 120 }`.
  *
- * KNOWN GAP — composite only: a `lineHeight`/`letterSpacing` PART of a
- * typography composite still flows through `tokenStore.resolve` →
- * `literalToResolvedValue` → `narrowDimension` (px-collapse) → a fresh
- * `{ unit: 'px' }` via `resolvedValueToParsedLiteral`, so a composite
- * typography `lineHeight: '120%'` still lands px-normalized (`1.2px`). Closing
- * it needs the composite path to bypass that roundtrip — see the matching note
- * on `ResolvedTypographyValue.lineHeight` in `../types.ts`.
+ * Typography composite parts also reach this function as their exact authored
+ * source, so this narrowing sees the original unit rather than a reconstructed
+ * normalized number.
  */
 function narrowToTaggedDimension(
   literal: ParsedLiteral,
@@ -324,13 +315,9 @@ export function writeResolvedValue(
       // reaches here via `resolveAndWriteSource` → `resolveTokenSource`, which
       // preserves the literal's unit — so bound `120%` lands as
       // `{ unit:'percent', value:120 }` faithfully.
-      // KNOWN GAP (composite only): a `lineHeight`/`letterSpacing` PART of a
-      // typography composite still flows through the
-      // `resolveFromContext → resolvedValueToParsedLiteral` roundtrip (which
-      // collapses `120%` → `1.2px`), so a composite typography `lineHeight`
-      // still lands px-normalized. Fixing that needs the composite path to
-      // bypass the roundtrip too. See `ResolvedTypographyValue.lineHeight` in
-      // `../types.ts`.
+      // Typography composite parts use their exact authored source in
+      // `resolveAndWriteSource`, so the literal reaching this branch still
+      // carries its original unit.
       const units = 'units' in meta ? meta.units : undefined;
       let fieldValue: string | number | LineHeightValue | LetterSpacingValue;
       if (units) {
@@ -418,9 +405,9 @@ export function writeResolvedValue(
  *    the literal's unit until the single narrow inside `writeResolvedValue`, so
  *    tagged-unit fields (lineHeight `120%`) stay faithful, and reference-free
  *    arithmetic / unit literals resolve directly.
- *  - Composite (`subField` set): unchanged from today — resolve the WHOLE
- *    composite token, pick `record[subField]`, wrap via
- *    `resolvedValueToParsedLiteral`, write.
+ *  - Composite (`subField` set): typography resolves the exact authored part
+ *    source so unit tags survive; other composites retain the resolved-value
+ *    projection used by their scalar scene fields.
  *
  * Returns false (writes nothing) when the source can't be resolved.
  */
@@ -437,6 +424,24 @@ export function resolveAndWriteSource(
   if (subField) {
     const path = asPureReference(source);
     if (!path) return false;
+    const authoredTypographyPart = resolveTypographyPartSource(
+      path,
+      subField,
+      context,
+    );
+    if (authoredTypographyPart !== null) {
+      const partType = expectedTypeForTarget(target);
+      if (partType === 'boolean' || partType === 'keyword') return false;
+      const literal = resolvePrimitiveSourceLiteral(
+        authoredTypographyPart,
+        partType,
+        context,
+        baseFontSize,
+      );
+      if (literal === null) return false;
+      writeResolvedValue(graph, nodeId, target, literal, baseFontSize, path);
+      return true;
+    }
     // The composite is read AS this document reads it: the context is a bare
     // map, so the base font size has to be attached or every `rem` part
     // narrows against 16.
@@ -485,4 +490,28 @@ export function resolveAndWriteSource(
     pureReference,
   );
   return true;
+}
+
+function resolveTypographyPartSource(
+  path: string,
+  subField: string,
+  context: ReadonlyMap<string, Token>,
+  visited: Set<string> = new Set(),
+): string | null {
+  if (visited.has(path)) return null;
+  visited.add(path);
+  const token = context.get(path);
+  if (!token || token.type !== 'typography') return null;
+  const value = token.value;
+  if ('parts' in value && value.parts && !Array.isArray(value.parts)) {
+    const part = (value.parts as Readonly<Record<string, unknown>>)[subField];
+    return typeof part === 'string' ? part : null;
+  }
+  if ('source' in value && typeof value.source === 'string') {
+    const referencedPath = asPureReference(value.source);
+    return referencedPath === null
+      ? null
+      : resolveTypographyPartSource(referencedPath, subField, context, visited);
+  }
+  return null;
 }

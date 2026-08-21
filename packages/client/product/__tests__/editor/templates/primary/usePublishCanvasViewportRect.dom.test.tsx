@@ -1,9 +1,9 @@
 import { act, cleanup, render } from '@testing-library/react';
 import {
   createRef,
-  forwardRef,
   StrictMode,
   useImperativeHandle,
+  type Ref,
   type RefObject,
 } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -37,17 +37,15 @@ interface FixtureHandle {
 
 interface FixtureProps {
   dockedLeadingInset?: number;
+  ref?: Ref<FixtureHandle>;
 }
 
-const Fixture = forwardRef<FixtureHandle, FixtureProps>(function Fixture(
-  { dockedLeadingInset = 0 },
-  fixtureRef,
-) {
+function Fixture({ dockedLeadingInset = 0, ref }: FixtureProps) {
   const surfaceRef = usePublishCanvasViewportRect(dockedLeadingInset);
-  useImperativeHandle(fixtureRef, () => ({ surfaceRef }), [surfaceRef]);
+  useImperativeHandle(ref, () => ({ surfaceRef }), [surfaceRef]);
 
   return <div ref={surfaceRef} data-testid='surface' />;
-});
+}
 
 beforeEach(() => {
   FakeResizeObserver.instances = [];
