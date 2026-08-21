@@ -88,12 +88,37 @@ describe('native toolbar glass geometry', () => {
     const selection = document.createElement('div');
     selection.dataset.nativeToolbarGlass = 'selection';
     selection.getBoundingClientRect = () => rect(160, 580, 40, 40);
-    root.append(auxiliary, bar, selection);
+    const tabBlur = document.createElement('div');
+    tabBlur.dataset.nativeToolbarGlass = 'tabBlur';
+    tabBlur.getBoundingClientRect = () => rect(150, 72, 138, 10);
+    root.append(auxiliary, tabBlur, bar, selection);
 
     expect(measureNativeToolbarGlassRects(root)).toEqual([
       { role: 'bar', x: 120, y: 640, width: 120, height: 40, cornerRadius: 20 },
-      { role: 'selection', x: 160, y: 580, width: 40, height: 40, cornerRadius: 20 },
-      { role: 'auxiliary', x: 280, y: 640, width: 80, height: 40, cornerRadius: 20 },
+      {
+        role: 'selection',
+        x: 160,
+        y: 580,
+        width: 40,
+        height: 40,
+        cornerRadius: 20,
+      },
+      {
+        role: 'auxiliary',
+        x: 280,
+        y: 640,
+        width: 80,
+        height: 40,
+        cornerRadius: 20,
+      },
+      {
+        role: 'tabBlur',
+        x: 150,
+        y: 72,
+        width: 138,
+        height: 10,
+        cornerRadius: 0,
+      },
     ]);
   });
 
@@ -156,6 +181,43 @@ describe('native toolbar glass geometry', () => {
 });
 
 describe('native toolbar glass lifecycle', () => {
+  it('refreshes a pure position change when the tab geometry publisher moves', async () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const runFrame = installAnimationFrames();
+    const root = document.createElement('div');
+    root.dataset.nativeToolbarGlass = 'tabBlur';
+    let bounds = rect(150, 72, 138, 10);
+    root.getBoundingClientRect = () => bounds;
+    const host: ToolbarGlassHost = {
+      sync: vi.fn().mockResolvedValue('vibrancy'),
+      clear: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const connection = connectNativeToolbarGlass(root, host);
+    runFrame();
+    await flushPromises();
+
+    bounds = rect(230, 72, 138, 10);
+    connection.refresh();
+    runFrame();
+    await flushPromises();
+
+    expect(host.sync).toHaveBeenLastCalledWith(
+      [
+        {
+          role: 'tabBlur',
+          x: 230,
+          y: 72,
+          width: 138,
+          height: 10,
+          cornerRadius: 0,
+        },
+      ],
+      window.innerHeight,
+    );
+    connection();
+  });
+
   it('serializes overlapping schedules and sends the latest geometry after completion', async () => {
     vi.stubGlobal('ResizeObserver', FakeResizeObserver);
     const runFrame = installAnimationFrames();

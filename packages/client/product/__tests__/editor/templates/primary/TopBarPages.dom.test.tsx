@@ -45,12 +45,24 @@ describe('page tab visual states', () => {
     // it — and the tab publishes that decision rather than leaving it to be
     // read back out of a class name. What connecting then LOOKS like is the
     // stylesheet's business and changes without this test.
+    const active = screen.getByRole('tab', { name: 'Page 1' });
+    const inactive = screen.getByRole('tab', { name: 'Page 2' });
+    const activeWrapper = active.parentElement;
+    const blurBand = activeWrapper?.querySelector(
+      '[data-native-toolbar-glass="tabBlur"]',
+    );
     expect(
-      screen.getByRole('tab', { name: 'Page 1' }).dataset.connected,
+      active.dataset.connected,
     ).toBe('true');
+    expect(inactive.dataset.connected).toBe('false');
+    expect(blurBand?.classList.contains('page-tab-connected-blur-band')).toBe(
+      true,
+    );
     expect(
-      screen.getByRole('tab', { name: 'Page 2' }).dataset.connected,
-    ).toBe('false');
+      inactive.parentElement?.querySelector(
+        '[data-native-toolbar-glass="tabBlur"]',
+      ),
+    ).toBeNull();
   });
 
   it('falls back to a free-standing tab when there is no surface to connect to', async () => {
@@ -67,6 +79,11 @@ describe('page tab visual states', () => {
     // they must not be drawn at all.
     expect(
       active.parentElement?.querySelector('[data-page-tab-shoulder]'),
+    ).toBeNull();
+    expect(
+      active.parentElement?.querySelector(
+        '[data-native-toolbar-glass="tabBlur"]',
+      ),
     ).toBeNull();
   });
 

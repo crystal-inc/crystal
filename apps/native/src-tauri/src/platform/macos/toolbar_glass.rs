@@ -12,7 +12,11 @@ use objc2_app_kit::{
     NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
     NSWindowOrderingMode,
 };
-use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
+use objc2_core_graphics::CGMutablePath;
+#[cfg(test)]
+use objc2_core_graphics::CGPath;
+use objc2_quartz_core::{CAShapeLayer, CATransaction};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::commands::{ToolbarGlassRect, ToolbarGlassRole};
@@ -21,12 +25,14 @@ use crate::commands::{ToolbarGlassRect, ToolbarGlassRole};
 enum ToolbarGlassRoleStyle {
     Regular,
     Selected,
+    TabBlur,
 }
 
 fn role_style(role: ToolbarGlassRole) -> ToolbarGlassRoleStyle {
     match role {
         ToolbarGlassRole::Selection => ToolbarGlassRoleStyle::Selected,
         ToolbarGlassRole::Bar | ToolbarGlassRole::Auxiliary => ToolbarGlassRoleStyle::Regular,
+        ToolbarGlassRole::TabBlur => ToolbarGlassRoleStyle::TabBlur,
     }
 }
 
@@ -127,9 +133,108 @@ fn install_container(root: &NSView, state: &mut ToolbarGlassState, mode: Toolbar
     state.mode = Some(mode);
 }
 
+const TAB_BLUR_SAMPLE_OVERSCAN: f64 = 6.0;
+
+fn tab_blur_sample_frame(visible_width: f64, visible_height: f64) -> CGRect {
+    ns_rect(
+        -TAB_BLUR_SAMPLE_OVERSCAN,
+        -TAB_BLUR_SAMPLE_OVERSCAN,
+        visible_width + TAB_BLUR_SAMPLE_OVERSCAN * 2.0,
+        visible_height + TAB_BLUR_SAMPLE_OVERSCAN * 2.0,
+    )
+}
+
+/// The blur owns one cheap rectangular sample, but its visible output follows
+/// the tab's exact centre-plus-shoulders silhouette. In AppKit's bottom-left
+/// coordinate system the two CSS `radial-gradient(... 10px)` shoulders become
+/// these two quarter arcs.
+fn tab_blur_visible_path(visible_width: f64, visible_height: f64) -> CFRetained<CGMutablePath> {
+    let path = CGMutablePath::new();
+    let radius = visible_height.min(visible_width / 2.0).max(0.0);
+    let no_transform = std::ptr::null();
+
+    unsafe {
+        CGMutablePath::move_to_point(Some(&path), no_transform, 0.0, 0.0);
+        CGMutablePath::add_line_to_point(Some(&path), no_transform, visible_width, 0.0);
+        CGMutablePath::add_arc(
+            Some(&path),
+            no_transform,
+            visible_width,
+            radius,
+            radius,
+            -std::f64::consts::FRAC_PI_2,
+            -std::f64::consts::PI,
+            true,
+        );
+        CGMutablePath::add_line_to_point(Some(&path), no_transform, radius, radius);
+        CGMutablePath::add_arc(
+            Some(&path),
+            no_transform,
+            0.0,
+            radius,
+            radius,
+            0.0,
+            -std::f64::consts::FRAC_PI_2,
+            true,
+        );
+    }
+    CGMutablePath::close_subpath(Some(&path));
+    path
+}
+
+fn update_tab_blur_mask(clip: &NSView, visible_width: f64, visible_height: f64) {
+    let layer = clip.layer().expect("layer-backed tab blur clip");
+    let mask = layer.mask().expect("tab blur shape mask");
+    let bounds = ns_rect(0.0, 0.0, visible_width, visible_height);
+    let current = mask.bounds().size;
+    if current.width == visible_width && current.height == visible_height {
+        return;
+    }
+
+    let shape = unsafe {
+        (Retained::as_ptr(&mask) as *mut CAShapeLayer)
+            .as_ref()
+            .expect("tab blur CAShapeLayer mask")
+    };
+    let path = tab_blur_visible_path(visible_width, visible_height);
+
+    // Geometry changes only when the tab itself changes width. Disable Core
+    // Animation interpolation so switching pages cannot leave the blur one
+    // frame behind the DOM silhouette.
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    mask.setFrame(bounds);
+    shape.setPath(Some(&path));
+    CATransaction::commit();
+}
+
 fn make_surface(content: &NSView, mode: ToolbarGlassMode, role: ToolbarGlassRole) -> usize {
     let mtm = MainThreadMarker::new().expect("toolbar glass must run on the main thread");
     let zero = ns_rect(0.0, 0.0, 0.0, 0.0);
+    if role_style(role) == ToolbarGlassRoleStyle::TabBlur {
+        // Keep the visible output clipped to the tab's ten-pixel band, but let
+        // the effect sample past every edge. Without this overscan, AppKit's
+        // kernel cannot see content that enters by only a few pixels and it
+        // also loses the sample at the two concave shoulders.
+        let clip = NSView::initWithFrame(NSView::alloc(mtm), zero);
+        clip.setWantsLayer(true);
+        if let Some(layer) = clip.layer() {
+            layer.setMasksToBounds(true);
+            let mask = CAShapeLayer::layer();
+            unsafe { layer.setMask(Some(&mask)) };
+        }
+        let view = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), zero);
+        view.setMaterial(NSVisualEffectMaterial::UnderPageBackground);
+        view.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
+        view.setState(NSVisualEffectState::Active);
+        // NSVisualEffectView uses a wider system kernel than the historical
+        // CSS blur(6px). Blending it lightly restores the same restrained look
+        // while leaving the renderer sharp immediately below the tab.
+        view.setAlphaValue(0.28);
+        clip.addSubview(&view);
+        content.addSubview(&clip);
+        return Retained::as_ptr(&clip) as usize;
+    }
     match mode {
         ToolbarGlassMode::Liquid => {
             let view = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), zero);
@@ -142,6 +247,7 @@ fn make_surface(content: &NSView, mode: ToolbarGlassMode, role: ToolbarGlassRole
                     let tint = NSColor::colorWithWhite_alpha(0.5, 0.16);
                     view.setTintColor(Some(&tint));
                 }
+                ToolbarGlassRoleStyle::TabBlur => unreachable!(),
             }
             content.addSubview(&view);
             Retained::as_ptr(&view) as usize
@@ -151,6 +257,7 @@ fn make_surface(content: &NSView, mode: ToolbarGlassMode, role: ToolbarGlassRole
             view.setMaterial(match role_style(role) {
                 ToolbarGlassRoleStyle::Regular => NSVisualEffectMaterial::Popover,
                 ToolbarGlassRoleStyle::Selected => NSVisualEffectMaterial::Selection,
+                ToolbarGlassRoleStyle::TabBlur => unreachable!(),
             });
             view.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
             view.setState(NSVisualEffectState::Active);
@@ -167,6 +274,18 @@ fn set_surface_frame(ptr: usize, mode: ToolbarGlassMode, rect: &ToolbarGlassRect
         rect.width,
         rect.height,
     );
+    if rect.role == ToolbarGlassRole::TabBlur {
+        let clip = unsafe {
+            (ptr as *mut NSView)
+                .as_ref()
+                .expect("live tab blur surface")
+        };
+        clip.setFrame(frame);
+        update_tab_blur_mask(clip, rect.width, rect.height);
+        let sample = clip.subviews().firstObject().expect("tab blur sample view");
+        sample.setFrame(tab_blur_sample_frame(rect.width, rect.height));
+        return;
+    }
     match mode {
         ToolbarGlassMode::Liquid => {
             let view = unsafe {
@@ -250,6 +369,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tab_blur_samples_beyond_the_visible_band() {
+        let frame = tab_blur_sample_frame(138.0, 10.0);
+
+        assert_eq!(frame.origin.x, -6.0);
+        assert_eq!(frame.origin.y, -6.0);
+        assert_eq!(frame.size.width, 150.0);
+        assert_eq!(frame.size.height, 22.0);
+    }
+
+    #[test]
+    fn tab_blur_mask_follows_the_same_ten_pixel_shoulders_as_the_tab() {
+        let path = tab_blur_visible_path(138.0, 10.0);
+        let contains = |x, y| unsafe {
+            CGPath::contains_point(Some(&path), std::ptr::null(), CGPoint::new(x, y), false)
+        };
+
+        assert!(contains(69.0, 9.0), "the tab centre stays visible");
+        assert!(contains(9.0, 1.0), "the left shoulder stays visible");
+        assert!(contains(129.0, 1.0), "the right shoulder stays visible");
+        assert!(!contains(1.0, 9.0), "the left notch remains clipped");
+        assert!(!contains(137.0, 9.0), "the right notch remains clipped");
+    }
+
+    #[test]
     fn semantic_roles_map_to_native_styles() {
         assert_eq!(
             role_style(ToolbarGlassRole::Bar),
@@ -262,6 +405,10 @@ mod tests {
         assert_eq!(
             role_style(ToolbarGlassRole::Auxiliary),
             ToolbarGlassRoleStyle::Regular
+        );
+        assert_eq!(
+            role_style(ToolbarGlassRole::TabBlur),
+            ToolbarGlassRoleStyle::TabBlur
         );
     }
 }

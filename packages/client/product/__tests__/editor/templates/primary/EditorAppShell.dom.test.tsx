@@ -497,6 +497,29 @@ describe('primary editor AppShell composition', () => {
     expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('500');
   });
 
+  it('removes the drag cursor layer if a resizing panel unmounts', () => {
+    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tokens' }));
+    const resizeHandle = within(
+      screen.getByRole('region', { name: 'Tokens' }),
+    ).getAllByRole('separator', { name: 'Resize panel' })[0]!;
+    resizeHandle.setPointerCapture = vi.fn();
+
+    fireEvent.pointerDown(resizeHandle, { clientX: 420, pointerId: 1 });
+
+    const cursorLayer = [
+      ...document.body.querySelectorAll<HTMLElement>('div'),
+    ].find((element) => element.style.cursor === 'col-resize');
+    expect(cursorLayer?.isConnected).toBe(true);
+    expect(document.body.style.cursor).toBe('');
+
+    view.unmount();
+
+    expect(cursorLayer?.isConnected).toBe(false);
+    expect(document.body.style.userSelect).toBe('');
+  });
+
   it('keeps inspector resize state while the panel is collapsed', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
