@@ -22,7 +22,7 @@ import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/Works
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 
-interface RenderWithDocResult {
+export interface RenderWithDocResult {
   doc: WorkspaceDoc;
   user: ReturnType<typeof userEvent.setup>;
   rerender: ReturnType<typeof render>['rerender'];

@@ -17,6 +17,7 @@ import {
   NATIVE_GATES,
   ORDINARY_CREATION_SPECS,
   ORDINARY_PRODUCT_SPECS,
+  RENDERER_SPECS,
 } from './_expectedProductSpecs.ts';
 
 test("components resolves the instance property override contracts", () => {
@@ -42,14 +43,15 @@ test("smoke resolves exactly the complete Frame creation contract", () => {
   );
 });
 
-test("full and editor resolve all ordinary product contracts", () => {
-  for (const name of ["full", "editor"] as const) {
-    assert.deepEqual(
-      resolveSpecSelection({ kind: "suites", names: [name] }, WEB_TARGET),
-      ORDINARY_PRODUCT_SPECS,
-      name,
-    );
-  }
+test("editor resolves its product contracts and full also includes renderer parity", () => {
+  assert.deepEqual(
+    resolveSpecSelection({ kind: "suites", names: ["editor"] }, WEB_TARGET),
+    ORDINARY_PRODUCT_SPECS,
+  );
+  assert.deepEqual(
+    resolveSpecSelection({ kind: "suites", names: ["full"] }, WEB_TARGET),
+    [...ORDINARY_PRODUCT_SPECS, ...RENDERER_SPECS].toSorted(),
+  );
 });
 
 test("multi-suite selection unions overlapping suites exactly once", () => {
@@ -61,7 +63,7 @@ test("multi-suite selection unions overlapping suites exactly once", () => {
       },
       WEB_TARGET,
     ),
-    ORDINARY_PRODUCT_SPECS,
+    [...ORDINARY_PRODUCT_SPECS, ...RENDERER_SPECS].toSorted(),
   );
 });
 
@@ -119,6 +121,7 @@ test("unknown suites list only current canonical names", () => {
         "creation",
         "smoke",
         "tokens",
+        "renderer",
       ]);
       return true;
     },

@@ -4,7 +4,7 @@ import { humanizeKey } from '@/shared/utils/humanizeKey';
 /**
  * How the Tokens surfaces read the registry's NEUTRAL AUTHORING SCHEMA.
  *
- * The basic panel and the advanced manager consume ONE value-editor vocabulary. That vocabulary is `TokenTypeSummary.authoring` (which control a
+ * Every Tokens workflow consumes ONE value-editor vocabulary. That vocabulary is `TokenTypeSummary.authoring` (which control a
  * type is authored with) plus `TokenTypeSummary.value` (which fields a
  * composite type carries) — never a hand-maintained per-type list in the
  * product. Adding a Token type to the engine registry is what teaches both

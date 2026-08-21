@@ -15,13 +15,12 @@ interface UseTokenSetTreeOptions {
 }
 
 /**
- * The Token Sets list, shared by the basic panel and the advanced manager.
+ * The Token Sets tree consumed by the Tokens panel.
  *
- * Both surfaces show the SAME thing — the canonical cascade order, rendered as
+ * Every consumer sees the SAME thing — the canonical cascade order, rendered as
  * the `/`-derived folder tree with collapsible folders and drag-to-reorder —
- * and differ only in chrome. Keeping one derivation is what makes "the same
- * status semantics and actions are available in the basic panel and advanced
- * manager" true by construction rather than by two implementations agreeing.
+ * and may differ only in chrome. Keeping one derivation makes the status
+ * semantics and actions consistent by construction.
  *
  * Reorder is exposed twice over ONE canonical command: `drag` for the pointer
  * gesture and `moveSet` for a menu/keyboard affordance, because a drag-only

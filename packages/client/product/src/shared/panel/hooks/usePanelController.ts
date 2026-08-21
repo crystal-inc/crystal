@@ -87,10 +87,11 @@ export function usePanelController({
     size: initialSize(storage, sizeKey, defaultSize, minSize, maxSize),
   }));
   const collapsedRef = useRef(state.collapsed);
+  const sizeRef = useRef(state.size);
 
-  const { trigger: schedulePersist } = useDebouncedCallback(() => {
+  const { trigger: schedulePersist, flush: flushPersist } = useDebouncedCallback(() => {
     if (!storage || !sizeKey) return;
-    storage.set(sizeKey, state.size);
+    storage.set(sizeKey, sizeRef.current);
   }, PERSIST_DELAY_MS);
 
   return useMemo<PanelContextValue>(
@@ -106,9 +107,14 @@ export function usePanelController({
           }
         },
         resize: (size: number) => {
-          dispatch({ type: 'resize', size: clamp(size, minSize, maxSize) });
+          const nextSize = clamp(size, minSize, maxSize);
+          sizeRef.current = nextSize;
+          dispatch({ type: 'resize', size: nextSize });
           schedulePersist();
         },
+        // Pointer-up is the semantic end of a resize. Persist there so closing
+        // the panel before the debounce elapses cannot discard the final size.
+        endResize: flushPersist,
       },
       meta: { minSize, maxSize },
     }),
@@ -122,6 +128,7 @@ export function usePanelController({
       storage,
       collapsedKey,
       schedulePersist,
+      flushPersist,
     ],
   );
 }

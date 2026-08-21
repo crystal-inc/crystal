@@ -34,10 +34,10 @@ export interface TokenImportPicker {
  * accepted extensions, and the read → validate → replace handoff to
  * `importTokens`, as ONE unit.
  *
- * Both Tokens surfaces import: the advanced manager's header and the panel's
- * tools menu. The hook exists so they share the import, rather than each
- * carrying its own file input and its own failure reporting — two copies of a
- * trust boundary is exactly where the two would drift apart.
+ * The Tokens panel imports from its tools menu. The hook keeps the file input,
+ * canonical import, and failure reporting in one unit rather than letting a
+ * future host create a second copy. The trust boundary is exactly where two
+ * implementations would drift apart.
  */
 export function useTokenImportPicker(): TokenImportPicker {
   const doc = useWorkspaceDoc();

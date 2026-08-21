@@ -31,7 +31,7 @@ function nameOf(setName: string | null): string {
  * without saying why is the same unexplained silence as one that looks available
  * and does nothing.
  *
- * "Reference" is the word the Set's own status control uses, so the reader is
+ * "Reference only" is the phrase the Set's own status control uses, so the reader is
  * being told the same thing twice in the same language rather than being taught
  * a second vocabulary for it.
  */
@@ -41,7 +41,7 @@ function referenceNoteFor(setName: string | null): string {
 
 /**
  * What an empty list means, said plainly, in the vocabulary the Set's own
- * status control already teaches ("Reference", "Disabled").
+ * status control already teaches ("Reference only", "Disabled").
  *
  * The two states the Tokens panel also has an opinion about take the panel's
  * exact words, so the surfaces cannot describe one document two ways. The other

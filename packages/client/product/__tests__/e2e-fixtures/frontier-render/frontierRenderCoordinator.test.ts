@@ -17,7 +17,10 @@ import {
   FRONTIER_RENDER_E2E_TRANSPORT_LIMITS,
   FrontierRenderCoordinator,
 } from '@/features/e2e-fixtures/frontier-render/frontierRenderCoordinator';
-import { FRONTIER_RENDER_CAPABILITY_ROOT_ID } from '@/features/e2e-fixtures/frontier-render/buildFrontierRenderCorpus';
+import {
+  FRONTIER_RENDER_CAPABILITY_ROOT_ID,
+  type FrontierRenderCorpus,
+} from '@/features/e2e-fixtures/frontier-render/buildFrontierRenderCorpus';
 
 const RENDERER = Object.freeze({
   rendererId: 'render-core',
@@ -74,10 +77,12 @@ function setup(
   ) => Promise<CandidateRenderSetResultV1>,
 ) {
   const createRasterizer = vi.fn(() => ({ rasterize: vi.fn() } as never));
-  const buildCorpus = vi.fn(async () => ({
-    rootId: FRONTIER_RENDER_CAPABILITY_ROOT_ID,
-    materialization: materialization(),
-  }));
+  const buildCorpus = vi.fn(
+    async (): Promise<FrontierRenderCorpus> => ({
+      rootId: FRONTIER_RENDER_CAPABILITY_ROOT_ID,
+      materialization: materialization(),
+    }),
+  );
   const coordinator = new FrontierRenderCoordinator({
     buildCorpus,
     createRasterizer,

@@ -212,5 +212,5 @@ test("forcing the complete creation suite to Embedded rejects Mac2-owned text sp
       }),
     UnavailableSpecProfileError,
   );
-  assert.equal(candidates.length, 21);
+  assert.equal(candidates.length, 22);
 });

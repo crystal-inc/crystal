@@ -1,15 +1,15 @@
 # Tokens domain model and Properties integration
 
-Status: Draft for product review  
-Scope: Parent specification; implementation tickets are derived later  
+Status: Implemented with the follow-up decisions recorded below
+Scope: Parent specification plus the accepted CRY-106, CRY-124, CRY-128, and CRY-133 follow-ups
 Context policy: This document is an implementation specification, not durable product context
 
 ## 1. Outcome
 
 Crystal uses the standard product vocabulary **Tokens**, **Token Sets**,
-**Themes**, and **Theme Groups** throughout the product and codebase. The basic
-Tokens panel provides a simple Set-and-type-oriented workflow, while the
-advanced manager remains available for deeper library management.
+**Themes**, and **Theme Groups** throughout the product and codebase. The Tokens
+panel provides the single Set-and-type-oriented workflow; management actions
+that survived the removed advanced manager live in the panel or focused modals.
 
 Every Token value shown as applicable to a Property must work through the same
 binding contract whether it is selected from a picker, entered as a source, or
@@ -27,8 +27,7 @@ not a coordinated change across independent switches and maps.
 2. Remove the simple/amateur type funnel and persisted Token scopes.
 3. Make the basic left-panel experience follow the domain hierarchy: Themes
    (per Theme Group), Token Sets, then Tokens grouped by concrete type.
-4. Preserve the advanced manager as the advanced surface over the same domain
-   model.
+4. Keep one Tokens surface and host advanced management actions from that panel.
 5. Preserve all currently implemented Token types and supported authored value
    syntax unless a behavior is explicitly identified as invalid.
 6. Make Token types declarative and exhaustively registered.
@@ -260,13 +259,14 @@ registry.
 
 ### 6.4 Initial Token type catalog
 
-The registry contains all 24 currently implemented concrete types:
+The registry contains all 17 currently implemented concrete types. CRY-133
+removed shallow or redundant types and renamed the three composite/stroke
+entries to their final vocabulary:
 
 ```text
-color, number, boolean, string, dimension, opacity, sizing, spacing,
-borderRadius, borderWidth, fontSize, lineHeight, letterSpacing,
-paragraphSpacing, paragraphIndent, fontFamily, fontWeight, textCase,
-textDecoration, asset, other, typography, boxShadow, border
+color, number, dimension, opacity, sizing, spacing, borderRadius, strokeWidth,
+fontSize, letterSpacing, fontFamily, fontWeight, textCase, textDecoration,
+typography, shadow, stroke
 ```
 
 There is no separate general-type creation funnel. `Combination`, `Option`, and
@@ -277,9 +277,7 @@ Every registered type appears exactly once in the product ordering. A type may
 have an empty `appliesTo` list when it is currently authoring/reference-only,
 but it remains available and round-trippable.
 
-The basic panel and advanced manager expose this same complete catalog of 24
-types in the same registry order. They differ in management depth, not in the
-type system or type grouping.
+The Tokens panel exposes this complete catalog of 17 types in registry order.
 
 ### 6.5 Baseline applicability families
 
@@ -536,8 +534,8 @@ not the visual component system.
 - Clicking the Set's status control toggles `enabled` and `disabled`; clicking
   the Set row may continue to select the Set without changing status.
 - The status control's context menu offers **Reference only** (`source`).
-- The same status semantics and actions are available in the basic panel and
-  advanced manager.
+- The same status semantics and actions are available throughout the Tokens
+  panel.
 - Manually changing any Set status clears active Themes.
 - Reordering Sets changes cascade priority immediately and propagates affected
   bindings.
@@ -555,7 +553,7 @@ not the visual component system.
 
 ### 10.4 Token CRUD
 
-Both surfaces operate on the same TokenStore commands and validation:
+The Tokens panel operates on the canonical TokenStore commands and validation:
 
 - create;
 - edit path, description, and value;
@@ -569,22 +567,16 @@ Renaming a Token rewrites references in Tokens, direct Property sources, and
 instance override sources atomically. Duplicate paths in one Set are rejected
 before mutation.
 
-### 10.5 Advanced Token Manager
+### 10.5 Single Tokens surface
 
-The advanced manager is a **floating, draggable modal** with approximately its
-current information density and advanced management affordances. It consumes the
-same registry, Store commands, Set status behavior, compatibility contracts, and
-value editors as the basic panel.
+CRY-124 was canceled and the floating advanced manager was removed. The left
+Tokens panel is the one product surface over the registry, Store commands, Set
+status behavior, compatibility contracts, and value editors.
 
-It is reached only by EXPANDING the basic panel: the left aside hosts the basic
-panel, and its "Open in manager" control opens the modal. The modal is bounded so
-it cannot be dragged substantially off-screen — a fixed share of it always stays
-grabbable.
-
-Orphaned duplicate routes and the shallow amateur creation mode are removed.
-There is one basic surface and one advanced surface, not multiple partially
-independent implementations. A *docked* advanced surface is not a second
-implementation of this one — it is the same surface in a form we do not ship.
+Useful manager behavior remains available without a second full surface. The
+panel's Tools menu hosts import, export, JSON projection, and bulk remap actions;
+focused workflows may open their own modal. Orphaned duplicate routes and the
+shallow amateur creation mode remain removed.
 
 ## 11. Persistence and import/export
 
@@ -695,9 +687,8 @@ Cover:
 3. **Component instance ownership:** bind an instance or instance-descendant
    Property, edit the Token, and verify the correct override updates while the
    main component and siblings remain unchanged.
-4. **Advanced/composite smoke:** open the advanced manager, apply one Typography
-   or Box Shadow Token, edit it there, and verify all represented parts update
-   and render together.
+4. **Composite smoke:** in the Tokens panel, apply one Typography or Shadow
+   Token, edit it, and verify all represented parts update and render together.
 5. **Persistence:** create and bind a Token, reload the document, verify source
    and materialized value, edit the Token, and verify propagation still works.
 
@@ -715,12 +706,12 @@ The parent change is complete when:
    Token types.
 4. Dot-separated Token paths and slash-separated Token Set names retain their
    existing derived folder presentation without new persisted folder entities.
-5. The advanced manager remains functional over the same commands and schemas,
-   and both surfaces expose the same complete 24-type catalog.
+5. The Tokens panel is the single full Tokens surface and exposes the complete
+   17-type catalog; focused management actions remain available from Tools.
 6. An empty document creates `Global` only with its first Token, atomically.
 7. Set status, Theme union, active Theme, manual override, and cascade rules
    match this specification.
-8. The 24 existing Token types are registered once and all product surfaces
+8. The 17 Token types are registered once and all product surfaces
    derive their ordering, labels, value schema, and creation behavior from the
    registry.
 9. Every advertised Token-to-Property pair works for picker, typed source, and

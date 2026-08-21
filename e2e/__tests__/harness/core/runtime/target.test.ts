@@ -350,7 +350,7 @@ test("owned WDIO creation belongs to one resettable Embedded group", () => {
   )?.specs;
 
   assert.deepEqual(config.suites?.creation, expectedSpecs);
-  assert.equal(creationSpecs.length, 21);
+  assert.equal(creationSpecs.length, 22);
 });
 
 test("owned WDIO smoke runs only Frame on Embedded", () => {

@@ -49,12 +49,12 @@ export type SetRowControl =
 const LABEL: Record<SetRowControl['kind'], Record<TokenSetStatus, string>> = {
   status: {
     enabled: 'Enabled',
-    'reference-only': 'Reference',
+    'reference-only': 'Reference only',
     disabled: 'Disabled',
   },
   membership: {
     enabled: 'Included',
-    'reference-only': 'Reference',
+    'reference-only': 'Reference only',
     disabled: 'Not included',
   },
 };
@@ -63,13 +63,13 @@ const TITLE: Record<SetRowControl['kind'], Record<TokenSetStatus, string>> = {
   status: {
     enabled: 'Enabled — tokens in this set are used on the canvas',
     'reference-only':
-      "Reference — tokens are available for other sets to reference, but aren't applied to the canvas directly",
+      "Reference only — tokens are available for other sets to reference, but aren't applied to the canvas directly",
     disabled: 'Disabled — this set is ignored completely',
   },
   membership: {
     enabled: 'Included — this Theme turns the Set on',
     'reference-only':
-      "Reference — this Theme offers the Set's tokens to other sets, but doesn't apply them",
+      "Reference only — this Theme offers the Set's tokens to other sets, but doesn't apply them",
     disabled: 'Not included — this Theme leaves the Set off',
   },
 };
@@ -159,7 +159,7 @@ export function SetRowControlView({
             disabled={status === 'reference-only'}
             onSelect={() => onChange('reference-only')}
           >
-            Reference
+            Reference only
           </ContextMenu.Item>
         </ContextMenu.Content>
       </ContextMenu>
