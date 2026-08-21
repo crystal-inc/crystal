@@ -279,7 +279,7 @@ importers:
       '@fastify/cors':
         specifier: ^11.0.0
         version: 11.2.0
-      '@glaze/plugin-runtime':
+      '@crystal/plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugins/plugin-runtime
       '@orpc/contract':
@@ -521,10 +521,10 @@ importers:
 
   packages/client/product:
     dependencies:
-      '@glaze/plugin-runtime':
+      '@crystal/plugin-runtime':
         specifier: workspace:*
         version: link:../../plugins/plugin-runtime
-      '@glaze/universal-plugin':
+      '@crystal/universal-plugin':
         specifier: workspace:*
         version: link:../../plugins/universal-plugin
       '@orpc/client':
@@ -904,7 +904,7 @@ importers:
 
   packages/plugins/universal-plugin:
     dependencies:
-      '@glaze/plugin-runtime':
+      '@crystal/plugin-runtime':
         specifier: workspace:*
         version: link:../plugin-runtime
       esbuild:
@@ -1118,7 +1118,7 @@ importers:
 
   packages/workspace:
     dependencies:
-      '@glaze/plugin-runtime':
+      '@crystal/plugin-runtime':
         specifier: workspace:*
         version: link:../plugins/plugin-runtime
       '@repo/engine':

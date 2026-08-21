@@ -11,7 +11,7 @@ test("profile scope accepts one exact internal owned value without mutating argv
   const argv = [
     "node",
     "wdio",
-    "--glaze-profile-scope",
+    "--crystal-profile-scope",
     "owned",
     "--suite",
     "creation",
@@ -21,7 +21,7 @@ test("profile scope accepts one exact internal owned value without mutating argv
   assert.deepEqual(argv, [
     "node",
     "wdio",
-    "--glaze-profile-scope",
+    "--crystal-profile-scope",
     "owned",
     "--suite",
     "creation",
@@ -30,19 +30,19 @@ test("profile scope accepts one exact internal owned value without mutating argv
 
 test("profile scope accepts one exact internal eligible value", () => {
   assert.equal(
-    parseProfileScope(["node", "wdio", "--glaze-profile-scope", "eligible"]),
+    parseProfileScope(["node", "wdio", "--crystal-profile-scope", "eligible"]),
     "eligible",
   );
 });
 
 test("profile scope rejects a missing internal value", () => {
   for (const argv of [
-    ["node", "wdio", "--glaze-profile-scope"],
-    ["node", "wdio", "--glaze-profile-scope", "--suite", "creation"],
+    ["node", "wdio", "--crystal-profile-scope"],
+    ["node", "wdio", "--crystal-profile-scope", "--suite", "creation"],
   ]) {
     assert.throws(
       () => parseProfileScope(argv),
-      /--glaze-profile-scope requires exactly one value/,
+      /--crystal-profile-scope requires exactly one value/,
     );
   }
 });
@@ -50,8 +50,8 @@ test("profile scope rejects a missing internal value", () => {
 test("profile scope rejects unknown internal values", () => {
   assert.throws(
     () =>
-      parseProfileScope(["node", "wdio", "--glaze-profile-scope", "automatic"]),
-    /Unknown --glaze-profile-scope value "automatic".*owned.*eligible/,
+      parseProfileScope(["node", "wdio", "--crystal-profile-scope", "automatic"]),
+    /Unknown --crystal-profile-scope value "automatic".*owned.*eligible/,
   );
 });
 
@@ -61,37 +61,37 @@ test("profile scope rejects duplicate occurrences", () => {
       parseProfileScope([
         "node",
         "wdio",
-        "--glaze-profile-scope",
+        "--crystal-profile-scope",
         "owned",
-        "--glaze-profile-scope",
+        "--crystal-profile-scope",
         "eligible",
       ]),
-    /--glaze-profile-scope may be provided only once/,
+    /--crystal-profile-scope may be provided only once/,
   );
 });
 
 test("profile scope rejects every joined-form occurrence without mutating argv", () => {
   const cases = [
-    ["node", "wdio", "--glaze-profile-scope=owned"],
+    ["node", "wdio", "--crystal-profile-scope=owned"],
     [
       "node",
       "wdio",
-      "--glaze-profile-scope",
+      "--crystal-profile-scope",
       "owned",
-      "--glaze-profile-scope=eligible",
+      "--crystal-profile-scope=eligible",
     ],
     [
       "node",
       "wdio",
-      "--glaze-profile-scope=eligible",
-      "--glaze-profile-scope",
+      "--crystal-profile-scope=eligible",
+      "--crystal-profile-scope",
       "owned",
     ],
     [
       "node",
       "wdio",
-      "--glaze-profile-scope=owned",
-      "--glaze-profile-scope=eligible",
+      "--crystal-profile-scope=owned",
+      "--crystal-profile-scope=eligible",
     ],
   ] as const;
 
@@ -99,7 +99,7 @@ test("profile scope rejects every joined-form occurrence without mutating argv",
     const original = [...argv];
     assert.throws(
       () => parseProfileScope(argv),
-      /--glaze-profile-scope requires exactly one separate value/,
+      /--crystal-profile-scope requires exactly one separate value/,
     );
     assert.deepEqual(argv, original);
   }

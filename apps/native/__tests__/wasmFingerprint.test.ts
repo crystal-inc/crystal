@@ -127,7 +127,7 @@ describe('render-core WASM artifact fingerprint', () => {
 });
 
 async function createFixture(): Promise<string> {
-  const root = await mkdtemp(join(tmpdir(), 'glaze-wasm-fingerprint-'));
+  const root = await mkdtemp(join(tmpdir(), 'crystal-wasm-fingerprint-'));
   fixtures.push(root);
   await mkdir(join(root, 'src'), { recursive: true });
   await mkdir(join(root, 'scripts'), { recursive: true });

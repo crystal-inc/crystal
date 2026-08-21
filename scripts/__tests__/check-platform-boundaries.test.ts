@@ -269,7 +269,7 @@ test("allows validated workspace links declared in the link manifest", () => {
   const serverTarget = join(
     root,
     ".private",
-    "glaze-server",
+    "crystal-server",
     "apps",
     "server",
   );
@@ -284,7 +284,7 @@ test("allows validated workspace links declared in the link manifest", () => {
       "LINKS=(",
       "  # private workspace links (validated by their resolved targets)",
       '  "packages/tools|../.private/private-tools/packages/tools"',
-      '  "apps/server|../.private/glaze-server/apps/server"',
+      '  "apps/server|../.private/crystal-server/apps/server"',
       ")",
       "",
     ].join("\n"),
@@ -294,7 +294,7 @@ test("allows validated workspace links declared in the link manifest", () => {
     join(root, "packages", "tools"),
   );
   symlinkSync(
-    "../.private/glaze-server/apps/server",
+    "../.private/crystal-server/apps/server",
     join(root, "apps", "server"),
   );
 

@@ -25,7 +25,7 @@ export interface Stroke {
   opacity?: number;
   /**
    * Rect-only per-side width override (independent top/right/bottom/left). Absent =
-   * a uniform stroke of {@link width}. Carried faithfully by glaze (native per-side
+   * a uniform stroke of {@link width}. Carried faithfully by crystal (native per-side
    * stroke weight) and figma (`strokeTop/Right/Bottom/LeftWeight`); penpot has ONE
    * `strokeWidth`, so a genuinely per-side stroke collapses to the max side and
    * reports a `perSideStrokeWidth` degrade (never a silent collapse). An all-equal
@@ -35,7 +35,7 @@ export interface Stroke {
   /**
    * Dash interval pattern (on, off, on, …) in stroke-width-independent units.
    * Absent / empty = a solid stroke. `dashCap` shapes each dash's ends;
-   * `dashPhase` offsets the pattern's start. Carried faithfully by glaze; the
+   * `dashPhase` offsets the pattern's start. Carried faithfully by crystal; the
    * angle+matrix host passes the array + cap through; the preset host snaps to
    * its nearest style and reports the loss (never silent).
    */

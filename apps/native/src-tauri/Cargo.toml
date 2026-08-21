@@ -1,8 +1,8 @@
 [package]
-name = "glaze-native"
+name = "crystal-native"
 version = "0.1.0"
-description = "glaze — native macOS + iPadOS shell (Tauri + Metal render-core)"
-authors = ["glaze"]
+description = "crystal — native macOS + iPadOS shell (Tauri + Metal render-core)"
+authors = ["crystal"]
 license = ""
 repository = ""
 edition = "2021"
@@ -12,11 +12,11 @@ publish = false
 # Standalone — this app lives OUTSIDE the pnpm and cargo workspaces so its
 # Metal/skia toolchain pins never leak into (or inherit from) the monorepo root.
 [workspace]
-members = ["plugins/tauri-plugin-glaze-e2e-runtime"]
+members = ["plugins/tauri-plugin-crystal-e2e-runtime"]
 resolver = "2"
 
 [lib]
-name = "glaze_native_lib"
+name = "crystal_native_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 # Tauri dev runs this unbundled; macOS uses its filename as the Dock label.
@@ -32,7 +32,7 @@ e2e-webdriver = [
 ]
 e2e-runtime = [
     "e2e-webdriver",
-    "dep:tauri-plugin-glaze-e2e-runtime",
+    "dep:tauri-plugin-crystal-e2e-runtime",
 ]
 
 [build-dependencies]
@@ -48,7 +48,7 @@ zip = { version = "7.2.0", default-features = false, features = ["deflate"] }
 tauri = { version = "~2.11.5", features = ["macos-private-api"] }
 tauri-plugin-wdio = { version = "1", optional = true }
 tauri-plugin-wdio-webdriver = { version = "1", optional = true }
-tauri-plugin-glaze-e2e-runtime = { path = "plugins/tauri-plugin-glaze-e2e-runtime", optional = true }
+tauri-plugin-crystal-e2e-runtime = { path = "plugins/tauri-plugin-crystal-e2e-runtime", optional = true }
 # Native file export: the save dialog picks a path (auto-granting it to the fs
 # scope) and plugin-fs writes the encoded PNG/JPG/SVG/JSON bytes there — the
 # WKWebView `<a download>` is a no-op, so the native ClientHost routes saves here.
@@ -71,7 +71,7 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["objc
 # The plugin platform crate: the sandbox launcher + XPC host embedding (`macos-host`)
 # and the plugin network broker (`native-host`). The app consumes the reusable host
 # runtime; it is NOT re-implemented here.
-glaze-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["macos-host", "native-host"] }
+crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["macos-host", "native-host"] }
 
 # iOS reaches the webview through UIKit instead of AppKit: the injected Metal
 # layer goes under the WKWebView's root `UIView` layer, and the webview subtree
@@ -84,7 +84,7 @@ glaze-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["objc2-quartz-core", "UIView", "UIResponder", "UIScrollView"] }
 # The plugin network broker (`native-host`) — `plugin_network` is available on iOS too;
 # the sandbox `macos-host` embedding is macOS-only, so iOS enables only the broker.
-glaze-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
+crystal-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime-native", features = ["native-host"] }
 
 [dev-dependencies]
 render-core = { path = "../../../packages/render-core", features = ["metal", "test-seams"] }

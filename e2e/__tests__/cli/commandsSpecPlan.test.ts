@@ -107,7 +107,7 @@ test("each non-empty macOS runner receives its exact owned partition", () => {
     assert.deepEqual(runner.args.slice(-4), [
       "--mochaOpts.grep",
       "creation",
-      "--glaze-profile-scope",
+      "--crystal-profile-scope",
       "owned",
     ]);
   }

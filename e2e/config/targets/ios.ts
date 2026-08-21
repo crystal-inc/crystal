@@ -27,7 +27,7 @@ import {
 } from "../remoteProvider.ts";
 
 /**
- * iOS simulator target — Appium XCUITest driver over the packaged glaze app.
+ * iOS simulator target — Appium XCUITest driver over the packaged crystal app.
  *
  * The `.app` bundle path is DERIVED from the deterministic simulator
  * build-output location (`packagedAppPath`); `onPrepare` fail-fasts NAMING the
@@ -55,8 +55,8 @@ const automationProfile = configureAutomationProfile(
   IOS_APPIUM_PROFILE,
 );
 const remote = resolveRemoteSession();
-const deviceName = process.env.GLAZE_IOS_DEVICE ?? "iPad Pro 11-inch (M5)";
-const osVersion = process.env.GLAZE_IOS_VERSION ?? "managed";
+const deviceName = process.env.CRYSTAL_IOS_DEVICE ?? "iPad Pro 11-inch (M5)";
+const osVersion = process.env.CRYSTAL_IOS_VERSION ?? "managed";
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
@@ -81,7 +81,7 @@ const capabilities = {
   // Device + OS image profile — recorded here (defaults) and overridable per
   // machine. Boot the exact simulator first so the name resolves unambiguously.
   "appium:deviceName": deviceName,
-  ...(process.env.GLAZE_IOS_VERSION === undefined
+  ...(process.env.CRYSTAL_IOS_VERSION === undefined
     ? {}
     : { "appium:platformVersion": osVersion }),
   "appium:autoAcceptAlerts": true,

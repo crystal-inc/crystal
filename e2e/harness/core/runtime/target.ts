@@ -375,7 +375,7 @@ const PACKAGED_APP_BUILD_OUTPUT = {
     `apps/native/src-tauri/target/${mode}/bundle/macos/Crystal.app`,
   // UNVERIFIED — expected Xcode simulator product path for a Tauri iOS build.
   "ios-simulator": (mode: BuildMode) =>
-    `apps/native/src-tauri/gen/apple/build/Build/Products/${mode === "debug" ? "Debug" : "Release"}-iphonesimulator/glaze.app`,
+    `apps/native/src-tauri/gen/apple/build/Build/Products/${mode === "debug" ? "Debug" : "Release"}-iphonesimulator/crystal.app`,
   // UNVERIFIED — expected Gradle APK output for a Tauri Android build.
   "android-emulator": (mode: BuildMode) =>
     `apps/native/src-tauri/gen/android/app/build/outputs/apk/universal/${mode}/app-universal-${mode}.apk`,

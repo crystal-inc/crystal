@@ -10,7 +10,7 @@
  * learn a provider exists. Local and farm runs share the exact same suites,
  * harness, and specs — only the session differs.
  *
- * A remote run is OPT-IN. Absence of `GLAZE_REMOTE_PROVIDER` is the LOCAL path:
+ * A remote run is OPT-IN. Absence of `CRYSTAL_REMOTE_PROVIDER` is the LOCAL path:
  * `resolveRemoteSession` returns `null`, every local command runs unchanged and
  * free. Only once a remote run is explicitly requested does a missing required
  * credential fail — and it fails NAMING the exact variable.
@@ -29,17 +29,17 @@ import type { Options } from "@wdio/types";
 
 /** Env vars this module reads. Kept explicit so the contract is greppable. */
 const ENV = {
-  provider: "GLAZE_REMOTE_PROVIDER",
-  user: "GLAZE_REMOTE_USER",
-  key: "GLAZE_REMOTE_KEY",
-  host: "GLAZE_REMOTE_HOST",
-  port: "GLAZE_REMOTE_PORT",
-  protocol: "GLAZE_REMOTE_PROTOCOL",
-  path: "GLAZE_REMOTE_PATH",
-  tunnel: "GLAZE_REMOTE_TUNNEL",
-  build: "GLAZE_REMOTE_BUILD",
-  appReference: "GLAZE_REMOTE_APP_REFERENCE",
-  capabilities: "GLAZE_REMOTE_CAPABILITIES",
+  provider: "CRYSTAL_REMOTE_PROVIDER",
+  user: "CRYSTAL_REMOTE_USER",
+  key: "CRYSTAL_REMOTE_KEY",
+  host: "CRYSTAL_REMOTE_HOST",
+  port: "CRYSTAL_REMOTE_PORT",
+  protocol: "CRYSTAL_REMOTE_PROTOCOL",
+  path: "CRYSTAL_REMOTE_PATH",
+  tunnel: "CRYSTAL_REMOTE_TUNNEL",
+  build: "CRYSTAL_REMOTE_BUILD",
+  appReference: "CRYSTAL_REMOTE_APP_REFERENCE",
+  capabilities: "CRYSTAL_REMOTE_CAPABILITIES",
 } as const;
 
 const DEFAULT_PROTOCOL = "https";
@@ -128,7 +128,7 @@ export function remoteRunRequested(env: RemoteEnv = process.env): boolean {
  * - Provider named but a required credential missing → throws NAMING the var.
  * - Fully configured → a session config carrying the hub connection, a merged
  *   capability patch (provider options + tunnel/build + any operator-supplied
- *   `GLAZE_REMOTE_CAPABILITIES` JSON), and an optional remote app reference.
+ *   `CRYSTAL_REMOTE_CAPABILITIES` JSON), and an optional remote app reference.
  */
 export function resolveRemoteSession(
   env: RemoteEnv = process.env,
@@ -176,14 +176,14 @@ export function resolveRemoteSession(
 
   // Neutral options bucket — build/tunnel folded in without embedding any
   // vendor-specific capability key (operators map their provider's shape via
-  // GLAZE_REMOTE_CAPABILITIES). Provider-specific mapping stays out of here.
+  // CRYSTAL_REMOTE_CAPABILITIES). Provider-specific mapping stays out of here.
   const remoteOptions: Record<string, unknown> = {};
   const build = readOptional(env, ENV.build);
   if (build !== undefined) remoteOptions.build = build;
   const tunnel = readOptional(env, ENV.tunnel);
   if (tunnel !== undefined) remoteOptions.tunnelIdentifier = tunnel;
   if (Object.keys(remoteOptions).length > 0) {
-    capabilities["glaze:remoteOptions"] = remoteOptions;
+    capabilities["crystal:remoteOptions"] = remoteOptions;
   }
 
   return {

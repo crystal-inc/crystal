@@ -26,7 +26,7 @@ import {
   resolveRemoteSession,
 } from "../remoteProvider.ts";
 import { parseProfileScope } from "../profileScope.ts";
-import { GlazeNativeRuntimeService } from "../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import { CrystalNativeRuntimeService } from "../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
 import {
   MAC2_NATIVE_RUNTIME_PORT,
   mac2NativeRuntimeBaseUrl,
@@ -57,8 +57,8 @@ if (remote !== null) {
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
-      deviceName: process.env.GLAZE_MACOS_DEVICE ?? "Local Mac",
-      osVersion: process.env.GLAZE_MACOS_VERSION ?? "managed",
+      deviceName: process.env.CRYSTAL_MACOS_DEVICE ?? "Local Mac",
+      osVersion: process.env.CRYSTAL_MACOS_VERSION ?? "managed",
       execution: remote === null ? "local" : "remote",
     }),
   ),
@@ -81,7 +81,7 @@ const appiumServiceConfig = {
 const capabilities = {
   platformName: "Mac",
   "appium:automationName": "Mac2",
-  "appium:bundleId": "com.glaze.editor",
+  "appium:bundleId": "com.crystal.design",
   "appium:appPath": packagedAppPath(target, { mode: APP_BUILD_MODE }),
   "appium:noReset": false,
   "appium:showServerLogs": true,
@@ -108,7 +108,7 @@ export const config: WebdriverIO.Config = {
     ...(baseConfig.services ?? []),
     ...session.services,
     [
-      GlazeNativeRuntimeService,
+      CrystalNativeRuntimeService,
       { directEval: { baseUrl: mac2NativeRuntimeBaseUrl() } },
     ],
   ],

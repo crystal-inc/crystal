@@ -1,4 +1,4 @@
-export const RPC_PROTOCOL = 'glaze.plugin-rpc' as const;
+export const RPC_PROTOCOL = 'crystal.plugin-rpc' as const;
 export const RPC_PROTOCOL_VERSION = 1 as const;
 export const MAX_RPC_MESSAGE_BYTES = 256 * 1024;
 export const MAX_RPC_ID_BYTES = 128;

@@ -5,7 +5,7 @@ set -eu
 app_icon_bundle=${1:?"usage: test-macos-app-icon-bundle.sh /path/to/App.app"}
 app_icon_bundle_info="$app_icon_bundle/Contents/Info.plist"
 app_icon_bundle_resources="$app_icon_bundle/Contents/Resources"
-app_icon_bundle_tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/glaze-app-icon-bundle-test.XXXXXX")
+app_icon_bundle_tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/crystal-app-icon-bundle-test.XXXXXX")
 
 cleanup() {
   rm -rf -- "$app_icon_bundle_tmp_dir"

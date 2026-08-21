@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 
 export const EMBEDDED_SESSION_MARKER_ENV =
-  "GLAZE_TEST_LIVE_MACOS_EMBEDDED_SESSION_MARKER";
+  "CRYSTAL_TEST_LIVE_MACOS_EMBEDDED_SESSION_MARKER";
 export const EMBEDDED_SESSION_MARKER_CONTENT = "embedded-session-started\n";
 
 type MarkerEnvironment = Readonly<Record<string, string | undefined>>;

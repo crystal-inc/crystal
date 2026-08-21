@@ -94,7 +94,7 @@ function installVisualBrowser(result: unknown): {
 
 test("canvas visual uses the public element comparison with renderer baseline tag", async () => {
   const recording = installVisualBrowser(0.5);
-  const specFile = join(tmpdir(), "glaze-e2e-specs", "move-node.e2e.ts");
+  const specFile = join(tmpdir(), "crystal-e2e-specs", "move-node.e2e.ts");
   const beforeTest = createWdioConfig(
     WEB_TARGET,
     testAutomationProfile(WEB_TARGET),
@@ -196,7 +196,7 @@ function imagePng(channels: 1 | 2 | 3 | 4, data: readonly number[]): Buffer {
 async function withTempSpecFile(
   run: (specFile: string) => Promise<void>,
 ): Promise<void> {
-  const directory = await mkdtemp(join(tmpdir(), "glaze-e2e-visual-"));
+  const directory = await mkdtemp(join(tmpdir(), "crystal-e2e-visual-"));
   const specFile = join(directory, "visual.e2e.ts");
   try {
     await run(specFile);

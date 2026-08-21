@@ -104,7 +104,7 @@ function buildAndRunMain(
       return runner.run('plugin: run', () => pluginModule.main(global));
     }
     default:
-      // glaze is the HOST backing, never the plugin dialect — a session runs a
+      // crystal is the HOST backing, never the plugin dialect — a session runs a
       // figma OR penpot plugin. Any other host id is a never-silent error.
       throw new Unimplemented(`session:${host}`, host);
   }

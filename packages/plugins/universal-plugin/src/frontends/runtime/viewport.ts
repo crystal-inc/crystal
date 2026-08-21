@@ -2,7 +2,7 @@ import type { PluginViewport } from '../session/types';
 
 /**
  * The R5 VIEWPORT capability (layer D, neutral). Wraps a host-injected
- * {@link ViewportPort} (R5b implements it over glaze's `WorkspaceControls.focusBounds`
+ * {@link ViewportPort} (R5b implements it over crystal's `WorkspaceControls.focusBounds`
  * + the viewport store + `reads.getViewport`) into the plugin-facing
  * {@link PluginViewport} the figma / penpot session façades read off `runtime.viewport`.
  *

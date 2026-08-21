@@ -214,19 +214,19 @@ export function resolveRunId(
   environment: RunEnvironment = process.env,
   dependencies: RunIdDependencies = {},
 ): string {
-  const explicit = environment.GLAZE_E2E_RUN_ID;
+  const explicit = environment.CRYSTAL_E2E_RUN_ID;
   if (explicit !== undefined) {
     if (!SAFE_RUN_ID.test(explicit)) {
       throw new Error(
-        "GLAZE_E2E_RUN_ID must be filesystem-safe (1-128 alphanumeric/._- characters)",
+        "CRYSTAL_E2E_RUN_ID must be filesystem-safe (1-128 alphanumeric/._- characters)",
       );
     }
     return explicit;
   }
 
-  if (enabled(environment.CI) || enabled(environment.GLAZE_E2E_PARALLEL)) {
+  if (enabled(environment.CI) || enabled(environment.CRYSTAL_E2E_PARALLEL)) {
     throw new Error(
-      "Automated or parallel E2E execution requires an explicit GLAZE_E2E_RUN_ID",
+      "Automated or parallel E2E execution requires an explicit CRYSTAL_E2E_RUN_ID",
     );
   }
 

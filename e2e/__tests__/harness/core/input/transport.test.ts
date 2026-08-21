@@ -70,7 +70,7 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from "../../../../harness/core/runtime/automationProfile.ts";
 import { createWebInputTransport } from "../../../../harness/core/input/transport/web.ts";
-import { GlazeNativeRuntimeService } from "../../../../services/nativeRuntime/GlazeNativeRuntimeService.ts";
+import { CrystalNativeRuntimeService } from "../../../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
 import {
   NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
@@ -133,9 +133,9 @@ class NativeDualFailureServiceBrowser {
   }
 
   async perform(request: unknown): Promise<unknown> {
-    const command = this.commands.get("glazePerformNativePointer");
+    const command = this.commands.get("crystalPerformNativePointer");
     if (command === undefined) {
-      throw new Error("Missing glazePerformNativePointer command");
+      throw new Error("Missing crystalPerformNativePointer command");
     }
     return await Promise.resolve(Reflect.apply(command, undefined, [request]));
   }
@@ -258,7 +258,7 @@ test("Mac2 routes a Shift click through the versioned native modifier transport"
     MACOS_MAC2_PROFILE,
     program,
     browserDriver({
-      async glazePerformNativePointer(request: unknown) {
+      async crystalPerformNativePointer(request: unknown) {
         calls.push(request);
         return {
           status: "success",
@@ -520,7 +520,7 @@ test("selects native modifier transport for matched modifier drags on both macOS
       profile,
       program,
       browserDriver({
-        async glazePerformNativePointer(request: unknown) {
+        async crystalPerformNativePointer(request: unknown) {
           calls.push(request);
           return {
             status: "success",
@@ -1077,7 +1077,7 @@ test("embedded macOS sends one encoded pointer program and leaves timing and cle
   ];
   const transport = createMacosEmbeddedInputTransport(
     browserDriver({
-      async glazePerformNativePointer(
+      async crystalPerformNativePointer(
         request: unknown,
       ): Promise<NativePerformSuccess> {
         calls.push(request);
@@ -1096,7 +1096,7 @@ test("embedded macOS sends one encoded pointer program and leaves timing and cle
           nativeDispatchLog,
         };
       },
-      async glazeReleaseNativePointer() {
+      async crystalReleaseNativePointer() {
         calls.push("unexpected-release");
       },
     }),
@@ -1123,7 +1123,7 @@ test("embedded macOS begins one held pointer program and releases it exactly onc
   const calls: unknown[] = [];
   const transport = createMacosEmbeddedInputTransport(
     browserDriver({
-      async glazeBeginNativePointer(request: unknown) {
+      async crystalBeginNativePointer(request: unknown) {
         calls.push(["begin", request]);
         return {
           status: "success",
@@ -1140,7 +1140,7 @@ test("embedded macOS begins one held pointer program and releases it exactly onc
           nativeDispatchLog: [],
         } satisfies NativePerformSuccess;
       },
-      async glazeReleaseNativePointer() {
+      async crystalReleaseNativePointer() {
         calls.push(["release"]);
       },
     }),
@@ -1168,10 +1168,10 @@ test("embedded native transport preserves primary failure identity and forwards 
     performFailure,
     cleanupFailure,
   );
-  new GlazeNativeRuntimeService().before({}, [], serviceBrowser);
+  new CrystalNativeRuntimeService().before({}, [], serviceBrowser);
   const transport = createMacosEmbeddedInputTransport(
     browserDriver({
-      async glazePerformNativePointer(request: unknown) {
+      async crystalPerformNativePointer(request: unknown) {
         return await serviceBrowser.perform(request);
       },
     }),
@@ -1199,9 +1199,9 @@ test("embedded native transport preserves primary failure identity and forwards 
     },
   );
   assert.deepEqual(serviceBrowser.invokeCalls, [
-    "plugin:glaze-e2e-runtime|capabilities",
-    "plugin:glaze-e2e-runtime|perform",
-    "plugin:glaze-e2e-runtime|release_all",
+    "plugin:crystal-e2e-runtime|capabilities",
+    "plugin:crystal-e2e-runtime|perform",
+    "plugin:crystal-e2e-runtime|release_all",
   ]);
 });
 

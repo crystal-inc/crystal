@@ -1,6 +1,6 @@
 # SDD ledger — plan: docs/superpowers/plans/2026-08-08-f3-judge-port.md
 
-BASE at start: dc651e71e (superproject). Server submodule work happens in .private/glaze-server.
+BASE at start: dc651e71e (superproject). Server submodule work happens in .private/crystal-server.
 NOTE: this plan edits apps/server, a symlink into the private submodule, so task commits land in
 that submodule; BASE/HEAD for review packages are submodule revisions.
 

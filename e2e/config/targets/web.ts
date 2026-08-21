@@ -31,8 +31,8 @@ const remote = resolveRemoteSession();
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
-      deviceName: process.env.GLAZE_WEB_DEVICE ?? 'Chromium',
-      osVersion: process.env.GLAZE_WEB_VERSION ?? 'managed',
+      deviceName: process.env.CRYSTAL_WEB_DEVICE ?? 'Chromium',
+      osVersion: process.env.CRYSTAL_WEB_VERSION ?? 'managed',
       execution: remote === null ? 'local' : 'remote',
     }),
   ),
