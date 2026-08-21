@@ -4,7 +4,10 @@ import { createRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppShell, WORK_SURFACE_GUTTER } from '@/shared/app-shell';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function getFrameParts(container: HTMLElement) {
   const root = container.querySelector<HTMLElement>(
@@ -121,8 +124,10 @@ describe('AppShell.WorkSurfaceFrame', () => {
     const path = container.querySelector<SVGPathElement>(
       '[data-work-surface-contour-path]',
     );
-    const seam = container.querySelector<HTMLElement>(
-      '[data-work-surface-frame-top-seam]',
+    const seams = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        '[data-work-surface-frame-top-seam]',
+      ),
     );
 
     expect(contour).not.toBeNull();
@@ -138,14 +143,71 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(path?.getAttribute('fill')).toBe('#000');
     expect(path?.getAttribute('filter')).toMatch(/^url\(#/);
     expect(contour?.querySelector('rect')).toBeNull();
-    expect(seam?.style.top).toBe('-1px');
-    expect(seam?.style.height).toBe('2px');
-    expect(seam?.style.left).toBe('16px');
-    expect(seam?.style.right).toBe('16px');
-    expect(seam?.style.backgroundColor).toBe('rgb(250, 250, 250)');
-    expect(seam?.style.pointerEvents).toBe('none');
-    expect(seam?.style.zIndex).toBe('49');
+    expect(seams).toHaveLength(2);
+    const leftSeam = seams.find(
+      (seam) => seam.dataset.workSurfaceFrameTopSeamSide === 'left',
+    );
+    const rightSeam = seams.find(
+      (seam) => seam.dataset.workSurfaceFrameTopSeamSide === 'right',
+    );
+    expect(leftSeam?.style.left).toBe('16px');
+    expect(leftSeam?.style.width).toBe('194px');
+    expect(rightSeam?.style.left).toBe('350px');
+    expect(rightSeam?.style.width).toBe('534px');
+    for (const seam of seams) {
+      expect(seam.style.top).toBe('-1px');
+      expect(seam.style.height).toBe('2px');
+      expect(seam.style.backgroundColor).toBe('rgb(250, 250, 250)');
+      expect(seam.style.pointerEvents).toBe('none');
+      expect(seam.style.zIndex).toBe('49');
+    }
     expect(surface.style.backgroundColor).toBe('');
+  });
+
+  it('keeps one raster subscription while the contour moves and resizes', () => {
+    const NativeMutationObserver = globalThis.MutationObserver;
+    const observers: MutationObserver[] = [];
+    class TrackingMutationObserver extends NativeMutationObserver {
+      constructor(callback: MutationCallback) {
+        super(callback);
+        observers.push(this);
+      }
+    }
+    vi.stubGlobal('MutationObserver', TrackingMutationObserver);
+
+    const { rerender } = render(
+      <AppShell.WorkSurfaceFrame
+        leftInset={WORK_SURFACE_GUTTER}
+        shadow='inset'
+        topExtension={{
+          frameWidth: 900,
+          frameHeight: 600,
+          left: 220,
+          width: 120,
+          height: 36,
+          shoulderRadius: 10,
+          topRadius: 10,
+        }}
+      />,
+    );
+
+    rerender(
+      <AppShell.WorkSurfaceFrame
+        leftInset={WORK_SURFACE_GUTTER}
+        shadow='inset'
+        topExtension={{
+          frameWidth: 760,
+          frameHeight: 600,
+          left: 176.25,
+          width: 92.5,
+          height: 36,
+          shoulderRadius: 10,
+          topRadius: 10,
+        }}
+      />,
+    );
+
+    expect(observers).toHaveLength(1);
   });
 
   it('keeps decorative chrome hidden while explicit content remains interactive', async () => {

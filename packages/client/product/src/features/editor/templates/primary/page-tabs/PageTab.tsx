@@ -70,6 +70,7 @@ export function PageTab({
     >
       {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
       {connected ? <ConnectedPageTabShoulders /> : null}
+      {connected ? <ConnectedPageTabBlurBand /> : null}
       {editing ? (
         <PageTabNameInput
           name={name}
@@ -149,6 +150,20 @@ export function PageTab({
       ) : null}
       {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </span>
+  );
+}
+
+/** Only the part of the renderer that physically enters the last 10px of the
+ * connected tab is sampled. The titlebar remains opaque everywhere outside
+ * the tab silhouette, so this rectangle can include both shoulders without
+ * turning any neighbouring canvas or chrome into glass. */
+function ConnectedPageTabBlurBand() {
+  return (
+    <span
+      aria-hidden='true'
+      data-native-toolbar-glass='tabBlur'
+      className='page-tab-connected-blur-band pointer-events-none absolute right-[-10px] bottom-px left-[-10px] z-10 h-[10px]'
+    />
   );
 }
 

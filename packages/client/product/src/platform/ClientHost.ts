@@ -24,7 +24,7 @@ export interface FileHost {
   ): Promise<SaveResult>;
 }
 
-export type ToolbarGlassRole = 'bar' | 'selection' | 'auxiliary';
+export type ToolbarGlassRole = 'bar' | 'selection' | 'auxiliary' | 'tabBlur';
 
 export interface ToolbarGlassRect {
   role: ToolbarGlassRole;
