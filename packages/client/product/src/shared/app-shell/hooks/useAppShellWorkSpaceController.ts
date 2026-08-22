@@ -32,10 +32,10 @@ export function useAppShellWorkSpaceController({
 }: AppShellWorkSpaceControllerOptions = {}): PanelContextValue {
   return usePanelController({
     side: 'left',
-    defaultWidth: WORK_SPACE_DEFAULT_WIDTH,
+    defaultSize: WORK_SPACE_DEFAULT_WIDTH,
     defaultCollapsed: true,
-    minWidth: WORK_SPACE_MIN_WIDTH,
-    maxWidth: WORK_SPACE_MAX_WIDTH,
+    minSize: WORK_SPACE_MIN_WIDTH,
+    maxSize: WORK_SPACE_MAX_WIDTH,
     persistence,
   });
 }

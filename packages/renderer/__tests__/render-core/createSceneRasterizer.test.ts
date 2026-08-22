@@ -132,13 +132,13 @@ function request() {
     materialization: {
       snapshot,
       resources: createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
       snapshotHash: hashNativeSceneSnapshot(snapshot),
     },
@@ -166,13 +166,13 @@ function requestForRoots(rootIds: readonly string[], maxOutputBytes = 1_024) {
     materialization: {
       snapshot,
       resources: createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
       snapshotHash: hashNativeSceneSnapshot(snapshot),
     },
@@ -213,7 +213,7 @@ function requestWithMixedResources(
     materialization: {
       snapshot,
       resources: createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [
           {
             id: 'font-inter',
@@ -232,10 +232,10 @@ function requestWithMixedResources(
             bytes: [4, 5, 6, 7],
           },
         ],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
       snapshotHash: hashNativeSceneSnapshot(snapshot),
     },

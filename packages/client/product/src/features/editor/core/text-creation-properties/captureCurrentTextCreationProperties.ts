@@ -1,7 +1,7 @@
 import { nodeSceneTarget, type SceneTarget } from '@repo/engine/scene';
 import {
   currentCreationPropertyNodes,
-  isCurrentVariableResolvable,
+  isCurrentTokenResolvable,
 } from '@/features/editor/core/creation-property-memory/currentCreationPropertyContext';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import { captureTextCreationProperties } from './captureTextCreationProperties';
@@ -9,7 +9,7 @@ import type { TextCreationPropertiesResolution } from './resolveTextCreationProp
 
 /**
  * Capture an exact local canvas selection. Non-text targets are ignored by the
- * resolver; a selection with no text, mixed values, or an invalid variable
+ * resolver; a selection with no text, mixed values, or an invalid token
  * binding therefore preserves the previous sticky snapshot.
  */
 export function captureCanvasTextCreationProperties(
@@ -17,7 +17,7 @@ export function captureCanvasTextCreationProperties(
 ): TextCreationPropertiesResolution {
   return captureTextCreationProperties({
     nodes: currentCreationPropertyNodes(targets),
-    isVariableResolvable: isCurrentVariableResolvable,
+    isTokenResolvable: isCurrentTokenResolvable,
   });
 }
 
@@ -36,7 +36,7 @@ export function captureActiveTextCreationProperties(): TextCreationPropertiesRes
       nodeId: context.nodeId,
       state: context.view.state,
     },
-    isVariableResolvable: isCurrentVariableResolvable,
+    isTokenResolvable: isCurrentTokenResolvable,
   });
 }
 

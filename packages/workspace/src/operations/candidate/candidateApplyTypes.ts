@@ -1,8 +1,8 @@
 import type {
-  NativeSceneResourceBundleV1,
-  NativeSceneSnapshotV3,
+  NativeSceneResourceBundleV2,
+  NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
-import type { ParsedLiteral, Variable } from '@repo/engine/variables';
+import { type PreparedPropertySource, type ParsedLiteral, type Token } from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../../doc/WorkspacePage';
 import type { WorkspaceActionRunner } from '../../mutations';
@@ -13,9 +13,9 @@ import type { CandidatePlacementFailureCode } from './candidatePlacementExecutio
 import type { PreparedCandidateInstance } from './createCandidateInstance';
 
 export interface CandidateImmutableResourceContext {
-  readonly snapshot: NativeSceneSnapshotV3;
+  readonly snapshot: NativeSceneSnapshotV4;
   readonly snapshotHash: string;
-  readonly resources: NativeSceneResourceBundleV1;
+  readonly resources: NativeSceneResourceBundleV2;
   readonly resourceBundleHash: string;
 }
 
@@ -89,10 +89,16 @@ export interface ValidationPlan {
   } | null;
 }
 
-export interface PreparedCandidateBinding {
-  readonly variable: Variable;
-  readonly literal: ParsedLiteral;
-}
+export type PreparedCandidateBinding =
+  | {
+      readonly kind: 'property-source';
+      readonly source: PreparedPropertySource;
+    }
+  | {
+      readonly kind: 'scalar-token';
+      readonly token: Token;
+      readonly literal: ParsedLiteral;
+    };
 
 export interface CandidateExecutionTestSeam {
   readonly onDryRunWorkspaceCreated?: (workspace: WorkspaceDoc) => void;

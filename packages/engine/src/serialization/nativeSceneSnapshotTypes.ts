@@ -25,7 +25,6 @@ import type {
   TextComponent,
   TransformComponent,
   ValueSourcesComponent,
-  VariableModeOverridesComponent,
 } from '../nodes/types';
 import type { InstanceOverridesComponent } from '../scene/componentIdentity';
 import type { RadialShapeComponent } from '../nodes/radialShape';
@@ -69,6 +68,11 @@ export type NativeTextComponentSnapshot = NativeSceneReadonly<
   readonly doc: NativeSceneReadonly<TextDocJson>;
 };
 
+/** Canonical persistence name for runtime Token Theme selections on a node subtree. */
+export interface NativeTokenThemeOverridesSnapshot {
+  readonly overrides: Readonly<Record<string, string>>;
+}
+
 /** Closed pure-data counterpart of NodeComponents. No field owns live runtime state. */
 export interface NativeSceneNodeComponentsSnapshot {
   readonly transform: NativeSceneReadonly<TransformComponent>;
@@ -98,7 +102,7 @@ export interface NativeSceneNodeComponentsSnapshot {
   readonly componentPropertyRefs?: NativeSceneReadonly<ComponentPropertyRefsComponent>;
   readonly componentProperties?: NativeSceneReadonly<ComponentPropertiesComponent>;
   readonly valueSources?: NativeSceneReadonly<ValueSourcesComponent>;
-  readonly variableModeOverrides?: NativeSceneReadonly<VariableModeOverridesComponent>;
+  readonly themeOverrides?: NativeSceneReadonly<NativeTokenThemeOverridesSnapshot>;
 }
 
 export interface NativeSceneNodeSnapshot {
@@ -113,11 +117,11 @@ export interface NativeSceneNodeSnapshot {
   readonly components: NativeSceneNodeComponentsSnapshot;
 }
 
-export interface NativeSceneSnapshotV3 {
-  readonly schemaVersion: 3;
+export interface NativeSceneSnapshotV4 {
+  readonly schemaVersion: 4;
   readonly nodes: readonly NativeSceneNodeSnapshot[];
   /** The roots to render. Detached dependency roots are intentionally omitted. */
   readonly rootIds: readonly string[];
 }
 
-export type NativeSceneSnapshot = NativeSceneSnapshotV3;
+export type NativeSceneSnapshot = NativeSceneSnapshotV4;

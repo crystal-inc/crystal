@@ -1,11 +1,13 @@
 /**
  * Unit tests for the app-wide trigger-anchored modal geometry.
  *
- * A pop-out trigger at a panel's right edge yields a preferred anchor
- * (`surfaceRight + margin`) that can push a modal off-screen. The editor never
- * scrolls, so `clampAnchorFullyOnScreen` must keep the WHOLE modal inside the
- * viewport with a margin regardless of trigger position — pinned here on the
- * pure functions (no DOM needed).
+ * The preferred anchor is `surfaceRight + margin`, aligned to the trigger's
+ * top. A pop-out trigger near a panel's right edge can push a modal off-screen
+ * from there, and the editor never scrolls — so a modal that positions itself
+ * at the RAW point (a draggable Dialog, i.e. the floating Token manager) routes
+ * the anchor through `clampAnchorFullyOnScreen`, which keeps the WHOLE modal
+ * inside the viewport with a margin. Both are pinned here on the pure
+ * functions, no DOM needed.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -15,7 +17,7 @@ import {
 } from '@/shared/overlays/modalAnchor';
 
 const viewport = { width: 1440, height: 900 };
-// A representative modal size (the VariableManager pop-out is 560×480). The
+// A representative modal size (the Token manager pop-out is 560×480). The
 // helper is size-agnostic, so the test supplies its own dimensions rather than
 // importing a feature constant.
 const MODAL = { width: 560, height: 480 };
@@ -47,7 +49,11 @@ describe('clampAnchorFullyOnScreen', () => {
   it('pulls a right-edge trigger anchor back so the whole modal fits', () => {
     // A right-edge pop-out: trigger at x≈1400 → preferred x = 1408, which would
     // overflow (1408 + 560 = 1968 > 1440).
-    const anchor = clampAnchorFullyOnScreen({ x: 1408, y: 120 }, viewport, MODAL);
+    const anchor = clampAnchorFullyOnScreen(
+      { x: 1408, y: 120 },
+      viewport,
+      MODAL,
+    );
 
     expect(anchor.x + MODAL.width).toBeLessThanOrEqual(
       viewport.width - ANCHOR_MARGIN,
@@ -58,7 +64,11 @@ describe('clampAnchorFullyOnScreen', () => {
   });
 
   it('keeps both axes within the viewport for a bottom-right trigger', () => {
-    const anchor = clampAnchorFullyOnScreen({ x: 1430, y: 880 }, viewport, MODAL);
+    const anchor = clampAnchorFullyOnScreen(
+      { x: 1430, y: 880 },
+      viewport,
+      MODAL,
+    );
 
     expect(anchor.x).toBeGreaterThanOrEqual(ANCHOR_MARGIN);
     expect(anchor.x + MODAL.width).toBeLessThanOrEqual(
@@ -76,10 +86,14 @@ describe('clampAnchorFullyOnScreen', () => {
   });
 
   it('pins the origin to the margin when the modal is larger than the viewport', () => {
-    // Tiny viewport where the modal cannot fit — origin must stay at the
+    // Tiny viewport where the modal cannot fit — the origin must stay at the
     // top-left margin (never NaN, never a negative max flipping the clamp).
-    const tiny = { width: 300, height: 200 };
-    const anchor = clampAnchorFullyOnScreen({ x: 250, y: 180 }, tiny, MODAL);
+    const anchor = clampAnchorFullyOnScreen(
+      { x: 300, y: 300 },
+      { width: 400, height: 300 },
+      MODAL,
+    );
+
     expect(anchor).toEqual({ x: ANCHOR_MARGIN, y: ANCHOR_MARGIN });
   });
 });

@@ -50,11 +50,11 @@ describe('applyMarkToYFragment', () => {
   it('preserves the existing fontSize when a mutation receives an invalid value', () => {
     const { fragment } = seedFragmentWithText('Hello world');
     applyMarkToYFragment(fragment, 'fontSize', 24, {
-      variableRef: 'var.body.size',
+      tokenRef: 'var.body.size',
     });
 
     applyMarkToYFragment(fragment, 'fontSize', Number.NaN, {
-      variableRef: 'var.invalid',
+      tokenRef: 'var.invalid',
     });
 
     const json = yXmlFragmentToProsemirrorJSON(fragment);
@@ -63,18 +63,18 @@ describe('applyMarkToYFragment', () => {
     );
     expect(fontSize?.attrs).toMatchObject({
       value: 24,
-      variableRef: 'var.body.size',
+      tokenRef: 'var.body.size',
     });
   });
 
-  it('stamps variableRef on the mark when provided', () => {
+  it('stamps tokenRef on the mark when provided', () => {
     const { fragment } = seedFragmentWithText('abc');
-    applyMarkToYFragment(fragment, 'color', '#ff0000', { variableRef: 'var.brand.red' });
+    applyMarkToYFragment(fragment, 'color', '#ff0000', { tokenRef: 'var.brand.red' });
     const json = yXmlFragmentToProsemirrorJSON(fragment);
     const runs = json.content[0].content ?? [];
     const colorMark = runs[0].marks?.find((m: { type: string }) => m.type === 'color');
     expect(colorMark?.attrs?.value).toBe('#ff0000');
-    expect(colorMark?.attrs?.variableRef).toBe('var.brand.red');
+    expect(colorMark?.attrs?.tokenRef).toBe('var.brand.red');
   });
 
   it('honors range parameter — only affects characters within range', () => {

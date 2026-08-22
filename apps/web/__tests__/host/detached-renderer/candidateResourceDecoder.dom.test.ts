@@ -272,10 +272,10 @@ describe('candidate resource decoder', () => {
         height: 3,
         bytes: Array.from(png(2, 3)),
       }],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const frozenSource = createFrozenSceneResourceSource(bundle);
     const fontResource = frozenSource.getFontById('canonical-font')!;
@@ -312,10 +312,10 @@ describe('candidate resource decoder', () => {
         height: 3,
         bytes: Array.from(png(2, 3)),
       }],
-      variableSets: [],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
+      tokenSets: [],
+      themes: [],
+      themeGroups: [],
+      activeThemes: [],
     });
     const canonical = createFrozenSceneResourceSource(bundle);
     const requiredFont = canonical.getFontById('mutation-font')!;

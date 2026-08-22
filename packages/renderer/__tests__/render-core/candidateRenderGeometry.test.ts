@@ -27,13 +27,13 @@ function oscillatingRequest() {
     materialization: {
       snapshot,
       resources: createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
       snapshotHash: hashNativeSceneSnapshot(snapshot),
     },
@@ -173,13 +173,13 @@ it('projects a real auto-layout graph, commits the converged plan once, and leav
   source.addNode(second, frame.id);
   const snapshot = encodeNativeSceneSnapshot(source, [frame.id]);
   const resources = createNativeSceneResourceBundle({
-    schemaVersion: 1,
+    schemaVersion: 2,
     fonts: [],
     images: [],
-    variableSets: [],
-    variableModes: [],
-    variableCollections: [],
-    activeVariableModes: [],
+    tokenSets: [],
+    themes: [],
+    themeGroups: [],
+    activeThemes: [],
   });
   const beforeSnapshot = JSON.stringify(snapshot);
   const beforeResources = JSON.stringify(resources);

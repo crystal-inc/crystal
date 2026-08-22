@@ -347,6 +347,8 @@ describe('PropertiesPanel — live authored edits', () => {
       },
     });
     const graph = rendered.doc.getPages()[0]!.sceneGraph;
+    // Corner radius reads from inside Appearance, which opens closed.
+    await rendered.user.click(screen.getByRole('button', { name: 'Appearance' }));
 
     act(() => {
       publishAuthoredEdit({
@@ -448,7 +450,7 @@ describe('PropertiesPanel — live authored edits', () => {
       localScene.forOwner('local-only-test').overrideNode('target', {
         transform: { x: 999, y: 999, width: 999, height: 999, rotation: 0 },
       });
-      presenceProvider.setLocalKey('ai/preview/test', {
+      presenceProvider.setLocalKey('plugin/preview/test', {
         nodeId: 'target',
         transform: { x: 777, y: 777, width: 777, height: 777, rotation: 0 },
       });

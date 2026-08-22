@@ -1,5 +1,6 @@
 import { PanelProvider } from './components/Provider';
 import { PanelDocked } from './components/Docked';
+import { PanelRegion } from './components/Region';
 import { PanelContent } from './components/Content';
 import { PanelHeader } from './components/Header';
 import { PanelBody } from './components/Body';
@@ -8,6 +9,7 @@ import { PanelResizeHandle } from './components/ResizeHandle';
 export const Panel = {
   Provider: PanelProvider,
   Docked: PanelDocked,
+  Region: PanelRegion,
   Content: PanelContent,
   Header: PanelHeader,
   Body: PanelBody,
@@ -17,6 +19,12 @@ export const Panel = {
 export { usePanelResize } from './hooks/usePanelResize';
 export { usePanelController } from './hooks/usePanelController';
 export { usePanelContext } from './context/PanelContext';
+export {
+  PANEL_RESIZE_HANDLE_THICKNESS,
+  type PanelResizeLinePlacement,
+} from './components/ResizeHandle';
+export { panelAxis, panelGrowsPositive } from './geometry';
+export type { PanelAxis, PanelSide } from './geometry';
 export type { PanelContextValue } from './context/PanelContext';
 export type {
   PanelControllerOptions,

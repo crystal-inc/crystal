@@ -17,6 +17,10 @@
  * driving the editor" — production (`useBootstrapWorkspace`) and tests
  * (`setCurrentDoc(doc)` in beforeEach) both pick up the bridge for free,
  * without each call site having to remember to wire it up.
+ *
+ * Identity subscribers let non-React lifecycle owners invalidate authority that was captured from
+ * the previous document. They are deliberately not document-revision subscriptions: ordinary
+ * edits inside the same doc do not change which document owns an operation.
  */
 
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -28,12 +32,20 @@ const moduleIdentity = {};
 let current: WorkspaceDoc | null = null;
 let detachEditingBridge: (() => void) | null = null;
 let detachPmOriginTracking: (() => void) | null = null;
+const listeners = new Set<() => void>();
 
 export function getCurrentDoc(): WorkspaceDoc | null {
   return current;
 }
 
+/** Observe only publication of a different current-document value. */
+export function subscribeCurrentDoc(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export function setCurrentDoc(doc: WorkspaceDoc | null): void {
+  const previous = current;
   devTrace('current-doc.set.begin', () => ({
     moduleId: devTraceObjectId(moduleIdentity, 'current-doc-module'),
     previousDoc: devTraceObjectId(current, 'doc'),
@@ -61,6 +73,9 @@ export function setCurrentDoc(doc: WorkspaceDoc | null): void {
     // keystrokes into one stack item.
     doc.undo.addTrackedOrigin(ySyncPluginKey);
     detachPmOriginTracking = () => doc.undo.removeTrackedOrigin(ySyncPluginKey);
+  }
+  if (previous !== doc) {
+    for (const listener of listeners) listener();
   }
   devTrace('current-doc.set.end', () => ({
     moduleId: devTraceObjectId(moduleIdentity, 'current-doc-module'),

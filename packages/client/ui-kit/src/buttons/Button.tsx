@@ -1,7 +1,12 @@
 import { type ButtonHTMLAttributes, type ReactNode, type JSX } from 'react';
 import { cn } from '../utils/cn';
 
-type ButtonVariant = 'default' | 'primary' | 'ghost' | 'menuGhost';
+type ButtonVariant =
+  | 'default'
+  | 'primary'
+  | 'destructive'
+  | 'ghost'
+  | 'menuGhost';
 
 interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> {
   /** Visual treatment. `primary` = filled accent, `ghost` = text-only with a
@@ -17,6 +22,8 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   // the canvas uses for its own foreground. `--primary` stays blue, so the
   // selected-tool pill, ColorSwatch, focus rings and selection are untouched.
   primary: 'bg-foreground text-primary-foreground hover:bg-foreground/90',
+  // Same weight, different promise — reserved for actions that destroy.
+  destructive: 'bg-red-500 text-white hover:bg-red-600',
   ghost: 'text-foreground-muted hover:bg-surface-hover hover:text-foreground',
   menuGhost:
     'text-app-menu hover:bg-surface-hover hover:text-foreground',

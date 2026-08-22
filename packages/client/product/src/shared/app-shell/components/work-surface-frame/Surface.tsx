@@ -9,6 +9,8 @@ import {
   createWorkSurfaceContourPath,
   type WorkSurfaceTopExtension,
 } from './contour';
+import { ContourShadowLayers } from './ContourShadowLayers';
+import { useContourShadowRasters } from './contourShadowRaster';
 
 interface WorkSurfaceFrameSurfaceProps {
   children: ReactNode;
@@ -48,6 +50,21 @@ export function WorkSurfaceFrameShadow({
   ...bounds
 }: WorkSurfaceFrameShadowProps) {
   const filterId = useId();
+  // Baked once per theme; null only while that first bake is in flight, during
+  // which the live filter below still paints — so the first frame is correct
+  // and the swap is invisible.
+  const rasters = useContourShadowRasters(inset ? topExtension : null);
+
+  if (inset && topExtension && rasters) {
+    return (
+      <ContourShadowLayers
+        extension={topExtension}
+        leftInset={bounds.leftInset}
+        rasters={rasters}
+        topInset={bounds.topInset}
+      />
+    );
+  }
 
   if (inset && topExtension) {
     const { frameWidth, frameHeight, height } = topExtension;

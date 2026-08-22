@@ -8,12 +8,12 @@ import { candidateNode, EMPTY_CONTEXT } from "./_fixtures";
  * `resolvedValueToParsedLiteral` lost its `declaredType` parameter between the
  * branch this executor was extracted from and the current engine. The dropped
  * arm returned `{ type: 'fontWeight', value }` instead of
- * `{ type: 'dimension', value, unit: 'px' }` for a fontWeight-typed variable.
+ * `{ type: 'dimension', value, unit: 'px' }` for a fontWeight-typed token.
  *
  * This pins the observable end of that difference: what a fontWeight binding
  * actually writes onto the text mark. `narrowNumber` maps both literal shapes
  * to the same number (a `px` dimension passes through unconverted), and
- * `canBindVariable` only admits a fontWeight variable on a fontWeight target —
+ * `canBindToken` only admits a fontWeight token on a fontWeight target —
  * so no tagged-unit field can ever see the literal.
  */
 describe("applyCandidateOperations — fontWeight bindings", () => {
@@ -35,12 +35,12 @@ describe("applyCandidateOperations — fontWeight bindings", () => {
           document: { paragraphs: [{ id: "p-1", text: "Heading" }] },
         },
         {
-          kind: "createVariableSet",
+          kind: "createTokenSet",
           set: { id: "type-set", name: "type" },
         },
         {
-          kind: "setVariable",
-          variable: {
+          kind: "setToken",
+          token: {
             setId: "type-set",
             path: "heading.weight",
             definition: {
@@ -51,7 +51,7 @@ describe("applyCandidateOperations — fontWeight bindings", () => {
           },
         },
         {
-          kind: "applyVariable",
+          kind: "applyToken",
           nodeId: "text-1",
           binding: {
             setId: "type-set",

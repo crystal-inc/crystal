@@ -1,8 +1,8 @@
 export const PERMISSION_NAMES = [
   'document.read',
   'document.write',
-  'variables.read',
-  'variables.write',
+  'tokens.read',
+  'tokens.write',
   'pluginData.private',
   'pluginData.shared',
   'clientStorage',

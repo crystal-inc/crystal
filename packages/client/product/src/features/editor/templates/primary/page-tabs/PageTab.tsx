@@ -70,6 +70,7 @@ export function PageTab({
     >
       {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
       {connected ? <ConnectedPageTabShoulders /> : null}
+      {connected ? <ConnectedPageTabBlurBand /> : null}
       {editing ? (
         <PageTabNameInput
           name={name}
@@ -84,6 +85,12 @@ export function PageTab({
           role='tab'
           data-page-tab-id={id}
           data-selected={selected}
+          // Whether this tab merges into the work surface below it, or falls
+          // back to a free-standing capsule. Published as STATE because it is a
+          // decision — the surface has to be there, and adjacent — and the look
+          // that follows from it is free to change without anything having to
+          // rediscover the decision from a class name.
+          data-connected={connected}
           aria-selected={active}
           title={name}
           onClick={onActivate}
@@ -143,6 +150,20 @@ export function PageTab({
       ) : null}
       {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </span>
+  );
+}
+
+/** Only the part of the renderer that physically enters the last 10px of the
+ * connected tab is sampled. The titlebar remains opaque everywhere outside
+ * the tab silhouette, so this rectangle can include both shoulders without
+ * turning any neighbouring canvas or chrome into glass. */
+function ConnectedPageTabBlurBand() {
+  return (
+    <span
+      aria-hidden='true'
+      data-native-toolbar-glass='tabBlur'
+      className='page-tab-connected-blur-band pointer-events-none absolute right-[-10px] bottom-px left-[-10px] z-10 h-[10px]'
+    />
   );
 }
 

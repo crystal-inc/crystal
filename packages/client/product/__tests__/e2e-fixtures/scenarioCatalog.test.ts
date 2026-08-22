@@ -1,7 +1,7 @@
 import {
   createTestComponentIndex,
   createStandaloneSceneGraph,
-  createStandaloneVariableStore,
+  createStandaloneTokenStore,
 } from '@repo/engine/testing';
 import { createNode, textFragmentToPmJson } from '@repo/engine/nodes';
 import {
@@ -21,9 +21,17 @@ import {
   INITIAL_E2E_SCENARIO,
   SELECTION_TRANSFORM_E2E_CASES,
   TEXT_PROPERTIES_PROBE_REGION,
+  TOKENS_CHROME_RECTS,
+  TOKENS_LIBRARY_BY_PATH,
+  TOKENS_LIBRARY_BY_TYPE,
+  TOKENS_LIBRARY_CASES,
+  TOKENS_LIBRARY_ENTRIES,
+  TOKENS_LIBRARY_SETS,
   type E2EScenarioId,
 } from '@/features/e2e-fixtures/scenarioCatalog';
 import { sceneFingerprint } from '@/features/e2e-fixtures/scenarioWorkspace';
+import { isRGBA, rgbaToHex8 } from '@repo/paint';
+import { TOKEN_DOMAIN, validateTokenValue } from '@repo/engine/tokens';
 
 type TestGraph = ReturnType<typeof createStandaloneSceneGraph>;
 
@@ -184,12 +192,16 @@ describe('scenarioCatalog', () => {
       'text-properties',
       'component-instance-property-overrides',
       'selection-transforms',
+      'tokens',
+      'tokens-library',
     ]);
     expect(E2E_SCENARIO_ENTRIES).toEqual([
       INITIAL_E2E_SCENARIO,
       E2E_SCENARIOS['text-properties'],
       E2E_SCENARIOS['component-instance-property-overrides'],
       expect.objectContaining({ id: 'selection-transforms' }),
+      expect.objectContaining({ id: 'tokens' }),
+      expect.objectContaining({ id: 'tokens-library' }),
     ]);
     expect(INITIAL_E2E_SCENARIO).toMatchObject({
       id: 'empty',
@@ -227,13 +239,13 @@ describe('scenarioCatalog', () => {
   it('builds the empty scenario deterministically without product nodes', () => {
     for (let build = 0; build < 2; build += 1) {
       const graph = createStandaloneSceneGraph();
-      const variables = createStandaloneVariableStore();
+      const tokens = createStandaloneTokenStore();
       INITIAL_E2E_SCENARIO.build({
         pages: new Map([['main', graph]]),
-        variables,
+        tokens,
       });
       expect([...graph.getAllNodes().values()]).toEqual([]);
-      expect([...variables.getSets().values()].map((set) => set.name)).toEqual([
+      expect([...tokens.getSets().values()].map((set) => set.name)).toEqual([
         'global',
       ]);
     }
@@ -246,7 +258,7 @@ describe('scenarioCatalog', () => {
       const main = createStandaloneSceneGraph();
       scenario.build({
         pages: new Map([['main', main]]),
-        variables: createStandaloneVariableStore(),
+        tokens: createStandaloneTokenStore(),
       });
 
       const nodesByName = new Map(
@@ -415,7 +427,7 @@ describe('scenarioCatalog', () => {
     const forward = createStandaloneSceneGraph();
     scenario.build({
       pages: new Map([['main', forward]]),
-      variables: createStandaloneVariableStore(),
+      tokens: createStandaloneTokenStore(),
     });
     const reversed = recreateInReverseCreationOrder(forward);
 
@@ -539,6 +551,448 @@ describe('scenarioCatalog', () => {
     );
   });
 
+  it.each(['tokens', 'tokens-library'] as const)(
+    'seeds the Token subjects in %s, unobscured and non-overlapping',
+    (scenarioId) => {
+      const scenario = E2E_SCENARIOS[scenarioId];
+      expect(scenario).toMatchObject({
+        id: scenarioId,
+        activePageKey: 'main',
+        pages: [{ key: 'main', name: 'Page 1' }],
+        viewport: { x: 0, y: 0, scale: 1 },
+      });
+
+      const main = createStandaloneSceneGraph();
+      scenario.build({
+        pages: new Map([['main', main]]),
+        tokens: createStandaloneTokenStore(),
+      });
+      expectTokenSubjects(main);
+
+      const rebuilt = createStandaloneSceneGraph();
+      scenario.build({
+        pages: new Map([['main', rebuilt]]),
+        tokens: createStandaloneTokenStore(),
+      });
+      expect(sceneFingerprint(rebuilt)).toBe(sceneFingerprint(main));
+    },
+  );
+
+  it('leaves the authoring scenario without a single Set, which is what makes it the authoring scenario', () => {
+    const tokens = createStandaloneTokenStore();
+    E2E_SCENARIOS.tokens.build({
+      pages: new Map([['main', createStandaloneSceneGraph()]]),
+      tokens,
+    });
+
+    // Sets and Tokens are authored through the real panel by those specs, so a
+    // seeded Set would let one pass without ever exercising that authoring.
+    expect([...tokens.getSets().values()]).toEqual([]);
+  });
+
+  function expectTokenSubjects(main: TestGraph): void {
+    const nodesByName = new Map(
+      [...main.getAllNodes().values()].map((node) => [node.name, node]),
+    );
+    expect([...nodesByName.keys()]).toEqual([
+      'Rectangle',
+      'Shadowed',
+      'Auto Frame',
+      'Auto Item A',
+      'Auto Item B',
+      'Text',
+      'Token Component',
+      'Token Component Default',
+      'Token Component Layer',
+      'Token Instance A',
+      'Token Instance B',
+    ]);
+
+    // The exact placement, pinned. These are the numbers the chrome table in
+    // the catalogue was solved for, so moving one without re-solving it fails
+    // here before it can quietly read a panel's white fill on the canvas.
+    for (const [name, transform] of [
+      ['Rectangle', { x: 710, y: 10, width: 190, height: 130 }],
+      ['Shadowed', { x: 710, y: 165, width: 190, height: 130 }],
+      ['Auto Frame', { x: 430, y: 235, width: 250, height: 220 }],
+      ['Text', { x: 710, y: 325, width: 140, height: 70 }],
+    ] as const) {
+      expect(nodesByName.get(name)?.components.transform, name).toMatchObject(
+        transform,
+      );
+    }
+
+    const rectangle = nodesByName.get('Rectangle');
+    expect(
+      rectangle?.components.fills?.fills.map((fill) => fill.paint.type),
+    ).toEqual(['solid', 'solid']);
+    expect(rectangle?.components.fills?.fills[0]?.paint).not.toEqual(
+      rectangle?.components.fills?.fills[1]?.paint,
+    );
+    expect(rectangle?.components.strokes?.strokes).toHaveLength(1);
+    expect(rectangle?.components.children).toBeUndefined();
+
+    const shadowed = nodesByName.get('Shadowed');
+    expect(shadowed?.components.effects?.effects).toEqual([
+      expect.objectContaining({ type: 'dropShadow', visible: true }),
+    ]);
+
+    const autoFrame = nodesByName.get('Auto Frame');
+    expect(autoFrame?.components.children?.layout).toMatchObject({
+      mode: 'horizontal',
+      gap: 20,
+      paddingLeft: 20,
+      paddingTop: 20,
+      widthSizing: 'fixed',
+      heightSizing: 'fixed',
+    });
+    for (const [name, x] of [
+      ['Auto Item A', 20],
+      ['Auto Item B', 100],
+    ] as const) {
+      const item = nodesByName.get(name);
+      expect(item?.parentId).toBe(autoFrame?.id);
+      // Already the geometry auto-layout resolves to, so renderer settlement
+      // moves nothing the spec is about to measure.
+      expect(item?.components.transform).toMatchObject({
+        x,
+        y: 20,
+        width: 60,
+        height: 60,
+      });
+      expect(item?.components.layoutChild).toBeDefined();
+    }
+
+    const text = nodesByName.get('Text');
+    expect(text?.type).toBe('text');
+    expect(
+      JSON.stringify(textFragmentToPmJson(text!.components.text!.doc)),
+    ).toContain('Tokens');
+
+    // Each subject needs a canvas of its own. The chrome floats OVER the canvas
+    // instead of shrinking it, and all of it is opaque, so a subject under a
+    // panel or a floating card reads as that surface's white fill to a pixel
+    // probe — a green assertion about the wrong thing. Checking against every
+    // measured surface rather than a pair of side margins is what makes this
+    // fail on a floating card, which is how the earlier placement put the
+    // Rectangle entirely beneath the Layers card.
+    const { canvas, layersCardExpanded, ...occluders } = TOKENS_CHROME_RECTS;
+    const roots = main
+      .getRootIds()
+      .map((id) => ({ id, bounds: getNodeRotatedVisualBounds(main, id) }));
+    for (const { id, bounds } of roots) {
+      expect(bounds.x).toBeGreaterThanOrEqual(canvas.x);
+      expect(bounds.y).toBeGreaterThanOrEqual(canvas.y);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(
+        canvas.x + canvas.width,
+      );
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(
+        canvas.y + canvas.height,
+      );
+      expect(Math.min(bounds.width, bounds.height)).toBeGreaterThanOrEqual(40);
+      for (const [surface, rect] of Object.entries(occluders)) {
+        expect(
+          getIntersectionArea(bounds, rect),
+          `${id} sits under the ${surface}`,
+        ).toBe(0);
+      }
+    }
+    for (const [index, left] of roots.entries()) {
+      for (const right of roots.slice(index + 1)) {
+        expect(
+          getIntersectionArea(left.bounds, right.bounds),
+          `${left.id} overlaps ${right.id}`,
+        ).toBe(0);
+      }
+    }
+
+    // The Layers card is the one surface sized by the document it lists, so its
+    // lower edge is a measurement rather than a constant: reaching an
+    // auto-layout child expands the tree and pushes it down two rows. Every
+    // centre a spec can aim at — the children included — has to clear that
+    // reach too. The three column subjects do it structurally, by sitting to
+    // the card's right, where growing downward cannot follow them.
+    for (const node of main.getAllNodes().values()) {
+      const bounds = getNodeRotatedVisualBounds(main, node.id);
+      const centre = {
+        x: bounds.x + bounds.width / 2,
+        y: bounds.y + bounds.height / 2,
+      };
+      for (const [surface, rect] of Object.entries({
+        ...occluders,
+        layersCardExpanded,
+      })) {
+        expect(
+          centre.x >= rect.x &&
+            centre.x <= rect.x + rect.width &&
+            centre.y >= rect.y &&
+            centre.y <= rect.y + rect.height,
+          `the centre of ${node.name} falls under the ${surface}`,
+        ).toBe(false);
+      }
+    }
+  }
+
+  /**
+   * A resolved value said the way the catalogue publishes it: colours as
+   * eight-digit hex, everything else as-is, recursively — so a composite's
+   * colour field compares the same way a scalar colour does.
+   */
+  function normalizeResolved(value: unknown): unknown {
+    if (isRGBA(value)) return rgbaToHex8(value);
+    if (Array.isArray(value)) return value.map(normalizeResolved);
+    if (value !== null && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>).map(([key, field]) => [
+          key,
+          normalizeResolved(field),
+        ]),
+      );
+    }
+    return value;
+  }
+
+  function buildTokensLibrary() {
+    const main = createStandaloneSceneGraph();
+    const tokens = createStandaloneTokenStore();
+    E2E_SCENARIOS['tokens-library'].build({
+      pages: new Map([['main', main]]),
+      tokens,
+    });
+    return { main, tokens };
+  }
+
+  it('spreads the seeded library across one Set per status, with Core first', () => {
+    const { tokens } = buildTokensLibrary();
+
+    // Cascade order is what the panel lists, and the panel selects the FIRST
+    // Set — so Core being first is why a spec that only applies Tokens opens
+    // the panel already looking at the seventeen exemplars.
+    expect(
+      tokens
+        .getSetOrder()
+        .map((id) => ({ name: tokens.getSet(id)!.name, status: tokens.getTokenSetStatus(id) })),
+    ).toEqual([
+      { name: 'Core', status: 'enabled' },
+      { name: 'Primitives', status: 'reference-only' },
+      { name: 'Retired', status: 'disabled' },
+    ]);
+    expect(Object.values(TOKENS_LIBRARY_SETS).map((set) => set.status)).toEqual([
+      'enabled',
+      'reference-only',
+      'disabled',
+    ]);
+  });
+
+  it('offers exactly one exemplar of every registered Token type, all of them applicable', () => {
+    const registeredTypes = TOKEN_DOMAIN.types.map((summary) => summary.type);
+    expect(registeredTypes).toHaveLength(17);
+    expect([...TOKENS_LIBRARY_BY_TYPE.keys()].toSorted()).toEqual(
+      registeredTypes.toSorted(),
+    );
+
+    // An exemplar has to live in the enabled Set or a spec applying it is
+    // asserting the reference-only refusal by accident.
+    for (const [type, entry] of TOKENS_LIBRARY_BY_TYPE) {
+      expect(entry.type, `${type} exemplar carries its own type`).toBe(type);
+      expect(entry.setName, `${type} exemplar is applicable`).toBe(
+        TOKENS_LIBRARY_SETS.core.name,
+      );
+    }
+  });
+
+  it('writes every published row into the document exactly as published', () => {
+    const { tokens } = buildTokensLibrary();
+
+    expect(new Set(TOKENS_LIBRARY_ENTRIES.map((entry) => entry.path)).size).toBe(
+      TOKENS_LIBRARY_ENTRIES.length,
+    );
+
+    const setIdsByName = new Map(
+      [...tokens.getSets().values()].map((set) => [set.name, set.id]),
+    );
+    for (const entry of TOKENS_LIBRARY_ENTRIES) {
+      const setId = setIdsByName.get(entry.setName);
+      expect(setId, `${entry.path} names a seeded Set`).toBeDefined();
+      const located = tokens.getTokenAtPath(setId!, entry.path);
+      expect(located.kind, `${entry.path} is written`).toBe('Found');
+      if (located.kind !== 'Found') continue;
+      const token = tokens.getToken(located.tokenId);
+      expect(token?.type, `${entry.path} keeps its type`).toBe(entry.type);
+
+      // The published `source` / `parts` are what a spec reads back off the
+      // panel, so they have to be the same strings the record actually holds.
+      const value = token!.value;
+      if (entry.parts === null) {
+        expect(
+          'source' in value ? value.source : null,
+          `${entry.path} authored source`,
+        ).toBe(entry.source);
+      } else {
+        expect('parts' in value ? value.parts : null).toEqual(entry.parts);
+      }
+      expect(
+        validateTokenValue(entry.type, value).ok,
+        `${entry.path} is a valid ${entry.type}`,
+      ).toBe(true);
+    }
+  });
+
+  it('resolves every published value to the value it publishes', () => {
+    const { tokens } = buildTokensLibrary();
+
+    for (const entry of TOKENS_LIBRARY_ENTRIES) {
+      const result = tokens.resolve(entry.path);
+      if (entry.resolved.kind === 'unresolvable') {
+        // A disabled Set is absent from the resolution context outright, which
+        // is the whole of what "disabled" means.
+        expect(result.kind, `${entry.path} does not resolve`).toBe('Missing');
+        continue;
+      }
+      expect(result.kind, `${entry.path} resolves`).toBe('Resolved');
+      const resolved = normalizeResolved(
+        (result as { readonly value: unknown }).value,
+      );
+      switch (entry.resolved.kind) {
+        case 'number':
+          expect(resolved, entry.path).toBe(entry.resolved.value);
+          break;
+        case 'color':
+          expect(resolved, entry.path).toBe(entry.resolved.hex);
+          break;
+        case 'text':
+          expect(resolved, entry.path).toBe(entry.resolved.value);
+          break;
+        case 'composite':
+          expect(resolved, entry.path).toEqual(entry.resolved.fields);
+          break;
+      }
+    }
+  });
+
+  it('resolves the reference chain, the expression and the modifier through the reference-only Set', () => {
+    const { tokens } = buildTokensLibrary();
+    const entry = (path: string) => {
+      const found = TOKENS_LIBRARY_BY_PATH.get(path);
+      expect(found, `${path} is published`).toBeDefined();
+      return found!;
+    };
+
+    const base = entry(TOKENS_LIBRARY_CASES.referenceOnlyBase);
+    const reference = entry(TOKENS_LIBRARY_CASES.reference);
+    const modifier = entry(TOKENS_LIBRARY_CASES.modifier);
+    const arithmetic = entry(TOKENS_LIBRARY_CASES.arithmetic);
+
+    // The base sits in the resolution context so a Token may reference it, and
+    // outside the enabled paths so a Property may not be given it. That pair is
+    // what tells "reference-only works" from "reference-only is broken".
+    expect(tokens.getFlatContext().has(base.path)).toBe(true);
+    expect(tokens.getEnabledPaths().has(base.path)).toBe(false);
+    expect(tokens.getEnabledPaths().has(reference.path)).toBe(true);
+
+    expect(reference.source).toBe(`{${base.path}}`);
+    expect(reference.resolved).toEqual(base.resolved);
+    expect(modifier.source).toBe(`{${base.path}}`);
+    expect(modifier.modifier).toBe('lighten 0.35');
+    // The point of a modifier is that it is NOT its base.
+    expect(modifier.resolved).not.toEqual(base.resolved);
+
+    const spacingBase = entry('primitives.spacing.base');
+    expect(arithmetic.source).toBe(`{${spacingBase.path}} * 2`);
+    expect(arithmetic.resolved).toEqual({
+      kind: 'number',
+      value:
+        (spacingBase.resolved as { readonly value: number }).value * 2,
+    });
+  });
+
+  it('places a Token beside a folder rather than inside it', () => {
+    const sibling = TOKENS_LIBRARY_BY_PATH.get(
+      TOKENS_LIBRARY_CASES.folderSibling,
+    );
+    const member = TOKENS_LIBRARY_BY_PATH.get(TOKENS_LIBRARY_CASES.folderMember);
+    expect(sibling, 'the folder sibling is published').toBeDefined();
+    expect(member, 'the folder member is published').toBeDefined();
+
+    // Same parent group, different depth: the sibling is a leaf where the
+    // member's own group is a folder, which is the ordering the tree decides.
+    const [siblingGroup, ...siblingRest] = sibling!.path.split('.');
+    const [memberGroup, memberFolder] = member!.path.split('.');
+    expect(siblingGroup).toBe(memberGroup);
+    expect(siblingRest).toHaveLength(1);
+    expect(memberFolder).toBeDefined();
+    expect(member!.path.split('.')).toHaveLength(3);
+  });
+
+  it('gives every seeded value something the subjects do not already show', () => {
+    const { main, tokens } = buildTokensLibrary();
+    const nodesByName = new Map(
+      [...main.getAllNodes().values()].map((node) => [node.name, node]),
+    );
+    const resolvedNumber = (path: string) => {
+      const result = tokens.resolve(path);
+      expect(result.kind, path).toBe('Resolved');
+      return (result as { readonly value: number }).value;
+    };
+
+    const rectangle = nodesByName.get('Rectangle')!;
+    const text = nodesByName.get('Text')!;
+    const autoLayout = nodesByName.get('Auto Frame')!.components.children!
+      .layout!;
+    const firstFill = rectangle.components.fills!.fills[0]!.paint;
+    const firstWeight = rectangle.components.strokes!.strokes[0]!.weight;
+
+    // A Token that resolves to what the node already showed proves nothing when
+    // it is applied, so each of these is pinned against the fixture it lands on.
+    expect(firstFill.type).toBe('solid');
+    expect(
+      rgbaToHex8(
+        (firstFill as Extract<typeof firstFill, { type: 'solid' }>).color,
+      ),
+    ).not.toBe(
+      (TOKENS_LIBRARY_BY_TYPE.get('color')!.resolved as { readonly hex: string })
+        .hex,
+    );
+    expect(resolvedNumber('sizing.card')).not.toBe(
+      rectangle.components.transform.width,
+    );
+    expect(resolvedNumber('dimension.md')).not.toBe(
+      rectangle.components.transform.width,
+    );
+    expect(resolvedNumber('number.rotation')).not.toBe(
+      rectangle.components.transform.rotation,
+    );
+    expect(resolvedNumber('opacity.half')).not.toBe(
+      rectangle.components.appearance.opacity,
+    );
+    // The rectangle's corners are square, so any non-zero radius Token is a
+    // visible change.
+    expect(rectangle.components.cornerRadius?.cornerRadius).toEqual({
+      kind: 'uniform',
+      value: 0,
+    });
+    expect(resolvedNumber('radius.lg')).toBeGreaterThan(0);
+    expect(firstWeight.kind).toBe('uniform');
+    expect(resolvedNumber('stroke.width.thick')).not.toBe(
+      (firstWeight as Extract<typeof firstWeight, { kind: 'uniform' }>).value,
+    );
+    expect(resolvedNumber('spacing.lg')).not.toBe(autoLayout.gap);
+    expect(resolvedNumber('spacing.double')).not.toBe(autoLayout.gap);
+
+    // The text node's size lives in its document's marks, which is also where
+    // an applied font-size Token lands.
+    const seededFontSize = JSON.stringify(
+      textFragmentToPmJson(text.components.text!.doc),
+    ).match(/"type":"fontSize","attrs":\{"value":(\d+)/)?.[1];
+    expect(seededFontSize, 'the text subject declares a font size').toBeDefined();
+    expect(resolvedNumber('font.size.xl')).not.toBe(Number(seededFontSize));
+    expect(resolvedNumber('font.weight.bold')).not.toBe(400);
+    expect(TOKENS_LIBRARY_BY_TYPE.get('fontFamily')!.resolved).not.toEqual({
+      kind: 'text',
+      value: 'Inter',
+    });
+  });
+
   it('rejects duplicate public node names before they become ambiguous E2E selectors', () => {
     const graph = createStandaloneSceneGraph();
     for (const x of [0, 100]) {
@@ -557,14 +1011,14 @@ describe('scenarioCatalog', () => {
     const scenario = E2E_SCENARIOS['text-properties'];
     const main = createStandaloneSceneGraph();
     const secondary = createStandaloneSceneGraph();
-    const variables = createStandaloneVariableStore();
+    const tokens = createStandaloneTokenStore();
 
     scenario.build({
       pages: new Map([
         ['main', main],
         ['secondary', secondary],
       ]),
-      variables,
+      tokens,
     });
 
     const approvedNames = [
@@ -579,10 +1033,10 @@ describe('scenarioCatalog', () => {
       'T-HIDDEN',
       'T-LOCKED',
       'T-IN-INSTANCE',
-      'T-VARIABLE',
-      'T-DIFFERENT-VARIABLES-SAME50',
-      'T-VARIABLE-AND-LITERAL50',
-      'T-UNRESOLVABLE-VARIABLE',
+      'T-TOKEN',
+      'T-DIFFERENT-TOKENS-SAME50',
+      'T-TOKEN-AND-LITERAL50',
+      'T-UNRESOLVABLE-TOKEN',
       'T-TYPOGRAPHY',
       'T-EXCLUDED-PROPERTIES',
       'NON-TEXT-RECT',
@@ -608,25 +1062,25 @@ describe('scenarioCatalog', () => {
               marks: expect.arrayContaining([
                 {
                   type: 'fontFamily',
-                  attrs: { value: 'Inter', variableRef: null },
+                  attrs: { value: 'Inter', tokenRef: null },
                 },
                 {
                   type: 'fontWeight',
-                  attrs: { value: 400, variableRef: null },
+                  attrs: { value: 400, tokenRef: null },
                 },
                 {
                   type: 'fontSize',
-                  attrs: { value: 16, variableRef: null },
+                  attrs: { value: 16, tokenRef: null },
                 },
                 {
                   type: 'lineHeight',
-                  attrs: { value: { unit: 'auto' }, variableRef: null },
+                  attrs: { value: { unit: 'auto' }, tokenRef: null },
                 },
                 {
                   type: 'letterSpacing',
                   attrs: {
                     value: { unit: 'percent', value: 0 },
-                    variableRef: null,
+                    tokenRef: null,
                   },
                 },
               ]),
@@ -647,24 +1101,24 @@ describe('scenarioCatalog', () => {
               marks: expect.arrayContaining([
                 {
                   type: 'fontWeight',
-                  attrs: { value: 700, variableRef: null },
+                  attrs: { value: 700, tokenRef: null },
                 },
                 {
                   type: 'fontSize',
-                  attrs: { value: 30, variableRef: null },
+                  attrs: { value: 30, tokenRef: null },
                 },
                 {
                   type: 'lineHeight',
                   attrs: {
                     value: { unit: 'px', value: 24 },
-                    variableRef: null,
+                    tokenRef: null,
                   },
                 },
                 {
                   type: 'letterSpacing',
                   attrs: {
                     value: { unit: 'percent', value: 5 },
-                    variableRef: null,
+                    tokenRef: null,
                   },
                 },
               ]),
@@ -687,8 +1141,8 @@ describe('scenarioCatalog', () => {
     ).toMatchObject({ x: 0, y: 0, width: 220, height: 100 });
 
     expect(
-      [...variables.getSets().values()].flatMap((set) =>
-        [...set.variables.values()].map((variable) => variable.path),
+      [...tokens.getSets().values()].flatMap((set) =>
+        [...set.tokens.values()].map((token) => token.path),
       ),
     ).toEqual(
       expect.arrayContaining([
@@ -715,7 +1169,7 @@ describe('scenarioCatalog', () => {
         ['main', main],
         ['secondary', secondary],
       ]),
-      variables: createStandaloneVariableStore(),
+      tokens: createStandaloneTokenStore(),
     });
 
     for (const node of main.getAllNodes().values()) {

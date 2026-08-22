@@ -27,8 +27,8 @@ function Harness() {
       <button type='button' onClick={value.createTask}>
         New task
       </button>
-      <button type='button' onClick={value.showVariables}>
-        Variables
+      <button type='button' onClick={value.showTokens}>
+        Tokens
       </button>
       <button
         type='button'
@@ -41,7 +41,7 @@ function Harness() {
       <button
         type='button'
         onClick={() => {
-          if (activeTask) value.sendMessage(activeTask.id, 'Tighten spacing');
+          if (activeTask) value.recordPrompt(activeTask.id, 'Tighten spacing');
         }}
       >
         Send
@@ -61,7 +61,7 @@ function Harness() {
 afterEach(cleanup);
 
 describe('useWorkSpaceValue', () => {
-  it('creates and opens a task, stores its message, then returns to Variables', async () => {
+  it('creates and opens a task, stores its message, then returns to Tokens', async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
@@ -75,19 +75,17 @@ describe('useWorkSpaceValue', () => {
     await user.click(screen.getByRole('button', { name: 'Rename active' }));
     expect(screen.getByLabelText('Task title').textContent).toBe('Hero polish');
 
-    // A send produces TWO entries: the user's turn, plus the assistant bubble
-    // the reply streams into — appended up front so the send reads as answered
-    // rather than swallowed.
+    // Recording a prompt only appends the user's request; Frontier owns the AI run.
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(screen.getByLabelText('Message count').textContent).toBe('2');
+    expect(screen.getByLabelText('Message count').textContent).toBe('1');
 
     await user.click(screen.getByRole('button', { name: 'Delete active' }));
     expect(screen.getByLabelText('Workspace view').textContent).toBe(
-      'variables',
+      'tokens',
     );
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('false');
   });
 });

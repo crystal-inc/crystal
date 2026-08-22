@@ -23,7 +23,7 @@ jobs:
     # pre-commit guard drops the pointer from commits, so devs never bump by
     # hand. CI opts in via BUMP_SUBMODULE so its bump is allowed.
     env:
-      BUMP_SUBMODULE: "1"
+      BUMP_SUBMODULE: '1'
     permissions:
       contents: write
       pull-requests: write
@@ -166,8 +166,8 @@ jobs:
           branch: submodule-bump/${{ env.SHORT_SHA }}
           base: main
           add-paths: .private/crystal-ai
-          commit-message: "chore(submodule): bump crystal-ai to ${{ env.SHORT_SHA }}"
-          title: "chore(submodule): bump crystal-ai to ${{ env.SHORT_SHA }}"
+          commit-message: 'chore(submodule): bump crystal-ai to ${{ env.SHORT_SHA }}'
+          title: 'chore(submodule): bump crystal-ai to ${{ env.SHORT_SHA }}'
           body: |
             **${{ steps.old-sha.outputs.short }} → ${{ env.SHORT_SHA }}** · [view diff](https://github.com/${{ vars.CRYSTAL_AI_REPO_NAME }}/compare/${{ steps.old-sha.outputs.sha }}...${{ env.FULL_SHA }})
 

@@ -10,12 +10,12 @@ async function freshProvider() {
   return mod;
 }
 
-describe('presenceProvider — keyed subscription for local-only AI preview', () => {
-  it('subscribeKeyed("ai/preview/*", cb) fires when setLocalKey writes a matching key', async () => {
+describe('presenceProvider — keyed subscription for local-only plugin preview', () => {
+  it('subscribeKeyed("plugin/preview/*", cb) fires when setLocalKey writes a matching key', async () => {
     const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
-    const off = p.subscribeKeyed('ai/preview/*', cb);
-    p.setLocalKey('ai/preview/run-1', { ops: [] });
+    const off = p.subscribeKeyed('plugin/preview/*', cb);
+    p.setLocalKey('plugin/preview/run-1', { ops: [] });
     expect(cb).toHaveBeenCalled();
     off();
   });
@@ -23,7 +23,7 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
   it('does not fire for non-matching keys', async () => {
     const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
-    const off = p.subscribeKeyed('ai/preview/*', cb);
+    const off = p.subscribeKeyed('plugin/preview/*', cb);
     p.setLocalKey('other/key', { x: 1 });
     expect(cb).not.toHaveBeenCalled();
     off();
@@ -32,9 +32,9 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
   it('setLocalKey(key, null) fires the listener with null value (treated as deletion)', async () => {
     const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
-    const off = p.subscribeKeyed('ai/preview/*', cb);
-    p.setLocalKey('ai/preview/run-1', { ops: [] });
-    p.setLocalKey('ai/preview/run-1', null);
+    const off = p.subscribeKeyed('plugin/preview/*', cb);
+    p.setLocalKey('plugin/preview/run-1', { ops: [] });
+    p.setLocalKey('plugin/preview/run-1', null);
     expect(cb).toHaveBeenCalledTimes(2);
     const lastCall = cb.mock.calls[cb.mock.calls.length - 1];
     expect(lastCall![2]).toBeNull();
@@ -44,17 +44,17 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
   it('unsubscribe stops future notifications', async () => {
     const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
-    const off = p.subscribeKeyed('ai/preview/*', cb);
+    const off = p.subscribeKeyed('plugin/preview/*', cb);
     off();
-    p.setLocalKey('ai/preview/run-1', { ops: [] });
+    p.setLocalKey('plugin/preview/run-1', { ops: [] });
     expect(cb).not.toHaveBeenCalled();
   });
 
   it('setSharedKey also fires matching subscribeKeyed listeners', async () => {
     const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
-    const off = p.subscribeKeyed('ai/preview/*', cb);
-    p.setSharedKey('ai/preview/run-2', { ops: [1, 2] });
+    const off = p.subscribeKeyed('plugin/preview/*', cb);
+    p.setSharedKey('plugin/preview/run-2', { ops: [1, 2] });
     expect(cb).toHaveBeenCalledTimes(1);
     off();
   });
@@ -87,7 +87,7 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
       nodeIds: ['node-1'],
       overrides: new Map(),
     });
-    p.setLocalKey('ai/preview/run-1', { ops: [] });
+    p.setLocalKey('plugin/preview/run-1', { ops: [] });
 
     clearLocalPresence();
 
@@ -96,7 +96,7 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
     expect(gestureListener).toHaveBeenCalledTimes(2);
     expect(keyedListener).toHaveBeenLastCalledWith(
       'local',
-      'ai/preview/run-1',
+      'plugin/preview/run-1',
       null,
     );
   });

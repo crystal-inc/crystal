@@ -13,6 +13,7 @@ import {
   WEB_TARGET,
 } from "../../../harness/core/runtime/target.ts";
 import { noopInput } from "./input/_fakeInput.ts";
+import { webNameSelector } from "./accessibility/_fakeAccessibility.ts";
 
 const PAYLOAD = {
   plainText: "PASTED",
@@ -31,10 +32,12 @@ test("web stages external clipboard data through the visible fixture controls", 
     "browser",
     {
       async $$(selector: string) {
-        if (selector === "aria/E2E external clipboard payload") {
+        if (selector === webNameSelector("E2E external clipboard payload")) {
           return [payloadInput];
         }
-        if (selector === "aria/Stage E2E external clipboard payload") {
+        if (
+          selector === webNameSelector("Stage E2E external clipboard payload")
+        ) {
           return [stageControl];
         }
         return [];

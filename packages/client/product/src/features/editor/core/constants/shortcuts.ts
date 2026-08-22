@@ -51,6 +51,13 @@ export const SHORTCUTS: Shortcut[] = [
   // NOT an in-place type flip. Cmd/Ctrl+Shift+G ungroups (group is `unwrappable`),
   // mirroring the existing Cmd/Ctrl+Backspace ungroup.
   { key: 'g', modifiers: ['ctrl'], tool: 'move', subTool: 'group', onSelect: () => wrapInContainerFromSelection('group'), action: true },
+  // Cmd/Ctrl+Alt+G is the same WRAP verb with a frame as the container, so it
+  // rides the identical path — one `wrapInContainerFromSelection` call, one
+  // labeled workspace action, one undo entry. It indexes SHORTCUT_KEYS under
+  // its own id rather than 'frame': that key belongs to the Frame TOOL (`F`),
+  // and `SHORTCUT_KEYS` is built with last-wins `Object.fromEntries`, so
+  // reusing it would silently relabel the toolbar's Frame badge.
+  { key: 'g', modifiers: ['ctrl', 'alt'], tool: 'move', subTool: 'wrap-in-frame', onSelect: () => wrapInContainerFromSelection('frame'), action: true },
   { key: 'g', modifiers: ['ctrl', 'shift'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
   { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
   // Detach is a selection action, like wrap/unwrap above — it needs no engine

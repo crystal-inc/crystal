@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { BaseNode } from '@repo/engine/nodes';
+import { parseTokenId } from '@repo/engine/tokens';
 import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
 import { WorkspacePersistenceError } from '../src/persistence/types';
 import { WorkspaceSchemaVersionError } from '../src/doc/workspaceSchema';
@@ -48,13 +49,79 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('WorkspaceDoc', () => {
-  it('writes exactly schema version 3 for a fresh workspace', async () => {
+  it('writes exactly schema version 4 for a fresh workspace', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'fresh-schema-version',
     });
 
-    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(3);
+    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(4);
     await doc.destroy();
+  });
+
+  it('persists only the canonical Token, Theme, and Theme Group vocabulary', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'canonical-token-roots' });
+    try {
+      doc.tokenStore.addSet({ id: 'brand', name: 'Brand', tokens: {} });
+      const tokenId = parseTokenId('brand-color');
+      doc.tokenStore.setToken('brand', tokenId, {
+        id: tokenId,
+        setId: 'brand',
+        path: 'color.brand',
+        name: 'color.brand',
+        type: 'color',
+        value: { type: 'color', source: '#336699ff' },
+      });
+      doc.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
+      doc.tokenThemeStore.createTokenTheme({
+        id: 'dark',
+        name: 'Dark',
+        groupId: 'scheme',
+        sets: [{ setId: 'brand', status: 'reference-only' }],
+      });
+      doc.tokenThemeStore.selectTokenTheme('scheme', 'dark');
+
+      expect([...doc.ydoc.share.keys()]).toEqual(
+        expect.arrayContaining([
+          'tokenSets',
+          'themes',
+          'themeGroups',
+          'activeThemes',
+          'tokenSetStatuses',
+        ]),
+      );
+      for (const legacyRoot of [
+        'sets',
+        'modes',
+        'collections',
+        'activeModes',
+        'setStatuses',
+      ]) {
+        expect(doc.ydoc.share.has(legacyRoot)).toBe(false);
+      }
+
+      const tokenSet = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get('brand')!;
+      const token = (tokenSet.get('tokens') as Y.Map<Y.Map<unknown>>).get(tokenId)!;
+      expect(tokenSet.has('variables')).toBe(false);
+      expect(token.has('scopes')).toBe(false);
+
+      const tokenTheme = doc.ydoc.getMap<Y.Map<unknown>>('themes').get('dark')!;
+      expect(tokenTheme.get('themeGroupId')).toBe('scheme');
+      expect(tokenTheme.get('tokenSetStatuses')).toEqual([
+        { tokenSetId: 'brand', status: 'reference-only' },
+      ]);
+      expect(tokenTheme.has('group')).toBe(false);
+      expect(tokenTheme.has('themeGroupName')).toBe(false);
+      expect(tokenTheme.has('selectedSets')).toBe(false);
+
+      const tokenThemeGroup = doc.ydoc
+        .getMap<Y.Map<unknown>>('themeGroups')
+        .get('scheme')!;
+      expect(tokenThemeGroup.get('themeIds')).toEqual(['dark']);
+      expect(tokenThemeGroup.has('modeIds')).toBe(false);
+      expect(doc.ydoc.getMap<string>('activeThemes').get('scheme')).toBe('dark');
+    } finally {
+      await doc.destroy();
+    }
   });
 
   it.each([
@@ -82,6 +149,22 @@ describe('WorkspaceDoc', () => {
     },
   );
 
+  it('rejects legacy Token roots even when they forge the current version', async () => {
+    const source = new Y.Doc();
+    source.getMap<unknown>('meta').set('storeVersion', 4);
+    source.getMap<unknown>('pluginData').set('schemaVersion', 1);
+    source.getMap<unknown>('sets').set('legacy', true);
+    const diagnostic = await WorkspaceTesting.inspectUpdateGate(
+      { workspaceId: 'legacy-token-roots' },
+      Y.encodeStateAsUpdate(source),
+    );
+
+    expect(diagnostic.error).toBeInstanceOf(WorkspaceSchemaVersionError);
+    expect((diagnostic.error as Error).message).toContain('unknown root sets');
+    expect(diagnostic.stateChanged).toBe(false);
+    expect(diagnostic.stateVectorChanged).toBe(false);
+  });
+
   it('fails closed when the requested persistence provider constructor throws', async () => {
     const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
       { workspaceId: 'persistence-constructor-failure' },
@@ -96,7 +179,7 @@ describe('WorkspaceDoc', () => {
       pageObserverAttached: false,
       editingObserverAttached: false,
       undoInitialized: false,
-      variableStoreInitialized: false,
+      tokenStoreInitialized: false,
     });
     expect(Y.decodeStateVector(diagnostic.stateVector).size).toBe(0);
   });
@@ -123,7 +206,7 @@ describe('WorkspaceDoc', () => {
 
       expect(diagnostic.error).toBeInstanceOf(WorkspacePersistenceError);
       expect(diagnostic.hasPersistence).toBe(false);
-      expect(diagnostic.attachments.variableStoreInitialized).toBe(false);
+      expect(diagnostic.attachments.tokenStoreInitialized).toBe(false);
       expect(destroy).toHaveBeenCalledOnce();
       const hydrated = new Y.Doc();
       Y.applyUpdate(hydrated, diagnostic.update);
@@ -151,7 +234,7 @@ describe('WorkspaceDoc', () => {
     expect(diagnostic.error).toBeInstanceOf(Error);
     expect(diagnostic.error).not.toBeInstanceOf(WorkspacePersistenceError);
     expect(destroy).toHaveBeenCalledOnce();
-    expect(diagnostic.attachments.variableStoreInitialized).toBe(false);
+    expect(diagnostic.attachments.tokenStoreInitialized).toBe(false);
   });
 
   it('preserves the primary schema error while completing teardown when provider destroy rejects', async () => {
@@ -179,12 +262,10 @@ describe('WorkspaceDoc', () => {
     ).toContain(cleanupFailure);
   });
 
-  it('open() creates a doc with a seeded default page and a default global variable set', async () => {
+  it('open() creates a doc with a seeded default page and no Token Sets', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     expect(doc.getPages()).toHaveLength(1);
-    const sets = [...doc.variableStore.getSets().values()];
-    expect(sets).toHaveLength(1);
-    expect(sets[0]?.name).toBe('global');
+    expect(doc.tokenStore.getSets().size).toBe(0);
     await doc.destroy();
   });
 

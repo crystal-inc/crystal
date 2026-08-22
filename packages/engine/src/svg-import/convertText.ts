@@ -183,7 +183,7 @@ function marksFor(
   const fontSize =
     canonicalizeTextFontSize(style.fontSize * fontScale) ??
     DEFAULT_TEXT_FONT_SIZE;
-  const marks: Array<{ type: string; attrs: { value: unknown; variableRef: null } }> = [
+  const marks: Array<{ type: string; attrs: { value: unknown; tokenRef: null } }> = [
     mark('fontSize', fontSize),
     mark('fontFamily', style.fontFamily),
   ];
@@ -194,8 +194,8 @@ function marksFor(
   return marks;
 }
 
-function mark(type: string, value: unknown): { type: string; attrs: { value: unknown; variableRef: null } } {
-  return { type, attrs: { value, variableRef: null } };
+function mark(type: string, value: unknown): { type: string; attrs: { value: unknown; tokenRef: null } } {
+  return { type, attrs: { value, tokenRef: null } };
 }
 
 /**

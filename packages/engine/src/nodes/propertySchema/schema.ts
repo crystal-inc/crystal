@@ -28,7 +28,7 @@ import type {
   TextComponent,
   TransformComponent,
   ValueSourcesComponent,
-  VariableModeOverridesComponent,
+  TokenThemeOverridesComponent,
   ArrowheadComponent,
 } from '../types';
 import type { InstanceOverridesComponent } from '../../scene/componentIdentity';
@@ -47,7 +47,7 @@ import type {
   NodeFieldTarget,
   TextFieldTarget,
 } from './types';
-import type { TextField } from '../../variables/binding/textFields';
+import type { TextField } from '../../tokens/binding/textFields';
 
 function property(
   capabilities: readonly EditCapability[],
@@ -148,7 +148,7 @@ export const NODE_PROPERTY_SCHEMA = {
       position: property(STYLE),
       visible: property(STYLE),
       blendMode: property(STYLE),
-      dashPattern: property(STYLE),
+      dashPattern: property(STYLE, true),
       dashCap: property(STYLE),
       dashOffset: property(STYLE),
     }),
@@ -156,7 +156,7 @@ export const NODE_PROPERTY_SCHEMA = {
   effects: fields<EffectsComponent>({ create: () => ({ effects: [] }) })({
     effects: stableCollection<Effect>(STYLE)({
       referenceId: internal(),
-      type: property(STYLE),
+      type: property(STYLE, true),
       visible: property(STYLE),
       color: property(STYLE, true),
       offset: nested<NonNullable<Effect['offset']>>()({
@@ -165,7 +165,7 @@ export const NODE_PROPERTY_SCHEMA = {
       }),
       radius: property(STYLE, true),
       spread: property(STYLE, true),
-      blendMode: property(STYLE),
+      blendMode: property(STYLE, true),
     }),
   }),
   cornerRadius: fields<CornerRadiusComponent>({
@@ -287,7 +287,7 @@ export const NODE_PROPERTY_SCHEMA = {
   valueSources: fields<ValueSourcesComponent>()({
     sources: internal(),
   }),
-  variableModeOverrides: fields<VariableModeOverridesComponent>()({
+  themeOverrides: fields<TokenThemeOverridesComponent>()({
     overrides: internal(),
   }),
 } as const satisfies ComponentPropertySchemas;

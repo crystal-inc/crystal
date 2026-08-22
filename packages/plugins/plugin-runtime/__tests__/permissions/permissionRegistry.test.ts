@@ -17,8 +17,8 @@ const expected: Readonly<Record<PermissionName, { scope: string; prompt: string;
     methods: ['document.hydrate', 'document.query', 'document.read', 'document.selection'],
   },
   'document.write': { scope: 'document', prompt: 'install', methods: ['workspace.applyOperations'] },
-  'variables.read': { scope: 'document', prompt: 'install', methods: ['variables.read'] },
-  'variables.write': { scope: 'document', prompt: 'install', methods: ['workspace.applyOperations'] },
+  'tokens.read': { scope: 'document', prompt: 'install', methods: ['tokens.read'] },
+  'tokens.write': { scope: 'document', prompt: 'install', methods: ['workspace.applyOperations'] },
   'pluginData.private': {
     scope: 'plugin-document',
     prompt: 'install',
@@ -76,7 +76,7 @@ describe('permission registry', () => {
     }
     expect(permissionsForRpcMethod('workspace.applyOperations')).toEqual([
       'document.write',
-      'variables.write',
+      'tokens.write',
       'pluginData.private',
       'pluginData.shared',
     ]);
@@ -120,7 +120,7 @@ describe('permission registry', () => {
         { kind: 'set-shared-plugin-data' },
       ],
     };
-    const all = ['document.write', 'variables.write', 'pluginData.private', 'pluginData.shared'] as PermissionName[];
+    const all = ['document.write', 'tokens.write', 'pluginData.private', 'pluginData.shared'] as PermissionName[];
     expect(
       authorizeRpcRequest({
         method: 'workspace.applyOperations',
@@ -134,7 +134,7 @@ describe('permission registry', () => {
         method: 'workspace.applyOperations',
         params,
         declaredPermissions: all,
-        grantedPermissions: ['document.write', 'variables.write', 'pluginData.private'],
+        grantedPermissions: ['document.write', 'tokens.write', 'pluginData.private'],
       }),
     ).toMatchObject({
       ok: false,

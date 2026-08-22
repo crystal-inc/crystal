@@ -476,7 +476,7 @@ describe('effective instance-root geometry', () => {
         background: false,
         cursor: false,
         editing: false,
-        variables: false,
+        tokens: false,
         presence: false,
       } satisfies DirtyFlags);
     };
