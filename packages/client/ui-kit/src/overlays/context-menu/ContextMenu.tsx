@@ -366,9 +366,11 @@ function arrowFocusEnd(key: string): MenuItemFocusEnd | null {
 function Trigger({
   children,
   className,
+  style,
 }: {
   children: ReactNode;
   className?: string;
+  style?: CSSProperties;
 }): JSX.Element {
   const level = useMenuLevel();
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -380,6 +382,7 @@ function Trigger({
   return (
     <div
       className={className}
+      style={style}
       onContextMenu={level.openAt}
       onKeyDown={handleKeyDown}
     >

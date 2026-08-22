@@ -128,10 +128,7 @@ export function connectPageTabWorkSurfaceGeometry(
     // in frame-local coordinates. Reuse it and read only the changing frame.
     frameResizeActive = true;
     settleFrames = 0;
-    // A direct titlebar-layout mutation can arrive in the same rendering turn
-    // as this resize. Its full measurement is authoritative: downgrading it to
-    // the cached frame path would keep the blur at the pre-panel position.
-    if (scheduledMeasurement !== 'full') scheduledMeasurement = 'frame';
+    scheduledMeasurement = 'frame';
     scheduleAnimationFrame();
     window.clearTimeout(frameResizeReconcileTimer);
     frameResizeReconcileTimer = window.setTimeout(() => {
@@ -147,16 +144,9 @@ export function connectPageTabWorkSurfaceGeometry(
   const candidateObserver = new ResizeObserver(scheduleCandidate);
   const frameObserver = new ResizeObserver(scheduleFrame);
   const strip = candidate.closest<HTMLElement>('[role="tablist"]');
-  const titlebarLayout = candidate.closest<HTMLElement>(
-    '[data-editor-canvas-titlebar]',
-  )?.parentElement;
   const mutationObserver =
     strip && typeof MutationObserver !== 'undefined'
       ? new MutationObserver(scheduleSettledFull)
-      : null;
-  const layoutMutationObserver =
-    titlebarLayout && typeof MutationObserver !== 'undefined'
-      ? new MutationObserver(() => scheduleFull(false))
       : null;
 
   candidateObserver.observe(candidate);
@@ -169,14 +159,6 @@ export function connectPageTabWorkSurfaceGeometry(
       childList: true,
       subtree: true,
     });
-  }
-  // Opening or closing the left workspace inserts or removes a sibling of the
-  // canvas titlebar. That moves the tab without resizing it, so neither the
-  // candidate observer nor the strip observer sees the position change. Watch
-  // only this direct child list: panel drag-resizes do not mutate it and keep
-  // using the cached hot path above.
-  if (layoutMutationObserver && titlebarLayout) {
-    layoutMutationObserver.observe(titlebarLayout, { childList: true });
   }
   strip?.addEventListener('scroll', scheduleSettledFull);
   // A late web-font swap can move the whole tab strip without changing the
@@ -197,7 +179,6 @@ export function connectPageTabWorkSurfaceGeometry(
     candidateObserver.disconnect();
     frameObserver.disconnect();
     mutationObserver?.disconnect();
-    layoutMutationObserver?.disconnect();
     strip?.removeEventListener('scroll', scheduleSettledFull);
     document.fonts?.removeEventListener('loadingdone', scheduleSettledFull);
     window.removeEventListener('resize', scheduleSettledFull);

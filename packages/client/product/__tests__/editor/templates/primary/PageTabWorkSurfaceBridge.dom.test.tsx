@@ -329,68 +329,6 @@ describe('connectPageTabWorkSurfaceGeometry', () => {
     expect(mutationObserver.disconnect).toHaveBeenCalledOnce();
   });
 
-  it('recomputes geometry when the workspace titlebar opens beside the canvas titlebar', () => {
-    const frames = installAnimationFrameQueue();
-    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
-    vi.stubGlobal('MutationObserver', MutationObserverStub);
-    const titlebar = document.createElement('div');
-    const canvasTitlebar = document.createElement('div');
-    canvasTitlebar.dataset.editorCanvasTitlebar = '';
-    const strip = document.createElement('div');
-    strip.setAttribute('role', 'tablist');
-    const candidate = document.createElement('span');
-    const frame = document.createElement('div');
-    strip.append(candidate);
-    canvasTitlebar.append(strip);
-    titlebar.append(canvasTitlebar);
-    document.body.append(titlebar, frame);
-
-    let candidateLeft = 320;
-    let frameLeft = 100;
-    candidate.getBoundingClientRect = () =>
-      DOMRect.fromRect({ x: candidateLeft, y: 0, width: 120, height: 42 });
-    frame.getBoundingClientRect = () =>
-      DOMRect.fromRect({ x: frameLeft, y: 42, width: 900, height: 600 });
-    const onChange = vi.fn();
-    const onMeasure = vi.fn();
-
-    const disconnect = connectPageTabWorkSurfaceGeometry(
-      candidate,
-      frame,
-      onChange,
-      onMeasure,
-    );
-    frames.flush();
-    onChange.mockClear();
-    onMeasure.mockClear();
-
-    candidateLeft = 520;
-    frameLeft = 420;
-    const workspaceTitlebar = document.createElement('div');
-    workspaceTitlebar.dataset.editorWorkSpaceTitlebar = '';
-    titlebar.prepend(workspaceTitlebar);
-
-    expect(MutationObserverStub.instances).toHaveLength(2);
-    const layoutObserver = MutationObserverStub.instances[1]!;
-    expect(layoutObserver.observe).toHaveBeenCalledWith(titlebar, {
-      childList: true,
-    });
-    layoutObserver.callback([], layoutObserver);
-    const frameObserver = ResizeObserverStub.instances[1]!;
-    frameObserver.callback([], frameObserver as unknown as ResizeObserver);
-    frames.flush();
-
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ left: 100 }),
-    );
-    // The bridge uses this notification to move the absolute AppKit blur even
-    // when the frame-local contour happens to remain unchanged.
-    expect(onMeasure).toHaveBeenCalledOnce();
-
-    disconnect();
-    expect(layoutObserver.disconnect).toHaveBeenCalledOnce();
-  });
-
   it('recomputes geometry when a loaded font shifts the tab without resizing it', () => {
     const frames = installAnimationFrameQueue();
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
