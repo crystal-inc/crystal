@@ -144,32 +144,6 @@ fn tab_blur_sample_frame(visible_width: f64, visible_height: f64) -> CGRect {
     )
 }
 
-fn tab_blur_surface_frame(
-    x: f64,
-    y: f64,
-    visible_width: f64,
-    visible_height: f64,
-    viewport_h: f64,
-) -> CGRect {
-    let visible_y = viewport_h - y - visible_height;
-    let sample = tab_blur_sample_frame(visible_width, visible_height);
-    ns_rect(
-        x + sample.origin.x,
-        visible_y + sample.origin.y,
-        sample.size.width,
-        sample.size.height,
-    )
-}
-
-fn tab_blur_mask_bounds(visible_width: f64, visible_height: f64) -> CGRect {
-    ns_rect(
-        0.0,
-        0.0,
-        visible_width + TAB_BLUR_SAMPLE_OVERSCAN * 2.0,
-        visible_height + TAB_BLUR_SAMPLE_OVERSCAN * 2.0,
-    )
-}
-
 /// The blur owns one cheap rectangular sample, but its visible output follows
 /// the tab's exact centre-plus-shoulders silhouette. In AppKit's bottom-left
 /// coordinate system the two CSS `radial-gradient(... 10px)` shoulders become
@@ -177,33 +151,27 @@ fn tab_blur_mask_bounds(visible_width: f64, visible_height: f64) -> CGRect {
 fn tab_blur_visible_path(visible_width: f64, visible_height: f64) -> CFRetained<CGMutablePath> {
     let path = CGMutablePath::new();
     let radius = visible_height.min(visible_width / 2.0).max(0.0);
-    let offset = TAB_BLUR_SAMPLE_OVERSCAN;
     let no_transform = std::ptr::null();
 
     unsafe {
-        CGMutablePath::move_to_point(Some(&path), no_transform, offset, offset);
-        CGMutablePath::add_line_to_point(Some(&path), no_transform, offset + visible_width, offset);
+        CGMutablePath::move_to_point(Some(&path), no_transform, 0.0, 0.0);
+        CGMutablePath::add_line_to_point(Some(&path), no_transform, visible_width, 0.0);
         CGMutablePath::add_arc(
             Some(&path),
             no_transform,
-            offset + visible_width,
-            offset + radius,
+            visible_width,
+            radius,
             radius,
             -std::f64::consts::FRAC_PI_2,
             -std::f64::consts::PI,
             true,
         );
-        CGMutablePath::add_line_to_point(
-            Some(&path),
-            no_transform,
-            offset + radius,
-            offset + radius,
-        );
+        CGMutablePath::add_line_to_point(Some(&path), no_transform, radius, radius);
         CGMutablePath::add_arc(
             Some(&path),
             no_transform,
-            offset,
-            offset + radius,
+            0.0,
+            radius,
             radius,
             0.0,
             -std::f64::consts::FRAC_PI_2,
@@ -214,12 +182,12 @@ fn tab_blur_visible_path(visible_width: f64, visible_height: f64) -> CFRetained<
     path
 }
 
-fn update_tab_blur_mask(view: &NSVisualEffectView, visible_width: f64, visible_height: f64) {
-    let layer = view.layer().expect("layer-backed tab blur view");
+fn update_tab_blur_mask(clip: &NSView, visible_width: f64, visible_height: f64) {
+    let layer = clip.layer().expect("layer-backed tab blur clip");
     let mask = layer.mask().expect("tab blur shape mask");
-    let bounds = tab_blur_mask_bounds(visible_width, visible_height);
+    let bounds = ns_rect(0.0, 0.0, visible_width, visible_height);
     let current = mask.bounds().size;
-    if current == bounds.size {
+    if current.width == visible_width && current.height == visible_height {
         return;
     }
 
@@ -248,13 +216,14 @@ fn make_surface(content: &NSView, mode: ToolbarGlassMode, role: ToolbarGlassRole
         // the effect sample past every edge. Without this overscan, AppKit's
         // kernel cannot see content that enters by only a few pixels and it
         // also loses the sample at the two concave shoulders.
-        let view = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), zero);
-        view.setWantsLayer(true);
-        if let Some(layer) = view.layer() {
+        let clip = NSView::initWithFrame(NSView::alloc(mtm), zero);
+        clip.setWantsLayer(true);
+        if let Some(layer) = clip.layer() {
             layer.setMasksToBounds(true);
             let mask = CAShapeLayer::layer();
             unsafe { layer.setMask(Some(&mask)) };
         }
+        let view = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), zero);
         view.setMaterial(NSVisualEffectMaterial::UnderPageBackground);
         view.setBlendingMode(NSVisualEffectBlendingMode::WithinWindow);
         view.setState(NSVisualEffectState::Active);
@@ -262,8 +231,9 @@ fn make_surface(content: &NSView, mode: ToolbarGlassMode, role: ToolbarGlassRole
         // CSS blur(6px). Blending it lightly restores the same restrained look
         // while leaving the renderer sharp immediately below the tab.
         view.setAlphaValue(0.28);
-        content.addSubview(&view);
-        return Retained::as_ptr(&view) as usize;
+        clip.addSubview(&view);
+        content.addSubview(&clip);
+        return Retained::as_ptr(&clip) as usize;
     }
     match mode {
         ToolbarGlassMode::Liquid => {
@@ -298,28 +268,24 @@ fn make_surface(content: &NSView, mode: ToolbarGlassMode, role: ToolbarGlassRole
 }
 
 fn set_surface_frame(ptr: usize, mode: ToolbarGlassMode, rect: &ToolbarGlassRect, viewport_h: f64) {
-    if rect.role == ToolbarGlassRole::TabBlur {
-        let view = unsafe {
-            (ptr as *mut NSVisualEffectView)
-                .as_ref()
-                .expect("live tab blur surface")
-        };
-        view.setFrame(tab_blur_surface_frame(
-            rect.x,
-            rect.y,
-            rect.width,
-            rect.height,
-            viewport_h,
-        ));
-        update_tab_blur_mask(view, rect.width, rect.height);
-        return;
-    }
     let frame = ns_rect(
         rect.x,
         viewport_h - rect.y - rect.height,
         rect.width,
         rect.height,
     );
+    if rect.role == ToolbarGlassRole::TabBlur {
+        let clip = unsafe {
+            (ptr as *mut NSView)
+                .as_ref()
+                .expect("live tab blur surface")
+        };
+        clip.setFrame(frame);
+        update_tab_blur_mask(clip, rect.width, rect.height);
+        let sample = clip.subviews().firstObject().expect("tab blur sample view");
+        sample.setFrame(tab_blur_sample_frame(rect.width, rect.height));
+        return;
+    }
     match mode {
         ToolbarGlassMode::Liquid => {
             let view = unsafe {
@@ -413,34 +379,17 @@ mod tests {
     }
 
     #[test]
-    fn tab_blur_effect_view_moves_in_window_coordinates_without_changing_its_mask() {
-        let closed = tab_blur_surface_frame(196.0, 7.0, 138.0, 10.0, 900.0);
-        let open = tab_blur_surface_frame(404.0, 7.0, 138.0, 10.0, 900.0);
-
-        assert_eq!(closed.origin.x, 190.0);
-        assert_eq!(open.origin.x, 398.0);
-        assert_eq!(closed.origin.y, 877.0);
-        assert_eq!(open.origin.y, 877.0);
-        assert_eq!(closed.size, CGSize::new(150.0, 22.0));
-        assert_eq!(open.size, closed.size);
-
-        let mask = tab_blur_mask_bounds(138.0, 10.0);
-        assert_eq!(mask.origin, CGPoint::new(0.0, 0.0));
-        assert_eq!(mask.size, closed.size);
-    }
-
-    #[test]
     fn tab_blur_mask_follows_the_same_ten_pixel_shoulders_as_the_tab() {
         let path = tab_blur_visible_path(138.0, 10.0);
         let contains = |x, y| unsafe {
             CGPath::contains_point(Some(&path), std::ptr::null(), CGPoint::new(x, y), false)
         };
 
-        assert!(contains(75.0, 15.0), "the tab centre stays visible");
-        assert!(contains(15.0, 7.0), "the left shoulder stays visible");
-        assert!(contains(135.0, 7.0), "the right shoulder stays visible");
-        assert!(!contains(7.0, 15.0), "the left notch remains clipped");
-        assert!(!contains(143.0, 15.0), "the right notch remains clipped");
+        assert!(contains(69.0, 9.0), "the tab centre stays visible");
+        assert!(contains(9.0, 1.0), "the left shoulder stays visible");
+        assert!(contains(129.0, 1.0), "the right shoulder stays visible");
+        assert!(!contains(1.0, 9.0), "the left notch remains clipped");
+        assert!(!contains(137.0, 9.0), "the right notch remains clipped");
     }
 
     #[test]

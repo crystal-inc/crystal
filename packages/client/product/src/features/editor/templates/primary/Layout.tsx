@@ -253,7 +253,17 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     <AppShell.TopBar
                       aria-label='Editor titlebar'
                       style={EDITOR_CHROME_SURFACE_STYLE}
-                      backdrop={<TitlebarSurface />}
+                      backdrop={
+                        <TitlebarSurface
+                          // The contour is canvas-frame-local, while this
+                          // backdrop spans the panel and canvas together.
+                          frameLeftOffset={
+                            workSpacePanel.state.collapsed
+                              ? 0
+                              : workSpacePanel.state.size
+                          }
+                        />
+                      }
                     >
                       {workSpace.open ? (
                         <div
@@ -338,7 +348,6 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           independent of what the cluster happens to contain. */}
                         <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
-
                             <TopBarPages />
                           </div>
                         </div>
