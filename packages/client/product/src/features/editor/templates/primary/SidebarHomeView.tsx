@@ -501,9 +501,10 @@ export function SidebarHomeView() {
 
           <button
             type='button'
-            className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium`}
+            className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
             style={{ height: CONTROL_HEIGHT }}
             onClick={workSpace.createTask}
+            disabled={!workSpace.canCreateTask}
           >
             <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
             <span className='truncate text-foreground-subtle font-medium'>

@@ -1,17 +1,12 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 import { generateId } from '@repo/shared';
-
-export interface AiChatMessage {
-  readonly id: string;
-  readonly role: 'user' | 'assistant';
-  readonly content: string;
-}
-
-export interface AiTask {
-  readonly id: string;
-  readonly title: string;
-  readonly messages: ReadonlyArray<AiChatMessage>;
-}
+import type { AgentModelSummary } from '@repo/api-contracts';
+import {
+  createAiTask,
+  selectAiTaskModel,
+  type AiChatMessage,
+  type AiTask,
+} from '@/features/ai-agent/domain/aiTask';
 
 /**
  * What the work space shows. Tokens has no surface dimension here: the aside
@@ -25,18 +20,21 @@ export interface WorkSpaceValue {
   readonly open: boolean;
   readonly view: WorkSpaceView;
   readonly tasks: ReadonlyArray<AiTask>;
+  readonly canCreateTask: boolean;
   createTask(): void;
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
+  selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string): void;
   recordPrompt(taskId: string, content: string): void;
 }
 
 interface WorkSpacePanelControls {
   readonly open: boolean;
+  readonly availableModels: readonly AgentModelSummary[];
   toggle(): void;
 }
 
@@ -45,6 +43,7 @@ export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 export function useWorkSpaceValue({
   open,
   toggle,
+  availableModels,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
   const [view, setView] = useState<WorkSpaceView>({ kind: 'tokens' });
@@ -54,15 +53,15 @@ export function useWorkSpaceValue({
   }, [open, toggle]);
 
   const createTask = useCallback(() => {
-    const task: AiTask = {
+    const task = createAiTask({
       id: `task-${generateId()}`,
-      title: 'Untitled task',
-      messages: [],
-    };
+      availableModels,
+    });
+    if (task === null) return;
     setTasks((current) => [task, ...current]);
     setView({ kind: 'chat', taskId: task.id });
     ensureOpen();
-  }, [ensureOpen]);
+  }, [availableModels, ensureOpen]);
 
   const selectTask = useCallback(
     (taskId: string) => {
@@ -108,6 +107,19 @@ export function useWorkSpaceValue({
       setTasks([...tasks.slice(0, index + 1), copy, ...tasks.slice(index + 1)]);
     },
     [tasks],
+  );
+
+  const selectTaskModel = useCallback(
+    (taskId: string, model: string) => {
+      setTasks((current) =>
+        current.map((task) =>
+          task.id === taskId
+            ? selectAiTaskModel(task, model, availableModels)
+            : task,
+        ),
+      );
+    },
+    [availableModels],
   );
 
   const removeTask = useCallback(
@@ -158,11 +170,13 @@ export function useWorkSpaceValue({
       open,
       view,
       tasks,
+      canCreateTask: availableModels.length > 0,
       createTask,
       selectTask,
       showTokens,
       renameTask,
       duplicateTask,
+      selectTaskModel,
       removeTask,
       recordPrompt,
     }),
@@ -170,11 +184,13 @@ export function useWorkSpaceValue({
       open,
       view,
       tasks,
+      availableModels.length,
       createTask,
       selectTask,
       showTokens,
       renameTask,
       duplicateTask,
+      selectTaskModel,
       removeTask,
       recordPrompt,
     ],

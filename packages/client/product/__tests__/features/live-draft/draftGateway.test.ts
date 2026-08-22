@@ -9,6 +9,7 @@ import {
 // Not from the barrel: the schema is internal to the feature, and this file is the one caller with a
 // reason to see it — the strip it performs is a layer the gateway's own tests cannot isolate.
 import { DraftViewEventSchema } from '@/features/live-draft/contract';
+import { createRpcDraftTransport } from '@/features/live-draft/draftGateway';
 
 /**
  * The events below are written as the SERVER sends them — `screenName` on `planned`, `ordinal` on
@@ -57,6 +58,7 @@ const CANDIDATE_REVISION_ON_THE_WIRE = {
 interface TransportRecord {
   signal: AbortSignal | null;
   prompt: string | null;
+  model: string | null;
   closed: boolean;
 }
 
@@ -64,10 +66,16 @@ function stubTransport(script: () => AsyncGenerator<unknown>): {
   transport: DraftTransportV1;
   record: TransportRecord;
 } {
-  const record: TransportRecord = { signal: null, prompt: null, closed: false };
+  const record: TransportRecord = {
+    signal: null,
+    prompt: null,
+    model: null,
+    closed: false,
+  };
   const transport: DraftTransportV1 = {
-    generate: async (prompt, signal) => {
+    generate: async (prompt, model, signal) => {
       record.prompt = prompt;
+      record.model = model;
       record.signal = signal;
       return (async function* () {
         try {
@@ -94,6 +102,21 @@ async function collect(
 }
 
 describe('draft gateway', () => {
+  it('sends prompt and stable model only to the server draft procedure', async () => {
+    const signal = new AbortController().signal;
+    const generate = vi.fn(async () => (async function* () {})());
+    const transport = createRpcDraftTransport({
+      frontierDraft: { generate },
+    } as never);
+
+    await transport.generate('a pricing page', 'gpt-5.6-terra', signal);
+
+    expect(generate).toHaveBeenCalledExactlyOnceWith(
+      { prompt: 'a pricing page', model: 'gpt-5.6-terra' },
+      { signal },
+    );
+  });
+
   it('maps server events to the narrower client view', async () => {
     const { transport, record } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
@@ -103,7 +126,11 @@ describe('draft gateway', () => {
     const gateway = createDraftGateway(transport);
 
     const received = await collect(
-      gateway.generate('a pricing page', new AbortController().signal),
+      gateway.generate(
+        'a pricing page',
+        'claude-sonnet',
+        new AbortController().signal,
+      ),
     );
 
     expect(received).toEqual([
@@ -125,6 +152,7 @@ describe('draft gateway', () => {
       },
     ]);
     expect(record.prompt).toBe('a pricing page');
+    expect(record.model).toBe('claude-sonnet');
   });
 
   it('maps a complete candidate revision and strips fields outside the client contract', async () => {
@@ -135,6 +163,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );
@@ -168,6 +197,7 @@ describe('draft gateway', () => {
       const received = await collect(
         createDraftGateway(transport).generate(
           'a pricing page',
+          'claude-sonnet',
           new AbortController().signal,
         ),
       );
@@ -186,6 +216,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );
@@ -210,6 +241,7 @@ describe('draft gateway', () => {
     const received: DraftViewEventV1[] = [];
     for await (const event of createDraftGateway(transport).generate(
       'a pricing page',
+      'claude-sonnet',
       controller.signal,
     )) {
       received.push(event);
@@ -236,6 +268,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         controller.signal,
       ),
     );
@@ -252,6 +285,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );
@@ -267,6 +301,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );
@@ -287,6 +322,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         controller.signal,
       ),
     );
@@ -305,6 +341,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );
@@ -328,6 +365,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );
@@ -348,6 +386,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );
@@ -382,6 +421,7 @@ describe('draft gateway', () => {
     const received: DraftViewEventV1[] = [];
     for await (const event of createDraftGateway(transport).generate(
       'a pricing page',
+      'claude-sonnet',
       controller.signal,
     )) {
       received.push(event);
@@ -404,6 +444,7 @@ describe('draft gateway', () => {
     await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );
@@ -421,7 +462,7 @@ describe('draft gateway', () => {
     await collect(
       createDraftGateway({
         generate: () => Promise.reject(new Error('The operation was aborted')),
-      }).generate('a pricing page', aborted.signal),
+      }).generate('a pricing page', 'claude-sonnet', aborted.signal),
     );
 
     const midStream = new AbortController();
@@ -433,6 +474,7 @@ describe('draft gateway', () => {
     await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         midStream.signal,
       ),
     );
@@ -453,6 +495,7 @@ describe('draft gateway', () => {
     const received = await collect(
       createDraftGateway(transport).generate(
         'a pricing page',
+        'claude-sonnet',
         new AbortController().signal,
       ),
     );

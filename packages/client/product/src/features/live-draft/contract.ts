@@ -145,13 +145,15 @@ export type DraftViewEventV1 =
 /**
  * The transport seam.
  *
- * Narrow on purpose: a prompt and a signal in, a stream of not-yet-trusted values out. Keeping oRPC
+ * Narrow on purpose: a prompt, stable model id, and signal in, a stream of not-yet-trusted values
+ * out. Keeping oRPC
  * on the far side of this interface is what lets the gateway's tests drive the mapping and the
  * cancellation without a server, a fetch, or an SSE parser.
  */
 export interface DraftTransportV1 {
   generate(
     prompt: string,
+    model: string,
     signal: AbortSignal,
   ): Promise<AsyncIterable<unknown>>;
 }
@@ -159,6 +161,7 @@ export interface DraftTransportV1 {
 export interface DraftGatewayV1 {
   generate(
     prompt: string,
+    model: string,
     signal: AbortSignal,
   ): AsyncIterable<DraftViewEventV1>;
 }
@@ -177,7 +180,7 @@ export interface DraftGatewayV1 {
 export const liveDraftContract = {
   frontierDraft: {
     generate: oc
-      .input(z.object({ prompt: z.string() }))
+      .input(z.object({ prompt: z.string(), model: z.string() }))
       .output(eventIterator(DraftViewEventSchema)),
   },
 };

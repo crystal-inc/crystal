@@ -108,7 +108,7 @@ export interface LiveDraftDependenciesV1 {
 export interface LiveDraftRunV1 {
   getState(): LiveDraftStateV1;
   subscribe(listener: () => void): () => void;
-  start(prompt: string): boolean;
+  start(prompt: string, model: string): boolean;
   finish(): void;
   cancel(): void;
   dispose(): void;
@@ -423,11 +423,16 @@ export function createLiveDraftRun(
     dependencies.focusBounds(projected.bounds);
   };
 
-  const consume = async (session: Session, prompt: string): Promise<void> => {
+  const consume = async (
+    session: Session,
+    prompt: string,
+    model: string,
+  ): Promise<void> => {
     let slots: readonly DraftSlotSpecV1[] = [];
     try {
       for await (const event of dependencies.gateway.generate(
         prompt,
+        model,
         session.controller.signal,
       )) {
         if (active !== session) return;
@@ -501,7 +506,7 @@ export function createLiveDraftRun(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    start: (prompt) => {
+    start: (prompt, model) => {
       // Refused, not queued: a second run would project a second plan over the first, and the user
       // asked for one draft.
       if (active !== null) return false;
@@ -519,7 +524,7 @@ export function createLiveDraftRun(
       };
       active = session;
       publishDrafting([]);
-      void consume(session, prompt);
+      void consume(session, prompt, model);
       return true;
     },
     finish: () => {
