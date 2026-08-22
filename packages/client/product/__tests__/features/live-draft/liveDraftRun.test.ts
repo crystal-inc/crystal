@@ -305,8 +305,9 @@ async function createHarness(
   const channel = createEventChannel();
   const trace: string[] = [];
 
-  const generate = vi.fn((_prompt: string, signal: AbortSignal) =>
-    channel.iterate(signal),
+  const generate = vi.fn(
+    (_prompt: string, _model: string, signal: AbortSignal) =>
+      channel.iterate(signal),
   );
   const getSlotPlacement = vi.fn(() => PLACEMENT as typeof PLACEMENT & object);
   let projectedRevision: CandidateRevisionV1 | null = null;
@@ -425,7 +426,7 @@ async function createTargetLifecycleHarness(
   );
   const dependencies = {
     gateway: {
-      generate: (_prompt: string, signal: AbortSignal) =>
+      generate: (_prompt: string, _model: string, signal: AbortSignal) =>
         channel.iterate(signal),
     },
     projection,
@@ -479,7 +480,7 @@ describe('useLiveDraft run', () => {
     const nodesBefore = harness.graph.getAllNodes().size;
     const versionBefore = harness.graph.getVersion();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(
       planned(['s1', 'Hero'], ['s2', 'Plans'], ['s3', 'Footer']),
     );
@@ -507,7 +508,7 @@ describe('useLiveDraft run', () => {
   it('marks a slot complete when its section completes', async () => {
     const harness = await createHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero'], ['s2', 'Plans']));
     await settle();
     harness.channel.push(sectionComplete('s2'));
@@ -523,7 +524,7 @@ describe('useLiveDraft run', () => {
     const first = revision({ revision: 1 });
     const newest = revision({ revision: 3 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     expect(harness.localScene.size().ghosts).toBe(2);
@@ -552,7 +553,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const first = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(first);
     await settle();
     harness.channel.push(revision({ revision: 2, source: first.sourceHash }));
@@ -566,7 +567,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const first = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(first);
     await settle();
     harness.channel.push(
@@ -600,7 +601,7 @@ describe('useLiveDraft run', () => {
     target.current = { doc: harness.doc, page: harness.doc.getPages()[0]! };
     const newest = revision({ revision: 3 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(newest);
     await settle();
     harness.channel.push(revision({ revision: 4 }));
@@ -640,7 +641,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness({ projection: { show, clear } });
     const first = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(first);
     harness.channel.push(revision({ revision: 2 }));
     await settle();
@@ -665,7 +666,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const projected = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projected);
     await settle();
     harness.channel.push(CANDIDATE);
@@ -689,7 +690,7 @@ describe('useLiveDraft run', () => {
     const harness = await createTargetLifecycleHarness();
     const projected = projectableRevision();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projected);
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
     expect(harness.targetSubscriptionCount()).toBe(1);
@@ -710,7 +711,7 @@ describe('useLiveDraft run', () => {
   it('removes ready and Keep authority when page A is rebound to page B', async () => {
     const harness = await createTargetLifecycleHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projectableRevision());
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
     harness.channel.push(CANDIDATE);
@@ -731,7 +732,7 @@ describe('useLiveDraft run', () => {
   it('removes ready and Keep authority when the overlay generation is globally reset', async () => {
     const harness = await createTargetLifecycleHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projectableRevision());
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
     harness.channel.push(CANDIDATE);
@@ -756,7 +757,7 @@ describe('useLiveDraft run', () => {
       onApply: (_input, switchToPageB) => switchToPageB(),
     });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projectableRevision());
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
     harness.channel.push(CANDIDATE);
@@ -783,7 +784,7 @@ describe('useLiveDraft run', () => {
   it('keeps applying to page A while its exact projection target remains valid', async () => {
     const harness = await createTargetLifecycleHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projectableRevision());
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
     harness.channel.push(CANDIDATE);
@@ -806,7 +807,7 @@ describe('useLiveDraft run', () => {
   it('fails closed at finish when the current page changed without an invalidation notification', async () => {
     const harness = await createTargetLifecycleHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projectableRevision());
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
     harness.channel.push(CANDIDATE);
@@ -826,7 +827,7 @@ describe('useLiveDraft run', () => {
   it('fails closed when a terminal candidate arrives without a projected revision', async () => {
     const harness = await createHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(CANDIDATE);
     await settle();
 
@@ -840,7 +841,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const projected = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projected);
     await settle();
     harness.channel.push({
@@ -858,7 +859,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const projected = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     expect(harness.localScene.size().ghosts).toBe(2);
@@ -890,7 +891,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const projected = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projected);
     await settle();
     harness.channel.push(CANDIDATE);
@@ -920,7 +921,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const mutations = spyOnGraphMutations(harness.graph);
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero'], ['s2', 'Plans']));
     await settle();
     harness.channel.push({ kind: 'failed' });
@@ -942,7 +943,7 @@ describe('useLiveDraft run', () => {
       }),
     });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     harness.channel.push(projected);
@@ -972,7 +973,7 @@ describe('useLiveDraft run', () => {
       }),
     });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     harness.channel.push(projected);
@@ -993,7 +994,7 @@ describe('useLiveDraft run', () => {
   it('reports a failure when the stream ends without a candidate', async () => {
     const harness = await createHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     harness.channel.close();
@@ -1007,7 +1008,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const mutations = spyOnGraphMutations(harness.graph);
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     expect(harness.localScene.size().ghosts).toBe(2);
@@ -1030,7 +1031,7 @@ describe('useLiveDraft run', () => {
     const harness = await createHarness();
     const projected = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projected);
     await settle();
     harness.channel.push(CANDIDATE);
@@ -1051,7 +1052,7 @@ describe('useLiveDraft run', () => {
       applyCandidate: vi.fn(() => pending.promise),
     });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     expect(harness.run.getState()).toEqual(drafting([slot('s1', 'Hero')]));
@@ -1112,29 +1113,30 @@ describe('useLiveDraft run', () => {
   it('refuses a second start while a run is active', async () => {
     const harness = await createHarness();
 
-    const firstAccepted = harness.run.start('a pricing page');
+    const firstAccepted = harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
 
-    const secondAccepted = harness.run.start('something else entirely');
+    const secondAccepted = harness.run.start('something else entirely', 'claude-sonnet');
     await settle();
 
     expect(firstAccepted).toBe(true);
     expect(secondAccepted).toBe(false);
     expect(harness.generate).toHaveBeenCalledTimes(1);
     expect(harness.generate.mock.calls[0]![0]).toBe('a pricing page');
+    expect(harness.generate.mock.calls[0]![1]).toBe('claude-sonnet');
     expect(harness.run.getState()).toEqual(drafting([slot('s1', 'Hero')]));
   });
 
   it('starts again once a run has ended', async () => {
     const harness = await createHarness();
 
-    const firstAccepted = harness.run.start('a pricing page');
+    const firstAccepted = harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push({ kind: 'failed' });
     await settle();
     expect(harness.run.getState()).toEqual({ kind: 'failed' });
 
-    const secondAccepted = harness.run.start('a second attempt');
+    const secondAccepted = harness.run.start('a second attempt', 'claude-sonnet');
     await settle();
 
     expect(firstAccepted).toBe(true);
@@ -1149,7 +1151,7 @@ describe('useLiveDraft run', () => {
     // React 19 StrictMode runs mount → cleanup → mount while `useState` preserves the same run, so
     // a dispose that latched permanently would leave the surface silently dead in development.
     harness.run.dispose();
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
 
@@ -1164,7 +1166,7 @@ describe('useLiveDraft run', () => {
     const published: LiveDraftStateV1[] = [];
     harness.run.subscribe(() => published.push(harness.run.getState()));
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     harness.channel.push(sectionComplete('s1'));
@@ -1231,7 +1233,7 @@ describe('useLiveDraft run', () => {
 
     const projected = revision({ revision: 1 });
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero'], ['s2', 'Plans']));
     await settle();
     harness.channel.push(sectionComplete('s1'));
@@ -1254,7 +1256,7 @@ describe('useLiveDraft run', () => {
   it('focuses the whole slot column when the plan arrives', async () => {
     const harness = await createHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero'], ['s2', 'Plans']));
     await settle();
 
@@ -1281,7 +1283,7 @@ describe('useLiveDraft run', () => {
   it('keeps drafting after the overlay is rebound under it', async () => {
     const harness = await createHarness();
 
-    harness.run.start('a pricing page');
+    harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
     expect(harness.localScene.size().ghosts).toBe(2);

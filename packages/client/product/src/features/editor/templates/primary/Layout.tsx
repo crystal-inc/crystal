@@ -65,6 +65,7 @@ import {
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
+import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -82,6 +83,8 @@ interface NavigationActions {
 const EDITOR_CHROME_SURFACE_STYLE = {
   backgroundColor: 'transparent',
 } satisfies CSSProperties;
+
+const EMPTY_AGENT_MODELS = Object.freeze([]);
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
   '--app-shell-bg': string;
@@ -158,6 +161,8 @@ function PrimaryEditor({ back, forward }: NavigationActions) {
 
 /** The editor shell + canvas + chrome. */
 function PrimaryEditorBody({ back, forward }: NavigationActions) {
+  const { data: availableModels = EMPTY_AGENT_MODELS } =
+    useAvailableAgentModels();
   const { background } = useCanvasPreferences();
   const { pages, activePageId } = usePages();
   const rootIds = useSceneRootIds();
@@ -191,6 +196,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const workSpace = useWorkSpaceValue({
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
+    availableModels,
   });
   /*
    * ONE run for the whole editor, created here rather than inside the panel.
@@ -374,6 +380,10 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                             <AiChatSpace
                               key={activeTask.id}
                               task={activeTask}
+                              availableModels={availableModels}
+                              onSelectModel={(model) =>
+                                workSpace.selectTaskModel(activeTask.id, model)
+                              }
                               onRecordPrompt={(content) =>
                                 workSpace.recordPrompt(activeTask.id, content)
                               }

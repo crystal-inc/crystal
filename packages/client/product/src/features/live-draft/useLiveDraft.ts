@@ -25,7 +25,7 @@ import {
  */
 export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   state: LiveDraftStateV1;
-  start: (prompt: string) => boolean;
+  start: (prompt: string, model: string) => boolean;
   finish: () => void;
   cancel: () => void;
 }> {
@@ -39,7 +39,10 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   // both must be released when the surface goes away.
   useMountEffect(() => () => run.dispose());
 
-  const start = useCallback((prompt: string) => run.start(prompt), [run]);
+  const start = useCallback(
+    (prompt: string, model: string) => run.start(prompt, model),
+    [run],
+  );
   const finish = useCallback(() => run.finish(), [run]);
   const cancel = useCallback(() => run.cancel(), [run]);
 
