@@ -51,11 +51,13 @@ const SOLID = 'linear-gradient(var(--app-surface-bg), var(--app-surface-bg))';
  */
 export function titlebarSurfaceLayers(
   topExtension: WorkSurfaceTopExtension | null,
+  frameLeftOffset = 0,
 ): CSSProperties {
   const style: CSSProperties = topExtension
     ? (() => {
         const { left, width, shoulderRadius: radius } = topExtension;
-        const openingLeft = left - radius;
+        const titlebarLeft = frameLeftOffset + left;
+        const openingLeft = titlebarLeft - radius;
         const openingWidth = width + radius * 2;
         const bandTop = APP_SHELL_BAR_HEIGHT - TITLEBAR_CANVAS_PEEK_HEIGHT;
         const notchTop = APP_SHELL_BAR_HEIGHT - radius;
@@ -72,9 +74,9 @@ export function titlebarSurfaceLayers(
           ].join(', '),
           backgroundPosition: [
             `${openingLeft}px ${notchTop}px`,
-            `${left + width}px ${notchTop}px`,
+            `${titlebarLeft + width}px ${notchTop}px`,
             '0 0',
-            `${left + width + radius}px 0`,
+            `${titlebarLeft + width + radius}px 0`,
             `${openingLeft}px 0`,
           ].join(', '),
           // The trailing column is a full-width layer parked at the opening's
@@ -96,7 +98,11 @@ export function titlebarSurfaceLayers(
   return style;
 }
 
-export function TitlebarSurface() {
+export function TitlebarSurface({
+  frameLeftOffset = 0,
+}: {
+  frameLeftOffset?: number;
+}) {
   const { topExtension } = usePageTabWorkSurfaceExtension();
 
   return (
@@ -104,7 +110,7 @@ export function TitlebarSurface() {
       aria-hidden='true'
       data-editor-titlebar-surface=''
       className='absolute inset-0'
-      style={titlebarSurfaceLayers(topExtension)}
+      style={titlebarSurfaceLayers(topExtension, frameLeftOffset)}
     />
   );
 }
