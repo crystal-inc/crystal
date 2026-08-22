@@ -348,6 +348,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           independent of what the cluster happens to contain. */}
                         <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
+
                             <TopBarPages />
                           </div>
                         </div>
