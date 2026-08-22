@@ -253,7 +253,17 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     <AppShell.TopBar
                       aria-label='Editor titlebar'
                       style={EDITOR_CHROME_SURFACE_STYLE}
-                      backdrop={<TitlebarSurface />}
+                      backdrop={
+                        <TitlebarSurface
+                          // The contour is canvas-frame-local, while this
+                          // backdrop spans the panel and canvas together.
+                          frameLeftOffset={
+                            workSpacePanel.state.collapsed
+                              ? 0
+                              : workSpacePanel.state.size
+                          }
+                        />
+                      }
                     >
                       {workSpace.open ? (
                         <div

@@ -39,7 +39,10 @@ export function TopBarPages() {
     movePages,
     moveGroup,
   } = usePageGroupActions();
-  const [editingPageId, setEditingPageId] = useState<string | null>(null);
+  const [editingPage, setEditingPage] = useState<{
+    id: string;
+    width: number;
+  } | null>(null);
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
 
   const collapsed = usePageGroupCollapseStore((state) => state.collapsed);
@@ -78,19 +81,56 @@ export function TopBarPages() {
     setEditingGroupId(groupId);
   };
 
+  const startPageRename = (pageId: string) => {
+    const tab = Array.from(
+      stripRef.current?.querySelectorAll<HTMLElement>('[data-page-tab-id]') ??
+        [],
+    ).find((candidate) => candidate.dataset.pageTabId === pageId);
+    const measuredWidth = tab?.getBoundingClientRect().width ?? 0;
+    if (measuredWidth <= 0) return false;
+    setEditingPage({
+      id: pageId,
+      width: measuredWidth,
+    });
+    return true;
+  };
+
+  const schedulePageRename = (pageId: string, attempts = 2) => {
+    requestAnimationFrame(() => {
+      if (startPageRename(pageId) || attempts <= 1) return;
+      schedulePageRename(pageId, attempts - 1);
+    });
+  };
+
   const renderTab = (page: PageStripPage, grouped = false) => {
     const targets = menuTargets(page.id);
     const active = page.id === activePageId;
+    const editing = editingPage?.id === page.id;
+    const frozenWidth = editing ? editingPage.width : null;
     return (
       <ContextMenu key={page.id}>
-        <ContextMenu.Trigger className={cn('h-full', PAGE_TAB_WIDTH_CLASS_NAME)}>
+        <ContextMenu.Trigger
+          className={cn('h-full', PAGE_TAB_WIDTH_CLASS_NAME)}
+          style={
+            frozenWidth === null
+              ? undefined
+              : {
+                  width: frozenWidth,
+                  minWidth: frozenWidth,
+                  maxWidth: frozenWidth,
+                  flexBasis: frozenWidth,
+                  flexGrow: 0,
+                  flexShrink: 0,
+                }
+          }
+        >
           <PageTab
             id={page.id}
             name={page.name}
             active={active}
             workSurfaceCandidate={active && !grouped}
             selected={isSelected(page.id)}
-            editing={editingPageId === page.id}
+            editing={editing}
             insertBefore={
               target?.kind === 'before' && target.entityId === page.id
             }
@@ -113,11 +153,11 @@ export function TopBarPages() {
             onContextMenu={() => {
               if (!isSelected(page.id)) narrowTo(page.id);
             }}
-            onStartRename={() => setEditingPageId(page.id)}
+            onStartRename={() => startPageRename(page.id)}
             onRename={(next) => {
               if (next && next !== page.name) renamePage(page.id, next);
             }}
-            onEditComplete={() => setEditingPageId(null)}
+            onEditComplete={() => setEditingPage(null)}
           />
         </ContextMenu.Trigger>
         <ContextMenu.Content>
@@ -126,7 +166,7 @@ export function TopBarPages() {
           </ContextMenu.Item>
           <ContextMenu.Separator />
           <ContextMenu.Item
-            onSelect={() => setEditingPageId(page.id)}
+            onSelect={() => startPageRename(page.id)}
             disabled={targets.length > 1}
           >
             Rename
@@ -240,7 +280,9 @@ export function TopBarPages() {
         title='Add page'
         onClick={() => {
           void addPage()
-            .then(setEditingPageId)
+            .then((id) => {
+              schedulePageRename(id);
+            })
             .catch((error) => console.error('Add page failed:', error));
         }}
         className={cn(
