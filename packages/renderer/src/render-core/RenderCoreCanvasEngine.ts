@@ -181,7 +181,7 @@ export class RenderCoreCanvasEngine {
   private exportChannel: ExportChannel | null = null;
   /**
    * The single disposer returned by `wireInputAndWakeSources` — tears down the
-   * six pointer listeners AND the state/presence/variable wake-source
+   * six pointer listeners AND the state/presence/token wake-source
    * subscriptions in one call. `null` until `init` wires them (so a `destroy`
    * after a partial/failed init is a safe no-op), and nulled after teardown.
    */

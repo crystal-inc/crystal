@@ -120,8 +120,8 @@ bootstrap_full_setup() {
     pnpm sync:rules || echo "  ⚠  \`pnpm sync:rules\` failed — agent rules may be stale."
   else
     # setup-submodules runs under `set -e` and only reaches its own ensure-links
-    # at the very end, so a failed clone leaves the workspace symlinks
-    # uncreated — i.e. dangling apps/server + packages/ai with no warning.
+    # at the very end, so a failed clone leaves the workspace symlink
+    # uncreated — i.e. dangling apps/server with no warning.
     echo ""
     echo "  ⚠  could not initialize submodule(s) — this checkout is incomplete."
     if [ -t 0 ]; then

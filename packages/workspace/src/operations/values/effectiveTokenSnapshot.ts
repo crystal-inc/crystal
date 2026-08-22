@@ -1,0 +1,131 @@
+import {
+  resolveSceneTarget,
+  type SceneGraphLike,
+  type SceneTarget,
+} from '@repo/engine/scene';
+import {
+  type TokenPreviewOwner,
+  type TokenResolutionSnapshot,
+  type PropertySourceTokenSnapshot,
+  type TokenValue,
+} from '@repo/engine/tokens';
+import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+
+export interface NodeAwareResolutionOptions {
+  readonly excludePreviewOwner?: TokenPreviewOwner;
+}
+
+/** One node-aware Token Theme snapshot shared by initial apply and propagation. */
+export function getNodeAwareResolutionSnapshot(
+  doc: WorkspaceDoc,
+  pageId: string,
+  sceneTarget: SceneTarget,
+  options: NodeAwareResolutionOptions = {},
+): TokenResolutionSnapshot {
+  const graph = doc.getPage(pageId)?.sceneGraph;
+  const overrides = graph
+    ? collectSceneTargetTokenThemeOverrides(doc, pageId, graph, sceneTarget)
+    : null;
+  return doc.tokenStore.getResolutionSnapshot({
+    ...options,
+    ...(overrides ? { themeOverrides: overrides } : {}),
+  });
+}
+
+/**
+ * Follow the same logical parent chain the scene resolver exposes. For an
+ * instance descendant this walks component-layer ancestors first, then the
+ * instance root and its physical ancestors. A plain graph.parentId walk starts
+ * at the instance root and silently skips the component half of that chain.
+ */
+function collectSceneTargetTokenThemeOverrides(
+  doc: WorkspaceDoc,
+  pageId: string,
+  graph: SceneGraphLike,
+  sceneTarget: SceneTarget,
+): Readonly<Record<string, string>> | null {
+  let merged: Record<string, string> | null = null;
+  let current: SceneTarget | null = sceneTarget;
+  const visited = new Set<string>();
+
+  const collect = (node: ReturnType<SceneGraphLike['getNode']>): void => {
+    const overrides = node?.components.themeOverrides?.overrides;
+    if (!overrides) return;
+    merged ??= {};
+    for (const [groupId, themeId] of Object.entries(overrides)) {
+      if (!(groupId in merged)) merged[groupId] = themeId;
+    }
+  };
+
+  while (current) {
+    const key = JSON.stringify(current);
+    if (visited.has(key)) break;
+    visited.add(key);
+    const resolved = resolveSceneTarget({
+      pageId,
+      graph,
+      components: doc.componentIndex,
+      target: current,
+    });
+    if (!resolved) break;
+
+    // An instance root has two meaningful layers at the same target: explicit
+    // overrides on the physical instance win, then the effective variant root
+    // supplies groups the instance did not override.
+    if (current.kind === 'node' && resolved.rootInstance) {
+      collect(resolved.sourceNode);
+      if (resolved.node !== resolved.sourceNode) collect(resolved.node);
+    } else {
+      collect(resolved.node);
+    }
+    current = resolved.parentTarget;
+  }
+
+  return merged;
+}
+
+export function toPropertySourceTokenSnapshot(
+  snapshot: TokenResolutionSnapshot,
+): PropertySourceTokenSnapshot {
+  return {
+    values: new Map(
+      [...snapshot.flatContext].map(([path, token]) => [
+        path,
+        token.value as TokenValue,
+      ]),
+    ),
+    enabledPaths: snapshot.enabledPaths,
+  };
+}
+
+/** Nearest node wins independently for every Token Theme Group. */
+export function collectNearestTokenThemeOverrides(
+  graph: SceneGraphLike,
+  nodeId: string,
+): Readonly<Record<string, string>> | null {
+  return collectNearestTokenThemeOverridesFromNodeLookup(
+    (candidateId) => graph.getNode(candidateId),
+    nodeId,
+  );
+}
+
+export function collectNearestTokenThemeOverridesFromNodeLookup(
+  getNode: (nodeId: string) => ReturnType<SceneGraphLike['getNode']>,
+  nodeId: string,
+): Readonly<Record<string, string>> | null {
+  let merged: Record<string, string> | null = null;
+  let currentId: string | null = nodeId;
+  while (currentId) {
+    const node = getNode(currentId);
+    if (!node) break;
+    const overrides = node.components.themeOverrides?.overrides;
+    if (overrides) {
+      merged ??= {};
+      for (const [groupId, themeId] of Object.entries(overrides)) {
+        if (!(groupId in merged)) merged[groupId] = themeId;
+      }
+    }
+    currentId = node.parentId;
+  }
+  return merged;
+}

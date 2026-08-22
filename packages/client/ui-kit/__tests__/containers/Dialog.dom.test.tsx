@@ -1,0 +1,131 @@
+/**
+ * Putting a dialog away.
+ *
+ * The case worth holding is the one a dialog that handles Escape on its own
+ * element cannot pass: the press that arrives AFTER focus has left the dialog's
+ * subtree. That is not an exotic state — a Save button unmounts itself when the
+ * form it belongs to closes, and the focus it held goes to <body> with it. A
+ * full-screen modal that stops listening at that moment cannot be dismissed by
+ * keyboard at all.
+ */
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Dialog } from '../../src/containers/Dialog';
+
+/** A dialog whose only control removes itself on press, the way Save does. */
+function DialogWithVanishingControl({ onClose }: { onClose: () => void }) {
+  const [saved, setSaved] = useState(false);
+  return (
+    <Dialog open onClose={onClose} ariaLabel='Themes'>
+      {saved ? (
+        <span>Saved</span>
+      ) : (
+        <button type='button' onClick={() => setSaved(true)}>
+          Save
+        </button>
+      )}
+    </Dialog>
+  );
+}
+
+describe('Dialog — Escape', () => {
+  afterEach(cleanup);
+
+  it('closes once the control that held focus is gone', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<DialogWithVanishingControl onClose={onClose} />);
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    // The precondition, asserted rather than assumed: nothing inside the
+    // dialog holds focus, so a key handler on the dialog's own element would
+    // never see the press.
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.contains(document.activeElement)).toBe(false);
+
+    await user.keyboard('{Escape}');
+
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('closes while focus is still inside', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} ariaLabel='Themes'>
+        <button type='button'>Save</button>
+      </Dialog>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await user.keyboard('{Escape}');
+
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('is not dismissed by any other key', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} ariaLabel='Themes'>
+        <button type='button'>Save</button>
+      </Dialog>,
+    );
+
+    await user.keyboard('{Enter}');
+    await user.keyboard('a');
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('Dialog — outside press', () => {
+  afterEach(cleanup);
+
+  // Outside-press is still this component's own: the floating element IS the
+  // backdrop, so "outside" has to be read from the backdrop's own press.
+  it('closes on a backdrop press when asked to', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} ariaLabel='Themes' closeOnOutsideClick>
+        <button type='button'>Save</button>
+      </Dialog>,
+    );
+
+    await user.click(screen.getByRole('dialog'));
+
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('ignores a backdrop press otherwise', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} ariaLabel='Themes'>
+        <button type='button'>Save</button>
+      </Dialog>,
+    );
+
+    await user.click(screen.getByRole('dialog'));
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('ignores a press on the surface inside it', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <Dialog open onClose={onClose} ariaLabel='Themes' closeOnOutsideClick>
+        <button type='button'>Save</button>
+      </Dialog>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});

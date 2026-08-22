@@ -401,7 +401,7 @@ describe('Scenario: cascade cleanup when a real node disappears from SceneGraph'
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-// Scenario family 3 — Variable bindings & component overrides
+// Scenario family 3 — Token bindings & component overrides
 // ───────────────────────────────────────────────────────────────────────────
 
 describe('Scenario: value sources and component overrides', () => {

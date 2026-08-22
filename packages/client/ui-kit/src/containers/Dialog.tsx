@@ -1,25 +1,22 @@
-// Forwards Floating UI's `setFloating` callback ref (needed so
-// `FloatingFocusManager` can scope its focus trap to the dialog) and merges it
-// with the drag container ref. These are callback refs, never `.current` reads
-// for rendering, but the React Compiler's `react-hooks/refs` heuristic mis-flags
-// the forwarding — same false-positive class as ContextMenu's `FloatingList`
-// ref props. Suppressed file-wide:
-/* eslint-disable react-hooks/refs */
 import { useRef, type ReactNode, type JSX, type CSSProperties } from 'react';
 import { cn } from '../utils/cn';
-import { Glass } from './Glass';
+import { PANEL_SURFACE_STYLE } from './panelSurface';
 import {
   FloatingFocusManager,
   FloatingPortal,
   useDragBounds,
-  useFloating,
   useMergeRefs,
+  useOverlay,
+  type UseOverlayReturn,
 } from '../overlays';
 
 interface AnchorPoint {
   x: number;
   y: number;
 }
+
+/** The overlay subsystem's floating-element props, as spread onto a div. */
+type FloatingProps = ReturnType<UseOverlayReturn['getFloatingProps']>;
 
 interface DialogProps {
   open: boolean;
@@ -28,14 +25,6 @@ interface DialogProps {
   anchor?: AnchorPoint;
   /** Close when clicking outside the dialog. Default: false. */
   closeOnOutsideClick?: boolean;
-  /**
-   * Apply glass-morphism background + blur. Default: true. Set to `false`
-   * for nested/secondary dialogs that should render as a plain solid
-   * surface over a glass parent.
-   */
-  glass?: boolean;
-  /** Surface alpha override (only when `glass` is true) — see `Glass`. */
-  opacity?: number;
   className?: string;
   /** Inline styles applied to the dialog surface. */
   style?: CSSProperties;
@@ -47,38 +36,47 @@ interface DialogProps {
 
 const DRAG_HANDLE = '[data-dialog-header]';
 
-const plainStyle: CSSProperties = {
-  background: 'var(--panel-bg, #1e1e1e)',
-  border: '0.5px solid var(--panel-border)',
-  boxShadow: 'var(--panel-shadow)',
-};
-
-/** Portal-based dialog with glass morphism styling, Escape-to-close.
- *  Pass `anchor` to open at a specific position and enable dragging. */
+/** Portal-based dialog on the plain panel surface, Escape-to-close.
+ *  Pass `anchor` to open at a specific position and enable dragging.
+ *
+ *  Escape is the overlay subsystem's, not this component's. A dialog that must
+ *  survive it says so in its own `onClose` — every guard in the app today (a
+ *  capture mid-flight, a rename mutation still in the air) already reads that
+ *  way, so the key and the ✕ are refused by one rule instead of two. */
 export function Dialog({
   open,
   onClose,
   anchor,
   closeOnOutsideClick = false,
-  glass = true,
-  opacity,
   className,
   style,
   ariaLabel,
   children,
 }: DialogProps): JSX.Element | null {
-  // `useFloating` here is ONLY a source for the `FloatingContext` + the
-  // `setFloating` callback ref that `FloatingFocusManager` needs to scope its
-  // focus trap — no `whileElementsMounted`, no positioning/autoUpdate loop (a
-  // free-dragged or centered modal positions itself; Floating UI must not fight
-  // that). The floating element MUST carry `setFloating` or the trap is inert.
-  const floating = useFloating({
+  const { setFloating, context, getFloatingProps } = useOverlay({
     open,
-    onOpenChange: (o) => {
-      if (!o) onClose();
+    onOpenChange: (next) => {
+      if (!next) onClose();
     },
+    // A dialog has nothing to anchor AGAINST — a centered one is centred by its
+    // own backdrop and a dragged one is placed by the hand that moved it — so
+    // `null` skips positioning entirely and no `autoUpdate` loop is started to
+    // fight either of them. `floatingStyles` is deliberately not read.
+    anchor: null,
+    role: 'dialog',
+    // Escape belongs to `useDismiss`, which listens on the DOCUMENT. That is
+    // the whole point of routing through here: this component used to handle
+    // the key on its own element, so the moment focus left the subtree — Save
+    // unmounting the button that held it is enough — the key went to <body>
+    // and a full-screen modal could no longer be put away.
+    //
+    // Outside-press stays ours. For a centered dialog the floating element IS
+    // the full-screen backdrop, so nothing is ever pressed outside it and
+    // Floating UI's own outside-press could never fire; the backdrop's
+    // `onPointerDown` below is what `closeOnOutsideClick` means.
+    dismiss: { escapeKey: true, outsidePress: false },
   });
-  const setFloating = floating.refs.setFloating;
+  const floatingProps = getFloatingProps();
 
   if (!open) return null;
 
@@ -90,23 +88,22 @@ export function Dialog({
           DRAGGABLE variant is a movable panel, NOT modal — `modal` would
           aria-hide sibling portals, including a ContextMenu opened from a row
           inside it. `modal={false}` keeps focus management without inerting. */}
-      <FloatingFocusManager context={floating.context} modal={!isAnchored}>
+      <FloatingFocusManager context={context} modal={!isAnchored}>
         {isAnchored ? (
           <DraggableContent
             anchor={anchor}
-            onClose={onClose}
             className={className}
             contentStyle={style}
-            glass={glass}
-            opacity={opacity}
             ariaLabel={ariaLabel}
             setFloating={setFloating}
+            floatingProps={floatingProps}
           >
             {children}
           </DraggableContent>
         ) : (
           <div
             ref={setFloating}
+            {...floatingProps}
             role='dialog'
             aria-modal={true}
             aria-label={ariaLabel}
@@ -115,16 +112,8 @@ export function Dialog({
               if (closeOnOutsideClick && e.target === e.currentTarget)
                 onClose();
             }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.stopPropagation();
-                onClose();
-              }
-            }}
           >
             <Surface
-              glass={glass}
-              opacity={opacity}
               className={className}
               style={style}
             >
@@ -138,52 +127,39 @@ export function Dialog({
 }
 
 function Surface({
-  glass,
-  opacity,
   className,
   style,
   children,
 }: {
-  glass: boolean;
-  opacity?: number;
   className?: string;
   style?: CSSProperties;
   children: ReactNode;
 }) {
-  const content = (
-    <div className={cn('relative rounded-xl', className)} style={style}>
-      {children}
-    </div>
-  );
-  return glass ? (
-    <Glass opacity={opacity}>{content}</Glass>
-  ) : (
-    <div style={plainStyle} className='rounded-xl'>
-      {content}
+  return (
+    <div style={PANEL_SURFACE_STYLE} className='rounded-xl'>
+      <div className={cn('relative rounded-xl', className)} style={style}>
+        {children}
+      </div>
     </div>
   );
 }
 
 function DraggableContent({
   anchor,
-  onClose,
   className,
   contentStyle,
-  glass = true,
-  opacity,
   ariaLabel,
   setFloating,
+  floatingProps,
   children,
 }: {
   anchor: AnchorPoint;
-  onClose: () => void;
   className?: string;
   contentStyle?: CSSProperties;
-  glass?: boolean;
-  opacity?: number;
   ariaLabel?: string;
   /** Floating UI's floating-element callback ref (for the focus trap). */
   setFloating: (node: HTMLElement | null) => void;
+  floatingProps: FloatingProps;
   children: ReactNode;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -202,23 +178,13 @@ function DraggableContent({
   return (
     <div
       ref={ref}
+      {...floatingProps}
       role='dialog'
       aria-label={ariaLabel}
       className='fixed z-50'
       style={{ left: anchor.x, top: anchor.y }}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
     >
-      <Surface
-        glass={glass}
-        opacity={opacity}
-        className={className}
-        style={contentStyle}
-      >
+      <Surface className={className} style={contentStyle}>
         {children}
       </Surface>
     </div>

@@ -1,15 +1,14 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
+import { createLocalProductServices } from '@/createLocalProductServices';
 
 const EditorScreen = vi.fn(() => <div>editor screen</div>);
-const WorkspacePickerScreen = vi.fn(() => <div>workspace picker screen</div>);
 
 afterEach(() => {
   cleanup();
   window.history.replaceState({}, '', '/');
   EditorScreen.mockClear();
-  WorkspacePickerScreen.mockClear();
 });
 
 describe('FrontierEvaluatorRoute', () => {
@@ -21,8 +20,11 @@ describe('FrontierEvaluatorRoute', () => {
         composition={{
           screens: {
             editor: EditorScreen,
-            workspacePicker: WorkspacePickerScreen,
           },
+          // The route under test pre-empts the product entirely, so these are
+          // never reached — they are here because the composition requires
+          // them, not because this test exercises them.
+          services: createLocalProductServices(),
         }}
       />,
     );
@@ -33,6 +35,5 @@ describe('FrontierEvaluatorRoute', () => {
     ).toBeTruthy();
     expect(screen.getByText('Study Lumen')).toBeTruthy();
     expect(EditorScreen).not.toHaveBeenCalled();
-    expect(WorkspacePickerScreen).not.toHaveBeenCalled();
   });
 });

@@ -487,7 +487,7 @@ test("Mac2 attempts add Appium/WDA logs and app state, not web evidence", async 
 
     assert.match(
       await readFile(join(directory, "app-state.txt"), "utf8"),
-      /com\.crystal\.editor/,
+      /com\.crystal\.design/,
     );
   });
 });

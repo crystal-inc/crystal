@@ -20,7 +20,7 @@ export const POST_INSERT_EDIT_CATEGORIES = Object.freeze([
   'layout',
   'style',
   'component',
-  'variable',
+  'token',
   'metadata',
 ] as const);
 

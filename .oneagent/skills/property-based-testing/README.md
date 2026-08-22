@@ -41,8 +41,8 @@ property-based-testing/
 
 The skill activates automatically when Claude detects relevant patterns:
 
-- Serialization pairs (`serializeVariableStore` / `deserializeVariableStore`, `graph.snapshot()` / `graph.restore()`)
-- Validators (`canAcceptChild`, `canBindVariable`, `hasComponent`)
+- Serialization pairs (`serializeTokenStore` / `deserializeTokenStore`, `graph.snapshot()` / `graph.restore()`)
+- Validators (`canAcceptChild`, `canBindToken`, `hasComponent`)
 - Pure functions with clear input/output types (geometry, coordinate conversion)
 - Stateful ops whose invariants must hold under any op sequence
 - Observer-pipeline properties (version monotonicity, drain, fan-out)
@@ -77,6 +77,6 @@ The skill points to concrete examples in the repo:
 |----------|---------|----------|
 | Roundtrip | `decode(encode(x)) === x` | Serialization, undo |
 | Idempotence | `f(f(x)) === f(x)` | Normalization, reorder-with-same-order |
-| Invariant | `property(f(x))` holds | `SceneGraph` ops, variable-store mutations |
+| Invariant | `property(f(x))` holds | `SceneGraph` ops, Token-store mutations |
 | Commutativity | `f(a,b) === f(b,a)` | Binary operations |
 | Oracle | `newImpl(x) === referenceImpl(x)` | Refactoring |

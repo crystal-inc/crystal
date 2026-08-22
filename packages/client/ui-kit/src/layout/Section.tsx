@@ -18,12 +18,24 @@ interface SectionProps {
   /** Keeps the section collapsible while hiding its disclosure glyph. */
   showDisclosure?: boolean;
   /**
+   * Draws the hairline under the section (suppressed on the last one). On by
+   * default: a stack of sections reads as a list because of it. A surface that
+   * separates its sections some other way — spacing, its own card — opts out
+   * so the rule does not double up.
+   */
+  showSeparator?: boolean;
+  /**
    * Label typography tier. `'section'` (default) is a top-level section header;
    * `'label'` is a smaller sub-header for a section revealed under another (e.g.
    * Constraints under Position). Both read from the shared `--text-*` scale.
    */
   labelSize?: 'section' | 'label';
 }
+
+/** Hoisted so the separator case keeps one object identity across renders. */
+const SEPARATOR_STYLE = {
+  borderBottom: '0.5px solid var(--panel-separator)',
+} as const;
 
 export function Section({
   label,
@@ -36,6 +48,7 @@ export function Section({
   headerClassName = 'px-3',
   toggleDisabled = false,
   showDisclosure = true,
+  showSeparator = true,
   labelSize = 'section',
 }: SectionProps): JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
@@ -52,8 +65,8 @@ export function Section({
 
   return (
     <div
-      className='last:border-b-0'
-      style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
+      className={showSeparator ? 'last:border-b-0' : undefined}
+      style={showSeparator ? SEPARATOR_STYLE : undefined}
     >
       <div className={`flex h-9 w-full items-center ${headerClassName}`}>
         <button

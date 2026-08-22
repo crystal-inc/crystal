@@ -187,7 +187,7 @@ function nestedOutOfRangeInputs(values: {
       kind: "applyTextMark",
       nodeId: "text-1",
       range: { paragraphId: "p-1", from: 0, to: 0 },
-      mark: { type: "fontSize", value: negative, variableRef: null },
+      mark: { type: "fontSize", value: negative, tokenRef: null },
     },
     {
       kind: "applyParagraphAttr",
@@ -383,7 +383,7 @@ describe("CandidateOperation invariants", () => {
                   marks: [
                     {
                       type: "fontWeight",
-                      attrs: { value: paragraph.fontWeight, variableRef: null },
+                      attrs: { value: paragraph.fontWeight, tokenRef: null },
                     },
                   ],
                 },

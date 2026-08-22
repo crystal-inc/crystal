@@ -1,7 +1,5 @@
 /**
  * Initializes the live canvas engine inside the given container ref and wires:
- *  - the preview consumer (subscribes to bridge preview payloads, applies
- *    them as LocalScene ghosts, re-installs on page switch)
  *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
  *  - font-ready re-renders (CSS `loadingdone` + font registration)
  *
@@ -42,11 +40,8 @@ import {
   loadRenderCore,
   type LoadedRenderCore,
 } from '@/features/editor/core/render-core/loadRenderCore';
-import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
-import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
-import { publishPreviewActive } from '@/features/editor/core/preview/previewActiveChannel';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
 import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
 import {
@@ -58,11 +53,9 @@ import {
 import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
 import type { WakeSource } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 /**
- * The minimal engine surface the ancillary wiring (font re-render listeners +
- * the preview consumer) depends on.
+ * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
   markDirty(source?: WakeSource): void;
@@ -151,14 +144,15 @@ export function useCanvasEngine(
     }
 
     /**
-     * Wire the post-init ancillary: font-ready re-renders + the preview consumer
-     * (re-installed on page switch). Returns its teardown.
+     * Wire LocalScene invalidations and font-ready re-renders. Returns teardown.
      */
     function wireAncillary(live: LiveEngine): () => void {
       // Publish the engine's LocalScene so non-canvas code (the property panel's
       // `useLiveEditSession` scrub previews) can mirror onto the SAME overlay the
       // renderer merges. Cleared on teardown below.
-      setCurrentLocalScene(live.getLocalScene());
+      const localScene = live.getLocalScene();
+      setCurrentLocalScene(localScene);
+      const offLocalScene = localScene?.subscribe(() => live.markDirty());
 
       // Google fonts (e.g. from a .fig import) load asynchronously; text
       // measured before the face arrives renders in a fallback. Re-sync the
@@ -167,66 +161,12 @@ export function useCanvasEngine(
       const onFontsLoaded = (): void => live.markDirty('fonts');
       document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
 
-      // Wire the preview consumer for the active page; re-install on page switch.
-      let previewCtrl: AbortController | null = null;
-      let installedGraph: unknown = null;
-
-      function reconcile(): void {
-        // Fast-return when the graph identity hasn't changed — the scene store
-        // fires for any field change (selection version, page id, …), not just
-        // graph swaps. Without this guard we'd tear down + reinstall the consumer
-        // on every unrelated store update.
-        const sceneGraph = useSceneStore.getState().graph;
-        if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null)
-          return;
-        previewCtrl?.abort();
-        previewCtrl = null;
-        installedGraph = null;
-        if (!sceneGraph) return;
-
-        const localScene = live.getLocalScene();
-        if (!localScene) return;
-        const doc = getCurrentDoc();
-        if (!doc) return;
-
-        previewCtrl = new AbortController();
-        installedGraph = sceneGraph;
-        installPreviewConsumer({
-          presence: presenceProvider,
-          sceneGraph,
-          localScene,
-          pageId: provider.getActivePageId(),
-          components: doc.componentRegistry,
-          signal: previewCtrl.signal,
-          // Bridge-specific key pattern lives in the caller, not the generic
-          // consumer. Currently the only producer is @repo/ai/bridge, which
-          // writes payloads under 'ai/preview/<runId>'.
-          keyPattern: 'ai/preview/*',
-          // Publish preview state through a product-owned optional channel. The
-          // development AI module subscribes when present; production pays only
-          // for this tiny neutral seam and imports no AI UI/store graph.
-          onPreviewActiveChange: publishPreviewActive,
-        });
-
-        // LocalScene mutations are visible to the renderer only via dirty pull.
-        const offLocalScene = localScene.subscribe(() => live.markDirty('local-scene'));
-        previewCtrl.signal.addEventListener('abort', offLocalScene, {
-          once: true,
-        });
-      }
-
-      reconcile();
-      const unsubScene = useSceneStore.subscribe(reconcile);
-
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
         // teardown can't mirror onto a dead overlay.
         setCurrentLocalScene(null);
+        offLocalScene?.();
         document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
-        unsubScene();
-        previewCtrl?.abort();
-        previewCtrl = null;
-        installedGraph = null;
         // Dev-only: the render-core profiler handlers close over the engine, so
         // clear them on teardown — otherwise toggling a profiler checkbox after
         // the engine is gone would call into a destroyed engine. (Whole block is

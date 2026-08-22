@@ -303,7 +303,7 @@ describe('componentPropertyRefs (scalars on a child node)', () => {
   });
 });
 
-// ── componentProperties — nested Y.Map on the instance (precedent: modeOverrides) ──
+// ── componentProperties — nested Y.Map on the instance (precedent: themeOverrides) ──
 
 describe('componentProperties (nested Y.Map on the instance)', () => {
   it('round-trips addNode → Y.Map → shadow', () => {

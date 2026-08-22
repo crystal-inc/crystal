@@ -151,6 +151,22 @@ export interface PointerInput {
     element: ControlElement,
     options?: ControlActivationOptions,
   ): Promise<void>;
+  /**
+   * Right-click a control at the control's OWN point, once the pointer can
+   * reach it — the same scroll-then-verify contract `clickControl` has.
+   *
+   * Distinct from {@link PointerInput.rightClick}, which presses a rectangle
+   * the caller measured and asks nothing about what is there. A rect measured
+   * from a control inside a scrolling region is only the control's while the
+   * region has not moved: measured on the Tokens panel, a chip eight groups
+   * down reported `y = 1056` in a 720-tall viewport, the press landed outside
+   * the window, and the menu that never opened was the first anyone heard of
+   * it. Prefer this wherever a control is what is being right-clicked.
+   */
+  rightClickControl(
+    element: ControlElement,
+    options?: ControlActivationOptions,
+  ): Promise<void>;
   movePointerTo(bounds: Rect, at?: RelativePoint): Promise<void>;
   clickBounds(bounds: Rect, options?: ClickOptions): Promise<void>;
   doubleClick(bounds: Rect, options?: ClickOptions): Promise<void>;
@@ -332,6 +348,16 @@ export function createInput(
       options: ControlActivationOptions = {},
     ): Promise<void> {
       const activation = await controlActivation.prepare(element, options);
+      await activation.activate();
+    },
+    async rightClickControl(
+      element: ControlElement,
+      options: ControlActivationOptions = {},
+    ): Promise<void> {
+      const activation = await controlActivation.prepare(element, {
+        ...options,
+        button: 'secondary',
+      });
       await activation.activate();
     },
     async movePointerTo(

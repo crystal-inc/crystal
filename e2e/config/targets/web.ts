@@ -63,7 +63,20 @@ const capabilities = {
   // BiDi, independently from changes to the surrounding Chrome window.
   webSocketUrl: true,
   'goog:chromeOptions': {
-    args: ['--window-size=1200,800'],
+    // `--force-color-profile=srgb` is what makes a pixel assertion mean the same
+    // thing on every machine. A screenshot is colour-managed: Chrome converts
+    // the framebuffer into the DISPLAY's profile, so the same magenta comes back
+    // as different bytes on a wide-gamut laptop than on an sRGB monitor, and a
+    // constant computed from the paint model matches neither. Measured here:
+    // a fill of (51,102,255) under a 20% white overlay composites to
+    // (92,133,255) and was read back as (101,132,247).
+    //
+    // It also settles a disagreement between our two profiles: `macos-embedded`
+    // samples the renderer's own buffer through `crystalSampleRendererPixel`, so
+    // it never had this transform. Without the flag the two targets read the
+    // same paint as different colours, and a spec asserting one constant on
+    // both could only ever be right on one of them.
+    args: ['--window-size=1200,800', '--force-color-profile=srgb'],
   },
 } satisfies WebdriverIO.Capabilities;
 export const session = composeSessionConfig({ remote, capabilities });

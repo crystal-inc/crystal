@@ -1,7 +1,6 @@
 @import 'tailwindcss';
 @source "../";
 @source "../../node_modules/@repo/ui-kit/src";
-@source "../../node_modules/@repo/ai/src/devPanel";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -101,20 +100,32 @@
    document arriving underneath is seen rather than covered. `TitlebarSurface`
    opens the bar over exactly this band.
 
-   NO BLUR, and that is the point rather than an omission. A `backdrop-filter`
-   samples a neighbourhood, so at the bar's edge it reports content from BELOW
-   the edge — pulling a shape that has not arrived yet up into the tab while the
-   real pixels just under the bar stay empty. The result is a dark smear, a
-   light gap and then the shape: three bands where there should be one
-   continuous surface. What is painted here instead is the document itself,
-   given way to by the tab's own colour, so the two are the same image and there
-   is nothing for a seam to form between. */
+   The centre itself never filters: doing that samples below the tab and creates
+   a seam across the canvas. A separate 10px band owns the small glass transition
+   and therefore cannot affect any content that has not entered the tab. */
 .page-tab-connected-surface {
   background-image: linear-gradient(
     to bottom,
     var(--page-tab-connected-bg) calc(100% - 11px),
     transparent
   );
+}
+
+/* Historical tab glass: six pixels of deliberately quiet blur, fading back to
+   the sharp renderer at the work-surface join. The element carrying this rule
+   is only 10px high and spans only the tab plus its shoulders. */
+.page-tab-connected-blur-band {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  mask-image: linear-gradient(to top, transparent, #000 6px);
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 6px);
+}
+
+/* WKWebView cannot sample the Metal sibling below it. Once the native backing
+   surface is ready, avoid paying for a CSS filter that has no valid backdrop. */
+[data-native-toolbar-glass-mode] .page-tab-connected-blur-band {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* A shoulder is the canvas reaching out from under the tab, so it gives way on
@@ -380,7 +391,7 @@
  * Single source of truth for the "selected toolbar tool" look. Reuse
  * wherever a control surface should communicate "active, primary action":
  * toolbar buttons (Button.tsx, Menu.tsx), status badges (SetRow Active),
- * variable-set selection chip, etc. Apply class `primary-pill` to swap a
+ * Token Set selection chip, etc. Apply class `primary-pill` to swap a
  * 3-line inline style for a single token.
  */
 .primary-pill {

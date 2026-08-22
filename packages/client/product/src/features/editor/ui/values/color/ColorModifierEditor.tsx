@@ -10,13 +10,13 @@ import {
   containsReference,
   type ColorModifier,
   type ColorSpace,
-} from '@repo/engine/variables';
+} from '@repo/engine/tokens';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ColorSwatch } from '@repo/ui-kit/color';
 import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
 import { cn } from '@repo/ui-kit/utils/cn';
-import { VariableInput } from '@/features/editor/ui/values/VariableInput';
-import { VARIABLE_PICKER_COLOR_PICKER_STACKING } from '@/shared/overlays/stacking';
+import { TokenInput } from '@/features/editor/ui/values/TokenInput';
+import { TOKEN_PICKER_COLOR_PICKER_STACKING } from '@/shared/overlays/stacking';
 import {
   EditorColorPickerPopover,
   RGBA_COLOR_PICKER,
@@ -86,10 +86,10 @@ export function ColorModifierEditor({
 
       <label className={MODIFIER_FIELD_CLASS_NAME}>
         <span className='text-[var(--foreground-muted)]'>Amount</span>
-        <VariableInput
+        <TokenInput
           {...bindings}
           aria-invalid={error !== null || undefined}
-          title={error ?? 'Amount — number 0–1 or {variable} reference'}
+          title={error ?? 'Amount — number 0–1 or {token} reference'}
           className={cn(
             'w-full bg-[var(--panel-bg)] text-right',
             error && 'ring-1 ring-danger/60 focus:ring-danger',
@@ -120,7 +120,7 @@ export function ColorModifierEditor({
 // ---------------------------------------------------------------------------
 
 /**
- * Accepts a literal number in [0, 1] or a `{variable}`/`$variable` reference.
+ * Accepts a literal number in [0, 1] or a `{token}`/`$token` reference.
  * Engine resolves the source string later — the picker only needs to confirm
  * shape so we don't store junk like "abc" as the modifier amount.
  */
@@ -133,7 +133,7 @@ function parseAmount(input: string): ParseResult<string> {
     return { ok: true, value: trimmed };
   return {
     ok: false,
-    error: 'Expected a number in 0–1 or a {variable} reference',
+    error: 'Expected a number in 0–1 or a {token} reference',
   };
 }
 
@@ -179,9 +179,9 @@ function MixWithField({
           capabilities={RGBA_COLOR_PICKER}
           onChange={handleChange}
           onClose={() => setAnchorElement(null)}
-          // The modifier editor lives inside the variable-picker popover, so
+          // The modifier editor lives inside the token-picker popover, so
           // this nested picker must stay above its owning overlay.
-          stacking={VARIABLE_PICKER_COLOR_PICKER_STACKING}
+          stacking={TOKEN_PICKER_COLOR_PICKER_STACKING}
         />
       )}
     </label>

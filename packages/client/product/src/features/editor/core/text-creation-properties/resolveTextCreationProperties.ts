@@ -34,12 +34,12 @@ export interface ActiveTextEditorSource {
 export interface ResolveTextCreationPropertiesInput {
   readonly nodes: readonly BaseNode[];
   readonly activeEditor?: ActiveTextEditorSource;
-  readonly isVariableResolvable?: (reference: string) => boolean;
+  readonly isTokenResolvable?: (reference: string) => boolean;
 }
 
 interface Candidate {
   readonly value: TextCreationProperties;
-  readonly variableRefs: Readonly<
+  readonly tokenRefs: Readonly<
     Record<TextCreationPropertyField, string | null>
   >;
 }
@@ -52,20 +52,20 @@ function sourceFor(
   sources: ReadonlyMap<string, TextMarkSource>,
   key: string,
   fallback: unknown,
-  isVariableResolvable: ResolveTextCreationPropertiesInput['isVariableResolvable'],
-): { readonly value: unknown; readonly variableRef: string | null } | null {
+  isTokenResolvable: ResolveTextCreationPropertiesInput['isTokenResolvable'],
+): { readonly value: unknown; readonly tokenRef: string | null } | null {
   const source = sources.get(key);
-  const variableRef = source?.variableRef ?? null;
-  if (variableRef !== null) {
+  const tokenRef = source?.tokenRef ?? null;
+  if (tokenRef !== null) {
     try {
-      if (isVariableResolvable?.(variableRef) !== true) return null;
+      if (isTokenResolvable?.(tokenRef) !== true) return null;
     } catch {
       return null;
     }
   }
   return {
     value: source?.value ?? fallback,
-    variableRef,
+    tokenRef,
   };
 }
 
@@ -73,7 +73,7 @@ function buildCandidate(
   marks: readonly Mark[],
   horizontalAlignment: unknown,
   verticalAlignment: unknown,
-  isVariableResolvable: ResolveTextCreationPropertiesInput['isVariableResolvable'],
+  isTokenResolvable: ResolveTextCreationPropertiesInput['isTokenResolvable'],
 ): CandidateResult {
   const parsedHorizontalAlignment =
     TEXT_CREATION_PROPERTY_FIELD_CONFIG.horizontalAlignment.parse(
@@ -92,31 +92,31 @@ function buildCandidate(
     sources,
     'fontFamily',
     DEFAULT_TEXT_CREATION_PROPERTIES.fontFamily,
-    isVariableResolvable,
+    isTokenResolvable,
   );
   const fontWeight = sourceFor(
     sources,
     'fontWeight',
     DEFAULT_TEXT_CREATION_PROPERTIES.fontWeight,
-    isVariableResolvable,
+    isTokenResolvable,
   );
   const fontSize = sourceFor(
     sources,
     'fontSize',
     DEFAULT_TEXT_CREATION_PROPERTIES.fontSize,
-    isVariableResolvable,
+    isTokenResolvable,
   );
   const lineHeight = sourceFor(
     sources,
     'lineHeight',
     DEFAULT_TEXT_CREATION_PROPERTIES.lineHeight,
-    isVariableResolvable,
+    isTokenResolvable,
   );
   const letterSpacing = sourceFor(
     sources,
     'letterSpacing',
     DEFAULT_TEXT_CREATION_PROPERTIES.letterSpacing,
-    isVariableResolvable,
+    isTokenResolvable,
   );
   if (
     !fontFamily ||
@@ -166,12 +166,12 @@ function buildCandidate(
         horizontalAlignment: parsedHorizontalAlignment,
         verticalAlignment: parsedVerticalAlignment,
       },
-      variableRefs: {
-        fontFamily: fontFamily.variableRef,
-        fontWeight: fontWeight.variableRef,
-        fontSize: fontSize.variableRef,
-        lineHeight: lineHeight.variableRef,
-        letterSpacing: letterSpacing.variableRef,
+      tokenRefs: {
+        fontFamily: fontFamily.tokenRef,
+        fontWeight: fontWeight.tokenRef,
+        fontSize: fontSize.tokenRef,
+        lineHeight: lineHeight.tokenRef,
+        letterSpacing: letterSpacing.tokenRef,
         horizontalAlignment: null,
         verticalAlignment: null,
       },
@@ -182,7 +182,7 @@ function buildCandidate(
 function candidatesEqual(left: Candidate, right: Candidate): boolean {
   return TEXT_CREATION_PROPERTY_FIELDS.every(
     (field) =>
-      left.variableRefs[field] === right.variableRefs[field] &&
+      left.tokenRefs[field] === right.tokenRefs[field] &&
       TEXT_CREATION_PROPERTY_FIELD_CONFIG[field].equals(
         left.value[field],
         right.value[field],
@@ -201,7 +201,7 @@ function paragraphAlignmentAt(doc: PMNode, pos: number): unknown {
 export function resolveTextCreationProperties({
   nodes,
   activeEditor,
-  isVariableResolvable,
+  isTokenResolvable,
 }: ResolveTextCreationPropertiesInput): TextCreationPropertiesResolution {
   const textNodes = nodes.filter(
     (
@@ -227,7 +227,7 @@ export function resolveTextCreationProperties({
       marks,
       horizontalAlignment,
       verticalAlignment,
-      isVariableResolvable,
+      isTokenResolvable,
     );
     if (candidate.status === 'unresolvable') {
       failure = 'unresolvable';

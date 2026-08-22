@@ -6,7 +6,7 @@ const include = ['__tests__/**/*.test.{ts,tsx}'];
 const typesInclude = ['__tests__/**/*.types.test.ts'];
 // Every project sets its own `exclude`, which REPLACES vitest's default rather
 // than extending it — so the node_modules skip has to be restated. Without it
-// the symlinked workspace deps (`@repo/ui-kit`, `@repo/ai`) get collected and
+// symlinked workspace dependencies get collected and
 // their suites run here, under this package's setup files.
 const excludeVendor = ['**/node_modules/**', '**/dist/**'];
 const aliasResolve = {

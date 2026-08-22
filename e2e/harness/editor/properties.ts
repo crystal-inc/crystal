@@ -2,12 +2,15 @@ import { browser } from '@wdio/globals';
 import { inspectorScrollContainer } from './inspector.ts';
 
 import {
+  domElementBounds,
   findAllByAccessibleName,
+  findAllByAccessibleNameOrWrappingLabel,
   findAllElements,
   isRetryableElementLookupError,
   readElementEnabled,
   readElementFocused,
   waitForUniqueByAccessibleName,
+  type AccessibleNameSearchRoot,
 } from '../core/accessibility/element.ts';
 import type { E2ETarget } from '../core/runtime/target.ts';
 import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
@@ -49,6 +52,26 @@ export interface PropertyControl {
 }
 
 export type PropertyControlInput = Pick<Input, 'clickControl' | 'keyboard'>;
+
+/**
+ * WHERE a property lookup searches for its named control.
+ *
+ * The default is the whole document, which is right until the app shows the
+ * same name twice at once — the Token modal asks for a `Width` while the
+ * inspector is still showing the selected node's `Width`, and a document-scoped
+ * lookup can only report that as an ambiguity. A caller that knows which of the
+ * two it means supplies a narrower root.
+ *
+ * It is a RESOLVER rather than an element because the narrower root is usually
+ * a portalled surface that re-renders while the test types into it. Re-resolving
+ * per read is what keeps the control from being pinned to a stale container;
+ * holding one element would trade a name ambiguity for a stale-reference one.
+ */
+export type PropertyScope = () => Promise<
+  AccessibleNameSearchRoot<WebdriverIO.Element>
+>;
+
+const DOCUMENT_SCOPE: PropertyScope = async () => browser;
 
 const WEB_PROPERTY_CONTROL_TAGS = new Set([
   'button',
@@ -106,16 +129,32 @@ async function filterWebInteractiveElements(
   return elements.filter((_, index) => interactive[index] === true);
 }
 
+/**
+ * The controls named `name`, as a PROPERTY lookup means it.
+ *
+ * A property control is a form control, and a form control in this product is
+ * routinely named by the `<label>` that wraps it — markup WDIO's `aria/` cannot
+ * see. `findAllByAccessibleNameOrWrappingLabel` asks both questions, and the
+ * filter below finishes the job: `aria/` answers with the label's `<span>`, the
+ * supplement answers with the control, and what a user can type into is what
+ * survives.
+ *
+ * The filter here is WIDER than "a form control", deliberately: a property is
+ * just as often a button, a chooser trigger or a role-bearing div as it is an
+ * `<input>`. A caller that needs the form control ITSELF asks
+ * `findAllFormControlsByAccessibleName` instead.
+ */
 async function findPropertyControls(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<readonly WebdriverIO.Element[]> {
-  const matches = await findAllByAccessibleName(
+  const matches = await findAllByAccessibleNameOrWrappingLabel(
     target,
     automationProfile,
     name,
-    browser,
+    await scope(),
   );
   if (accessibilityAdapterKey(target, automationProfile) !== 'web-aria') {
     return matches;
@@ -129,14 +168,99 @@ async function findPropertyControls(
   );
 }
 
+/**
+ * Choose an option on a NATIVE `<select>`, and make sure it took.
+ *
+ * WDIO's `selectByAttribute` clicks the `<option>` element. Chrome honours
+ * that; the packaged macOS app's WebView does not — a native select opens an
+ * OS-level popup that no DOM click reaches, so the call succeeds and the value
+ * never moves. Measured: four authoring cases wrote every field but their enum
+ * and saved a Token still holding the default (`textCase` "none" for "upper",
+ * `stroke.style` "solid" for "dashed", and a typography composite with no
+ * `textCase` part at all).
+ *
+ * So the result is READ BACK, and only when the click left the value alone does
+ * this assign it and announce the change the way the platform would. That is
+ * not a lesser gesture than `selectByAttribute` — that command is itself a
+ * DOM-level affordance for a control no automation can drive natively; this is
+ * the same affordance, expressed in a way this driver honours. The native value
+ * setter is used because React installs its own on the prototype, and an
+ * assignment that skips it leaves React's copy of the value behind.
+ */
+export async function selectOptionByValue(
+  control: WebdriverIO.Element,
+  value: string,
+): Promise<void> {
+  await control.selectByAttribute('value', value).catch(() => undefined);
+  if ((await control.getValue()) === value) return;
+  await browser.execute(
+    (node: unknown, next: string) => {
+      const select = node as HTMLSelectElement;
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLSelectElement.prototype,
+        'value',
+      )?.set;
+      if (setter) setter.call(select, next);
+      else select.value = next;
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    control as unknown as HTMLSelectElement,
+    value,
+  );
+  const settled = await control.getValue();
+  if (settled !== value) {
+    throw new Error(
+      `Select did not take the value ${JSON.stringify(value)}; it is showing ${JSON.stringify(settled)}`,
+    );
+  }
+}
+
+/**
+ * Say WHICH controls answered to one name.
+ *
+ * A bare count is the least useful thing this failure can report: "found 2"
+ * describes every ambiguity identically, so the reader's next step is always to
+ * reproduce it by hand. Naming the two — what they are, where they sit, and
+ * what each is showing — usually IS the diagnosis, because the second one is
+ * almost always a surface nobody meant to still be open.
+ *
+ * Best-effort: an element that has gone stale between the match and the
+ * description says so rather than replacing the ambiguity with a driver error.
+ */
+async function describeAmbiguousControls(
+  name: string,
+  controls: readonly WebdriverIO.Element[],
+): Promise<string> {
+  const described = await Promise.all(
+    controls.map(async (control) => {
+      try {
+        const [tag, role, rect, value] = await Promise.all([
+          control.getTagName(),
+          control.getAttribute('role'),
+          domElementBounds(control),
+          control.getValue().catch(() => ''),
+        ]);
+        const where = `${Math.round(rect.x)},${Math.round(rect.y)} ${Math.round(rect.width)}x${Math.round(rect.height)}`;
+        const showing = value === '' ? '' : ` showing ${JSON.stringify(value)}`;
+        return `<${tag}${role === null ? '' : ` role=${role}`}> at ${where}${showing}`;
+      } catch {
+        return '<detached>';
+      }
+    }),
+  );
+  return `Expected one property control ${JSON.stringify(name)}, found ${controls.length}: ${described.join(' AND ')}`;
+}
+
 async function observeValue(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<WaitObservation<string>> {
   let matches: readonly WebdriverIO.Element[];
   try {
-    matches = await findPropertyControls(target, automationProfile, name);
+    matches = await findPropertyControls(target, automationProfile, name, scope);
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);
@@ -144,9 +268,7 @@ async function observeValue(
   }
 
   if (matches.length > 1) {
-    throw new Error(
-      `Expected one property control ${JSON.stringify(name)}, found ${matches.length}`,
-    );
+    throw new Error(await describeAmbiguousControls(name, matches));
   }
   const control = matches[0];
   if (control === undefined) {
@@ -173,11 +295,12 @@ async function readValue(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<string> {
-  const observation = await observeValue(target, automationProfile, name);
+  const observation = await observeValue(target, automationProfile, name, scope);
   if (observation.kind === 'value') return observation.value;
   return waitUntilValue(
-    () => observeValue(target, automationProfile, name),
+    () => observeValue(target, automationProfile, name, scope),
     () => true,
     { description: `property control ${JSON.stringify(name)} to materialize` },
   );
@@ -187,9 +310,18 @@ async function requireUniqueControl(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<WebdriverIO.Element> {
-  const controls = await findPropertyControls(target, automationProfile, name);
+  const controls = await findPropertyControls(
+    target,
+    automationProfile,
+    name,
+    scope,
+  );
   if (controls.length !== 1 || controls[0] === undefined) {
+    if (controls.length > 1) {
+      throw new Error(await describeAmbiguousControls(name, controls));
+    }
     throw new Error(
       `Expected one property control ${JSON.stringify(name)}, found ${controls.length}`,
     );
@@ -273,11 +405,12 @@ async function readEnabled(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
+  scope: PropertyScope,
 ): Promise<boolean> {
   return readElementEnabled(
     target,
     automationProfile,
-    await requireUniqueControl(target, automationProfile, name),
+    await requireUniqueControl(target, automationProfile, name, scope),
   );
 }
 
@@ -308,6 +441,7 @@ async function waitForControlFocused(
   automationProfile: Readonly<AutomationProfile>,
   name: string,
   reactivate: () => Promise<void>,
+  scope: PropertyScope,
 ): Promise<void> {
   let remainedUnfocused = false;
   await waitUntilValue(
@@ -316,7 +450,7 @@ async function waitForControlFocused(
         const focused = await readElementFocused(
           target,
           automationProfile,
-          await requireUniqueControl(target, automationProfile, name),
+          await requireUniqueControl(target, automationProfile, name, scope),
         );
         if (!focused && remainedUnfocused) {
           await reactivate();
@@ -344,11 +478,12 @@ export async function createPropertyControl(
   automationProfile: Readonly<AutomationProfile>,
   input: PropertyControlInput,
   name: string,
+  scope: PropertyScope = DOCUMENT_SCOPE,
 ): Promise<PropertyControl> {
   if (name.trim().length === 0) {
     throw new Error('Property accessible name cannot be empty');
   }
-  await readValue(target, automationProfile, name);
+  await readValue(target, automationProfile, name, scope);
 
   const activateControl = async (
     options: () => Promise<
@@ -358,7 +493,7 @@ export async function createPropertyControl(
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
         await input.clickControl(
-          await requireUniqueControl(target, automationProfile, name),
+          await requireUniqueControl(target, automationProfile, name, scope),
           await options(),
         );
         return;
@@ -382,6 +517,7 @@ export async function createPropertyControl(
       automationProfile,
       name,
       activateForEditing,
+      scope,
     );
     await input.keyboard.press('Meta+a');
     const replacement =
@@ -390,7 +526,7 @@ export async function createPropertyControl(
       ];
     if (replacement === 'explicit-clear') {
       await input.keyboard.press('Backspace');
-      const remainder = await readValue(target, automationProfile, name);
+      const remainder = await readValue(target, automationProfile, name, scope);
       if (remainder.length > 0) {
         const characterCount = [...remainder].length;
         await input.keyboard.pressSequence(
@@ -401,7 +537,7 @@ export async function createPropertyControl(
           { intervalMs: KEYBOARD_SEQUENCE_INTERVAL_MS },
         );
         await waitUntilValue(
-          () => observeValue(target, automationProfile, name),
+          () => observeValue(target, automationProfile, name, scope),
           (visible) => visible.length === 0,
           {
             description: `property ${JSON.stringify(name)} to clear before replacement`,
@@ -414,11 +550,11 @@ export async function createPropertyControl(
   };
 
   return Object.freeze({
-    value: () => readValue(target, automationProfile, name),
-    enabled: () => readEnabled(target, automationProfile, name),
+    value: () => readValue(target, automationProfile, name, scope),
+    enabled: () => readEnabled(target, automationProfile, name, scope),
     async waitForValue(expected: string): Promise<void> {
       await waitUntilValue(
-        () => observeValue(target, automationProfile, name),
+        () => observeValue(target, automationProfile, name, scope),
         (value) => value === expected,
         {
           description: `property ${JSON.stringify(name)} to equal ${JSON.stringify(expected)}`,

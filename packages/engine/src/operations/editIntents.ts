@@ -7,8 +7,10 @@ import { propertyTargetKey } from '../nodes/propertySchema/accessors';
 import type { CollectionItem, CollectionKey } from '../scene/SceneGraphLike';
 import type { ComponentVariantAddress } from '../scene/ComponentIndexReader';
 import { sceneTargetKey, type SceneTarget } from '../scene/targets';
-import type { BindingTarget } from '../variables/binding/targets';
-import { bindingTargetKey } from '../variables/binding/targets';
+import {
+  bindingTargetKey,
+  type BindingTarget,
+} from '../tokens/binding/targets';
 import type { ValueSource } from '../nodes/types';
 
 export type StructurePropertyTarget =

@@ -1,0 +1,64 @@
+/**
+ * Dimension-family resolution: every type × every unit case must produce
+ * the same px number. Coverage matrix sourced from `_dimensionCases.ts`
+ * — keep new cases there so every layer (primitive, composite, write-back,
+ * UI integration) tests the same matrix.
+ */
+import { describe, expect, it } from 'vitest';
+import { resolveTokenValue as resolveTokenValueResult } from '../../../src/tokens/resolution';
+import { validateTokenValue } from '../../../src/tokens/validation';
+import { parseSource } from '../../../src/tokens/source/parseSource';
+import { parseLiteral } from '../../../src/tokens/source/literalParsers';
+import type { TokenValue, Token } from '../../../src/tokens/types';
+import { DIMENSION_CASES, DIMENSION_FAMILY } from '../_dimensionCases';
+import { resolvedValue } from './_resultTestUtils';
+
+const resolveTokenValue = (...args: Parameters<typeof resolveTokenValueResult>) =>
+  resolvedValue(resolveTokenValueResult(...args));
+
+describe('dimension-family resolution → px number', () => {
+  for (const type of DIMENSION_FAMILY) {
+    describe(type, () => {
+      for (const { source, expectedPx } of DIMENSION_CASES) {
+        it(`"${source}" resolves to ${expectedPx}`, () => {
+          const value = { type, source } as TokenValue;
+          expect(resolveTokenValue(value, type, new Map())).toBe(expectedPx);
+        });
+      }
+    });
+  }
+});
+describe('dimension-family parse + validation round-trip', () => {
+  for (const { source } of DIMENSION_CASES) {
+    it(`"${source}" parses as a dimension literal`, () => {
+      expect(parseLiteral(source, 'sizing')?.type).toBe('dimension');
+    });
+
+    it(`parseSource("${source}", 'sizing') is a literal`, () => {
+      expect(parseSource(source, 'sizing')).toMatchObject({ kind: 'literal' });
+    });
+
+    it(`validateTokenValue('sizing', { source: "${source}" }) ok`, () => {
+      expect(validateTokenValue('sizing', { type: 'sizing', source }).ok).toBe(true);
+    });
+  }
+});
+
+describe('dimension reference resolution (unit must propagate)', () => {
+  for (const { source, expectedPx } of DIMENSION_CASES) {
+    it(`reference to a sizing token "${source}" resolves to ${expectedPx}`, () => {
+      const ctx = new Map<string, Token>([
+        ['size', { name: 'size', type: 'sizing', value: { type: 'sizing', source } }],
+      ]);
+      expect(resolveTokenValue({ type: 'sizing', source: '{size}' }, 'sizing', ctx)).toBe(expectedPx);
+      expect(resolveTokenValue({ type: 'sizing', source: '$size' }, 'sizing', ctx)).toBe(expectedPx);
+    });
+  }
+
+  it('expression on a "1rem" reference produces a px number', () => {
+    const ctx = new Map<string, Token>([
+      ['base', { name: 'base', type: 'sizing', value: { type: 'sizing', source: '1rem' } }],
+    ]);
+    expect(resolveTokenValue({ type: 'sizing', source: '{base} * 2' }, 'sizing', ctx)).toBe(32);
+  });
+});

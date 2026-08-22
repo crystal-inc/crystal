@@ -32,9 +32,9 @@ async function seedProperties(
 
 async function expectStickyBindingsRemoved(harness: Harness): Promise<void> {
   for (const property of [
-    'Variable binding: Size',
-    'Variable binding: Line height',
-    'Variable binding: Letter spacing',
+    'Token binding: Size',
+    'Token binding: Line height',
+    'Token binding: Letter spacing',
   ]) {
     expect(await (await harness.editor.property(property)).value()).toBe(
       'unbound',
@@ -43,10 +43,10 @@ async function expectStickyBindingsRemoved(harness: Harness): Promise<void> {
 }
 
 describe('editor text creation properties — bindings and exclusions', () => {
-  it('TXT-DEF-025 — resolves one uniform variable source and creates raw properties', async () => {
+  it('TXT-DEF-025 — resolves one uniform token source and creates raw properties', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
-      await enterTextFixture(harness, TEXT_FIXTURE.variable);
+      await enterTextFixture(harness, TEXT_FIXTURE.token);
 
       await createTextAndExpectProperties(harness, withFontSize(50), {
         slot: 'primary',
@@ -57,8 +57,8 @@ describe('editor text creation properties — bindings and exclusions', () => {
   });
 
   for (const fixture of [
-    TEXT_FIXTURE.differentVariablesSame50,
-    TEXT_FIXTURE.variableAndLiteral50,
+    TEXT_FIXTURE.differentTokensSame50,
+    TEXT_FIXTURE.tokenAndLiteral50,
   ]) {
     it(`TXT-DEF-026 — treats ${fixture} as mixed provenance even when resolved values match`, async () => {
       await runTextCreationCase(async (harness) => {
@@ -74,11 +74,11 @@ describe('editor text creation properties — bindings and exclusions', () => {
     });
   }
 
-  it('TXT-DEF-027 — an unresolvable variable preserves the previous complete snapshot', async () => {
+  it('TXT-DEF-027 — an unresolvable token preserves the previous complete snapshot', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await seedProperties(harness, TEXT_FIXTURE.bold30);
-      await enterTextFixture(harness, TEXT_FIXTURE.unresolvableVariable);
+      await enterTextFixture(harness, TEXT_FIXTURE.unresolvableToken);
 
       await createTextAndExpectProperties(harness, BOLD_30_TEXT_PROPERTIES, {
         slot: 'primary',
@@ -87,7 +87,7 @@ describe('editor text creation properties — bindings and exclusions', () => {
     });
   });
 
-  it('TXT-DEF-028 — resolves a typography variable to the seven raw creation fields', async () => {
+  it('TXT-DEF-028 — resolves a typography token to the seven raw creation fields', async () => {
     await runTextCreationCase(async (harness) => {
       await prepareIndependentTextCase(harness);
       await enterTextFixture(harness, TEXT_FIXTURE.typography);

@@ -37,6 +37,35 @@ export function AppShellWorkSurfaceFrame({
   topInset = 0,
   ...props
 }: WorkSurfaceFrameProps) {
+  const topSeam =
+    topExtension && topExtensionColor
+      ? (() => {
+          const seamLeft = leftInset + WORK_SURFACE_CORNER_RADIUS;
+          const seamRight =
+            topExtension.frameWidth -
+            WORK_SURFACE_GUTTER -
+            WORK_SURFACE_CORNER_RADIUS;
+          const openingLeft = topExtension.left - topExtension.shoulderRadius;
+          const openingRight =
+            topExtension.left +
+            topExtension.width +
+            topExtension.shoulderRadius;
+
+          return [
+            {
+              side: 'left',
+              left: seamLeft,
+              width: Math.max(0, openingLeft - seamLeft),
+            },
+            {
+              side: 'right',
+              left: openingRight,
+              width: Math.max(0, seamRight - openingRight),
+            },
+          ] as const;
+        })()
+      : [];
+
   return (
     <div
       ref={frameRef}
@@ -49,22 +78,26 @@ export function AppShellWorkSurfaceFrame({
       style={{ ...style, pointerEvents: 'none' }}
     >
       <WorkSurfaceDecorations leftInset={leftInset} topInset={topInset} />
-      {topExtension && topExtensionColor ? (
-        <div
-          aria-hidden='true'
-          data-work-surface-frame-top-seam=''
-          style={{
-            position: 'absolute',
-            top: topInset - 1,
-            right: WORK_SURFACE_GUTTER + WORK_SURFACE_CORNER_RADIUS,
-            left: leftInset + WORK_SURFACE_CORNER_RADIUS,
-            height: 2,
-            backgroundColor: topExtensionColor,
-            pointerEvents: 'none',
-            zIndex: APP_SHELL_FOREGROUND_Z_INDEX - 1,
-          }}
-        />
-      ) : null}
+      {topSeam.map(({ side, left, width }) =>
+        width > 0 ? (
+          <div
+            key={side}
+            aria-hidden='true'
+            data-work-surface-frame-top-seam=''
+            data-work-surface-frame-top-seam-side={side}
+            style={{
+              position: 'absolute',
+              top: topInset - 1,
+              left,
+              width,
+              height: 2,
+              backgroundColor: topExtensionColor,
+              pointerEvents: 'none',
+              zIndex: APP_SHELL_FOREGROUND_Z_INDEX - 1,
+            }}
+          />
+        ) : null,
+      )}
       <WorkSurfaceFrameShadow
         inset={shadow === 'inset'}
         leftInset={leftInset}

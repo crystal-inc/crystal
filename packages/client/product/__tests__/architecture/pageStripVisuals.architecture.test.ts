@@ -47,30 +47,76 @@ function tokenValue(block: Block, property: string): string {
     .trim();
 }
 
+function ruleDeclarations(selector: string): Map<string, string> {
+  const stylesheet = parse(styles, { context: 'stylesheet' });
+  if (stylesheet.type !== 'StyleSheet') {
+    throw new Error(`Expected a stylesheet, received ${stylesheet.type}`);
+  }
+  const rule = (stylesheet as StyleSheet).children
+    .toArray()
+    .find(
+      (node) =>
+        node.type === 'Rule' && generate(node.prelude).trim() === selector,
+    );
+  if (!rule || rule.type !== 'Rule') {
+    throw new Error(`Missing ${selector} rule in index.css`);
+  }
+  return new Map(
+    rule.block.children
+      .toArray()
+      .flatMap((node) =>
+        node.type === 'Declaration'
+          ? [
+              [
+                node.property,
+                generate(node.value).replace(/\s+/g, ' ').trim(),
+              ] as const,
+            ]
+          : [],
+      ),
+  );
+}
+
 const neutralMix = (percentage: number) =>
   `color-mix(in srgb, var(--foreground) ${percentage}%, transparent)`;
 
 describe('page-strip visual tokens', () => {
+  it('confines the legacy 6px blur to the connected tab bottom band', () => {
+    const band = ruleDeclarations('.page-tab-connected-blur-band');
+    expect(band.get('backdrop-filter')).toBe('blur(6px)');
+    expect(band.get('-webkit-backdrop-filter')).toBe('blur(6px)');
+    expect(band.get('mask-image')).toBe(
+      'linear-gradient(to top,transparent,#000 6px)',
+    );
+    expect(band.get('-webkit-mask-image')).toBe(
+      'linear-gradient(to top,transparent,#000 6px)',
+    );
+
+    const connected = ruleDeclarations('.page-tab-connected-surface');
+    expect(connected.has('backdrop-filter')).toBe(false);
+    expect(connected.has('-webkit-backdrop-filter')).toBe(false);
+  });
+
   it('reuses the SegmentedControl track and active-segment surfaces in both themes', () => {
-    for (const theme of [scopeBlock(':root'), scopeBlock('.dark')]) {
-      expect(tokenValue(theme, '--page-group-bg')).toBe(
+    for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
+      expect(tokenValue(tokenTheme, '--page-group-bg')).toBe(
         'var(--panel-input-bg)',
       );
-      expect(tokenValue(theme, '--page-tab-active-bg')).toBe('var(--panel-bg)');
-      expect(tokenValue(theme, '--page-tab-active-edge')).toBe(
+      expect(tokenValue(tokenTheme, '--page-tab-active-bg')).toBe('var(--panel-bg)');
+      expect(tokenValue(tokenTheme, '--page-tab-active-edge')).toBe(
         'var(--panel-border)',
       );
     }
   });
 
   it('keeps every interaction token neutral in both themes', () => {
-    for (const theme of [scopeBlock(':root'), scopeBlock('.dark')]) {
-      expect(tokenValue(theme, '--page-tab-hover-bg')).toBe(neutralMix(4));
-      expect(tokenValue(theme, '--page-tab-selected-bg')).toBe(neutralMix(7));
-      expect(tokenValue(theme, '--page-tab-selected-edge')).toBe(
+    for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
+      expect(tokenValue(tokenTheme, '--page-tab-hover-bg')).toBe(neutralMix(4));
+      expect(tokenValue(tokenTheme, '--page-tab-selected-bg')).toBe(neutralMix(7));
+      expect(tokenValue(tokenTheme, '--page-tab-selected-edge')).toBe(
         neutralMix(18),
       );
-      expect(tokenValue(theme, '--page-strip-feedback')).toBe(neutralMix(55));
+      expect(tokenValue(tokenTheme, '--page-strip-feedback')).toBe(neutralMix(55));
 
       for (const token of [
         '--page-group-bg',
@@ -81,7 +127,7 @@ describe('page-strip visual tokens', () => {
         '--page-tab-selected-edge',
         '--page-strip-feedback',
       ]) {
-        expect(tokenValue(theme, token)).not.toContain('--primary');
+        expect(tokenValue(tokenTheme, token)).not.toContain('--primary');
       }
     }
   });

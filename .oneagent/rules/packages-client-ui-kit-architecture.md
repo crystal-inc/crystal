@@ -25,7 +25,7 @@ src/
 │   ├── Button.tsx              — general button primitive
 │   ├── IconButton.tsx          — variant-aware icon button
 │   ├── ToolIconButton.tsx      — icon (+ optional label) button with active-indicator treatment: hover color, accent (+ optional icon fill); icon-only buttons also lift + show a dot, labelled ones mark active by accent alone (toolbar tools + left-rail nav)
-│   └── SectionAddButton.tsx    — the always-visible "+" on a section header, shared across the left panel (Pages, variable groups) and the right properties panel (Fill/Stroke/Effects)
+│   └── SectionAddButton.tsx    — the always-visible "+" on a section header, shared across the left panel (Pages, Token groups) and the right properties panel (Fill/Stroke/Effects)
 ├── containers/                 — glass morphism surfaces
 │   ├── Glass.tsx               — applies styling to child via cloneElement (no wrapper div)
 │   ├── GlassCard.tsx           — Glass + inset white inner card ("view-in-view"); self-contained glass border for standalone floating chrome
@@ -149,7 +149,7 @@ Generic controller for text inputs that need to validate before committing. Mirr
 
 ### Dialogs & popovers
 
-`Dialog` and `Popover` render through `FloatingPortal` and position via the overlay subsystem (Floating UI `autoUpdate` + the `overlayMiddleware` preset). `Popover` accepts an `HTMLElement` or `DOMRect` anchor; `ColorPickerPopover` passes a rect from the click target. The draggable `Dialog` variant is a non-modal movable panel (drag-bounds via `useDragBounds`); centered dialogs are modal. Both `Glass` and `Dialog` accept an `opacity` prop for when the surface needs to sit lighter on top of busy content (variable manager dialog uses `opacity={0.92}`).
+`Dialog` and `Popover` render through `FloatingPortal` and position via the overlay subsystem (Floating UI `autoUpdate` + the `overlayMiddleware` preset). `Popover` accepts an `HTMLElement` or `DOMRect` anchor; `ColorPickerPopover` passes a rect from the click target. The draggable `Dialog` variant is a non-modal movable panel (drag-bounds via `useDragBounds`); centered dialogs are modal. Both `Glass` and `Dialog` accept an `opacity` prop for when the surface needs to sit lighter on top of busy content (Token manager dialog uses `opacity={0.92}`).
 
 ## Overlay subsystem (`@repo/ui-kit/overlays`)
 

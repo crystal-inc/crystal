@@ -5,6 +5,7 @@ import {
   elementBounds,
   findAllElements,
   findUniqueByAccessibleName,
+  isRetryableElementLookupError,
   readAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../core/accessibility/element.ts';
@@ -13,7 +14,11 @@ import {
   waitForCanvasRoot,
 } from '../core/accessibility/canvasRoot.ts';
 import { readSerializedValue } from '../core/accessibility/serializedValue.ts';
-import { observedValue, waitUntilValue } from '../core/wait.ts';
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+} from '../core/wait.ts';
 import {
   getActiveHeldDragBounds,
   type PointerInput,
@@ -29,6 +34,8 @@ import {
 } from './pointerTarget.ts';
 import { createCanvasViewport, type CanvasViewport } from './viewport.ts';
 import {
+  channelDistance,
+  formatPixel,
   readCanvasPixel,
   readDominantCanvasPixel,
   type CanvasPixel,
@@ -47,6 +54,17 @@ const CENTER_SAMPLE_POINT = Object.freeze({ x: 0.5, y: 0.5 });
  * clears it immediately, and it bounds the origin drift too.
  */
 const HELD_CREATION_MIRROR_MAX_EDGE = 4;
+
+/**
+ * How far a sampled colour may sit from the expected one and still BE it.
+ *
+ * Six is the value this suite converged on independently in three spec files,
+ * each documenting it identically — "per-channel slack absorbing the renderer's
+ * own rounding, nothing more". It is deliberately the STRICT end of the range
+ * in use (5 … 12): a default must never quietly loosen a caller's standard, so
+ * a caller sampling across an antialiased edge, which wants 12, says so.
+ */
+const DEFAULT_PIXEL_TOLERANCE = 6;
 
 function samplePoint(value: CanvasSamplePoint | undefined): CanvasSamplePoint {
   const point = value ?? CENTER_SAMPLE_POINT;
@@ -290,6 +308,36 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
     options?: { at?: CanvasSamplePoint; padding?: number },
   ): Promise<CanvasPixel>;
   /**
+   * The colour the renderer settles on inside the named node — `nodePixel`
+   * sampled until it agrees, then returned.
+   *
+   * A panel readout and a painted frame are not the same event. Every other
+   * observation in the harness reads the MODEL, so it is true the moment the
+   * document changes; the canvas is repainted a frame or two later. Sampling
+   * once, straight after the panel settles, therefore catches the compositor
+   * mid-transition — measured, a fill crossing from `(92, 133, 255)` to
+   * `(255, 51, 255)` was read at `(235, 72, 247)`, about 88% of the way there.
+   * That is not a wrong colour, it is an early one, and the difference is a
+   * wait.
+   *
+   * The wait sits ABOVE the per-profile split inside `nodePixel` — a screenshot
+   * on web, a native renderer sample on `macos-embedded` — so both profiles
+   * settle by the same rule.
+   *
+   * `tolerance` is the per-channel slack (see the module's default). A colour
+   * that is genuinely wrong still fails as a wrong colour: the timeout names
+   * the node, what was expected, and the last pixel actually observed.
+   */
+  waitForNodePixel(
+    name: string,
+    expected: CanvasPixel,
+    options?: {
+      at?: CanvasSamplePoint;
+      padding?: number;
+      tolerance?: number;
+    },
+  ): Promise<CanvasPixel>;
+  /**
    * The rendered background colour of the visible canvas.
    *
    * HOW IT ARRIVES AT THAT COLOUR DIFFERS BY PROFILE, and a caller has to know
@@ -416,6 +464,39 @@ export function createEditorCanvas(
       return readCanvasPixel(
         await this.captureNodePng(name, options.padding),
         options.at,
+      );
+    },
+    async waitForNodePixel(
+      name: string,
+      expected: CanvasPixel,
+      options: {
+        at?: CanvasSamplePoint;
+        padding?: number;
+        tolerance?: number;
+      } = {},
+    ): Promise<CanvasPixel> {
+      const tolerance = options.tolerance ?? DEFAULT_PIXEL_TOLERANCE;
+      if (!Number.isFinite(tolerance) || tolerance < 0) {
+        throw new Error('Canvas pixel tolerance must be finite and non-negative');
+      }
+      const sample = { at: options.at, padding: options.padding };
+      return waitUntilValue(
+        async () => {
+          try {
+            return observedValue(await this.nodePixel(name, sample));
+          } catch (error: unknown) {
+            // The mirror can hand back a node reference that goes stale while
+            // the scene is repainting; that is the wait working, not a failure.
+            if (isRetryableElementLookupError(error)) {
+              return retryableObservation(error);
+            }
+            throw error;
+          }
+        },
+        (pixel) => channelDistance(pixel, expected) <= tolerance,
+        {
+          description: `node ${JSON.stringify(name)} to render ${formatPixel(expected)} within ${tolerance} per channel`,
+        },
       );
     },
     async canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel> {

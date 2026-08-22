@@ -37,9 +37,31 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
+vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
+  // This file is about where the shell puts its chrome. The Tokens module reads
+  // the Token store, which these tests deliberately do not stand up.
+  CanvasTokensModule: () => null,
+}));
+vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
+  // The canvas column reads the same store for itself now: a module with
+  // nothing to scale offers no rule, and only the Token store knows whether
+  // there is anything in it. An empty answer is the honest one for a shell
+  // with no document — everything else in the barrel stays real.
+  ...(await importOriginal<typeof import('@/features/tokens/shared/hooks')>()),
+  useActiveSetApplicableTokens: () => ({
+    setName: null,
+    tokens: [],
+    applicable: false,
+    emptyReason: 'no-sets' as const,
+  }),
+}));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
     children,
+  // The shell holds no document here, but chrome inside it reads the open
+  // workspace's identity to scope per-document preferences (the canvas
+  // column's module heights). Its id is all any of them needs.
+  useWorkspaceDoc: () => ({ id: 'workspace-1' }),
 }));
 
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({
@@ -59,6 +81,8 @@ vi.mock('@/features/editor/core/hooks', () => ({
   useInspectorContent: () => inspectorContent.current,
   usePages: () => ({ pages: [], activePageId: null }),
   useSceneRootIds: () => [],
+  useCanvasTokensRequested: () => false,
+  useCanvasTokensActions: () => ({ reveal: vi.fn(), dismiss: vi.fn() }),
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
@@ -85,8 +109,8 @@ vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
   PrimaryPropertiesPanel: () => <div>Inspector content</div>,
 }));
 
-vi.mock('@/features/variables/space', () => ({
-  VariablesSpace: () => <div>Variables content</div>,
+vi.mock('@/features/tokens/panel', () => ({
+  TokensView: () => <div>Tokens panel</div>,
 }));
 
 vi.mock('@/features/editor/templates/primary/TopBarPages', () => ({
@@ -100,26 +124,6 @@ vi.mock('@/features/editor/templates/primary/TopBarResources', () => ({
 vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => null,
 }));
-
-vi.mock('@/features/variables/mode-switcher/components/ModeSwitcher', () => ({
-  ModeSwitcher: () => null,
-}));
-
-vi.mock('@/features/variables/manager/components/VariableManager', () => ({
-  VariableManager: () => null,
-}));
-
-vi.mock(
-  '@/features/variables/manager/hooks/useVariableManagerVisibility',
-  () => ({
-    VariableManagerVisibilityProvider: ({
-      children,
-    }: {
-      children: React.ReactNode;
-    }) => children,
-    useVariableManagerVisibilityValue: () => ({}),
-  }),
-);
 
 afterEach(() => {
   cleanup();
@@ -224,11 +228,35 @@ describe('primary editor AppShell composition', () => {
     expect(surface?.contains(toolbar)).toBe(true);
     expect(centeringWrapper?.classList.contains('absolute')).toBe(true);
     expect(centeringWrapper?.classList.contains('fixed')).toBe(false);
+    // `inset-x-0`, not `left-0` plus a computed right: the rail spans the
+    // whole surface so the toolbar's centre is the canvas's centre and does
+    // not move when a floating panel opens.
     expect(centeringWrapper?.classList.contains('inset-x-0')).toBe(true);
     expect(centeringWrapper?.classList.contains('justify-center')).toBe(true);
     expect(centeringWrapper?.style.bottom).toBe(
       'calc(12px + var(--safe-bottom))',
     );
+  });
+
+  it('leaves the toolbar where it is when the inspector opens', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+    const rail = screen.getByText('Editor toolbar').parentElement
+      ?.parentElement as HTMLElement;
+
+    // The rail spans the whole surface, so the toolbar's centre is the canvas's
+    // centre. It used to stop where the inspector starts, which re-centred the
+    // chrome every time that panel opened — a control moving under the reader's
+    // hand because something elsewhere appeared.
+    expect(rail.style.right).toBe('');
+    expect(rail.className).toContain('inset-x-0');
+
+    await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
+
+    // And unchanged by the panel going away, which is the same statement read
+    // from the other end: nothing about the rail is a function of the panel.
+    expect(rail.style.right).toBe('');
+    expect(rail.className).toContain('inset-x-0');
   });
 
   it('keeps prompt entry off the canvas and leaves the toolbar column click-through', () => {
@@ -283,11 +311,11 @@ describe('primary editor AppShell composition', () => {
 
     expect(useNavigation).toHaveBeenCalledOnce();
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    expect(screen.getByRole('region', { name: 'Variables' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
-    expect(screen.queryByRole('region', { name: 'Variables' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
   it('keeps the canvas outside shell Main while shell controls remain interactive', async () => {
@@ -324,10 +352,8 @@ describe('primary editor AppShell composition', () => {
     });
     expect(surface?.contains(workspaceActions)).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    expect(
-      screen.getByRole('button', { name: 'Close Variables' }),
-    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(screen.getByRole('button', { name: 'Close Tokens' })).toBeTruthy();
   });
 
   it('overlays the inspector and keeps editor-only right controls available', () => {
@@ -432,8 +458,8 @@ describe('primary editor AppShell composition', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    const workSpace = screen.getByRole('region', { name: 'Variables' });
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    const workSpace = screen.getByRole('region', { name: 'Tokens' });
     const handles = within(workSpace).getAllByRole('separator', {
       name: 'Resize panel',
     });
@@ -446,10 +472,10 @@ describe('primary editor AppShell composition', () => {
     await user.keyboard('{End}');
     expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('900');
 
-    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(
-      within(screen.getByRole('region', { name: 'Variables' }))
+      within(screen.getByRole('region', { name: 'Tokens' }))
         .getByRole('separator', { name: 'Resize panel' })
         .getAttribute('aria-valuenow'),
     ).toBe('900');
@@ -458,8 +484,8 @@ describe('primary editor AppShell composition', () => {
   it('keeps pointer resizing interactive inside the transparent editor shell', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Variables' }));
-    const workSpace = screen.getByRole('region', { name: 'Variables' });
+    fireEvent.click(screen.getByRole('button', { name: 'Tokens' }));
+    const workSpace = screen.getByRole('region', { name: 'Tokens' });
     const resizeHandle = within(workSpace).getAllByRole('separator', {
       name: 'Resize panel',
     })[0];
@@ -469,6 +495,29 @@ describe('primary editor AppShell composition', () => {
     fireEvent.pointerUp(resizeHandle, { clientX: 500, pointerId: 1 });
 
     expect(resizeHandle?.getAttribute('aria-valuenow')).toBe('500');
+  });
+
+  it('removes the drag cursor layer if a resizing panel unmounts', () => {
+    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tokens' }));
+    const resizeHandle = within(
+      screen.getByRole('region', { name: 'Tokens' }),
+    ).getAllByRole('separator', { name: 'Resize panel' })[0]!;
+    resizeHandle.setPointerCapture = vi.fn();
+
+    fireEvent.pointerDown(resizeHandle, { clientX: 420, pointerId: 1 });
+
+    const cursorLayer = [
+      ...document.body.querySelectorAll<HTMLElement>('div'),
+    ].find((element) => element.style.cursor === 'col-resize');
+    expect(cursorLayer?.isConnected).toBe(true);
+    expect(document.body.style.cursor).toBe('');
+
+    view.unmount();
+
+    expect(cursorLayer?.isConnected).toBe(false);
+    expect(document.body.style.userSelect).toBe('');
   });
 
   it('keeps inspector resize state while the panel is collapsed', async () => {
@@ -503,8 +552,8 @@ describe('primary editor AppShell composition', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'Variables' }));
-    await user.click(screen.getByRole('button', { name: 'Close Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
 
     expect(

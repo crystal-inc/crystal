@@ -51,7 +51,7 @@ export interface TextValueRead {
 
 export interface TextMarkSource {
   readonly value: unknown;
-  readonly variableRef: string | null;
+  readonly tokenRef: string | null;
 }
 
 export interface ActiveTextValueSource {
@@ -83,13 +83,13 @@ export function readTextMarkSources(
 ): ReadonlyMap<string, TextMarkSource> {
   const sources = new Map<string, TextMarkSource>();
   for (const mark of marks) {
-    const variableRef =
-      typeof mark.attrs.variableRef === 'string'
-        ? mark.attrs.variableRef
+    const tokenRef =
+      typeof mark.attrs.tokenRef === 'string'
+        ? mark.attrs.tokenRef
         : null;
     sources.set(mark.type.name, {
       value: mark.attrs.value,
-      variableRef,
+      tokenRef,
     });
   }
   return sources;

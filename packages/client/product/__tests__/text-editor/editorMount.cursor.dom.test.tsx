@@ -445,7 +445,7 @@ describe('EditorMount — cursor + selection propagation', () => {
     const typingStyle = state.tr.setStoredMarks([
       textSchema.marks.fontSize.create({
         value: 30,
-        variableRef: null,
+        tokenRef: null,
       }),
     ]);
     const passiveYjsTyping = state.tr
@@ -489,7 +489,7 @@ describe('EditorMount — cursor + selection propagation', () => {
     const view = useTextEditMode.getState().mountedEditor!.view;
     const fontSize = textSchema.marks.fontSize.create({
       value: 30,
-      variableRef: null,
+      tokenRef: null,
     });
     view.dispatch(
       view.state.tr.addMark(
@@ -517,7 +517,7 @@ describe('EditorMount — cursor + selection propagation', () => {
     const view = useTextEditMode.getState().mountedEditor!.view;
     const fontSize = textSchema.marks.fontSize.create({
       value: 30,
-      variableRef: null,
+      tokenRef: null,
     });
     view.dispatch(
       view.state.tr.addMark(
@@ -630,7 +630,7 @@ describe('EditorMount — cursor + selection propagation', () => {
       view.state.tr.setStoredMarks([
         textSchema.marks.fontSize.create({
           value: 30,
-          variableRef: null,
+          tokenRef: null,
         }),
       ]),
     );
@@ -714,7 +714,7 @@ describe('EditorMount — engine-driven arrow navigation', () => {
         .setStoredMarks([
           textSchema.marks.fontSize.create({
             value: 16,
-            variableRef: null,
+            tokenRef: null,
           }),
         ]),
     );

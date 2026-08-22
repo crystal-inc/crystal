@@ -98,13 +98,13 @@ function requestWithMissingDefaultFont() {
     materialization: {
       snapshot,
       resources: createNativeSceneResourceBundle({
-        schemaVersion: 1,
+        schemaVersion: 2,
         fonts: [],
         images: [],
-        variableSets: [],
-        variableModes: [],
-        variableCollections: [],
-        activeVariableModes: [],
+        tokenSets: [],
+        themes: [],
+        themeGroups: [],
+        activeThemes: [],
       }),
       snapshotHash: hashNativeSceneSnapshot(snapshot),
     },
@@ -170,9 +170,9 @@ it('maps every collection diagnostic class with deterministic deduplication and 
   const input: SceneResourceCollectionDiagnosticV1[] = [
     {
       kind: 'missing-resource',
-      resourceKind: 'variable-set',
+      resourceKind: 'token-set',
       resourceId: 'set-b',
-      referencedBy: { kind: 'variable', id: 'source-a' },
+      referencedBy: { kind: 'token', id: 'source-a' },
     },
     {
       kind: 'missing-resource',
@@ -188,19 +188,19 @@ it('maps every collection diagnostic class with deterministic deduplication and 
     },
     {
       kind: 'missing-resource',
-      resourceKind: 'variable',
+      resourceKind: 'token',
       resourceId: 'color.a',
       referencedBy: { kind: 'node', id: 'node-b' },
     },
     {
       kind: 'missing-resource',
-      resourceKind: 'variable-mode',
+      resourceKind: 'theme',
       resourceId: 'mode-b',
-      referencedBy: { kind: 'variable-mode', id: 'mode-source' },
+      referencedBy: { kind: 'theme', id: 'mode-source' },
     },
     {
       kind: 'missing-resource',
-      resourceKind: 'variable-collection',
+      resourceKind: 'theme-group',
       resourceId: 'collection-b',
       referencedBy: { kind: 'node', id: 'node-a' },
     },
@@ -222,22 +222,22 @@ it('maps every collection diagnostic class with deterministic deduplication and 
     diagnostics: [
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:variable-collection:collection-b',
+        feature: 'missing-resource:theme-group:collection-b',
         nodeId: 'node-a',
       },
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:variable-mode:mode-b',
+        feature: 'missing-resource:theme:mode-b',
         nodeId: null,
       },
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:variable-set:set-b',
+        feature: 'missing-resource:token-set:set-b',
         nodeId: null,
       },
       {
         kind: 'lossy-rendering',
-        feature: 'missing-resource:variable:color.a',
+        feature: 'missing-resource:token:color.a',
         nodeId: 'node-b',
       },
     ],

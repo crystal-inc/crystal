@@ -71,6 +71,12 @@ export const AppShell = {
   TitlebarControls,
 } as const;
 
+export {
+  menuItemClassName,
+  MENU_ITEM_GLYPH_PX,
+  type MenuItemEmphasis,
+} from './menu/item/menuItemClassName';
+export { MENU_INDENT_PX } from './menu/MenuIndent';
 export { AppShellContext, useAppShellContext } from './context/AppShellContext';
 export type { AppShellContextValue } from './context/AppShellContext';
 export { appShellStorage } from './storage/appShellStorage';
@@ -80,4 +86,9 @@ export { useAppShellRightOverlayPanelController } from './hooks/useAppShellRight
 export { useAppShellRightTrackPanelController } from './hooks/useAppShellRightTrackPanelController';
 export { useAppShellWorkSpaceController } from './hooks/useAppShellWorkSpaceController';
 export * from './metrics';
+export {
+  CONTROL_TILE_CLASS,
+  CONTROL_TILE_ACTIVE_CLASS,
+  CONTROL_TILE_RESTING_CLASS,
+} from './controlTile';
 export type { WorkSurfaceTopExtension } from './components/work-surface-frame/contour';

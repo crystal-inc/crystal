@@ -7,7 +7,7 @@ import {
 } from "../../../src/operations/candidate/candidateOperation";
 import { candidateNode } from "./_fixtures";
 
-const variable = {
+const token = {
   name: "brand",
   type: "color" as const,
   value: { type: "color" as const, source: "#ff0000" },
@@ -62,7 +62,7 @@ function validOperations(): CandidateOperation[] {
       kind: "applyTextMark",
       nodeId: "node-1",
       range: { paragraphId: "p-1", from: 0, to: 5 },
-      mark: { type: "fontSize", value: 16, variableRef: null },
+      mark: { type: "fontSize", value: 16, tokenRef: null },
     },
     {
       kind: "applyParagraphAttr",
@@ -82,7 +82,7 @@ function validOperations(): CandidateOperation[] {
       componentId: "component-1",
     },
     {
-      kind: "applyVariable",
+      kind: "applyToken",
       nodeId: "node-1",
       binding: {
         setId: "set-1",
@@ -90,29 +90,29 @@ function validOperations(): CandidateOperation[] {
         target: { kind: "fill", fillKey: "fill-1", field: "paint" },
       },
     },
-    { kind: "createVariableSet", set: { id: "set-1", name: "theme" } },
+    { kind: "createTokenSet", set: { id: "set-1", name: "theme" } },
     {
-      kind: "setVariable",
-      variable: { setId: "set-1", path: "brand", definition: variable },
+      kind: "setToken",
+      token: { setId: "set-1", path: "brand", definition: token },
     },
     {
-      kind: "createVariableCollection",
-      collection: { id: "collection-1", name: "Theme" },
+      kind: "createThemeGroup",
+      themeGroup: { id: "collection-1", name: "Theme" },
     },
     {
-      kind: "addVariableMode",
-      collectionId: "collection-1",
-      mode: {
+      kind: "addTheme",
+      themeGroupId: "collection-1",
+      theme: {
         id: "mode-1",
         name: "Light",
-        group: "theme",
-        selectedSets: [{ setId: "set-1", status: "enabled" }],
+        groupId: "theme",
+        sets: [{ setId: "set-1", status: "enabled" }],
       },
     },
     {
-      kind: "setActiveVariableMode",
-      collectionId: "collection-1",
-      modeId: "mode-1",
+      kind: "setActiveTheme",
+      themeGroupId: "collection-1",
+      themeId: "mode-1",
     },
     {
       kind: "placeCandidateRoot",
@@ -164,6 +164,17 @@ const collectionCases = [
 ] as const;
 
 describe("CandidateOperation parser", () => {
+  it("accepts signed Paragraph Indent through the public candidate parser", () => {
+    const operation = {
+      kind: "applyParagraphAttr",
+      nodeId: "text-1",
+      paragraphId: "paragraph-1",
+      attr: { type: "paragraphIndent", value: -24 },
+    } as const;
+
+    expect(parseCandidateOperations([operation])).toEqual([operation]);
+  });
+
   it.each(collectionCases)(
     "accepts correlated $collection insert and update values",
     ({ collection, id, value, expectedSpecificValue }) => {
@@ -279,8 +290,8 @@ describe("CandidateOperation parser", () => {
     ).toBe(true);
     expect(
       Object.isFrozen(
-        (parsed[12] as Extract<CandidateOperation, { kind: "setVariable" }>)
-          .variable.definition,
+        (parsed[12] as Extract<CandidateOperation, { kind: "setToken" }>)
+          .token.definition,
       ),
     ).toBe(true);
     expect(() => {
@@ -292,16 +303,14 @@ describe("CandidateOperation parser", () => {
       ).node.components.transform.width = 99;
     }).toThrow();
     expect(() => {
-      // `Variable.name` is readonly in the type system; the assertion here is
+      // `Token.name` is readonly in the type system; the assertion here is
       // about the RUNTIME freeze, so cast to a mutable view to make the write.
       (
-        (parsed[12] as Extract<CandidateOperation, { kind: "setVariable" }>)
-          .variable.definition as { name: string }
+        (parsed[12] as Extract<CandidateOperation, { kind: "setToken" }>)
+          .token.definition as { name: string }
       ).name = "mutated";
     }).toThrow();
-    expect(
-      parsed[16],
-    ).toEqual({
+    expect(parsed[16]).toEqual({
       kind: "placeCandidateRoot",
       nodeId: "node-1",
       parentId: null,
@@ -483,11 +492,11 @@ describe("CandidateOperation parser", () => {
       },
     ],
     [
-      "applyVariable.binding.target",
+      "applyToken.binding.target",
       () => {
         const operation = validOperations()[10] as Extract<
           CandidateOperation,
-          { kind: "applyVariable" }
+          { kind: "applyToken" }
         >;
         return [
           {
@@ -501,62 +510,62 @@ describe("CandidateOperation parser", () => {
       },
     ],
     [
-      "createVariableSet.set",
+      "createTokenSet.set",
       () => {
         const operation = validOperations()[11] as Extract<
           CandidateOperation,
-          { kind: "createVariableSet" }
+          { kind: "createTokenSet" }
         >;
         return [{ ...operation, set: { ...operation.set, future: true } }];
       },
     ],
     [
-      "setVariable.variable.definition",
+      "setToken.token.definition",
       () => {
         const operation = validOperations()[12] as Extract<
           CandidateOperation,
-          { kind: "setVariable" }
+          { kind: "setToken" }
         >;
         return [
           {
             ...operation,
-            variable: {
-              ...operation.variable,
-              definition: { ...operation.variable.definition, future: true },
+            token: {
+              ...operation.token,
+              definition: { ...operation.token.definition, future: true },
             },
           },
         ];
       },
     ],
     [
-      "createVariableCollection.collection",
+      "createThemeGroup.themeGroup",
       () => {
         const operation = validOperations()[13] as Extract<
           CandidateOperation,
-          { kind: "createVariableCollection" }
+          { kind: "createThemeGroup" }
         >;
         return [
           {
             ...operation,
-            collection: { ...operation.collection, future: true },
+            collection: { ...operation.themeGroup, future: true },
           },
         ];
       },
     ],
     [
-      "addVariableMode.mode.selectedSets",
+      "addTheme.theme.sets",
       () => {
         const operation = validOperations()[14] as Extract<
           CandidateOperation,
-          { kind: "addVariableMode" }
+          { kind: "addTheme" }
         >;
         return [
           {
             ...operation,
             mode: {
-              ...operation.mode,
-              selectedSets: [
-                { ...operation.mode.selectedSets[0], future: true },
+              ...operation.theme,
+              sets: [
+                { ...operation.theme.sets[0], future: true },
               ],
             },
           },
@@ -610,7 +619,7 @@ describe("CandidateOperation parser", () => {
           kind: "applyTextMark",
           nodeId: "node-1",
           range: { paragraphId: "p-1", from: -1, to: 1 },
-          mark: { type: "fontSize", value: 16, variableRef: null },
+          mark: { type: "fontSize", value: 16, tokenRef: null },
         },
       ]),
     ).toThrow(/range|from/i);
@@ -643,13 +652,13 @@ describe("CandidateOperation parser", () => {
     expect(() =>
       parseCandidateOperations([
         {
-          kind: "addVariableMode",
-          collectionId: "collection-1",
-          mode: {
+          kind: "addTheme",
+          themeGroupId: "collection-1",
+          theme: {
             id: "mode-1",
             name: "Light",
-            group: "theme",
-            selectedSets: [],
+            groupId: "theme",
+            sets: [],
             contentHash: "sha256:".padEnd(71, "0"),
           },
         },
@@ -816,8 +825,16 @@ describe("CandidateOperation parser", () => {
               type: "linear-gradient",
               angle: 10_000_001,
               stops: [
-                { id: "stop-0", position: 0, color: { r: 0, g: 0, b: 0, a: 1 } },
-                { id: "stop-1", position: 1, color: { r: 1, g: 1, b: 1, a: 1 } },
+                {
+                  id: "stop-0",
+                  position: 0,
+                  color: { r: 0, g: 0, b: 0, a: 1 },
+                },
+                {
+                  id: "stop-1",
+                  position: 1,
+                  color: { r: 1, g: 1, b: 1, a: 1 },
+                },
               ],
             },
           },
@@ -845,7 +862,7 @@ describe("CandidateOperation parser", () => {
         kind: "applyTextMark",
         nodeId: "text-1",
         range: { paragraphId: "p-1", from: 0, to: 0 },
-        mark: { type: "fontSize", value: -1, variableRef: null },
+        mark: { type: "fontSize", value: -1, tokenRef: null },
       },
     ],
     [

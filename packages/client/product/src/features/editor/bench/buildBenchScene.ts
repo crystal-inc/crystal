@@ -78,7 +78,7 @@ const FONT_SIZES = [12, 16, 24, 32] as const;
 function threeLineParagraphSpec(i: number) {
   const size = FONT_SIZES[i % FONT_SIZES.length];
   const marks = [
-    { type: 'fontSize', attrs: { value: size, variableRef: null } },
+    { type: 'fontSize', attrs: { value: size, tokenRef: null } },
   ];
   return [0, 1, 2].map((line) => ({
     runs: [{ text: `Lorem ipsum dolor ${i}-${line}`, marks }],
