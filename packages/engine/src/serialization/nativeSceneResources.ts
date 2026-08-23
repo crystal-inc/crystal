@@ -127,6 +127,11 @@ export interface NativeSceneResourceBundleV2 {
   readonly activeThemes: readonly NativeSceneActiveTokenThemeResourceV2[];
 }
 
+export type NativeSceneResourceMetadataV2 = Omit<
+  NativeSceneResourceBundleV2,
+  'schemaVersion' | 'fonts' | 'images'
+>;
+
 type WithoutHash<T> = Omit<T, 'contentHash'> & {
   readonly contentHash?: string;
 };
@@ -149,6 +154,14 @@ const BUNDLE_KEYS = new Set([
   'schemaVersion',
   'fonts',
   'images',
+  'tokenSets',
+  'tokenSetOrder',
+  'tokenSetStatuses',
+  'themes',
+  'themeGroups',
+  'activeThemes',
+]);
+const RESOURCE_METADATA_KEYS = new Set([
   'tokenSets',
   'tokenSetOrder',
   'tokenSetStatuses',
@@ -984,6 +997,32 @@ export function decodeNativeSceneResourceBundle(
   }
 
   return deepFreeze(input as unknown as NativeSceneResourceBundleV2);
+}
+
+/** Validate the canonical logical-resource graph without manufacturing binary entries. */
+export function decodeNativeSceneResourceMetadata(
+  candidate: unknown,
+): NativeSceneResourceMetadataV2 {
+  const input = cloneCanonicalJson(candidate, {
+    label: 'resource metadata',
+    maxBytes: NATIVE_SCENE_RESOURCE_LIMITS.maxCanonicalJsonBytes,
+  });
+  object(input, 'resource metadata');
+  exactKeys(input, RESOURCE_METADATA_KEYS, 'resource metadata');
+  const bundle = decodeNativeSceneResourceBundle({
+    schemaVersion: 2,
+    fonts: [],
+    images: [],
+    ...input,
+  });
+  return deepFreeze({
+    tokenSets: bundle.tokenSets,
+    tokenSetOrder: bundle.tokenSetOrder,
+    tokenSetStatuses: bundle.tokenSetStatuses,
+    themes: bundle.themes,
+    themeGroups: bundle.themeGroups,
+    activeThemes: bundle.activeThemes,
+  });
 }
 
 export function canonicalizeNativeSceneResourceBundle(input: unknown): string {

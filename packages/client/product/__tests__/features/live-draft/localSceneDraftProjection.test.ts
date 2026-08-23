@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
-import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
+import {
+  createCandidateResourceManifest,
+  type CandidateResourceDigestV1,
+} from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   createLocalSceneDraftProjection,
+  createCandidateResourcePreparer,
   type CandidateRevisionV1,
-  type DraftFontSourceV1,
 } from '@/features/live-draft';
 import type { DraftSlotPlacementV1 } from '@/features/live-draft/draftSlots';
 
@@ -19,41 +22,60 @@ const appearance = {
   blendMode: 'normal' as const,
 };
 
-const EMPTY_BUNDLE = createNativeSceneResourceBundle({
-  schemaVersion: 2,
+const EMPTY_BUNDLE = createCandidateResourceManifest({
+  schemaVersion: 1,
+  blobs: [],
   fonts: [],
   images: [],
   tokenSets: [],
+  tokenSetOrder: [],
+  tokenSetStatuses: {},
   themes: [],
   themeGroups: [],
   activeThemes: [],
 });
 
-const fonts: DraftFontSourceV1 = {
+const resourcePreparer = createCandidateResourcePreparer({
   ensureResident: async () => {},
-  findAll: () => [],
-};
+  findByDigest: () => null,
+});
 
 const subscribeTarget = (_listener: () => void) => () => {};
 
 const REAL_FONT_BYTES = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x11]);
 
-const AUTHORITY_FONT_BUNDLE = createNativeSceneResourceBundle({
-  schemaVersion: 2,
+const FONT_DIGEST = `sha256:${'a'.repeat(64)}` as CandidateResourceDigestV1;
+const AUTHORITY_FONT_BUNDLE = createCandidateResourceManifest({
+  schemaVersion: 1,
+  blobs: [
+    {
+      digest: FONT_DIGEST,
+      byteLength: REAL_FONT_BYTES.byteLength,
+      mediaType: 'font/ttf',
+    },
+  ],
   fonts: [
     {
       id: 'frontier-dev-inter-400-normal',
       family: 'Inter',
       weight: 400,
       style: 'normal',
-      bytes: [70, 48, 4, 0],
+      axes: {},
+      blobDigest: FONT_DIGEST,
     },
   ],
   images: [],
   tokenSets: [],
+  tokenSetOrder: [],
+  tokenSetStatuses: {},
   themes: [],
   themeGroups: [],
   activeThemes: [],
+});
+const fontResourcePreparer = createCandidateResourcePreparer({
+  ensureResident: async () => {},
+  findByDigest: (digest) =>
+    digest === FONT_DIGEST ? { digest, buffer: REAL_FONT_BYTES.buffer } : null,
 });
 
 function deferred<T>() {
@@ -67,14 +89,17 @@ function deferred<T>() {
 function deferredFontSource() {
   const entered = deferred<void>();
   const release = deferred<void>();
-  const source: DraftFontSourceV1 = {
+  const source = {
     ensureResident: async () => {
       entered.resolve(undefined);
       await release.promise;
     },
-    findAll: () => [{ bytes: REAL_FONT_BYTES }],
+    findByDigest: (digest: CandidateResourceDigestV1) =>
+      digest === FONT_DIGEST
+        ? { digest, buffer: REAL_FONT_BYTES.buffer }
+        : null,
   };
-  return { entered, release, source };
+  return { entered, release, source: createCandidateResourcePreparer(source) };
 }
 
 function insertNode(
@@ -131,7 +156,7 @@ describe('LocalScene draft projection', () => {
       const projection = createLocalSceneDraftProjection({
         getTarget: () => ({ doc, localScene, sourcePage: page }),
         subscribeTarget,
-        fonts,
+        resourcePreparer,
       });
       const versionBefore = graph.getVersion();
       const changes: { readonly kind: string; readonly owner: unknown }[] = [];
@@ -145,6 +170,7 @@ describe('LocalScene draft projection', () => {
           insertNode('draft:removed', 'draft:root', 12),
         ]),
         placement,
+        signal: new AbortController().signal,
       });
 
       expect(first).toEqual(
@@ -166,6 +192,7 @@ describe('LocalScene draft projection', () => {
           insertNode('draft:added', 'draft:root', 18),
         ]),
         placement,
+        signal: new AbortController().signal,
       });
 
       expect([...localScene.ghostIds()]).toEqual(
@@ -197,14 +224,18 @@ describe('LocalScene draft projection', () => {
       const projection = createLocalSceneDraftProjection({
         getTarget: () => ({ doc, localScene, sourcePage: page }),
         subscribeTarget,
-        fonts,
+        resourcePreparer,
       });
       const firstRevision = revision(1, [
         insertNode('draft:root', null, 10),
         insertNode('draft:first-child', 'draft:root', 12),
       ]);
 
-      await projection.show({ revision: firstRevision, placement });
+      await projection.show({
+        revision: firstRevision,
+        placement,
+        signal: new AbortController().signal,
+      });
       const firstIds = [...localScene.ghostIds()];
 
       await expect(
@@ -214,6 +245,7 @@ describe('LocalScene draft projection', () => {
             insertNode('draft:root', null, 20),
           ]),
           placement,
+          signal: new AbortController().signal,
         }),
       ).rejects.toThrow(/Duplicate node id/);
 
@@ -235,44 +267,18 @@ describe('LocalScene draft projection', () => {
       const projection = createLocalSceneDraftProjection({
         getTarget: () => ({ doc, localScene, sourcePage: page }),
         subscribeTarget,
-        fonts,
-      });
-      const imageId = 'a'.repeat(40);
-      const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 2,
-        fonts: [
-          {
-            id: 'draft-font',
-            family: 'Draft Sans',
-            weight: 400,
-            style: 'normal',
-            bytes: [0x00, 0x01, 0x00, 0x00, 0x11],
-          },
-        ],
-        images: [
-          {
-            id: imageId,
-            mimeType: 'image/png',
-            width: 1,
-            height: 1,
-            bytes: [137, 80, 78, 71],
-          },
-        ],
-        tokenSets: [],
-        themes: [],
-        themeGroups: [],
-        activeThemes: [],
+        resourcePreparer: fontResourcePreparer,
       });
 
       await projection.show({
         revision: revision(1, [insertNode('draft:root', null, 10)], {
-          resources: bundle,
+          resources: AUTHORITY_FONT_BUNDLE,
         }),
         placement,
+        signal: new AbortController().signal,
       });
 
-      expect(doc.getFont('draft-font')).toBeNull();
-      expect(doc.getImage(imageId)).toBeNull();
+      expect(doc.getFont('frontier-dev-inter-400-normal')).toBeNull();
       expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();
@@ -301,13 +307,14 @@ describe('LocalScene draft projection', () => {
           sourcePage: currentPage,
         }),
         subscribeTarget,
-        fonts: blocked.source,
+        resourcePreparer: blocked.source,
       });
       const pending = projection.show({
         revision: revision(1, [insertNode('draft:root', null, 10)], {
           resources: AUTHORITY_FONT_BUNDLE,
         }),
         placement,
+        signal: new AbortController().signal,
       });
       await blocked.entered.promise;
 
@@ -341,13 +348,14 @@ describe('LocalScene draft projection', () => {
       const projection = createLocalSceneDraftProjection({
         getTarget: () => ({ doc: firstDoc, localScene, sourcePage: firstPage }),
         subscribeTarget,
-        fonts: blocked.source,
+        resourcePreparer: blocked.source,
       });
       const pending = projection.show({
         revision: revision(1, [insertNode('draft:root', null, 10)], {
           resources: AUTHORITY_FONT_BUNDLE,
         }),
         placement,
+        signal: new AbortController().signal,
       });
       await blocked.entered.promise;
 
@@ -375,7 +383,7 @@ describe('LocalScene draft projection', () => {
       const projection = createLocalSceneDraftProjection({
         getTarget: () => ({ doc, localScene, sourcePage: page }),
         subscribeTarget,
-        fonts: blocked.source,
+        resourcePreparer: blocked.source,
       });
       const first = projection.show({
         revision: revision(
@@ -387,6 +395,7 @@ describe('LocalScene draft projection', () => {
           { resources: AUTHORITY_FONT_BUNDLE },
         ),
         placement,
+        signal: new AbortController().signal,
       });
       await blocked.entered.promise;
 
@@ -396,6 +405,7 @@ describe('LocalScene draft projection', () => {
           insertNode('draft:latest-child', 'draft:root', 12),
         ]),
         placement,
+        signal: new AbortController().signal,
       });
       blocked.release.resolve(undefined);
 
@@ -420,13 +430,14 @@ describe('LocalScene draft projection', () => {
       const projection = createLocalSceneDraftProjection({
         getTarget: () => ({ doc, localScene, sourcePage: page }),
         subscribeTarget,
-        fonts: blocked.source,
+        resourcePreparer: blocked.source,
       });
       const pending = projection.show({
         revision: revision(1, [insertNode('draft:root', null, 10)], {
           resources: AUTHORITY_FONT_BUNDLE,
         }),
         placement,
+        signal: new AbortController().signal,
       });
       await blocked.entered.promise;
 
@@ -462,12 +473,13 @@ describe('LocalScene draft projection', () => {
           targetListeners.add(listener);
           return () => targetListeners.delete(listener);
         },
-        fonts,
+        resourcePreparer,
       });
 
       const shown = await projection.show({
         revision: revision(1, [insertNode('draft:root', null, 10)]),
         placement,
+        signal: new AbortController().signal,
       });
       const invalidated = vi.fn();
       shown.lease.subscribeInvalidated(invalidated);
@@ -505,11 +517,12 @@ describe('LocalScene draft projection', () => {
           targetListeners.add(listener);
           return () => targetListeners.delete(listener);
         },
-        fonts,
+        resourcePreparer,
       });
       const shown = await projection.show({
         revision: revision(1, [insertNode('draft:root', null, 10)]),
         placement,
+        signal: new AbortController().signal,
       });
       const invalidated = vi.fn();
       shown.lease.subscribeInvalidated(invalidated);
@@ -546,12 +559,13 @@ describe('LocalScene draft projection', () => {
           targetListeners.add(listener);
           return () => targetListeners.delete(listener);
         },
-        fonts,
+        resourcePreparer,
       });
 
       const first = await projection.show({
         revision: revision(1, [insertNode('draft:root', null, 10)]),
         placement,
+        signal: new AbortController().signal,
       });
       const firstInvalidated = vi.fn();
       first.lease.subscribeInvalidated(firstInvalidated);
@@ -559,6 +573,7 @@ describe('LocalScene draft projection', () => {
       const second = await projection.show({
         revision: revision(2, [insertNode('draft:root', null, 20)]),
         placement,
+        signal: new AbortController().signal,
       });
       const secondInvalidated = vi.fn();
       second.lease.subscribeInvalidated(secondInvalidated);
@@ -607,11 +622,12 @@ describe('LocalScene draft projection', () => {
           targetListeners.add(listener);
           return () => targetListeners.delete(listener);
         },
-        fonts,
+        resourcePreparer,
       });
       const shown = await projection.show({
         revision: revision(1, [insertNode('draft:root', null, 10)]),
         placement,
+        signal: new AbortController().signal,
       });
       const invalidated = vi.fn();
       shown.lease.subscribeInvalidated(invalidated);

@@ -22,13 +22,16 @@ export {
 export {
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
+  createPreparedCandidateImmutableResourceContext,
   type ApplyCandidateOperationsInput,
   type CandidateApplyFailure,
   type CandidateApplyResult,
   type CandidateApplySuccess,
   type CandidateDiagnostic,
   type CandidateImmutableResourceContext,
+  type CandidateOperationResourceContext,
   type CreateCandidateImmutableResourceContextInput,
+  type PreparedCandidateImmutableResourceContext,
 } from './applyCandidateOperations';
 export { nodeForestToCandidateOperations } from './nodeForestToCandidateOperations';
 export {

@@ -16,6 +16,7 @@ import type {
   DraftProjectionLeaseV1,
   DraftProjectionV1,
 } from './draftProjection';
+import type { PreparedCandidateResourcesV1 } from './candidateResourcePreparer';
 import {
   buildSlotNodes,
   type DraftSlotPlacementV1,
@@ -94,6 +95,7 @@ export interface LiveDraftDependenciesV1 {
     readonly page: WorkspacePage;
     readonly candidate: CandidateRevisionV1;
     readonly placement: DraftSlotPlacementV1;
+    readonly preparedResources: PreparedCandidateResourcesV1;
   }) => Promise<readonly string[]>;
   readonly select: (rootIds: readonly string[]) => void;
   readonly focus: (rootIds: readonly string[]) => void;
@@ -131,6 +133,7 @@ interface Session {
   lastProjectedRevision: CandidateRevisionV1 | null;
   projectionLease: DraftProjectionLeaseV1 | null;
   projectionTarget: DraftCommitTargetV1 | null;
+  preparedResources: PreparedCandidateResourcesV1 | null;
   unsubscribeProjectionInvalidation: (() => void) | null;
   /** Completion evidence only; its authoring payload is never passed to the applier. */
   terminalCandidate: LiveDraftCandidateV1 | null;
@@ -265,9 +268,18 @@ export function createLiveDraftRun(
     session.projectionTarget = null;
   };
 
-  const clearProjection = (session: Session): void => {
+  const clearProjection = (
+    session: Session,
+    options: Readonly<{ disposeResources: boolean }> = {
+      disposeResources: true,
+    },
+  ): void => {
     detachProjectionAuthority(session);
     session.lastProjectedRevision = null;
+    if (options.disposeResources) {
+      session.preparedResources?.dispose();
+      session.preparedResources = null;
+    }
     clearSlots();
     dependencies.projection.clear();
   };
@@ -322,8 +334,10 @@ export function createLiveDraftRun(
     candidate: CandidateRevisionV1,
   ): Promise<void> => {
     const target = session.projectionTarget;
+    const preparedResources = session.preparedResources;
     if (
       target === null ||
+      preparedResources === null ||
       session.projectionLease === null ||
       !hasProjectionAuthority(session)
     ) {
@@ -341,7 +355,7 @@ export function createLiveDraftRun(
     // The projection comes off FIRST. Applying underneath live slots would show the design and its
     // placeholders at the same time, and a clear that ran afterwards would leave the canvas holding
     // both for the length of the write.
-    clearProjection(session);
+    clearProjection(session, { disposeResources: false });
     let rootIds: readonly string[];
     try {
       rootIds = await dependencies.applyCandidate({
@@ -349,6 +363,7 @@ export function createLiveDraftRun(
         page: target.page,
         candidate,
         placement: placementFor(session),
+        preparedResources,
       });
     } catch (error) {
       // The applier refuses a candidate for reasons only it can name — an unplaceable instance
@@ -360,6 +375,11 @@ export function createLiveDraftRun(
       }
       fail(session);
       return;
+    } finally {
+      preparedResources.dispose();
+      if (session.preparedResources === preparedResources) {
+        session.preparedResources = null;
+      }
     }
     // Only a `dispose` can have replaced the session by now — `cancel` is refused while committing.
     if (active !== session) return;
@@ -390,6 +410,7 @@ export function createLiveDraftRun(
       projected = await dependencies.projection.show({
         revision: event,
         placement: placementFor(session),
+        signal: session.controller.signal,
       });
     } catch (error) {
       if (active === session && !session.controller.signal.aborted) {
@@ -397,11 +418,18 @@ export function createLiveDraftRun(
       }
       return;
     }
-    if (active !== session || session.controller.signal.aborted) return;
+    if (active !== session || session.controller.signal.aborted) {
+      projected.preparedResources.dispose();
+      return;
+    }
     const installed = session.lastProjectedRevision;
-    if (installed !== null && event.revision <= installed.revision) return;
+    if (installed !== null && event.revision <= installed.revision) {
+      projected.preparedResources.dispose();
+      return;
+    }
 
     if (!projected.lease.isValid() || !currentTargetMatches(projected.target)) {
+      projected.preparedResources.dispose();
       invalidateProjectionTarget(session);
       return;
     }
@@ -414,8 +442,13 @@ export function createLiveDraftRun(
           invalidateProjectionTarget(session);
         }
       });
-    if (active !== session || !hasProjectionAuthority(session)) return;
+    if (active !== session || !hasProjectionAuthority(session)) {
+      projected.preparedResources.dispose();
+      return;
+    }
 
+    session.preparedResources?.dispose();
+    session.preparedResources = projected.preparedResources;
     session.lastProjectedRevision = event;
     // The complete candidate is now the canvas preview. The speculative slot frames have served
     // their purpose and must not remain over the real design.
@@ -517,6 +550,7 @@ export function createLiveDraftRun(
         lastProjectedRevision: null,
         projectionLease: null,
         projectionTarget: null,
+        preparedResources: null,
         unsubscribeProjectionInvalidation: null,
         terminalCandidate: null,
         committing: false,

@@ -2,9 +2,16 @@ export {
   applyDraftCandidate,
   prepareDraftCandidate,
   type DraftCandidatePayloadV1,
-  type DraftFontSourceV1,
   type PreparedDraftCandidateV1,
 } from './applyDraftCandidate';
+export {
+  CandidateResourcePreparationError,
+  createCandidateResourcePreparer,
+  type CandidateResidentResourceV1,
+  type CandidateResourcePreparerV1,
+  type CandidateResourceSourceV1,
+  type PreparedCandidateResourcesV1,
+} from './candidateResourcePreparer';
 export { LiveDraftStatus } from './LiveDraftStatus';
 export { liveDraftDependencies } from './liveDraftDependencies';
 export { createDraftGateway } from './draftGateway';

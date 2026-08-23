@@ -14,6 +14,7 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { editorPreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
 import { applyDraftCandidate } from './applyDraftCandidate';
+import { createCandidateResourcePreparer } from './candidateResourcePreparer';
 import { createDraftGateway } from './draftGateway';
 import { createLocalSceneDraftProjection } from './localSceneDraftProjection';
 import type { LiveDraftDependenciesV1 } from './liveDraftRun';
@@ -56,6 +57,9 @@ function subscribeDraftTarget(listener: () => void): () => void {
  * that they are handed to each other.
  */
 function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
+  const resourcePreparer = createCandidateResourcePreparer(
+    editorPreviewFontSource,
+  );
   return {
     gateway: createDraftGateway(),
     getLocalScene: getCurrentLocalScene,
@@ -74,18 +78,15 @@ function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
             });
       },
       subscribeTarget: subscribeDraftTarget,
-      fonts: editorPreviewFontSource,
+      resourcePreparer,
     }),
-    applyCandidate: ({ doc, page, candidate, placement }) =>
+    applyCandidate: ({ doc, page, candidate, placement, preparedResources }) =>
       applyDraftCandidate({
         doc,
         page,
         candidate,
         placement,
-        // The editor's own residency path, which is where the real Inter bytes are. The candidate
-        // bundle's font bytes are an authority handle rather than a face, so the applier swaps in
-        // the resident one for each tuple — see `resolveBundleFonts`.
-        fonts: editorPreviewFontSource,
+        preparedResources,
       }),
     select: (rootIds) =>
       useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds)),

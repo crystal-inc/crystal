@@ -3,14 +3,15 @@ import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Bounds } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
+import { createCandidateResourceManifest } from '@repo/engine/serialization';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   buildSlotNodes,
+  createCandidateResourcePreparer,
   createLocalSceneDraftProjection,
   type CandidateRevisionV1,
-  type DraftFontSourceV1,
+  type PreparedCandidateResourcesV1,
   type DraftProjectionV1,
   type DraftSlotSpecV1,
   type DraftViewEventV1,
@@ -32,20 +33,33 @@ import {
 
 const PLACEMENT = { x: 0, y: 0, width: 960 } as const;
 
-const EMPTY_RESOURCE_BUNDLE = createNativeSceneResourceBundle({
-  schemaVersion: 2,
+const EMPTY_RESOURCE_BUNDLE = createCandidateResourceManifest({
+  schemaVersion: 1,
+  blobs: [],
   fonts: [],
   images: [],
   tokenSets: [],
+  tokenSetOrder: [],
+  tokenSetStatuses: {},
   themes: [],
   themeGroups: [],
   activeThemes: [],
 });
 
-const projectionFonts: DraftFontSourceV1 = {
+const projectionResourcePreparer = createCandidateResourcePreparer({
   ensureResident: async () => {},
-  findAll: () => [],
-};
+  findByDigest: () => null,
+});
+
+function disposablePreparedResources(): PreparedCandidateResourcesV1 {
+  return {
+    manifestHash: 'sha256:test',
+    materialize: () => {
+      throw new Error('The projection test double does not materialize');
+    },
+    dispose: vi.fn(),
+  };
+}
 
 /**
  * Every method on `SceneGraph` that can change the committed document, as of this commit.
@@ -320,6 +334,7 @@ async function createHarness(
           rootIds: next.rootIds,
           target: { doc, page: doc.getPages()[0]! },
           lease: alwaysValidLease(),
+          preparedResources: disposablePreparedResources(),
         };
       },
     ),
@@ -416,7 +431,7 @@ async function createTargetLifecycleHarness(
       targetListeners.add(listener);
       return () => targetListeners.delete(listener);
     },
-    fonts: projectionFonts,
+    resourcePreparer: projectionResourcePreparer,
   });
   const applyCandidate = vi.fn(
     async (input: Parameters<LiveDraftDependenciesV1['applyCandidate']>[0]) => {
@@ -592,6 +607,7 @@ describe('useLiveDraft run', () => {
           rootIds: next.rootIds,
           target: target.current!,
           lease: alwaysValidLease(),
+          preparedResources: disposablePreparedResources(),
         };
       },
     );
@@ -653,6 +669,7 @@ describe('useLiveDraft run', () => {
       rootIds: first.rootIds,
       target: { doc: harness.doc, page: harness.doc.getPages()[0]! },
       lease: alwaysValidLease(),
+      preparedResources: disposablePreparedResources(),
     });
     await settle();
 
@@ -908,6 +925,9 @@ describe('useLiveDraft run', () => {
       page: harness.doc.getPages()[0]!,
       candidate: projected,
       placement: PLACEMENT,
+      preparedResources: expect.objectContaining({
+        manifestHash: 'sha256:test',
+      }),
     });
     // The kept roots are the APPLIER's answer, not the ids the stream announced: what landed in the
     // document is the only thing the surface may claim was kept.
@@ -1117,7 +1137,10 @@ describe('useLiveDraft run', () => {
     harness.channel.push(planned(['s1', 'Hero']));
     await settle();
 
-    const secondAccepted = harness.run.start('something else entirely', 'claude-sonnet');
+    const secondAccepted = harness.run.start(
+      'something else entirely',
+      'claude-sonnet',
+    );
     await settle();
 
     expect(firstAccepted).toBe(true);
@@ -1136,7 +1159,10 @@ describe('useLiveDraft run', () => {
     await settle();
     expect(harness.run.getState()).toEqual({ kind: 'failed' });
 
-    const secondAccepted = harness.run.start('a second attempt', 'claude-sonnet');
+    const secondAccepted = harness.run.start(
+      'a second attempt',
+      'claude-sonnet',
+    );
     await settle();
 
     expect(firstAccepted).toBe(true);

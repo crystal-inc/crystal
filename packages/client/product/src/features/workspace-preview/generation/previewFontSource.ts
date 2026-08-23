@@ -3,6 +3,7 @@ import {
   isBundledFont,
   isCodepointCovered,
 } from '@repo/renderer';
+import type { CandidateResourceDigestV1 } from '@repo/engine/serialization';
 import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
 import {
@@ -40,7 +41,15 @@ export interface PreviewFontFace {
  * re-fetch faces already on disk — which is exactly what a second copy of a
  * loading strategy costs.
  */
-export const editorPreviewFontSource: PreviewFontSource = {
+type EditorPreviewFontSource = PreviewFontSource & {
+  /** Exact resident body identified by its authoritative transport digest. */
+  findByDigest(digest: CandidateResourceDigestV1): Readonly<{
+    digest: CandidateResourceDigestV1;
+    buffer: ArrayBuffer;
+  }> | null;
+};
+
+export const editorPreviewFontSource: EditorPreviewFontSource = {
   async ensureResident(page) {
     const loader = getSharedFontLoader();
     await ensureDocumentFontsResident(page, loader);
@@ -89,5 +98,13 @@ export const editorPreviewFontSource: PreviewFontSource = {
       .sort((left, right) =>
         (left.subsetTag ?? '').localeCompare(right.subsetTag ?? ''),
       );
+  },
+  findByDigest(digest) {
+    const font = getAllRegistered().find(
+      (candidate) => `sha256:${candidate.hash}` === digest,
+    );
+    return font === undefined
+      ? null
+      : Object.freeze({ digest, buffer: font.buffer });
   },
 };

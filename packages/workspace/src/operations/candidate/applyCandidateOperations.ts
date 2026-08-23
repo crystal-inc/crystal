@@ -76,7 +76,10 @@ import {
   tokenKey,
 } from "./candidateValidationHelpers";
 
-export { createCandidateImmutableResourceContext } from "./candidateImmutableResources";
+export {
+  createCandidateImmutableResourceContext,
+  createPreparedCandidateImmutableResourceContext,
+} from "./candidateImmutableResources";
 export type {
   ApplyCandidateOperationsInput,
   CandidateApplyFailure,
@@ -85,7 +88,9 @@ export type {
   CandidateDiagnostic,
   CandidateExecutionTestSeam,
   CandidateImmutableResourceContext,
+  CandidateOperationResourceContext,
   CreateCandidateImmutableResourceContextInput,
+  PreparedCandidateImmutableResourceContext,
 } from "./candidateApplyTypes";
 
 export interface PreparedCandidateOperationExecution {
