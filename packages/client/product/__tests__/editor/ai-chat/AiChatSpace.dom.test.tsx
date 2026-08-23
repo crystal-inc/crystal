@@ -280,6 +280,56 @@ describe('AiChatSpace', () => {
     ).toBe(false);
   });
 
+  it('shows user attachment references without exposing their local paths', () => {
+    render(
+      <AiChatSpace
+        task={{
+          ...INITIAL_TASK,
+          messages: [
+            {
+              id: 'message-with-attachments',
+              role: 'user',
+              content: 'Use these as the visual direction.',
+              attachments: [
+                {
+                  id: 'attachment-image',
+                  path: '/Users/test/Desktop/hero.png',
+                  name: 'hero.png',
+                  kind: 'image',
+                  previewUrl: 'asset://hero',
+                },
+                {
+                  id: 'attachment-file',
+                  path: '/Users/test/Documents/brief.md',
+                  name: 'brief.md',
+                  kind: 'file',
+                },
+              ],
+            },
+          ],
+        }}
+        onRecordPrompt={vi.fn()}
+      />,
+    );
+
+    const transcript = screen.getByRole('log', { name: 'Conversation' });
+    expect(
+      within(transcript).getByRole<HTMLImageElement>('img', {
+        name: 'hero.png',
+      }).src,
+    ).toBe('asset://hero');
+    expect(within(transcript).getByText('brief.md')).toBeTruthy();
+    expect(
+      within(transcript).getByText('Use these as the visual direction.'),
+    ).toBeTruthy();
+    expect(
+      within(transcript).queryByText('/Users/test/Desktop/hero.png'),
+    ).toBeNull();
+    expect(
+      within(transcript).queryByText('/Users/test/Documents/brief.md'),
+    ).toBeNull();
+  });
+
   it('appends a submitted user message and clears the shared composer', async () => {
     const user = userEvent.setup();
     render(<Harness />);

@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import type { AiChatMessage } from '@/features/editor/templates/primary/WorkSpaceContext';
+import { AiAttachmentPreview } from './AiAttachmentPreview';
 
 export interface AiChatTranscriptProps {
   messages: ReadonlyArray<AiChatMessage>;
@@ -26,6 +27,16 @@ export function AiChatTranscript({ messages, endRef }: AiChatTranscriptProps) {
                 : 'max-w-full whitespace-pre-wrap text-title leading-relaxed text-foreground'
             }
           >
+            {message.attachments.length > 0 ? (
+              <div className='mb-2 flex gap-2 overflow-x-auto overflow-y-hidden'>
+                {message.attachments.map((attachment) => (
+                  <AiAttachmentPreview
+                    key={attachment.id}
+                    attachment={attachment}
+                  />
+                ))}
+              </div>
+            ) : null}
             {message.content}
           </div>
         ))}
