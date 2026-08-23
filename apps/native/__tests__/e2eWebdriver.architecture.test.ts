@@ -40,9 +40,16 @@ describe('test-only embedded WebDriver', () => {
     expect(cargo).toMatch(
       /tauri-plugin-crystal-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-crystal-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
     );
-    expect(cargo).toContain(
-      'tauri = { version = "~2.11.5", features = ["macos-private-api"] }',
-    );
+    const tauriDependency = cargo.match(/^tauri\s*=\s*\{[^}]*\}$/m)?.[0];
+    expect(tauriDependency).toContain('version = "~2.11.5"');
+    const tauriFeatures = tauriDependency?.match(
+      /features\s*=\s*(\[[^\]]*\])/,
+    )?.[1];
+    expect(tauriFeatures).toBeDefined();
+    expect((JSON.parse(tauriFeatures ?? '[]') as string[]).sort()).toEqual([
+      'macos-private-api',
+      'protocol-asset',
+    ]);
     expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-webdriver"/);
     expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-runtime"/);
     expect(lib).toMatch(
