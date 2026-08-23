@@ -3,9 +3,8 @@ use std::sync::Arc;
 
 use render_core::trace::generated_schema_v2::{
     TRACE_ACTION_VERIFY, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
-    TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_TS, TRACE_REASON_DEADLINE_MISS,
-    TRACE_REASON_UNSUPPORTED_CAPABILITY, TRACE_RECORD_KIND_FRAME_SUMMARY,
-    TRACE_RECORD_KIND_INCIDENT_START, TRACE_SITE_CATALOG, TRACE_SUBJECT_PROFILER, TRACE_V2_MAGIC,
+    TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_TS, TRACE_REASON_UNSUPPORTED_CAPABILITY,
+    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_SITE_CATALOG, TRACE_SUBJECT_PROFILER, TRACE_V2_MAGIC,
     TRACE_V2_MAX_CAUSE_REFS, TRACE_V2_MAX_JSON_SAFE_INTEGER, TRACE_V2_MAX_SUBJECT_SAMPLES,
 };
 use render_core::trace::{
@@ -156,46 +155,6 @@ fn large_drain_caps_batch_and_advances_through_completed_and_light_evidence() {
     assert_eq!(emitted.len(), 1);
     assert!(emitted[0].byte_len() <= TraceBatch::MAX_BATCH_BYTES);
     assert_eq!(runtime.sink_losses().encode_error, 0);
-}
-
-#[test]
-fn concurrent_control_publication_never_tears_reason_scope_pairs() {
-    let bytes = TraceRecord::native_bytes();
-    for _ in 0..256 {
-        let mut runtime = NativeTraceRuntime::new(
-            TraceRecorderConfig {
-                light_max_bytes: bytes * 2,
-                incident_max_bytes: bytes * 2,
-                ..TraceRecorderConfig::default()
-            },
-            Arc::new(DrainTraceSink::new(1, 4096)),
-        );
-        let first = runtime.control();
-        let second = first.clone();
-        let left =
-            std::thread::spawn(move || first.request_trigger(TRACE_REASON_DEADLINE_MISS, 101));
-        let right = std::thread::spawn(move || {
-            second.request_trigger(TRACE_REASON_UNSUPPORTED_CAPABILITY, 202)
-        });
-        left.join().unwrap();
-        right.join().unwrap();
-
-        runtime.record(TraceRecord::new(
-            TRACE_RECORD_KIND_FRAME_SUMMARY,
-            TRACE_PRIORITY_PERFORMANCE,
-            1,
-        ));
-        let marker = runtime
-            .snapshot()
-            .records
-            .into_iter()
-            .find(|record| record.record_kind_id == TRACE_RECORD_KIND_INCIDENT_START)
-            .unwrap();
-        assert!(matches!(
-            (marker.reason_id, marker.scope_id),
-            (TRACE_REASON_DEADLINE_MISS, 101) | (TRACE_REASON_UNSUPPORTED_CAPABILITY, 202)
-        ));
-    }
 }
 
 #[test]

@@ -348,8 +348,7 @@ impl NativeTraceRuntime {
             return;
         }
         self.observed_trigger_generation = generation;
-        let reason = ((published >> 16) & u64::from(u16::MAX)) as u16;
-        let scope = (published & u64::from(u16::MAX)) as u16;
+        let (_, reason, scope) = unpack_trigger(published);
         self.recorder.trigger(reason, scope);
     }
 }
@@ -360,6 +359,14 @@ fn pack_trigger(generation: u32, reason_id: u16, scope_id: u16) -> u64 {
 
 fn trigger_generation(published: u64) -> u32 {
     (published >> 32) as u32
+}
+
+fn unpack_trigger(published: u64) -> (u32, u16, u16) {
+    (
+        trigger_generation(published),
+        ((published >> 16) & u64::from(u16::MAX)) as u16,
+        (published & u64::from(u16::MAX)) as u16,
+    )
 }
 
 fn validate_block(bytes: &[u8]) -> Result<(), TraceBatchError> {
@@ -599,6 +606,8 @@ fn push_i64(out: &mut Vec<u8>, value: i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicU32;
+    use std::sync::Barrier;
 
     #[test]
     fn try_emit_returns_full_while_queue_lock_is_contended() {
@@ -620,5 +629,95 @@ mod tests {
             std::mem::size_of::<ControlState>(),
             std::mem::size_of::<AtomicU64>()
         );
+    }
+
+    #[test]
+    fn concurrent_reader_observes_only_whole_submitted_trigger_pairs() {
+        const ROUNDS: u32 = 512;
+        let control = NativeTraceControl::default();
+        let state = control.state.clone();
+        let start = Arc::new(Barrier::new(3));
+        let reader_ready = Arc::new(AtomicBool::new(false));
+        let reader_seen = Arc::new(AtomicU32::new(0));
+
+        let reader = {
+            let state = state.clone();
+            let start = start.clone();
+            let reader_ready = reader_ready.clone();
+            let reader_seen = reader_seen.clone();
+            std::thread::spawn(move || {
+                start.wait();
+                reader_ready.store(true, Ordering::Release);
+                let mut last_generation = 0;
+                let mut changes = 0;
+                while last_generation < ROUNDS * 2 {
+                    let published = state.trigger.load(Ordering::Acquire);
+                    let (generation, reason_id, scope_id) = unpack_trigger(published);
+                    if generation == 0 {
+                        std::thread::yield_now();
+                        continue;
+                    }
+                    assert!(matches!(
+                        (reason_id, scope_id),
+                        (TRACE_REASON_DEADLINE_MISS, 101)
+                            | (TRACE_REASON_UNSUPPORTED_CAPABILITY, 202)
+                    ));
+                    if generation != last_generation {
+                        assert!(generation > last_generation);
+                        last_generation = generation;
+                        changes += 1;
+                        reader_seen.store(generation, Ordering::Release);
+                    }
+                }
+                (last_generation, changes)
+            })
+        };
+
+        let spawn_publisher = |control: NativeTraceControl,
+                               state: Arc<ControlState>,
+                               start: Arc<Barrier>,
+                               reader_ready: Arc<AtomicBool>,
+                               reader_seen: Arc<AtomicU32>,
+                               reason_id,
+                               scope_id| {
+            std::thread::spawn(move || {
+                start.wait();
+                while !reader_ready.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+                for _ in 0..ROUNDS {
+                    control.request_trigger(reason_id, scope_id);
+                    let published_generation =
+                        trigger_generation(state.trigger.load(Ordering::Acquire));
+                    while reader_seen.load(Ordering::Acquire) < published_generation {
+                        std::thread::yield_now();
+                    }
+                }
+            })
+        };
+        let first = spawn_publisher(
+            control.clone(),
+            state.clone(),
+            start.clone(),
+            reader_ready.clone(),
+            reader_seen.clone(),
+            TRACE_REASON_DEADLINE_MISS,
+            101,
+        );
+        let second = spawn_publisher(
+            control,
+            state,
+            start,
+            reader_ready,
+            reader_seen,
+            TRACE_REASON_UNSUPPORTED_CAPABILITY,
+            202,
+        );
+
+        first.join().unwrap();
+        second.join().unwrap();
+        let (last_generation, changes) = reader.join().unwrap();
+        assert_eq!(last_generation, ROUNDS * 2);
+        assert!(changes >= ROUNDS);
     }
 }

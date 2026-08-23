@@ -65,6 +65,8 @@ impl Default for TraceRecorderConfig {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecorderAllocationSeam {
+    pub backing_ptr: usize,
+    pub backing_len_records: usize,
     pub backing_capacity_records: usize,
     pub growth_count: u64,
     pub element_shift_count: u64,
@@ -125,6 +127,11 @@ impl Default for Lane {
 /// LIGHT/DEEP segment owns the lane lists.
 struct RecordArena {
     slots: Vec<Slot>,
+    initial_backing_ptr: usize,
+    initial_backing_len: usize,
+    initial_backing_capacity: usize,
+    backing_regression_count: u64,
+    element_shift_count: u64,
     free_head: usize,
     chronological_head: usize,
     chronological_tail: usize,
@@ -143,8 +150,16 @@ impl RecordArena {
                 NONE
             }));
         }
+        let initial_backing_ptr = slots.as_ptr() as usize;
+        let initial_backing_len = slots.len();
+        let initial_backing_capacity = slots.capacity();
         Self {
             slots,
+            initial_backing_ptr,
+            initial_backing_len,
+            initial_backing_capacity,
+            backing_regression_count: 0,
+            element_shift_count: 0,
             free_head: if capacity == 0 { NONE } else { 0 },
             chronological_head: NONE,
             chronological_tail: NONE,
@@ -156,6 +171,19 @@ impl RecordArena {
     }
     fn capacity(&self) -> usize {
         self.slots.capacity()
+    }
+    fn backing_is_stable(&self) -> bool {
+        self.slots.as_ptr() as usize == self.initial_backing_ptr
+            && self.slots.len() == self.initial_backing_len
+            && self.slots.capacity() == self.initial_backing_capacity
+    }
+    fn verify_backing_invariants(&mut self) {
+        if !self.backing_is_stable() {
+            self.backing_regression_count = self.backing_regression_count.saturating_add(1);
+            self.element_shift_count = self
+                .element_shift_count
+                .saturating_add(self.initial_backing_len.max(self.slots.len()) as u64);
+        }
     }
     fn len(&self) -> usize {
         self.completed_len + self.active_len
@@ -372,9 +400,9 @@ impl NativeTraceRecorder {
             TRACE_PRIORITY_PERFORMANCE,
             scope_id,
         );
-        record.native_frame_id = native_frame_id.min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
+        record.native_frame_id = native_frame_id;
         record.context_flags = 1;
-        record.scene_revision = scene_revision.min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
+        record.scene_revision = scene_revision;
         record.duration_us = duration_us;
         record.count = changed_count;
         record.sample_total = painted_count;
@@ -458,9 +486,11 @@ impl NativeTraceRecorder {
     }
     pub fn allocation_seam(&self) -> RecorderAllocationSeam {
         RecorderAllocationSeam {
+            backing_ptr: self.arena.slots.as_ptr() as usize,
+            backing_len_records: self.arena.slots.len(),
             backing_capacity_records: self.arena.capacity(),
-            growth_count: 0,
-            element_shift_count: 0,
+            growth_count: self.arena.backing_regression_count,
+            element_shift_count: self.arena.element_shift_count,
             last_admission_slot_touches: self.last_admission_slot_touches,
         }
     }
@@ -533,6 +563,12 @@ impl NativeTraceRecorder {
         self.last_admission_slot_touches += touches;
     }
     fn admit(&mut self, record: TraceRecord) -> bool {
+        self.arena.verify_backing_invariants();
+        let admitted = self.admit_validated(record);
+        self.arena.verify_backing_invariants();
+        admitted
+    }
+    fn admit_validated(&mut self, record: TraceRecord) -> bool {
         let max = if self.mode == TraceMode::Deep {
             self.config.incident_max_bytes
         } else {
