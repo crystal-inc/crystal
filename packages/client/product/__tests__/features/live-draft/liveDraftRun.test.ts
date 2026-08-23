@@ -1075,6 +1075,27 @@ describe('useLiveDraft run', () => {
     expect(harness.applyCandidate).not.toHaveBeenCalled();
   });
 
+  it('publishes idle directly when cancelling a ready resource-bound projection', async () => {
+    const harness = await createTargetLifecycleHarness();
+    const projected = projectableRevision();
+    const published: string[] = [];
+    harness.run.subscribe(() => published.push(harness.run.getState().kind));
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(projected);
+    await settle();
+    harness.channel.push(candidateFrom(projected));
+    await settle();
+    expect(harness.run.getState().kind).toBe('ready');
+    published.length = 0;
+
+    harness.run.cancel();
+
+    expect(published).toEqual(['idle']);
+    expect(harness.run.getState()).toEqual({ kind: 'idle' });
+    expect(harness.localScene.size().ghosts).toBe(0);
+  });
+
   it('says it is committing, and refuses a cancel, once the applier is running', async () => {
     const pending = deferred<readonly string[]>();
     const projected = revision({ revision: 1 });

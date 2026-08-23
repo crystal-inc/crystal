@@ -5,6 +5,7 @@ import {
   type CandidateResourceDigestV1,
   type CandidateResourceManifestV1,
 } from '@repo/engine/serialization';
+import { fontTupleKey } from '@repo/engine/nodes';
 import {
   adoptPreparedCandidateResourceBody,
   createPreparedCandidateResourceStore,
@@ -143,6 +144,19 @@ export function createCandidateResourcePreparer(
 
   const runs = new WeakMap<AbortSignal, RunState>();
 
+  const notifyInvalidated = (listeners: readonly (() => void)[]): void => {
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch (error) {
+        console.warn(
+          '[candidateResourcePreparer] invalidation listener threw',
+          error,
+        );
+      }
+    }
+  };
+
   const disposeRun = (run: RunState): void => {
     if (run.disposed) return;
     run.disposed = true;
@@ -151,16 +165,18 @@ export function createCandidateResourcePreparer(
     disposePreparedCandidateResourceStore(run.store);
     run.unsubscribeCanonical();
     run.unsubscribeCanonical = () => {};
+    const listeners: (() => void)[] = [];
     for (const identity of run.identities) {
       identity.invalidated = true;
       identity.released = true;
       identity.revokeContexts();
-      for (const listener of [...identity.listeners]) listener();
+      listeners.push(...identity.listeners);
       identity.listeners.clear();
     }
     run.identities.clear();
     run.signal.removeEventListener('abort', run.abort);
     runs.delete(run.signal);
+    notifyInvalidated(listeners);
   };
 
   const releaseIdentity = (run: RunState, identity: PreparedIdentity): void => {
@@ -192,7 +208,8 @@ export function createCandidateResourcePreparer(
     run.unsubscribeCanonical = source.subscribeCanonicalRegistrations(
       (entry) => {
         if (run.disposed) return;
-        const key = `${entry.family}|${entry.weight}|${entry.italic ? 'italic' : 'normal'}`;
+        const key = fontTupleKey(entry.family, entry.weight, entry.italic);
+        const listeners: (() => void)[] = [];
         for (const identity of [...run.identities]) {
           const expected = identity.bindings.get(key);
           if (
@@ -204,10 +221,11 @@ export function createCandidateResourcePreparer(
           }
           identity.invalidated = true;
           identity.revokeContexts();
-          for (const listener of [...identity.listeners]) listener();
+          listeners.push(...identity.listeners);
           identity.listeners.clear();
           releaseIdentity(run, identity);
         }
+        notifyInvalidated(listeners);
       },
     );
     signal.addEventListener('abort', run.abort, { once: true });
@@ -229,7 +247,11 @@ export function createCandidateResourcePreparer(
   ): ReadonlyMap<string, CandidateResourceDigestV1> => {
     const bindings = new Map<string, CandidateResourceDigestV1>();
     for (const font of manifest.fonts) {
-      const key = `${font.family}|${font.weight}|${font.style}`;
+      const key = fontTupleKey(
+        font.family,
+        font.weight,
+        font.style === 'italic',
+      );
       const expected = bindings.get(key);
       if (expected !== undefined && expected !== font.blobDigest) {
         throw new CandidateResourcePreparationError(

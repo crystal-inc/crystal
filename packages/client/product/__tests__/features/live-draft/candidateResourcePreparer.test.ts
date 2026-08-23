@@ -364,6 +364,10 @@ describe('candidate resource preparer', () => {
       page: { sceneGraph: {} } as never,
       signal: controller.signal,
     });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    prepared.subscribeInvalidated(() => {
+      throw new Error('hostile invalidation subscriber');
+    });
     const invalidated = vi.fn();
     prepared.subscribeInvalidated(invalidated);
 
@@ -374,8 +378,11 @@ describe('candidate resource preparer', () => {
       prepared.materialize({ schemaVersion: 4, nodes: [], rootIds: [] }),
     ).not.toThrow();
 
-    authority.register('Inter', 400, false, MISSING_DIGEST);
+    expect(() =>
+      authority.register('Inter', 400, false, MISSING_DIGEST),
+    ).not.toThrow();
     expect(invalidated).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledOnce();
     expect(() =>
       prepared.materialize({ schemaVersion: 4, nodes: [], rootIds: [] }),
     ).toThrow(/invalidated/);
