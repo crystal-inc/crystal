@@ -21,8 +21,8 @@ struct FakeAppenderState {
     blocked: bool,
     entered: bool,
     released: bool,
-    block_active_lookup: bool,
-    active_lookup_entered: bool,
+    blocked_active_lookups: usize,
+    active_lookups_entered: usize,
     active_lookup_released: bool,
     worker_names: Vec<String>,
 }
@@ -49,15 +49,23 @@ impl FakeAppender {
     }
 
     fn block_next_active_lookup(&self) {
+        self.block_active_lookups(1);
+    }
+
+    fn block_active_lookups(&self, count: usize) {
         let mut state = self.state.lock().unwrap();
-        state.block_active_lookup = true;
-        state.active_lookup_entered = false;
+        state.blocked_active_lookups = count;
+        state.active_lookups_entered = 0;
         state.active_lookup_released = false;
     }
 
     fn wait_until_active_lookup_enters(&self) {
+        self.wait_until_active_lookups_enter(1);
+    }
+
+    fn wait_until_active_lookups_enter(&self, count: usize) {
         let mut state = self.state.lock().unwrap();
-        while !state.active_lookup_entered {
+        while state.active_lookups_entered < count {
             state = self.changed.wait(state).unwrap();
         }
     }
@@ -115,9 +123,9 @@ impl NativeBatchAppender for FakeAppender {
     fn active_session_id(&self) -> Option<String> {
         let mut state = self.state.lock().unwrap();
         let active_session = state.active_session.clone();
-        if state.block_active_lookup {
-            state.block_active_lookup = false;
-            state.active_lookup_entered = true;
+        if state.blocked_active_lookups > 0 {
+            state.blocked_active_lookups -= 1;
+            state.active_lookups_entered += 1;
             self.changed.notify_all();
             while !state.active_lookup_released {
                 state = self.changed.wait(state).unwrap();
@@ -953,6 +961,34 @@ fn lifecycle_active_start_retry_requires_identical_context_and_preserves_heartbe
 }
 
 #[test]
+fn concurrent_identical_starts_share_one_admission_without_invalidating_the_epoch() {
+    let appender = Arc::new(FakeAppender::active("profile-concurrent-start"));
+    appender.block_active_lookups(2);
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+
+    let first_adapter = adapter.clone();
+    let first =
+        std::thread::spawn(move || first_adapter.start("profile-concurrent-start", context()));
+    let second_adapter = adapter.clone();
+    let second =
+        std::thread::spawn(move || second_adapter.start("profile-concurrent-start", context()));
+    appender.wait_until_active_lookups_enter(2);
+    appender.release_active_lookup();
+
+    assert_eq!(first.join().unwrap(), Ok(()));
+    assert_eq!(second.join().unwrap(), Ok(()));
+    let conflicting_context = TraceSessionContextV2 {
+        advertised_heartbeat_interval_ms: 500,
+    };
+    let conflict = adapter
+        .start("profile-concurrent-start", conflicting_context)
+        .unwrap_err();
+    assert_eq!(conflict.code, "trace-context-conflict");
+    assert!(!conflict.retryable);
+    adapter.stop("profile-concurrent-start").unwrap();
+}
+
+#[test]
 fn lifecycle_successful_stop_tombstones_against_an_inflight_delayed_start() {
     let appender = Arc::new(FakeAppender::active("profile-tombstone"));
     let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
@@ -1004,6 +1040,36 @@ fn lifecycle_epoch_rejects_a_delayed_old_start_after_a_complete_new_session() {
     assert!(!stale.retryable);
     assert_eq!(sink.try_emit(frame_batch(93)), TraceSinkStatus::Closed);
     assert_eq!(adapter.stop("profile-epoch-b"), Ok(()));
+}
+
+#[test]
+fn lifecycle_epoch_exhaustion_is_terminal_without_blocking_stop_or_shutdown() {
+    let appender = Arc::new(FakeAppender::active("profile-epoch-last"));
+    let adapter =
+        NativeProfileTraceAdapter::with_initial_lifecycle_epoch(appender.clone(), u64::MAX - 1)
+            .unwrap();
+    let sink = adapter.sink();
+    adapter.start("profile-epoch-last", context()).unwrap();
+    adapter.stop("profile-epoch-last").unwrap();
+    assert_eq!(adapter.stop("profile-epoch-last"), Ok(()));
+    assert_eq!(sink.try_emit(frame_batch(94)), TraceSinkStatus::Closed);
+
+    appender.set_active_session("profile-epoch-reopen");
+    let exhausted = adapter
+        .start("profile-epoch-reopen", context())
+        .unwrap_err();
+    assert_eq!(exhausted.code, "native-trace-lifecycle-exhausted");
+    assert!(!exhausted.retryable);
+
+    let (drop_done_tx, drop_done_rx) = std::sync::mpsc::sync_channel(0);
+    let dropping = std::thread::spawn(move || {
+        drop(adapter);
+        drop_done_tx.send(()).unwrap();
+    });
+    drop_done_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    dropping.join().unwrap();
 }
 
 #[test]
