@@ -1,6 +1,4 @@
-use super::generated_schema_v2::{
-    TRACE_PRODUCER_NATIVE_RENDER, TRACE_V2_MAX_CAUSE_REFS, TRACE_V2_MAX_SUBJECT_SAMPLES,
-};
+use super::generated_schema_v2::*;
 
 /// Producer-local causal identity. Zero is reserved for the absence of a ref.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -32,6 +30,8 @@ pub struct TraceRecord {
     pub subject_id: u16,
     pub reason_id: u16,
     pub incident_id: u64,
+    /// Native render-frame identity, independent of the scene revision.
+    pub native_frame_id: u64,
     pub cause_count: u8,
     pub cause_refs: [TraceRef; TRACE_V2_MAX_CAUSE_REFS],
     pub context_flags: u8,
@@ -49,6 +49,15 @@ pub struct TraceRecord {
     pub sample_digest: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TraceRecordError {
+    UnsafeIdentity,
+    InvalidDiscriminant,
+    InvalidCauseCount,
+    InvalidSampleCount,
+    InvalidContext,
+}
+
 impl TraceRecord {
     pub fn new(record_kind_id: u16, priority_id: u16, scope_id: u16) -> Self {
         Self {
@@ -63,6 +72,7 @@ impl TraceRecord {
             subject_id: 0,
             reason_id: 0,
             incident_id: 0,
+            native_frame_id: 0,
             cause_count: 0,
             cause_refs: [TraceRef::default(); TRACE_V2_MAX_CAUSE_REFS],
             context_flags: 0,
@@ -83,5 +93,92 @@ impl TraceRecord {
 
     pub const fn native_bytes() -> usize {
         std::mem::size_of::<Self>()
+    }
+
+    /// Validates the fixed-width representation. Recorder input may have an
+    /// unassigned zero producer sequence; wire records may not.
+    pub(crate) fn validate(&self, allow_unassigned_seq: bool) -> Result<(), TraceRecordError> {
+        if !(TRACE_PRODUCER_TS..=TRACE_PRODUCER_WASM_RENDER).contains(&self.producer_id)
+            || (!allow_unassigned_seq && self.producer_seq == 0)
+            || self.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER
+            || self.monotonic_ms > TRACE_V2_MAX_JSON_SAFE_INTEGER
+            || self.incident_id > TRACE_V2_MAX_JSON_SAFE_INTEGER
+            || self.native_frame_id > TRACE_V2_MAX_JSON_SAFE_INTEGER
+        {
+            return Err(TraceRecordError::UnsafeIdentity);
+        }
+        if !(TRACE_RECORD_KIND_TRACE_CAPABILITIES..=TRACE_RECORD_KIND_SESSION_STOP)
+            .contains(&self.record_kind_id)
+            || !(TRACE_PRIORITY_PERFORMANCE..=TRACE_PRIORITY_HEALTH).contains(&self.priority_id)
+            || (self.site_id != 0
+                && !TRACE_SITE_CATALOG
+                    .iter()
+                    .any(|site| site.id == self.site_id))
+            || self.action_id > TRACE_ACTION_VERIFY
+            || self.subject_id > TRACE_SUBJECT_PROFILER
+            || self.reason_id > TRACE_REASON_UNSUPPORTED_CAPABILITY
+        {
+            return Err(TraceRecordError::InvalidDiscriminant);
+        }
+        let cause_count = self.cause_count as usize;
+        if cause_count > TRACE_V2_MAX_CAUSE_REFS {
+            return Err(TraceRecordError::InvalidCauseCount);
+        }
+        for cause in &self.cause_refs[..cause_count] {
+            if !(TRACE_PRODUCER_TS..=TRACE_PRODUCER_WASM_RENDER).contains(&cause.producer_id)
+                || cause.producer_seq == 0
+                || cause.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER
+            {
+                return Err(TraceRecordError::UnsafeIdentity);
+            }
+        }
+        if self.cause_refs[cause_count..]
+            .iter()
+            .any(|cause| *cause != TraceRef::default())
+        {
+            return Err(TraceRecordError::InvalidCauseCount);
+        }
+        let sample_count = self.sample_count as usize;
+        if sample_count > TRACE_V2_MAX_SUBJECT_SAMPLES {
+            return Err(TraceRecordError::InvalidSampleCount);
+        }
+        for sample in &self.samples[..sample_count] {
+            if sample.subject_id > TRACE_V2_MAX_JSON_SAFE_INTEGER {
+                return Err(TraceRecordError::UnsafeIdentity);
+            }
+        }
+        if self.samples[sample_count..]
+            .iter()
+            .any(|sample| *sample != NumericSample::default())
+        {
+            return Err(TraceRecordError::InvalidSampleCount);
+        }
+        for value in [
+            self.scene_revision,
+            self.viewport_revision,
+            self.input_seq,
+            self.gesture_seq,
+            self.scenario_step_seq,
+        ] {
+            if value > TRACE_V2_MAX_JSON_SAFE_INTEGER {
+                return Err(TraceRecordError::UnsafeIdentity);
+            }
+        }
+        const CONTEXT_MASK: u8 = 0x1f;
+        if self.context_flags & !CONTEXT_MASK != 0 {
+            return Err(TraceRecordError::InvalidContext);
+        }
+        for (flag, value) in [
+            (1, self.scene_revision),
+            (2, self.viewport_revision),
+            (4, self.input_seq),
+            (8, self.gesture_seq),
+            (16, self.scenario_step_seq),
+        ] {
+            if self.context_flags & flag == 0 && value != 0 {
+                return Err(TraceRecordError::InvalidContext);
+            }
+        }
+        Ok(())
     }
 }

@@ -13,6 +13,7 @@ pub const DEFAULT_LIGHT_MAX_BYTES: usize = 16 * 1024 * 1024;
 pub const DEFAULT_POST_TRIGGER_MS: u64 = 1_000;
 pub const DEFAULT_MAX_INCIDENT_DURATION_MS: u64 = 5_000;
 pub const DEFAULT_INCIDENT_MAX_BYTES: usize = 32 * 1024 * 1024;
+const NONE: usize = usize::MAX;
 
 pub trait TraceClock: Send + Sync + 'static {
     fn now_ms(&self) -> u64;
@@ -21,7 +22,6 @@ pub trait TraceClock: Send + Sync + 'static {
 pub struct InstantTraceClock {
     started: Instant,
 }
-
 impl Default for InstantTraceClock {
     fn default() -> Self {
         Self {
@@ -29,7 +29,6 @@ impl Default for InstantTraceClock {
         }
     }
 }
-
 impl TraceClock for InstantTraceClock {
     fn now_ms(&self) -> u64 {
         self.started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
@@ -49,8 +48,8 @@ pub struct TraceRecorderConfig {
     pub post_trigger_ms: u64,
     pub max_incident_duration_ms: u64,
     pub incident_max_bytes: usize,
+    pub initial_producer_seq: u64,
 }
-
 impl Default for TraceRecorderConfig {
     fn default() -> Self {
         Self {
@@ -59,6 +58,7 @@ impl Default for TraceRecorderConfig {
             post_trigger_ms: DEFAULT_POST_TRIGGER_MS,
             max_incident_duration_ms: DEFAULT_MAX_INCIDENT_DURATION_MS,
             incident_max_bytes: DEFAULT_INCIDENT_MAX_BYTES,
+            initial_producer_seq: 1,
         }
     }
 }
@@ -67,6 +67,8 @@ impl Default for TraceRecorderConfig {
 pub struct RecorderAllocationSeam {
     pub backing_capacity_records: usize,
     pub growth_count: u64,
+    pub element_shift_count: u64,
+    pub last_admission_slot_touches: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -78,49 +80,262 @@ pub struct TraceRecorderSnapshot {
     pub incident_id: Option<u64>,
 }
 
+#[derive(Clone, Copy)]
+struct Slot {
+    record: TraceRecord,
+    chronological_prev: usize,
+    chronological_next: usize,
+    lane_prev: usize,
+    lane_next: usize,
+    free_next: usize,
+}
+impl Slot {
+    fn empty(free_next: usize) -> Self {
+        Self {
+            record: TraceRecord::new(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_PERFORMANCE,
+                0,
+            ),
+            chronological_prev: NONE,
+            chronological_next: NONE,
+            lane_prev: NONE,
+            lane_next: NONE,
+            free_next,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Lane {
+    head: usize,
+    tail: usize,
+}
+impl Default for Lane {
+    fn default() -> Self {
+        Self {
+            head: NONE,
+            tail: NONE,
+        }
+    }
+}
+
+/// Fixed-capacity storage with intrusive chronology, active priority lanes, and
+/// free-list reuse. Completed evidence is a chronological prefix; the active
+/// LIGHT/DEEP segment owns the lane lists.
+struct RecordArena {
+    slots: Vec<Slot>,
+    free_head: usize,
+    chronological_head: usize,
+    chronological_tail: usize,
+    active_head: usize,
+    lanes: [Lane; 3],
+    completed_len: usize,
+    active_len: usize,
+}
+impl RecordArena {
+    fn new(capacity: usize) -> Self {
+        let mut slots = Vec::with_capacity(capacity);
+        for index in 0..capacity {
+            slots.push(Slot::empty(if index + 1 < capacity {
+                index + 1
+            } else {
+                NONE
+            }));
+        }
+        Self {
+            slots,
+            free_head: if capacity == 0 { NONE } else { 0 },
+            chronological_head: NONE,
+            chronological_tail: NONE,
+            active_head: NONE,
+            lanes: [Lane::default(); 3],
+            completed_len: 0,
+            active_len: 0,
+        }
+    }
+    fn capacity(&self) -> usize {
+        self.slots.capacity()
+    }
+    fn len(&self) -> usize {
+        self.completed_len + self.active_len
+    }
+    fn insert_active(&mut self, record: TraceRecord, touches: &mut u64) -> Option<usize> {
+        let index = non_none(self.free_head)?;
+        *touches += 1;
+        self.free_head = self.slots[index].free_next;
+        let lane_index = priority_index(record.priority_id)?;
+        let chronological_prev = self.chronological_tail;
+        let lane_prev = self.lanes[lane_index].tail;
+        self.slots[index] = Slot {
+            record,
+            chronological_prev,
+            chronological_next: NONE,
+            lane_prev,
+            lane_next: NONE,
+            free_next: NONE,
+        };
+        if chronological_prev == NONE {
+            self.chronological_head = index;
+        } else {
+            *touches += 1;
+            self.slots[chronological_prev].chronological_next = index;
+        }
+        self.chronological_tail = index;
+        if self.active_head == NONE {
+            self.active_head = index;
+        }
+        if lane_prev == NONE {
+            self.lanes[lane_index].head = index;
+        } else {
+            *touches += 1;
+            self.slots[lane_prev].lane_next = index;
+        }
+        self.lanes[lane_index].tail = index;
+        self.active_len += 1;
+        Some(index)
+    }
+    fn oldest_strictly_lower(&self, incoming: u16) -> Option<usize> {
+        match incoming {
+            TRACE_PRIORITY_PERFORMANCE => None,
+            TRACE_PRIORITY_CORRECTNESS => non_none(self.lanes[0].head),
+            TRACE_PRIORITY_HEALTH => {
+                non_none(self.lanes[0].head).or_else(|| non_none(self.lanes[1].head))
+            }
+            _ => None,
+        }
+    }
+    fn remove_active(&mut self, index: usize, touches: &mut u64) -> TraceRecord {
+        let slot = self.slots[index];
+        *touches += 1;
+        self.unlink_chronological(index, slot, touches);
+        let lane = priority_index(slot.record.priority_id).expect("admitted priority");
+        if slot.lane_prev == NONE {
+            self.lanes[lane].head = slot.lane_next;
+        } else {
+            *touches += 1;
+            self.slots[slot.lane_prev].lane_next = slot.lane_next;
+        }
+        if slot.lane_next == NONE {
+            self.lanes[lane].tail = slot.lane_prev;
+        } else {
+            *touches += 1;
+            self.slots[slot.lane_next].lane_prev = slot.lane_prev;
+        }
+        if self.active_head == index {
+            self.active_head = slot.chronological_next;
+        }
+        self.active_len -= 1;
+        self.release(index);
+        slot.record
+    }
+    fn remove_completed_head(&mut self, touches: &mut u64) -> TraceRecord {
+        let index = self.chronological_head;
+        let slot = self.slots[index];
+        *touches += 1;
+        self.unlink_chronological(index, slot, touches);
+        self.completed_len -= 1;
+        self.release(index);
+        slot.record
+    }
+    fn unlink_chronological(&mut self, index: usize, slot: Slot, touches: &mut u64) {
+        if slot.chronological_prev == NONE {
+            self.chronological_head = slot.chronological_next;
+        } else {
+            *touches += 1;
+            self.slots[slot.chronological_prev].chronological_next = slot.chronological_next;
+        }
+        if slot.chronological_next == NONE {
+            self.chronological_tail = slot.chronological_prev;
+        } else {
+            *touches += 1;
+            self.slots[slot.chronological_next].chronological_prev = slot.chronological_prev;
+        }
+        if self.active_head == index {
+            self.active_head = slot.chronological_next;
+        }
+    }
+    fn release(&mut self, index: usize) {
+        self.slots[index].free_next = self.free_head;
+        self.slots[index].chronological_prev = NONE;
+        self.slots[index].chronological_next = NONE;
+        self.slots[index].lane_prev = NONE;
+        self.slots[index].lane_next = NONE;
+        self.free_head = index;
+    }
+    fn complete_active(&mut self) {
+        self.completed_len += self.active_len;
+        self.active_len = 0;
+        self.active_head = NONE;
+        self.lanes = [Lane::default(); 3];
+    }
+    fn first_active(&self) -> Option<usize> {
+        non_none(self.active_head)
+    }
+    fn chronological_next(&self, index: usize) -> usize {
+        self.slots[index].chronological_next
+    }
+    fn record(&self, index: usize) -> TraceRecord {
+        self.slots[index].record
+    }
+}
+fn non_none(index: usize) -> Option<usize> {
+    if index == NONE {
+        None
+    } else {
+        Some(index)
+    }
+}
+
 pub struct NativeTraceRecorder {
     config: TraceRecorderConfig,
     clock: Arc<dyn TraceClock>,
-    records: Vec<TraceRecord>,
+    arena: RecordArena,
     next_producer_seq: u64,
     next_incident_id: u64,
     mode: TraceMode,
     incident_id: Option<u64>,
     incident_started_ms: u64,
     deep_until_ms: u64,
-    completed_incident_len: usize,
     losses: Box<[u64]>,
-    growth_count: u64,
+    last_admission_slot_touches: u64,
 }
-
 impl NativeTraceRecorder {
     pub fn new(config: TraceRecorderConfig) -> Self {
         Self::with_clock(config, Arc::new(InstantTraceClock::default()))
     }
-
     pub fn with_clock(config: TraceRecorderConfig, clock: Arc<dyn TraceClock>) -> Self {
-        let record_bytes = TraceRecord::native_bytes().max(1);
-        let capacity = config.incident_max_bytes.max(config.light_max_bytes) / record_bytes;
+        let bytes = TraceRecord::native_bytes().max(1);
+        let capacity = (config.light_max_bytes / bytes)
+            .checked_add(config.incident_max_bytes / bytes)
+            .expect("trace arena capacity overflow");
         Self {
             config,
             clock,
-            records: Vec::with_capacity(capacity),
-            next_producer_seq: 1,
+            arena: RecordArena::new(capacity),
+            next_producer_seq: config.initial_producer_seq,
             next_incident_id: 1,
             mode: TraceMode::Light,
             incident_id: None,
             incident_started_ms: 0,
             deep_until_ms: 0,
-            completed_incident_len: 0,
             losses: vec![0; 3 * (u16::MAX as usize + 1)].into_boxed_slice(),
-            growth_count: 0,
+            last_admission_slot_touches: 0,
         }
     }
-
     pub fn record(&mut self, mut record: TraceRecord) -> Option<TraceRef> {
+        self.last_admission_slot_touches = 0;
+        if record.validate(true).is_err() {
+            self.count_loss(record.priority_id, record.scope_id);
+            return None;
+        }
         let now = self.clock.now_ms();
         self.refresh(now);
         self.expire_light(now);
+        if self.next_producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER {
+            self.count_loss(record.priority_id, record.scope_id);
+            return None;
+        }
         record.monotonic_ms = now;
         record.producer_id = TRACE_PRODUCER_NATIVE_RENDER;
         record.producer_seq = self.next_producer_seq;
@@ -129,7 +344,11 @@ impl NativeTraceRecorder {
         } else {
             0
         };
-        if record.producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER || !self.admit(record) {
+        if record.validate(false).is_err() {
+            self.count_loss(record.priority_id, record.scope_id);
+            return None;
+        }
+        if !self.admit(record) {
             return None;
         }
         let trace_ref = TraceRef {
@@ -139,48 +358,50 @@ impl NativeTraceRecorder {
         self.next_producer_seq += 1;
         Some(trace_ref)
     }
-
     pub fn record_frame_summary(
         &mut self,
         scope_id: u16,
-        frame_id: u64,
+        native_frame_id: u64,
+        scene_revision: u64,
         duration_us: u32,
         changed_count: u32,
         painted_count: u32,
     ) -> Option<TraceRef> {
         let mut record = TraceRecord::new(
             TRACE_RECORD_KIND_FRAME_SUMMARY,
-            super::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+            TRACE_PRIORITY_PERFORMANCE,
             scope_id,
         );
+        record.native_frame_id = native_frame_id.min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
         record.context_flags = 1;
-        record.scene_revision = frame_id.min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
+        record.scene_revision = scene_revision.min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
         record.duration_us = duration_us;
         record.count = changed_count;
         record.sample_total = painted_count;
         self.record(record)
     }
-
     pub fn trigger(&mut self, reason_id: u16, scope_id: u16) -> Option<u64> {
         let now = self.clock.now_ms();
         self.refresh(now);
-        if let Some(incident_id) = self.incident_id {
+        if let Some(id) = self.incident_id {
             if self.mode == TraceMode::Deep {
                 let cap = self
                     .incident_started_ms
                     .saturating_add(self.config.max_incident_duration_ms);
                 self.deep_until_ms = now.saturating_add(self.config.post_trigger_ms).min(cap);
+                return Some(id);
             }
-            return Some(incident_id);
+            self.count_loss(TRACE_PRIORITY_HEALTH, scope_id);
+            return None;
         }
         self.expire_light(now);
-        let incident_id = self.next_incident_id;
-        for record in &mut self.records {
-            record.incident_id = incident_id;
+        if self.next_incident_id > TRACE_V2_MAX_JSON_SAFE_INTEGER {
+            self.count_loss(TRACE_PRIORITY_HEALTH, scope_id);
+            return None;
         }
+        let id = self.next_incident_id;
         self.mode = TraceMode::Deep;
-        self.incident_id = Some(incident_id);
-        self.completed_incident_len = 0;
+        self.incident_id = Some(id);
         self.incident_started_ms = now;
         self.deep_until_ms = now
             .saturating_add(self.config.post_trigger_ms)
@@ -194,160 +415,153 @@ impl NativeTraceRecorder {
         marker.subject_id = TRACE_SUBJECT_PROFILER;
         marker.reason_id = reason_id;
         if self.record(marker).is_none() {
-            for record in &mut self.records {
-                record.incident_id = 0;
-            }
             self.mode = TraceMode::Light;
             self.incident_id = None;
             return None;
         }
         self.next_incident_id += 1;
-        Some(incident_id)
+        Some(id)
     }
-
     pub fn mode(&mut self) -> TraceMode {
         let now = self.clock.now_ms();
         self.refresh(now);
         self.mode
     }
-
     pub fn snapshot(&mut self) -> TraceRecorderSnapshot {
         let now = self.clock.now_ms();
         self.refresh(now);
         self.expire_light(now);
         TraceRecorderSnapshot {
-            records: self.records.clone(),
+            records: self.prefix_records(self.arena.len()).collect(),
             retained_bytes: self.retained_bytes(),
             active_max_bytes: self.active_max_bytes(),
             mode: self.mode,
             incident_id: self.incident_id,
         }
     }
-
     pub fn take_prefix(&mut self, max_bytes: usize) -> Vec<TraceRecord> {
-        let count = self.prefix_count(max_bytes);
-        let taken = self.records[..count].to_vec();
+        let count = (max_bytes / TraceRecord::native_bytes()).min(self.arena.len());
+        let records = self.prefix_records(count).collect();
         self.discard_prefix(count);
-        taken
+        records
     }
-
     pub fn next_producer_seq(&self) -> u64 {
         self.next_producer_seq
     }
-
     pub fn loss_count(&self, priority_id: u16, scope_id: u16) -> u64 {
         priority_index(priority_id)
-            .map(|priority| self.losses[priority * (u16::MAX as usize + 1) + scope_id as usize])
+            .map(|p| self.losses[p * (u16::MAX as usize + 1) + scope_id as usize])
             .unwrap_or(0)
     }
-
     pub fn total_losses(&self) -> u64 {
         self.losses.iter().sum()
     }
-
     pub fn allocation_seam(&self) -> RecorderAllocationSeam {
         RecorderAllocationSeam {
-            backing_capacity_records: self.records.capacity(),
-            growth_count: self.growth_count,
+            backing_capacity_records: self.arena.capacity(),
+            growth_count: 0,
+            element_shift_count: 0,
+            last_admission_slot_touches: self.last_admission_slot_touches,
         }
     }
-
-    pub(crate) fn prefix_records(&self, max_records: usize) -> &[TraceRecord] {
-        &self.records[..max_records.min(self.records.len())]
+    pub(crate) fn prefix_records(&self, max_records: usize) -> TraceRecordIter<'_> {
+        TraceRecordIter {
+            arena: &self.arena,
+            next: self.arena.chronological_head,
+            remaining: max_records.min(self.arena.len()),
+            position: 0,
+            incident_coverage: if self.mode == TraceMode::Deep {
+                self.arena.len()
+            } else {
+                self.arena.completed_len
+            },
+            incident_id: self.incident_id.unwrap_or(0),
+        }
     }
-
+    pub(crate) fn retained_len(&self) -> usize {
+        self.arena.len()
+    }
     pub(crate) fn discard_prefix(&mut self, count: usize) {
-        if count == 0 {
-            return;
+        let mut touches = 0;
+        for _ in 0..count.min(self.arena.len()) {
+            if self.arena.completed_len > 0 {
+                self.arena.remove_completed_head(&mut touches);
+            } else {
+                let head = self.arena.first_active().expect("active prefix");
+                self.arena.remove_active(head, &mut touches);
+            }
         }
-        self.records.drain(..count);
-        self.completed_incident_len = self.completed_incident_len.saturating_sub(count);
-        if self.completed_incident_len == 0
+        if self.arena.completed_len == 0
             && self.incident_id.is_some()
             && self.mode == TraceMode::Light
         {
             self.incident_id = None;
         }
     }
-
-    fn prefix_count(&self, max_bytes: usize) -> usize {
-        (max_bytes / TraceRecord::native_bytes()).min(self.records.len())
-    }
-
     fn active_max_bytes(&self) -> usize {
-        if self.mode == TraceMode::Deep {
-            self.config.incident_max_bytes
-        } else {
-            self.completed_incident_len * TraceRecord::native_bytes() + self.config.light_max_bytes
-        }
+        self.arena.completed_len * TraceRecord::native_bytes()
+            + if self.mode == TraceMode::Deep {
+                self.config.incident_max_bytes
+            } else {
+                self.config.light_max_bytes
+            }
     }
-
     fn retained_bytes(&self) -> usize {
-        self.records.len() * TraceRecord::native_bytes()
+        self.arena.len() * TraceRecord::native_bytes()
     }
-
     fn refresh(&mut self, now: u64) {
         if self.mode == TraceMode::Deep && now >= self.deep_until_ms {
             self.mode = TraceMode::Light;
-            self.completed_incident_len = self.records.len();
+            self.arena.complete_active();
+            if self.arena.completed_len == 0 {
+                self.incident_id = None;
+            }
         }
     }
-
     fn expire_light(&mut self, now: u64) {
         if self.mode == TraceMode::Deep {
             return;
         }
-        let max_age = self.config.light_max_age_ms;
-        let expired = self
-            .records
-            .iter()
-            .skip(self.completed_incident_len)
-            .take_while(|record| now.saturating_sub(record.monotonic_ms) > max_age)
-            .count();
-        if expired > 0 {
-            self.records
-                .drain(self.completed_incident_len..self.completed_incident_len + expired);
+        let mut touches = 0;
+        while let Some(index) = self.arena.first_active() {
+            let record = self.arena.record(index);
+            if now.saturating_sub(record.monotonic_ms) <= self.config.light_max_age_ms {
+                break;
+            }
+            self.arena.remove_active(index, &mut touches);
         }
+        self.last_admission_slot_touches += touches;
     }
-
     fn admit(&mut self, record: TraceRecord) -> bool {
-        let segment_start = if self.mode == TraceMode::Deep {
-            0
-        } else {
-            self.completed_incident_len
-        };
-        let segment_max_records = if self.mode == TraceMode::Deep {
+        let max = if self.mode == TraceMode::Deep {
             self.config.incident_max_bytes
         } else {
             self.config.light_max_bytes
         } / TraceRecord::native_bytes();
-        if segment_max_records == 0 {
+        if max == 0 {
             self.count_loss(record.priority_id, record.scope_id);
             return false;
         }
-        while self.records.len().saturating_sub(segment_start) >= segment_max_records {
-            let candidate = self
-                .records
-                .iter()
-                .enumerate()
-                .skip(segment_start)
-                .filter(|(_, retained)| retained.priority_id <= record.priority_id)
-                .min_by_key(|(_, retained)| retained.priority_id)
-                .map(|(index, _)| index);
-            let Some(index) = candidate else {
+        while self.arena.active_len >= max {
+            let Some(index) = self.arena.oldest_strictly_lower(record.priority_id) else {
                 self.count_loss(record.priority_id, record.scope_id);
                 return false;
             };
-            let evicted = self.records.remove(index);
+            let evicted = self
+                .arena
+                .remove_active(index, &mut self.last_admission_slot_touches);
             self.count_loss(evicted.priority_id, evicted.scope_id);
         }
-        if self.records.len() == self.records.capacity() {
-            self.growth_count += 1;
+        if self
+            .arena
+            .insert_active(record, &mut self.last_admission_slot_touches)
+            .is_none()
+        {
+            self.count_loss(record.priority_id, record.scope_id);
+            return false;
         }
-        self.records.push(record);
         true
     }
-
     fn count_loss(&mut self, priority_id: u16, scope_id: u16) {
         if let Some(priority) = priority_index(priority_id) {
             let index = priority * (u16::MAX as usize + 1) + scope_id as usize;
@@ -356,6 +570,31 @@ impl NativeTraceRecorder {
     }
 }
 
+pub(crate) struct TraceRecordIter<'a> {
+    arena: &'a RecordArena,
+    next: usize,
+    remaining: usize,
+    position: usize,
+    incident_coverage: usize,
+    incident_id: u64,
+}
+impl Iterator for TraceRecordIter<'_> {
+    type Item = TraceRecord;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.remaining == 0 || self.next == NONE {
+            return None;
+        }
+        let index = self.next;
+        let mut record = self.arena.record(index);
+        self.next = self.arena.chronological_next(index);
+        if self.position < self.incident_coverage {
+            record.incident_id = self.incident_id;
+        }
+        self.position += 1;
+        self.remaining -= 1;
+        Some(record)
+    }
+}
 fn priority_index(priority_id: u16) -> Option<usize> {
     match priority_id {
         TRACE_PRIORITY_PERFORMANCE => Some(0),

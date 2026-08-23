@@ -5,7 +5,7 @@ use proptest::prelude::*;
 use render_core::trace::generated_schema_v2::{
     TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
     TRACE_REASON_DEADLINE_MISS, TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY,
-    TRACE_RECORD_KIND_PROFILER_HEALTH,
+    TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_V2_MAX_JSON_SAFE_INTEGER,
 };
 use render_core::trace::{
     NativeTraceRecorder, TraceClock, TraceMode, TraceRecord, TraceRecorderConfig,
@@ -43,6 +43,7 @@ fn native_defaults_are_two_seconds_and_sixteen_mibibytes() {
     let config = TraceRecorderConfig::default();
     assert_eq!(config.light_max_age_ms, 2_000);
     assert_eq!(config.light_max_bytes, 16 * MIB);
+    assert_eq!(config.incident_max_bytes, 32 * MIB);
     assert_eq!(config.post_trigger_ms, 1_000);
     assert_eq!(config.max_incident_duration_ms, 5_000);
 }
@@ -105,6 +106,45 @@ fn byte_pressure_preserves_priority_and_accounts_exact_scope_loss() {
     assert_eq!(snapshot.retained_bytes, bytes * 2);
     assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 2), 1);
     assert_eq!(recorder.loss_count(TRACE_PRIORITY_HEALTH, 1), 0);
+}
+
+#[test]
+fn full_ring_rejects_equal_priority_in_every_lane_without_consuming_sequence() {
+    for priority in [
+        TRACE_PRIORITY_PERFORMANCE,
+        TRACE_PRIORITY_CORRECTNESS,
+        TRACE_PRIORITY_HEALTH,
+    ] {
+        let bytes = TraceRecord::native_bytes();
+        let (mut recorder, _) = harness(TraceRecorderConfig {
+            light_max_bytes: bytes,
+            incident_max_bytes: bytes,
+            ..TraceRecorderConfig::default()
+        });
+        assert_eq!(
+            recorder
+                .record(record(TRACE_RECORD_KIND_CANVAS_EVENT, priority, 10))
+                .unwrap()
+                .producer_seq,
+            1
+        );
+
+        assert!(recorder
+            .record(record(TRACE_RECORD_KIND_CANVAS_EVENT, priority, 11))
+            .is_none());
+        assert_eq!(recorder.next_producer_seq(), 2);
+        assert_eq!(recorder.loss_count(priority, 10), 0);
+        assert_eq!(recorder.loss_count(priority, 11), 1);
+        assert_eq!(
+            recorder
+                .snapshot()
+                .records
+                .iter()
+                .map(|record| record.scope_id)
+                .collect::<Vec<_>>(),
+            vec![10]
+        );
+    }
 }
 
 #[test]
@@ -226,11 +266,14 @@ fn warmed_light_summary_path_does_not_grow_backing_storage() {
         light_max_bytes: bytes * 8,
         ..TraceRecorderConfig::default()
     });
-    recorder.record_frame_summary(1, 1, 16_000, 4, 2);
+    recorder.record_frame_summary(1, 1, 101, 16_000, 4, 2);
+    let first = recorder.snapshot().records[0];
+    assert_eq!(first.native_frame_id, 1);
+    assert_eq!(first.scene_revision, 101);
     let warm = recorder.allocation_seam();
     for frame in 2..=128 {
         clock.set(frame);
-        recorder.record_frame_summary(1, frame, 16_000, 4, 2);
+        recorder.record_frame_summary(1, frame, 100 + frame, 16_000, 4, 2);
     }
     let after = recorder.allocation_seam();
     assert_eq!(
@@ -238,6 +281,193 @@ fn warmed_light_summary_path_does_not_grow_backing_storage() {
         warm.backing_capacity_records
     );
     assert_eq!(after.growth_count, warm.growth_count);
+}
+
+#[test]
+fn full_capacity_admission_touches_bounded_slots_and_never_shifts_elements() {
+    let bytes = TraceRecord::native_bytes();
+    let (mut recorder, _) = harness(TraceRecorderConfig {
+        light_max_bytes: bytes * 4,
+        incident_max_bytes: bytes * 4,
+        ..TraceRecorderConfig::default()
+    });
+    for scope in 0..4 {
+        recorder.record(record(
+            TRACE_RECORD_KIND_CANVAS_EVENT,
+            TRACE_PRIORITY_PERFORMANCE,
+            scope,
+        ));
+    }
+
+    recorder.record(record(
+        TRACE_RECORD_KIND_PROFILER_HEALTH,
+        TRACE_PRIORITY_HEALTH,
+        9,
+    ));
+    let seam = recorder.allocation_seam();
+    assert!(seam.last_admission_slot_touches <= 12, "{seam:?}");
+    assert_eq!(seam.element_shift_count, 0);
+    assert_eq!(seam.growth_count, 0);
+}
+
+#[test]
+fn completed_incident_and_new_light_segment_use_preallocated_sum_capacity() {
+    let bytes = TraceRecord::native_bytes();
+    let (mut recorder, clock) = harness(TraceRecorderConfig {
+        light_max_bytes: bytes * 2,
+        incident_max_bytes: bytes * 3,
+        ..TraceRecorderConfig::default()
+    });
+    recorder.trigger(TRACE_REASON_DEADLINE_MISS, 20).unwrap();
+    recorder.record(record(
+        TRACE_RECORD_KIND_CANVAS_EVENT,
+        TRACE_PRIORITY_PERFORMANCE,
+        21,
+    ));
+    recorder.record(record(
+        TRACE_RECORD_KIND_CANVAS_EVENT,
+        TRACE_PRIORITY_PERFORMANCE,
+        22,
+    ));
+    clock.set(1_000);
+    assert_eq!(recorder.mode(), TraceMode::Light);
+    let completed = recorder.allocation_seam();
+
+    recorder.record(record(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        23,
+    ));
+    recorder.record(record(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        24,
+    ));
+    let after = recorder.allocation_seam();
+    assert_eq!(after.backing_capacity_records, 5);
+    assert_eq!(
+        after.backing_capacity_records,
+        completed.backing_capacity_records
+    );
+    assert_eq!(after.growth_count, completed.growth_count);
+    assert_eq!(after.element_shift_count, 0);
+    assert_eq!(recorder.snapshot().records.len(), 5);
+}
+
+#[test]
+fn a_second_incident_reuses_the_arena_after_completed_evidence_drains() {
+    let bytes = TraceRecord::native_bytes();
+    let (mut recorder, clock) = harness(TraceRecorderConfig {
+        light_max_bytes: bytes * 2,
+        incident_max_bytes: bytes * 3,
+        ..TraceRecorderConfig::default()
+    });
+    let first = recorder.trigger(TRACE_REASON_DEADLINE_MISS, 30).unwrap();
+    recorder.record(record(
+        TRACE_RECORD_KIND_CANVAS_EVENT,
+        TRACE_PRIORITY_PERFORMANCE,
+        31,
+    ));
+    clock.set(1_000);
+    assert_eq!(recorder.mode(), TraceMode::Light);
+    let drained = recorder.take_prefix(usize::MAX);
+    assert!(drained.iter().all(|record| record.incident_id == first));
+
+    recorder.record(record(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        32,
+    ));
+    let capacity = recorder.allocation_seam().backing_capacity_records;
+    let second = recorder.trigger(TRACE_REASON_DEADLINE_MISS, 33).unwrap();
+    assert_ne!(second, first);
+    let snapshot = recorder.snapshot();
+    assert_eq!(
+        snapshot
+            .records
+            .iter()
+            .find(|record| record.scope_id == 32)
+            .unwrap()
+            .incident_id,
+        second
+    );
+    assert_eq!(
+        recorder.allocation_seam().backing_capacity_records,
+        capacity
+    );
+    assert_eq!(recorder.allocation_seam().element_shift_count, 0);
+}
+
+#[test]
+fn producer_sequence_exhaustion_rejects_and_counts_the_incoming_scope() {
+    let bytes = TraceRecord::native_bytes();
+    let (mut recorder, _) = harness(TraceRecorderConfig {
+        light_max_bytes: bytes * 2,
+        incident_max_bytes: bytes * 2,
+        initial_producer_seq: TRACE_V2_MAX_JSON_SAFE_INTEGER,
+        ..TraceRecorderConfig::default()
+    });
+    assert_eq!(
+        recorder
+            .record(record(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_PERFORMANCE,
+                40,
+            ))
+            .unwrap()
+            .producer_seq,
+        TRACE_V2_MAX_JSON_SAFE_INTEGER
+    );
+    assert!(recorder
+        .record(record(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_CORRECTNESS,
+            41,
+        ))
+        .is_none());
+    assert_eq!(recorder.loss_count(TRACE_PRIORITY_CORRECTNESS, 41), 1);
+}
+
+#[test]
+fn invalid_fixed_record_is_rejected_before_sequence_assignment() {
+    let bytes = TraceRecord::native_bytes();
+    let (mut recorder, _) = harness(TraceRecorderConfig {
+        light_max_bytes: bytes * 2,
+        incident_max_bytes: bytes * 2,
+        ..TraceRecorderConfig::default()
+    });
+    let mut invalid = record(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        42,
+    );
+    invalid.action_id = u16::MAX;
+
+    assert!(recorder.record(invalid).is_none());
+    assert_eq!(recorder.next_producer_seq(), 1);
+    assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 42), 1);
+    assert!(recorder.snapshot().records.is_empty());
+}
+
+#[test]
+fn unsafe_assigned_clock_value_is_rejected_before_admission() {
+    let bytes = TraceRecord::native_bytes();
+    let (mut recorder, clock) = harness(TraceRecorderConfig {
+        light_max_bytes: bytes * 2,
+        incident_max_bytes: bytes * 2,
+        ..TraceRecorderConfig::default()
+    });
+    clock.set(TRACE_V2_MAX_JSON_SAFE_INTEGER + 1);
+
+    assert!(recorder
+        .record(record(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            43,
+        ))
+        .is_none());
+    assert_eq!(recorder.next_producer_seq(), 1);
+    assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 43), 1);
 }
 
 #[derive(Clone, Debug)]
@@ -255,34 +485,140 @@ fn op_strategy() -> impl Strategy<Value = Op> {
     ]
 }
 
-fn refresh_model(
-    now: u64,
-    deep_until: u64,
-    deep: &mut bool,
-    completed_incident_len: &mut usize,
-    record_len: usize,
-) {
-    if *deep && now >= deep_until {
-        *deep = false;
-        *completed_incident_len = record_len;
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ModelRecord {
+    seq: u64,
+    priority: u16,
+    scope: u16,
+    time: u64,
+    incident: u64,
 }
 
-fn expire_model(
-    records: &mut Vec<(u64, u16, u16, u64)>,
-    current: u64,
+/// Declarative reference model: completed evidence is immutable, while the
+/// active segment is a four-record priority reservoir. Pressure selects the
+/// oldest record in the lowest strictly-lower priority lane.
+struct RecorderModel {
+    completed: Vec<ModelRecord>,
+    active: Vec<ModelRecord>,
+    next_seq: u64,
+    next_incident: u64,
+    incident: Option<u64>,
     deep: bool,
-    completed_incident_len: usize,
-) {
-    if deep {
-        return;
+    incident_started: u64,
+    deep_until: u64,
+    losses: [[u64; 32]; 3],
+}
+
+impl RecorderModel {
+    fn new() -> Self {
+        Self {
+            completed: Vec::new(),
+            active: Vec::new(),
+            next_seq: 1,
+            next_incident: 1,
+            incident: None,
+            deep: false,
+            incident_started: 0,
+            deep_until: 0,
+            losses: [[0; 32]; 3],
+        }
     }
-    let expired = records
-        .iter()
-        .skip(completed_incident_len)
-        .take_while(|record| current.saturating_sub(record.3) > 2_000)
-        .count();
-    records.drain(completed_incident_len..completed_incident_len + expired);
+
+    fn settle(&mut self, now: u64) {
+        if self.deep && now >= self.deep_until {
+            self.deep = false;
+            self.completed.append(&mut self.active);
+        }
+    }
+
+    fn expire_light(&mut self, now: u64) {
+        if self.deep {
+            return;
+        }
+        let retained_from = self
+            .active
+            .iter()
+            .position(|record| now.saturating_sub(record.time) <= 2_000)
+            .unwrap_or(self.active.len());
+        self.active.drain(..retained_from);
+    }
+
+    fn count_loss(&mut self, priority: u16, scope: u16) {
+        self.losses[(priority - 1) as usize][scope as usize] += 1;
+    }
+
+    fn admit(&mut self, priority: u16, scope: u16, now: u64, incident: u64) -> Option<u64> {
+        if self.active.len() == 4 {
+            let victim_priority = (TRACE_PRIORITY_PERFORMANCE..priority).find(|candidate| {
+                self.active
+                    .iter()
+                    .any(|record| record.priority == *candidate)
+            });
+            let Some(victim_priority) = victim_priority else {
+                self.count_loss(priority, scope);
+                return None;
+            };
+            let victim = self
+                .active
+                .iter()
+                .position(|record| record.priority == victim_priority)
+                .unwrap();
+            let evicted = self.active.remove(victim);
+            self.count_loss(evicted.priority, evicted.scope);
+        }
+        let seq = self.next_seq;
+        self.next_seq += 1;
+        self.active.push(ModelRecord {
+            seq,
+            priority,
+            scope,
+            time: now,
+            incident,
+        });
+        Some(seq)
+    }
+
+    fn record(&mut self, priority: u16, scope: u16, now: u64) -> Option<u64> {
+        self.settle(now);
+        self.expire_light(now);
+        self.admit(
+            priority,
+            scope,
+            now,
+            self.incident.filter(|_| self.deep).unwrap_or(0),
+        )
+    }
+
+    fn trigger(&mut self, now: u64) -> Option<u64> {
+        self.settle(now);
+        if let Some(incident) = self.incident {
+            if self.deep {
+                self.deep_until = (now + 1_000).min(self.incident_started + 5_000);
+                return Some(incident);
+            }
+            self.count_loss(TRACE_PRIORITY_HEALTH, 30);
+            return None;
+        }
+        self.expire_light(now);
+        let incident = self.next_incident;
+        let marker = self.admit(TRACE_PRIORITY_HEALTH, 30, now, incident)?;
+        debug_assert_eq!(marker + 1, self.next_seq);
+        for record in &mut self.active {
+            record.incident = incident;
+        }
+        self.incident = Some(incident);
+        self.next_incident += 1;
+        self.deep = true;
+        self.incident_started = now;
+        self.deep_until = now + 1_000;
+        Some(incident)
+    }
+
+    fn snapshot(&mut self, now: u64) -> Vec<ModelRecord> {
+        self.settle(now);
+        self.expire_light(now);
+        self.completed.iter().chain(&self.active).copied().collect()
+    }
 }
 
 proptest! {
@@ -300,83 +636,40 @@ proptest! {
         };
         let (mut recorder, clock) = harness(config);
         let mut now = 0u64;
-        let mut model_records: Vec<(u64, u16, u16, u64)> = Vec::new();
-        let mut model_next_seq = 1u64;
-        let mut model_incident = false;
-        let mut model_deep = false;
-        let mut model_incident_started = 0u64;
-        let mut model_deep_until = 0u64;
-        let mut model_completed_incident_len = 0usize;
-        let mut model_losses = [[0u64; 32]; 3];
+        let mut model = RecorderModel::new();
 
         for op in ops {
-            refresh_model(now, model_deep_until, &mut model_deep, &mut model_completed_incident_len, model_records.len());
             match op {
                 Op::Record { priority, scope } => {
-                    expire_model(&mut model_records, now, model_deep, model_completed_incident_len);
                     let result = recorder.record(record(TRACE_RECORD_KIND_CANVAS_EVENT, priority, scope));
-                    let segment_start = if model_deep { 0 } else { model_completed_incident_len };
-                    let candidate = model_records.iter().enumerate().skip(segment_start)
-                        .filter(|(_, retained)| retained.1 <= priority)
-                        .min_by_key(|(_, retained)| retained.1)
-                        .map(|(index, _)| index);
-                    let admitted = if model_records.len().saturating_sub(segment_start) < 4 {
-                        true
-                    } else if let Some(index) = candidate {
-                        let evicted = model_records.remove(index);
-                        model_losses[(evicted.1 - 1) as usize][evicted.2 as usize] += 1;
-                        true
-                    } else {
-                        model_losses[(priority - 1) as usize][scope as usize] += 1;
-                        false
-                    };
-                    if admitted {
-                        prop_assert_eq!(result.unwrap().producer_seq, model_next_seq);
-                        model_records.push((model_next_seq, priority, scope, now));
-                        model_next_seq += 1;
-                    } else {
-                        prop_assert!(result.is_none());
-                    }
+                    prop_assert_eq!(result.map(|trace_ref| trace_ref.producer_seq), model.record(priority, scope, now));
                 }
                 Op::Advance(delta) => { now += u64::from(delta); clock.set(now); }
                 Op::Trigger => {
                     let result = recorder.trigger(TRACE_REASON_DEADLINE_MISS, 30);
-                    if !model_incident {
-                        expire_model(&mut model_records, now, model_deep, model_completed_incident_len);
-                        model_incident = true;
-                        model_deep = true;
-                        model_incident_started = now;
-                        model_deep_until = now + 1_000;
-                        model_completed_incident_len = 0;
-                        if model_records.len() == 4 {
-                            let index = model_records.iter().enumerate()
-                                .min_by_key(|(_, retained)| retained.1)
-                                .map(|(index, _)| index).unwrap();
-                            let evicted = model_records.remove(index);
-                            model_losses[(evicted.1 - 1) as usize][evicted.2 as usize] += 1;
-                        }
-                        model_records.push((model_next_seq, TRACE_PRIORITY_HEALTH, 30, now));
-                        model_next_seq += 1;
-                    } else if model_deep {
-                        model_deep_until = (now + 1_000).min(model_incident_started + 5_000);
-                    }
-                    prop_assert!(result.is_some());
+                    prop_assert_eq!(result, model.trigger(now));
                 }
             }
             let snapshot = recorder.snapshot();
-            refresh_model(now, model_deep_until, &mut model_deep, &mut model_completed_incident_len, model_records.len());
+            let expected = model.snapshot(now);
             prop_assert!(snapshot.retained_bytes <= snapshot.active_max_bytes);
+            prop_assert!(snapshot.records.iter().filter(|record| record.incident_id == 0).count() * bytes <= config.light_max_bytes);
             prop_assert!(snapshot.records.windows(2).all(|pair| pair[0].producer_seq < pair[1].producer_seq));
-            expire_model(&mut model_records, now, model_deep, model_completed_incident_len);
             prop_assert!(snapshot.records.iter().filter(|record| record.incident_id == 0).all(|record| now.saturating_sub(record.monotonic_ms) <= 2_000));
             let actual = snapshot.records.iter()
-                .map(|record| (record.producer_seq, record.priority_id, record.scope_id, record.monotonic_ms))
+                .map(|record| ModelRecord { seq: record.producer_seq, priority: record.priority_id,
+                    scope: record.scope_id, time: record.monotonic_ms, incident: record.incident_id })
                 .collect::<Vec<_>>();
-            prop_assert_eq!(actual, model_records.clone());
-            prop_assert_eq!(recorder.next_producer_seq(), model_next_seq);
+            prop_assert_eq!(actual, expected);
+            prop_assert_eq!(recorder.next_producer_seq(), model.next_seq);
+            let seam = recorder.allocation_seam();
+            prop_assert_eq!(seam.backing_capacity_records, 8);
+            prop_assert_eq!(seam.growth_count, 0);
+            prop_assert_eq!(seam.element_shift_count, 0);
+            prop_assert!(seam.last_admission_slot_touches <= 40, "{seam:?}");
             for priority in 1u16..=3 {
                 for scope in 0u16..=31 {
-                    prop_assert_eq!(recorder.loss_count(priority, scope), model_losses[(priority - 1) as usize][scope as usize]);
+                    prop_assert_eq!(recorder.loss_count(priority, scope), model.losses[(priority - 1) as usize][scope as usize]);
                 }
             }
         }
