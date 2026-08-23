@@ -165,6 +165,7 @@ export function createNativeProfileRecordingHost(
   let traceRetry: TraceRetryChunk | null = null;
   let finalTraceRetry: TraceRetryChunk | null = null;
   let traceFrozen = false;
+  let nativeStartAttemptedSessionId: string | null = null;
 
   const sameAppend = (left: AppendHead, right: AppendHead): boolean =>
     left.sessionId === right.sessionId && left.ndjson === right.ndjson;
@@ -322,6 +323,7 @@ export function createNativeProfileRecordingHost(
       return serializedFinish<string>(sessionId, stop);
     },
     async startTrace(sessionId, context) {
+      nativeStartAttemptedSessionId = null;
       try {
         if (trace) {
           trace.recorder.startLight({ sessionId });
@@ -357,6 +359,7 @@ export function createNativeProfileRecordingHost(
           });
           await flushTrace(sessionId);
         }
+        nativeStartAttemptedSessionId = sessionId;
         await invokeProfileCommand<void>(invokeFn, 'profile_trace_start', {
           sessionId,
           context,
@@ -393,15 +396,20 @@ export function createNativeProfileRecordingHost(
         freezeTrace(true);
         await flushTrace(sessionId);
       }
-      await invokeProfileCommand<void>(invokeFn, 'profile_trace_stop', {
-        sessionId,
-      });
+      if (nativeStartAttemptedSessionId === sessionId) {
+        await invokeProfileCommand<void>(invokeFn, 'profile_trace_stop', {
+          sessionId,
+        });
+      }
       if (trace && traceSessionId === sessionId) {
         traceSessionId = null;
         traceCursor = 0;
         traceRetry = null;
         finalTraceRetry = null;
         traceFrozen = false;
+      }
+      if (nativeStartAttemptedSessionId === sessionId) {
+        nativeStartAttemptedSessionId = null;
       }
     },
   };

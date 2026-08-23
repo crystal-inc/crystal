@@ -359,6 +359,11 @@ impl Drop for BatchReservation {
 
 enum WorkerMessage {
     Batch(QueuedBatch),
+    ReconcilePersistence {
+        session_id: Arc<str>,
+        generation: u64,
+        reply: SyncSender<Result<(), NativeProfileTraceError>>,
+    },
     Drain {
         session_id: Arc<str>,
         generation: u64,
@@ -860,6 +865,63 @@ impl NativeProfileTraceAdapter {
         Ok(Some(active.generation))
     }
 
+    pub(crate) fn reconcile_persistence(
+        &self,
+        session_id: &str,
+    ) -> Result<(), NativeProfileTraceError> {
+        let (active_id, generation, failure) = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(active) = state.active.as_ref() else {
+                if state
+                    .closed_session_id
+                    .as_deref()
+                    .is_some_and(|closed| closed == session_id)
+                {
+                    return Ok(());
+                }
+                return Err(NativeProfileTraceError::new(
+                    "no-active-trace-session",
+                    "no active native trace session",
+                    false,
+                ));
+            };
+            if active.id.as_ref() != session_id {
+                return Err(NativeProfileTraceError::new(
+                    "stale-trace-session",
+                    "stale native trace session",
+                    false,
+                ));
+            }
+            (
+                Arc::clone(&active.id),
+                active.generation,
+                active.failure.clone(),
+            )
+        };
+        let Some(failure) = failure else {
+            return Ok(());
+        };
+        if !failure.retryable {
+            return Err(failure);
+        }
+        let (reply, response) = mpsc::sync_channel(0);
+        match self.inner.sender.send(WorkerMessage::ReconcilePersistence {
+            session_id: active_id,
+            generation,
+            reply,
+        }) {
+            Ok(()) => match response.recv() {
+                Ok(result) => result,
+                Err(_) => Err(self.terminal_worker_error(session_id)),
+            },
+            Err(_) => Err(self.terminal_worker_error(session_id)),
+        }
+    }
+
     pub fn stop(&self, session_id: &str) -> Result<(), NativeProfileTraceError> {
         let admission = {
             let mut state = self
@@ -1063,6 +1125,22 @@ fn worker_loop(
                     pending = Some(failure);
                 }
             }
+            WorkerMessage::ReconcilePersistence {
+                session_id,
+                generation,
+                reply,
+            } => {
+                let result = reconcile_worker_persistence(
+                    &mut pending,
+                    &mut deferred,
+                    &appender,
+                    &state,
+                    max_chunk_bytes,
+                    &session_id,
+                    generation,
+                );
+                let _ = reply.send(result);
+            }
             WorkerMessage::Drain {
                 session_id,
                 generation,
@@ -1107,6 +1185,86 @@ fn worker_loop(
             }
         }
     }
+}
+
+fn reconcile_worker_persistence(
+    pending: &mut Option<Box<PendingPersistence>>,
+    deferred: &mut VecDeque<QueuedBatch>,
+    appender: &Arc<dyn NativeBatchAppender>,
+    state: &Arc<Mutex<SharedState>>,
+    max_chunk_bytes: usize,
+    session_id: &Arc<str>,
+    generation: u64,
+) -> Result<(), NativeProfileTraceError> {
+    if let Some(mut retry) = pending.take() {
+        if retry.queued.session_id != *session_id || retry.queued.generation != generation {
+            *pending = Some(retry);
+            return Err(NativeProfileTraceError::new(
+                "stale-trace-session",
+                "native trace persistence retry session changed",
+                false,
+            ));
+        }
+        if !retry.error.retryable {
+            let error = retry.error.clone();
+            *pending = Some(retry);
+            return Err(error);
+        }
+        if retry_pending(&mut retry, appender, state).is_err() {
+            let error = retry.error.clone();
+            *pending = Some(retry);
+            return Err(error);
+        }
+        clear_worker_failure(state, session_id, generation);
+    }
+    while pending.is_none() {
+        let Some(queued) = deferred.pop_front() else {
+            break;
+        };
+        if queued.session_id != *session_id || queued.generation != generation {
+            let error = NativeProfileTraceError::new(
+                "stale-trace-session",
+                "native trace deferred persistence session changed",
+                false,
+            );
+            set_worker_failure(state, &queued, error.clone());
+            *pending = Some(Box::new(PendingPersistence {
+                queued,
+                chunks: None,
+                next_chunk: 0,
+                error: error.clone(),
+            }));
+            return Err(error);
+        }
+        if let Err(failure) = persist_batch(queued, appender, state, max_chunk_bytes) {
+            let error = failure.error.clone();
+            *pending = Some(failure);
+            return Err(error);
+        }
+    }
+    reconciliation_result(state, session_id, generation)
+}
+
+fn reconciliation_result(
+    state: &Arc<Mutex<SharedState>>,
+    session_id: &Arc<str>,
+    generation: u64,
+) -> Result<(), NativeProfileTraceError> {
+    let state = state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Some(active) = state
+        .active
+        .as_ref()
+        .filter(|active| active.id == *session_id && active.generation == generation)
+    else {
+        return Err(NativeProfileTraceError::new(
+            "stale-trace-session",
+            "native trace persistence session changed",
+            false,
+        ));
+    };
+    active.failure.clone().map_or(Ok(()), Err)
 }
 
 fn persist_batch(
@@ -1837,5 +1995,53 @@ mod tests {
 
         adapter.stop("profile-stop-publication").unwrap();
         assert_eq!(appender.attempts(), 2);
+    }
+
+    #[test]
+    fn persistence_reconciliation_preserves_terminal_worker_failure() {
+        struct PanickingAppender;
+
+        impl NativeBatchAppender for PanickingAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-reconcile-terminal".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                panic!("injected reconciliation worker panic");
+            }
+        }
+
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(PanickingAppender)).unwrap();
+        adapter
+            .start(
+                "profile-reconcile-terminal",
+                TraceSessionContextV2 {
+                    advertised_heartbeat_interval_ms: 250,
+                },
+            )
+            .unwrap();
+        let mut record = TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            1,
+        );
+        record.producer_seq = 1;
+        assert_eq!(
+            adapter
+                .sink()
+                .try_emit(TraceBatch::encode(&[record]).unwrap()),
+            TraceSinkStatus::Accepted,
+        );
+        adapter.inner.worker_completion.wait();
+
+        let error = adapter
+            .reconcile_persistence("profile-reconcile-terminal")
+            .unwrap_err();
+        assert_eq!(error.code, "native-trace-worker-panic");
+        assert!(!error.retryable);
     }
 }
