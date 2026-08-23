@@ -4,8 +4,10 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, SyncSender},
         Arc, Mutex,
     },
+    thread::{self, JoinHandle},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -16,6 +18,10 @@ use tauri::{
 };
 
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
+const SESSION_WRITER_PRODUCER_ID: u16 = 4;
+const MAX_NATIVE_BATCH_BYTES: usize = 32 * 1024 * 1024;
+const WORKER_QUEUE_CAPACITY: usize = 16;
+const MAX_JSON_SAFE_COUNTER: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -23,9 +29,11 @@ struct ProfileRecordingStart {
     started_at_unix_ms: u64,
     platform: String,
     build: String,
+    #[serde(default)]
+    version: Option<u8>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ProfileRecordingStop {
     finished_at_unix_ms: u64,
@@ -49,6 +57,78 @@ struct ProfileWriterCommandError {
     message: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfilePersistenceHealth {
+    pub degraded: bool,
+    pub accepted_batches: u64,
+    pub accepted_bytes: u64,
+    pub rejected_batches: u64,
+    pub rejected_bytes: u64,
+    pub write_failure_batches: u64,
+    pub write_failure_bytes: u64,
+}
+
+impl ProfilePersistenceHealth {
+    fn record_accepted(&mut self, bytes: usize) {
+        increment_safe_counter(&mut self.accepted_batches, 1);
+        increment_safe_counter(&mut self.accepted_bytes, bytes as u64);
+    }
+
+    fn record_rejected(&mut self, bytes: usize) {
+        self.degraded = true;
+        increment_safe_counter(&mut self.rejected_batches, 1);
+        increment_safe_counter(&mut self.rejected_bytes, bytes as u64);
+    }
+
+    fn record_write_failure(&mut self, bytes: usize) {
+        self.degraded = true;
+        increment_safe_counter(&mut self.write_failure_batches, 1);
+        increment_safe_counter(&mut self.write_failure_bytes, bytes as u64);
+    }
+}
+
+fn increment_safe_counter(counter: &mut u64, increment: u64) {
+    *counter = counter.saturating_add(increment).min(MAX_JSON_SAFE_COUNTER);
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProfileWriterError {
+    pub code: &'static str,
+    pub message: String,
+    pub retryable: bool,
+}
+
+impl ProfileWriterError {
+    fn new(code: &'static str, message: impl Into<String>, retryable: bool) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            retryable,
+        }
+    }
+
+    fn io(context: &str, error: io::Error) -> Self {
+        Self::new("profile-io", format!("{context}: {error}"), true)
+    }
+
+    fn lane_closed() -> Self {
+        Self::new(
+            "profile-lane-closed",
+            "profile writer lane is unavailable",
+            true,
+        )
+    }
+}
+
+impl std::fmt::Display for ProfileWriterError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ProfileWriterError {}
+
 impl ProfileWriterCommandError {
     fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
@@ -56,9 +136,11 @@ impl ProfileWriterCommandError {
             message: message.into(),
         }
     }
+}
 
-    fn io(context: &str, error: io::Error) -> Self {
-        Self::new("profile-io", format!("{context}: {error}"))
+impl From<ProfileWriterError> for ProfileWriterCommandError {
+    fn from(error: ProfileWriterError) -> Self {
+        Self::new(error.code, error.message)
     }
 }
 
@@ -69,6 +151,20 @@ struct SessionStartRecord<'a> {
     kind: &'static str,
     session_id: &'a str,
     seq: u64,
+    started_at_unix_ms: u64,
+    platform: &'a str,
+    build: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionStartRecordV2<'a> {
+    v: u8,
+    kind: &'static str,
+    session_id: &'a str,
+    seq: u64,
+    producer_id: u16,
+    producer_seq: u64,
     started_at_unix_ms: u64,
     platform: &'a str,
     build: &'a str,
@@ -87,27 +183,76 @@ struct SessionStopRecord<'a> {
     dropped_count: u64,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionStopRecordV2<'a> {
+    v: u8,
+    kind: &'static str,
+    session_id: &'a str,
+    seq: u64,
+    producer_id: u16,
+    producer_seq: u64,
+    finished_at_unix_ms: u64,
+    react_commit_count: u64,
+    render_frame_count: u64,
+    dropped_count: u64,
+    persistence_health: &'a ProfilePersistenceHealth,
+}
+
 struct ActiveSession {
     session_id: String,
     path: PathBuf,
-    writer: BufWriter<File>,
+    version: u8,
+    writer_sequence: u64,
+    writer: ProfileOutput,
+}
+
+enum ProfileOutput {
+    File(BufWriter<File>),
+    #[cfg(test)]
+    Test(Box<dyn Write + Send>),
+}
+
+impl Write for ProfileOutput {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        match self {
+            Self::File(writer) => writer.write(bytes),
+            #[cfg(test)]
+            Self::Test(writer) => writer.write(bytes),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match self {
+            Self::File(writer) => writer.flush(),
+            #[cfg(test)]
+            Self::Test(writer) => writer.flush(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AppendSource {
+    WebContent,
+    Native,
 }
 
 struct PendingAppend {
     bytes: Vec<u8>,
     consumed: usize,
+    source: AppendSource,
+}
+
+struct PendingFinalization {
+    append: PendingAppend,
+    stop: ProfileRecordingStop,
 }
 
 #[derive(Default)]
 struct ProfileWriter {
     active: Option<ActiveSession>,
     pending_append: Option<PendingAppend>,
-    finalization_buffered: bool,
-}
-
-#[derive(Default)]
-struct ProfileWriterState {
-    writer: Arc<Mutex<ProfileWriter>>,
+    pending_finalization: Option<PendingFinalization>,
 }
 
 fn unix_ms() -> io::Result<u64> {
@@ -117,7 +262,7 @@ fn unix_ms() -> io::Result<u64> {
     Ok(duration.as_millis().try_into().unwrap_or(u64::MAX))
 }
 
-fn write_json_line(writer: &mut BufWriter<File>, value: &impl Serialize) -> io::Result<()> {
+fn write_json_line(writer: &mut (impl Write + ?Sized), value: &impl Serialize) -> io::Result<()> {
     serde_json::to_writer(&mut *writer, value).map_err(io::Error::other)?;
     writer.write_all(b"\n")
 }
@@ -137,15 +282,20 @@ impl ProfileWriter {
         start: ProfileRecordingStart,
         base_unix_ms: u64,
     ) -> io::Result<ProfileRecordingSession> {
+        let version = start.version.unwrap_or(1);
+        if !matches!(version, 1 | 2) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "unsupported profile recording version",
+            ));
+        }
         self.close_abandoned()?;
         fs::create_dir_all(directory)?;
 
         let (path, file, filename_unix_ms) = (0..10_000_u64)
             .find_map(|offset| {
                 let filename_unix_ms = base_unix_ms.saturating_add(offset);
-                let path = directory.join(format!(
-                    "crystal-profile-{filename_unix_ms}.ndjson"
-                ));
+                let path = directory.join(format!("crystal-profile-{filename_unix_ms}.ndjson"));
                 match OpenOptions::new().write(true).create_new(true).open(&path) {
                     Ok(file) => Some(Ok((path, file, filename_unix_ms))),
                     Err(error) if error.kind() == io::ErrorKind::AlreadyExists => None,
@@ -162,19 +312,36 @@ impl ProfileWriter {
 
         let counter = SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
         let session_id = format!("profile-{filename_unix_ms}-{counter}");
-        let mut writer = BufWriter::new(file);
-        write_json_line(
-            &mut writer,
-            &SessionStartRecord {
-                v: 1,
-                kind: "session-start",
-                session_id: &session_id,
-                seq: 0,
-                started_at_unix_ms: start.started_at_unix_ms,
-                platform: &start.platform,
-                build: &start.build,
-            },
-        )?;
+        let mut writer = ProfileOutput::File(BufWriter::new(file));
+        if version == 1 {
+            write_json_line(
+                &mut writer,
+                &SessionStartRecord {
+                    v: 1,
+                    kind: "session-start",
+                    session_id: &session_id,
+                    seq: 0,
+                    started_at_unix_ms: start.started_at_unix_ms,
+                    platform: &start.platform,
+                    build: &start.build,
+                },
+            )?;
+        } else {
+            write_json_line(
+                &mut writer,
+                &SessionStartRecordV2 {
+                    v: 2,
+                    kind: "session-start",
+                    session_id: &session_id,
+                    seq: 0,
+                    producer_id: SESSION_WRITER_PRODUCER_ID,
+                    producer_seq: 1,
+                    started_at_unix_ms: start.started_at_unix_ms,
+                    platform: &start.platform,
+                    build: &start.build,
+                },
+            )?;
+        }
         writer.flush()?;
 
         let session = ProfileRecordingSession {
@@ -184,14 +351,26 @@ impl ProfileWriter {
         self.active = Some(ActiveSession {
             session_id,
             path,
+            version,
+            writer_sequence: u64::from(version == 2),
             writer,
         });
         Ok(session)
     }
 
+    #[cfg(test)]
     fn append(&mut self, session_id: &str, ndjson: &str) -> io::Result<()> {
+        self.append_bytes(session_id, ndjson.as_bytes(), AppendSource::WebContent)
+    }
+
+    fn append_bytes(
+        &mut self,
+        session_id: &str,
+        bytes: &[u8],
+        source: AppendSource,
+    ) -> io::Result<()> {
         self.active_mut(session_id)?;
-        if self.finalization_buffered {
+        if self.pending_finalization.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "profile recording is already finishing",
@@ -199,7 +378,7 @@ impl ProfileWriter {
         }
 
         match self.pending_append.as_ref() {
-            Some(pending) if pending.bytes != ndjson.as_bytes() => {
+            Some(pending) if pending.bytes != bytes || pending.source != source => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "a different profile batch is already pending",
@@ -208,8 +387,9 @@ impl ProfileWriter {
             Some(_) => {}
             None => {
                 self.pending_append = Some(PendingAppend {
-                    bytes: ndjson.as_bytes().to_vec(),
+                    bytes: bytes.to_vec(),
                     consumed: 0,
+                    source,
                 });
             }
         }
@@ -224,7 +404,17 @@ impl ProfileWriter {
         Ok(())
     }
 
+    #[cfg(test)]
     fn finish(&mut self, session_id: &str, stop: ProfileRecordingStop) -> io::Result<String> {
+        self.finish_with_health(session_id, stop, &ProfilePersistenceHealth::default())
+    }
+
+    fn finish_with_health(
+        &mut self,
+        session_id: &str,
+        stop: ProfileRecordingStop,
+        health: &ProfilePersistenceHealth,
+    ) -> io::Result<String> {
         self.active_mut(session_id)?;
         if self.pending_append.is_some() {
             return Err(io::Error::new(
@@ -232,27 +422,64 @@ impl ProfileWriter {
                 "profile batch must finish before session finalization",
             ));
         }
-        let stop_record = SessionStopRecord {
-            v: 1,
-            kind: "session-stop",
-            session_id,
-            seq: stop.seq.saturating_add(1),
-            finished_at_unix_ms: stop.finished_at_unix_ms,
-            react_commit_count: stop.react_commit_count,
-            render_frame_count: stop.render_frame_count,
-            dropped_count: stop.dropped_count,
-        };
-        let mut stop_line = serde_json::to_vec(&stop_record).map_err(io::Error::other)?;
-        stop_line.push(b'\n');
 
-        if !self.finalization_buffered {
-            self.active_mut(session_id)?.writer.write_all(&stop_line)?;
-            self.finalization_buffered = true;
+        if let Some(pending) = self.pending_finalization.as_ref() {
+            if pending.stop != stop {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "a different profile finalization is already pending",
+                ));
+            }
+        } else {
+            let active = self.active.as_ref().expect("validated active session");
+            let mut stop_line = if active.version == 1 {
+                serde_json::to_vec(&SessionStopRecord {
+                    v: 1,
+                    kind: "session-stop",
+                    session_id,
+                    seq: stop.seq.saturating_add(1),
+                    finished_at_unix_ms: stop.finished_at_unix_ms,
+                    react_commit_count: stop.react_commit_count,
+                    render_frame_count: stop.render_frame_count,
+                    dropped_count: stop.dropped_count,
+                })
+                .map_err(io::Error::other)?
+            } else {
+                serde_json::to_vec(&SessionStopRecordV2 {
+                    v: 2,
+                    kind: "session-stop",
+                    session_id,
+                    seq: stop.seq.saturating_add(1),
+                    producer_id: SESSION_WRITER_PRODUCER_ID,
+                    producer_seq: active.writer_sequence.saturating_add(1),
+                    finished_at_unix_ms: stop.finished_at_unix_ms,
+                    react_commit_count: stop.react_commit_count,
+                    render_frame_count: stop.render_frame_count,
+                    dropped_count: stop.dropped_count,
+                    persistence_health: health,
+                })
+                .map_err(io::Error::other)?
+            };
+            stop_line.push(b'\n');
+            self.pending_finalization = Some(PendingFinalization {
+                append: PendingAppend {
+                    bytes: stop_line,
+                    consumed: 0,
+                    source: AppendSource::WebContent,
+                },
+                stop: stop.clone(),
+            });
         }
-        self.active_mut(session_id)?.writer.flush()?;
+
+        let active = self.active.as_mut().expect("validated active session");
+        let pending = self
+            .pending_finalization
+            .as_mut()
+            .expect("installed pending finalization");
+        write_pending_append(&mut active.writer, &mut pending.append)?;
 
         let active = self.active.take().expect("flushed active session");
-        self.finalization_buffered = false;
+        self.pending_finalization = None;
         Ok(active.path.to_string_lossy().into_owned())
     }
 
@@ -278,19 +505,21 @@ impl ProfileWriter {
                 // before replacing the session; dropping the remainder could
                 // leave a truncated final NDJSON line in the abandoned file.
                 write_pending_append(&mut active.writer, pending)?;
+            } else if let Some(pending) = self.pending_finalization.as_mut() {
+                write_pending_append(&mut active.writer, &mut pending.append)?;
             } else {
                 active.writer.flush()?;
             }
         }
         self.active.take();
         self.pending_append = None;
-        self.finalization_buffered = false;
+        self.pending_finalization = None;
         Ok(())
     }
 }
 
 fn write_pending_append(
-    writer: &mut impl Write,
+    writer: &mut (impl Write + ?Sized),
     pending: &mut PendingAppend,
 ) -> io::Result<()> {
     // Complete any BufWriter flush that failed after accepting bytes during the
@@ -313,33 +542,404 @@ fn write_pending_append(
     Ok(())
 }
 
-fn lock_writer(
-    writer: &Arc<Mutex<ProfileWriter>>,
-) -> Result<std::sync::MutexGuard<'_, ProfileWriter>, ProfileWriterCommandError> {
-    writer
-        .lock()
-        .map_err(|_| {
-            ProfileWriterCommandError::new(
-                "profile-state",
-                "profile writer state is unavailable",
-            )
-        })
+#[derive(Default)]
+struct CoordinatorSnapshot {
+    active_session_id: Option<String>,
+    health: ProfilePersistenceHealth,
 }
 
-fn validate_active_session(
-    writer: &ProfileWriter,
-    session_id: &str,
-) -> Result<(), ProfileWriterCommandError> {
-    match writer.active.as_ref() {
-        Some(active) if active.session_id == session_id => Ok(()),
-        Some(_) => Err(ProfileWriterCommandError::new(
-            "stale-session",
-            "stale profile recording session",
-        )),
-        None => Err(ProfileWriterCommandError::new(
+enum WorkerCommand {
+    Begin {
+        primary_directory: Option<PathBuf>,
+        fallback_directory: Result<PathBuf, ProfileWriterError>,
+        start: ProfileRecordingStart,
+        reply: SyncSender<Result<ProfileRecordingSession, ProfileWriterError>>,
+    },
+    Append {
+        session_id: String,
+        bytes: Vec<u8>,
+        source: AppendSource,
+        reply: SyncSender<Result<(), ProfileWriterError>>,
+    },
+    Finish {
+        session_id: String,
+        stop: ProfileRecordingStop,
+        reply: SyncSender<Result<String, ProfileWriterError>>,
+    },
+}
+
+struct ProfileSessionCoordinatorInner {
+    sender: Mutex<Option<SyncSender<WorkerCommand>>>,
+    snapshot: Arc<Mutex<CoordinatorSnapshot>>,
+    worker: Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Drop for ProfileSessionCoordinatorInner {
+    fn drop(&mut self) {
+        if let Ok(sender) = self.sender.get_mut() {
+            sender.take();
+        }
+        if let Ok(worker) = self.worker.get_mut() {
+            if let Some(worker) = worker.take() {
+                let _ = worker.join();
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ProfileSessionCoordinator {
+    inner: Arc<ProfileSessionCoordinatorInner>,
+}
+
+impl ProfileSessionCoordinator {
+    fn try_new() -> io::Result<Self> {
+        Self::try_new_with_writer(ProfileWriter::default())
+    }
+
+    fn try_new_with_writer(writer: ProfileWriter) -> io::Result<Self> {
+        let (sender, receiver) = mpsc::sync_channel(WORKER_QUEUE_CAPACITY);
+        let snapshot = Arc::new(Mutex::new(CoordinatorSnapshot {
+            active_session_id: writer
+                .active
+                .as_ref()
+                .map(|active| active.session_id.clone()),
+            health: ProfilePersistenceHealth::default(),
+        }));
+        let worker_snapshot = Arc::clone(&snapshot);
+        let worker = thread::Builder::new()
+            .name("crystal-profile-session-writer".to_owned())
+            .spawn(move || worker_loop(receiver, writer, worker_snapshot))?;
+        Ok(Self {
+            inner: Arc::new(ProfileSessionCoordinatorInner {
+                sender: Mutex::new(Some(sender)),
+                snapshot,
+                worker: Mutex::new(Some(worker)),
+            }),
+        })
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active_session_id().is_some()
+    }
+
+    pub fn active_session_id(&self) -> Option<String> {
+        self.with_snapshot(|snapshot| snapshot.active_session_id.clone())
+    }
+
+    pub fn append_native_ndjson(
+        &self,
+        session_id: &str,
+        ndjson: Vec<u8>,
+    ) -> Result<(), ProfileWriterError> {
+        if let Err(error) = self.validate_native_append(session_id, &ndjson) {
+            self.with_snapshot_mut(|snapshot| snapshot.health.record_rejected(ndjson.len()));
+            return Err(error);
+        }
+        self.submit_append(session_id.to_owned(), ndjson, AppendSource::Native)
+    }
+
+    pub fn persistence_health(&self) -> ProfilePersistenceHealth {
+        self.with_snapshot(|snapshot| snapshot.health.clone())
+    }
+
+    fn validate_native_append(
+        &self,
+        session_id: &str,
+        ndjson: &[u8],
+    ) -> Result<(), ProfileWriterError> {
+        match self.active_session_id() {
+            Some(active) if active == session_id => {}
+            Some(_) => {
+                return Err(ProfileWriterError::new(
+                    "stale-session",
+                    "stale profile recording session",
+                    false,
+                ));
+            }
+            None => {
+                return Err(ProfileWriterError::new(
+                    "no-active-session",
+                    "no active profile recording session",
+                    false,
+                ));
+            }
+        }
+        if ndjson.is_empty() {
+            return Err(ProfileWriterError::new(
+                "invalid-native-batch",
+                "native profile batch is empty",
+                false,
+            ));
+        }
+        if ndjson.len() > MAX_NATIVE_BATCH_BYTES {
+            return Err(ProfileWriterError::new(
+                "native-batch-too-large",
+                "native profile batch exceeds 32 MiB",
+                false,
+            ));
+        }
+        let text = std::str::from_utf8(ndjson).map_err(|_| {
+            ProfileWriterError::new(
+                "invalid-native-batch",
+                "native profile batch is not valid UTF-8",
+                false,
+            )
+        })?;
+        if !text.ends_with('\n') {
+            return Err(ProfileWriterError::new(
+                "invalid-native-batch",
+                "native profile batch must end with a newline",
+                false,
+            ));
+        }
+        for line in text[..text.len() - 1].split('\n') {
+            if line.is_empty() || serde_json::from_str::<serde_json::Value>(line).is_err() {
+                return Err(ProfileWriterError::new(
+                    "invalid-native-batch",
+                    "native profile batch contains invalid NDJSON",
+                    false,
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn begin_with_directories(
+        &self,
+        primary_directory: Option<PathBuf>,
+        fallback_directory: Result<PathBuf, ProfileWriterError>,
+        start: ProfileRecordingStart,
+    ) -> Result<ProfileRecordingSession, ProfileWriterError> {
+        let (reply, response) = mpsc::sync_channel(0);
+        self.send(WorkerCommand::Begin {
+            primary_directory,
+            fallback_directory,
+            start,
+            reply,
+        })?;
+        response
+            .recv()
+            .map_err(|_| ProfileWriterError::lane_closed())?
+    }
+
+    #[cfg(test)]
+    fn begin_in_directory(
+        &self,
+        directory: &Path,
+        start: ProfileRecordingStart,
+    ) -> Result<ProfileRecordingSession, ProfileWriterError> {
+        self.begin_with_directories(
+            Some(directory.to_path_buf()),
+            Err(ProfileWriterError::new(
+                "profile-path",
+                "test fallback is unavailable",
+                false,
+            )),
+            start,
+        )
+    }
+
+    fn append_webcontent(
+        &self,
+        session_id: &str,
+        ndjson: String,
+    ) -> Result<(), ProfileWriterError> {
+        self.submit_append(
+            session_id.to_owned(),
+            ndjson.into_bytes(),
+            AppendSource::WebContent,
+        )
+    }
+
+    fn submit_append(
+        &self,
+        session_id: String,
+        bytes: Vec<u8>,
+        source: AppendSource,
+    ) -> Result<(), ProfileWriterError> {
+        let (reply, response) = mpsc::sync_channel(0);
+        self.send(WorkerCommand::Append {
+            session_id,
+            bytes,
+            source,
+            reply,
+        })?;
+        response
+            .recv()
+            .map_err(|_| ProfileWriterError::lane_closed())?
+    }
+
+    fn finish_internal(
+        &self,
+        session_id: &str,
+        stop: ProfileRecordingStop,
+    ) -> Result<String, ProfileWriterError> {
+        let (reply, response) = mpsc::sync_channel(0);
+        self.send(WorkerCommand::Finish {
+            session_id: session_id.to_owned(),
+            stop,
+            reply,
+        })?;
+        response
+            .recv()
+            .map_err(|_| ProfileWriterError::lane_closed())?
+    }
+
+    fn send(&self, command: WorkerCommand) -> Result<(), ProfileWriterError> {
+        let sender = self
+            .inner
+            .sender
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .cloned()
+            .ok_or_else(ProfileWriterError::lane_closed)?;
+        sender
+            .send(command)
+            .map_err(|_| ProfileWriterError::lane_closed())
+    }
+
+    fn with_snapshot<T>(&self, read: impl FnOnce(&CoordinatorSnapshot) -> T) -> T {
+        let snapshot = self
+            .inner
+            .snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        read(&snapshot)
+    }
+
+    fn with_snapshot_mut<T>(&self, write: impl FnOnce(&mut CoordinatorSnapshot) -> T) -> T {
+        let mut snapshot = self
+            .inner
+            .snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        write(&mut snapshot)
+    }
+
+    #[cfg(test)]
+    fn new_for_tests() -> Self {
+        Self::try_new().expect("start profile writer test worker")
+    }
+
+    #[cfg(test)]
+    fn new_for_tests_with_writer(writer: ProfileWriter) -> Self {
+        Self::try_new_with_writer(writer).expect("start profile writer test worker")
+    }
+}
+
+fn worker_loop(
+    receiver: Receiver<WorkerCommand>,
+    mut writer: ProfileWriter,
+    snapshot: Arc<Mutex<CoordinatorSnapshot>>,
+) {
+    while let Ok(command) = receiver.recv() {
+        match command {
+            WorkerCommand::Begin {
+                primary_directory,
+                fallback_directory,
+                start,
+                reply,
+            } => {
+                let primary_result = primary_directory
+                    .as_deref()
+                    .map(|directory| writer.begin(directory, start.clone()));
+                let result = match primary_result {
+                    Some(Ok(session)) => Ok(session),
+                    Some(Err(_)) | None => match fallback_directory {
+                        Ok(fallback) => writer.begin(&fallback, start).map_err(|error| {
+                            ProfileWriterError::io("failed to create profile recording", error)
+                        }),
+                        Err(error) => Err(error),
+                    },
+                };
+                if let Ok(session) = &result {
+                    let mut state = snapshot
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    state.active_session_id = Some(session.session_id.clone());
+                    state.health = ProfilePersistenceHealth::default();
+                }
+                let _ = reply.send(result);
+            }
+            WorkerCommand::Append {
+                session_id,
+                bytes,
+                source,
+                reply,
+            } => {
+                let byte_count = bytes.len();
+                let result = writer
+                    .append_bytes(&session_id, &bytes, source)
+                    .map_err(map_append_error);
+                {
+                    let mut state = snapshot
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    match &result {
+                        Ok(()) => state.health.record_accepted(byte_count),
+                        Err(error) if error.code == "profile-io" => {
+                            state.health.record_write_failure(byte_count);
+                        }
+                        Err(_) => state.health.record_rejected(byte_count),
+                    }
+                }
+                let _ = reply.send(result);
+            }
+            WorkerCommand::Finish {
+                session_id,
+                stop,
+                reply,
+            } => {
+                let health = snapshot
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .health
+                    .clone();
+                let result = writer
+                    .finish_with_health(&session_id, stop, &health)
+                    .map_err(map_finish_error);
+                if result.is_ok() {
+                    snapshot
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .active_session_id = None;
+                }
+                let _ = reply.send(result);
+            }
+        }
+    }
+}
+
+fn map_append_error(error: io::Error) -> ProfileWriterError {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => {
+            ProfileWriterError::new("stale-session", "stale profile recording session", false)
+        }
+        io::ErrorKind::NotFound => ProfileWriterError::new(
             "no-active-session",
             "no active profile recording session",
-        )),
+            false,
+        ),
+        io::ErrorKind::InvalidInput | io::ErrorKind::WouldBlock | io::ErrorKind::BrokenPipe => {
+            ProfileWriterError::new("pending-profile-batch", error.to_string(), true)
+        }
+        _ => ProfileWriterError::io("failed to append profile recording", error),
+    }
+}
+
+fn map_finish_error(error: io::Error) -> ProfileWriterError {
+    match error.kind() {
+        io::ErrorKind::PermissionDenied => {
+            ProfileWriterError::new("stale-session", "stale profile recording session", false)
+        }
+        io::ErrorKind::NotFound => ProfileWriterError::new(
+            "no-active-session",
+            "no active profile recording session",
+            false,
+        ),
+        _ => ProfileWriterError::io("failed to finish profile recording", error),
     }
 }
 
@@ -357,10 +957,14 @@ fn fallback_directory<R: Runtime>(
         })
 }
 
+pub fn coordinator<R: Runtime>(app: &AppHandle<R>) -> ProfileSessionCoordinator {
+    app.state::<ProfileSessionCoordinator>().inner().clone()
+}
+
 #[tauri::command]
 async fn begin<R: Runtime>(
     app: AppHandle<R>,
-    state: State<'_, ProfileWriterState>,
+    state: State<'_, ProfileSessionCoordinator>,
     start: ProfileRecordingStart,
 ) -> Result<ProfileRecordingSession, ProfileWriterCommandError> {
     let downloads = app.path().download_dir().ok();
@@ -368,96 +972,56 @@ async fn begin<R: Runtime>(
     // not require it unless Downloads is unavailable or unwritable. A broken
     // app-log path must not prevent a perfectly valid Downloads capture.
     let fallback = fallback_directory(&app);
-    let writer = Arc::clone(&state.writer);
+    let coordinator = state.inner().clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let mut writer = lock_writer(&writer)?;
-        if let Some(downloads) = downloads {
-            match writer.begin(&downloads, start.clone()) {
-                Ok(session) => return Ok(session),
-                Err(_downloads_error) => {}
-            }
-        }
-        let fallback = fallback?;
-        writer
-            .begin(&fallback, start)
-            .map_err(|error| {
-                ProfileWriterCommandError::io(
-                    "failed to create profile recording",
-                    error,
-                )
-            })
+        let fallback =
+            fallback.map_err(|error| ProfileWriterError::new(error.code, error.message, false));
+        coordinator
+            .begin_with_directories(downloads, fallback, start)
+            .map_err(ProfileWriterCommandError::from)
     })
     .await
-    .map_err(|_| {
-        ProfileWriterCommandError::new(
-            "profile-task",
-            "profile writer task failed",
-        )
-    })?
+    .map_err(|_| ProfileWriterCommandError::new("profile-task", "profile writer task failed"))?
 }
 
 #[tauri::command]
 async fn append(
-    state: State<'_, ProfileWriterState>,
+    state: State<'_, ProfileSessionCoordinator>,
     session_id: String,
     ndjson: String,
 ) -> Result<(), ProfileWriterCommandError> {
-    let writer = Arc::clone(&state.writer);
+    let coordinator = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut writer = lock_writer(&writer)?;
-        validate_active_session(&writer, &session_id)?;
-        writer
-            .append(&session_id, &ndjson)
-            .map_err(|error| {
-                ProfileWriterCommandError::io(
-                    "failed to append profile recording",
-                    error,
-                )
-            })
+        coordinator
+            .append_webcontent(&session_id, ndjson)
+            .map_err(ProfileWriterCommandError::from)
     })
     .await
-    .map_err(|_| {
-        ProfileWriterCommandError::new(
-            "profile-task",
-            "profile writer task failed",
-        )
-    })?
+    .map_err(|_| ProfileWriterCommandError::new("profile-task", "profile writer task failed"))?
 }
 
 #[tauri::command]
 async fn finish(
-    state: State<'_, ProfileWriterState>,
+    state: State<'_, ProfileSessionCoordinator>,
     session_id: String,
     stop: ProfileRecordingStop,
 ) -> Result<String, ProfileWriterCommandError> {
-    let writer = Arc::clone(&state.writer);
+    let coordinator = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut writer = lock_writer(&writer)?;
-        validate_active_session(&writer, &session_id)?;
-        writer
-            .finish(&session_id, stop)
-            .map_err(|error| {
-                ProfileWriterCommandError::io(
-                    "failed to finish profile recording",
-                    error,
-                )
-            })
+        coordinator
+            .finish_internal(&session_id, stop)
+            .map_err(ProfileWriterCommandError::from)
     })
     .await
-    .map_err(|_| {
-        ProfileWriterCommandError::new(
-            "profile-task",
-            "profile writer task failed",
-        )
-    })?
+    .map_err(|_| ProfileWriterCommandError::new("profile-task", "profile writer task failed"))?
 }
 
 #[must_use]
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("crystal-dev-profile")
         .setup(|app, _api| {
-            app.manage(ProfileWriterState::default());
+            app.manage(ProfileSessionCoordinator::try_new()?);
             app.add_capability(include_str!("../capabilities/development.json"))?;
             Ok(())
         })
@@ -511,6 +1075,87 @@ mod tests {
         }
     }
 
+    #[derive(Clone, Default)]
+    struct ControlledOutput {
+        state: Arc<Mutex<ControlledOutputState>>,
+    }
+
+    #[derive(Default)]
+    struct ControlledOutputState {
+        bytes: Vec<u8>,
+        accepted_before_write_failure: Option<usize>,
+        fail_flush_call: Option<usize>,
+        flush_calls: usize,
+    }
+
+    impl ControlledOutput {
+        fn fail_write_after(&self, accepted_bytes: usize) {
+            self.state.lock().unwrap().accepted_before_write_failure = Some(accepted_bytes);
+        }
+
+        fn fail_next_post_write_flush(&self) {
+            let mut state = self.state.lock().unwrap();
+            state.fail_flush_call = Some(state.flush_calls.saturating_add(1));
+        }
+
+        fn bytes(&self) -> Vec<u8> {
+            self.state.lock().unwrap().bytes.clone()
+        }
+    }
+
+    impl Write for ControlledOutput {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let mut state = self.state.lock().unwrap();
+            if state.accepted_before_write_failure == Some(0) {
+                state.accepted_before_write_failure = None;
+                return Err(io::Error::other("injected write failure"));
+            }
+            let written = match state.accepted_before_write_failure {
+                Some(remaining) => bytes.len().min(remaining),
+                None => bytes.len(),
+            };
+            state.bytes.extend_from_slice(&bytes[..written]);
+            if let Some(remaining) = state.accepted_before_write_failure.as_mut() {
+                *remaining -= written;
+            }
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            let mut state = self.state.lock().unwrap();
+            let call = state.flush_calls;
+            state.flush_calls = state.flush_calls.saturating_add(1);
+            if state.fail_flush_call == Some(call) {
+                state.fail_flush_call = None;
+                return Err(io::Error::other("injected flush failure"));
+            }
+            Ok(())
+        }
+    }
+
+    fn controlled_coordinator(
+        version: u8,
+    ) -> (ProfileSessionCoordinator, ControlledOutput, String) {
+        let output = ControlledOutput::default();
+        let session_id = "profile-controlled".to_owned();
+        let writer = ProfileWriter {
+            active: Some(ActiveSession {
+                session_id: session_id.clone(),
+                path: PathBuf::from("controlled-profile.ndjson"),
+                version,
+                writer_sequence: u64::from(version == 2),
+                writer: ProfileOutput::Test(Box::new(output.clone())),
+            }),
+            pending_append: None,
+            pending_finalization: None,
+        };
+        (
+            ProfileSessionCoordinator::new_for_tests_with_writer(writer),
+            output,
+            session_id,
+        )
+    }
+
     fn unique_test_directory() -> PathBuf {
         let counter = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
@@ -525,6 +1170,7 @@ mod tests {
             started_at_unix_ms: 1_700_000_000_000,
             platform: "macos".to_owned(),
             build: "dev".to_owned(),
+            version: None,
         }
     }
 
@@ -626,7 +1272,9 @@ mod tests {
 
         assert_ne!(first.session_id, second.session_id);
         assert_ne!(first.path, second.path);
-        assert!(fs::read_to_string(&first.path).unwrap().ends_with("{\"seq\":1}\n"));
+        assert!(fs::read_to_string(&first.path)
+            .unwrap()
+            .ends_with("{\"seq\":1}\n"));
 
         drop(writer);
         fs::remove_dir_all(directory).unwrap();
@@ -637,9 +1285,7 @@ mod tests {
         let directory = unique_test_directory();
         fs::create_dir_all(&directory).unwrap();
         let occupied_timestamp = unix_ms().unwrap();
-        let occupied = directory.join(format!(
-            "crystal-profile-{occupied_timestamp}.ndjson"
-        ));
+        let occupied = directory.join(format!("crystal-profile-{occupied_timestamp}.ndjson"));
         fs::write(&occupied, "sentinel\n").unwrap();
 
         let mut writer = ProfileWriter::default();
@@ -660,6 +1306,7 @@ mod tests {
         let mut pending = PendingAppend {
             bytes: expected.clone(),
             consumed: 0,
+            source: AppendSource::WebContent,
         };
         let mut writer = ScriptedWriter {
             bytes: Vec::new(),
@@ -684,6 +1331,7 @@ mod tests {
         let mut pending = PendingAppend {
             bytes: expected.clone(),
             consumed: 0,
+            source: AppendSource::WebContent,
         };
         let mut writer = ScriptedWriter {
             bytes: Vec::new(),
@@ -700,5 +1348,363 @@ mod tests {
 
         assert_eq!(writer.bytes, expected);
         assert_eq!(writer.write_calls, 1);
+    }
+
+    #[test]
+    fn coordinator_serializes_interleaved_webcontent_and_native_batches() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let session = coordinator.begin_in_directory(&directory, start()).unwrap();
+        let web_first = "{\"v\":2,\"kind\":\"canvas-event\",\"producerId\":1,\"producerSeq\":7}\n";
+        let native_first =
+            b"{\"v\":2,\"kind\":\"canvas-event\",\"producerId\":2,\"producerSeq\":3}\n";
+        let web_second = "{\"v\":2,\"kind\":\"canvas-event\",\"producerId\":1,\"producerSeq\":8}\n";
+        let native_second =
+            b"{\"v\":2,\"kind\":\"canvas-event\",\"producerId\":2,\"producerSeq\":4}\n";
+
+        coordinator
+            .append_webcontent(&session.session_id, web_first.to_owned())
+            .unwrap();
+        coordinator
+            .append_native_ndjson(&session.session_id, native_first.to_vec())
+            .unwrap();
+        coordinator
+            .append_webcontent(&session.session_id, web_second.to_owned())
+            .unwrap();
+        coordinator
+            .append_native_ndjson(&session.session_id, native_second.to_vec())
+            .unwrap();
+        coordinator
+            .finish_internal(&session.session_id, stop(8))
+            .unwrap();
+
+        let contents = fs::read_to_string(&session.path).unwrap();
+        let expected_middle = format!(
+            "{web_first}{}{web_second}{}",
+            std::str::from_utf8(native_first).unwrap(),
+            std::str::from_utf8(native_second).unwrap(),
+        );
+        assert!(contents.contains(&expected_middle));
+        let causal_records: Vec<Value> = contents
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|record: &Value| record.get("producerId").is_some())
+            .collect();
+        let ts_sequences: Vec<u64> = causal_records
+            .iter()
+            .filter(|record| record["producerId"] == 1)
+            .map(|record| record["producerSeq"].as_u64().unwrap())
+            .collect();
+        let native_sequences: Vec<u64> = causal_records
+            .iter()
+            .filter(|record| record["producerId"] == 2)
+            .map(|record| record["producerSeq"].as_u64().unwrap())
+            .collect();
+        assert_eq!(ts_sequences, [7, 8]);
+        assert_eq!(native_sequences, [3, 4]);
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn native_append_succeeds_without_prior_webcontent_activity() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let session = coordinator.begin_in_directory(&directory, start()).unwrap();
+        let native = b"{\"v\":2,\"kind\":\"frame-summary\",\"producerId\":2,\"producerSeq\":1}\n";
+
+        coordinator
+            .append_native_ndjson(&session.session_id, native.to_vec())
+            .unwrap();
+
+        assert!(fs::read(&session.path).unwrap().ends_with(native));
+        assert_eq!(coordinator.persistence_health().accepted_batches, 1);
+        assert_eq!(
+            coordinator.persistence_health().accepted_bytes,
+            native.len() as u64,
+        );
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn native_validation_rejects_invalid_batches_without_file_mutation() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let session = coordinator.begin_in_directory(&directory, start()).unwrap();
+        let initial = fs::read(&session.path).unwrap();
+        let oversized = vec![b'x'; MAX_NATIVE_BATCH_BYTES + 1];
+        let invalid_batches = [
+            (session.session_id.as_str(), Vec::new()),
+            (session.session_id.as_str(), vec![0xff, b'\n']),
+            (session.session_id.as_str(), b"{\"v\":2}".to_vec()),
+            (session.session_id.as_str(), b"not-json\n".to_vec()),
+            ("stale", b"{}\n".to_vec()),
+            (session.session_id.as_str(), oversized),
+        ];
+
+        for (session_id, batch) in invalid_batches {
+            assert!(coordinator.append_native_ndjson(session_id, batch).is_err());
+            assert_eq!(fs::read(&session.path).unwrap(), initial);
+        }
+
+        let health = coordinator.persistence_health();
+        assert!(health.degraded);
+        assert_eq!(health.rejected_batches, 6);
+        assert_eq!(
+            health.rejected_bytes,
+            (2 + 7 + 9 + 3 + MAX_NATIVE_BATCH_BYTES + 1) as u64,
+        );
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn v1_records_remain_byte_compatible() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let session = coordinator.begin_in_directory(&directory, start()).unwrap();
+        coordinator
+            .finish_internal(&session.session_id, stop(0))
+            .unwrap();
+
+        let records = lines(&session.path);
+        assert_eq!(
+            records[0],
+            serde_json::json!({
+                "v": 1,
+                "kind": "session-start",
+                "sessionId": session.session_id,
+                "seq": 0,
+                "startedAtUnixMs": 1_700_000_000_000_u64,
+                "platform": "macos",
+                "build": "dev",
+            }),
+        );
+        assert_eq!(
+            records[1],
+            serde_json::json!({
+                "v": 1,
+                "kind": "session-stop",
+                "sessionId": session.session_id,
+                "seq": 1,
+                "finishedAtUnixMs": 1_700_000_000_500_u64,
+                "reactCommitCount": 1,
+                "renderFrameCount": 1,
+                "droppedCount": 0,
+            }),
+        );
+        assert_eq!(
+            fs::read_to_string(&session.path).unwrap(),
+            format!(
+                "{{\"v\":1,\"kind\":\"session-start\",\"sessionId\":\"{}\",\"seq\":0,\"startedAtUnixMs\":1700000000000,\"platform\":\"macos\",\"build\":\"dev\"}}\n{{\"v\":1,\"kind\":\"session-stop\",\"sessionId\":\"{}\",\"seq\":1,\"finishedAtUnixMs\":1700000000500,\"reactCommitCount\":1,\"renderFrameCount\":1,\"droppedCount\":0}}\n",
+                session.session_id, session.session_id,
+            ),
+        );
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn explicit_v1_start_uses_the_legacy_record_shape() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let mut input = start();
+        input.version = Some(1);
+        let session = coordinator.begin_in_directory(&directory, input).unwrap();
+
+        let records = lines(&session.path);
+        assert_eq!(records[0]["v"], 1);
+        assert!(records[0].get("producerId").is_none());
+        assert!(records[0].get("producerSeq").is_none());
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn v2_session_uses_writer_refs_and_reports_persistence_health() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let mut input = start();
+        input.version = Some(2);
+        let session = coordinator.begin_in_directory(&directory, input).unwrap();
+        assert!(coordinator.is_active());
+        assert_eq!(
+            coordinator.active_session_id().as_deref(),
+            Some(session.session_id.as_str()),
+        );
+        coordinator
+            .append_native_ndjson(&session.session_id, b"{}\n".to_vec())
+            .unwrap();
+        coordinator
+            .finish_internal(&session.session_id, stop(0))
+            .unwrap();
+        assert!(!coordinator.is_active());
+        assert_eq!(coordinator.active_session_id(), None);
+
+        let records = lines(&session.path);
+        assert_eq!(records[0]["v"], 2);
+        assert_eq!(records[0]["producerId"], 4);
+        assert_eq!(records[0]["producerSeq"], 1);
+        let final_record = records.last().unwrap();
+        assert_eq!(final_record["v"], 2);
+        assert_eq!(final_record["producerId"], 4);
+        assert_eq!(final_record["producerSeq"], 2);
+        assert_eq!(final_record["persistenceHealth"]["degraded"], false);
+        assert_eq!(final_record["persistenceHealth"]["acceptedBatches"], 1,);
+        assert_eq!(final_record["persistenceHealth"]["acceptedBytes"], 3);
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn degraded_validation_does_not_block_clean_finalization() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let mut input = start();
+        input.version = Some(2);
+        let session = coordinator.begin_in_directory(&directory, input).unwrap();
+
+        coordinator
+            .append_native_ndjson(&session.session_id, Vec::new())
+            .unwrap_err();
+        coordinator
+            .finish_internal(&session.session_id, stop(0))
+            .unwrap();
+
+        let records = lines(&session.path);
+        let final_record = records.last().unwrap();
+        assert_eq!(final_record["kind"], "session-stop");
+        assert_eq!(final_record["persistenceHealth"]["degraded"], true);
+        assert_eq!(final_record["persistenceHealth"]["rejectedBatches"], 1);
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn webcontent_append_keeps_legacy_unvalidated_string_compatibility() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let session = coordinator.begin_in_directory(&directory, start()).unwrap();
+
+        coordinator
+            .append_webcontent(&session.session_id, "legacy-fragment".to_owned())
+            .unwrap();
+
+        assert!(fs::read_to_string(&session.path)
+            .unwrap()
+            .ends_with("legacy-fragment"));
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn persistence_health_counters_saturate_at_the_json_safe_ceiling() {
+        let mut health = ProfilePersistenceHealth {
+            accepted_batches: MAX_JSON_SAFE_COUNTER,
+            accepted_bytes: MAX_JSON_SAFE_COUNTER - 1,
+            rejected_batches: MAX_JSON_SAFE_COUNTER,
+            rejected_bytes: MAX_JSON_SAFE_COUNTER,
+            write_failure_batches: MAX_JSON_SAFE_COUNTER,
+            write_failure_bytes: MAX_JSON_SAFE_COUNTER,
+            ..ProfilePersistenceHealth::default()
+        };
+
+        health.record_accepted(10);
+        health.record_rejected(10);
+        health.record_write_failure(10);
+
+        assert_eq!(health.accepted_batches, MAX_JSON_SAFE_COUNTER);
+        assert_eq!(health.accepted_bytes, MAX_JSON_SAFE_COUNTER);
+        assert_eq!(health.rejected_batches, MAX_JSON_SAFE_COUNTER);
+        assert_eq!(health.rejected_bytes, MAX_JSON_SAFE_COUNTER);
+        assert_eq!(health.write_failure_batches, MAX_JSON_SAFE_COUNTER);
+        assert_eq!(health.write_failure_bytes, MAX_JSON_SAFE_COUNTER);
+    }
+
+    #[test]
+    fn coordinator_retries_partial_append_without_replay_and_finish_cannot_overtake() {
+        let (coordinator, output, session_id) = controlled_coordinator(1);
+        let batch = b"{\"v\":2,\"producerId\":2,\"producerSeq\":1}\n".to_vec();
+        let different = b"{\"v\":2,\"producerId\":2,\"producerSeq\":2}\n".to_vec();
+        output.fail_write_after(7);
+
+        let first_error = coordinator
+            .append_native_ndjson(&session_id, batch.clone())
+            .unwrap_err();
+        assert_eq!(first_error.code, "profile-io");
+        let partial = output.bytes();
+        assert_eq!(partial, batch[..7]);
+
+        let finish_error = coordinator
+            .finish_internal(&session_id, stop(0))
+            .unwrap_err();
+        assert_eq!(finish_error.code, "profile-io");
+        assert_eq!(output.bytes(), partial);
+
+        let different_error = coordinator
+            .append_native_ndjson(&session_id, different)
+            .unwrap_err();
+        assert_eq!(different_error.code, "pending-profile-batch");
+        assert_eq!(output.bytes(), partial);
+
+        coordinator
+            .append_native_ndjson(&session_id, batch.clone())
+            .unwrap();
+        coordinator.finish_internal(&session_id, stop(0)).unwrap();
+
+        let contents = String::from_utf8(output.bytes()).unwrap();
+        assert!(contents.starts_with(std::str::from_utf8(&batch).unwrap()));
+        assert_eq!(contents.match_indices("\"producerSeq\":1").count(), 1);
+        assert_eq!(
+            contents.match_indices("\"kind\":\"session-stop\"").count(),
+            1
+        );
+        let health = coordinator.persistence_health();
+        assert_eq!(health.accepted_batches, 1);
+        assert_eq!(health.rejected_batches, 1);
+        assert_eq!(health.write_failure_batches, 1);
+    }
+
+    #[test]
+    fn coordinator_retries_flush_without_replaying_accepted_bytes() {
+        let (coordinator, output, session_id) = controlled_coordinator(1);
+        let batch = b"{\"v\":2,\"producerId\":2,\"producerSeq\":1}\n".to_vec();
+        output.fail_next_post_write_flush();
+
+        coordinator
+            .append_native_ndjson(&session_id, batch.clone())
+            .unwrap_err();
+        assert_eq!(output.bytes(), batch);
+        coordinator
+            .append_native_ndjson(&session_id, batch.clone())
+            .unwrap();
+
+        assert_eq!(output.bytes(), batch);
+    }
+
+    #[test]
+    fn coordinator_retries_partial_finalization_without_duplicate_stop_line() {
+        let (coordinator, output, session_id) = controlled_coordinator(2);
+        output.fail_write_after(12);
+
+        coordinator
+            .finish_internal(&session_id, stop(0))
+            .unwrap_err();
+        coordinator.finish_internal(&session_id, stop(0)).unwrap();
+
+        let contents = String::from_utf8(output.bytes()).unwrap();
+        assert_eq!(
+            contents.match_indices("\"kind\":\"session-stop\"").count(),
+            1
+        );
+        assert_eq!(contents.match_indices("\"producerSeq\":2").count(), 1);
     }
 }

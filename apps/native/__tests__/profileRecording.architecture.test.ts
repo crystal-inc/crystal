@@ -68,6 +68,25 @@ describe('native debug profile recording boundary', () => {
     ]);
   });
 
+  it('keeps one exact public coordinator surface without a path escape hatch', () => {
+    expect(pluginSource).toMatch(/pub struct ProfileSessionCoordinator/);
+    expect(pluginSource).toMatch(
+      /pub fn coordinator<R: Runtime>\(app: &AppHandle<R>\) -> ProfileSessionCoordinator/,
+    );
+
+    const publicCoordinatorMethods = [
+      ...pluginSource.matchAll(/\s+pub fn (\w+)\s*\(\s*&self[^)]*\)/g),
+    ].map((match) => match[1]);
+    expect(publicCoordinatorMethods).toEqual([
+      'is_active',
+      'active_session_id',
+      'append_native_ndjson',
+      'persistence_health',
+    ]);
+    expect(pluginSource).not.toMatch(/pub fn \w+\([^)]*(?:path|directory)/);
+    expect(pluginSource).not.toMatch(/pub fn (?:set_path|set_directory)/);
+  });
+
   it('adds the host capability only behind the direct Vite DEV gate', () => {
     expect(nativeHost).toContain('...(import.meta.env.DEV');
     expect(nativeHost).toContain(
