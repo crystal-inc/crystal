@@ -1043,36 +1043,6 @@ fn lifecycle_epoch_rejects_a_delayed_old_start_after_a_complete_new_session() {
 }
 
 #[test]
-fn lifecycle_epoch_exhaustion_is_terminal_without_blocking_stop_or_shutdown() {
-    let appender = Arc::new(FakeAppender::active("profile-epoch-last"));
-    let adapter =
-        NativeProfileTraceAdapter::with_initial_lifecycle_epoch(appender.clone(), u64::MAX - 1)
-            .unwrap();
-    let sink = adapter.sink();
-    adapter.start("profile-epoch-last", context()).unwrap();
-    adapter.stop("profile-epoch-last").unwrap();
-    assert_eq!(adapter.stop("profile-epoch-last"), Ok(()));
-    assert_eq!(sink.try_emit(frame_batch(94)), TraceSinkStatus::Closed);
-
-    appender.set_active_session("profile-epoch-reopen");
-    let exhausted = adapter
-        .start("profile-epoch-reopen", context())
-        .unwrap_err();
-    assert_eq!(exhausted.code, "native-trace-lifecycle-exhausted");
-    assert!(!exhausted.retryable);
-
-    let (drop_done_tx, drop_done_rx) = std::sync::mpsc::sync_channel(0);
-    let dropping = std::thread::spawn(move || {
-        drop(adapter);
-        drop_done_tx.send(()).unwrap();
-    });
-    drop_done_rx
-        .recv_timeout(std::time::Duration::from_secs(2))
-        .unwrap();
-    dropping.join().unwrap();
-}
-
-#[test]
 fn persistence_failure_retries_exact_bytes_without_duplication_or_overtaking() {
     let appender = Arc::new(FakeAppender::active("profile-retry"));
     appender.block_next_append();

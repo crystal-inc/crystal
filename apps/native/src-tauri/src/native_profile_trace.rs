@@ -549,20 +549,6 @@ impl NativeProfileTraceAdapter {
         )
     }
 
-    #[doc(hidden)]
-    pub fn with_initial_lifecycle_epoch<A: NativeBatchAppender>(
-        appender: Arc<A>,
-        initial_lifecycle_epoch: u64,
-    ) -> io::Result<Self> {
-        Self::with_limits_and_initial_lifecycle_epoch(
-            appender,
-            NATIVE_TRACE_QUEUE_CAPACITY,
-            NATIVE_TRACE_QUEUE_MAX_BYTES,
-            MAX_NATIVE_NDJSON_CHUNK_BYTES,
-            initial_lifecycle_epoch,
-        )
-    }
-
     fn with_limits_and_initial_lifecycle_epoch<A: NativeBatchAppender>(
         appender: Arc<A>,
         max_items: usize,
@@ -1544,6 +1530,89 @@ mod tests {
         let batch = TraceBatch::encode(&[record]).unwrap();
         assert_eq!(sink.try_emit(batch), TraceSinkStatus::Full);
         assert_eq!(sink.reserved_bytes(), 0);
+    }
+
+    #[test]
+    fn lifecycle_epoch_exhaustion_is_terminal_without_blocking_stop_or_shutdown() {
+        struct EpochAppender {
+            active_session: Mutex<String>,
+        }
+
+        impl EpochAppender {
+            fn set_active_session(&self, session_id: &str) {
+                *self.active_session.lock().unwrap() = session_id.to_owned();
+            }
+        }
+
+        impl NativeBatchAppender for EpochAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some(self.active_session.lock().unwrap().clone())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                Ok(())
+            }
+        }
+
+        let appender = Arc::new(EpochAppender {
+            active_session: Mutex::new("profile-epoch-last".to_owned()),
+        });
+        let adapter = NativeProfileTraceAdapter::with_limits_and_initial_lifecycle_epoch(
+            Arc::clone(&appender),
+            NATIVE_TRACE_QUEUE_CAPACITY,
+            NATIVE_TRACE_QUEUE_MAX_BYTES,
+            MAX_NATIVE_NDJSON_CHUNK_BYTES,
+            u64::MAX - 1,
+        )
+        .unwrap();
+        let sink = adapter.sink();
+        adapter
+            .start(
+                "profile-epoch-last",
+                TraceSessionContextV2 {
+                    advertised_heartbeat_interval_ms: 250,
+                },
+            )
+            .unwrap();
+        adapter.stop("profile-epoch-last").unwrap();
+        assert_eq!(adapter.stop("profile-epoch-last"), Ok(()));
+
+        let mut record = TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            94,
+        );
+        record.producer_seq = 94;
+        assert_eq!(
+            sink.try_emit(TraceBatch::encode(&[record]).unwrap()),
+            TraceSinkStatus::Closed,
+        );
+
+        appender.set_active_session("profile-epoch-reopen");
+        let exhausted = adapter
+            .start(
+                "profile-epoch-reopen",
+                TraceSessionContextV2 {
+                    advertised_heartbeat_interval_ms: 250,
+                },
+            )
+            .unwrap_err();
+        assert_eq!(exhausted.code, "native-trace-lifecycle-exhausted");
+        assert!(!exhausted.retryable);
+
+        let (drop_done_tx, drop_done_rx) = mpsc::sync_channel(0);
+        let dropping = thread::spawn(move || {
+            drop(adapter);
+            drop_done_tx.send(()).unwrap();
+        });
+        drop_done_rx
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        dropping.join().unwrap();
     }
 
     #[test]
