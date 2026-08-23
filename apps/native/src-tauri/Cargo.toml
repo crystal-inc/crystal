@@ -45,7 +45,7 @@ serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.10.9"
 url = "2.5.8"
 zip = { version = "7.2.0", default-features = false, features = ["deflate"] }
-tauri = { version = "~2.11.5", features = ["macos-private-api"] }
+tauri = { version = "~2.11.5", features = ["protocol-asset", "macos-private-api"] }
 tauri-plugin-wdio = { version = "1", optional = true }
 tauri-plugin-wdio-webdriver = { version = "1", optional = true }
 tauri-plugin-crystal-e2e-runtime = { path = "plugins/tauri-plugin-crystal-e2e-runtime", optional = true }
