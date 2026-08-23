@@ -8,6 +8,7 @@ import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   buildSlotNodes,
+  CandidateResourcePreparationError,
   createCandidateResourcePreparer,
   createLocalSceneDraftProjection,
   type CandidateRevisionV1,
@@ -65,6 +66,9 @@ function disposablePreparedResources(): PreparedCandidateResourcesV1 {
       hashes: 0,
       ownershipCopies: 0,
       uniqueDigests: 0,
+      disposals: 0,
+      releasedBodies: 0,
+      disposed: false,
     }),
     subscribeInvalidated: () => () => {},
     dispose: vi.fn(),
@@ -163,6 +167,20 @@ function deferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+function manualDeadlineScheduler() {
+  const listeners = new Set<() => void>();
+  return {
+    schedule: vi.fn((_milliseconds: number, listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }),
+    elapse() {
+      for (const listener of [...listeners]) listener();
+    },
+    pending: () => listeners.size,
+  };
 }
 
 function alwaysValidLease() {
@@ -660,6 +678,42 @@ describe('useLiveDraft run', () => {
     expect(harness.applyCandidate.mock.calls[0]![0].candidate).toBe(newest);
   });
 
+  it('fails and clears an older projection when a newer resource preparation is rejected', async () => {
+    const preparedResources = disposablePreparedResources();
+    const target: {
+      current?: Readonly<{ doc: WorkspaceDoc; page: WorkspacePage }>;
+    } = {};
+    const show = vi.fn(
+      async ({ revision: next }: Parameters<DraftProjectionV1['show']>[0]) => {
+        if (next.revision === 2) {
+          throw new CandidateResourcePreparationError('binary-digest-mismatch');
+        }
+        return {
+          bounds: { x: 0, y: 0, width: 960, height: 640 },
+          rootIds: next.rootIds,
+          target: target.current!,
+          lease: alwaysValidLease(),
+          preparedResources,
+        };
+      },
+    );
+    const clear = vi.fn();
+    const harness = await createHarness({ projection: { show, clear } });
+    target.current = { doc: harness.doc, page: harness.doc.getPages()[0]! };
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(revision({ revision: 1 }));
+    await settle();
+    harness.channel.push(revision({ revision: 2 }));
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.generate.mock.calls[0]![2].aborted).toBe(true);
+    expect(clear).toHaveBeenCalledOnce();
+    expect(preparedResources.dispose).toHaveBeenCalledOnce();
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+  });
+
   it('serializes revision installs and ignores one that resolves after cancel', async () => {
     const pending = deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
     const show = vi.fn(() => pending.promise);
@@ -1032,6 +1086,168 @@ describe('useLiveDraft run', () => {
 
     expect(harness.run.getState()).toEqual({ kind: 'failed' });
     expect(harness.localScene.size().ghosts).toBe(0);
+  });
+
+  it('bounds the terminal SSE wait only after every planned section is complete and aborts transport on expiry', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const scheduler = manualDeadlineScheduler();
+    const harness = await createHarness({
+      terminalDeadline: {
+        timeoutMs: 30_000,
+        scheduler,
+      },
+    });
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(planned(['s1', 'Hero']));
+    harness.channel.push(projected);
+    await settle();
+    expect(scheduler.pending()).toBe(0);
+
+    harness.channel.push(sectionComplete('s1'));
+    await settle();
+    expect(scheduler.schedule).toHaveBeenCalledOnce();
+    expect(scheduler.pending()).toBe(1);
+
+    scheduler.elapse();
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.generate.mock.calls[0]![2].aborted).toBe(true);
+    expect(harness.projection.clear).toHaveBeenCalledOnce();
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
+    expect(scheduler.pending()).toBe(0);
+    expect(warn).toHaveBeenCalledWith(
+      'Live draft terminal event did not arrive',
+      expect.objectContaining({ code: 'terminal-wait-timeout' }),
+    );
+  });
+
+  it('settles terminal failure after every hostile projection cleanup and hides cleanup details', async () => {
+    const scheduler = manualDeadlineScheduler();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const target: {
+      current?: Readonly<{ doc: WorkspaceDoc; page: WorkspacePage }>;
+    } = {};
+    const preparedResources = {
+      ...disposablePreparedResources(),
+      dispose: vi.fn(() => {
+        throw new Error('secret prepared resource bytes');
+      }),
+    };
+    const reentrantInvalidation = vi.fn();
+    let invalidate = () => {};
+    const projection = {
+      show: vi.fn(
+        async ({
+          revision: next,
+          signal,
+        }: Parameters<DraftProjectionV1['show']>[0]) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              reentrantInvalidation();
+              invalidate();
+            },
+            { once: true },
+          );
+          return {
+            bounds: { x: 0, y: 0, width: 960, height: 640 },
+            rootIds: next.rootIds,
+            target: target.current!,
+            lease: {
+              isValid: () => true,
+              subscribeInvalidated: (listener: () => void) => {
+                invalidate = listener;
+                return () => {
+                  invalidate = () => {};
+                  throw new Error('secret invalidation subscriber');
+                };
+              },
+            },
+            preparedResources,
+          };
+        },
+      ),
+      clear: vi.fn(() => {
+        throw new Error('secret projection path');
+      }),
+    } satisfies DraftProjectionV1;
+    const harness = await createHarness({
+      projection,
+      terminalDeadline: { timeoutMs: 30_000, scheduler },
+    });
+    target.current = { doc: harness.doc, page: harness.doc.getPages()[0]! };
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(planned(['s1', 'Hero']));
+    harness.channel.push(sectionComplete('s1'));
+    harness.channel.push(revision({ revision: 1 }));
+    await settle();
+    scheduler.elapse();
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.generate.mock.calls[0]![2].aborted).toBe(true);
+    expect(reentrantInvalidation).toHaveBeenCalledOnce();
+    expect(preparedResources.dispose).toHaveBeenCalledOnce();
+    expect(projection.clear).toHaveBeenCalledOnce();
+    expect(
+      warn.mock.calls.filter(
+        ([message]) => message === 'Live draft cleanup failed',
+      ),
+    ).toHaveLength(3);
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('secret');
+  });
+
+  it('does not extend the terminal deadline for recovery revisions and cancels it on terminal success', async () => {
+    const scheduler = manualDeadlineScheduler();
+    const harness = await createHarness({
+      terminalDeadline: {
+        timeoutMs: 30_000,
+        scheduler,
+      },
+    });
+    const first = revision({ revision: 1 });
+    const recovery = revision({ revision: 2 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(planned(['s1', 'Hero']));
+    harness.channel.push(sectionComplete('s1'));
+    harness.channel.push(first);
+    await settle();
+    expect(scheduler.schedule).toHaveBeenCalledOnce();
+
+    harness.channel.push(recovery);
+    await settle();
+    expect(scheduler.schedule).toHaveBeenCalledOnce();
+
+    harness.channel.push(candidateFrom(recovery));
+    await settle();
+    expect(harness.run.getState().kind).toBe('ready');
+    expect(scheduler.pending()).toBe(0);
+  });
+
+  it('bounds an empty planned stream after projection but not a revision that precedes its plan', async () => {
+    const scheduler = manualDeadlineScheduler();
+    const harness = await createHarness({
+      terminalDeadline: { timeoutMs: 30_000, scheduler },
+    });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(revision({ revision: 1 }));
+    await settle();
+    expect(scheduler.pending()).toBe(0);
+
+    harness.channel.push(planned());
+    await settle();
+    expect(scheduler.pending()).toBe(1);
+
+    harness.channel.push(CANDIDATE);
+    await settle();
+    expect(harness.run.getState().kind).toBe('ready');
+    expect(scheduler.pending()).toBe(0);
   });
 
   it('clears the projection on cancel and stops consuming', async () => {

@@ -331,6 +331,80 @@ describe('LocalScene draft projection', () => {
     }
   });
 
+  it('publishes no preview or workspace mutation when resource validation fails', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-resource-failure-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const localScene = new LocalScene(graph);
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
+        resourcePreparer,
+      });
+      const versionBefore = graph.getVersion();
+
+      await expect(
+        projection.show({
+          revision: revision(1, [insertNode('draft:root', null, 10)], {
+            resources: { ...EMPTY_BUNDLE, bytes: [0, 1, 2, 3] },
+          }),
+          placement,
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toMatchObject({ code: 'invalid-manifest' });
+
+      expect(localScene.size().ghosts).toBe(0);
+      expect(graph.getVersion()).toBe(versionBefore);
+      expect(graph.getAllNodes().size).toBe(0);
+      expect(doc.undo.undoStackLength).toBe(0);
+      expect(doc.getFont('frontier-dev-inter-400-normal')).toBeNull();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('publishes no preview or workspace mutation when font resolution is cancelled', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-resource-cancel-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const graph = page.sceneGraph;
+      const localScene = new LocalScene(graph);
+      const blocked = deferredFontSource();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
+        resourcePreparer: blocked.source,
+      });
+      const versionBefore = graph.getVersion();
+      const controller = new AbortController();
+      const pending = projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)], {
+          resources: AUTHORITY_FONT_BUNDLE,
+        }),
+        placement,
+        signal: controller.signal,
+      });
+      await blocked.entered.promise;
+
+      controller.abort();
+      await expect(pending).rejects.toMatchObject({ code: 'cancelled' });
+      blocked.release.resolve(undefined);
+
+      expect(localScene.size().ghosts).toBe(0);
+      expect(graph.getVersion()).toBe(versionBefore);
+      expect(graph.getAllNodes().size).toBe(0);
+      expect(doc.undo.undoStackLength).toBe(0);
+      expect(doc.getFont('frontier-dev-inter-400-normal')).toBeNull();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('synchronously clears the visible revision when its canonical face identity rotates', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `draft-font-identity-${crypto.randomUUID()}`,
@@ -678,6 +752,54 @@ describe('LocalScene draft projection', () => {
       expect(firstInvalidated).not.toHaveBeenCalled();
       expect(secondInvalidated).not.toHaveBeenCalled();
     } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('attempts every projection cleanup when unsubscription and invalidation listeners throw', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-hostile-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      let current: Readonly<{
+        doc: typeof doc;
+        localScene: typeof localScene;
+        sourcePage: typeof page;
+      }> | null = { doc, localScene, sourcePage: page };
+      let targetChanged = () => {};
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => current,
+        subscribeTarget: (listener) => {
+          targetChanged = listener;
+          return () => {
+            throw new Error('secret target subscription path');
+          };
+        },
+        resourcePreparer,
+      });
+      const shown = await projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)]),
+        placement,
+        signal: new AbortController().signal,
+      });
+      shown.lease.subscribeInvalidated(() => {
+        throw new Error('secret invalidation listener');
+      });
+
+      current = null;
+      expect(() => targetChanged()).not.toThrow();
+
+      expect(shown.lease.isValid()).toBe(false);
+      expect(localScene.size().ghosts).toBe(0);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls.flat().join('\n')).not.toContain('secret');
+      expect(() => projection.clear()).not.toThrow();
+      shown.preparedResources.dispose();
+    } finally {
+      vi.restoreAllMocks();
       await doc.destroy();
     }
   });

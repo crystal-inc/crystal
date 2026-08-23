@@ -1,4 +1,7 @@
-import { createCandidateResourceManifest } from '@repo/engine/serialization';
+import {
+  createCandidateResourceManifest,
+  type CandidateResourceDigestV1,
+} from '@repo/engine/serialization';
 import { sha256Bytes } from '@repo/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -95,13 +98,42 @@ function manifest() {
 function createTestPreparer(
   source: Pick<CandidateResourceSourceV1, 'ensureResident' | 'findByDigest'> &
     Partial<CandidateResourceSourceV1>,
+  runtime?: Parameters<typeof createCandidateResourcePreparer>[1],
 ) {
   const authority = canonicalFontAuthority();
-  return createCandidateResourcePreparer({
-    findCanonicalDigest: authority.findCanonicalDigest,
-    subscribeCanonicalRegistrations: authority.subscribeCanonicalRegistrations,
-    ...source,
+  return createCandidateResourcePreparer(
+    {
+      findCanonicalDigest: authority.findCanonicalDigest,
+      subscribeCanonicalRegistrations:
+        authority.subscribeCanonicalRegistrations,
+      ...source,
+    },
+    runtime,
+  );
+}
+
+function manualDeadlineScheduler() {
+  const listeners = new Set<() => void>();
+  return {
+    schedule: vi.fn((_milliseconds: number, listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }),
+    elapse() {
+      for (const listener of [...listeners]) listener();
+    },
+    pending: () => listeners.size,
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
   });
+  return { promise, resolve, reject };
 }
 
 describe('candidate resource preparer', () => {
@@ -153,9 +185,17 @@ describe('candidate resource preparer', () => {
       hashes: 2,
       ownershipCopies: 2,
       uniqueDigests: 2,
+      disposals: 0,
+      releasedBodies: 0,
+      disposed: false,
     });
     expect(arrayFrom).not.toHaveBeenCalledWith(expect.any(Uint8Array));
     prepared.dispose();
+    expect(prepared.metrics()).toMatchObject({
+      disposals: 1,
+      releasedBodies: 2,
+      disposed: true,
+    });
     expect(() => prepared.materialize(snapshot)).toThrow(
       expect.objectContaining({ code: 'disposed' }),
     );
@@ -184,7 +224,7 @@ describe('candidate resource preparer', () => {
         page,
         signal: new AbortController().signal,
       }),
-    ).rejects.toEqual(expect.objectContaining({ code: 'unavailable' }));
+    ).rejects.toEqual(expect.objectContaining({ code: 'missing-binary' }));
 
     const mismatched = createTestPreparer({
       ensureResident: async () => {},
@@ -198,7 +238,28 @@ describe('candidate resource preparer', () => {
         page,
         signal: new AbortController().signal,
       }),
-    ).rejects.toEqual(expect.objectContaining({ code: 'corrupt' }));
+    ).rejects.toEqual(
+      expect.objectContaining({ code: 'binary-digest-mismatch' }),
+    );
+
+    const wrongLength = createTestPreparer({
+      ensureResident: async () => {},
+      findByDigest: (requested) => ({
+        digest: requested,
+        buffer:
+          requested === UPRIGHT_DIGEST
+            ? new Uint8Array([...upright, 99]).buffer
+            : italic.buffer,
+      }),
+    });
+    await expect(
+      wrongLength.prepare(manifest(), {
+        page,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toEqual(
+      expect.objectContaining({ code: 'binary-length-mismatch' }),
+    );
 
     const sameLengthCorruption = upright.slice();
     sameLengthCorruption[0] ^= 0xff;
@@ -217,7 +278,9 @@ describe('candidate resource preparer', () => {
         page,
         signal: new AbortController().signal,
       }),
-    ).rejects.toEqual(expect.objectContaining({ code: 'corrupt' }));
+    ).rejects.toEqual(
+      expect.objectContaining({ code: 'binary-digest-mismatch' }),
+    );
 
     const controller = new AbortController();
     controller.abort();
@@ -227,6 +290,247 @@ describe('candidate resource preparer', () => {
     await expect(
       unavailable.prepare(manifest(), { page, signal: controller.signal }),
     ).rejects.toEqual(expect.objectContaining({ code: 'cancelled' }));
+  });
+
+  it('bounds residency with a deterministic resolution deadline and never resolves the timed-out body late', async () => {
+    const firstResidency = deferred<void>();
+    const secondResidency = deferred<void>();
+    const scheduler = manualDeadlineScheduler();
+    const ensureResident = vi
+      .fn<() => Promise<void>>()
+      .mockReturnValueOnce(firstResidency.promise)
+      .mockReturnValueOnce(secondResidency.promise);
+    const findByDigest = vi.fn((value: CandidateResourceDigestV1) =>
+      value === UPRIGHT_DIGEST
+        ? { digest: value, buffer: upright.buffer }
+        : { digest: value, buffer: italic.buffer },
+    );
+    const preparer = createTestPreparer(
+      { ensureResident, findByDigest },
+      {
+        resolutionTimeoutMs: 50,
+        deadlineScheduler: scheduler,
+      },
+    );
+    const page = { sceneGraph: {} } as never;
+
+    const timedOut = preparer.prepare(manifest(), {
+      page,
+      signal: new AbortController().signal,
+    });
+    await vi.waitFor(() => expect(scheduler.pending()).toBe(1));
+    scheduler.elapse();
+    await expect(timedOut).rejects.toMatchObject({
+      code: 'resolution-timeout',
+    });
+    firstResidency.resolve(undefined);
+    await Promise.resolve();
+    expect(findByDigest).not.toHaveBeenCalled();
+
+    const retried = preparer.prepare(manifest(), {
+      page,
+      signal: new AbortController().signal,
+    });
+    secondResidency.resolve(undefined);
+    const prepared = await retried;
+    expect(ensureResident).toHaveBeenCalledTimes(2);
+    prepared.dispose();
+  });
+
+  it('detaches a timed-out run so the same caller signal can retry while an old empty lease exists', async () => {
+    const firstResidency = deferred<void>();
+    const secondResidency = deferred<void>();
+    const scheduler = manualDeadlineScheduler();
+    const ensureResident = vi
+      .fn<() => Promise<void>>()
+      .mockReturnValueOnce(firstResidency.promise)
+      .mockReturnValueOnce(secondResidency.promise);
+    const preparer = createTestPreparer(
+      {
+        ensureResident,
+        findByDigest: (value) =>
+          value === UPRIGHT_DIGEST
+            ? { digest: value, buffer: upright.buffer }
+            : { digest: value, buffer: italic.buffer },
+      },
+      { deadlineScheduler: scheduler },
+    );
+    const controller = new AbortController();
+    const options = {
+      page: { sceneGraph: {} } as never,
+      signal: controller.signal,
+    };
+    const empty = await preparer.prepare(
+      createCandidateResourceManifest({
+        ...manifest(),
+        blobs: [],
+        fonts: [],
+      }),
+      options,
+    );
+
+    const timedOut = preparer.prepare(manifest(), options);
+    await vi.waitFor(() => expect(scheduler.pending()).toBe(1));
+    scheduler.elapse();
+    await expect(timedOut).rejects.toMatchObject({
+      code: 'resolution-timeout',
+    });
+
+    const retry = preparer.prepare(manifest(), options);
+    secondResidency.resolve(undefined);
+    const recovered = await retry;
+    empty.dispose();
+    const reused = await preparer.prepare(manifest(), options);
+
+    expect(ensureResident).toHaveBeenCalledTimes(2);
+    recovered.dispose();
+    reused.dispose();
+    firstResidency.resolve(undefined);
+  });
+
+  it('cancels pending residency and digest verification without publishing a body', async () => {
+    const residency = deferred<void>();
+    const residencyController = new AbortController();
+    let observedSignal: AbortSignal | null = null;
+    const resolving = createTestPreparer({
+      ensureResident: async (_page, options) => {
+        observedSignal = options.signal;
+        await residency.promise;
+      },
+      findByDigest: (value) => ({ digest: value, buffer: upright.buffer }),
+    });
+    const pendingResolution = resolving.prepare(
+      createCandidateResourceManifest({
+        ...manifest(),
+        blobs: [manifest().blobs[0]!],
+        fonts: manifest().fonts.filter(({ style }) => style === 'normal'),
+      }),
+      {
+        page: { sceneGraph: {} } as never,
+        signal: residencyController.signal,
+      },
+    );
+    await vi.waitFor(() => expect(observedSignal).not.toBeNull());
+    residencyController.abort();
+    await expect(pendingResolution).rejects.toMatchObject({
+      code: 'cancelled',
+    });
+    expect(observedSignal!.aborted).toBe(true);
+    residency.resolve(undefined);
+
+    const digestWork = deferred<`sha256:${string}`>();
+    const digestEntered = deferred<void>();
+    const verificationController = new AbortController();
+    const verifying = createTestPreparer(
+      {
+        ensureResident: async () => {},
+        findByDigest: (value) => ({ digest: value, buffer: upright.buffer }),
+      },
+      {
+        verifyDigest: async () => {
+          digestEntered.resolve(undefined);
+          return digestWork.promise;
+        },
+      },
+    );
+    const pendingVerification = verifying.prepare(
+      createCandidateResourceManifest({
+        ...manifest(),
+        blobs: [manifest().blobs[0]!],
+        fonts: manifest().fonts.filter(({ style }) => style === 'normal'),
+      }),
+      {
+        page: { sceneGraph: {} } as never,
+        signal: verificationController.signal,
+      },
+    );
+    await digestEntered.promise;
+    verificationController.abort();
+    await expect(pendingVerification).rejects.toMatchObject({
+      code: 'cancelled',
+    });
+    digestWork.resolve(UPRIGHT_DIGEST);
+  });
+
+  it('sanitizes resolver failures and evicts a rejected residency single-flight while an empty lease keeps the run alive', async () => {
+    let attempt = 0;
+    const ensureResident = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw new Error('secret process path /private/runtime');
+      }
+    });
+    const preparer = createTestPreparer({
+      ensureResident,
+      findByDigest: (value) =>
+        value === UPRIGHT_DIGEST
+          ? { digest: value, buffer: upright.buffer }
+          : { digest: value, buffer: italic.buffer },
+    });
+    const controller = new AbortController();
+    const options = {
+      page: { sceneGraph: {} } as never,
+      signal: controller.signal,
+    };
+    const empty = await preparer.prepare(
+      createCandidateResourceManifest({
+        ...manifest(),
+        blobs: [],
+        fonts: [],
+      }),
+      options,
+    );
+
+    let failure!: CandidateResourcePreparationError;
+    try {
+      await preparer.prepare(manifest(), options);
+    } catch (error) {
+      failure = error as CandidateResourcePreparationError;
+    }
+    expect(failure).toMatchObject({ code: 'source-failed' });
+    expect(failure.message).not.toContain('secret');
+    expect(failure.cause).toBeUndefined();
+    expect(`${failure.name}\n${failure.message}\n${failure.stack}`).not.toMatch(
+      /secret|private\/runtime|0,1,0,0,11/,
+    );
+
+    const recovered = await preparer.prepare(manifest(), options);
+    expect(ensureResident).toHaveBeenCalledTimes(2);
+    recovered.dispose();
+    empty.dispose();
+  });
+
+  it('attempts all run cleanup once when an authority unsubscriber throws', async () => {
+    const authority = canonicalFontAuthority();
+    const unsubscribe = vi.fn(() => {
+      throw new Error('secret authority cleanup path');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const preparer = createCandidateResourcePreparer({
+      ensureResident: async () => {},
+      findByDigest: (value) =>
+        value === UPRIGHT_DIGEST
+          ? { digest: value, buffer: upright.buffer }
+          : { digest: value, buffer: italic.buffer },
+      findCanonicalDigest: authority.findCanonicalDigest,
+      subscribeCanonicalRegistrations: () => unsubscribe,
+    });
+    const prepared = await preparer.prepare(manifest(), {
+      page: { sceneGraph: {} } as never,
+      signal: new AbortController().signal,
+    });
+
+    expect(() => prepared.dispose()).not.toThrow();
+    expect(() => prepared.dispose()).not.toThrow();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(prepared.metrics()).toMatchObject({
+      uniqueDigests: 0,
+      disposals: 1,
+      releasedBodies: 2,
+      disposed: true,
+    });
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('secret');
   });
 
   it('single-flights concurrent digests and releases a failed lease-free run for retry', async () => {
@@ -263,6 +567,9 @@ describe('candidate resource preparer', () => {
       hashes: 2,
       ownershipCopies: 2,
       uniqueDigests: 2,
+      disposals: 0,
+      releasedBodies: 0,
+      disposed: false,
     });
     first.dispose();
     expect(
@@ -282,7 +589,7 @@ describe('candidate resource preparer', () => {
       },
     });
     await expect(retry.prepare(manifest(), options)).rejects.toMatchObject({
-      code: 'unavailable',
+      code: 'missing-binary',
     });
     available = true;
     const recovered = await retry.prepare(manifest(), options);
@@ -335,7 +642,9 @@ describe('candidate resource preparer', () => {
     const failedWork = preparer.prepare(unavailableManifest, options);
     releaseResidency();
 
-    await expect(failedWork).rejects.toMatchObject({ code: 'unavailable' });
+    await expect(failedWork).rejects.toMatchObject({
+      code: 'missing-binary',
+    });
     const successful = await successfulWork;
     expect(successful.metrics()).toEqual({
       residencyLoads: 1,
@@ -343,6 +652,9 @@ describe('candidate resource preparer', () => {
       hashes: 2,
       ownershipCopies: 2,
       uniqueDigests: 2,
+      disposals: 0,
+      releasedBodies: 0,
+      disposed: false,
     });
     successful.dispose();
   });
@@ -385,7 +697,7 @@ describe('candidate resource preparer', () => {
     expect(warn).toHaveBeenCalledOnce();
     expect(() =>
       prepared.materialize({ schemaVersion: 4, nodes: [], rootIds: [] }),
-    ).toThrow(/invalidated/);
+    ).toThrow(expect.objectContaining({ code: 'resource-metadata-mismatch' }));
     expect(authority.listenerCount()).toBe(0);
 
     prepared.dispose();
@@ -411,7 +723,7 @@ describe('candidate resource preparer', () => {
         page: { sceneGraph: {} } as never,
         signal: new AbortController().signal,
       }),
-    ).rejects.toMatchObject({ code: 'corrupt' });
+    ).rejects.toMatchObject({ code: 'resource-metadata-mismatch' });
     expect(authority.listenerCount()).toBe(0);
   });
 
@@ -437,9 +749,9 @@ describe('candidate resource preparer', () => {
       signal: new AbortController().signal,
     };
 
-    await expect(preparer.prepare(manifest(), options)).rejects.toThrow(
-      'registry load failed',
-    );
+    await expect(preparer.prepare(manifest(), options)).rejects.toMatchObject({
+      code: 'source-failed',
+    });
     expect(authority.listenerCount()).toBe(0);
     const recovered = await preparer.prepare(manifest(), options);
     expect(ensureResident).toHaveBeenCalledTimes(2);

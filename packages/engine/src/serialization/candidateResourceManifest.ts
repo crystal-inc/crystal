@@ -13,14 +13,43 @@ import {
 } from './nativeSceneResources';
 
 export const CANDIDATE_RESOURCE_MANIFEST_LIMITS = Object.freeze({
-  maxBlobs:
-    NATIVE_SCENE_RESOURCE_LIMITS.maxFonts +
-    NATIVE_SCENE_RESOURCE_LIMITS.maxImages,
+  maxBlobs: 512,
+  maxLogicalResources: 512,
   maxLogicalMetadataBytes: 4 * 1024 * 1024,
+  maxIndividualBodyBytes: NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+  maxTotalUniqueBodyBytes: 64 * 1024 * 1024,
+  maxLogicalReferencesPerBody: NATIVE_SCENE_RESOURCE_LIMITS.maxFonts,
+  maxArrayEntries: NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet,
+  maxObjectKeys: NATIVE_SCENE_RESOURCE_LIMITS.maxTokensPerSet,
   maxIdLength: 256,
   maxMediaTypeLength: 128,
-  maxAxisCount: 32,
+  maxAxisCount: 1,
 });
+
+export type CandidateResourceManifestErrorCode =
+  | 'invalid-manifest'
+  | 'manifest-size-limit'
+  | 'resource-count-limit'
+  | 'resource-size-limit'
+  | 'resource-total-limit'
+  | 'resource-reference-limit'
+  | 'unsupported-media-type'
+  | 'missing-binary'
+  | 'resource-metadata-mismatch';
+
+export class CandidateResourceManifestError extends Error {
+  readonly code: CandidateResourceManifestErrorCode;
+
+  constructor(code: CandidateResourceManifestErrorCode) {
+    super(`Candidate resource manifest violates ${code}`);
+    this.name = 'CandidateResourceManifestError';
+    this.code = code;
+  }
+}
+
+function manifestError(code: CandidateResourceManifestErrorCode): never {
+  throw new CandidateResourceManifestError(code);
+}
 
 export type CandidateResourceDigestV1 = `sha256:${string}`;
 
@@ -163,11 +192,41 @@ function assertSortedUnique<T>(
   }
 }
 
-function parseManifest(value: unknown): CandidateResourceManifestV1 {
-  const input = cloneCanonicalJson(value, {
-    label: 'candidate resource manifest',
-    maxBytes: CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxLogicalMetadataBytes,
-  });
+function parseManifestUnchecked(value: unknown): CandidateResourceManifestV1 {
+  let input: unknown;
+  try {
+    input = cloneCanonicalJson(value, {
+      label: 'candidate resource manifest',
+      maxBytes: CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxLogicalMetadataBytes,
+      beforeArrayAllocation: ({ path, length }) => {
+        const maximum =
+          path === 'candidate resource manifest.blobs'
+            ? CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxBlobs
+            : path === 'candidate resource manifest.fonts'
+              ? NATIVE_SCENE_RESOURCE_LIMITS.maxFonts
+              : path === 'candidate resource manifest.images'
+                ? NATIVE_SCENE_RESOURCE_LIMITS.maxImages
+                : CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxArrayEntries;
+        if (length > maximum) {
+          manifestError('resource-count-limit');
+        }
+      },
+      beforeObjectAllocation: ({ keyCount }) => {
+        if (keyCount > CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxObjectKeys) {
+          manifestError('resource-count-limit');
+        }
+      },
+    });
+  } catch (cause) {
+    if (cause instanceof CandidateResourceManifestError) throw cause;
+    if (
+      cause instanceof Error &&
+      cause.message.includes('canonical JSON byte bound exceeds limit')
+    ) {
+      manifestError('manifest-size-limit');
+    }
+    manifestError('invalid-manifest');
+  }
   record(input, 'candidate resource manifest');
   exactKeys(input, TOP_LEVEL_KEYS, 'candidate resource manifest');
   if (input.schemaVersion !== 1) {
@@ -195,13 +254,19 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
   const rawFonts = input.fonts as unknown[];
   const rawImages = input.images as unknown[];
   if (rawBlobs.length > CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxBlobs) {
-    throw new Error('candidate resource manifest has too many blobs');
+    manifestError('resource-count-limit');
   }
   if (rawFonts.length > NATIVE_SCENE_RESOURCE_LIMITS.maxFonts) {
-    throw new Error('candidate resource manifest has too many fonts');
+    manifestError('resource-count-limit');
   }
   if (rawImages.length > NATIVE_SCENE_RESOURCE_LIMITS.maxImages) {
-    throw new Error('candidate resource manifest has too many images');
+    manifestError('resource-count-limit');
+  }
+  if (
+    rawFonts.length + rawImages.length >
+    CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxLogicalResources
+  ) {
+    manifestError('resource-count-limit');
   }
 
   const blobs: CandidateBinaryResourceDescriptorV1[] = rawBlobs.map(
@@ -209,23 +274,66 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
       const label = `candidate resource manifest.blobs[${index}]`;
       record(raw, label);
       exactKeys(raw, BLOB_KEYS, label);
+      const byteLength = integer(
+        raw.byteLength,
+        `${label}.byteLength`,
+        1,
+        Number.MAX_SAFE_INTEGER,
+      );
+      if (
+        byteLength > CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxIndividualBodyBytes
+      ) {
+        manifestError('resource-size-limit');
+      }
+      const mediaType = boundedString(
+        raw.mediaType,
+        `${label}.mediaType`,
+        CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxMediaTypeLength,
+      );
+      if (
+        mediaType !== 'font/ttf' &&
+        mediaType !== 'image/png' &&
+        mediaType !== 'image/jpeg' &&
+        mediaType !== 'image/webp'
+      ) {
+        manifestError('unsupported-media-type');
+      }
       return Object.freeze({
         digest: digest(raw.digest, `${label}.digest`),
-        byteLength: integer(
-          raw.byteLength,
-          `${label}.byteLength`,
-          1,
-          NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
-        ),
-        mediaType: boundedString(
-          raw.mediaType,
-          `${label}.mediaType`,
-          CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxMediaTypeLength,
-        ),
+        byteLength,
+        mediaType,
       });
     },
   );
+  const descriptorMetadata = new Map<
+    CandidateResourceDigestV1,
+    Readonly<{ byteLength: number; mediaType: string }>
+  >();
+  for (const current of blobs) {
+    const previous = descriptorMetadata.get(current.digest);
+    if (previous === undefined) {
+      descriptorMetadata.set(current.digest, current);
+      continue;
+    }
+    if (
+      previous.byteLength !== current.byteLength ||
+      previous.mediaType !== current.mediaType
+    ) {
+      manifestError('resource-metadata-mismatch');
+    }
+    manifestError('invalid-manifest');
+  }
   assertSortedUnique(blobs, (blob) => blob.digest, 'blob digest');
+  const totalUniqueBodyBytes = blobs.reduce(
+    (total, blob) => total + blob.byteLength,
+    0,
+  );
+  if (
+    totalUniqueBodyBytes >
+    CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxTotalUniqueBodyBytes
+  ) {
+    manifestError('resource-total-limit');
+  }
   const blobsByDigest = new Map(
     blobs.map((blob) => [blob.digest, blob] as const),
   );
@@ -240,7 +348,7 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
       if (
         axisEntries.length > CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxAxisCount
       ) {
-        throw new Error(`${label}.axes has too many entries`);
+        manifestError('resource-metadata-mismatch');
       }
       const axes: Record<string, number> = {};
       for (const [tag, axisValue] of axisEntries.sort(([left], [right]) =>
@@ -248,19 +356,28 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
       )) {
         boundedString(tag, `${label}.axes tag`, 16);
         if (typeof axisValue !== 'number' || !Number.isFinite(axisValue)) {
-          throw new Error(`${label}.axes.${tag} must be finite`);
+          manifestError('resource-metadata-mismatch');
         }
+        if (tag !== 'wght') manifestError('resource-metadata-mismatch');
         axes[tag] = axisValue;
       }
       const blobDigest = digest(raw.blobDigest, `${label}.blobDigest`);
       const blob = blobsByDigest.get(blobDigest);
-      if (blob === undefined)
-        throw new Error(`${label} references a missing blob`);
-      if (!blob.mediaType.startsWith('font/')) {
-        throw new Error(`${label} references a non-font blob`);
-      }
+      if (blob === undefined) manifestError('missing-binary');
+      if (blob.mediaType !== 'font/ttf')
+        manifestError('resource-metadata-mismatch');
       if (raw.style !== 'normal' && raw.style !== 'italic') {
-        throw new Error(`${label}.style is unsupported`);
+        manifestError('resource-metadata-mismatch');
+      }
+      if (
+        !Number.isSafeInteger(raw.weight) ||
+        (raw.weight as number) < 1 ||
+        (raw.weight as number) > 1000
+      )
+        manifestError('resource-metadata-mismatch');
+      const weight = raw.weight as number;
+      if (axes.wght !== undefined && axes.wght !== weight) {
+        manifestError('resource-metadata-mismatch');
       }
       return Object.freeze({
         id: boundedString(
@@ -273,7 +390,7 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
           `${label}.family`,
           CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxIdLength,
         ),
-        weight: integer(raw.weight, `${label}.weight`, 1, 1000),
+        weight,
         style: raw.style,
         axes: Object.freeze(axes),
         blobDigest,
@@ -281,6 +398,15 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
     },
   );
   assertSortedUnique(fonts, (font) => font.id, 'font id');
+  const tupleDigests = new Map<string, CandidateResourceDigestV1>();
+  for (const font of fonts) {
+    const tuple = `${font.family}\u0000${font.weight}\u0000${font.style}`;
+    const previous = tupleDigests.get(tuple);
+    if (previous !== undefined && previous !== font.blobDigest) {
+      manifestError('resource-metadata-mismatch');
+    }
+    tupleDigests.set(tuple, font.blobDigest);
+  }
 
   const images: CandidateImageResourceDescriptorV1[] = rawImages.map(
     (raw, index) => {
@@ -289,17 +415,16 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
       exactKeys(raw, IMAGE_KEYS, label);
       const blobDigest = digest(raw.blobDigest, `${label}.blobDigest`);
       const blob = blobsByDigest.get(blobDigest);
-      if (blob === undefined)
-        throw new Error(`${label} references a missing blob`);
+      if (blob === undefined) manifestError('missing-binary');
       if (
         raw.mimeType !== 'image/png' &&
         raw.mimeType !== 'image/jpeg' &&
         raw.mimeType !== 'image/webp'
       ) {
-        throw new Error(`${label}.mimeType is unsupported`);
+        manifestError('unsupported-media-type');
       }
       if (blob.mediaType !== raw.mimeType) {
-        throw new Error(`${label} media type does not match its blob`);
+        manifestError('resource-metadata-mismatch');
       }
       return Object.freeze({
         id: boundedString(
@@ -325,6 +450,17 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
     },
   );
   assertSortedUnique(images, (image) => image.id, 'image id');
+  const logicalReferences = new Map<CandidateResourceDigestV1, number>();
+  for (const blobDigest of [
+    ...fonts.map((font) => font.blobDigest),
+    ...images.map((image) => image.blobDigest),
+  ]) {
+    const next = (logicalReferences.get(blobDigest) ?? 0) + 1;
+    if (next > CANDIDATE_RESOURCE_MANIFEST_LIMITS.maxLogicalReferencesPerBody) {
+      manifestError('resource-reference-limit');
+    }
+    logicalReferences.set(blobDigest, next);
+  }
   const referencedBlobs = new Set([
     ...fonts.map((font) => font.blobDigest),
     ...images.map((image) => image.blobDigest),
@@ -366,6 +502,15 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
     themeGroups: nativeMetadata.themeGroups,
     activeThemes: nativeMetadata.activeThemes,
   });
+}
+
+function parseManifest(value: unknown): CandidateResourceManifestV1 {
+  try {
+    return parseManifestUnchecked(value);
+  } catch (cause) {
+    if (cause instanceof CandidateResourceManifestError) throw cause;
+    manifestError('invalid-manifest');
+  }
 }
 
 export function decodeCandidateResourceManifest(

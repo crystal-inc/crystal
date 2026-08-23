@@ -16,7 +16,11 @@ import type {
   DraftProjectionLeaseV1,
   DraftProjectionV1,
 } from './draftProjection';
-import type { PreparedCandidateResourcesV1 } from './candidateResourcePreparer';
+import {
+  CandidateResourcePreparationError,
+  type CandidateResourceDeadlineSchedulerV1,
+  type PreparedCandidateResourcesV1,
+} from './candidateResourcePreparer';
 import {
   buildSlotNodes,
   type DraftSlotPlacementV1,
@@ -105,6 +109,10 @@ export interface LiveDraftDependenciesV1 {
    * committed graph, where a ghost id finds nothing and the call silently does nothing.
    */
   readonly focusBounds: (bounds: Bounds) => void;
+  readonly terminalDeadline?: Readonly<{
+    timeoutMs: number;
+    scheduler: CandidateResourceDeadlineSchedulerV1;
+  }>;
 }
 
 export interface LiveDraftRunV1 {
@@ -122,6 +130,24 @@ export interface LiveDraftRunV1 {
  */
 const LIVE_DRAFT_OVERLAY_OWNER: OverlayOwner = Symbol('live-draft-slots');
 
+export const LIVE_DRAFT_LIMITS = Object.freeze({ terminalWaitMs: 30_000 });
+
+export class LiveDraftTerminalWaitError extends Error {
+  readonly code = 'terminal-wait-timeout' as const;
+
+  constructor() {
+    super('Live draft terminal wait timed out');
+    this.name = 'LiveDraftTerminalWaitError';
+  }
+}
+
+const defaultDeadlineScheduler: CandidateResourceDeadlineSchedulerV1 = {
+  schedule(milliseconds, listener) {
+    const timeout = setTimeout(listener, milliseconds);
+    return () => clearTimeout(timeout);
+  },
+};
+
 const IDLE: LiveDraftStateV1 = Object.freeze({ kind: 'idle' });
 const FAILED: LiveDraftStateV1 = Object.freeze({ kind: 'failed' });
 
@@ -135,6 +161,7 @@ interface Session {
   projectionTarget: DraftCommitTargetV1 | null;
   preparedResources: PreparedCandidateResourcesV1 | null;
   unsubscribeProjectionInvalidation: (() => void) | null;
+  cancelTerminalDeadline: (() => void) | null;
   /** Completion evidence only; its authoring payload is never passed to the applier. */
   terminalCandidate: LiveDraftCandidateV1 | null;
   /**
@@ -165,6 +192,16 @@ function slotColumnBounds(nodes: readonly BaseNode[]): Bounds | null {
 export function createLiveDraftRun(
   dependencies: LiveDraftDependenciesV1,
 ): LiveDraftRunV1 {
+  const terminalDeadline = dependencies.terminalDeadline ?? {
+    timeoutMs: LIVE_DRAFT_LIMITS.terminalWaitMs,
+    scheduler: defaultDeadlineScheduler,
+  };
+  if (
+    !Number.isSafeInteger(terminalDeadline.timeoutMs) ||
+    terminalDeadline.timeoutMs <= 0
+  ) {
+    throw new Error('Live draft terminal timeout must be positive');
+  }
   let state: LiveDraftStateV1 = IDLE;
   const listeners = new Set<() => void>();
   let active: Session | null = null;
@@ -255,17 +292,33 @@ export function createLiveDraftRun(
   };
 
   const clearSlots = (): void => {
-    owned?.clear();
+    const capability = owned;
     owned = null;
     ownedScene = null;
     projectedIds = [];
+    capability?.clear();
+  };
+
+  const safeCleanup = (cleanup: () => void): void => {
+    try {
+      cleanup();
+    } catch {
+      console.warn('Live draft cleanup failed');
+    }
   };
 
   const detachProjectionAuthority = (session: Session): void => {
-    session.unsubscribeProjectionInvalidation?.();
+    const unsubscribe = session.unsubscribeProjectionInvalidation;
     session.unsubscribeProjectionInvalidation = null;
     session.projectionLease = null;
     session.projectionTarget = null;
+    if (unsubscribe !== null) safeCleanup(unsubscribe);
+  };
+
+  const clearTerminalDeadline = (session: Session): void => {
+    const cancel = session.cancelTerminalDeadline;
+    session.cancelTerminalDeadline = null;
+    if (cancel !== null) safeCleanup(cancel);
   };
 
   const clearProjection = (
@@ -274,14 +327,18 @@ export function createLiveDraftRun(
       disposeResources: true,
     },
   ): void => {
+    clearTerminalDeadline(session);
     detachProjectionAuthority(session);
     session.lastProjectedRevision = null;
+    const preparedResources = session.preparedResources;
     if (options.disposeResources) {
-      session.preparedResources?.dispose();
       session.preparedResources = null;
+      if (preparedResources !== null) {
+        safeCleanup(() => preparedResources.dispose());
+      }
     }
-    clearSlots();
-    dependencies.projection.clear();
+    safeCleanup(clearSlots);
+    safeCleanup(() => dependencies.projection.clear());
   };
 
   const placementFor = (session: Session): DraftSlotPlacementV1 =>
@@ -318,14 +375,40 @@ export function createLiveDraftRun(
 
   const fail = (session: Session): void => {
     if (active !== session) return;
-    clearProjection(session);
     active = null;
+    safeCleanup(() => session.controller.abort());
+    clearProjection(session);
     setState(FAILED);
+  };
+
+  const armTerminalDeadline = (
+    session: Session,
+    slots: readonly DraftSlotSpecV1[],
+    planReceived: boolean,
+  ): void => {
+    if (
+      session.cancelTerminalDeadline !== null ||
+      session.lastProjectedRevision === null ||
+      !planReceived ||
+      slots.some((slot) => !slot.complete)
+    ) {
+      return;
+    }
+    session.cancelTerminalDeadline = terminalDeadline.scheduler.schedule(
+      terminalDeadline.timeoutMs,
+      () => {
+        if (active !== session) return;
+        console.warn(
+          'Live draft terminal event did not arrive',
+          new LiveDraftTerminalWaitError(),
+        );
+        fail(session);
+      },
+    );
   };
 
   const invalidateProjectionTarget = (session: Session): void => {
     if (active !== session) return;
-    session.controller.abort();
     fail(session);
   };
 
@@ -376,9 +459,9 @@ export function createLiveDraftRun(
       fail(session);
       return;
     } finally {
-      preparedResources.dispose();
       if (session.preparedResources === preparedResources) {
         session.preparedResources = null;
+        safeCleanup(() => preparedResources.dispose());
       }
     }
     // Only a `dispose` can have replaced the session by now — `cancel` is refused while committing.
@@ -413,43 +496,59 @@ export function createLiveDraftRun(
         signal: session.controller.signal,
       });
     } catch (error) {
+      if (error instanceof CandidateResourcePreparationError) {
+        fail(session);
+        return;
+      }
       if (active === session && !session.controller.signal.aborted) {
         console.warn('Draft revision could not be projected', error);
       }
       return;
     }
     if (active !== session || session.controller.signal.aborted) {
-      projected.preparedResources.dispose();
+      safeCleanup(() => projected.preparedResources.dispose());
       return;
     }
     const installed = session.lastProjectedRevision;
     if (installed !== null && event.revision <= installed.revision) {
-      projected.preparedResources.dispose();
+      safeCleanup(() => projected.preparedResources.dispose());
       return;
     }
 
     if (!projected.lease.isValid() || !currentTargetMatches(projected.target)) {
-      projected.preparedResources.dispose();
+      safeCleanup(() => projected.preparedResources.dispose());
+      invalidateProjectionTarget(session);
+      return;
+    }
+    let unsubscribeInvalidation: () => void;
+    try {
+      unsubscribeInvalidation = projected.lease.subscribeInvalidated(() => {
+        if (active === session && session.projectionLease === projected.lease) {
+          invalidateProjectionTarget(session);
+        }
+      });
+    } catch {
+      safeCleanup(() => projected.preparedResources.dispose());
       invalidateProjectionTarget(session);
       return;
     }
     detachProjectionAuthority(session);
     session.projectionLease = projected.lease;
     session.projectionTarget = projected.target;
-    session.unsubscribeProjectionInvalidation =
-      projected.lease.subscribeInvalidated(() => {
-        if (active === session && session.projectionLease === projected.lease) {
-          invalidateProjectionTarget(session);
-        }
-      });
+    session.unsubscribeProjectionInvalidation = unsubscribeInvalidation;
     if (active !== session || !hasProjectionAuthority(session)) {
-      projected.preparedResources.dispose();
+      detachProjectionAuthority(session);
+      safeCleanup(() => projected.preparedResources.dispose());
+      invalidateProjectionTarget(session);
       return;
     }
 
-    session.preparedResources?.dispose();
+    const previousResources = session.preparedResources;
     session.preparedResources = projected.preparedResources;
     session.lastProjectedRevision = event;
+    if (previousResources !== null) {
+      safeCleanup(() => previousResources.dispose());
+    }
     // The complete candidate is now the canvas preview. The speculative slot frames have served
     // their purpose and must not remain over the real design.
     clearSlots();
@@ -462,6 +561,7 @@ export function createLiveDraftRun(
     model: string,
   ): Promise<void> => {
     let slots: readonly DraftSlotSpecV1[] = [];
+    let planReceived = false;
     try {
       for await (const event of dependencies.gateway.generate(
         prompt,
@@ -471,6 +571,7 @@ export function createLiveDraftRun(
         if (active !== session) return;
         switch (event.kind) {
           case 'planned': {
+            planReceived = true;
             slots = event.sections.map((section) => ({
               sectionId: section.id,
               intent: section.intent,
@@ -482,6 +583,7 @@ export function createLiveDraftRun(
             // otherwise watch a draft they cannot see.
             const bounds = slotColumnBounds(nodes);
             if (bounds !== null) dependencies.focusBounds(bounds);
+            armTerminalDeadline(session, slots, planReceived);
             break;
           }
           case 'section-complete': {
@@ -496,13 +598,16 @@ export function createLiveDraftRun(
             slots = next;
             project(session, slots);
             publishDrafting(slots);
+            armTerminalDeadline(session, slots, planReceived);
             break;
           }
           case 'candidate-revision':
             await projectRevision(session, event);
             if (active !== session) return;
+            armTerminalDeadline(session, slots, planReceived);
             break;
           case 'candidate':
+            clearTerminalDeadline(session);
             if (
               session.lastProjectedRevision === null ||
               event.candidateId !== session.candidateId ||
@@ -552,6 +657,7 @@ export function createLiveDraftRun(
         projectionTarget: null,
         preparedResources: null,
         unsubscribeProjectionInvalidation: null,
+        cancelTerminalDeadline: null,
         terminalCandidate: null,
         committing: false,
         placement: null,
@@ -583,7 +689,7 @@ export function createLiveDraftRun(
       const session = active;
       if (session === null || session.committing) return;
       active = null;
-      session.controller.abort();
+      safeCleanup(() => session.controller.abort());
       clearProjection(session);
       setState(IDLE);
     },
@@ -600,11 +706,11 @@ export function createLiveDraftRun(
     dispose: () => {
       const session = active;
       active = null;
-      session?.controller.abort();
+      if (session !== null) safeCleanup(() => session.controller.abort());
       if (session !== null) clearProjection(session);
       else {
-        clearSlots();
-        dependencies.projection.clear();
+        safeCleanup(clearSlots);
+        safeCleanup(() => dependencies.projection.clear());
       }
       listeners.clear();
       state = IDLE;

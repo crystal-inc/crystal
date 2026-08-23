@@ -67,6 +67,24 @@ interface InstalledProjection {
   unsubscribeResources: () => void;
 }
 
+function safeProjectionCleanup(cleanup: () => void): void {
+  try {
+    cleanup();
+  } catch {
+    console.warn('Draft projection cleanup failed');
+  }
+}
+
+async function safeProjectionCleanupAsync(
+  cleanup: () => Promise<void>,
+): Promise<void> {
+  try {
+    await cleanup();
+  } catch {
+    console.warn('Draft projection cleanup failed');
+  }
+}
+
 function createLease(): LeaseController {
   let valid = true;
   const listeners = new Set<() => void>();
@@ -85,10 +103,11 @@ function createLease(): LeaseController {
     retire: (notify) => {
       if (!valid) return;
       valid = false;
-      if (notify) {
-        for (const listener of [...listeners]) listener();
-      }
+      const pending = notify ? [...listeners] : [];
       listeners.clear();
+      if (notify) {
+        for (const listener of pending) safeProjectionCleanup(listener);
+      }
     },
   };
 }
@@ -174,7 +193,7 @@ async function materializeRevision(input: {
       bounds = Object.freeze({ ...measured });
       encoded = encodeNativeSceneSnapshot(hydrated.page.sceneGraph, rootIds);
     } finally {
-      await hydrated.dispose();
+      await safeProjectionCleanupAsync(() => hydrated.dispose());
     }
 
     const detached = decodeNativeSceneSnapshot(encoded);
@@ -188,10 +207,10 @@ async function materializeRevision(input: {
         preparedResources,
       });
     } finally {
-      detached.destroy();
+      safeProjectionCleanup(() => detached.destroy());
     }
   } finally {
-    if (!handedOff) preparedResources.dispose();
+    if (!handedOff) safeProjectionCleanup(() => preparedResources.dispose());
   }
 }
 
@@ -225,11 +244,19 @@ export function createLocalSceneDraftProjection(
     options: Readonly<{ notify: boolean; clear: boolean }>,
   ): void => {
     if (installed === candidate) installed = null;
-    candidate.unsubscribeScene();
-    candidate.unsubscribeTarget();
-    candidate.unsubscribeResources();
-    if (options.clear) candidate.capability.clear();
+    const unsubscribeScene = candidate.unsubscribeScene;
+    const unsubscribeTarget = candidate.unsubscribeTarget;
+    const unsubscribeResources = candidate.unsubscribeResources;
+    candidate.unsubscribeScene = () => {};
+    candidate.unsubscribeTarget = () => {};
+    candidate.unsubscribeResources = () => {};
     candidate.lease.retire(options.notify);
+    safeProjectionCleanup(unsubscribeScene);
+    safeProjectionCleanup(unsubscribeTarget);
+    safeProjectionCleanup(unsubscribeResources);
+    if (options.clear) {
+      safeProjectionCleanup(() => candidate.capability.clear());
+    }
   };
 
   const invalidateIfTargetChanged = (candidate: InstalledProjection): void => {
@@ -259,10 +286,9 @@ export function createLocalSceneDraftProjection(
           signal,
         });
       } finally {
-        unsubscribe();
+        safeProjectionCleanup(unsubscribe);
       }
       if (currentRequest !== request) {
-        materialized.preparedResources.dispose();
         throw new Error('The draft projection request was superseded');
       }
       const currentTarget = dependencies.getTarget();
@@ -273,7 +299,6 @@ export function createLocalSceneDraftProjection(
         currentTarget.sourcePage !== sourcePage ||
         currentTarget.sourcePage.sceneGraph !== sourcePage.sceneGraph
       ) {
-        materialized.preparedResources.dispose();
         throw new Error('The draft projection target changed');
       }
 
@@ -308,26 +333,30 @@ export function createLocalSceneDraftProjection(
           unsubscribeResources: () => {},
         };
         installed = next;
-        next.unsubscribeScene = scene.subscribe((change) => {
-          const resetsOverlayGeneration =
-            change.kind === 'rebind' ||
-            (change.kind === 'release' && change.owner === null);
-          if (!resetsOverlayGeneration || installed !== next) return;
-          retire(next, { notify: true, clear: true });
-        });
-        next.unsubscribeTarget = dependencies.subscribeTarget(() =>
-          invalidateIfTargetChanged(next),
-        );
-        next.unsubscribeResources =
-          materialized.preparedResources.subscribeInvalidated(() => {
-            if (installed === next) {
-              retire(next, { notify: true, clear: true });
-            }
+        try {
+          next.unsubscribeScene = scene.subscribe((change) => {
+            const resetsOverlayGeneration =
+              change.kind === 'rebind' ||
+              (change.kind === 'release' && change.owner === null);
+            if (!resetsOverlayGeneration || installed !== next) return;
+            retire(next, { notify: true, clear: true });
           });
+          next.unsubscribeTarget = dependencies.subscribeTarget(() =>
+            invalidateIfTargetChanged(next),
+          );
+          next.unsubscribeResources =
+            materialized.preparedResources.subscribeInvalidated(() => {
+              if (installed === next) {
+                retire(next, { notify: true, clear: true });
+              }
+            });
+        } catch {
+          retire(next, { notify: true, clear: true });
+          throw new Error('The draft projection could not be observed');
+        }
 
         if (installed !== next || !matchesCurrentTarget(next)) {
           retire(next, { notify: true, clear: true });
-          materialized.preparedResources.dispose();
           throw new Error('The draft projection target changed');
         }
 
@@ -341,7 +370,9 @@ export function createLocalSceneDraftProjection(
         handedOff = true;
         return result;
       } finally {
-        if (!handedOff) materialized.preparedResources.dispose();
+        if (!handedOff) {
+          safeProjectionCleanup(() => materialized.preparedResources.dispose());
+        }
       }
     },
     clear: () => {
