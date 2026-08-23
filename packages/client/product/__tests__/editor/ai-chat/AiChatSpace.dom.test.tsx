@@ -280,6 +280,34 @@ describe('AiChatSpace', () => {
     expect(screen.getByText('brief.md')).toBeTruthy();
   });
 
+  it('keeps the existing prompt and references when the native picker rejects', async () => {
+    const user = userEvent.setup();
+    const unhandled = vi.fn();
+    window.addEventListener('unhandledrejection', unhandled);
+    pickLocalFiles.mockResolvedValueOnce([
+      { path: '/tmp/brief.md', name: 'brief.md' },
+    ]);
+    pickLocalFiles.mockRejectedValueOnce(new Error('Native picker closed'));
+    render(<Harness />);
+
+    try {
+      await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+      const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+        name: 'Ask AI',
+      });
+      await user.type(input, 'Keep this prompt');
+      await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+
+      await new Promise(queueMicrotask);
+
+      expect(unhandled).not.toHaveBeenCalled();
+      expect(input.value).toBe('Keep this prompt');
+      expect(screen.getByText('brief.md')).toBeTruthy();
+    } finally {
+      window.removeEventListener('unhandledrejection', unhandled);
+    }
+  });
+
   it('forwards explicit acceptance for a ready draft', async () => {
     const user = userEvent.setup();
     const finish = vi.fn();
