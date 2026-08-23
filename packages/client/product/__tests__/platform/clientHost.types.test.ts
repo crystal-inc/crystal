@@ -38,7 +38,7 @@ const requiredCapabilities = {
 };
 
 describe('ClientHost render capability contracts', () => {
-  it('requires detached rendering and a concrete web loader', () => {
+  it('requires detached rendering and a concrete web loader', async () => {
     expectTypeOf<ClientHost['detachedRenderer']>().toEqualTypeOf<
       SceneRasterizerHostFactoryV1
     >();
@@ -55,6 +55,25 @@ describe('ClientHost render capability contracts', () => {
       detachedRenderer,
     } satisfies ClientHost;
     expectTypeOf(completeHost).toMatchTypeOf<ClientHost>();
+
+    const localReference = {
+      path: '/Users/example/mockup.png',
+      name: 'mockup.png',
+      previewUrl: 'asset://localhost/mockup.png',
+    };
+    const hostWithPicker = {
+      ...requiredCapabilities,
+      files: {
+        ...requiredCapabilities.files,
+        pickLocalFiles: async () => [localReference],
+      },
+      renderer: { kind: 'wasm' as const, load: async () => webCore },
+      detachedRenderer,
+    } satisfies ClientHost;
+
+    expectTypeOf(await hostWithPicker.files.pickLocalFiles()).toEqualTypeOf<
+      typeof localReference[]
+    >();
 
     // @ts-expect-error detachedRenderer is a required host capability
     const missingDetachedRenderer: ClientHost = {

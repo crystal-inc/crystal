@@ -1,8 +1,9 @@
-import { invoke } from '@tauri-apps/api/core';
-import { save } from '@tauri-apps/plugin-dialog';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import type {
   ClientHost,
+  LocalFileReference,
   NavigationHost,
   ToolbarGlassHost,
   ToolbarGlassMode,
@@ -54,6 +55,29 @@ async function toBytes(data: Blob | Uint8Array | string): Promise<Uint8Array> {
   return data;
 }
 
+function localFileName(path: string): string {
+  return path.split(/[/\\]/).at(-1) || path;
+}
+
+async function pickLocalFiles(): Promise<readonly LocalFileReference[]> {
+  try {
+    const selected = await open({
+      multiple: true,
+      directory: false,
+    });
+    if (selected === null) return [];
+    const paths = Array.isArray(selected) ? selected : [selected];
+    return paths.map((path) => ({
+      path,
+      name: localFileName(path),
+      previewUrl: convertFileSrc(path),
+    }));
+  } catch (error) {
+    console.error('Native file selection failed', error);
+    return [];
+  }
+}
+
 interface CreateNativeHostOptions {
   readonly detachedRenderer?: SceneRasterizerHostFactoryV1;
 }
@@ -62,6 +86,7 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
   return {
     navigation: createWebviewNavigation(),
     files: {
+      pickLocalFiles,
       async save(data, filename) {
         try {
           const path = await save({ defaultPath: filename });

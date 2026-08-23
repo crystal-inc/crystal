@@ -14,7 +14,10 @@ describe('native platform resolution', () => {
   it('keeps the fixed Vite port synchronized with the Tauri dev URL', () => {
     const tauriConfig = JSON.parse(
       readFileSync(join(process.cwd(), 'src-tauri/tauri.conf.json'), 'utf8'),
-    ) as { build: { devUrl: string } };
+    ) as {
+      app: { security: { assetProtocol: { enable: boolean; scope: string[] } } };
+      build: { devUrl: string };
+    };
 
     expect(nativeDevServer).toEqual({
       host: '127.0.0.1',
@@ -24,6 +27,10 @@ describe('native platform resolution', () => {
     expect(tauriConfig.build.devUrl).toBe(
       `http://${nativeDevServer.host}:${nativeDevServer.port}`,
     );
+    expect(tauriConfig.app.security.assetProtocol).toEqual({
+      enable: true,
+      scope: [],
+    });
   });
 
   it('allows the 48px webview titlebar to start native window dragging', () => {
