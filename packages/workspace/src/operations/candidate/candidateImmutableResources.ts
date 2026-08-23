@@ -1,5 +1,6 @@
 import {
   createPreparedCandidateResourceBundle,
+  disposePreparedCandidateResourceBundle,
   decodeNativeSceneResourceBundle,
   hashCandidateResourceManifest,
   decodeNativeSceneSnapshot,
@@ -73,6 +74,12 @@ export function createPreparedCandidateImmutableResourceContext(input: {
     resources,
     resourceBundleHash: hashCandidateResourceManifest(resources.manifest),
   });
+}
+
+export function disposePreparedCandidateImmutableResourceContext(
+  context: PreparedCandidateImmutableResourceContext,
+): void {
+  disposePreparedCandidateResourceBundle(context.resources);
 }
 
 export interface ValidatedImmutableContext {
