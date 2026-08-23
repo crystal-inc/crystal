@@ -14,3 +14,4 @@ export {
   type TraceRefV2,
 } from './generated/profilerTraceV2';
 export * from './traceTypes';
+export * from './analyzer';
