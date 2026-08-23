@@ -7,6 +7,18 @@ const rustCompositionRoot = readFileSync(
   join(nativeRoot, 'src-tauri/src/lib.rs'),
   'utf8',
 );
+const rustCommands = readFileSync(
+  join(nativeRoot, 'src-tauri/src/commands.rs'),
+  'utf8',
+);
+const appleHost = readFileSync(
+  join(nativeRoot, 'src-tauri/src/platform/apple/host.rs'),
+  'utf8',
+);
+const nativeTraceAdapter = readFileSync(
+  join(nativeRoot, 'src-tauri/src/native_profile_trace.rs'),
+  'utf8',
+);
 const cargoManifest = readFileSync(
   join(nativeRoot, 'src-tauri/Cargo.toml'),
   'utf8',
@@ -98,5 +110,60 @@ describe('native debug profile recording boundary', () => {
     expect(adapter).toContain('append(sessionId, ndjson)');
     expect(adapter).toContain('finish(sessionId, stop)');
     expect(adapter).not.toMatch(/(?:begin|append|finish)\([^)]*\bpath\b/);
+  });
+
+  it('composes native trace persistence and its exact commands only in debug builds', () => {
+    expect(rustCompositionRoot).toMatch(
+      /#\[cfg\(debug_assertions\)\]\s*pub mod native_profile_trace;/,
+    );
+    expect(rustCompositionRoot).toMatch(
+      /#\[cfg\(debug_assertions\)\]\s*#\[cfg\(not\(test\)\)\]\s*pub\(crate\) native_trace: Mutex<Option<NativeTraceControl>>/,
+    );
+    expect(rustCompositionRoot).toMatch(
+      /#\[cfg\(debug_assertions\)\]\s*#\[cfg\(not\(test\)\)\]\s*pub\(crate\) native_profile_trace: Mutex<Option<NativeProfileTraceAdapter>>/,
+    );
+    expect(rustCompositionRoot).toContain(
+      'tauri_plugin_crystal_dev_profile::coordinator(app.handle())',
+    );
+    expect(rustCompositionRoot).toContain('NativeProfileTraceAdapter::new');
+    expect(rustCompositionRoot).toContain('NativeTraceRuntime::new');
+    expect(rustCompositionRoot).toContain('runtime.control()');
+
+    for (const command of [
+      'profile_trace_start',
+      'profile_trace_heartbeat',
+      'profile_trace_stop',
+    ]) {
+      expect(rustCommands.match(new RegExp(`pub async fn ${command}\\b`, 'g'))).toHaveLength(1);
+      expect(rustCommands).toMatch(
+        new RegExp(
+          `#\\[cfg\\(debug_assertions\\)\\]\\s*#\\[cfg\\(not\\(test\\)\\)\\]\\s*#\\[tauri::command\\]\\s*pub async fn ${command}\\b`,
+        ),
+      );
+      expect(rustCompositionRoot).toMatch(
+        new RegExp(
+          `#\\[cfg\\(debug_assertions\\)\\]\\s*#\\[cfg\\(not\\(test\\)\\)\\]\\s*commands::${command}`,
+        ),
+      );
+      expect(rustCompositionRoot).not.toMatch(
+        new RegExp(
+          `#\\[cfg\\(not\\(debug_assertions\\)\\)\\][\\s\\S]{0,120}commands::${command}`,
+        ),
+      );
+    }
+    expect(rustCommands).not.toMatch(
+      /profile_trace_(?:start|heartbeat|stop)\([^)]*\bpath\b/,
+    );
+
+    expect(appleHost).toMatch(
+      /#\[cfg\(debug_assertions\)\]\s*trace: NativeTraceRuntime/,
+    );
+    expect(appleHost).toContain('RenderHost::spawn_with_trace');
+    expect(appleHost).toContain('RenderHost::spawn(');
+    expect(nativeTraceAdapter).toContain('mpsc::sync_channel');
+    expect(nativeTraceAdapter).toContain('compare_exchange_weak');
+    expect(nativeTraceAdapter).toContain('.try_lock()');
+    expect(nativeTraceAdapter).toContain('.try_send(');
+    expect(nativeTraceAdapter).not.toContain('.send(WorkerMessage::Batch');
   });
 });

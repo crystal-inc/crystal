@@ -11,6 +11,8 @@
 
 mod commands;
 mod detached_renderer;
+#[cfg(debug_assertions)]
+pub mod native_profile_trace;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
@@ -23,6 +25,14 @@ use tauri::Manager;
 use render_core::native_api::{ExportTicket, RenderHost};
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
+#[cfg(debug_assertions)]
+#[cfg(not(test))]
+use render_core::trace::NativeTraceControl;
+#[cfg(debug_assertions)]
+use render_core::trace::{NativeTraceRuntime, TraceRecorderConfig};
+
+#[cfg(debug_assertions)]
+use native_profile_trace::NativeProfileTraceAdapter;
 
 /// Shared app state: the render host + the main-thread layer handle.
 pub(crate) struct AppState {
@@ -39,6 +49,12 @@ pub(crate) struct AppState {
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
+    #[cfg(debug_assertions)]
+    #[cfg(not(test))]
+    pub(crate) native_trace: Mutex<Option<NativeTraceControl>>,
+    #[cfg(debug_assertions)]
+    #[cfg(not(test))]
+    pub(crate) native_profile_trace: Mutex<Option<NativeProfileTraceAdapter>>,
     #[cfg(target_os = "macos")]
     pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
 }
@@ -187,6 +203,12 @@ pub fn run() {
             detached_sessions: production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(HashMap::new())),
             main_layer: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            #[cfg(not(test))]
+            native_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            #[cfg(not(test))]
+            native_profile_trace: Mutex::new(None),
             #[cfg(target_os = "macos")]
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
         })
@@ -227,10 +249,44 @@ pub fn run() {
                     ..Default::default()
                 };
 
-                match platform::apple::host::spawn_render_host(render_layer, (dev_w, dev_h), viewport)
-                {
+                #[cfg(debug_assertions)]
+                let (native_profile_trace, native_trace, runtime) = {
+                    let coordinator =
+                        tauri_plugin_crystal_dev_profile::coordinator(app.handle());
+                    let adapter = NativeProfileTraceAdapter::new(Arc::new(coordinator))?;
+                    let runtime = NativeTraceRuntime::new(
+                        TraceRecorderConfig::default(),
+                        Arc::new(adapter.sink()),
+                    );
+                    let control = runtime.control();
+                    (adapter, control, runtime)
+                };
+
+                #[cfg(all(debug_assertions, test))]
+                let _ = (&native_profile_trace, &native_trace);
+
+                match platform::apple::host::spawn_render_host(
+                    render_layer,
+                    (dev_w, dev_h),
+                    viewport,
+                    #[cfg(debug_assertions)]
+                    runtime,
+                ) {
                     Ok(host) => {
                         let state = app.state::<AppState>();
+                        #[cfg(debug_assertions)]
+                        #[cfg(not(test))]
+                        {
+                            *state
+                                .native_trace
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner()) = Some(native_trace);
+                            *state
+                                .native_profile_trace
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner()) =
+                                Some(native_profile_trace);
+                        }
                         *state.host.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(Arc::new(host));
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -310,6 +366,15 @@ pub fn run() {
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
+            #[cfg(debug_assertions)]
+            #[cfg(not(test))]
+            commands::profile_trace_start,
+            #[cfg(debug_assertions)]
+            #[cfg(not(test))]
+            commands::profile_trace_heartbeat,
+            #[cfg(debug_assertions)]
+            #[cfg(not(test))]
+            commands::profile_trace_stop,
             plugin_artifact_store::plugin_artifact_store_list,
             plugin_artifact_store::plugin_artifact_store_read,
             plugin_artifact_store::plugin_artifact_store_activate,
@@ -372,6 +437,21 @@ pub fn run() {
                     .take();
                 if let Some(host) = host {
                     host.shutdown();
+                }
+                #[cfg(debug_assertions)]
+                #[cfg(not(test))]
+                {
+                    state
+                        .native_trace
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .take();
+                    let native_profile_trace = state
+                        .native_profile_trace
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .take();
+                    drop(native_profile_trace);
                 }
                 state
                     .export_tickets
