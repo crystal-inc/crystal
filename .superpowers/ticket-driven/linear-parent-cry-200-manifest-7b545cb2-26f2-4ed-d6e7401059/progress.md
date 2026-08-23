@@ -104,8 +104,10 @@ codex/cry-194-multi-provider-runtime
 
 ### CRY-202
 
-- status: pending
-- dispatch: not-started
+- status: running
+- base: 0ad811bb9
+- tracker: In Progress (confirmed 2026-08-23)
+- dispatch: started
 
 ### CRY-203
 
