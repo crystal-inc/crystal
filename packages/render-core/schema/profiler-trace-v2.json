@@ -20,6 +20,16 @@
   "confidenceIds": { "confirmed": 1, "high-confidence": 2, "suspected": 3, "unverifiable": 4 },
   "priorities": ["performance", "correctness", "health"],
   "priorityIds": { "performance": 1, "correctness": 2, "health": 3 },
+  "compatibility": {
+    "producers": { "ts": 1, "native-render": 2, "native-watchdog": 3, "session-writer": 4, "wasm-render": 5 },
+    "recordKinds": { "trace-capabilities": 1, "trace-context": 2, "scenario-marker": 3, "gesture-marker": 4, "frame-summary": 5, "canvas-event": 6, "incident-start": 7, "incident-stop": 8, "profiler-health": 9, "records-dropped": 10, "session-stop": 11 },
+    "actions": { "signal": 1, "invalidate": 2, "schedule": 3, "lookup": 4, "allocate": 5, "process": 6, "reuse": 7, "drop": 8, "submit": 9, "present": 10, "verify": 11 },
+    "subjects": { "session": 1, "input": 2, "gesture": 3, "scene": 4, "viewport": 5, "commit": 6, "queue": 7, "frame": 8, "tile": 9, "node": 10, "text": 11, "chrome": 12, "geometry": 13, "interaction": 14, "memory": 15, "transport": 16, "gpu": 17, "present": 18, "profiler": 19 },
+    "reasons": { "manual": 1, "deadline-miss": 2, "queue-coalesced": 3, "heartbeat-missing": 4, "broken-causal-lineage": 5, "records-dropped": 6, "sink-degraded": 7, "unsupported-capability": 8 },
+    "confidence": { "confirmed": 1, "high-confidence": 2, "suspected": 3, "unverifiable": 4 },
+    "priorities": { "performance": 1, "correctness": 2, "health": 3 },
+    "sites": { "ts.profile.session-start": 1, "ts.profile.heartbeat": 2, "ts.native.frame-commit": 3, "ts.native.queue-coalesced": 4, "rust.native.frame-commit": 5, "rust.render.frame": 6, "rust.render.present": 7, "rust.watchdog.heartbeat-missing": 8, "rust.profile.sink": 9, "rust.profile.writer": 10 }
+  },
   "sites": [
     { "id": 1, "key": "ts.profile.session-start", "path": "packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts", "symbol": "ContinuousProfileRecorder.start", "subsystem": "profiler", "action": "signal", "semanticDescription": "Starts a development profiling session.", "allowedReasons": ["manual"], "allowedSubjects": ["session"] },
     { "id": 2, "key": "ts.profile.heartbeat", "path": "packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts", "symbol": "ContinuousProfileRecorder.heartbeat", "subsystem": "profiler", "action": "verify", "semanticDescription": "Records the profiler heartbeat and missing-heartbeat evidence.", "allowedReasons": ["manual", "heartbeat-missing"], "allowedSubjects": ["session", "profiler"] },
