@@ -1,0 +1,123 @@
+# Ticket-driven progress
+
+- Handle: `linear|parent=CRY-200|manifest=7b545cb2-26f2-4ed0-8007-2b7902a35ec7|sha256=11c1189b87f00132f92b940fb12e238dfefc6e125d95241b670d5f2390b13487`
+- Manifest canonical JSON: `{"schemaVersion":1,"parent":"CRY-200","tickets":["CRY-201","CRY-202","CRY-203","CRY-204","CRY-205"]}`
+- Manifest SHA-256: `11c1189b87f00132f92b940fb12e238dfefc6e125d95241b670d5f2390b13487`
+- Control mode: Autonomously to completion — less control
+- Tracker: Linear / crystal-design
+- Parent spec: CRY-200
+- Workspace: /Users/kamilmoskala/Desktop/projects/other/crystal/.worktrees/worktree-20260821
+- Branch: codex/cry-194-multi-provider-runtime
+- Fork point for this ticket set: 7a630b6fe51b6dee5221764990e237ad2c81eb81
+- Root BASE: 7a630b6fe51b6dee5221764990e237ad2c81eb81
+- Active status: `In Progress` (`started`)
+- Completed status: `Done` (`completed`)
+- Initial workspace state:
+
+```text
+7a630b6fe51b6dee5221764990e237ad2c81eb81
+codex/cry-194-multi-provider-runtime
+ M .private/crystal-server
+ M apps/native/src/host/tauriRenderCoreHost.ts
+ M packages/client/product/__tests__/features/live-draft/applyDraftCandidate.test.ts
+ M packages/client/product/src/features/live-draft/applyDraftCandidate.ts
+ M packages/client/product/src/features/live-draft/localSceneDraftProjection.ts
+ M packages/engine/__tests__/serialization/nativeSceneResources.test.ts
+ M packages/engine/src/serialization/nativeSceneResources.ts
+ M packages/renderer/__tests__/render-core/delta/DeltaSerializerV2.overlay.test.ts
+ M packages/renderer/src/render-core/delta/serializeOverlayDelta.ts
+ M packages/renderer/src/render-core/engine/RenderCoreGraphBinding.ts
+ M packages/shared/__tests__/canonicalJson.test.ts
+ M packages/shared/src/canonicalJson.ts
+ M packages/workspace/__tests__/doc/ephemeralWorkspace.test.ts
+ M packages/workspace/src/doc/WorkspaceDoc.ts
+ M packages/workspace/src/doc/workspaceRoots.ts
+?? apps/native/binary-resource-benchmark.prototype.html
+?? apps/native/src-tauri/tauri.binary-spike-5197.conf.json
+?? apps/native/src-tauri/tauri.worktree-5187.conf.json
+?? apps/native/src/spikes/
+?? artifacts/
+?? docs/research/binary-browser-storage-tooling.md
+?? docs/research/binary-requirements-and-minimal-interface.md
+?? docs/research/binary-tooling-measured-decision.md
+?? docs/research/binary-transport-codecs-tooling.md
+?? docs/research/draft-binary-resource-architecture.md
+?? docs/research/draft-integrity-synthesis.md
+?? docs/research/draft-revision-integrity.md
+?? docs/research/spikes/
+97717d3e72a7b39500424b2d653864ed401ca623
+ M apps/server/__tests__/features/ai/adapters/outbound/codex-cli-agent.adapter.test.ts
+ M apps/server/__tests__/features/ai/adapters/outbound/codex-cli-agent.live.test.ts
+ M apps/server/__tests__/features/frontier-authoring/_compilerFixtures.ts
+ M apps/server/__tests__/features/frontier-authoring/a0-realization-prompt.test.ts
+ M apps/server/__tests__/features/frontier-authoring/compiler.test.ts
+ M apps/server/__tests__/features/frontier-authoring/design-language.test.ts
+ M apps/server/__tests__/features/frontier-authoring/design-program.test.ts
+ M apps/server/__tests__/features/frontier-layout/application/solveCandidateLayout.test.ts
+ M apps/server/__tests__/features/frontier-source-repair/_repairFixtures.ts
+ M apps/server/__tests__/platform/http/cors.test.ts
+ M apps/server/src/contracts/frontier-authoring/design-language.ts
+ M apps/server/src/contracts/frontier-authoring/design-program.ts
+ M apps/server/src/features/ai/adapters/outbound/codex-cli-agent.adapter.ts
+ M apps/server/src/features/ai/domain/ai.types.ts
+ M apps/server/src/features/frontier-authoring/adapters/outbound/a0-realization-prompt.ts
+ M apps/server/src/features/frontier-authoring/domain/compiler/resolveDesignValues.ts
+ M apps/server/src/features/frontier-dev/domain/dev-generation-profile.ts
+ M apps/server/src/features/frontier-layout/application/solveCandidateLayout.ts
+ M apps/server/src/platform/http/server.ts
+```
+
+## Graph
+
+- CRY-201 — blockers: none
+- CRY-202 — blockers: CRY-201
+- CRY-203 — blockers: CRY-201
+- CRY-204 — blockers: CRY-202, CRY-203
+- CRY-205 — blockers: CRY-204
+
+## Recovery ledger
+
+## Baseline verification
+
+- Product live-draft: 4 files / 84 tests PASS; type errors: none.
+- Shared canonical JSON: 9 tests PASS.
+- Engine native resource contract: 26 tests PASS; type errors: none.
+- Server draft stream/contracts/routes: 3 files / 79 tests PASS; type errors: none inside the test run.
+- Workspace candidate baseline: 48 PASS / 3 FAIL because the existing experimental binary patch emits two document updates where atomic commit expects one.
+- Workspace and server `check-types`: FAIL only at the two known `Uint8Array | readonly number[]` incompatibilities in candidate immutable-resource comparison.
+- These failures overlap CRY-201's explicit hard-cut acceptance criteria and are load-bearing RED evidence, not unrelated baseline failures.
+
+### CRY-201
+
+- status: complete
+- base: 7a630b6fe51b6dee5221764990e237ad2c81eb81
+- tracker: Done (updated 2026-08-23 after independent verification)
+- dispatch: complete
+- server commit: 260dc6b382af4e396c5925909e6d1ca65f7de32d
+- root commits: 10df104829e2e026e015d1bd86cb763af72c0a02, fb2618238516b95bcfffa517cbce3ee8b063c610, 1d3d11f8b17dbc3b9f4fdd6d0b461829a3191ed0
+- report commit: 4ae486f7edc378321798c4e5d9739eec9adaa634
+- report: `.superpowers/ticket-driven/linear-parent-cry-200-manifest-7b545cb2-26f2-4ed-d6e7401059/reports/CRY-201.md`
+- implementer verification: server 5/5; engine 3861/3861; affected workspace 9/9; affected product 64/64; affected typecheck/lint/build PASS; Standards PASS; Spec PASS.
+- independent verification: product 64/64, engine manifest 4/4, workspace binary/snapshot 10/10, server 5/5; product/engine/workspace/server typecheck PASS; product/engine/workspace/server lint PASS; root and server diff-check PASS.
+- preserved baseline: full workspace has 7 stable failures in unchanged files; full product has 2 stable environment WASM-fetch failures in unchanged `loadRenderCore.test.ts`.
+- deferred concern: CRY-202 must eliminate or justify and measure the source snapshot, materialization, and per-logical-use body copies; CRY-201 establishes only one-revision correctness and ownership.
+
+### CRY-202
+
+- status: pending
+- dispatch: not-started
+
+### CRY-203
+
+- status: pending
+- dispatch: not-started
+
+### CRY-204
+
+- status: pending
+- dispatch: not-started
+
+### CRY-205
+
+- status: pending
+- dispatch: not-started
