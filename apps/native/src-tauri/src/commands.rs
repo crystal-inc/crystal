@@ -50,6 +50,11 @@ use render_core::render::engine::{
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
+#[cfg(debug_assertions)]
+#[cfg(not(test))]
+use crate::native_profile_trace::{
+    NativeProfileTraceAdapter, NativeProfileTraceError, TraceHeartbeatV2, TraceSessionContextV2,
+};
 use crate::AppState;
 
 // ── integration-proof instrument (debug builds only) ─────────────────────────
@@ -145,6 +150,74 @@ fn clone_host(state: &AppState) -> Result<Arc<RenderHost>, String> {
         .unwrap_or_else(|error| error.into_inner())
         .clone()
         .ok_or_else(|| "host dead".to_string())
+}
+
+#[cfg(debug_assertions)]
+#[cfg(not(test))]
+fn clone_native_profile_trace(
+    state: &AppState,
+) -> Result<NativeProfileTraceAdapter, NativeProfileTraceError> {
+    state
+        .native_profile_trace
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+        .ok_or_else(|| NativeProfileTraceError {
+            code: "native-trace-unavailable",
+            message: "native profile trace adapter is unavailable".to_owned(),
+            retryable: true,
+        })
+}
+
+#[cfg(debug_assertions)]
+#[cfg(not(test))]
+fn profile_trace_task_error() -> NativeProfileTraceError {
+    NativeProfileTraceError {
+        code: "native-trace-task",
+        message: "native profile trace task failed".to_owned(),
+        retryable: true,
+    }
+}
+
+#[cfg(debug_assertions)]
+#[cfg(not(test))]
+#[tauri::command]
+pub async fn profile_trace_start(
+    state: State<'_, AppState>,
+    session_id: String,
+    context: TraceSessionContextV2,
+) -> Result<(), NativeProfileTraceError> {
+    let adapter = clone_native_profile_trace(state.inner())?;
+    tauri::async_runtime::spawn_blocking(move || adapter.start(&session_id, context))
+        .await
+        .map_err(|_| profile_trace_task_error())?
+}
+
+#[cfg(debug_assertions)]
+#[cfg(not(test))]
+#[tauri::command]
+pub async fn profile_trace_heartbeat(
+    state: State<'_, AppState>,
+    session_id: String,
+    heartbeat: TraceHeartbeatV2,
+) -> Result<(), NativeProfileTraceError> {
+    let adapter = clone_native_profile_trace(state.inner())?;
+    tauri::async_runtime::spawn_blocking(move || adapter.heartbeat(&session_id, heartbeat))
+        .await
+        .map_err(|_| profile_trace_task_error())?
+}
+
+#[cfg(debug_assertions)]
+#[cfg(not(test))]
+#[tauri::command]
+pub async fn profile_trace_stop(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<(), NativeProfileTraceError> {
+    let adapter = clone_native_profile_trace(state.inner())?;
+    tauri::async_runtime::spawn_blocking(move || adapter.stop(&session_id))
+        .await
+        .map_err(|_| profile_trace_task_error())?
 }
 
 /// Shared forwarding for short synchronous sends. It clones the current host
