@@ -1,5 +1,5 @@
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { ArrowRight, Attachment } from '@repo/ui-kit/icons';
+import { ArrowRight, Attachment, Square } from '@repo/ui-kit/icons';
 import { AiAttachmentPreview } from '@/features/editor/ai-chat/AiAttachmentPreview';
 import type { AiAttachmentRef } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { TOOLBAR_SURFACE_RADIUS } from '../toolbar/metrics';
@@ -13,6 +13,10 @@ export interface AiChatInputProps {
   onSubmit?(value: string): void;
   autoFocus?: boolean;
   disabled?: boolean;
+  action?: 'send' | 'stop';
+  inputDisabled?: boolean;
+  submitDisabled?: boolean;
+  onStop?(): void;
   attachments?: readonly AiAttachmentRef[];
   onAddAttachments?(): void;
   onRemoveAttachment?(attachmentId: string): void;
@@ -26,14 +30,20 @@ export function AiChatInput({
   onSubmit,
   autoFocus = false,
   disabled = false,
+  action = 'send',
+  inputDisabled = disabled,
+  submitDisabled = disabled,
+  onStop,
   attachments = EMPTY_ATTACHMENTS,
   onAddAttachments,
   onRemoveAttachment,
 }: AiChatInputProps) {
-  const sendDisabled = disabled || (attachments.length > 0 && !value.trim());
+  const sendDisabled =
+    submitDisabled ||
+    (action === 'send' && attachments.length > 0 && !value.trim());
 
   const submit = () => {
-    if (disabled) return;
+    if (action === 'stop' || inputDisabled) return;
     const content = value.trim();
     if (content) onSubmit?.(content);
   };
@@ -66,7 +76,7 @@ export function AiChatInput({
         ) : null}
         <textarea
           autoFocus={autoFocus}
-          disabled={disabled}
+          disabled={inputDisabled}
           aria-label='Ask AI'
           placeholder='What would you like to create?'
           value={value}
@@ -92,7 +102,7 @@ export function AiChatInput({
             type='button'
             aria-label='Add attachments'
             title='Add attachments'
-            disabled={disabled}
+            disabled={inputDisabled}
             onClick={onAddAttachments}
             className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50'
           >
@@ -103,13 +113,17 @@ export function AiChatInput({
       <div className='absolute bottom-1 right-1 flex h-10 w-10 items-center justify-center'>
         <button
           type='button'
-          aria-label='Send'
-          title='Send'
+          aria-label={action === 'stop' ? 'Stop generation' : 'Send'}
+          title={action === 'stop' ? 'Stop generation' : 'Send'}
           disabled={sendDisabled}
-          onClick={submit}
+          onClick={action === 'stop' ? onStop : submit}
           className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-[#1A1C1F] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F] disabled:cursor-not-allowed disabled:opacity-50'
         >
-          <ArrowRight aria-hidden='true' size={16} strokeWidth={1.7} />
+          {action === 'stop' ? (
+            <Square aria-hidden='true' fill='currentColor' size={14} />
+          ) : (
+            <ArrowRight aria-hidden='true' size={16} strokeWidth={1.7} />
+          )}
         </button>
       </div>
     </FloatingContainer>

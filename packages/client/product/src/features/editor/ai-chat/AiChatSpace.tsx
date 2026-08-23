@@ -1,12 +1,20 @@
 import { useRef, useState } from 'react';
-import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
+import { getClientHost } from '@/platform/clientHostRegistry';
+import type {
+  AiAttachmentRef,
+  AiTask,
+} from '@/features/editor/templates/primary/WorkSpaceContext';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
+import { attachmentFromLocalFile, mergeAttachments } from './attachmentModel';
 
 export interface AiChatSpaceProps {
   task: AiTask;
-  onRecordPrompt(content: string): void;
+  onRecordPrompt(
+    content: string,
+    attachments: readonly AiAttachmentRef[],
+  ): void;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
    * route answers 403 outside development, so a production surface that offered generation would be
@@ -26,15 +34,32 @@ export interface AiChatSpaceProps {
 
 export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
+  const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>(
+    [],
+  );
   const bottomRef = useRef<HTMLDivElement>(null);
-  const submissionDisabled =
-    draft?.state.kind === 'drafting' || draft?.state.kind === 'ready';
+  const drafting = draft?.state.kind === 'drafting';
+  const ready = draft?.state.kind === 'ready';
+  const pickLocalFiles = getClientHost().files.pickLocalFiles;
+
+  const handleAddAttachments = async () => {
+    if (!pickLocalFiles) return;
+    const selected = (await pickLocalFiles()).map(attachmentFromLocalFile);
+    setAttachments((current) => mergeAttachments(current, selected));
+  };
+
+  const handleRemoveAttachment = (attachmentId: string) => {
+    setAttachments((current) =>
+      current.filter((attachment) => attachment.id !== attachmentId),
+    );
+  };
 
   const handleSubmit = (content: string) => {
     const accepted = draft?.start(content) ?? true;
     if (!accepted) return;
-    onRecordPrompt(content);
+    onRecordPrompt(content, attachments);
     setValue('');
+    setAttachments([]);
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView?.({ block: 'end' });
     });
@@ -62,7 +87,13 @@ export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
           value={value}
           onValueChange={setValue}
           onSubmit={handleSubmit}
-          disabled={submissionDisabled}
+          action={drafting ? 'stop' : 'send'}
+          onStop={draft?.cancel}
+          inputDisabled={ready}
+          submitDisabled={ready}
+          attachments={attachments}
+          onAddAttachments={pickLocalFiles ? handleAddAttachments : undefined}
+          onRemoveAttachment={handleRemoveAttachment}
           autoFocus
         />
       </div>

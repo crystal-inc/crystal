@@ -211,6 +211,32 @@ describe('AiChatInput', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  it('renders Stop as the primary action without submitting from Enter', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    const onStop = vi.fn();
+    render(
+      <AiChatInput
+        id='test-ai-input'
+        value='A next prompt'
+        onValueChange={vi.fn()}
+        onSubmit={onSubmit}
+        action='stop'
+        onStop={onStop}
+      />,
+    );
+
+    await user.click(screen.getByRole('textbox', { name: 'Ask AI' }));
+    await user.keyboard('{Enter}');
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Stop generation' }));
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
   it('disables both accessible submission controls and refuses programmatic submission', () => {
     const onSubmit = vi.fn();
     render(<Harness onSubmit={onSubmit} disabled />);
