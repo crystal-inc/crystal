@@ -1,13 +1,18 @@
 import {
+  createPreparedCandidateResourceBundle,
   decodeNativeSceneResourceBundle,
+  hashCandidateResourceManifest,
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,
   hashNativeSceneResourceBundle,
   hashNativeSceneResourceEntry,
   hashNativeSceneSnapshot,
+  isPreparedCandidateResourceBundle,
   parseNativeSceneSnapshot,
+  type CandidateResourceManifestV1,
   type NativeSceneResourceBundleV2,
   type NativeSceneSnapshotV4,
+  type CandidateResourceDigestV1,
 } from '@repo/engine/serialization';
 import { canBindToken, type Token } from '@repo/engine/tokens';
 import { validateNativeSnapshotResourceClosure } from '../../snapshots/createWorkspaceFromNativeSnapshot';
@@ -16,6 +21,7 @@ import {
   CandidateSemanticError,
   type ApplyCandidateOperationsInput,
   type CandidateImmutableResourceContext,
+  type PreparedCandidateImmutableResourceContext,
   type CreateCandidateImmutableResourceContextInput,
 } from './candidateApplyTypes';
 import type {
@@ -42,6 +48,30 @@ export function createCandidateImmutableResourceContext(
     snapshotHash: hashNativeSceneSnapshot(snapshot),
     resources,
     resourceBundleHash: hashNativeSceneResourceBundle(resources),
+  });
+}
+
+export function createPreparedCandidateImmutableResourceContext(input: {
+  readonly snapshot: unknown;
+  readonly manifest: unknown;
+  readonly bodies: ReadonlyMap<CandidateResourceDigestV1, ArrayBuffer>;
+}): PreparedCandidateImmutableResourceContext {
+  const snapshot = parseNativeSceneSnapshot(input.snapshot);
+  const resources = createPreparedCandidateResourceBundle({
+    manifest: input.manifest,
+    bodies: input.bodies,
+  });
+  const decodedGraph = decodeNativeSceneSnapshot(snapshot);
+  try {
+    validateNativeSnapshotResourceClosure(decodedGraph, resources.manifest);
+  } finally {
+    decodedGraph.destroy();
+  }
+  return Object.freeze({
+    snapshot,
+    snapshotHash: hashNativeSceneSnapshot(snapshot),
+    resources,
+    resourceBundleHash: hashCandidateResourceManifest(resources.manifest),
   });
 }
 
@@ -101,10 +131,16 @@ export function validateImmutableContext(
   const graph = input.page.sceneGraph;
   const store = input.workspace.tokenStore;
   let snapshot: NativeSceneSnapshotV4;
-  let resources: NativeSceneResourceBundleV2;
+  let resources: NativeSceneResourceBundleV2 | CandidateResourceManifestV1;
+  const prepared = isPreparedCandidateResourceBundle(input.resources.resources)
+    ? input.resources.resources
+    : null;
   try {
     snapshot = parseNativeSceneSnapshot(input.resources.snapshot);
-    resources = decodeNativeSceneResourceBundle(input.resources.resources);
+    resources =
+      prepared === null
+        ? decodeNativeSceneResourceBundle(input.resources.resources)
+        : prepared.manifest;
   } catch (cause) {
     throw new CandidateSemanticError(
       'invalid-operation',
@@ -119,10 +155,11 @@ export function validateImmutableContext(
       'Immutable snapshot hash mismatch',
     );
   }
-  if (
-    input.resources.resourceBundleHash !==
-    hashNativeSceneResourceBundle(resources)
-  ) {
+  const actualResourceHash =
+    prepared === null
+      ? hashNativeSceneResourceBundle(resources)
+      : hashCandidateResourceManifest(prepared.manifest);
+  if (input.resources.resourceBundleHash !== actualResourceHash) {
     throw new CandidateSemanticError(
       'invalid-operation',
       null,
@@ -153,16 +190,16 @@ export function validateImmutableContext(
   }
 
   const tokenSetIds = new Set(resources.tokenSets.map(({ id }) => id));
-  const themeGroupIds = new Set(
-    resources.themeGroups.map(({ id }) => id),
-  );
+  const themeGroupIds = new Set(resources.themeGroups.map(({ id }) => id));
   const themeIds = new Set(resources.themes.map(({ id }) => id));
   const liveTokenSetOrder = store
     .getSetOrder()
     .filter((setId) => tokenSetIds.has(setId));
   if (
     liveTokenSetOrder.length !== resources.tokenSetOrder.length ||
-    liveTokenSetOrder.some((setId, index) => setId !== resources.tokenSetOrder[index])
+    liveTokenSetOrder.some(
+      (setId, index) => setId !== resources.tokenSetOrder[index],
+    )
   ) {
     throw new CandidateSemanticError(
       'frozen-definition',
@@ -171,7 +208,9 @@ export function validateImmutableContext(
     );
   }
   for (const setId of resources.tokenSetOrder) {
-    if (store.getManualTokenSetStatus(setId) !== resources.tokenSetStatuses[setId]) {
+    if (
+      store.getManualTokenSetStatus(setId) !== resources.tokenSetStatuses[setId]
+    ) {
       throw new CandidateSemanticError(
         'frozen-definition',
         null,
@@ -217,16 +256,18 @@ export function validateImmutableContext(
     const actual = store.getTokenTheme(mode.id);
     if (
       !actual ||
-      hashNativeSceneResourceEntry('theme', omitUndefined({
-        id: actual.id,
-        name: actual.name,
-        themeGroupId: actual.groupId,
-        tokenSetStatuses: actual.sets.map(({ setId, status }) => ({
-          tokenSetId: setId,
-          status,
-        })),
-      })) !==
-        mode.contentHash
+      hashNativeSceneResourceEntry(
+        'theme',
+        omitUndefined({
+          id: actual.id,
+          name: actual.name,
+          themeGroupId: actual.groupId,
+          tokenSetStatuses: actual.sets.map(({ setId, status }) => ({
+            tokenSetId: setId,
+            status,
+          })),
+        }),
+      ) !== mode.contentHash
     ) {
       throw new CandidateSemanticError(
         'frozen-definition',
@@ -268,12 +309,19 @@ export function validateImmutableContext(
   }
   for (const font of resources.fonts) {
     const actual = input.workspace.getFont(font.id);
+    const expectedBytes =
+      prepared === null
+        ? (font as NativeSceneResourceBundleV2['fonts'][number]).bytes
+        : prepared.copyBody(
+            (font as unknown as CandidateResourceManifestV1['fonts'][number])
+              .blobDigest,
+          );
     if (
       !actual ||
       actual.family !== font.family ||
       actual.weight !== font.weight ||
       actual.italic !== (font.style === 'italic') ||
-      !bytesEqual(actual.bytes, font.bytes)
+      !bytesEqual(actual.bytes, expectedBytes)
     ) {
       throw new CandidateSemanticError(
         'frozen-definition',
@@ -283,7 +331,14 @@ export function validateImmutableContext(
     }
   }
   for (const image of resources.images) {
-    if (!bytesEqual(input.workspace.getImage(image.id), image.bytes)) {
+    const expectedBytes =
+      prepared === null
+        ? (image as NativeSceneResourceBundleV2['images'][number]).bytes
+        : prepared.copyBody(
+            (image as unknown as CandidateResourceManifestV1['images'][number])
+              .blobDigest,
+          );
+    if (!bytesEqual(input.workspace.getImage(image.id), expectedBytes)) {
       throw new CandidateSemanticError(
         'frozen-definition',
         null,
@@ -382,7 +437,7 @@ export function requireAuthorizedImage(
 
 function bytesEqual(
   actual: Uint8Array | null,
-  expected: readonly number[],
+  expected: Uint8Array | readonly number[],
 ): boolean {
   return (
     actual !== null &&

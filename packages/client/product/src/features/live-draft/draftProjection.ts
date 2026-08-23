@@ -2,6 +2,7 @@ import type { Bounds } from '@repo/engine/geometry';
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import type { CandidateRevisionV1 } from './contract';
 import type { DraftSlotPlacementV1 } from './draftSlots';
+import type { PreparedCandidateResourcesV1 } from './candidateResourcePreparer';
 
 /** Exact persisted destination paired with the pixels installed by one successful projection. */
 export interface DraftCommitTargetV1 {
@@ -25,6 +26,7 @@ export interface DraftProjectionResultV1 {
   readonly rootIds: readonly string[];
   readonly target: DraftCommitTargetV1;
   readonly lease: DraftProjectionLeaseV1;
+  readonly preparedResources: PreparedCandidateResourcesV1;
 }
 
 /** The engine-facing projection port. Its implementation remains a client detail. */
@@ -32,6 +34,7 @@ export interface DraftProjectionV1 {
   show(input: {
     readonly revision: CandidateRevisionV1;
     readonly placement: DraftSlotPlacementV1;
+    readonly signal: AbortSignal;
   }): Promise<Readonly<DraftProjectionResultV1>>;
   clear(): void;
 }

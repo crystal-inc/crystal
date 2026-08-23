@@ -11,14 +11,15 @@ import type {
 } from '@repo/engine/scene';
 import {
   applyCandidateOperations,
-  createWorkspaceFromNativeSnapshot,
+  createWorkspaceFromPreparedCandidateSnapshot,
   type WorkspaceDoc,
   type WorkspacePage,
 } from '@repo/workspace';
-import {
-  prepareDraftCandidate,
-  type DraftFontSourceV1,
-} from './applyDraftCandidate';
+import { prepareDraftCandidate } from './applyDraftCandidate';
+import type {
+  CandidateResourcePreparerV1,
+  PreparedCandidateResourcesV1,
+} from './candidateResourcePreparer';
 import type { CandidateRevisionV1 } from './contract';
 import type {
   DraftProjectionLeaseV1,
@@ -36,6 +37,7 @@ interface MaterializedRevision {
   readonly bounds: Bounds;
   readonly rootIds: readonly string[];
   readonly ghosts: readonly ProjectedGhost[];
+  readonly preparedResources: PreparedCandidateResourcesV1;
 }
 
 export interface LocalSceneDraftProjectionDependenciesV1 {
@@ -45,7 +47,7 @@ export interface LocalSceneDraftProjectionDependenciesV1 {
     sourcePage: WorkspacePage;
   }> | null;
   readonly subscribeTarget: (listener: () => void) => () => void;
-  readonly fonts: DraftFontSourceV1;
+  readonly resourcePreparer: CandidateResourcePreparerV1;
 }
 
 interface LeaseController {
@@ -122,58 +124,70 @@ async function materializeRevision(input: {
   readonly revision: CandidateRevisionV1;
   readonly placement: DraftSlotPlacementV1;
   readonly sourcePage: Pick<WorkspacePage, 'sceneGraph'>;
-  readonly fonts: DraftFontSourceV1;
+  readonly resourcePreparer: CandidateResourcePreparerV1;
+  readonly signal: AbortSignal;
 }): Promise<MaterializedRevision> {
-  const prepared = await prepareDraftCandidate({
-    page: input.sourcePage,
-    candidate: input.revision,
-    placement: input.placement,
-    fonts: input.fonts,
-  });
-  const hydrated = await createWorkspaceFromNativeSnapshot(
-    prepared.resources.snapshot,
-    prepared.resources.resources,
+  const preparedResources = await input.resourcePreparer.prepare(
+    input.revision.resources,
+    { page: input.sourcePage, signal: input.signal },
   );
-  let encoded: ReturnType<typeof encodeNativeSceneSnapshot>;
-  let rootIds: readonly string[];
-  let bounds: Bounds;
+  let handedOff = false;
   try {
-    const applied = await applyCandidateOperations({
-      workspace: hydrated.workspace,
-      page: hydrated.page,
-      operations: prepared.operations,
-      resources: prepared.resources,
-      authority: { mode: 'candidate-create' },
+    const prepared = prepareDraftCandidate({
+      candidate: input.revision,
+      placement: input.placement,
+      preparedResources,
     });
-    if (!applied.ok) {
-      throw new Error(
-        applied.diagnostics[0]?.message ??
-          'The draft revision could not be materialized',
-      );
-    }
-    const measured = getUnionWorldBounds(
-      hydrated.page.sceneGraph,
-      applied.rootIds,
+    const hydrated = await createWorkspaceFromPreparedCandidateSnapshot(
+      prepared.resources.snapshot,
+      prepared.resources.resources,
     );
-    if (measured === null) {
-      throw new Error('The draft revision has no measurable root bounds');
+    let encoded: ReturnType<typeof encodeNativeSceneSnapshot>;
+    let rootIds: readonly string[];
+    let bounds: Bounds;
+    try {
+      const applied = await applyCandidateOperations({
+        workspace: hydrated.workspace,
+        page: hydrated.page,
+        operations: prepared.operations,
+        resources: prepared.resources,
+        authority: { mode: 'candidate-create' },
+      });
+      if (!applied.ok) {
+        throw new Error(
+          applied.diagnostics[0]?.message ??
+            'The draft revision could not be materialized',
+        );
+      }
+      const measured = getUnionWorldBounds(
+        hydrated.page.sceneGraph,
+        applied.rootIds,
+      );
+      if (measured === null) {
+        throw new Error('The draft revision has no measurable root bounds');
+      }
+      rootIds = Object.freeze([...applied.rootIds]);
+      bounds = Object.freeze({ ...measured });
+      encoded = encodeNativeSceneSnapshot(hydrated.page.sceneGraph, rootIds);
+    } finally {
+      await hydrated.dispose();
     }
-    rootIds = Object.freeze([...applied.rootIds]);
-    bounds = Object.freeze({ ...measured });
-    encoded = encodeNativeSceneSnapshot(hydrated.page.sceneGraph, rootIds);
-  } finally {
-    await hydrated.dispose();
-  }
 
-  const detached = decodeNativeSceneSnapshot(encoded);
-  try {
-    return Object.freeze({
-      bounds,
-      rootIds,
-      ghosts: copyProjection(detached, rootIds),
-    });
+    const detached = decodeNativeSceneSnapshot(encoded);
+    try {
+      const ghosts = copyProjection(detached, rootIds);
+      handedOff = true;
+      return Object.freeze({
+        bounds,
+        rootIds,
+        ghosts,
+        preparedResources,
+      });
+    } finally {
+      detached.destroy();
+    }
   } finally {
-    detached.destroy();
+    if (!handedOff) preparedResources.dispose();
   }
 }
 
@@ -219,7 +233,7 @@ export function createLocalSceneDraftProjection(
   };
 
   return {
-    show: async ({ revision, placement }) => {
+    show: async ({ revision, placement, signal }) => {
       const currentRequest = ++request;
       const target = dependencies.getTarget();
       if (target === null) {
@@ -236,12 +250,14 @@ export function createLocalSceneDraftProjection(
           revision,
           placement,
           sourcePage,
-          fonts: dependencies.fonts,
+          resourcePreparer: dependencies.resourcePreparer,
+          signal,
         });
       } finally {
         unsubscribe();
       }
       if (currentRequest !== request) {
+        materialized.preparedResources.dispose();
         throw new Error('The draft projection request was superseded');
       }
       const currentTarget = dependencies.getTarget();
@@ -252,59 +268,69 @@ export function createLocalSceneDraftProjection(
         currentTarget.sourcePage !== sourcePage ||
         currentTarget.sourcePage.sceneGraph !== sourcePage.sceneGraph
       ) {
+        materialized.preparedResources.dispose();
         throw new Error('The draft projection target changed');
       }
 
-      const capability = scene.forOwner(owner);
-      const previous = installed;
-      const stale = previous?.scene === scene ? previous.projectedIds : [];
-      capability.batch(() => {
-        for (const id of stale) capability.remove(id);
-        for (const ghost of materialized.ghosts) {
-          capability.addGhost(ghost.node, ghost.parentId, ghost.index);
-        }
-      });
-      if (previous !== null) {
-        retire(previous, {
-          notify: false,
-          clear: previous.scene !== scene,
+      let handedOff = false;
+      try {
+        const capability = scene.forOwner(owner);
+        const previous = installed;
+        const stale = previous?.scene === scene ? previous.projectedIds : [];
+        capability.batch(() => {
+          for (const id of stale) capability.remove(id);
+          for (const ghost of materialized.ghosts) {
+            capability.addGhost(ghost.node, ghost.parentId, ghost.index);
+          }
         });
+        if (previous !== null) {
+          retire(previous, {
+            notify: false,
+            clear: previous.scene !== scene,
+          });
+        }
+
+        const lease = createLease();
+        const next: InstalledProjection = {
+          capability,
+          scene,
+          doc,
+          page: sourcePage,
+          projectedIds: materialized.ghosts.map(({ node }) => node.id),
+          lease,
+          unsubscribeScene: () => {},
+          unsubscribeTarget: () => {},
+        };
+        installed = next;
+        next.unsubscribeScene = scene.subscribe((change) => {
+          const resetsOverlayGeneration =
+            change.kind === 'rebind' ||
+            (change.kind === 'release' && change.owner === null);
+          if (!resetsOverlayGeneration || installed !== next) return;
+          retire(next, { notify: true, clear: true });
+        });
+        next.unsubscribeTarget = dependencies.subscribeTarget(() =>
+          invalidateIfTargetChanged(next),
+        );
+
+        if (!matchesCurrentTarget(next)) {
+          retire(next, { notify: true, clear: true });
+          materialized.preparedResources.dispose();
+          throw new Error('The draft projection target changed');
+        }
+
+        const result = Object.freeze({
+          bounds: materialized.bounds,
+          rootIds: materialized.rootIds,
+          target: Object.freeze({ doc, page: sourcePage }),
+          lease: lease.lease,
+          preparedResources: materialized.preparedResources,
+        });
+        handedOff = true;
+        return result;
+      } finally {
+        if (!handedOff) materialized.preparedResources.dispose();
       }
-
-      const lease = createLease();
-      const next: InstalledProjection = {
-        capability,
-        scene,
-        doc,
-        page: sourcePage,
-        projectedIds: materialized.ghosts.map(({ node }) => node.id),
-        lease,
-        unsubscribeScene: () => {},
-        unsubscribeTarget: () => {},
-      };
-      installed = next;
-      next.unsubscribeScene = scene.subscribe((change) => {
-        const resetsOverlayGeneration =
-          change.kind === 'rebind' ||
-          (change.kind === 'release' && change.owner === null);
-        if (!resetsOverlayGeneration || installed !== next) return;
-        retire(next, { notify: true, clear: true });
-      });
-      next.unsubscribeTarget = dependencies.subscribeTarget(() =>
-        invalidateIfTargetChanged(next),
-      );
-
-      if (!matchesCurrentTarget(next)) {
-        retire(next, { notify: true, clear: true });
-        throw new Error('The draft projection target changed');
-      }
-
-      return Object.freeze({
-        bounds: materialized.bounds,
-        rootIds: materialized.rootIds,
-        target: Object.freeze({ doc, page: sourcePage }),
-        lease: lease.lease,
-      });
     },
     clear: () => {
       request += 1;

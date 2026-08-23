@@ -1,8 +1,13 @@
 import type {
   NativeSceneResourceBundleV2,
   NativeSceneSnapshotV4,
+  PreparedCandidateResourceBundleV1,
 } from '@repo/engine/serialization';
-import { type PreparedPropertySource, type ParsedLiteral, type Token } from '@repo/engine/tokens';
+import {
+  type PreparedPropertySource,
+  type ParsedLiteral,
+  type Token,
+} from '@repo/engine/tokens';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../../doc/WorkspacePage';
 import type { WorkspaceActionRunner } from '../../mutations';
@@ -19,6 +24,17 @@ export interface CandidateImmutableResourceContext {
   readonly resourceBundleHash: string;
 }
 
+export interface PreparedCandidateImmutableResourceContext {
+  readonly snapshot: NativeSceneSnapshotV4;
+  readonly snapshotHash: string;
+  readonly resources: PreparedCandidateResourceBundleV1;
+  readonly resourceBundleHash: string;
+}
+
+export type CandidateOperationResourceContext =
+  | CandidateImmutableResourceContext
+  | PreparedCandidateImmutableResourceContext;
+
 export interface CreateCandidateImmutableResourceContextInput {
   readonly snapshot: unknown;
   readonly resources: unknown;
@@ -28,7 +44,7 @@ export interface ApplyCandidateOperationsInput {
   readonly workspace: WorkspaceDoc;
   readonly page: WorkspacePage;
   readonly operations: unknown;
-  readonly resources: CandidateImmutableResourceContext;
+  readonly resources: CandidateOperationResourceContext;
   /** Closed executor authority; omitted input means `candidate-create`. */
   readonly authority?: unknown;
   /** Stable logical identity required by top-level candidate placement. */
