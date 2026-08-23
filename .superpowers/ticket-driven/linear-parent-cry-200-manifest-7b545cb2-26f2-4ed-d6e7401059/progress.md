@@ -104,10 +104,19 @@ codex/cry-194-multi-provider-runtime
 
 ### CRY-202
 
-- status: running
+- status: complete
 - base: 0ad811bb9
-- tracker: In Progress (confirmed 2026-08-23)
-- dispatch: started
+- tracker: Done (updated 2026-08-23 after independent verification)
+- dispatch: complete
+- root commits: 9ed62661a, 9573ba1f0, d98f460ef, a96a06d0e
+- report commit: 6b39a4def
+- report: `.superpowers/ticket-driven/linear-parent-cry-200-manifest-7b545cb2-26f2-4ed-d6e7401059/reports/CRY-202.md`
+- implementer verification: affected Product 75/75; affected Workspace 36/36; full Engine 3861/3861; inherited server 5/5; affected typecheck/lint/build PASS; Standards PASS; Spec PASS.
+- independent verification: Product 75/75 in `NODE_ENV=development`; Workspace 36/36 in `NODE_ENV=development`; Engine manifest 4/4; Product/Workspace typecheck and lint PASS; root diff-check PASS.
+- independent Yjs sensitivity: embedded non-empty `Uint8Array` in an ordinary object fails under exact Yjs 13.6.30/lib0 0.2.117 development freeze; direct-binary `fontBodies` plus logical metadata round-trips through Yjs successfully.
+- deterministic warm counters: after each of three real-Inter cumulative revisions, residency 1, resolutions 2, hashes 2, ownership copies 2, unique physical bodies 2; storage/network/raw-Tauri 0.
+- preserved baseline: full Workspace has the same 7 unrelated failures; full Product has the same 2 environment WASM-fetch failures.
+- capability boundary: real Inter upright/italic and renderer-consumed `wght` via 400/700 are proven; arbitrary axes and a second family are intentionally not claimed.
 
 ### CRY-203
 
