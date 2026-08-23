@@ -33,6 +33,16 @@ describe('native platform resolution', () => {
     });
   });
 
+  it('builds Tauri with the asset protocol enabled', () => {
+    const nativeManifest = readFileSync(
+      join(process.cwd(), 'src-tauri/Cargo.toml'),
+      'utf8',
+    );
+    const tauriDependency = nativeManifest.match(/^tauri\s*=\s*\{[^}]*\}$/m)?.[0];
+
+    expect(tauriDependency).toContain('"protocol-asset"');
+  });
+
   it('allows the 48px webview titlebar to start native window dragging', () => {
     const capability = JSON.parse(
       readFileSync(join(process.cwd(), 'src-tauri/capabilities/default.json'), 'utf8'),
