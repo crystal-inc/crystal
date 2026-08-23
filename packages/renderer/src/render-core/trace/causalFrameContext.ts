@@ -86,7 +86,7 @@ export class CausalContextStore {
     const commitRef = recorder.recordCommitContext({
       ...context,
       ...(input.siteId === undefined ? {} : { siteId: input.siteId }),
-      ...(input.payload === undefined ? {} : { payload: input.payload }),
+      ...(input.facts === undefined ? {} : { facts: input.facts }),
     });
     if (commitRef === null) return null;
     return { commitRef, ...context };

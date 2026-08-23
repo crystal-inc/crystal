@@ -10,7 +10,7 @@ export interface TraceRingEntry<T> {
   readonly record: T;
   readonly priority: TraceRingPriority;
   readonly encodedBytes: number;
-  readonly dropScope?: string;
+  readonly dropScope?: number;
 }
 
 export interface BoundedTraceRingSnapshot<T> {
@@ -19,7 +19,7 @@ export interface BoundedTraceRingSnapshot<T> {
 }
 
 export interface TraceRingDroppedScope {
-  readonly scope: string;
+  readonly scope: number;
   readonly priority: TraceRingPriority;
   readonly count: number;
 }
@@ -33,10 +33,6 @@ const PRIORITY_LANES: readonly TraceRingPriority[] = [
   'correctness',
   'health',
 ];
-
-function compareStable(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
 
 function requireBound(value: number, field: string): number {
   if (!Number.isFinite(value) || value < 0) {
@@ -99,7 +95,7 @@ export class BoundedTraceRing<T> {
   droppedByScope(): readonly TraceRingDroppedScope[] {
     return [...this.#droppedByScope.values()].sort(
       (left, right) =>
-        compareStable(left.scope, right.scope) ||
+        left.scope - right.scope ||
         PRIORITY_LANES.indexOf(left.priority) -
           PRIORITY_LANES.indexOf(right.priority),
     );
@@ -147,7 +143,7 @@ export class BoundedTraceRing<T> {
     this.#incrementDropped(dropped.priority, dropped.dropScope);
   }
 
-  #incrementDropped(priority: TraceRingPriority, scope?: string): void {
+  #incrementDropped(priority: TraceRingPriority, scope?: number): void {
     this.#dropped[priority] = (this.#dropped[priority] ?? 0) + 1;
     if (scope === undefined) return;
     const key = `${priority}\u0000${scope}`;

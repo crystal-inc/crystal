@@ -3,23 +3,39 @@ import { describe, expect, it } from 'vitest';
 import { CanvasTraceRecorder } from '../../../src/render-core/trace/CanvasTraceRecorder';
 import { CausalContextStore } from '../../../src/render-core/trace/causalFrameContext';
 import {
+  decodeTraceMetricId,
   decodeTraceProducerId,
+  decodeTraceScopeId,
   makeTraceRef,
+  type TraceRecordV2,
 } from '../../../src/render-core/trace/traceTypes';
+
+const SIZE_METRIC_ID = decodeTraceMetricId(1);
+const EXISTING_HEALTH_SCOPE_ID = decodeTraceScopeId(10);
+const AFTER_COMMIT_SCOPE_ID = decodeTraceScopeId(11);
+const FRAME_COMMIT_SCOPE_ID = decodeTraceScopeId(2);
+
+function encodedBytesFact(value: number) {
+  return { kind: 'number', metricId: SIZE_METRIC_ID, value } as const;
+}
+
+function requestedEncodedBytes(record: TraceRecordV2): number {
+  if (record.payload.kind === 'records-dropped') return 10;
+  if (record.payload.kind !== 'metrics') return 20;
+  for (const fact of record.payload.facts) {
+    if (fact.kind === 'number' && fact.metricId === SIZE_METRIC_ID) {
+      return fact.value;
+    }
+  }
+  return 20;
+}
 
 function recorderHarness(lightMaxBytes = 1_024) {
   let now = 0;
   const recorder = new CanvasTraceRecorder({
     producerId: decodeTraceProducerId(1),
     nowMonotonicMs: () => now,
-    encodeRecord: (record) =>
-      new Uint8Array(
-        record.kind === 'records-dropped'
-          ? 10
-          : typeof record.payload.encodedBytes === 'number'
-            ? record.payload.encodedBytes
-            : 20,
-      ),
+    encodeRecord: (record) => new Uint8Array(requestedEncodedBytes(record)),
     lightMaxBytes,
   });
   recorder.startLight({ sessionId: 'session-context' });
@@ -32,6 +48,13 @@ function recorderHarness(lightMaxBytes = 1_024) {
 }
 
 describe('CausalContextStore', () => {
+  it('resolves the trace seam through the @repo/renderer package boundary', async () => {
+    const trace = await import('@repo/renderer/render-core/trace');
+
+    expect(trace.CanvasTraceRecorder).toBe(CanvasTraceRecorder);
+    expect(trace.CausalContextStore).toBe(CausalContextStore);
+  });
+
   it('rejects out-of-order token release without corrupting the stack', () => {
     const contexts = new CausalContextStore();
     const outer = contexts.enter({ sceneRevision: 1 });
@@ -60,7 +83,9 @@ describe('CausalContextStore', () => {
       gestureSeq: 14,
     });
 
-    const frame = contexts.commit(recorder, { payload: { encodedBytes: 20 } });
+    const frame = contexts.commit(recorder, {
+      facts: [encodedBytesFact(20)],
+    });
     contexts.leave(token);
     const drain = recorder.stop();
 
@@ -91,19 +116,19 @@ describe('CausalContextStore', () => {
     recorder.record({
       kind: 'profiler-health',
       priority: 'health',
-      scope: 'existing-health',
-      payload: { encodedBytes: 50 },
+      scopeId: EXISTING_HEALTH_SCOPE_ID,
+      facts: [encodedBytesFact(50)],
     });
 
     expect(
-      contexts.commit(recorder, { payload: { encodedBytes: 60 } }),
+      contexts.commit(recorder, { facts: [encodedBytesFact(60)] }),
     ).toBeNull();
     advance(2_001);
     const next = recorder.record({
       kind: 'profiler-health',
       priority: 'health',
-      scope: 'after-commit',
-      payload: { encodedBytes: 5 },
+      scopeId: AFTER_COMMIT_SCOPE_ID,
+      facts: [encodedBytesFact(5)],
     });
     const drain = recorder.stop();
 
@@ -115,7 +140,14 @@ describe('CausalContextStore', () => {
       ['profiler-health', 3],
     ]);
     expect(drain.records[0]?.payload).toMatchObject({
-      drops: [{ count: 1, priority: 'correctness', scope: 'frame-commit' }],
+      kind: 'records-dropped',
+      drops: [
+        {
+          count: 1,
+          priority: 'correctness',
+          scopeId: FRAME_COMMIT_SCOPE_ID,
+        },
+      ],
     });
   });
 });

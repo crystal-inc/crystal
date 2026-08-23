@@ -1,25 +1,40 @@
 import {
+  TRACE_ACTIONS,
+  TRACE_REASONS,
+  TRACE_RECORD_KINDS,
+  TRACE_SUBJECTS,
+} from './generated/profilerTraceV2';
+import {
   BoundedTraceRing,
   type TraceRingDroppedScope,
 } from './BoundedTraceRing';
 import {
   decodeTraceIncidentId,
+  decodeTraceMetricId,
+  decodeTraceProducerId,
+  decodeTraceRef,
+  decodeTraceScopeId,
   decodeTraceSiteId,
+  decodeTraceSubjectSampleId,
   makeTraceRef,
   validateCausalInteger,
   type BoundedNodeSampleV2,
   type ProfilerHealthV2,
   type TraceAction,
   type TraceIncidentId,
+  type TraceMetricFactV2,
   type TraceMode,
   type TracePriority,
   type TraceProducerId,
   type TraceReason,
   type TraceRecordKind,
+  type TraceRecordPayloadV2,
   type TraceRecordV2,
   type TraceRef,
+  type TraceScopeId,
   type TraceSiteId,
   type TraceSubject,
+  type TraceSubjectSampleId,
   type TraceSubjectSampleV2,
 } from './traceTypes';
 
@@ -28,8 +43,63 @@ const DEFAULT_LIGHT_MAX_BYTES = 8 * 1024 * 1024;
 const POST_TRIGGER_MS = 1_000;
 const MAX_INCIDENT_DURATION_MS = 5_000;
 const MAX_INCIDENT_BYTES = 32 * 1024 * 1024;
+const MAX_METRIC_FACTS = 32;
+const MAX_SUBJECT_INPUTS = 64;
 const MAX_TOP_SUBJECTS = 8;
+const MAX_NODE_INPUTS = 256;
 const MAX_NODE_SAMPLE = 16;
+const MAX_OPAQUE_ID_CHARACTERS = 128;
+const MAX_OPAQUE_ID_ENCODED_BYTES = 256;
+
+const INCIDENT_SCOPE_ID = decodeTraceScopeId(0);
+const RECORDER_HEALTH_SCOPE_ID = decodeTraceScopeId(1);
+const FRAME_COMMIT_SCOPE_ID = decodeTraceScopeId(2);
+const PRIORITIES: readonly TracePriority[] = [
+  'performance',
+  'correctness',
+  'health',
+];
+const RECORD_INPUT_KEYS = new Set([
+  'kind',
+  'priority',
+  'scopeId',
+  'siteId',
+  'action',
+  'subject',
+  'reason',
+  'causeRef',
+  'sceneRevision',
+  'viewportRevision',
+  'inputSeq',
+  'gestureSeq',
+  'scenarioStepSeq',
+  'subjects',
+  'nodeIds',
+  'facts',
+]);
+const SESSION_CONTEXT_KEYS = new Set([
+  'sessionId',
+  'sceneId',
+  'pageId',
+  'sceneRevision',
+  'viewportRevision',
+  'inputSeq',
+  'gestureSeq',
+  'scenarioStepSeq',
+]);
+const COMMIT_INPUT_KEYS = new Set([
+  'causeRef',
+  'sceneRevision',
+  'viewportRevision',
+  'inputSeq',
+  'gestureSeq',
+  'scenarioStepSeq',
+  'siteId',
+  'facts',
+]);
+const TRIGGER_INPUT_KEYS = new Set(['source', 'reason', 'scopeId']);
+const SUBJECT_INPUT_KEYS = new Set(['subjectId', 'score', 'nodeIds']);
+const METRIC_FACT_KEYS = new Set(['kind', 'metricId', 'value']);
 
 export interface CanvasTraceRecorderOptions {
   readonly producerId: TraceProducerId;
@@ -51,7 +121,7 @@ export interface TraceSessionContext {
 }
 
 export interface TraceSubjectInput {
-  readonly key: string;
+  readonly subjectId: TraceSubjectSampleId;
   readonly score: number;
   readonly nodeIds?: readonly string[];
 }
@@ -59,7 +129,7 @@ export interface TraceSubjectInput {
 export interface TraceRecordInput {
   readonly kind: TraceRecordKind;
   readonly priority: TracePriority;
-  readonly scope: string;
+  readonly scopeId: TraceScopeId;
   readonly siteId?: TraceSiteId;
   readonly action?: TraceAction;
   readonly subject?: TraceSubject;
@@ -72,7 +142,7 @@ export interface TraceRecordInput {
   readonly scenarioStepSeq?: number;
   readonly subjects?: readonly TraceSubjectInput[];
   readonly nodeIds?: readonly string[];
-  readonly payload?: Readonly<Record<string, unknown>>;
+  readonly facts?: readonly TraceMetricFactV2[];
 }
 
 export interface TraceCommitContextInput {
@@ -83,13 +153,13 @@ export interface TraceCommitContextInput {
   readonly gestureSeq?: number;
   readonly scenarioStepSeq?: number;
   readonly siteId?: TraceSiteId;
-  readonly payload?: Readonly<Record<string, unknown>>;
+  readonly facts?: readonly TraceMetricFactV2[];
 }
 
 export interface TraceTriggerInput {
   readonly source: 'manual' | 'automatic';
   readonly reason: TraceReason;
-  readonly scope?: string;
+  readonly scopeId?: TraceScopeId;
 }
 
 export interface TraceRecorderDrain {
@@ -100,10 +170,30 @@ export interface TraceRecorderDrain {
 interface StoredTraceRecord {
   readonly record: TraceRecordV2;
   readonly encodedBytes: number;
-  readonly dropScope: string;
+  readonly dropScope: TraceScopeId;
+}
+
+interface PreparedTraceRecordInput {
+  readonly kind: TraceRecordKind;
+  readonly priority: TracePriority;
+  readonly scopeId: TraceScopeId;
+  readonly siteId?: TraceSiteId;
+  readonly action?: TraceAction;
+  readonly subject?: TraceSubject;
+  readonly reason?: TraceReason;
+  readonly causeRef?: TraceRef;
+  readonly sceneRevision?: number;
+  readonly viewportRevision?: number;
+  readonly inputSeq?: number;
+  readonly gestureSeq?: number;
+  readonly scenarioStepSeq?: number;
+  readonly subjects?: readonly TraceSubjectSampleV2[];
+  readonly nodeSample?: BoundedNodeSampleV2;
+  readonly payload: TraceRecordPayloadV2;
 }
 
 type RecorderState = 'off' | 'light' | 'deep';
+type PlainRecord = Record<string, unknown>;
 
 function requireFiniteNonNegative(value: number, field: string): number {
   if (!Number.isFinite(value) || value < 0) {
@@ -114,6 +204,93 @@ function requireFiniteNonNegative(value: number, field: string): number {
 
 function compareStable(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+function utf8ByteLength(value: string): number {
+  let bytes = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
+      const low = value.charCodeAt(index + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        bytes += 4;
+        index += 1;
+      } else bytes += 3;
+    } else bytes += 3;
+  }
+  return bytes;
+}
+
+function validateOpaqueId(value: unknown, field: string): string {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new TypeError(`${field} must be a non-empty opaque string ID`);
+  }
+  if (value.length > MAX_OPAQUE_ID_CHARACTERS) {
+    throw new TypeError(
+      `${field} characters must be at most ${MAX_OPAQUE_ID_CHARACTERS}`,
+    );
+  }
+  let containsControlCharacter = false;
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) <= 0x1f) containsControlCharacter = true;
+  }
+  if (/[\s/\\]/u.test(value) || containsControlCharacter) {
+    throw new TypeError(
+      `${field} must not contain whitespace, paths, or control characters`,
+    );
+  }
+  if (utf8ByteLength(value) > MAX_OPAQUE_ID_ENCODED_BYTES) {
+    throw new TypeError(
+      `${field} encoded bytes must be at most ${MAX_OPAQUE_ID_ENCODED_BYTES}`,
+    );
+  }
+  return value;
+}
+
+function assertPlainRecord(value: unknown, label: string): PlainRecord {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Object.getPrototypeOf(value) !== Object.prototype
+  ) {
+    throw new TypeError(`${label} must be a plain object`);
+  }
+  return value as PlainRecord;
+}
+
+function assertKnownKeys(
+  value: PlainRecord,
+  allowed: ReadonlySet<string>,
+  label: string,
+): void {
+  for (const key in value) {
+    if (Object.hasOwn(value, key) && !allowed.has(key)) {
+      throw new TypeError(`${label} contains unsupported field ${key}`);
+    }
+  }
+}
+
+function requireCatalogKey<T extends Record<string, number>>(
+  value: unknown,
+  catalog: T,
+  field: string,
+): keyof T {
+  if (typeof value !== 'string' || !Object.hasOwn(catalog, value)) {
+    throw new TypeError(`${field} must be a generated trace enum value`);
+  }
+  return value;
+}
+
+function requirePriority(value: unknown): TracePriority {
+  if (
+    typeof value !== 'string' ||
+    !PRIORITIES.includes(value as TracePriority)
+  ) {
+    throw new TypeError('priority must be performance, correctness, or health');
+  }
+  return value as TracePriority;
 }
 
 function fnv1a32(strings: readonly string[]): string {
@@ -135,7 +312,16 @@ function fnv1a32(strings: readonly string[]): string {
 export function createBoundedNodeSample(
   nodeIds: readonly string[],
 ): BoundedNodeSampleV2 {
-  const canonicalIds = [...new Set(nodeIds)].sort(compareStable);
+  if (!Array.isArray(nodeIds)) throw new TypeError('node IDs must be an array');
+  if (nodeIds.length > MAX_NODE_INPUTS) {
+    throw new TypeError(
+      `node IDs must contain at most ${MAX_NODE_INPUTS} entries`,
+    );
+  }
+  const uniqueIds = new Set<string>();
+  for (const nodeId of nodeIds)
+    uniqueIds.add(validateOpaqueId(nodeId, 'node ID'));
+  const canonicalIds = [...uniqueIds].sort(compareStable);
   return {
     ids: canonicalIds.slice(0, MAX_NODE_SAMPLE),
     total: canonicalIds.length,
@@ -143,27 +329,225 @@ export function createBoundedNodeSample(
   };
 }
 
-function selectTopSubjects(
-  subjects: readonly TraceSubjectInput[],
-): readonly TraceSubjectSampleV2[] {
-  return [...subjects]
-    .map((subject) => {
-      if (!Number.isFinite(subject.score)) {
-        throw new TypeError('subject score must be finite');
+function normalizeMetricFacts(value: unknown): readonly TraceMetricFactV2[] {
+  if (!Array.isArray(value))
+    throw new TypeError('metric facts must be an array');
+  if (value.length > MAX_METRIC_FACTS) {
+    throw new TypeError(
+      `metric facts must contain at most ${MAX_METRIC_FACTS} entries`,
+    );
+  }
+  return value.map((rawFact) => {
+    const fact = assertPlainRecord(rawFact, 'metric fact');
+    assertKnownKeys(fact, METRIC_FACT_KEYS, 'metric fact');
+    const metricId = decodeTraceMetricId(fact.metricId);
+    if (fact.kind === 'number') {
+      if (typeof fact.value !== 'number' || !Number.isFinite(fact.value)) {
+        throw new TypeError('number metric fact value must be a finite number');
+      }
+      return { kind: 'number', metricId, value: fact.value };
+    }
+    if (fact.kind === 'boolean') {
+      if (typeof fact.value !== 'boolean') {
+        throw new TypeError('boolean metric fact value must be boolean');
+      }
+      return { kind: 'boolean', metricId, value: fact.value };
+    }
+    if (fact.kind === 'ref') {
+      return { kind: 'ref', metricId, value: decodeTraceRef(fact.value) };
+    }
+    throw new TypeError('metric fact kind must be number, boolean, or ref');
+  });
+}
+
+function selectTopSubjects(value: unknown): readonly TraceSubjectSampleV2[] {
+  if (!Array.isArray(value)) throw new TypeError('subjects must be an array');
+  if (value.length > MAX_SUBJECT_INPUTS) {
+    throw new TypeError(
+      `subjects must contain at most ${MAX_SUBJECT_INPUTS} entries`,
+    );
+  }
+  return value
+    .map((rawSubject) => {
+      const subject = assertPlainRecord(rawSubject, 'subject input');
+      assertKnownKeys(subject, SUBJECT_INPUT_KEYS, 'subject input');
+      if (
+        typeof subject.score !== 'number' ||
+        !Number.isFinite(subject.score)
+      ) {
+        throw new TypeError('subject score must be a finite number');
       }
       return {
-        key: subject.key,
+        subjectId: decodeTraceSubjectSampleId(subject.subjectId),
         score: subject.score,
         ...(subject.nodeIds === undefined
           ? {}
-          : { nodeSample: createBoundedNodeSample(subject.nodeIds) }),
+          : {
+              nodeSample: createBoundedNodeSample(
+                subject.nodeIds as readonly string[],
+              ),
+            }),
       };
     })
     .sort(
       (left, right) =>
-        right.score - left.score || compareStable(left.key, right.key),
+        right.score - left.score || left.subjectId - right.subjectId,
     )
     .slice(0, MAX_TOP_SUBJECTS);
+}
+
+function normalizeOptionalCausalInteger(
+  value: unknown,
+  field: string,
+): number | undefined {
+  return value === undefined
+    ? undefined
+    : validateCausalInteger(value as number, field);
+}
+
+function normalizeRecordInput(
+  input: TraceRecordInput,
+): PreparedTraceRecordInput {
+  const value = assertPlainRecord(input, 'trace record input');
+  assertKnownKeys(value, RECORD_INPUT_KEYS, 'trace record input');
+  const sceneRevision = normalizeOptionalCausalInteger(
+    value.sceneRevision,
+    'sceneRevision',
+  );
+  const viewportRevision = normalizeOptionalCausalInteger(
+    value.viewportRevision,
+    'viewportRevision',
+  );
+  const inputSeq = normalizeOptionalCausalInteger(value.inputSeq, 'inputSeq');
+  const gestureSeq = normalizeOptionalCausalInteger(
+    value.gestureSeq,
+    'gestureSeq',
+  );
+  const scenarioStepSeq = normalizeOptionalCausalInteger(
+    value.scenarioStepSeq,
+    'scenarioStepSeq',
+  );
+  const facts =
+    value.facts === undefined ? undefined : normalizeMetricFacts(value.facts);
+  return {
+    kind: requireCatalogKey(
+      value.kind,
+      TRACE_RECORD_KINDS,
+      'kind',
+    ) as TraceRecordKind,
+    priority: requirePriority(value.priority),
+    scopeId: decodeTraceScopeId(value.scopeId),
+    ...(value.siteId === undefined
+      ? {}
+      : { siteId: decodeTraceSiteId(value.siteId) }),
+    ...(value.action === undefined
+      ? {}
+      : {
+          action: requireCatalogKey(
+            value.action,
+            TRACE_ACTIONS,
+            'action',
+          ) as TraceAction,
+        }),
+    ...(value.subject === undefined
+      ? {}
+      : {
+          subject: requireCatalogKey(
+            value.subject,
+            TRACE_SUBJECTS,
+            'subject',
+          ) as TraceSubject,
+        }),
+    ...(value.reason === undefined
+      ? {}
+      : {
+          reason: requireCatalogKey(
+            value.reason,
+            TRACE_REASONS,
+            'reason',
+          ) as TraceReason,
+        }),
+    ...(value.causeRef === undefined
+      ? {}
+      : { causeRef: decodeTraceRef(value.causeRef) }),
+    ...(sceneRevision === undefined ? {} : { sceneRevision }),
+    ...(viewportRevision === undefined ? {} : { viewportRevision }),
+    ...(inputSeq === undefined ? {} : { inputSeq }),
+    ...(gestureSeq === undefined ? {} : { gestureSeq }),
+    ...(scenarioStepSeq === undefined ? {} : { scenarioStepSeq }),
+    ...(value.subjects === undefined
+      ? {}
+      : { subjects: selectTopSubjects(value.subjects) }),
+    ...(value.nodeIds === undefined
+      ? {}
+      : {
+          nodeSample: createBoundedNodeSample(
+            value.nodeIds as readonly string[],
+          ),
+        }),
+    payload:
+      facts === undefined ? { kind: 'none' } : { kind: 'metrics', facts },
+  };
+}
+
+function normalizeSessionContext(
+  input: TraceSessionContext,
+): TraceSessionContext {
+  const value = assertPlainRecord(input, 'trace session context');
+  assertKnownKeys(value, SESSION_CONTEXT_KEYS, 'trace session context');
+  const sceneRevision = normalizeOptionalCausalInteger(
+    value.sceneRevision,
+    'sceneRevision',
+  );
+  const viewportRevision = normalizeOptionalCausalInteger(
+    value.viewportRevision,
+    'viewportRevision',
+  );
+  const inputSeq = normalizeOptionalCausalInteger(value.inputSeq, 'inputSeq');
+  const gestureSeq = normalizeOptionalCausalInteger(
+    value.gestureSeq,
+    'gestureSeq',
+  );
+  const scenarioStepSeq = normalizeOptionalCausalInteger(
+    value.scenarioStepSeq,
+    'scenarioStepSeq',
+  );
+  return {
+    sessionId: validateOpaqueId(value.sessionId, 'sessionId'),
+    ...(value.sceneId === undefined
+      ? {}
+      : { sceneId: validateOpaqueId(value.sceneId, 'sceneId') }),
+    ...(value.pageId === undefined
+      ? {}
+      : { pageId: validateOpaqueId(value.pageId, 'pageId') }),
+    ...(sceneRevision === undefined ? {} : { sceneRevision }),
+    ...(viewportRevision === undefined ? {} : { viewportRevision }),
+    ...(inputSeq === undefined ? {} : { inputSeq }),
+    ...(gestureSeq === undefined ? {} : { gestureSeq }),
+    ...(scenarioStepSeq === undefined ? {} : { scenarioStepSeq }),
+  };
+}
+
+function normalizeTriggerInput(
+  input: TraceTriggerInput,
+): Required<TraceTriggerInput> {
+  const value = assertPlainRecord(input, 'trace trigger input');
+  assertKnownKeys(value, TRIGGER_INPUT_KEYS, 'trace trigger input');
+  if (value.source !== 'manual' && value.source !== 'automatic') {
+    throw new TypeError('trigger source must be manual or automatic');
+  }
+  return {
+    source: value.source,
+    reason: requireCatalogKey(
+      value.reason,
+      TRACE_REASONS,
+      'reason',
+    ) as TraceReason,
+    scopeId:
+      value.scopeId === undefined
+        ? INCIDENT_SCOPE_ID
+        : decodeTraceScopeId(value.scopeId),
+  };
 }
 
 function scopeKey(
@@ -199,7 +583,7 @@ export class CanvasTraceRecorder {
   readonly #pendingDrops = new Map<string, TraceRingDroppedScope>();
 
   constructor(options: CanvasTraceRecorderOptions) {
-    this.#producerId = options.producerId;
+    this.#producerId = decodeTraceProducerId(options.producerId);
     this.#nowMonotonicMs = options.nowMonotonicMs;
     this.#encodeRecord = options.encodeRecord;
     this.#lightMaxAgeMs = requireFiniteNonNegative(
@@ -221,26 +605,27 @@ export class CanvasTraceRecorder {
   startLight(context: TraceSessionContext): void {
     if (this.#state !== 'off')
       throw new Error('trace recorder is already active');
-    if (context.sessionId.length === 0)
-      throw new TypeError('sessionId must not be empty');
-    this.#validateSessionContext(context);
+    const normalized = normalizeSessionContext(context);
     this.#resetSessionState();
-    this.#sessionContext = { ...context };
+    this.#sessionContext = normalized;
     this.#state = 'light';
   }
 
   record(input: TraceRecordInput): TraceRef | null {
     this.#refreshMode();
     if (this.#state === 'off') return null;
+    const normalized = normalizeRecordInput(input);
     this.#flushPendingDrops();
-    return this.#admitInput(input);
+    return this.#admitPrepared(normalized);
   }
 
   recordCommitContext(input: TraceCommitContextInput): TraceRef | null {
+    const value = assertPlainRecord(input, 'trace commit context input');
+    assertKnownKeys(value, COMMIT_INPUT_KEYS, 'trace commit context input');
     return this.record({
       kind: 'trace-context',
       priority: 'correctness',
-      scope: 'frame-commit',
+      scopeId: FRAME_COMMIT_SCOPE_ID,
       siteId: input.siteId ?? decodeTraceSiteId(3),
       action: 'submit',
       subject: 'commit',
@@ -259,13 +644,14 @@ export class CanvasTraceRecorder {
       ...(input.scenarioStepSeq === undefined
         ? {}
         : { scenarioStepSeq: input.scenarioStepSeq }),
-      payload: input.payload ?? {},
+      ...(input.facts === undefined ? {} : { facts: input.facts }),
     });
   }
 
   trigger(input: TraceTriggerInput): TraceIncidentId | null {
     this.#refreshMode();
     if (this.#state === 'off') return null;
+    const normalized = normalizeTriggerInput(input);
     const now = this.#readNow();
     if (this.#state === 'deep') {
       this.#deepUntilMs = Math.min(
@@ -298,16 +684,14 @@ export class CanvasTraceRecorder {
     this.#incidentStartedAtMs = now;
     this.#deepUntilMs = now + POST_TRIGGER_MS;
     this.#state = 'deep';
-    const ref = this.#admitInput({
+    const ref = this.#admitPrepared({
       kind: 'incident-start',
       priority: 'correctness',
-      scope: input.scope ?? 'incident',
+      scopeId: normalized.scopeId,
       action: 'signal',
       subject: 'profiler',
-      reason: input.reason,
-      payload: {
-        source: input.source,
-      },
+      reason: normalized.reason,
+      payload: { kind: 'incident-trigger', source: normalized.source },
     });
     if (ref === null) {
       this.#incidentRing = null;
@@ -317,15 +701,14 @@ export class CanvasTraceRecorder {
     }
 
     this.#nextIncidentId += 1;
-    this.#lightRing.clear();
+    this.#lightRing = this.#newLightRing();
     return incidentId;
   }
 
   stop(): TraceRecorderDrain {
     this.#refreshMode();
-    if (this.#state === 'off') {
+    if (this.#state === 'off')
       return { records: [], health: this.snapshotHealth() };
-    }
     this.#flushPendingDrops();
     const records =
       this.#state === 'deep'
@@ -349,12 +732,18 @@ export class CanvasTraceRecorder {
     if (this.#incidentRing !== null) this.#syncDrops(this.#incidentRing);
     return {
       dropped: { ...this.#dropTotals },
-      droppedByScope: [...this.#dropTotalsByScope.values()].sort(
-        (left, right) =>
-          compareStable(left.scope, right.scope) ||
-          ['performance', 'correctness', 'health'].indexOf(left.priority) -
-            ['performance', 'correctness', 'health'].indexOf(right.priority),
-      ),
+      droppedByScope: [...this.#dropTotalsByScope.values()]
+        .sort(
+          (left, right) =>
+            left.scope - right.scope ||
+            PRIORITIES.indexOf(left.priority) -
+              PRIORITIES.indexOf(right.priority),
+        )
+        .map((drop) => ({
+          scopeId: decodeTraceScopeId(drop.scope),
+          priority: drop.priority,
+          count: drop.count,
+        })),
       lightRetainedRecords: this.#lightRing.snapshot().records.length,
       lightRetainedBytes: this.#lightRing.retainedBytes(),
       incidentBytes:
@@ -362,11 +751,10 @@ export class CanvasTraceRecorder {
     };
   }
 
-  #admitInput(input: TraceRecordInput): TraceRef | null {
+  #admitPrepared(input: PreparedTraceRecordInput): TraceRef | null {
     const session = this.#sessionContext;
     if (session === null || this.#state === 'off') return null;
     const now = this.#readNow();
-    this.#validateInputContext(input);
     const ref = makeTraceRef(this.#producerId, this.#nextProducerSeq);
     const mode: TraceMode = this.#state === 'deep' ? 'deep' : 'light';
     const record: TraceRecordV2 = {
@@ -378,6 +766,7 @@ export class CanvasTraceRecorder {
       producerSeq: ref.producerSeq,
       monotonicMs: now,
       sessionId: session.sessionId,
+      scopeId: input.scopeId,
       ...(session.sceneId === undefined ? {} : { sceneId: session.sceneId }),
       ...(session.pageId === undefined ? {} : { pageId: session.pageId }),
       ...(this.#state !== 'deep' || this.#incidentId === null
@@ -389,21 +778,19 @@ export class CanvasTraceRecorder {
       ...(input.reason === undefined ? {} : { reason: input.reason }),
       ...(input.causeRef === undefined ? {} : { causeRef: input.causeRef }),
       ...this.#causalFields(session, input),
-      ...(input.subjects === undefined
+      ...(input.subjects === undefined ? {} : { subjects: input.subjects }),
+      ...(input.nodeSample === undefined
         ? {}
-        : { subjects: selectTopSubjects(input.subjects) }),
-      ...(input.nodeIds === undefined
-        ? {}
-        : { nodeSample: createBoundedNodeSample(input.nodeIds) }),
-      payload: input.payload ?? {},
+        : { nodeSample: input.nodeSample }),
+      payload: input.payload,
     };
     const encodedBytes = this.#encodeRecord(record).byteLength;
     const ring = this.#activeRing();
     const admitted = ring.push({
-      record: { record, encodedBytes, dropScope: input.scope },
+      record: { record, encodedBytes, dropScope: input.scopeId },
       priority: input.priority,
       encodedBytes,
-      dropScope: input.scope,
+      dropScope: input.scopeId,
     });
     this.#syncDrops(ring);
     if (!admitted) return null;
@@ -423,19 +810,26 @@ export class CanvasTraceRecorder {
   #flushPendingDrops(): void {
     if (this.#pendingDrops.size === 0 || this.#state === 'off') return;
     const consumed = new Map(this.#pendingDrops);
-    const drops = [...consumed.values()].sort(
-      (left, right) =>
-        compareStable(left.scope, right.scope) ||
-        compareStable(left.priority, right.priority),
-    );
-    const admitted = this.#admitInput({
+    const drops = [...consumed.values()]
+      .sort(
+        (left, right) =>
+          left.scope - right.scope ||
+          PRIORITIES.indexOf(left.priority) -
+            PRIORITIES.indexOf(right.priority),
+      )
+      .map((drop) => ({
+        scopeId: decodeTraceScopeId(drop.scope),
+        priority: drop.priority,
+        count: drop.count,
+      }));
+    const admitted = this.#admitPrepared({
       kind: 'records-dropped',
       priority: 'health',
-      scope: 'recorder-health',
+      scopeId: RECORDER_HEALTH_SCOPE_ID,
       action: 'drop',
       subject: 'profiler',
       reason: 'records-dropped',
-      payload: { drops },
+      payload: { kind: 'records-dropped', drops },
     });
     if (admitted === null) return;
     for (const [key, drop] of consumed) {
@@ -509,40 +903,14 @@ export class CanvasTraceRecorder {
     this.#incidentId = null;
     this.#completedIncidentRecords = [];
     this.#completedIncidentBytes = 0;
-    for (const priority of ['performance', 'correctness', 'health'] as const) {
-      delete this.#dropTotals[priority];
-    }
+    for (const priority of PRIORITIES) delete this.#dropTotals[priority];
     this.#dropTotalsByScope.clear();
     this.#pendingDrops.clear();
   }
 
-  #validateSessionContext(context: TraceSessionContext): void {
-    for (const [field, value] of Object.entries({
-      sceneRevision: context.sceneRevision,
-      viewportRevision: context.viewportRevision,
-      inputSeq: context.inputSeq,
-      gestureSeq: context.gestureSeq,
-      scenarioStepSeq: context.scenarioStepSeq,
-    })) {
-      if (value !== undefined) validateCausalInteger(value, field);
-    }
-  }
-
-  #validateInputContext(input: TraceRecordInput): void {
-    for (const [field, value] of Object.entries({
-      sceneRevision: input.sceneRevision,
-      viewportRevision: input.viewportRevision,
-      inputSeq: input.inputSeq,
-      gestureSeq: input.gestureSeq,
-      scenarioStepSeq: input.scenarioStepSeq,
-    })) {
-      if (value !== undefined) validateCausalInteger(value, field);
-    }
-  }
-
   #causalFields(
     session: TraceSessionContext,
-    input: TraceRecordInput,
+    input: PreparedTraceRecordInput,
   ): Pick<
     TraceRecordV2,
     | 'sceneRevision'

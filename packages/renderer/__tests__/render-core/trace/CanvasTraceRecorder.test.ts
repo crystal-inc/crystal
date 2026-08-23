@@ -1,28 +1,40 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import {
   CanvasTraceRecorder,
   type TraceRecordInput,
 } from '../../../src/render-core/trace/CanvasTraceRecorder';
-import { decodeTraceProducerId } from '../../../src/render-core/trace/traceTypes';
+import {
+  decodeTraceMetricId,
+  decodeTraceProducerId,
+  decodeTraceScopeId,
+  decodeTraceSubjectSampleId,
+  type TraceRecordV2,
+} from '../../../src/render-core/trace/traceTypes';
 
 const MIB = 1024 * 1024;
+const SIZE_METRIC_ID = decodeTraceMetricId(1);
+const TEST_SCOPE_ID = decodeTraceScopeId(100);
+
+function requestedEncodedBytes(record: TraceRecordV2): number {
+  if (record.payload.kind === 'records-dropped') return 10;
+  if (record.payload.kind === 'incident-trigger') return 1;
+  if (record.payload.kind !== 'metrics') return 32;
+  for (const fact of record.payload.facts) {
+    if (fact.kind === 'number' && fact.metricId === SIZE_METRIC_ID) {
+      return fact.value;
+    }
+  }
+  return 32;
+}
 
 function createHarness(options: { readonly lightMaxBytes?: number } = {}) {
   let now = 0;
   const recorder = new CanvasTraceRecorder({
     producerId: decodeTraceProducerId(1),
     nowMonotonicMs: () => now,
-    encodeRecord: (record) =>
-      new Uint8Array(
-        record.kind === 'records-dropped'
-          ? 10
-          : record.kind === 'incident-start'
-            ? 1
-            : typeof record.payload.encodedBytes === 'number'
-              ? record.payload.encodedBytes
-              : 32,
-      ),
+    encodeRecord: (record) => new Uint8Array(requestedEncodedBytes(record)),
     ...(options.lightMaxBytes === undefined
       ? {}
       : { lightMaxBytes: options.lightMaxBytes }),
@@ -40,7 +52,12 @@ function input(
   priority: TraceRecordInput['priority'],
   encodedBytes = 32,
 ): TraceRecordInput {
-  return { kind, priority, scope: kind, payload: { encodedBytes } };
+  return {
+    kind,
+    priority,
+    scopeId: TEST_SCOPE_ID,
+    facts: [{ kind: 'number', metricId: SIZE_METRIC_ID, value: encodedBytes }],
+  };
 }
 
 describe('CanvasTraceRecorder', () => {
@@ -79,8 +96,45 @@ describe('CanvasTraceRecorder', () => {
       ['profiler-health', 3],
     ]);
     expect(drain.records[1]?.payload).toMatchObject({
-      drops: [{ count: 1, priority: 'performance', scope: 'canvas-event' }],
+      kind: 'records-dropped',
+      drops: [{ count: 1, priority: 'performance', scopeId: TEST_SCOPE_ID }],
     });
+  });
+
+  it('counts and emits identical scoped drops before and after a completed incident', () => {
+    const { recorder, advance } = createHarness({ lightMaxBytes: 40 });
+    recorder.startLight({ sessionId: 'session-repeated-drop' });
+
+    recorder.record(input('profiler-health', 'health', 40));
+    expect(recorder.record(input('canvas-event', 'performance', 1))).toBeNull();
+    advance(2_001);
+    recorder.record(input('profiler-health', 'health', 20));
+
+    recorder.trigger({ source: 'manual', reason: 'manual' });
+    advance(1_000);
+    expect(recorder.mode()).toBe('light');
+
+    recorder.record(input('profiler-health', 'health', 40));
+    expect(recorder.record(input('canvas-event', 'performance', 1))).toBeNull();
+    advance(2_001);
+    recorder.record(input('profiler-health', 'health', 5));
+
+    const drain = recorder.stop();
+    const dropRecords = drain.records.filter(
+      (record) => record.kind === 'records-dropped',
+    );
+    expect(dropRecords).toHaveLength(2);
+    expect(dropRecords.map((record) => record.payload)).toEqual([
+      {
+        kind: 'records-dropped',
+        drops: [{ count: 1, priority: 'performance', scopeId: TEST_SCOPE_ID }],
+      },
+      {
+        kind: 'records-dropped',
+        drops: [{ count: 1, priority: 'performance', scopeId: TEST_SCOPE_ID }],
+      },
+    ]);
+    expect(drain.health.dropped).toEqual({ performance: 2 });
   });
 
   it.each(['manual', 'automatic'] as const)(
@@ -162,30 +216,296 @@ describe('CanvasTraceRecorder', () => {
     });
   });
 
-  it('admits a deterministic top eight subjects by score then key', () => {
+  it('admits a deterministic top eight subjects by score then numeric ID', () => {
     const { recorder } = createHarness();
     recorder.startLight({ sessionId: 'session-top-eight' });
     recorder.record({
       kind: 'frame-summary',
       priority: 'performance',
-      scope: 'tiles',
+      scopeId: TEST_SCOPE_ID,
       subjects: [
-        { key: 'z', score: 7 },
-        { key: 'a', score: 7 },
-        { key: 'b', score: 10 },
-        { key: 'c', score: 9 },
-        { key: 'd', score: 8 },
-        { key: 'e', score: 6 },
-        { key: 'f', score: 5 },
-        { key: 'g', score: 4 },
-        { key: 'h', score: 3 },
-        { key: 'i', score: 2 },
+        { subjectId: decodeTraceSubjectSampleId(26), score: 7 },
+        { subjectId: decodeTraceSubjectSampleId(1), score: 7 },
+        { subjectId: decodeTraceSubjectSampleId(2), score: 10 },
+        { subjectId: decodeTraceSubjectSampleId(3), score: 9 },
+        { subjectId: decodeTraceSubjectSampleId(4), score: 8 },
+        { subjectId: decodeTraceSubjectSampleId(5), score: 6 },
+        { subjectId: decodeTraceSubjectSampleId(6), score: 5 },
+        { subjectId: decodeTraceSubjectSampleId(7), score: 4 },
+        { subjectId: decodeTraceSubjectSampleId(8), score: 3 },
+        { subjectId: decodeTraceSubjectSampleId(9), score: 2 },
       ],
     });
 
     expect(
-      recorder.stop().records[0]?.subjects?.map((subject) => subject.key),
-    ).toEqual(['b', 'c', 'd', 'a', 'z', 'e', 'f', 'g']);
+      recorder.stop().records[0]?.subjects?.map((subject) => subject.subjectId),
+    ).toEqual([2, 3, 4, 1, 26, 5, 6, 7]);
+  });
+
+  it('rejects arbitrary or unsafe public facts before invoking the encoder', () => {
+    const cyclic: { self?: unknown } = {};
+    cyclic.self = cyclic;
+    const invalidInputs: readonly unknown[] = [
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        payload: { text: 'private document text' },
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: [
+          {
+            kind: 'number',
+            metricId: 1,
+            value: '/Users/person/private.crystal',
+          },
+        ],
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: [
+          { kind: 'number', metricId: 1, value: new Uint8Array([1, 2, 3]) },
+        ],
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: [
+          { kind: 'number', metricId: 1, value: { fontBytes: [1, 2, 3] } },
+        ],
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: [
+          {
+            kind: 'number',
+            metricId: 1,
+            value: { imageBytes: new Uint8Array([4, 5, 6]) },
+          },
+        ],
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: [{ kind: 'number', metricId: 1, value: cyclic }],
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: [{ kind: 'number', metricId: 1, value: Number.NaN }],
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: [
+          { kind: 'number', metricId: 1, value: Number.POSITIVE_INFINITY },
+        ],
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        document: { title: 'private title' },
+      },
+    ];
+
+    for (const candidate of invalidInputs) {
+      const recorder = new CanvasTraceRecorder({
+        producerId: decodeTraceProducerId(1),
+        nowMonotonicMs: () => 0,
+        encodeRecord: () => {
+          throw new Error('encoder invoked before public input validation');
+        },
+      });
+      recorder.startLight({ sessionId: 'session-privacy' });
+      expect(() => recorder.record(candidate as TraceRecordInput)).toThrow(
+        /trace record input|metric fact|finite safe|finite number/,
+      );
+    }
+  });
+
+  it('compile-time: arbitrary payloads and unsafe metric facts are outside the public seam', () => {
+    const { recorder } = createHarness();
+    recorder.startLight({ sessionId: 'session-compile-contract' });
+
+    const assertCompileContract = () => {
+      recorder.record({
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: TEST_SCOPE_ID,
+        // @ts-expect-error Public instrumentation cannot provide arbitrary payload objects.
+        payload: { text: 'private document text' },
+      });
+      recorder.record({
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: TEST_SCOPE_ID,
+        facts: [
+          {
+            kind: 'number',
+            metricId: SIZE_METRIC_ID,
+            // @ts-expect-error Metric facts do not accept string values or paths.
+            value: '/Users/person/private.crystal',
+          },
+          {
+            kind: 'number',
+            metricId: SIZE_METRIC_ID,
+            // @ts-expect-error Metric facts do not accept bytes.
+            value: new Uint8Array([1]),
+          },
+          {
+            kind: 'number',
+            metricId: SIZE_METRIC_ID,
+            // @ts-expect-error Metric facts do not accept nested document objects.
+            value: { title: 'private' },
+          },
+          {
+            kind: 'number',
+            metricId: SIZE_METRIC_ID,
+            // @ts-expect-error Metric facts do not accept nested image bytes.
+            value: { imageBytes: new Uint8Array([1]) },
+          },
+        ],
+      });
+    };
+    void assertCompileContract;
+
+    expect(recorder.stop().records).toEqual([]);
+  });
+
+  it.each([
+    [
+      'metric facts',
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: Array.from({ length: 33 }, (_, metricId) => ({
+          kind: 'number',
+          metricId,
+          value: metricId,
+        })),
+      },
+      /at most/,
+    ],
+    [
+      'subjects',
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        subjects: Array.from({ length: 65 }, (_, index) => ({
+          subjectId: index,
+          score: index,
+        })),
+      },
+      /at most/,
+    ],
+    [
+      'node IDs',
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        nodeIds: Array.from({ length: 257 }, (_, index) => `node-${index}`),
+      },
+      /at most/,
+    ],
+    [
+      'node ID characters',
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        nodeIds: ['x'.repeat(129)],
+      },
+      /node ID.*characters/,
+    ],
+    [
+      'node ID encoded bytes',
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        nodeIds: ['€'.repeat(100)],
+      },
+      /node ID.*encoded bytes/,
+    ],
+  ] as const)(
+    'rejects oversized %s before invoking the encoder',
+    (_label, candidate, error) => {
+      const recorder = new CanvasTraceRecorder({
+        producerId: decodeTraceProducerId(1),
+        nowMonotonicMs: () => 0,
+        encodeRecord: () => {
+          throw new Error('encoder invoked before bounded input validation');
+        },
+      });
+      recorder.startLight({ sessionId: 'session-bounds' });
+
+      expect(() =>
+        recorder.record(candidate as unknown as TraceRecordInput),
+      ).toThrow(error);
+    },
+  );
+
+  it('property: bounded subject admission is deterministic by score then numeric ID', () => {
+    const subject = fc.record({
+      subjectId: fc.integer({ min: 0, max: 1_000 }),
+      score: fc.integer({ min: -1_000, max: 1_000 }),
+    });
+
+    fc.assert(
+      fc.property(
+        fc
+          .uniqueArray(subject, {
+            selector: (value) => value.subjectId,
+            maxLength: 64,
+          })
+          .map((subjects) =>
+            subjects.map((value) => ({
+              subjectId: decodeTraceSubjectSampleId(value.subjectId),
+              score: value.score,
+            })),
+          ),
+        (subjects) => {
+          const { recorder } = createHarness();
+          recorder.startLight({ sessionId: 'session-subject-property' });
+          recorder.record({
+            kind: 'frame-summary',
+            priority: 'performance',
+            scopeId: TEST_SCOPE_ID,
+            subjects,
+          });
+
+          const admitted = recorder.stop().records[0]?.subjects ?? [];
+          const expected = [...subjects]
+            .sort(
+              (left, right) =>
+                right.score - left.score || left.subjectId - right.subjectId,
+            )
+            .slice(0, 8);
+          expect(
+            admitted.map((value) => ({
+              subjectId: value.subjectId,
+              score: value.score,
+            })),
+          ).toEqual(expected);
+        },
+      ),
+      { numRuns: 100 },
+    );
   });
 
   it('bounds node samples to 16 IDs with the unique total and an order-stable digest', () => {
@@ -198,7 +518,7 @@ describe('CanvasTraceRecorder', () => {
     forwardHarness.recorder.record({
       kind: 'canvas-event',
       priority: 'performance',
-      scope: 'nodes',
+      scopeId: TEST_SCOPE_ID,
       nodeIds: [...ids, ids[0]!],
     });
     const forward = forwardHarness.recorder.stop().records[0]?.nodeSample;
@@ -207,7 +527,7 @@ describe('CanvasTraceRecorder', () => {
     reverseHarness.recorder.record({
       kind: 'canvas-event',
       priority: 'performance',
-      scope: 'nodes',
+      scopeId: TEST_SCOPE_ID,
       nodeIds: [...ids].reverse(),
     });
     const reversed = reverseHarness.recorder.stop().records[0]?.nodeSample;
