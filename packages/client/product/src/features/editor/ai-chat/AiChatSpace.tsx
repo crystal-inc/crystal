@@ -44,8 +44,12 @@ export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
 
   const handleAddAttachments = async () => {
     if (!pickLocalFiles) return;
-    const selected = (await pickLocalFiles()).map(attachmentFromLocalFile);
-    setAttachments((current) => mergeAttachments(current, selected));
+    try {
+      const selected = (await pickLocalFiles()).map(attachmentFromLocalFile);
+      setAttachments((current) => mergeAttachments(current, selected));
+    } catch {
+      // Closing or failing the native picker leaves the composer untouched.
+    }
   };
 
   const handleRemoveAttachment = (attachmentId: string) => {
