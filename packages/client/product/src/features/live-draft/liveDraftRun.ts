@@ -582,8 +582,8 @@ export function createLiveDraftRun(
     cancel: () => {
       const session = active;
       if (session === null || session.committing) return;
-      session.controller.abort();
       active = null;
+      session.controller.abort();
       clearProjection(session);
       setState(IDLE);
     },
@@ -599,8 +599,8 @@ export function createLiveDraftRun(
      */
     dispose: () => {
       const session = active;
-      session?.controller.abort();
       active = null;
+      session?.controller.abort();
       if (session !== null) clearProjection(session);
       else {
         clearSlots();
