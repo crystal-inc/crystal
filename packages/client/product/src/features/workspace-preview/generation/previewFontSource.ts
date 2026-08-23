@@ -2,6 +2,7 @@ import {
   getAllRegistered,
   isBundledFont,
   isCodepointCovered,
+  onFontRegistered,
 } from '@repo/renderer';
 import type { CandidateResourceDigestV1 } from '@repo/engine/serialization';
 import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
@@ -47,6 +48,21 @@ type EditorPreviewFontSource = PreviewFontSource & {
     digest: CandidateResourceDigestV1;
     buffer: ArrayBuffer;
   }> | null;
+  findCanonicalDigest(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): CandidateResourceDigestV1 | null;
+  subscribeCanonicalRegistrations(
+    listener: (
+      entry: Readonly<{
+        family: string;
+        weight: number;
+        italic: boolean;
+        digest: CandidateResourceDigestV1;
+      }>,
+    ) => void,
+  ): () => void;
 };
 
 export const editorPreviewFontSource: EditorPreviewFontSource = {
@@ -106,5 +122,28 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
     return font === undefined
       ? null
       : Object.freeze({ digest, buffer: font.buffer });
+  },
+  findCanonicalDigest(family, weight, italic) {
+    const key = fontTupleKey(family, weight, italic);
+    const font = getAllRegistered().find(
+      (candidate) =>
+        candidate.subsetTag === undefined &&
+        fontTupleKey(candidate.family, candidate.weight, candidate.italic) ===
+          key,
+    );
+    return font === undefined
+      ? null
+      : (`sha256:${font.hash}` as CandidateResourceDigestV1);
+  },
+  subscribeCanonicalRegistrations(listener) {
+    return onFontRegistered((font) => {
+      if (font.subsetTag !== undefined) return;
+      listener({
+        family: font.family,
+        weight: font.weight,
+        italic: font.italic,
+        digest: `sha256:${font.hash}` as CandidateResourceDigestV1,
+      });
+    });
   },
 };

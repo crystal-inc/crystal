@@ -7,9 +7,11 @@ import {
   BUNDLED_INTER_CANDIDATE_RESOURCE_MANIFEST,
   BUNDLED_INTER_ITALIC_DIGEST,
   BUNDLED_INTER_UPRIGHT_DIGEST,
+  createCandidateResourceManifest,
   type CandidateResourceDigestV1,
 } from '@repo/engine/serialization';
-import { nodeForestToCandidateOperations } from '@repo/workspace';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import { WorkspaceDoc, nodeForestToCandidateOperations } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   applyDraftCandidate,
@@ -22,6 +24,7 @@ import {
   type PreparedCandidateResourcesV1,
 } from '@/features/live-draft';
 import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
+import { renderWorkspacePreviewJob } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
 import { sha256Bytes } from '@repo/shared';
 
 function loadFont(name: string): ArrayBuffer {
@@ -37,6 +40,24 @@ function loadFont(name: string): ArrayBuffer {
 const upright = loadFont('InterVariable.ttf');
 const italic = loadFont('InterVariable-Italic.ttf');
 const manifest = BUNDLED_INTER_CANDIDATE_RESOURCE_MANIFEST;
+const manifestForRevision = (
+  revision: number,
+  tuples: readonly (readonly [400 | 700, 'normal' | 'italic'])[],
+) =>
+  createCandidateResourceManifest({
+    ...manifest,
+    fonts: tuples.map(([weight, style], index) => ({
+      id: `revision-${revision}-logical-${index}-${weight}-${style}`,
+      family: 'Inter',
+      weight,
+      style,
+      axes: { wght: weight },
+      blobDigest:
+        style === 'italic'
+          ? BUNDLED_INTER_ITALIC_DIGEST
+          : BUNDLED_INTER_UPRIGHT_DIGEST,
+    })),
+  });
 const operationFor = (
   id: string,
   name: string,
@@ -99,6 +120,17 @@ describe('descriptor-backed live draft vertical', () => {
       const localScene = new LocalScene(page.sceneGraph);
       const residentUpright = upright.slice(0);
       const residentItalic = italic.slice(0);
+      const storageRead = vi.fn();
+      const networkRequest = vi.fn();
+      const rawTauriInvoke = vi.fn();
+      const ensureResident = vi.fn(async () => {
+        if (residentUpright.byteLength > 0 && residentItalic.byteLength > 0) {
+          return;
+        }
+        storageRead();
+        networkRequest();
+        rawTauriInvoke();
+      });
       const findByDigest = vi.fn((digest: CandidateResourceDigestV1) => {
         if (digest === BUNDLED_INTER_UPRIGHT_DIGEST)
           return { digest, buffer: residentUpright };
@@ -107,13 +139,17 @@ describe('descriptor-backed live draft vertical', () => {
         return null;
       });
       const basePreparer = createCandidateResourcePreparer({
-        ensureResident: async () => {},
+        ensureResident,
         findByDigest,
+        findCanonicalDigest: (_family, _weight, italic) =>
+          italic ? BUNDLED_INTER_ITALIC_DIGEST : BUNDLED_INTER_UPRIGHT_DIGEST,
+        subscribeCanonicalRegistrations: () => () => {},
       });
       let prepared: PreparedCandidateResourcesV1 | null = null;
       let appliedPrepared: PreparedCandidateResourcesV1 | null = null;
-      let dispose: ReturnType<typeof vi.fn> | null = null;
+      const disposals: ReturnType<typeof vi.fn>[] = [];
       const materializations: ReturnType<typeof vi.fn>[] = [];
+      const materializedManifestIds: string[][] = [];
       const preparationMetrics: ReturnType<
         PreparedCandidateResourcesV1['metrics']
       >[] = [];
@@ -122,10 +158,14 @@ describe('descriptor-backed live draft vertical', () => {
           const valuePrepared = await basePreparer.prepare(value, options);
           preparationMetrics.push(valuePrepared.metrics());
           const disposeSpy = vi.fn(() => valuePrepared.dispose());
-          const materializeSpy = vi.fn((snapshot: unknown) =>
-            valuePrepared.materialize(snapshot),
-          );
-          dispose = disposeSpy;
+          const materializeSpy = vi.fn((snapshot: unknown) => {
+            const context = valuePrepared.materialize(snapshot);
+            materializedManifestIds.push(
+              context.resources.manifest.fonts.map(({ id }) => id),
+            );
+            return context;
+          });
+          disposals.push(disposeSpy);
           materializations.push(materializeSpy);
           prepared = {
             ...valuePrepared,
@@ -157,6 +197,26 @@ describe('descriptor-backed live draft vertical', () => {
           ...operationFor('draft:footer', 'Footer bold italic', 220, 700, true),
         ],
       ];
+      const revisionManifests = [
+        manifestForRevision(1, [
+          [400, 'normal'],
+          [400, 'normal'],
+          [700, 'italic'],
+          [700, 'italic'],
+        ]),
+        manifestForRevision(2, [
+          [400, 'normal'],
+          [400, 'italic'],
+          [400, 'italic'],
+          [700, 'normal'],
+        ]),
+        manifestForRevision(3, [
+          [400, 'normal'],
+          [400, 'italic'],
+          [700, 'normal'],
+          [700, 'italic'],
+        ]),
+      ];
       const revisions = revisionOperations.map((operations, index) => ({
         kind: 'candidate-revision' as const,
         runId: 'run-1',
@@ -169,7 +229,7 @@ describe('descriptor-backed live draft vertical', () => {
         ),
         operations,
         snapshot: { schemaVersion: 4 as const, nodes: [], rootIds: [] },
-        resources: manifest,
+        resources: revisionManifests[index]!,
         diagnostics: [],
       }));
       const finalRevision = revisions.at(-1)!;
@@ -197,7 +257,7 @@ describe('descriptor-backed live draft vertical', () => {
               rootIds: finalRevision.rootIds,
               operations: finalRevision.operations,
               snapshot: finalRevision.snapshot,
-              resources: manifest,
+              resources: revisionManifests.at(-1)!,
             };
           })(),
       };
@@ -267,6 +327,10 @@ describe('descriptor-backed live draft vertical', () => {
         BUNDLED_INTER_UPRIGHT_DIGEST,
         BUNDLED_INTER_ITALIC_DIGEST,
       ]);
+      expect(ensureResident).toHaveBeenCalledOnce();
+      expect(storageRead).not.toHaveBeenCalled();
+      expect(networkRequest).not.toHaveBeenCalled();
+      expect(rawTauriInvoke).not.toHaveBeenCalled();
       expect(preparationMetrics).toEqual(
         Array.from({ length: 3 }, () => ({
           residencyLoads: 1,
@@ -297,6 +361,11 @@ describe('descriptor-backed live draft vertical', () => {
           .materialize(finalRevision.snapshot)
           .resources.manifest.fonts.map(({ axes }) => axes.wght),
       ).toEqual([400, 400, 700, 700]);
+      expect(materializedManifestIds.slice(0, 3)).toEqual(
+        revisionManifests.map((revisionManifest) =>
+          revisionManifest.fonts.map(({ id }) => id),
+        ),
+      );
 
       run.finish();
       await waitFor(() => run.getState().kind === 'kept');
@@ -353,8 +422,75 @@ describe('descriptor-backed live draft vertical', () => {
         [...persistedFonts.values()].every(({ bytes }) => bytes === undefined),
       ).toBe(true);
       expect(appliedPrepared).toBe(prepared);
-      expect(dispose).toHaveBeenCalledOnce();
+      expect(disposals).toHaveLength(3);
+      expect(disposals.map((dispose) => dispose.mock.calls.length)).toEqual([
+        1, 1, 1,
+      ]);
       expect(localScene.size().ghosts).toBe(0);
+
+      const registerFont = vi.fn();
+      const applyDeltas = vi.fn((_delta: ArrayBuffer) => 0);
+      const exportRegion = vi.fn(async () => ({
+        ok: true as const,
+        bytes: new Uint8Array([0xff, 0xd8, 0xff]),
+      }));
+      let serializerDisposeCalls = () => 0;
+      const rendered = await renderWorkspacePreviewJob({
+        input: {
+          snapshot: doc.captureSnapshot(),
+          width: 320,
+          height: 180,
+          fillRatio: 0.88,
+          maxScale: 2,
+          background: '#ffffff',
+        },
+        dependencies: {
+          createEphemeralFromSnapshot: WorkspaceDoc.createEphemeralFromSnapshot,
+          createLocalScene: (graph) => new LocalScene(graph),
+          createSerializer: (graph, previewScene) => {
+            const serializer = new DeltaSerializerV2(graph, previewScene);
+            const dispose = vi.spyOn(serializer, 'dispose');
+            serializerDisposeCalls = () => dispose.mock.calls.length;
+            return serializer;
+          },
+          collectResources: (clone, clonePage) =>
+            collectPreviewResources(clone, clonePage, fallback),
+          resolveViewport: () => ({ x: 0, y: 0, scale: 1 }),
+        },
+        hostLease: {
+          acquire: async () => ({
+            host: {
+              applyDeltas,
+              isContextLost: () => false,
+              registerAsset: vi.fn(),
+              registerFont,
+              rasterExport: {} as never,
+              teardown: vi.fn(),
+            },
+            channel: { exportRegion, dispose: vi.fn() } as never,
+          }),
+          releaseWhenIdle: vi.fn(),
+          destroy: vi.fn(),
+        },
+        signal: new AbortController().signal,
+      });
+      expect(rendered.bytes).toEqual(new Uint8Array([0xff, 0xd8, 0xff]));
+      expect(applyDeltas).toHaveBeenCalledOnce();
+      const serialized = applyDeltas.mock.calls[0]![0] as ArrayBuffer;
+      expect(serialized).toBeInstanceOf(ArrayBuffer);
+      expect(serialized.byteLength).toBeGreaterThan(0);
+      expect(
+        registerFont.mock.calls.map(([, , bytes, options]) => ({
+          digest: `sha256:${sha256Bytes(bytes as Uint8Array)}`,
+          ...(options as { weight: number; italic: boolean }),
+        })),
+      ).toEqual([
+        { digest: BUNDLED_INTER_ITALIC_DIGEST, weight: 400, italic: true },
+        { digest: BUNDLED_INTER_UPRIGHT_DIGEST, weight: 700, italic: false },
+        { digest: BUNDLED_INTER_ITALIC_DIGEST, weight: 700, italic: true },
+      ]);
+      expect(exportRegion).toHaveBeenCalledOnce();
+      expect(serializerDisposeCalls()).toBe(1);
       run.dispose();
     } finally {
       await doc.destroy();

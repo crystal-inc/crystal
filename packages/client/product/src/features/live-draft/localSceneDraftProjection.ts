@@ -64,6 +64,7 @@ interface InstalledProjection {
   readonly lease: LeaseController;
   unsubscribeScene: () => void;
   unsubscribeTarget: () => void;
+  unsubscribeResources: () => void;
 }
 
 function createLease(): LeaseController {
@@ -226,6 +227,7 @@ export function createLocalSceneDraftProjection(
     if (installed === candidate) installed = null;
     candidate.unsubscribeScene();
     candidate.unsubscribeTarget();
+    candidate.unsubscribeResources();
     if (options.clear) candidate.capability.clear();
     candidate.lease.retire(options.notify);
   };
@@ -303,6 +305,7 @@ export function createLocalSceneDraftProjection(
           lease,
           unsubscribeScene: () => {},
           unsubscribeTarget: () => {},
+          unsubscribeResources: () => {},
         };
         installed = next;
         next.unsubscribeScene = scene.subscribe((change) => {
@@ -315,8 +318,14 @@ export function createLocalSceneDraftProjection(
         next.unsubscribeTarget = dependencies.subscribeTarget(() =>
           invalidateIfTargetChanged(next),
         );
+        next.unsubscribeResources =
+          materialized.preparedResources.subscribeInvalidated(() => {
+            if (installed === next) {
+              retire(next, { notify: true, clear: true });
+            }
+          });
 
-        if (!matchesCurrentTarget(next)) {
+        if (installed !== next || !matchesCurrentTarget(next)) {
           retire(next, { notify: true, clear: true });
           materialized.preparedResources.dispose();
           throw new Error('The draft projection target changed');

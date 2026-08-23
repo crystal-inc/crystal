@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
@@ -33,6 +34,27 @@ function insertRoot(id: string, x: number) {
 }
 
 describe('atomicWithBinaryResources', () => {
+  it('keeps non-empty binary bodies out of the development deep-freeze walk', () => {
+    const replay = (statement: string) =>
+      spawnSync(process.execPath, ['--input-type=module', '-e', statement], {
+        cwd: process.cwd(),
+        env: { ...process.env, NODE_ENV: 'development' },
+        encoding: 'utf8',
+      });
+    const nested = replay(
+      "import * as Y from 'yjs'; const doc=new Y.Doc(); doc.getMap('root').set('font',{bytes:new Uint8Array([1,2,3])});",
+    );
+    const direct = replay(
+      "import * as Y from 'yjs'; const doc=new Y.Doc(); doc.getMap('root').set('font',new Uint8Array([1,2,3])); Y.encodeStateAsUpdate(doc);",
+    );
+
+    expect(nested.status).toBe(1);
+    expect(nested.stderr).toContain(
+      'Cannot freeze array buffer views with elements',
+    );
+    expect(direct.status).toBe(0);
+  });
+
   it('persists font bodies as direct Yjs binary values outside metadata', async () => {
     const doc = await WorkspaceDoc.createEphemeral({
       workspaceId: `font-body-layout-${crypto.randomUUID()}`,

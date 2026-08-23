@@ -1033,16 +1033,20 @@ export class WorkspaceDoc {
     for (const font of manifest.fonts) {
       const actual = this.yFonts.get(font.id);
       const body = this.yFontBodies.get(font.blobDigest);
-      const expectedLength = manifest.blobs.find(
-        ({ digest }) => digest === font.blobDigest,
-      )!.byteLength;
-      const matches =
-        actual !== undefined &&
-        actual.family === font.family &&
-        actual.weight === font.weight &&
-        actual.italic === (font.style === 'italic') &&
-        actual.bodyKey === font.blobDigest &&
-        body?.byteLength === expectedLength;
+      const matches = withPreparedCandidateResourceBody(
+        resources,
+        font.blobDigest,
+        (expectedBody) =>
+          actual !== undefined &&
+          actual.family === font.family &&
+          actual.weight === font.weight &&
+          actual.italic === (font.style === 'italic') &&
+          actual.bodyKey === font.blobDigest &&
+          body !== undefined &&
+          body.buffer === expectedBody &&
+          body.byteOffset === 0 &&
+          body.byteLength === expectedBody.byteLength,
+      );
       if (!matches) return { kind: 'font', id: font.id };
     }
     for (const image of manifest.images) {
@@ -1070,11 +1074,20 @@ export class WorkspaceDoc {
     }
     const manifest = resources.manifest;
     const priorFonts = new Map<string, WorkspaceStoredFontResource | null>();
+    const priorFontBodies = new Map<
+      (typeof manifest.fonts)[number]['blobDigest'],
+      Uint8Array | null
+    >();
     const priorImages = new Map<string, Uint8Array | null>();
-    const introducedFontBodies = new Set<string>();
     for (const font of manifest.fonts) {
       if (!priorFonts.has(font.id)) {
         priorFonts.set(font.id, this.yFonts.get(font.id) ?? null);
+      }
+      if (!priorFontBodies.has(font.blobDigest)) {
+        priorFontBodies.set(
+          font.blobDigest,
+          this.yFontBodies.get(font.blobDigest) ?? null,
+        );
       }
     }
     for (const image of manifest.images) {
@@ -1089,8 +1102,9 @@ export class WorkspaceDoc {
           if (resource === null) this.yFonts.delete(id);
           else this.yFonts.set(id, resource);
         }
-        for (const bodyKey of introducedFontBodies) {
-          this.yFontBodies.delete(bodyKey);
+        for (const [bodyKey, body] of priorFontBodies) {
+          if (body === null) this.yFontBodies.delete(bodyKey);
+          else this.yFontBodies.set(bodyKey, body);
         }
         for (const [id, bytes] of priorImages) {
           if (bytes === null) this.yImages.delete(id);
@@ -1105,24 +1119,21 @@ export class WorkspaceDoc {
     }
 
     transact(this.ydoc, this, () => {
-      for (const font of manifest.fonts) {
-        withPreparedCandidateResourceBody(
-          resources,
-          font.blobDigest,
-          (body) => {
-            if (!this.yFontBodies.has(font.blobDigest)) {
-              this.yFontBodies.set(font.blobDigest, new Uint8Array(body));
-              introducedFontBodies.add(font.blobDigest);
-            }
-            this.yFonts.set(font.id, {
-              id: font.id,
-              family: font.family,
-              weight: font.weight,
-              italic: font.style === 'italic',
-              bodyKey: font.blobDigest,
-            });
-          },
+      for (const bodyKey of priorFontBodies.keys()) {
+        withPreparedCandidateResourceBody(resources, bodyKey, (body) =>
+          this.yFontBodies.set(bodyKey, new Uint8Array(body)),
         );
+      }
+      for (const font of manifest.fonts) {
+        withPreparedCandidateResourceBody(resources, font.blobDigest, () => {
+          this.yFonts.set(font.id, {
+            id: font.id,
+            family: font.family,
+            weight: font.weight,
+            italic: font.style === 'italic',
+            bodyKey: font.blobDigest,
+          });
+        });
       }
       for (const image of manifest.images) {
         withPreparedCandidateResourceBody(resources, image.blobDigest, (body) =>

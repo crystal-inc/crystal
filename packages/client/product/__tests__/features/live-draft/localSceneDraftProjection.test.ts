@@ -39,6 +39,8 @@ const EMPTY_BUNDLE = createCandidateResourceManifest({
 const resourcePreparer = createCandidateResourcePreparer({
   ensureResident: async () => {},
   findByDigest: () => null,
+  findCanonicalDigest: () => null,
+  subscribeCanonicalRegistrations: () => () => {},
 });
 
 const subscribeTarget = (_listener: () => void) => () => {};
@@ -78,6 +80,8 @@ const fontResourcePreparer = createCandidateResourcePreparer({
   ensureResident: async () => {},
   findByDigest: (digest) =>
     digest === FONT_DIGEST ? { digest, buffer: REAL_FONT_BYTES.buffer } : null,
+  findCanonicalDigest: () => FONT_DIGEST,
+  subscribeCanonicalRegistrations: () => () => {},
 });
 
 function deferred<T>() {
@@ -100,8 +104,48 @@ function deferredFontSource() {
       digest === FONT_DIGEST
         ? { digest, buffer: REAL_FONT_BYTES.buffer }
         : null,
+    findCanonicalDigest: () => FONT_DIGEST,
+    subscribeCanonicalRegistrations: () => () => {},
   };
   return { entered, release, source: createCandidateResourcePreparer(source) };
+}
+
+function rotatingFontPreparer() {
+  let canonical = FONT_DIGEST;
+  const listeners = new Set<
+    (entry: {
+      family: string;
+      weight: number;
+      italic: boolean;
+      digest: CandidateResourceDigestV1;
+    }) => void
+  >();
+  return {
+    preparer: createCandidateResourcePreparer({
+      ensureResident: async () => {},
+      findByDigest: (digest) =>
+        digest === FONT_DIGEST
+          ? { digest, buffer: REAL_FONT_BYTES.buffer }
+          : null,
+      findCanonicalDigest: () => canonical,
+      subscribeCanonicalRegistrations: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    }),
+    register(
+      family: string,
+      weight: number,
+      italic: boolean,
+      digest: CandidateResourceDigestV1,
+    ) {
+      if (family === 'Inter' && weight === 400 && !italic) canonical = digest;
+      for (const listener of [...listeners]) {
+        listener({ family, weight, italic, digest });
+      }
+    },
+    listenerCount: () => listeners.size,
+  };
 }
 
 function insertNode(
@@ -282,6 +326,44 @@ describe('LocalScene draft projection', () => {
 
       expect(doc.getFont('frontier-dev-inter-400-normal')).toBeNull();
       expect(doc.undo.undoStackLength).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('synchronously clears the visible revision when its canonical face identity rotates', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-font-identity-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const source = rotatingFontPreparer();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
+        resourcePreparer: source.preparer,
+      });
+      const shown = await projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)], {
+          resources: AUTHORITY_FONT_BUNDLE,
+        }),
+        placement,
+        signal: new AbortController().signal,
+      });
+      const invalidated = vi.fn();
+      shown.lease.subscribeInvalidated(invalidated);
+
+      source.register('Other', 400, false, FONT_DIGEST);
+      source.register('Inter', 400, false, FONT_DIGEST);
+      expect(localScene.size().ghosts).toBe(1);
+      expect(shown.lease.isValid()).toBe(true);
+
+      source.register('Inter', 400, false, `sha256:${'e'.repeat(64)}`);
+      expect(localScene.size().ghosts).toBe(0);
+      expect(shown.lease.isValid()).toBe(false);
+      expect(invalidated).toHaveBeenCalledOnce();
+      expect(source.listenerCount()).toBe(0);
     } finally {
       await doc.destroy();
     }
