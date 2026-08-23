@@ -7,6 +7,10 @@ pub mod testing;
 // schema/delta-v2.json. See scripts/generate-delta-layout.ts.
 pub mod delta;
 
+// Cross-runtime causal-profiler trace contract, generated from
+// schema/profiler-trace-v2.json.
+pub mod trace;
+
 // Rust scene mirror: flat shape pool + delta apply (reader half of the
 // renderer-v2 delta boundary).
 pub mod scene;
