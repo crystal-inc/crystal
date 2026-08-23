@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   NativeInvokeQueue,
   type NativeInvokeCoalescedEvent,
@@ -15,6 +17,148 @@ function deferred<T>() {
 const ref = (producerSeq: number) => ({ producerId: 1, producerSeq });
 
 describe('NativeInvokeQueue causal coalescing', () => {
+  it('keeps causal aggregates and their sample arrays optional', () => {
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/host/render-core/NativeInvokeQueue.ts'),
+      'utf8',
+    );
+
+    expect(source).toContain('causal: PendingCausalAggregate | undefined;');
+    expect(source).toContain(
+      'superseded: NativeInvokeCausalMetadata[] | undefined;',
+    );
+    expect(source).toContain('this.onCoalesced === undefined');
+  });
+
+  it('ignores malformed causal metadata without changing replacement or dispatch', async () => {
+    const gate = deferred<unknown>();
+    const calls: Array<[string, unknown]> = [];
+    const events = vi.fn<(event: NativeInvokeCoalescedEvent) => void>();
+    const queue = new NativeInvokeQueue(
+      (command, args) => {
+        calls.push([command, args]);
+        return command === 'barrier' ? gate.promise : Promise.resolve(0);
+      },
+      (command) => (command === 'frame_commit' ? command : null),
+      events,
+    );
+
+    void queue.invoke('barrier');
+    const invalid = [
+      { producerId: 0, producerSeq: 1 },
+      { producerId: 65_536, producerSeq: 2 },
+      { producerId: 1, producerSeq: Number.NaN },
+      { producerId: 1, producerSeq: Number.POSITIVE_INFINITY },
+      { producerId: 1, producerSeq: Number.MAX_SAFE_INTEGER + 1 },
+    ];
+    const first = queue.invoke('frame_commit', 1, undefined, invalid[0]);
+    for (const [index, metadata] of invalid.entries()) {
+      expect(queue.invoke('frame_commit', index + 2, undefined, metadata)).toBe(
+        first,
+      );
+    }
+    const throwingMetadata = Object.defineProperties(
+      {},
+      {
+        producerId: {
+          get: () => {
+            throw new Error('invalid metadata getter');
+          },
+        },
+        producerSeq: {
+          get: () => {
+            throw new Error('invalid metadata getter');
+          },
+        },
+      },
+    ) as NativeInvokeCoalescedEvent['surviving'];
+    expect(queue.invoke('frame_commit', 98, undefined, throwingMetadata)).toBe(
+      first,
+    );
+    const survivor = queue.invoke('frame_commit', 99, undefined, ref(99));
+    expect(survivor).toBe(first);
+
+    gate.resolve(0);
+    await survivor;
+
+    expect(calls).toEqual([
+      ['barrier', undefined],
+      ['frame_commit', 99],
+    ]);
+    expect(events).not.toHaveBeenCalled();
+  });
+
+  it('does not inspect causal metadata when no observer is active', async () => {
+    const gate = deferred<unknown>();
+    const calls: Array<[string, unknown]> = [];
+    const queue = new NativeInvokeQueue(
+      (command, args) => {
+        calls.push([command, args]);
+        return command === 'barrier' ? gate.promise : Promise.resolve(0);
+      },
+      (command) => (command === 'frame_commit' ? command : null),
+    );
+    const throwingMetadata = Object.defineProperties(
+      {},
+      {
+        producerId: {
+          get: () => {
+            throw new Error('must stay lazy');
+          },
+        },
+        producerSeq: {
+          get: () => {
+            throw new Error('must stay lazy');
+          },
+        },
+      },
+    ) as NativeInvokeCoalescedEvent['surviving'];
+
+    void queue.invoke('barrier');
+    const first = queue.invoke('frame_commit', 1, undefined, throwingMetadata);
+    const survivor = queue.invoke(
+      'frame_commit',
+      2,
+      undefined,
+      throwingMetadata,
+    );
+    expect(survivor).toBe(first);
+    gate.resolve(0);
+    await survivor;
+
+    expect(calls).toEqual([
+      ['barrier', undefined],
+      ['frame_commit', 2],
+    ]);
+  });
+
+  it('swallows observer failures and still settles the surviving invoke', async () => {
+    const gate = deferred<unknown>();
+    const calls: Array<[string, unknown]> = [];
+    const queue = new NativeInvokeQueue(
+      (command, args) => {
+        calls.push([command, args]);
+        return command === 'barrier' ? gate.promise : Promise.resolve('ok');
+      },
+      (command) => (command === 'frame_commit' ? command : null),
+      () => {
+        throw new Error('observer failure');
+      },
+    );
+
+    void queue.invoke('barrier');
+    const first = queue.invoke('frame_commit', 1, undefined, ref(1));
+    const survivor = queue.invoke('frame_commit', 2, undefined, ref(2));
+    expect(survivor).toBe(first);
+    gate.resolve(0);
+
+    await expect(survivor).resolves.toBe('ok');
+    expect(calls).toEqual([
+      ['barrier', undefined],
+      ['frame_commit', 2],
+    ]);
+  });
+
   it('reports every superseded identity once when the survivor dispatches', async () => {
     const gate = deferred<unknown>();
     const calls: Array<[string, unknown]> = [];

@@ -35,9 +35,9 @@
 //! `frame_commit_parity` guard test fails if the two sides' tags drift.
 
 use crate::render::RenderState;
-use crate::trace::generated_schema_v2::{
-    decode_compact_frame_context_v2, CompactFrameContextV2,
-};
+use crate::trace::generated_schema_v2::decode_compact_frame_context_v2;
+#[cfg(debug_assertions)]
+use crate::trace::generated_schema_v2::CompactFrameContextV2;
 
 /// `'GLZF'` read as a little-endian u32 — the frame magic.
 pub const FRAME_MAGIC: u32 = 0x465a_4c47;
@@ -74,6 +74,7 @@ pub const FRAME_ERR_CONTEXT: i32 = -25;
 
 #[derive(Debug)]
 pub struct DecodedFrameCommit<'a> {
+    #[cfg(debug_assertions)]
     pub context: Option<CompactFrameContextV2>,
     pub records: Records<'a>,
 }
@@ -229,7 +230,7 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
     if context_end > buf.len() {
         return Err(FRAME_ERR_CONTEXT);
     }
-    let context = match version {
+    let _context = match version {
         FRAME_VERSION_V1 if context_len == 0 => None,
         FRAME_VERSION_V1 => return Err(FRAME_ERR_CONTEXT),
         FRAME_VERSION if context_len > 0 => Some(
@@ -277,7 +278,8 @@ pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
         return Err(FRAME_ERR_TRUNCATED);
     }
     Ok(DecodedFrameCommit {
-        context,
+        #[cfg(debug_assertions)]
+        context: _context,
         records: Records::new(buf, context_end, count),
     })
 }

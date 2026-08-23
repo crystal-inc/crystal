@@ -7,8 +7,12 @@ interface PendingInvoke {
   promise: Promise<unknown>;
   resolve(value: unknown): void;
   reject(reason: unknown): void;
-  causalMetadata: NativeInvokeCausalMetadata | undefined;
-  superseded: NativeInvokeCausalMetadata[];
+  causal: PendingCausalAggregate | undefined;
+}
+
+interface PendingCausalAggregate {
+  surviving: NativeInvokeCausalMetadata | undefined;
+  superseded: NativeInvokeCausalMetadata[] | undefined;
   supersededTotal: number;
   supersededDigest: number;
 }
@@ -47,6 +51,54 @@ function appendDigest(
   return Number(next);
 }
 
+function normalizeCausalMetadata(
+  metadata: NativeInvokeCausalMetadata | undefined,
+): NativeInvokeCausalMetadata | undefined {
+  if (metadata === undefined) return undefined;
+  try {
+    const producerId = metadata.producerId;
+    const producerSeq = metadata.producerSeq;
+    if (
+      !Number.isSafeInteger(producerId) ||
+      producerId <= 0 ||
+      producerId > 0xffff ||
+      !Number.isSafeInteger(producerSeq) ||
+      producerSeq <= 0
+    ) {
+      return undefined;
+    }
+    return { producerId, producerSeq };
+  } catch {
+    return undefined;
+  }
+}
+
+function causalAggregate(
+  surviving: NativeInvokeCausalMetadata,
+): PendingCausalAggregate {
+  return {
+    surviving,
+    superseded: undefined,
+    supersededTotal: 0,
+    supersededDigest: DIGEST_SEED,
+  };
+}
+
+function supersedeSurvivor(aggregate: PendingCausalAggregate): void {
+  const superseded = aggregate.surviving;
+  if (superseded === undefined) return;
+  const sample = (aggregate.superseded ??= []);
+  if (sample.length < MAX_SUPERSEDED_SAMPLE) sample.push(superseded);
+  aggregate.supersededTotal = Math.min(
+    Number.MAX_SAFE_INTEGER,
+    aggregate.supersededTotal + 1,
+  );
+  aggregate.supersededDigest = appendDigest(
+    aggregate.supersededDigest,
+    superseded,
+  );
+}
+
 export class NativeInvokeQueue {
   private readonly invokeHost: NativeInvoke;
   private readonly keyFor: (command: string) => string | null;
@@ -75,25 +127,21 @@ export class NativeInvokeQueue {
   ): Promise<unknown> {
     if (this.closed) return Promise.reject(this.closedReason);
     const key = explicitKey === undefined ? this.keyFor(command) : explicitKey;
+    const normalizedMetadata =
+      this.onCoalesced === undefined
+        ? undefined
+        : normalizeCausalMetadata(causalMetadata);
     if (key !== null) {
       for (let index = this.pending.length - 1; index >= 0; index--) {
         const queued = this.pending[index]!;
         if (queued.key === key) {
-          if (queued.causalMetadata !== undefined) {
-            if (queued.superseded.length < MAX_SUPERSEDED_SAMPLE) {
-              queued.superseded.push(queued.causalMetadata);
-            }
-            queued.supersededTotal = Math.min(
-              Number.MAX_SAFE_INTEGER,
-              queued.supersededTotal + 1,
-            );
-            queued.supersededDigest = appendDigest(
-              queued.supersededDigest,
-              queued.causalMetadata,
-            );
+          if (queued.causal !== undefined) {
+            supersedeSurvivor(queued.causal);
+            queued.causal.surviving = normalizedMetadata;
+          } else if (normalizedMetadata !== undefined) {
+            queued.causal = causalAggregate(normalizedMetadata);
           }
           queued.args = args;
-          queued.causalMetadata = causalMetadata;
           return queued.promise;
         }
         if (queued.key === null) break;
@@ -113,10 +161,10 @@ export class NativeInvokeQueue {
       promise,
       resolve,
       reject,
-      causalMetadata,
-      superseded: [],
-      supersededTotal: 0,
-      supersededDigest: DIGEST_SEED,
+      causal:
+        normalizedMetadata === undefined
+          ? undefined
+          : causalAggregate(normalizedMetadata),
     });
     this.drain();
     return promise;
@@ -143,18 +191,15 @@ export class NativeInvokeQueue {
     }
     this.running = true;
     this.active = next;
-    if (
-      next.key !== null &&
-      next.causalMetadata !== undefined &&
-      next.supersededTotal > 0
-    ) {
+    const causal = next.causal;
+    if (next.key !== null && causal?.surviving && causal.supersededTotal > 0) {
       try {
         this.onCoalesced?.({
           key: next.key,
-          surviving: next.causalMetadata,
-          superseded: next.superseded,
-          supersededTotal: next.supersededTotal,
-          supersededDigest: next.supersededDigest,
+          surviving: causal.surviving,
+          superseded: causal.superseded ?? [],
+          supersededTotal: causal.supersededTotal,
+          supersededDigest: causal.supersededDigest,
         });
       } catch {
         // Development instrumentation must never alter queue dispatch.
