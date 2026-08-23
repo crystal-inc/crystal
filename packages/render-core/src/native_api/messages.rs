@@ -48,6 +48,7 @@
 use std::sync::mpsc::SyncSender;
 
 use crate::export::pdf::PdfExportFailure;
+use crate::trace::generated_schema_v2::CompactFrameContextV2;
 use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
 };
@@ -167,6 +168,7 @@ pub(crate) enum Msg {
     /// delta status (see `frame_commit::apply_frame`).
     FrameCommit {
         buf: Vec<u8>,
+        context: Option<CompactFrameContextV2>,
         reply: Reply<i32>,
     },
     ApplyDeltas {

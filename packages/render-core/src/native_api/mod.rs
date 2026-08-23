@@ -10,6 +10,11 @@ mod messages;
 mod present_metrics;
 
 pub use frame_target::{FrameTarget, OffscreenTarget};
+pub use frame_commit::{
+    decode_frame, decode_frame_commit, DecodedFrameCommit, Records, FRAME_ERR_BODY_LEN,
+    FRAME_ERR_CONTEXT, FRAME_ERR_MAGIC, FRAME_ERR_TRUNCATED, FRAME_ERR_UNKNOWN_TAG,
+    FRAME_ERR_VERSION, FRAME_MAGIC,
+};
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,
     GPU_TIMING_WARMING_UP, NATIVE_GPU_METRICS_BYTES, NATIVE_GPU_METRICS_MAGIC,
@@ -161,6 +166,7 @@ mod protocol_tests {
             matches!(
                 reply_empty_to_unready_readback(Msg::FrameCommit {
                     buf: Vec::new(),
+                    context: None,
                     reply,
                 }),
                 Some(Msg::FrameCommit { .. })
@@ -334,9 +340,9 @@ mod metal_tests {
             .collect();
         let mut out = Vec::new();
         out.extend_from_slice(&frame_commit::FRAME_MAGIC.to_le_bytes());
-        out.extend_from_slice(&frame_commit::FRAME_VERSION.to_le_bytes());
+        out.extend_from_slice(&frame_commit::FRAME_VERSION_V1.to_le_bytes());
         out.extend_from_slice(&1u16.to_le_bytes()); // one record
-        out.extend_from_slice(&0u32.to_le_bytes()); // reserved header pad
+        out.extend_from_slice(&0u32.to_le_bytes()); // no v1 causal context
         out.push(frame_commit::TAG_SET_BACKGROUND);
         out.extend_from_slice(&[0, 0, 0]); // record pad
         out.extend_from_slice(&(body.len() as u32).to_le_bytes());
@@ -591,6 +597,7 @@ mod metal_tests {
                 None,
                 rx,
                 control,
+                None,
             );
         });
         if ready_rx.recv() != Ok(true) {

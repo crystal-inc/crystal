@@ -1,0 +1,236 @@
+use proptest::prelude::*;
+use render_core::native_api::{
+    decode_frame_commit, HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost,
+    FRAME_ERR_CONTEXT, FRAME_ERR_TRUNCATED, FRAME_MAGIC,
+};
+use render_core::render::Viewport;
+use render_core::trace::generated_schema_v2::{
+    encode_compact_frame_context_v2, CompactFrameContextV2, TraceRefV2, TRACE_ACTION_PRESENT,
+    TRACE_ACTION_PROCESS, TRACE_PRODUCER_TS, TRACE_RECORD_KIND_CANVAS_EVENT,
+    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_SITE_CATALOG,
+};
+use render_core::trace::{DrainTraceSink, NativeTraceRuntime, TraceBatch, TraceRecorderConfig};
+use std::sync::Arc;
+
+const HEADER_BYTES: usize = 12;
+const VERSION_V1: u16 = 1;
+const VERSION_V2: u16 = 2;
+const CLEAN_MODIFIERS: u8 = 8;
+
+fn frame(version: u16, context: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&FRAME_MAGIC.to_le_bytes());
+    bytes.extend_from_slice(&version.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&(context.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(context);
+    bytes.push(CLEAN_MODIFIERS);
+    bytes.extend_from_slice(&[0, 0, 0]);
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes
+}
+
+fn full_context() -> CompactFrameContextV2 {
+    CompactFrameContextV2 {
+        commit_ref: TraceRefV2 {
+            producer_id: 1,
+            producer_seq: 101,
+        },
+        cause_ref: Some(TraceRefV2 {
+            producer_id: 5,
+            producer_seq: 202,
+        }),
+        scene_revision: Some(303),
+        viewport_revision: Some(404),
+        input_seq: Some(505),
+        gesture_seq: Some(606),
+        scenario_step_seq: Some(707),
+    }
+}
+
+fn frame_with_record(version: u16, context: &[u8], tag: u8, body: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&FRAME_MAGIC.to_le_bytes());
+    bytes.extend_from_slice(&version.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&(context.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(context);
+    bytes.push(tag);
+    bytes.extend_from_slice(&[0, 0, 0]);
+    bytes.extend_from_slice(&(body.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(body);
+    bytes
+}
+
+#[test]
+fn v1_has_no_context_and_v2_round_trips_the_exact_context() {
+    let v1 = frame(VERSION_V1, &[]);
+    let decoded_v1 = decode_frame_commit(&v1).expect("v1 frame");
+    assert_eq!(decoded_v1.context, None);
+    assert_eq!(decoded_v1.records.count(), 1);
+
+    let context = full_context();
+    let encoded = encode_compact_frame_context_v2(&context).expect("compact context");
+    let v2 = frame(VERSION_V2, &encoded);
+    let decoded_v2 = decode_frame_commit(&v2).expect("v2 frame");
+    assert_eq!(decoded_v2.context, Some(context));
+    assert_eq!(decoded_v2.records.count(), 1);
+}
+
+#[test]
+fn malformed_context_and_trailing_frame_bytes_reject_the_whole_frame() {
+    let context = encode_compact_frame_context_v2(&full_context()).unwrap();
+    let mut wrong_length = frame(VERSION_V2, &context);
+    wrong_length[8..12].copy_from_slice(&((context.len() + 1) as u32).to_le_bytes());
+    assert_eq!(
+        decode_frame_commit(&wrong_length).unwrap_err(),
+        FRAME_ERR_CONTEXT
+    );
+
+    let mut trailing = frame(VERSION_V1, &[]);
+    trailing.push(0);
+    assert_eq!(
+        decode_frame_commit(&trailing).unwrap_err(),
+        FRAME_ERR_TRUNCATED
+    );
+}
+
+#[test]
+fn traced_render_host_links_process_frame_summary_and_present_to_the_ts_commit() {
+    let sink = Arc::new(DrainTraceSink::new(16, 64 * 1024));
+    let runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: 32.0,
+        surface_h: 32.0,
+        ..Viewport::default()
+    };
+    let Ok(host) = RenderHost::spawn_with_trace(
+        || OffscreenTarget::build_metal(32, 32),
+        HostConfig {
+            viewport,
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+        runtime,
+    ) else {
+        eprintln!("trace_frame_commit: no Metal device; skipping traced host integration");
+        return;
+    };
+    let context = full_context();
+    let compact = encode_compact_frame_context_v2(&context).unwrap();
+    let mut background = Vec::new();
+    background.extend_from_slice(&0x00fa_fafau32.to_le_bytes());
+    background.extend_from_slice(&0x00e0_e0e0u32.to_le_bytes());
+    background.extend_from_slice(&1u32.to_le_bytes());
+    let bytes = frame_with_record(VERSION_V2, &compact, 4, &background);
+
+    assert_eq!(host.frame_commit(bytes).expect("frame commit reply"), 0);
+    let _ = host.read_frame_metrics().expect("render drain readback");
+    host.shutdown();
+
+    let records: Vec<_> = sink
+        .drain(TraceBatch::MAX_BATCH_BYTES)
+        .into_iter()
+        .flat_map(|batch| batch.decode().expect("valid trace batch"))
+        .collect();
+    let process = records
+        .iter()
+        .find(|record| record.site_id == TRACE_SITE_CATALOG[4].id)
+        .expect("native process evidence");
+    let summary = records
+        .iter()
+        .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+        .expect("native frame summary");
+    let present = records
+        .iter()
+        .find(|record| record.action_id == TRACE_ACTION_PRESENT)
+        .expect("native present evidence");
+
+    assert_eq!(process.record_kind_id, TRACE_RECORD_KIND_CANVAS_EVENT);
+    assert_eq!(process.action_id, TRACE_ACTION_PROCESS);
+    for record in [process, summary, present] {
+        assert_eq!(record.cause_count, 1);
+        assert_eq!(record.cause_refs[0].producer_id, TRACE_PRODUCER_TS);
+        assert_eq!(
+            record.cause_refs[0].producer_seq,
+            context.commit_ref.producer_seq
+        );
+        assert_eq!(record.viewport_revision, context.viewport_revision.unwrap());
+    }
+    assert_ne!(summary.native_frame_id, 0);
+    assert_eq!(summary.native_frame_id, present.native_frame_id);
+}
+
+#[test]
+fn full_and_closed_trace_sinks_never_reject_a_valid_frame_commit() {
+    for (label, sink, close) in [
+        ("full", Arc::new(DrainTraceSink::new(0, 0)), false),
+        ("closed", Arc::new(DrainTraceSink::new(16, 64 * 1024)), true),
+    ] {
+        if close {
+            sink.close();
+        }
+        let runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink);
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: 16.0,
+            surface_h: 16.0,
+            ..Viewport::default()
+        };
+        let Ok(host) = RenderHost::spawn_with_trace(
+            || OffscreenTarget::build_metal(16, 16),
+            HostConfig {
+                viewport,
+                budget: None,
+                frame_budget_ms: 16.0,
+                render_drive: RenderDrivePolicy::Autonomous,
+            },
+            runtime,
+        ) else {
+            eprintln!("trace_frame_commit: no Metal device; skipping {label}-sink integration");
+            return;
+        };
+        let compact = encode_compact_frame_context_v2(&full_context()).unwrap();
+        let background = [0u8; 12];
+
+        assert_eq!(
+            host.frame_commit(frame_with_record(VERSION_V2, &compact, 4, &background))
+                .expect("trace backpressure must not reject rendering"),
+            0,
+            "{label} sink",
+        );
+        let _ = host
+            .read_frame_metrics()
+            .expect("render loop remains responsive under trace backpressure");
+        host.shutdown();
+    }
+}
+
+proptest! {
+    #[test]
+    fn arbitrary_binary_input_never_panics(bytes in prop::collection::vec(any::<u8>(), 0..512)) {
+        let _ = decode_frame_commit(&bytes);
+    }
+
+    #[test]
+    fn any_accepted_frame_consumes_exactly_the_declared_records(
+        context in prop::collection::vec(any::<u8>(), 0..80),
+        tail in prop::collection::vec(any::<u8>(), 0..80),
+    ) {
+        let mut bytes = Vec::with_capacity(HEADER_BYTES + context.len() + tail.len());
+        bytes.extend_from_slice(&FRAME_MAGIC.to_le_bytes());
+        bytes.extend_from_slice(&VERSION_V2.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&(context.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(&context);
+        bytes.extend_from_slice(&tail);
+        if let Ok(decoded) = decode_frame_commit(&bytes) {
+            prop_assert_eq!(decoded.records.count(), 0);
+            prop_assert!(tail.is_empty());
+        }
+    }
+}

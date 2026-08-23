@@ -1,13 +1,72 @@
 use std::collections::BTreeSet;
 
 use render_core::trace::generated_schema_v2::{
-    decode_trace_fixture, encode_trace_fixture, TraceFixtureError,
+    decode_compact_frame_context_v2, decode_trace_fixture,
+    encode_compact_frame_context_v2, encode_trace_fixture,
+    CompactFrameContextError, CompactFrameContextV2, TraceFixtureError, TraceRefV2,
     TRACE_V2_ROUND_TRIP_FIXTURE,
 };
 
 const VERSION_OFFSET: usize = 4;
 const FIRST_PRODUCER_SEQUENCE_OFFSET: usize = 10;
 const FIRST_CAUSE_COUNT_OFFSET: usize = 28;
+
+#[test]
+fn compact_frame_context_round_trips_and_rejects_noncanonical_inputs() {
+    let context = CompactFrameContextV2 {
+        commit_ref: TraceRefV2 {
+            producer_id: 1,
+            producer_seq: 41,
+        },
+        cause_ref: Some(TraceRefV2 {
+            producer_id: 5,
+            producer_seq: 17,
+        }),
+        scene_revision: Some(101),
+        viewport_revision: Some(202),
+        input_seq: Some(303),
+        gesture_seq: Some(404),
+        scenario_step_seq: Some(505),
+    };
+    let bytes = encode_compact_frame_context_v2(&context).unwrap();
+    assert_eq!(bytes.len(), 61);
+    assert_eq!(decode_compact_frame_context_v2(&bytes), Ok(context));
+
+    let mut unknown_flags = bytes.clone();
+    unknown_flags[0] |= 0x80;
+    assert_eq!(
+        decode_compact_frame_context_v2(&unknown_flags),
+        Err(CompactFrameContextError::UnknownFlags)
+    );
+    let mut zero_sequence = bytes.clone();
+    zero_sequence[3..11].copy_from_slice(&0u64.to_le_bytes());
+    assert_eq!(
+        decode_compact_frame_context_v2(&zero_sequence),
+        Err(CompactFrameContextError::InvalidProducerSequence)
+    );
+    let mut unknown_producer = bytes.clone();
+    unknown_producer[1..3].copy_from_slice(&0u16.to_le_bytes());
+    assert_eq!(
+        decode_compact_frame_context_v2(&unknown_producer),
+        Err(CompactFrameContextError::InvalidProducerId)
+    );
+    let mut unsafe_sequence = bytes.clone();
+    unsafe_sequence[3..11].copy_from_slice(&9_007_199_254_740_992u64.to_le_bytes());
+    assert_eq!(
+        decode_compact_frame_context_v2(&unsafe_sequence),
+        Err(CompactFrameContextError::UnsafeJsonInteger)
+    );
+    assert_eq!(
+        decode_compact_frame_context_v2(&bytes[..10]),
+        Err(CompactFrameContextError::Truncated)
+    );
+    let mut trailing = bytes;
+    trailing.push(0);
+    assert_eq!(
+        decode_compact_frame_context_v2(&trailing),
+        Err(CompactFrameContextError::TrailingBytes)
+    );
+}
 
 #[test]
 fn ts_fixture_round_trips_across_the_rust_contract() {

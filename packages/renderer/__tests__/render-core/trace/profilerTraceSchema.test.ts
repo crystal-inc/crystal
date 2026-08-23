@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
+  decodeCompactFrameContextV2,
   decodeTraceFixture,
+  encodeCompactFrameContextV2,
   TRACE_V2_ROUND_TRIP_EXPECTED,
   TRACE_V2_ROUND_TRIP_FIXTURE,
 } from '../../../src/render-core/trace/generated/profilerTraceV2';
@@ -83,6 +85,61 @@ function expectSchemaFailure(
 }
 
 describe('profiler trace v2 schema', () => {
+  it('round-trips the compact frame context without trailing data', () => {
+    const context = {
+      commitRef: { producerId: 1 as const, producerSeq: 41 },
+      causeRef: { producerId: 5 as const, producerSeq: 17 },
+      sceneRevision: 101,
+      viewportRevision: 202,
+      inputSeq: 303,
+      gestureSeq: 404,
+      scenarioStepSeq: 505,
+    };
+
+    const encoded = encodeCompactFrameContextV2(context);
+
+    expect(encoded.byteLength).toBe(61);
+    expect(decodeCompactFrameContextV2(encoded)).toEqual(context);
+    expect(() =>
+      decodeCompactFrameContextV2(Uint8Array.from([...encoded, 0])),
+    ).toThrow('trailing compact frame context bytes');
+  });
+
+  it('rejects non-canonical compact context identities and framing', () => {
+    const encoded = encodeCompactFrameContextV2({
+      commitRef: { producerId: 1, producerSeq: 1 },
+    });
+    const unknownFlags = encoded.slice();
+    unknownFlags[0] = 0x80;
+    const unknownProducer = encoded.slice();
+    unknownProducer[1] = 6;
+    unknownProducer[2] = 0;
+    const unsafeSequence = encoded.slice();
+    new DataView(
+      unsafeSequence.buffer,
+      unsafeSequence.byteOffset,
+      unsafeSequence.byteLength,
+    ).setBigUint64(3, BigInt(Number.MAX_SAFE_INTEGER) + 1n, true);
+
+    expect(() => decodeCompactFrameContextV2(unknownFlags)).toThrow(
+      'unknown compact frame context flags',
+    );
+    expect(() => decodeCompactFrameContextV2(unknownProducer)).toThrow(
+      'known producer ID',
+    );
+    expect(() => decodeCompactFrameContextV2(unsafeSequence)).toThrow(
+      'Number.MAX_SAFE_INTEGER',
+    );
+    expect(() => decodeCompactFrameContextV2(encoded.subarray(0, 10))).toThrow(
+      'truncated compact frame context',
+    );
+    expect(() =>
+      encodeCompactFrameContextV2({
+        commitRef: { producerId: 1, producerSeq: 0 },
+      }),
+    ).toThrow('commitRef.producerSeq');
+  });
+
   it('keeps generated outputs current and decodes the complete fixture', () => {
     expect(runGenerator(['--check'])).toEqual({ status: 0, stderr: '' });
 

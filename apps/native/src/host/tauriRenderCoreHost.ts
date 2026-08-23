@@ -145,6 +145,18 @@
  */
 import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
+import {
+  decodeTraceMetricId,
+  decodeTraceScopeId,
+  decodeTraceSiteId,
+  makeTraceRef,
+  type CanvasTraceRecorder,
+  type CausalContextStore,
+  type CompactFrameContextV2,
+  type CommittedFrameContext,
+  type TraceRef,
+  type TraceRefV2,
+} from '@repo/renderer/render-core/trace';
 import type { NativeRenderCoreHost } from '@repo/product/platform';
 import { NativeInvokeQueue, type NativeInvoke } from './render-core/NativeInvokeQueue';
 import {
@@ -172,6 +184,39 @@ export interface TauriHostOptions {
   onReady?: () => void;
   /** Called once when IPC hard-fails so the product can surface a fatal renderer state. */
   onHostDead?: (reason: string) => void;
+  /** Development-only causal recorder; inert unless paired with `causalContexts`. */
+  traceRecorder?: CanvasTraceRecorder;
+  /** Development-only synchronous causal envelope stack. */
+  causalContexts?: CausalContextStore;
+}
+
+function toWireRef(ref: TraceRef): TraceRefV2 {
+  return {
+    producerId: ref.producerId as TraceRefV2['producerId'],
+    producerSeq: ref.producerSeq,
+  };
+}
+
+function toWireContext(context: CommittedFrameContext): CompactFrameContextV2 {
+  return {
+    commitRef: toWireRef(context.commitRef),
+    ...(context.causeRef === undefined
+      ? {}
+      : { causeRef: toWireRef(context.causeRef) }),
+    ...(context.sceneRevision === undefined
+      ? {}
+      : { sceneRevision: context.sceneRevision }),
+    ...(context.viewportRevision === undefined
+      ? {}
+      : { viewportRevision: context.viewportRevision }),
+    ...(context.inputSeq === undefined ? {} : { inputSeq: context.inputSeq }),
+    ...(context.gestureSeq === undefined
+      ? {}
+      : { gestureSeq: context.gestureSeq }),
+    ...(context.scenarioStepSeq === undefined
+      ? {}
+      : { scenarioStepSeq: context.scenarioStepSeq }),
+  };
 }
 
 function errMessage(err: unknown): string {
@@ -207,14 +252,58 @@ function coalesceKey(cmd: string): string | null {
 export function createTauriRenderCoreHost(
   opts: TauriHostOptions,
 ): NativeRenderCoreHost {
-  const { invoke, onReady, onHostDead } = opts;
+  const { invoke, onReady, onHostDead, traceRecorder, causalContexts } = opts;
+  const activeTrace =
+    import.meta.env.DEV &&
+    traceRecorder !== undefined &&
+    causalContexts !== undefined
+      ? { recorder: traceRecorder, contexts: causalContexts }
+      : null;
 
   let dead = false;
   let disposed = false;
   let ready = false;
   const hostClosed = Symbol('host closed');
 
-  const invokeQueue = new NativeInvokeQueue(invoke, coalesceKey);
+  const invokeQueue = new NativeInvokeQueue(
+    invoke,
+    coalesceKey,
+    activeTrace !== null
+      ? (event) => {
+          const causeRef = makeTraceRef(
+            event.surviving.producerId,
+            event.surviving.producerSeq,
+          );
+          activeTrace.recorder.record({
+            kind: 'canvas-event',
+            priority: 'correctness',
+            scopeId: decodeTraceScopeId(2),
+            siteId: decodeTraceSiteId(4),
+            action: 'drop',
+            subject: 'queue',
+            reason: 'queue-coalesced',
+            causeRef,
+            facts: [
+              ...event.superseded.map((ref) => ({
+                kind: 'ref' as const,
+                metricId: decodeTraceMetricId(1),
+                value: makeTraceRef(ref.producerId, ref.producerSeq),
+              })),
+              {
+                kind: 'number',
+                metricId: decodeTraceMetricId(2),
+                value: event.supersededTotal,
+              },
+              {
+                kind: 'number',
+                metricId: decodeTraceMetricId(3),
+                value: event.supersededDigest,
+              },
+            ],
+          });
+        }
+      : undefined,
+  );
   const orderedInvoke = invokeQueue.invoke.bind(invokeQueue);
 
   function isHostAlive(): boolean {
@@ -287,11 +376,49 @@ export function createTauriRenderCoreHost(
     const frameKey = frameRecords.every((record) => record.tag === FRAME_RECORD.SET_VIEWPORT)
       ? 'frame_commit:viewport'
       : null;
-    const body = encodeFrame(frameRecords);
+    const committed = activeTrace !== null
+      ? activeTrace.contexts.commit(activeTrace.recorder)
+      : null;
+    const encoded = encodeFrame(
+      frameRecords,
+      committed === null ? undefined : toWireContext(committed),
+    );
+    if (committed !== null) {
+      activeTrace?.recorder.record({
+        kind: 'canvas-event',
+        priority: 'correctness',
+        scopeId: decodeTraceScopeId(2),
+        siteId: decodeTraceSiteId(11),
+        action: 'schedule',
+        subject: 'queue',
+        reason: 'manual',
+        causeRef: committed.commitRef,
+        ...(committed.sceneRevision === undefined
+          ? {}
+          : { sceneRevision: committed.sceneRevision }),
+        ...(committed.viewportRevision === undefined
+          ? {}
+          : { viewportRevision: committed.viewportRevision }),
+        ...(committed.inputSeq === undefined
+          ? {}
+          : { inputSeq: committed.inputSeq }),
+        ...(committed.gestureSeq === undefined
+          ? {}
+          : { gestureSeq: committed.gestureSeq }),
+        ...(committed.scenarioStepSeq === undefined
+          ? {}
+          : { scenarioStepSeq: committed.scenarioStepSeq }),
+      });
+    }
     const resolvers = pendingFrameDeltas;
     frameRecords = [];
     pendingFrameDeltas = [];
-    void orderedInvoke('frame_commit', body, frameKey).then(
+    void orderedInvoke(
+      'frame_commit',
+      encoded.bytes,
+      frameKey,
+      encoded.commitRef ?? undefined,
+    ).then(
       (r) => {
         if (!isHostAlive()) {
           for (const resolve of resolvers) resolve(0);

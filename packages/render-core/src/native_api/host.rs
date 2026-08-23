@@ -12,7 +12,9 @@ use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
 };
 use crate::render::Viewport;
+use crate::trace::NativeTraceRuntime;
 
+use super::frame_commit;
 use super::frame_target::FrameTarget;
 use super::messages::{Msg, PdfExportOutcome, Reply};
 use super::r#loop::run_thread;
@@ -217,7 +219,18 @@ impl RenderHost {
     where
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
-        Self::spawn_inner(build, config, None)
+        Self::spawn_inner(build, config, None, None)
+    }
+
+    pub fn spawn_with_trace<F>(
+        build: F,
+        config: HostConfig,
+        trace: NativeTraceRuntime,
+    ) -> Result<RenderHost, SpawnError>
+    where
+        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
+    {
+        Self::spawn_inner(build, config, Some(trace), None)
     }
 
     #[cfg(feature = "test-seams")]
@@ -231,12 +244,13 @@ impl RenderHost {
     {
         let hook: Arc<dyn Fn() + Send + Sync> =
             Arc::new(move || gate.block_after_registration());
-        Self::spawn_inner(build, config, Some(hook))
+        Self::spawn_inner(build, config, None, Some(hook))
     }
 
     fn spawn_inner<F>(
         build: F,
         config: HostConfig,
+        trace: Option<NativeTraceRuntime>,
         registration_ack: RegistrationAckHook,
     ) -> Result<RenderHost, SpawnError>
     where
@@ -292,6 +306,7 @@ impl RenderHost {
                     registration_ack,
                     rx,
                     Arc::clone(&thread_control),
+                    trace,
                 );
                 let mut control = control_state(&thread_control);
                 control.thread_alive = false;
@@ -373,7 +388,15 @@ impl RenderHost {
     }
 
     pub fn frame_commit(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
-        self.request(|reply| Msg::FrameCommit { buf, reply })
+        let context = match frame_commit::decode_frame(&buf) {
+            Ok(decoded) => decoded.context,
+            Err(code) => return Ok(code),
+        };
+        self.request(|reply| Msg::FrameCommit {
+            buf,
+            context,
+            reply,
+        })
     }
 
     pub fn register_asset(&self, id: u32, bytes: Vec<u8>) -> Result<(), HostDead> {
