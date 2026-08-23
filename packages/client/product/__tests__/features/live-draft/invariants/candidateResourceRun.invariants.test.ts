@@ -61,6 +61,9 @@ describe('candidate resource run properties', () => {
       const preparer = createCandidateResourcePreparer({
         ensureResident,
         findByDigest,
+        findCanonicalDigest: (_family, _weight, italic) =>
+          digests[italic ? 1 : 0]!,
+        subscribeCanonicalRegistrations: () => () => {},
       });
       const controller = new AbortController();
       const unique = new Set<number>();

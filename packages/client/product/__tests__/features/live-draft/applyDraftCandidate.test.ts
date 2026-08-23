@@ -290,6 +290,7 @@ async function preparedResourceFixture(
       resolutions: manifest.blobs.length,
       ...inspectPreparedCandidateResourceStore(store),
     }),
+    subscribeInvalidated: () => () => {},
     dispose: () => disposePreparedCandidateResourceStore(store),
   };
 }
@@ -726,10 +727,31 @@ describe('applyDraftCandidate', () => {
       const preparedResources = await createCandidateResourcePreparer({
         ensureResident: async () => {},
         findByDigest,
+        findCanonicalDigest: () => digest,
+        subscribeCanonicalRegistrations: () => () => {},
       }).prepare(descriptorManifest, {
         page,
         signal: new AbortController().signal,
       });
+
+      const sameLengthCorruption = bytes.slice();
+      sameLengthCorruption[sameLengthCorruption.byteLength - 1] ^= 0xff;
+      const fontBodies = doc.ydoc.getMap<Uint8Array>('fontBodies');
+      fontBodies.set(digest, sameLengthCorruption);
+
+      await expect(
+        applyPreparedDraftCandidate({
+          doc,
+          page,
+          candidate: candidate({
+            resources: descriptorManifest,
+            operations: [insertRoot('draft:root'), insertRoot('draft:root')],
+          }),
+          placement: placementAt(0),
+          preparedResources,
+        }),
+      ).rejects.toThrow('Duplicate node id "draft:root"');
+      expect(fontBodies.get(digest)).toBe(sameLengthCorruption);
 
       await applyPreparedDraftCandidate({
         doc,
@@ -740,6 +762,8 @@ describe('applyDraftCandidate', () => {
       });
 
       expect(findByDigest).toHaveBeenCalledOnce();
+      expect(fontBodies.get(digest)).not.toBe(sameLengthCorruption);
+      expect(fontBodies.get(digest)).toEqual(bytes);
       expect(doc.getFont('inter-400-normal')?.bytes).toEqual(bytes);
       expect(doc.getFont('inter-700-normal')?.bytes).toEqual(bytes);
       preparedResources.dispose();
@@ -780,6 +804,8 @@ describe('applyDraftCandidate', () => {
       const preparedResources = await createCandidateResourcePreparer({
         ensureResident: async () => {},
         findByDigest: () => ({ digest, buffer: exact.buffer }),
+        findCanonicalDigest: () => digest,
+        subscribeCanonicalRegistrations: () => () => {},
       }).prepare(descriptorManifest, {
         page,
         signal: new AbortController().signal,
@@ -830,6 +856,8 @@ describe('applyDraftCandidate', () => {
         createCandidateResourcePreparer({
           ensureResident: async () => {},
           findByDigest: () => null,
+          findCanonicalDigest: () => digest,
+          subscribeCanonicalRegistrations: () => () => {},
         }).prepare(descriptorManifest, {
           page,
           signal: new AbortController().signal,

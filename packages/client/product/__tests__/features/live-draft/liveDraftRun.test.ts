@@ -49,6 +49,8 @@ const EMPTY_RESOURCE_BUNDLE = createCandidateResourceManifest({
 const projectionResourcePreparer = createCandidateResourcePreparer({
   ensureResident: async () => {},
   findByDigest: () => null,
+  findCanonicalDigest: () => null,
+  subscribeCanonicalRegistrations: () => () => {},
 });
 
 function disposablePreparedResources(): PreparedCandidateResourcesV1 {
@@ -64,6 +66,7 @@ function disposablePreparedResources(): PreparedCandidateResourcesV1 {
       ownershipCopies: 0,
       uniqueDigests: 0,
     }),
+    subscribeInvalidated: () => () => {},
     dispose: vi.fn(),
   };
 }

@@ -52,12 +52,28 @@ export interface CandidateResourceSourceV1 {
   findByDigest(
     digest: CandidateResourceDigestV1,
   ): CandidateResidentResourceV1 | null;
+  findCanonicalDigest(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): CandidateResourceDigestV1 | null;
+  subscribeCanonicalRegistrations(
+    listener: (
+      entry: Readonly<{
+        family: string;
+        weight: number;
+        italic: boolean;
+        digest: CandidateResourceDigestV1;
+      }>,
+    ) => void,
+  ): () => void;
 }
 
 export interface PreparedCandidateResourcesV1 {
   readonly manifestHash: string;
   materialize(snapshot: unknown): PreparedCandidateImmutableResourceContext;
   metrics(): CandidateResourcePreparationMetricsV1;
+  subscribeInvalidated(listener: () => void): () => void;
   dispose(): void;
 }
 
@@ -101,10 +117,19 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
 export function createCandidateResourcePreparer(
   source: CandidateResourceSourceV1,
 ): CandidateResourcePreparerV1 {
+  interface PreparedIdentity {
+    readonly bindings: ReadonlyMap<string, CandidateResourceDigestV1>;
+    readonly listeners: Set<() => void>;
+    invalidated: boolean;
+    released: boolean;
+    revokeContexts: () => void;
+  }
+
   interface RunState {
     readonly signal: AbortSignal;
     readonly bodies: Map<CandidateResourceDigestV1, Promise<void>>;
     readonly store: PreparedCandidateResourceStoreV1;
+    readonly identities: Set<PreparedIdentity>;
     ensureResident: Promise<void> | null;
     residencyLoads: number;
     resolutions: number;
@@ -112,6 +137,7 @@ export function createCandidateResourcePreparer(
     preparations: number;
     leases: number;
     disposed: boolean;
+    unsubscribeCanonical: () => void;
     readonly abort: () => void;
   }
 
@@ -123,8 +149,26 @@ export function createCandidateResourcePreparer(
     run.bodies.clear();
     run.finalStoreMetrics = inspectPreparedCandidateResourceStore(run.store);
     disposePreparedCandidateResourceStore(run.store);
+    run.unsubscribeCanonical();
+    run.unsubscribeCanonical = () => {};
+    for (const identity of run.identities) {
+      identity.invalidated = true;
+      identity.released = true;
+      identity.revokeContexts();
+      for (const listener of [...identity.listeners]) listener();
+      identity.listeners.clear();
+    }
+    run.identities.clear();
     run.signal.removeEventListener('abort', run.abort);
     runs.delete(run.signal);
+  };
+
+  const releaseIdentity = (run: RunState, identity: PreparedIdentity): void => {
+    if (identity.released) return;
+    identity.released = true;
+    run.identities.delete(identity);
+    run.leases -= 1;
+    if (run.leases === 0 && run.preparations === 0) disposeRun(run);
   };
 
   const runFor = (signal: AbortSignal): RunState => {
@@ -134,6 +178,7 @@ export function createCandidateResourcePreparer(
       signal,
       bodies: new Map(),
       store: createPreparedCandidateResourceStore(),
+      identities: new Set(),
       ensureResident: null,
       residencyLoads: 0,
       resolutions: 0,
@@ -141,11 +186,80 @@ export function createCandidateResourcePreparer(
       preparations: 0,
       leases: 0,
       disposed: false,
+      unsubscribeCanonical: () => {},
       abort: () => disposeRun(run),
     };
+    run.unsubscribeCanonical = source.subscribeCanonicalRegistrations(
+      (entry) => {
+        if (run.disposed) return;
+        const key = `${entry.family}|${entry.weight}|${entry.italic ? 'italic' : 'normal'}`;
+        for (const identity of [...run.identities]) {
+          const expected = identity.bindings.get(key);
+          if (
+            identity.invalidated ||
+            expected === undefined ||
+            expected === entry.digest
+          ) {
+            continue;
+          }
+          identity.invalidated = true;
+          identity.revokeContexts();
+          for (const listener of [...identity.listeners]) listener();
+          identity.listeners.clear();
+          releaseIdentity(run, identity);
+        }
+      },
+    );
     signal.addEventListener('abort', run.abort, { once: true });
     runs.set(signal, run);
     return run;
+  };
+
+  const assertRunUsable = (run: RunState): void => {
+    if (run.disposed) {
+      throw new CandidateResourcePreparationError(
+        'disposed',
+        'Prepared candidate resources have been disposed',
+      );
+    }
+  };
+
+  const canonicalBindingsFor = (
+    manifest: CandidateResourceManifestV1,
+  ): ReadonlyMap<string, CandidateResourceDigestV1> => {
+    const bindings = new Map<string, CandidateResourceDigestV1>();
+    for (const font of manifest.fonts) {
+      const key = `${font.family}|${font.weight}|${font.style}`;
+      const expected = bindings.get(key);
+      if (expected !== undefined && expected !== font.blobDigest) {
+        throw new CandidateResourcePreparationError(
+          'corrupt',
+          `Candidate font tuple ${key} names conflicting digests`,
+          font.blobDigest,
+        );
+      }
+      bindings.set(key, font.blobDigest);
+    }
+    return bindings;
+  };
+
+  const verifyCanonicalFonts = (
+    manifest: CandidateResourceManifestV1,
+  ): void => {
+    for (const font of manifest.fonts) {
+      const actual = source.findCanonicalDigest(
+        font.family,
+        font.weight,
+        font.style === 'italic',
+      );
+      if (actual !== font.blobDigest) {
+        throw new CandidateResourcePreparationError(
+          'corrupt',
+          `Candidate font ${font.id} is not the active canonical face`,
+          font.blobDigest,
+        );
+      }
+    }
   };
 
   const resolveBody = (
@@ -214,13 +328,17 @@ export function createCandidateResourcePreparer(
     ) {
       cancelled(signal);
       const manifest = parseManifest(manifestValue);
+      const canonicalBindings = canonicalBindingsFor(manifest);
       const run = runFor(signal);
       run.preparations += 1;
       try {
+        assertRunUsable(run);
         for (const descriptor of manifest.blobs) {
           cancelled(signal);
           await resolveBody(run, descriptor, page);
         }
+        assertRunUsable(run);
+        verifyCanonicalFonts(manifest);
         cancelled(signal);
         run.leases += 1;
       } finally {
@@ -229,21 +347,43 @@ export function createCandidateResourcePreparer(
       }
 
       let disposed = false;
+      const preparedInvalidationListeners = new Set<() => void>();
       const contexts = new Map<
         string,
         PreparedCandidateImmutableResourceContext
       >();
+      const revokeContexts = () => {
+        for (const context of contexts.values()) {
+          disposePreparedCandidateImmutableResourceContext(context);
+        }
+        contexts.clear();
+      };
+      const identity: PreparedIdentity = {
+        bindings: canonicalBindings,
+        listeners: preparedInvalidationListeners,
+        invalidated: false,
+        released: false,
+        revokeContexts,
+      };
+      run.identities.add(identity);
       const manifestHash = hashCandidateResourceManifest(manifest);
 
       return Object.freeze({
         manifestHash,
         materialize(snapshot: unknown) {
+          if (identity.invalidated) {
+            throw new CandidateResourcePreparationError(
+              'corrupt',
+              'Prepared candidate font identity was invalidated',
+            );
+          }
           if (disposed) {
             throw new CandidateResourcePreparationError(
               'disposed',
               'Prepared candidate resources have been disposed',
             );
           }
+          assertRunUsable(run);
           const key = hashNativeSceneSnapshot(snapshot);
           const existing = contexts.get(key);
           if (existing !== undefined) return existing;
@@ -265,15 +405,21 @@ export function createCandidateResourcePreparer(
             ...storage,
           });
         },
+        subscribeInvalidated(listener: () => void) {
+          if (identity.invalidated) {
+            listener();
+            return () => {};
+          }
+          assertRunUsable(run);
+          preparedInvalidationListeners.add(listener);
+          return () => preparedInvalidationListeners.delete(listener);
+        },
         dispose() {
           if (disposed) return;
           disposed = true;
-          for (const context of contexts.values()) {
-            disposePreparedCandidateImmutableResourceContext(context);
-          }
-          contexts.clear();
-          run.leases -= 1;
-          if (run.leases === 0) disposeRun(run);
+          revokeContexts();
+          preparedInvalidationListeners.clear();
+          releaseIdentity(run, identity);
         },
       }) satisfies PreparedCandidateResourcesV1;
     },

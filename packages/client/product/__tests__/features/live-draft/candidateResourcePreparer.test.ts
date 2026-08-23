@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CandidateResourcePreparationError,
   createCandidateResourcePreparer,
+  type CandidateResourceSourceV1,
 } from '@/features/live-draft/candidateResourcePreparer';
 
 const upright = new Uint8Array([0, 1, 0, 0, 11]);
@@ -13,6 +14,48 @@ const digest = (bytes: Uint8Array): `sha256:${string}` =>
 const UPRIGHT_DIGEST = digest(upright);
 const ITALIC_DIGEST = digest(italic);
 const MISSING_DIGEST = `sha256:${'f'.repeat(64)}` as const;
+
+function canonicalFontAuthority(initial = manifest().fonts) {
+  const bindings = new Map(
+    initial.map((font) => [
+      `${font.family}|${font.weight}|${font.style}`,
+      font.blobDigest,
+    ]),
+  );
+  const listeners = new Set<
+    (entry: {
+      family: string;
+      weight: number;
+      italic: boolean;
+      digest: `sha256:${string}`;
+    }) => void
+  >();
+  const subscribeCanonicalRegistrations = vi.fn((listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  });
+  return {
+    findCanonicalDigest: (family: string, weight: number, italic: boolean) =>
+      bindings.get(`${family}|${weight}|${italic ? 'italic' : 'normal'}`) ??
+      null,
+    subscribeCanonicalRegistrations,
+    register(
+      family: string,
+      weight: number,
+      italic: boolean,
+      nextDigest: `sha256:${string}`,
+    ) {
+      bindings.set(
+        `${family}|${weight}|${italic ? 'italic' : 'normal'}`,
+        nextDigest,
+      );
+      for (const listener of [...listeners]) {
+        listener({ family, weight, italic, digest: nextDigest });
+      }
+    },
+    listenerCount: () => listeners.size,
+  };
+}
 
 function manifest() {
   return createCandidateResourceManifest({
@@ -49,6 +92,18 @@ function manifest() {
   });
 }
 
+function createTestPreparer(
+  source: Pick<CandidateResourceSourceV1, 'ensureResident' | 'findByDigest'> &
+    Partial<CandidateResourceSourceV1>,
+) {
+  const authority = canonicalFontAuthority();
+  return createCandidateResourcePreparer({
+    findCanonicalDigest: authority.findCanonicalDigest,
+    subscribeCanonicalRegistrations: authority.subscribeCanonicalRegistrations,
+    ...source,
+  });
+}
+
 describe('candidate resource preparer', () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -71,7 +126,7 @@ describe('candidate resource preparer', () => {
         return { digest: ITALIC_DIGEST, buffer: italic.buffer };
       return null;
     });
-    const preparer = createCandidateResourcePreparer({
+    const preparer = createTestPreparer({
       ensureResident,
       findByDigest,
     });
@@ -109,7 +164,7 @@ describe('candidate resource preparer', () => {
 
   it('reports invalid, unavailable, mismatched, and cancelled preparation as typed failures', async () => {
     const page = { sceneGraph: {} } as never;
-    const invalid = createCandidateResourcePreparer({
+    const invalid = createTestPreparer({
       ensureResident: async () => {},
       findByDigest: () => null,
     });
@@ -120,7 +175,7 @@ describe('candidate resource preparer', () => {
       ),
     ).rejects.toEqual(expect.objectContaining({ code: 'invalid-manifest' }));
 
-    const unavailable = createCandidateResourcePreparer({
+    const unavailable = createTestPreparer({
       ensureResident: async () => {},
       findByDigest: () => null,
     });
@@ -131,7 +186,7 @@ describe('candidate resource preparer', () => {
       }),
     ).rejects.toEqual(expect.objectContaining({ code: 'unavailable' }));
 
-    const mismatched = createCandidateResourcePreparer({
+    const mismatched = createTestPreparer({
       ensureResident: async () => {},
       findByDigest: () => ({
         digest: `sha256:${'f'.repeat(64)}`,
@@ -147,7 +202,7 @@ describe('candidate resource preparer', () => {
 
     const sameLengthCorruption = upright.slice();
     sameLengthCorruption[0] ^= 0xff;
-    const corrupted = createCandidateResourcePreparer({
+    const corrupted = createTestPreparer({
       ensureResident: async () => {},
       findByDigest: (requested) => ({
         digest: requested,
@@ -185,7 +240,7 @@ describe('candidate resource preparer', () => {
         ? { digest: UPRIGHT_DIGEST, buffer: upright.buffer }
         : { digest: ITALIC_DIGEST, buffer: italic.buffer },
     );
-    const preparer = createCandidateResourcePreparer({
+    const preparer = createTestPreparer({
       ensureResident,
       findByDigest,
     });
@@ -217,7 +272,7 @@ describe('candidate resource preparer', () => {
 
     let available = false;
     const retryEnsureResident = vi.fn(async () => {});
-    const retry = createCandidateResourcePreparer({
+    const retry = createTestPreparer({
       ensureResident: retryEnsureResident,
       findByDigest: (value) => {
         if (!available) return null;
@@ -241,7 +296,7 @@ describe('candidate resource preparer', () => {
     const residency = new Promise<void>((resolve) => {
       releaseResidency = resolve;
     });
-    const preparer = createCandidateResourcePreparer({
+    const preparer = createTestPreparer({
       ensureResident: () => residency,
       findByDigest: (value) => {
         if (value === UPRIGHT_DIGEST)
@@ -290,5 +345,149 @@ describe('candidate resource preparer', () => {
       uniqueDigests: 2,
     });
     successful.dispose();
+  });
+
+  it('pins canonical face identity until the last run lease is disposed', async () => {
+    const authority = canonicalFontAuthority();
+    const preparer = createTestPreparer({
+      ensureResident: async () => {},
+      findByDigest: (value) =>
+        value === UPRIGHT_DIGEST
+          ? { digest: value, buffer: upright.buffer }
+          : { digest: value, buffer: italic.buffer },
+      findCanonicalDigest: authority.findCanonicalDigest,
+      subscribeCanonicalRegistrations:
+        authority.subscribeCanonicalRegistrations,
+    });
+    const controller = new AbortController();
+    const prepared = await preparer.prepare(manifest(), {
+      page: { sceneGraph: {} } as never,
+      signal: controller.signal,
+    });
+    const invalidated = vi.fn();
+    prepared.subscribeInvalidated(invalidated);
+
+    authority.register('Other', 400, false, MISSING_DIGEST);
+    authority.register('Inter', 400, false, UPRIGHT_DIGEST);
+    expect(invalidated).not.toHaveBeenCalled();
+    expect(() =>
+      prepared.materialize({ schemaVersion: 4, nodes: [], rootIds: [] }),
+    ).not.toThrow();
+
+    authority.register('Inter', 400, false, MISSING_DIGEST);
+    expect(invalidated).toHaveBeenCalledOnce();
+    expect(() =>
+      prepared.materialize({ schemaVersion: 4, nodes: [], rootIds: [] }),
+    ).toThrow(/invalidated/);
+    expect(authority.listenerCount()).toBe(0);
+
+    prepared.dispose();
+    expect(authority.listenerCount()).toBe(0);
+  });
+
+  it('rejects a manifest whose tuple is not the active canonical face and cleans a failed run listener', async () => {
+    const authority = canonicalFontAuthority();
+    authority.register('Inter', 700, true, MISSING_DIGEST);
+    const preparer = createTestPreparer({
+      ensureResident: async () => {},
+      findByDigest: (value) =>
+        value === UPRIGHT_DIGEST
+          ? { digest: value, buffer: upright.buffer }
+          : { digest: value, buffer: italic.buffer },
+      findCanonicalDigest: authority.findCanonicalDigest,
+      subscribeCanonicalRegistrations:
+        authority.subscribeCanonicalRegistrations,
+    });
+
+    await expect(
+      preparer.prepare(manifest(), {
+        page: { sceneGraph: {} } as never,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'corrupt' });
+    expect(authority.listenerCount()).toBe(0);
+  });
+
+  it('detaches a lease-free run when residency rejects, then creates a fresh retry run', async () => {
+    const authority = canonicalFontAuthority();
+    let attempt = 0;
+    const ensureResident = vi.fn(async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Error('registry load failed');
+    });
+    const preparer = createCandidateResourcePreparer({
+      ensureResident,
+      findByDigest: (value) =>
+        value === UPRIGHT_DIGEST
+          ? { digest: value, buffer: upright.buffer }
+          : { digest: value, buffer: italic.buffer },
+      findCanonicalDigest: authority.findCanonicalDigest,
+      subscribeCanonicalRegistrations:
+        authority.subscribeCanonicalRegistrations,
+    });
+    const options = {
+      page: { sceneGraph: {} } as never,
+      signal: new AbortController().signal,
+    };
+
+    await expect(preparer.prepare(manifest(), options)).rejects.toThrow(
+      'registry load failed',
+    );
+    expect(authority.listenerCount()).toBe(0);
+    const recovered = await preparer.prepare(manifest(), options);
+    expect(ensureResident).toHaveBeenCalledTimes(2);
+    expect(authority.listenerCount()).toBe(1);
+    recovered.dispose();
+    expect(authority.listenerCount()).toBe(0);
+  });
+
+  it('scopes canonical invalidation to prepared leases that use the rotated tuple', async () => {
+    const authority = canonicalFontAuthority();
+    const preparer = createCandidateResourcePreparer({
+      ensureResident: async () => {},
+      findByDigest: (value) =>
+        value === UPRIGHT_DIGEST
+          ? { digest: value, buffer: upright.buffer }
+          : { digest: value, buffer: italic.buffer },
+      findCanonicalDigest: authority.findCanonicalDigest,
+      subscribeCanonicalRegistrations:
+        authority.subscribeCanonicalRegistrations,
+    });
+    const full = manifest();
+    const uprightOnly = createCandidateResourceManifest({
+      ...full,
+      blobs: full.blobs.filter(({ digest }) => digest === UPRIGHT_DIGEST),
+      fonts: full.fonts.filter(
+        ({ weight, style }) => weight === 400 && style === 'normal',
+      ),
+    });
+    const italicOnly = createCandidateResourceManifest({
+      ...full,
+      blobs: full.blobs.filter(({ digest }) => digest === ITALIC_DIGEST),
+      fonts: full.fonts.filter(
+        ({ weight, style }) => weight === 700 && style === 'italic',
+      ),
+    });
+    const options = {
+      page: { sceneGraph: {} } as never,
+      signal: new AbortController().signal,
+    };
+    const oldLease = await preparer.prepare(uprightOnly, options);
+    const currentLease = await preparer.prepare(italicOnly, options);
+    const oldInvalidated = vi.fn();
+    const currentInvalidated = vi.fn();
+    oldLease.subscribeInvalidated(oldInvalidated);
+    currentLease.subscribeInvalidated(currentInvalidated);
+
+    authority.register('Inter', 400, false, MISSING_DIGEST);
+    expect(oldInvalidated).toHaveBeenCalledOnce();
+    expect(currentInvalidated).not.toHaveBeenCalled();
+    expect(() =>
+      currentLease.materialize({ schemaVersion: 4, nodes: [], rootIds: [] }),
+    ).not.toThrow();
+
+    oldLease.dispose();
+    currentLease.dispose();
+    expect(authority.listenerCount()).toBe(0);
   });
 });
