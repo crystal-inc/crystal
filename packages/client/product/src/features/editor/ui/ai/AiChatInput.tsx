@@ -58,7 +58,7 @@ export function AiChatInput({
               <AiAttachmentPreview
                 key={attachment.id}
                 attachment={attachment}
-                removable
+                removable={Boolean(onRemoveAttachment)}
                 onRemove={onRemoveAttachment}
               />
             ))}
@@ -81,7 +81,9 @@ export function AiChatInput({
             event.preventDefault();
             submit();
           }}
-          className='min-h-0 flex-1 w-full resize-none bg-transparent pb-10 pl-10 pr-10 text-title text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
+          className={`min-h-0 flex-1 w-full resize-none bg-transparent pb-10 pr-10 text-title text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60 ${
+            onAddAttachments ? 'pl-10' : ''
+          }`}
         />
       </div>
       {onAddAttachments ? (
@@ -92,7 +94,7 @@ export function AiChatInput({
             title='Add attachments'
             disabled={disabled}
             onClick={onAddAttachments}
-            className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F] disabled:cursor-not-allowed disabled:opacity-50'
+            className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50'
           >
             <Attachment aria-hidden='true' size={16} strokeWidth={1.7} />
           </button>
