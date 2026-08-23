@@ -86,7 +86,7 @@ function validateSchema(): void {
     assert(!siteKeys.has(site.key), `site key ${site.key} is duplicated`);
     siteIds.add(site.id); siteKeys.add(site.key);
     assert(site.path.length > 0, `site ${site.key} path is invalid`);
-    assert(!/^[A-Za-z]:[\\/]/.test(site.path), `site ${site.key} path must be repository-relative, not drive-absolute`);
+    assert(!/^[A-Za-z]:/.test(site.path), `site ${site.key} path must be repository-relative, not drive-prefixed`);
     assert(!site.path.startsWith('\\\\') && !site.path.startsWith('//'), `site ${site.key} path must be repository-relative, not UNC`);
     assert(!site.path.includes('\\'), `site ${site.key} path must be repository-relative and use forward slashes`);
     assert(!site.path.startsWith('/'), `site ${site.key} path must be repository-relative, not absolute`);
