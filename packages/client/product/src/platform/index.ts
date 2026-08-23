@@ -1,6 +1,7 @@
 export type {
   ClientHost,
   FileHost,
+  LocalFileReference,
   NativeRenderCoreHost,
   NavigationHost,
   RendererHost,

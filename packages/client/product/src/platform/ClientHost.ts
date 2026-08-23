@@ -6,6 +6,12 @@ import type {
 
 export type SaveResult = 'saved' | 'cancelled' | 'failed';
 
+export interface LocalFileReference {
+  readonly path: string;
+  readonly name: string;
+  readonly previewUrl?: string;
+}
+
 export interface NavigationHost {
   currentPath(): string;
   push(path: string): void;
@@ -22,6 +28,7 @@ export interface FileHost {
     filename: string,
     mimeType: string,
   ): Promise<SaveResult>;
+  pickLocalFiles?(): Promise<readonly LocalFileReference[]>;
 }
 
 export type ToolbarGlassRole = 'bar' | 'selection' | 'auxiliary' | 'tabBlur';

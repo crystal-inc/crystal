@@ -1,17 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { invoke } from '@tauri-apps/api/core';
-import { save } from '@tauri-apps/plugin-dialog';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createNativeHost } from '../../src/host/createNativeHost';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-vi.mock('@tauri-apps/plugin-dialog', () => ({ save: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({
+  convertFileSrc: vi.fn((path: string) => 'asset://' + path),
+  invoke: vi.fn(),
+}));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn() }));
 
 describe('createNativeHost', () => {
   beforeEach(() => {
     vi.mocked(invoke).mockReset();
+    vi.mocked(convertFileSrc).mockReset();
+    vi.mocked(convertFileSrc).mockImplementation((path: string) => 'asset://' + path);
+    vi.mocked(open).mockReset();
     vi.mocked(save).mockReset();
     vi.mocked(writeFile).mockReset();
     window.history.replaceState(null, '', '/');
@@ -89,6 +95,35 @@ describe('createNativeHost', () => {
     await expect(host.files.save('hello', 'export.txt', 'text/plain')).resolves.toBe('saved');
     expect(save).toHaveBeenCalledWith({ defaultPath: 'export.txt' });
     expect(writeFile).toHaveBeenCalledWith('/tmp/export.txt', new TextEncoder().encode('hello'));
+  });
+
+  it('returns local references from the native picker', async () => {
+    vi.mocked(open).mockResolvedValue([
+      '/Users/example/mockup.png',
+      '/Users/example/notes.md',
+    ]);
+
+    await expect(createNativeHost().files.pickLocalFiles?.()).resolves.toEqual([
+      {
+        path: '/Users/example/mockup.png',
+        name: 'mockup.png',
+        previewUrl: 'asset:///Users/example/mockup.png',
+      },
+      {
+        path: '/Users/example/notes.md',
+        name: 'notes.md',
+        previewUrl: 'asset:///Users/example/notes.md',
+      },
+    ]);
+    expect(open).toHaveBeenCalledWith({
+      multiple: true,
+      directory: false,
+    });
+  });
+
+  it('returns no references when selection is cancelled', async () => {
+    vi.mocked(open).mockResolvedValue(null);
+    await expect(createNativeHost().files.pickLocalFiles?.()).resolves.toEqual([]);
   });
 
   it('uses webview history for product paths', () => {
