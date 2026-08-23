@@ -163,6 +163,7 @@ describe('profiler trace v2 schema', () => {
     ['POSIX traversal', '../secret.ts'],
     ['Windows backslash traversal', '..\\secret.ts'],
     ['Windows drive-absolute path', 'C:\\Users\\me\\file.ts'],
+    ['Windows drive-relative path', 'C:relative.ts'],
     ['Windows UNC path', '\\\\server\\share\\file.ts'],
   ])('rejects %s source-site paths', (_label, path) => {
     expectSchemaFailure((schema) => {
