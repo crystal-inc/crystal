@@ -205,16 +205,39 @@ export function makeTraceRef(
 }
 
 export function decodeTraceRef(value: unknown): TraceRef {
-  if (typeof value !== 'object' || value === null) {
-    throw new TypeError('trace ref must be an object');
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    Object.getPrototypeOf(value) !== Object.prototype
+  ) {
+    throw new TypeError('trace ref must be an ordinary plain object');
   }
-  const candidate = value as {
-    readonly producerId?: unknown;
-    readonly producerSeq?: unknown;
-  };
+
+  const ownKeys = Reflect.ownKeys(value);
+  if (
+    ownKeys.length !== 2 ||
+    !ownKeys.includes('producerId') ||
+    !ownKeys.includes('producerSeq')
+  ) {
+    throw new TypeError(
+      'trace ref must contain exactly producerId and producerSeq',
+    );
+  }
+  const producerId = Object.getOwnPropertyDescriptor(value, 'producerId');
+  const producerSeq = Object.getOwnPropertyDescriptor(value, 'producerSeq');
+  if (
+    producerId === undefined ||
+    producerSeq === undefined ||
+    !producerId.enumerable ||
+    !producerSeq.enumerable ||
+    !('value' in producerId) ||
+    !('value' in producerSeq)
+  ) {
+    throw new TypeError('trace ref fields must be enumerable data properties');
+  }
   return makeTraceRef(
-    decodeSafeNonNegativeInteger(candidate.producerId, 'producerId'),
-    decodeSafeNonNegativeInteger(candidate.producerSeq, 'producerSeq'),
+    decodeSafeNonNegativeInteger(producerId.value, 'producerId'),
+    decodeSafeNonNegativeInteger(producerSeq.value, 'producerSeq'),
   );
 }
 
