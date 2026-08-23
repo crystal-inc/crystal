@@ -1,10 +1,19 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 import { generateId } from '@repo/shared';
 
+export interface AiAttachmentRef {
+  readonly id: string;
+  readonly path: string;
+  readonly name: string;
+  readonly kind: 'image' | 'file';
+  readonly previewUrl?: string;
+}
+
 export interface AiChatMessage {
   readonly id: string;
   readonly role: 'user' | 'assistant';
   readonly content: string;
+  readonly attachments: ReadonlyArray<AiAttachmentRef>;
 }
 
 export interface AiTask {
@@ -33,7 +42,11 @@ export interface WorkSpaceValue {
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   removeTask(taskId: string): void;
-  recordPrompt(taskId: string, content: string): void;
+  recordPrompt(
+    taskId: string,
+    content: string,
+    attachments?: readonly AiAttachmentRef[],
+  ): void;
 }
 
 interface WorkSpacePanelControls {
@@ -81,6 +94,7 @@ export function useWorkSpaceValue({
           id: `message-${generateId()}`,
           role: 'user',
           content,
+          attachments: [],
         },
       ]);
     },
@@ -142,9 +156,7 @@ export function useWorkSpaceValue({
       if (view.kind !== 'chat' || view.taskId !== taskId) return;
       const fallback = remaining[Math.min(index, remaining.length - 1)];
       setView(
-        fallback
-          ? { kind: 'chat', taskId: fallback.id }
-          : { kind: 'tokens' },
+        fallback ? { kind: 'chat', taskId: fallback.id } : { kind: 'tokens' },
       );
     },
     [tasks, view],
@@ -164,13 +176,18 @@ export function useWorkSpaceValue({
   );
 
   const recordPrompt = useCallback(
-    (taskId: string, content: string) => {
+    (
+      taskId: string,
+      content: string,
+      attachments: readonly AiAttachmentRef[] = [],
+    ) => {
       const nextContent = content.trim();
       if (!nextContent || !tasks.some((task) => task.id === taskId)) return;
       appendMessage(taskId, {
         id: `message-${generateId()}`,
         role: 'user',
         content: nextContent,
+        attachments: attachments.map((item) => ({ ...item })),
       });
     },
     [tasks, appendMessage],

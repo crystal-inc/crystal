@@ -14,11 +14,13 @@ const INITIAL_TASK: AiTask = {
       id: 'message-user',
       role: 'user',
       content: 'Make the toolbar tighter',
+      attachments: [],
     },
     {
       id: 'message-assistant',
       role: 'assistant',
       content: 'I adjusted the spacing.',
+      attachments: [],
     },
   ],
 };
@@ -43,6 +45,7 @@ function Harness({
               id: `message-${current.messages.length + 1}`,
               role: 'user',
               content,
+              attachments: [],
             },
           ],
         }))

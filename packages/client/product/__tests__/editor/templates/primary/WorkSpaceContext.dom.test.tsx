@@ -2,7 +2,17 @@ import { useState } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { useWorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
+import {
+  type AiAttachmentRef,
+  useWorkSpaceValue,
+} from '@/features/editor/templates/primary/WorkSpaceContext';
+
+const ATTACHMENT: AiAttachmentRef = {
+  id: 'attachment-hero',
+  path: '/tmp/hero.png',
+  name: 'hero.png',
+  kind: 'image',
+};
 
 function Harness() {
   const [open, setOpen] = useState(false);
@@ -27,6 +37,12 @@ function Harness() {
       <output aria-label='Latest message'>
         {activeTask?.messages.at(-1)?.content ?? ''}
       </output>
+      <output aria-label='Latest attachment count'>
+        {String(activeTask?.messages.at(-1)?.attachments.length ?? 0)}
+      </output>
+      <output aria-label='Latest attachment name'>
+        {activeTask?.messages.at(-1)?.attachments.at(-1)?.name ?? ''}
+      </output>
       <button type='button' onClick={value.createTask}>
         New task
       </button>
@@ -50,7 +66,9 @@ function Harness() {
       <button
         type='button'
         onClick={() => {
-          if (activeTask) value.recordPrompt(activeTask.id, 'Tighten spacing');
+          if (activeTask) {
+            value.recordPrompt(activeTask.id, 'Tighten spacing', [ATTACHMENT]);
+          }
         }}
       >
         Send
@@ -103,11 +121,18 @@ describe('useWorkSpaceValue', () => {
     // Recording a prompt only appends the user's request; Frontier owns the AI run.
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(screen.getByLabelText('Message count').textContent).toBe('1');
+    expect(screen.getByLabelText('Latest message').textContent).toBe(
+      'Tighten spacing',
+    );
+    expect(screen.getByLabelText('Latest attachment count').textContent).toBe(
+      '1',
+    );
+    expect(screen.getByLabelText('Latest attachment name').textContent).toBe(
+      'hero.png',
+    );
 
     await user.click(screen.getByRole('button', { name: 'Delete active' }));
-    expect(screen.getByLabelText('Workspace view').textContent).toBe(
-      'tokens',
-    );
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
