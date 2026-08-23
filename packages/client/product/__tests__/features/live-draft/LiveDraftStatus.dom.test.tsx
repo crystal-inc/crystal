@@ -30,6 +30,21 @@ const ready = (committing: boolean): LiveDraftStateV1 => ({
 afterEach(cleanup);
 
 describe('LiveDraftStatus', () => {
+  it('shows planning without a duplicate cancellation control while drafting starts', () => {
+    render(
+      <LiveDraftStatus
+        state={{ kind: 'drafting', slots: [] }}
+        onFinish={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('status').textContent).toContain(
+      'Planning your design',
+    );
+    expect(screen.queryByRole('button', { name: 'Cancel draft' })).toBeNull();
+  });
+
   it('offers explicit Keep and Cancel actions for a ready draft', async () => {
     const user = userEvent.setup();
     const onFinish = vi.fn();

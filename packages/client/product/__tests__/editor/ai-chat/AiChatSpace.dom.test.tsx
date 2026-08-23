@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import type { LiveDraftStateV1 } from '@/features/live-draft';
+import { pickLocalFiles } from '../../_setup/clientHost';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -67,7 +68,11 @@ function HeaderHarness() {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  pickLocalFiles.mockReset();
+  pickLocalFiles.mockResolvedValue([]);
+});
 
 describe('AiChatSpace', () => {
   it('records the prompt and starts exactly one Frontier draft', async () => {
@@ -94,7 +99,7 @@ describe('AiChatSpace', () => {
     await user.click(screen.getByRole('button', { name: /send/i }));
 
     expect(onRecordPrompt).toHaveBeenCalledOnce();
-    expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page');
+    expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page', []);
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith('A pricing page');
   });
@@ -139,9 +144,11 @@ describe('AiChatSpace', () => {
     expect(requestFrame).not.toHaveBeenCalled();
   });
 
-  it('reports the planned sections and lets a running draft be cancelled', async () => {
+  it('keeps the drafting composer ready for the next prompt and cancels from its Stop control', async () => {
     const user = userEvent.setup();
     const cancel = vi.fn();
+    const start = vi.fn(() => false);
+    const onRecordPrompt = vi.fn();
     const drafting: LiveDraftStateV1 = {
       kind: 'drafting',
       slots: [
@@ -150,10 +157,12 @@ describe('AiChatSpace', () => {
       ],
     };
     render(
-      <Harness
+      <AiChatSpace
+        task={INITIAL_TASK}
+        onRecordPrompt={onRecordPrompt}
         draft={{
           state: drafting,
-          start: vi.fn(() => false),
+          start,
           finish: vi.fn(),
           cancel,
         }}
@@ -166,13 +175,109 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .disabled,
-    ).toBe(true);
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
-    ).toBe(true);
+    ).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
-    expect(cancel).toHaveBeenCalledTimes(1);
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    await user.type(input, 'A next prompt{Enter}');
+
+    expect(start).not.toHaveBeenCalled();
+    expect(onRecordPrompt).not.toHaveBeenCalled();
+    expect(input.value).toBe('A next prompt');
+
+    await user.click(screen.getByRole('button', { name: 'Stop generation' }));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Cancel draft' })).toBeNull();
+  });
+
+  it('records selected local references with an accepted prompt without sending paths to the draft', async () => {
+    const user = userEvent.setup();
+    const start = vi.fn(() => true);
+    const onRecordPrompt = vi.fn();
+    pickLocalFiles.mockResolvedValue([
+      {
+        path: '/tmp/hero.png',
+        name: 'hero.png',
+        previewUrl: 'asset://hero',
+      },
+      {
+        path: '/tmp/hero.png',
+        name: 'duplicate-hero.png',
+        previewUrl: 'asset://duplicate-hero',
+      },
+      { path: '/tmp/brief.md', name: 'brief.md' },
+    ]);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        onRecordPrompt={onRecordPrompt}
+        draft={{
+          state: { kind: 'idle' },
+          start,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+
+    expect(
+      screen.getByRole<HTMLImageElement>('img', { name: 'hero.png' }).src,
+    ).toBe('asset://hero');
+    expect(screen.getByText('brief.md')).toBeTruthy();
+    expect(
+      screen.queryByRole('img', { name: 'duplicate-hero.png' }),
+    ).toBeNull();
+
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    await user.type(input, 'Use these references');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onRecordPrompt).toHaveBeenCalledWith('Use these references', [
+      expect.objectContaining({ path: '/tmp/hero.png', kind: 'image' }),
+      expect.objectContaining({ path: '/tmp/brief.md', kind: 'file' }),
+    ]);
+    expect(start).toHaveBeenCalledWith('Use these references');
+    expect(start).not.toHaveBeenCalledWith(expect.stringContaining('/tmp/'));
+    expect(input.value).toBe('');
+    expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
+    expect(screen.queryByText('brief.md')).toBeNull();
+  });
+
+  it('keeps the prompt and references when starting a draft is refused', async () => {
+    const user = userEvent.setup();
+    const onRecordPrompt = vi.fn();
+    pickLocalFiles.mockResolvedValue([
+      { path: '/tmp/brief.md', name: 'brief.md' },
+    ]);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        onRecordPrompt={onRecordPrompt}
+        draft={{
+          state: { kind: 'idle' },
+          start: () => false,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    await user.type(input, 'Retry this prompt');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onRecordPrompt).not.toHaveBeenCalled();
+    expect(input.value).toBe('Retry this prompt');
+    expect(screen.getByText('brief.md')).toBeTruthy();
   });
 
   it('forwards explicit acceptance for a ready draft', async () => {

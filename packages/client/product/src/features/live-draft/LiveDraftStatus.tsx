@@ -151,14 +151,6 @@ export function LiveDraftStatus({
             Cancel draft
           </button>
         </div>
-      ) : drafting ? (
-        <button
-          className={`${ACTION_CLASS} self-start`}
-          onClick={onCancel}
-          type='button'
-        >
-          Cancel draft
-        </button>
       ) : null}
     </section>
   );
