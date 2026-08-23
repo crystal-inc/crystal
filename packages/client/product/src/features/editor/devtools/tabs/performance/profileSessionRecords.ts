@@ -1,3 +1,4 @@
+import type { TraceRecordV2 } from '@repo/renderer/render-core/trace';
 import {
   profilerFrameRecord,
   type ProfilerFrame,
@@ -80,6 +81,13 @@ export function measurementRecord(
 
 export function serializeMeasurementBatch(
   records: readonly ProfileMeasurementRecord[],
+): string {
+  if (records.length === 0) return '';
+  return `${records.map((record) => JSON.stringify(record)).join('\n')}\n`;
+}
+
+export function serializeTraceV2Batch(
+  records: readonly TraceRecordV2[],
 ): string {
   if (records.length === 0) return '';
   return `${records.map((record) => JSON.stringify(record)).join('\n')}\n`;

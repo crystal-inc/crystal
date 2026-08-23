@@ -167,6 +167,23 @@ export interface TraceRecorderDrain {
   readonly health: ProfilerHealthV2;
 }
 
+export interface TraceRecorderCausalView {
+  readonly ref: TraceRef;
+  readonly context: Readonly<{
+    sceneRevision?: number;
+    viewportRevision?: number;
+    inputSeq?: number;
+    gestureSeq?: number;
+    scenarioStepSeq?: number;
+  }>;
+}
+
+export interface TraceRecorderSnapshot {
+  readonly cursor: number;
+  readonly records: readonly TraceRecordV2[];
+  readonly latest: TraceRecorderCausalView | null;
+}
+
 interface StoredTraceRecord {
   readonly record: TraceRecordV2;
   readonly encodedBytes: number;
@@ -603,6 +620,7 @@ export class CanvasTraceRecorder {
   #incidentId: TraceIncidentId | null = null;
   #incidentStartedAtMs = 0;
   #deepUntilMs = 0;
+  #lastAdmittedRecord: TraceRecordV2 | null = null;
   #completedIncidentRecords: readonly TraceRecordV2[] = [];
   #completedIncidentBytes = 0;
   readonly #observedDrops = new WeakMap<
@@ -782,6 +800,43 @@ export class CanvasTraceRecorder {
     };
   }
 
+  snapshotSince(afterProducerSeq: number): TraceRecorderSnapshot {
+    const cursor = validateCausalInteger(afterProducerSeq, 'afterProducerSeq');
+    this.#refreshMode();
+    const records = this.#readableRecords().filter(
+      (record) => record.producerSeq > cursor,
+    );
+    const nextCursor = records.at(-1)?.producerSeq ?? cursor;
+    const latest = this.#lastAdmittedRecord;
+    return {
+      cursor: nextCursor,
+      records,
+      latest:
+        latest === null
+          ? null
+          : {
+              ref: makeTraceRef(latest.producerId, latest.producerSeq),
+              context: {
+                ...(latest.sceneRevision === undefined
+                  ? {}
+                  : { sceneRevision: latest.sceneRevision }),
+                ...(latest.viewportRevision === undefined
+                  ? {}
+                  : { viewportRevision: latest.viewportRevision }),
+                ...(latest.inputSeq === undefined
+                  ? {}
+                  : { inputSeq: latest.inputSeq }),
+                ...(latest.gestureSeq === undefined
+                  ? {}
+                  : { gestureSeq: latest.gestureSeq }),
+                ...(latest.scenarioStepSeq === undefined
+                  ? {}
+                  : { scenarioStepSeq: latest.scenarioStepSeq }),
+              },
+            },
+    };
+  }
+
   #admitPrepared(input: PreparedTraceRecordInput): TraceRef | null {
     const session = this.#sessionContext;
     if (session === null || this.#state === 'off') return null;
@@ -826,6 +881,7 @@ export class CanvasTraceRecorder {
     this.#syncDrops(ring);
     if (!admitted) return null;
     this.#nextProducerSeq += 1;
+    this.#lastAdmittedRecord = record;
     return ref;
   }
 
@@ -914,6 +970,12 @@ export class CanvasTraceRecorder {
     return ring?.snapshot().records.map((stored) => stored.record) ?? [];
   }
 
+  #readableRecords(): readonly TraceRecordV2[] {
+    return this.#state === 'deep'
+      ? this.#records(this.#incidentRing)
+      : [...this.#completedIncidentRecords, ...this.#records(this.#lightRing)];
+  }
+
   #readNow(): number {
     return requireFiniteNonNegative(this.#nowMonotonicMs(), 'nowMonotonicMs()');
   }
@@ -929,6 +991,7 @@ export class CanvasTraceRecorder {
   #resetSessionState(): void {
     this.#nextProducerSeq = 1;
     this.#nextIncidentId = 1;
+    this.#lastAdmittedRecord = null;
     this.#lightRing = this.#newLightRing();
     this.#incidentRing = null;
     this.#incidentId = null;

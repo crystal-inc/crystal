@@ -1,15 +1,22 @@
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use render_core::trace::generated_schema_v2::{
     TRACE_ACTION_VERIFY, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
-    TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_TS, TRACE_REASON_UNSUPPORTED_CAPABILITY,
-    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_SITE_CATALOG, TRACE_SUBJECT_PROFILER, TRACE_V2_MAGIC,
-    TRACE_V2_MAX_CAUSE_REFS, TRACE_V2_MAX_JSON_SAFE_INTEGER, TRACE_V2_MAX_SUBJECT_SAMPLES,
+    TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_NATIVE_WATCHDOG, TRACE_PRODUCER_TS,
+    TRACE_REASON_HEARTBEAT_MISSING, TRACE_REASON_UNSUPPORTED_CAPABILITY,
+    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_INCIDENT_START,
+    TRACE_RECORD_KIND_INCIDENT_STOP, TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_SITE_CATALOG,
+    TRACE_SUBJECT_GPU, TRACE_SUBJECT_PRESENT, TRACE_SUBJECT_PROFILER, TRACE_SUBJECT_QUEUE,
+    TRACE_SUBJECT_TRANSPORT, TRACE_V2_MAGIC, TRACE_V2_MAX_CAUSE_REFS,
+    TRACE_V2_MAX_JSON_SAFE_INTEGER, TRACE_V2_MAX_SUBJECT_SAMPLES,
 };
 use render_core::trace::{
-    DrainTraceSink, NativeTraceRuntime, NumericSample, TraceBatch, TraceBatchError, TraceClock,
-    TraceRecord, TraceRecorderConfig, TraceRef, TraceSink, TraceSinkStatus,
+    DrainTraceSink, NativeTraceRuntime, NativeTraceWatchdog, NumericSample, TraceBatch,
+    TraceBatchError, TraceClock, TraceRecord, TraceRecorderConfig, TraceRef, TraceSink,
+    TraceSinkStatus, WatchdogHeartbeat, WatchdogTickOutcome,
 };
 
 #[derive(Default)]
@@ -19,6 +26,324 @@ impl TraceClock for TestClock {
     fn now_ms(&self) -> u64 {
         self.0.load(Ordering::Relaxed)
     }
+}
+
+#[test]
+fn watchdog_uses_exact_deadlines_emits_one_incident_recovery_and_a_second_stall() {
+    // This catches early/repeated incident starts, timestamp-only attribution,
+    // and incident IDs or producer sequences reused after recovery.
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+    let runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(7, 250).unwrap();
+    control
+        .watchdog_heartbeat(
+            7,
+            WatchdogHeartbeat {
+                heartbeat_seq: 1,
+                monotonic_ms: 10,
+                last_ts_ref: Some(TraceRef {
+                    producer_id: TRACE_PRODUCER_TS,
+                    producer_seq: 41,
+                }),
+                scene_revision: Some(42),
+                viewport_revision: Some(43),
+                input_seq: Some(44),
+                gesture_seq: Some(45),
+                scenario_step_seq: Some(46),
+            },
+        )
+        .unwrap();
+
+    clock.0.store(999, Ordering::Relaxed);
+    assert_eq!(control.watchdog_tick(), WatchdogTickOutcome::Idle);
+    clock.0.store(1_000, Ordering::Relaxed);
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Accepted)
+    );
+    assert_eq!(control.watchdog_tick(), WatchdogTickOutcome::Idle);
+
+    let first = sink
+        .drain(64 * 1024)
+        .into_iter()
+        .flat_map(|batch| batch.decode().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(first.len(), 3);
+    assert_eq!(
+        first
+            .iter()
+            .map(|record| record.record_kind_id)
+            .collect::<Vec<_>>(),
+        vec![
+            TRACE_RECORD_KIND_INCIDENT_START,
+            TRACE_RECORD_KIND_PROFILER_HEALTH,
+            TRACE_RECORD_KIND_PROFILER_HEALTH,
+        ]
+    );
+    assert!(first
+        .iter()
+        .all(|record| record.producer_id == TRACE_PRODUCER_NATIVE_WATCHDOG));
+    assert_eq!(
+        first
+            .iter()
+            .map(|record| record.producer_seq)
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    assert_eq!(first[0].incident_id, 1);
+    assert_eq!(first[0].reason_id, TRACE_REASON_HEARTBEAT_MISSING);
+    assert_eq!(first[0].cause_refs[0].producer_seq, 41);
+    assert_eq!(first[0].scene_revision, 42);
+    assert_eq!(first[0].scenario_step_seq, 46);
+    assert_eq!(first[1].reason_id, TRACE_REASON_UNSUPPORTED_CAPABILITY);
+    assert_eq!(first[1].sample_count, 4);
+    assert_eq!(
+        first[1].samples[..4]
+            .iter()
+            .map(|sample| (sample.subject_id, sample.score))
+            .collect::<Vec<_>>(),
+        vec![
+            (u64::from(TRACE_SUBJECT_QUEUE), -1),
+            (u64::from(TRACE_SUBJECT_TRANSPORT), -1),
+            (u64::from(TRACE_SUBJECT_GPU), -1),
+            (u64::from(TRACE_SUBJECT_PRESENT), -1),
+        ]
+    );
+
+    clock.0.store(1_001, Ordering::Relaxed);
+    assert_eq!(
+        control
+            .watchdog_heartbeat(
+                7,
+                WatchdogHeartbeat {
+                    heartbeat_seq: 2,
+                    monotonic_ms: 11,
+                    ..WatchdogHeartbeat::default()
+                },
+            )
+            .unwrap(),
+        Some(TraceSinkStatus::Accepted)
+    );
+    let recovery = sink.drain(64 * 1024)[0].decode().unwrap();
+    assert_eq!(recovery.len(), 1);
+    assert_eq!(recovery[0].record_kind_id, TRACE_RECORD_KIND_INCIDENT_STOP);
+    assert_eq!(recovery[0].incident_id, 1);
+    assert_eq!(recovery[0].producer_seq, 4);
+
+    clock.0.store(2_001, Ordering::Relaxed);
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Accepted)
+    );
+    let second = sink.drain(64 * 1024)[0].decode().unwrap();
+    assert_eq!(second[0].incident_id, 2);
+    assert_eq!(second[0].producer_seq, 5);
+}
+
+#[test]
+fn watchdog_uses_four_times_a_larger_interval_and_rejects_stale_heartbeats() {
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+    let runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink, clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(9, 400).unwrap();
+    control
+        .watchdog_heartbeat(
+            9,
+            WatchdogHeartbeat {
+                heartbeat_seq: 2,
+                monotonic_ms: 20,
+                ..WatchdogHeartbeat::default()
+            },
+        )
+        .unwrap();
+    assert!(control
+        .watchdog_heartbeat(
+            9,
+            WatchdogHeartbeat {
+                heartbeat_seq: 1,
+                monotonic_ms: 30,
+                ..WatchdogHeartbeat::default()
+            },
+        )
+        .is_err());
+    clock.0.store(1_599, Ordering::Relaxed);
+    assert_eq!(control.watchdog_tick(), WatchdogTickOutcome::Idle);
+    clock.0.store(1_600, Ordering::Relaxed);
+    assert!(matches!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(_)
+    ));
+}
+
+struct ScriptedSink {
+    statuses: Mutex<VecDeque<TraceSinkStatus>>,
+    attempts: Mutex<Vec<TraceBatch>>,
+}
+
+impl ScriptedSink {
+    fn new(statuses: impl IntoIterator<Item = TraceSinkStatus>) -> Self {
+        Self {
+            statuses: Mutex::new(statuses.into_iter().collect()),
+            attempts: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn attempts(&self) -> Vec<TraceBatch> {
+        self.attempts.lock().unwrap().clone()
+    }
+}
+
+impl TraceSink for ScriptedSink {
+    fn try_emit(&self, batch: TraceBatch) -> TraceSinkStatus {
+        self.attempts.lock().unwrap().push(batch);
+        self.statuses
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(TraceSinkStatus::Closed)
+    }
+}
+
+#[test]
+fn watchdog_retries_one_exact_pending_batch_and_reports_sink_loss_after_recovery() {
+    // This catches rebuilding/renumbering an incident after backpressure and
+    // losing the bounded health evidence once the sink accepts work again.
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+    ]));
+    let runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(10, 250).unwrap();
+    clock.0.store(1_000, Ordering::Relaxed);
+
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Full)
+    );
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::Pending(TraceSinkStatus::Accepted)
+    );
+    assert_eq!(control.watchdog_tick(), WatchdogTickOutcome::Idle);
+
+    let attempts = sink.attempts();
+    assert_eq!(attempts.len(), 3);
+    assert_eq!(attempts[0], attempts[1]);
+    let loss_health = attempts[2].decode().unwrap();
+    assert_eq!(loss_health.len(), 1);
+    assert_eq!(
+        loss_health[0].record_kind_id,
+        TRACE_RECORD_KIND_PROFILER_HEALTH
+    );
+    assert_eq!(loss_health[0].producer_seq, 4);
+    assert_eq!(loss_health[0].count, 1);
+    assert_eq!(loss_health[0].sample_total, 0);
+
+    assert_eq!(
+        control
+            .watchdog_heartbeat(
+                10,
+                WatchdogHeartbeat {
+                    heartbeat_seq: 1,
+                    monotonic_ms: 1_001,
+                    ..WatchdogHeartbeat::default()
+                },
+            )
+            .unwrap(),
+        Some(TraceSinkStatus::Accepted)
+    );
+    let recovery = sink.attempts()[3].decode().unwrap();
+    assert_eq!(recovery[0].record_kind_id, TRACE_RECORD_KIND_INCIDENT_STOP);
+    assert_eq!(recovery[0].producer_seq, 5);
+}
+
+#[test]
+fn watchdog_closed_sink_keeps_only_the_same_exact_pending_incident() {
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Closed,
+        TraceSinkStatus::Closed,
+        TraceSinkStatus::Closed,
+    ]));
+    let runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(11, 250).unwrap();
+    clock.0.store(1_000, Ordering::Relaxed);
+
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Closed)
+    );
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::Pending(TraceSinkStatus::Closed)
+    );
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::Pending(TraceSinkStatus::Closed)
+    );
+    let attempts = sink.attempts();
+    assert_eq!(attempts.len(), 3);
+    assert!(attempts.iter().all(|batch| batch == &attempts[0]));
+}
+
+#[derive(Default)]
+struct ThreadNameSink {
+    observed: Mutex<Option<String>>,
+    changed: Condvar,
+}
+
+impl ThreadNameSink {
+    fn wait_for_worker_name(&self) -> String {
+        let observed = self.observed.lock().unwrap();
+        let (observed, timeout) = self
+            .changed
+            .wait_timeout_while(observed, Duration::from_secs(5), |name| name.is_none())
+            .unwrap();
+        assert!(!timeout.timed_out(), "watchdog worker did not emit");
+        observed.clone().unwrap()
+    }
+}
+
+impl TraceSink for ThreadNameSink {
+    fn try_emit(&self, _batch: TraceBatch) -> TraceSinkStatus {
+        *self.observed.lock().unwrap() = Some(
+            std::thread::current()
+                .name()
+                .unwrap_or("unnamed")
+                .to_owned(),
+        );
+        self.changed.notify_all();
+        TraceSinkStatus::Accepted
+    }
+}
+
+#[test]
+fn watchdog_runs_on_the_named_worker_and_shutdown_joins_it() {
+    // Waiting on the sink event avoids a timing sleep; shutdown returning after
+    // the join is the deterministic ownership proof.
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ThreadNameSink::default());
+    let runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(12, 250).unwrap();
+    clock.0.store(1_000, Ordering::Relaxed);
+
+    let watchdog = NativeTraceWatchdog::spawn(control).unwrap();
+    assert_eq!(sink.wait_for_worker_name(), "crystal-profile-watchdog");
+    watchdog.shutdown();
 }
 
 fn batch(scope: u16) -> TraceBatch {

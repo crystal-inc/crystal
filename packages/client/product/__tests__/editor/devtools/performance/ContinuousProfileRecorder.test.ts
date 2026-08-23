@@ -120,12 +120,14 @@ function fakeHost(): ProfileRecordingHost {
 
 function recorder(
   host: ProfileRecordingHost | undefined,
+  options: { flushIntervalMs?: number; nowMonotonicMs?: () => number } = {},
 ): ContinuousProfileRecorder {
   return new ContinuousProfileRecorder(host, {
-    flushIntervalMs: 250,
+    flushIntervalMs: options.flushIntervalMs ?? 250,
     maxBatchRecords: 3,
     maxQueuedRecords: 5,
     nowUnixMs: () => 1_700_000_000_000,
+    nowMonotonicMs: options.nowMonotonicMs ?? (() => performance.now()),
   });
 }
 
@@ -143,6 +145,181 @@ describe('ContinuousProfileRecorder', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('starts v2 native tracing before recording and heartbeats independently every 250 ms', async () => {
+    // This catches arming UI/measurement cadence before the native watchdog and
+    // accidentally coupling heartbeat cadence to the configurable flush timer.
+    const events: string[] = [];
+    const host = fakeHost();
+    host.startTrace = vi.fn(async () => {
+      events.push('trace-start');
+    });
+    host.heartbeat = vi.fn(async () => undefined);
+    host.stopTrace = vi.fn(async () => undefined);
+    vi.mocked(host.begin).mockImplementationOnce(async (start) => {
+      events.push(`begin-v${start.version}`);
+      return { sessionId: 'session-1', path: '/tmp/profile.ndjson' };
+    });
+    const subject = recorder(host, { flushIntervalMs: 1_000 });
+
+    await subject.start(START);
+    expect(events).toEqual(['begin-v2', 'trace-start']);
+    expect(subject.getSnapshot().status).toBe('recording');
+    await vi.advanceTimersByTimeAsync(249);
+    expect(host.heartbeat).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.heartbeat).toHaveBeenCalledWith('session-1', {
+      heartbeatSeq: 1,
+      monotonicMs: 250,
+    });
+    expect(host.append).not.toHaveBeenCalled();
+  });
+
+  it('finalizes a begun plugin session when native trace start fails without arming timers', async () => {
+    // This catches claiming an active watchdog-backed recording after only the
+    // plugin writer started.
+    const host = fakeHost();
+    host.startTrace = vi.fn(async () => {
+      throw new Error('native watchdog unavailable');
+    });
+    host.heartbeat = vi.fn(async () => undefined);
+    host.stopTrace = vi.fn(async () => undefined);
+    const subject = recorder(host);
+
+    await subject.start(START);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(host.finish).toHaveBeenCalledWith('session-1', {
+      finishedAtUnixMs: 1_700_000_000_000,
+      seq: 0,
+      reactCommitCount: 0,
+      renderFrameCount: 0,
+      droppedCount: 0,
+    });
+    expect(host.heartbeat).not.toHaveBeenCalled();
+    expect(subject.getSnapshot()).toMatchObject({
+      status: 'failed',
+      path: null,
+      error: 'native watchdog unavailable',
+    });
+  });
+
+  it('bounds heartbeat work to one flight and one coalesced latest payload without notifying subscribers', async () => {
+    // This catches timer-driven promise fan-out and React work when a delayed
+    // native heartbeat settles.
+    const host = fakeHost();
+    const first = deferred<void>();
+    host.startTrace = vi.fn(async () => undefined);
+    host.heartbeat = vi.fn().mockReturnValueOnce(first.promise);
+    host.stopTrace = vi.fn(async () => undefined);
+    const subject = recorder(host, { flushIntervalMs: 1_000 });
+    const listener = vi.fn();
+    subject.subscribe(listener);
+    await subject.start(START);
+    listener.mockClear();
+
+    await vi.advanceTimersByTimeAsync(750);
+    expect(host.heartbeat).toHaveBeenCalledTimes(1);
+    expect(listener).not.toHaveBeenCalled();
+    first.resolve(undefined);
+    await vi.waitFor(() => {
+      expect(host.heartbeat).toHaveBeenCalledTimes(2);
+    });
+    expect(host.heartbeat).toHaveBeenLastCalledWith('session-1', {
+      heartbeatSeq: 3,
+      monotonicMs: 750,
+    });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('coalesces after a delayed heartbeat rejection without notifying subscribers', async () => {
+    // This catches rejection handling accidentally publishing React work or
+    // abandoning the newest payload retained behind the failed flight.
+    const host = fakeHost();
+    const first = deferred<void>();
+    host.startTrace = vi.fn(async () => undefined);
+    host.heartbeat = vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValue(undefined);
+    host.stopTrace = vi.fn(async () => undefined);
+    const subject = recorder(host, { flushIntervalMs: 1_000 });
+    const listener = vi.fn();
+    subject.subscribe(listener);
+    await subject.start(START);
+    listener.mockClear();
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(host.heartbeat).toHaveBeenCalledTimes(1);
+    first.reject(new Error('native heartbeat failed'));
+    await vi.waitFor(() => {
+      expect(host.heartbeat).toHaveBeenCalledTimes(2);
+    });
+    expect(host.heartbeat).toHaveBeenLastCalledWith('session-1', {
+      heartbeatSeq: 2,
+      monotonicMs: 500,
+    });
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('waits for heartbeat settlement then stops native trace before draining and finishing', async () => {
+    // This catches finish closing the shared writer before final TS/native
+    // evidence and proves both timers are cleared by stop.
+    const events: string[] = [];
+    const host = fakeHost();
+    const heartbeat = deferred<void>();
+    host.startTrace = vi.fn(async () => undefined);
+    host.heartbeat = vi.fn(() => heartbeat.promise);
+    host.stopTrace = vi.fn(async () => {
+      events.push('trace-stop');
+    });
+    vi.mocked(host.append).mockImplementation(async () => {
+      events.push('append');
+    });
+    vi.mocked(host.finish).mockImplementation(async () => {
+      events.push('finish');
+      return '/tmp/profile.ndjson';
+    });
+    const subject = recorder(host, { flushIntervalMs: 1_000 });
+    await subject.start(START);
+    subject.recordReactCommit(commit(1));
+    await vi.advanceTimersByTimeAsync(250);
+
+    const stopping = subject.stop();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(host.heartbeat).toHaveBeenCalledTimes(1);
+    expect(host.stopTrace).not.toHaveBeenCalled();
+    heartbeat.resolve(undefined);
+    await stopping;
+
+    expect(events).toEqual(['trace-stop', 'append', 'finish']);
+  });
+
+  it('retains a trace-enabled session for exact stop retry and never finishes on native stop failure', async () => {
+    // This catches losing plugin ownership after a retryable watchdog drain
+    // failure.
+    const host = fakeHost();
+    host.startTrace = vi.fn(async () => undefined);
+    host.heartbeat = vi.fn(async () => undefined);
+    host.stopTrace = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('watchdog sink full'))
+      .mockResolvedValueOnce(undefined);
+    const subject = recorder(host);
+    await subject.start(START);
+
+    await subject.stop();
+    expect(subject.getSnapshot()).toMatchObject({
+      status: 'failed',
+      path: '/tmp/crystal-profile.ndjson',
+    });
+    expect(host.finish).not.toHaveBeenCalled();
+
+    await subject.stop();
+    expect(host.stopTrace).toHaveBeenCalledTimes(2);
+    expect(host.finish).toHaveBeenCalledTimes(1);
+    expect(subject.getSnapshot().status).toBe('idle');
   });
 
   it('stays starting until begin resolves, then records with the returned path', async () => {
@@ -166,6 +343,7 @@ describe('ContinuousProfileRecorder', () => {
     });
     await starting;
 
+    expect(host.begin).toHaveBeenCalledWith(START);
     expect(subject.getSnapshot()).toMatchObject({
       available: true,
       status: 'recording',
@@ -320,7 +498,7 @@ describe('ContinuousProfileRecorder', () => {
     for (let timestampMs = 1; timestampMs <= 8; timestampMs += 1) {
       subject.recordReactCommit(commit(timestampMs));
     }
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(250);
 
     expect(subject.getSnapshot()).toMatchObject({
       queuedRecordCount: 5,

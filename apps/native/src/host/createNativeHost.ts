@@ -8,6 +8,11 @@ import type {
   ToolbarGlassMode,
 } from '@repo/product/platform';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
+import {
+  CanvasTraceRecorder,
+  CausalContextStore,
+  decodeTraceProducerId,
+} from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from './profileRecording';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { applyNativePlatformClass } from './nativePlatformClass';
@@ -60,6 +65,24 @@ interface CreateNativeHostOptions {
 }
 
 export function createNativeHost(options: CreateNativeHostOptions = {}): ClientHost {
+  const trace = import.meta.env.DEV
+    ? {
+        recorder: new CanvasTraceRecorder({
+          producerId: decodeTraceProducerId(1),
+          nowMonotonicMs: () => performance.now(),
+          encodeRecord: (record) =>
+            new TextEncoder().encode(JSON.stringify(record)),
+        }),
+        causalContexts: new CausalContextStore(),
+      }
+    : null;
+  const profileRecording = trace
+    ? createNativeProfileRecordingHost(
+        (command, args) =>
+          invoke(command, args as Parameters<typeof invoke>[1]),
+        trace,
+      )
+    : undefined;
   return {
     navigation: createWebviewNavigation(),
     files: {
@@ -83,18 +106,18 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
             invoke(command, args as Parameters<typeof invoke>[1]),
           onReady,
           onHostDead,
+          ...(trace === null
+            ? {}
+            : {
+                traceRecorder: trace.recorder,
+                causalContexts: trace.causalContexts,
+              }),
         }),
     },
     detachedRenderer:
       options.detachedRenderer ?? createDetachedRenderCoreHostNative(),
     toolbarGlass: createToolbarGlassHost(),
-    ...(import.meta.env.DEV
-      ? {
-          profileRecording: createNativeProfileRecordingHost((command, args) =>
-            invoke(command, args as Parameters<typeof invoke>[1]),
-          ),
-        }
-      : {}),
+    ...(profileRecording === undefined ? {} : { profileRecording }),
     configureViewport(document) {
       const restoreViewport = configureTauriViewport(document);
       const removePlatformClass = applyNativePlatformClass(document);

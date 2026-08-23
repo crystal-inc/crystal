@@ -28,7 +28,7 @@ use render_core::render::Viewport;
 #[cfg(debug_assertions)]
 use render_core::trace::NativeTraceControl;
 #[cfg(debug_assertions)]
-use render_core::trace::{NativeTraceRuntime, TraceRecorderConfig};
+use render_core::trace::{NativeTraceRuntime, NativeTraceWatchdog, TraceRecorderConfig};
 
 #[cfg(debug_assertions)]
 use native_profile_trace::NativeProfileTraceAdapter;
@@ -51,7 +51,11 @@ pub(crate) struct AppState {
     #[cfg(debug_assertions)]
     pub(crate) native_trace: Mutex<Option<NativeTraceControl>>,
     #[cfg(debug_assertions)]
+    pub(crate) native_watchdog: Mutex<Option<NativeTraceWatchdog>>,
+    #[cfg(debug_assertions)]
     pub(crate) native_profile_trace: Mutex<Option<NativeProfileTraceAdapter>>,
+    #[cfg(debug_assertions)]
+    pub(crate) native_trace_lifecycle: Arc<Mutex<()>>,
     #[cfg(target_os = "macos")]
     pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
 }
@@ -203,7 +207,11 @@ pub fn run() {
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
+            native_watchdog: Mutex::new(None),
+            #[cfg(debug_assertions)]
             native_profile_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace_lifecycle: Arc::new(Mutex::new(())),
             #[cfg(target_os = "macos")]
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
         })
@@ -245,7 +253,7 @@ pub fn run() {
                 };
 
                 #[cfg(debug_assertions)]
-                let (native_profile_trace, native_trace, runtime) = {
+                let (native_profile_trace, native_trace, native_watchdog, runtime) = {
                     let coordinator =
                         tauri_plugin_crystal_dev_profile::coordinator(app.handle());
                     let adapter = NativeProfileTraceAdapter::new(Arc::new(coordinator))?;
@@ -254,7 +262,8 @@ pub fn run() {
                         Arc::new(adapter.sink()),
                     );
                     let control = runtime.control();
-                    (adapter, control, runtime)
+                    let watchdog = NativeTraceWatchdog::spawn(control.clone())?;
+                    (adapter, control, watchdog, runtime)
                 };
 
                 match platform::apple::host::spawn_render_host(
@@ -272,6 +281,11 @@ pub fn run() {
                                 .native_trace
                                 .lock()
                                 .unwrap_or_else(|error| error.into_inner()) = Some(native_trace);
+                            *state
+                                .native_watchdog
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner()) =
+                                Some(native_watchdog);
                             *state
                                 .native_profile_trace
                                 .lock()
@@ -428,6 +442,14 @@ pub fn run() {
                 }
                 #[cfg(debug_assertions)]
                 {
+                    let native_watchdog = state
+                        .native_watchdog
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .take();
+                    if let Some(watchdog) = native_watchdog {
+                        watchdog.shutdown();
+                    }
                     state
                         .native_trace
                         .lock()

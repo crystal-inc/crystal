@@ -13,6 +13,10 @@ import {
 } from './profileSessionRecords';
 import type { ProfilerFrame } from './profilerReducers';
 
+type ProfileTraceHeartbeat = Parameters<
+  NonNullable<ProfileRecordingHost['heartbeat']>
+>[1];
+
 export type ProfileRecorderStatus =
   | 'idle'
   | 'starting'
@@ -38,6 +42,7 @@ export interface ProfileRecorderOptions {
   maxBatchRecords?: number;
   maxQueuedRecords?: number;
   nowUnixMs?: () => number;
+  nowMonotonicMs?: () => number;
 }
 
 interface ResolvedProfileRecorderOptions {
@@ -45,6 +50,7 @@ interface ResolvedProfileRecorderOptions {
   maxBatchRecords: number;
   maxQueuedRecords: number;
   nowUnixMs: () => number;
+  nowMonotonicMs: () => number;
 }
 
 interface SerializedRetryBatch {
@@ -57,7 +63,10 @@ const DEFAULT_OPTIONS: ResolvedProfileRecorderOptions = {
   maxBatchRecords: 128,
   maxQueuedRecords: 1_024,
   nowUnixMs: Date.now,
+  nowMonotonicMs: () => performance.now(),
 };
+
+const HEARTBEAT_INTERVAL_MS = 250;
 
 const UNAVAILABLE_ERROR =
   'Continuous profile recording is unavailable in this host.';
@@ -98,7 +107,13 @@ export class ContinuousProfileRecorder {
   private unreportedDroppedCount = 0;
   private retryBatch: SerializedRetryBatch | null = null;
   private interval: ReturnType<typeof setInterval> | null = null;
+  private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
   private inFlight: Promise<boolean> | null = null;
+  private heartbeatInFlight: Promise<void> | null = null;
+  private pendingHeartbeat: ProfileTraceHeartbeat | null = null;
+  private nextHeartbeatSeq = 1;
+  private traceStarted = false;
+  private traceStopComplete = false;
   private earlyFlushScheduled = false;
   private snapshot: ProfileRecorderSnapshot;
 
@@ -121,6 +136,7 @@ export class ContinuousProfileRecorder {
         DEFAULT_OPTIONS.maxQueuedRecords,
       ),
       nowUnixMs: options.nowUnixMs ?? DEFAULT_OPTIONS.nowUnixMs,
+      nowMonotonicMs: options.nowMonotonicMs ?? DEFAULT_OPTIONS.nowMonotonicMs,
     };
     this.snapshot = this.createSnapshot();
   }
@@ -156,9 +172,26 @@ export class ContinuousProfileRecorder {
     this.publishSnapshot();
 
     try {
-      const session = await this.host.begin(start);
+      const traceEnabled = this.hasTraceLifecycle(this.host);
+      const session = await this.host.begin(
+        traceEnabled ? { ...start, version: 2 } : start,
+      );
       this.sessionId = session.sessionId;
       this.path = session.path;
+      if (traceEnabled) {
+        try {
+          await this.host.startTrace(session.sessionId, {
+            advertisedHeartbeatIntervalMs: HEARTBEAT_INTERVAL_MS,
+          });
+          this.traceStarted = true;
+        } catch (error) {
+          this.status = 'failed';
+          this.error = errorMessage(error);
+          await this.finalizeFailedTraceStart(session.sessionId);
+          this.publishSnapshot();
+          return;
+        }
+      }
       this.status = 'recording';
       this.interval = setInterval(() => {
         // UI observers sample at a fixed cadence even while an append remains
@@ -167,6 +200,11 @@ export class ContinuousProfileRecorder {
         this.publishSnapshot();
         void this.flushOne();
       }, this.options.flushIntervalMs);
+      if (traceEnabled) {
+        this.heartbeatInterval = setInterval(() => {
+          this.queueHeartbeat();
+        }, HEARTBEAT_INTERVAL_MS);
+      }
     } catch (error) {
       this.status = 'failed';
       this.error = errorMessage(error);
@@ -200,19 +238,35 @@ export class ContinuousProfileRecorder {
 
     this.status = 'stopping';
     this.clearInterval();
+    this.clearHeartbeatInterval();
     this.publishSnapshot();
 
-    if (!(await this.drain())) {
-      this.status = 'failed';
-      this.publishSnapshot();
-      return;
-    }
+    await this.drainHeartbeats();
 
     const host = this.host;
     const sessionId = this.sessionId;
     if (!host || !sessionId) {
       this.status = 'failed';
       this.error = UNAVAILABLE_ERROR;
+      this.publishSnapshot();
+      return;
+    }
+
+    if (this.traceStarted && !this.traceStopComplete) {
+      try {
+        await host.stopTrace!(sessionId);
+        this.traceStopComplete = true;
+      } catch (error) {
+        this.status = 'failed';
+        this.persistenceDegraded = true;
+        this.error = errorMessage(error);
+        this.publishSnapshot();
+        return;
+      }
+    }
+
+    if (!(await this.drain())) {
+      this.status = 'failed';
       this.publishSnapshot();
       return;
     }
@@ -232,6 +286,8 @@ export class ContinuousProfileRecorder {
       this.path = null;
       this.error = null;
       this.persistenceDegraded = false;
+      this.traceStarted = false;
+      this.traceStopComplete = false;
     } catch (error) {
       if (isProfileRecordingTerminalError(error)) {
         this.releaseTerminalSession(error);
@@ -361,6 +417,7 @@ export class ContinuousProfileRecorder {
 
   private releaseTerminalSession(error: ProfileRecordingTerminalError): void {
     this.clearInterval();
+    this.clearHeartbeatInterval();
     this.lastCompletedPath = this.path ?? this.lastCompletedPath;
     this.sessionId = null;
     this.path = null;
@@ -371,10 +428,13 @@ export class ContinuousProfileRecorder {
     this.status = 'failed';
     this.persistenceDegraded = false;
     this.error = errorMessage(error);
+    this.traceStarted = false;
+    this.traceStopComplete = false;
   }
 
   private resetSession(): void {
     this.clearInterval();
+    this.clearHeartbeatInterval();
     this.pending.length = 0;
     this.sessionId = null;
     this.path = null;
@@ -387,6 +447,11 @@ export class ContinuousProfileRecorder {
     this.unreportedDroppedCount = 0;
     this.retryBatch = null;
     this.inFlight = null;
+    this.heartbeatInFlight = null;
+    this.pendingHeartbeat = null;
+    this.nextHeartbeatSeq = 1;
+    this.traceStarted = false;
+    this.traceStopComplete = false;
     this.earlyFlushScheduled = false;
   }
 
@@ -394,6 +459,97 @@ export class ContinuousProfileRecorder {
     if (this.interval === null) return;
     clearInterval(this.interval);
     this.interval = null;
+  }
+
+  private clearHeartbeatInterval(): void {
+    if (this.heartbeatInterval === null) return;
+    clearInterval(this.heartbeatInterval);
+    this.heartbeatInterval = null;
+  }
+
+  private hasTraceLifecycle(
+    host: ProfileRecordingHost,
+  ): host is ProfileRecordingHost &
+    Required<
+      Pick<ProfileRecordingHost, 'startTrace' | 'heartbeat' | 'stopTrace'>
+    > {
+    return (
+      host.startTrace !== undefined &&
+      host.heartbeat !== undefined &&
+      host.stopTrace !== undefined
+    );
+  }
+
+  private queueHeartbeat(): void {
+    if (!this.host?.heartbeat || !this.sessionId) return;
+    if (this.status !== 'recording' && this.status !== 'stopping') return;
+    const heartbeat: ProfileTraceHeartbeat = {
+      heartbeatSeq: this.nextHeartbeatSeq,
+      monotonicMs: this.options.nowMonotonicMs(),
+    };
+    this.nextHeartbeatSeq += 1;
+    if (this.heartbeatInFlight) {
+      this.pendingHeartbeat = heartbeat;
+      return;
+    }
+    this.sendHeartbeat(heartbeat);
+  }
+
+  private sendHeartbeat(heartbeat: ProfileTraceHeartbeat): void {
+    const host = this.host;
+    const sessionId = this.sessionId;
+    if (!host?.heartbeat || !sessionId) return;
+    const flight = Promise.resolve(host.heartbeat(sessionId, heartbeat))
+      .catch((error: unknown) => {
+        this.persistenceDegraded = true;
+        this.error = errorMessage(error);
+      })
+      .then(() => undefined);
+    this.heartbeatInFlight = flight;
+    void flight.finally(() => {
+      if (this.heartbeatInFlight === flight) this.heartbeatInFlight = null;
+      const pending = this.pendingHeartbeat;
+      this.pendingHeartbeat = null;
+      if (
+        pending &&
+        (this.status === 'recording' || this.status === 'stopping')
+      ) {
+        this.sendHeartbeat(pending);
+      }
+    });
+  }
+
+  private async drainHeartbeats(): Promise<void> {
+    while (this.heartbeatInFlight || this.pendingHeartbeat) {
+      const active = this.heartbeatInFlight;
+      if (active) await active;
+      else if (this.pendingHeartbeat) {
+        const pending = this.pendingHeartbeat;
+        this.pendingHeartbeat = null;
+        this.sendHeartbeat(pending);
+      }
+    }
+  }
+
+  private async finalizeFailedTraceStart(sessionId: string): Promise<void> {
+    const originalError = this.error;
+    try {
+      this.lastCompletedPath = await this.host!.finish(sessionId, {
+        finishedAtUnixMs: this.options.nowUnixMs(),
+        seq: 0,
+        reactCommitCount: 0,
+        renderFrameCount: 0,
+        droppedCount: 0,
+      });
+      this.sessionId = null;
+      this.path = null;
+    } catch (error) {
+      if (isProfileRecordingTerminalError(error)) {
+        this.sessionId = null;
+        this.path = null;
+      }
+    }
+    this.error = originalError;
   }
 
   private createSnapshot(): ProfileRecorderSnapshot {

@@ -1,7 +1,135 @@
 import { describe, expect, it, vi } from 'vitest';
+import {
+  CanvasTraceRecorder,
+  CausalContextStore,
+  decodeTraceProducerId,
+} from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from '../../src/host/profileRecording';
 
 describe('createNativeProfileRecordingHost', () => {
+  it('persists ordered TS v2 records and enriches native heartbeats from the shared recorder', async () => {
+    const invoke = vi.fn(async () => undefined);
+    let now = 1;
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => now++,
+      encodeRecord: (record) =>
+        new TextEncoder().encode(JSON.stringify(record)),
+    });
+    const causalContexts = new CausalContextStore();
+    const host = createNativeProfileRecordingHost(invoke, {
+      recorder,
+      causalContexts,
+    });
+
+    await host.startTrace!('session-1', {
+      advertisedHeartbeatIntervalMs: 250,
+    });
+    const token = causalContexts.enter({
+      sceneRevision: 4,
+      viewportRevision: 5,
+      inputSeq: 6,
+      gestureSeq: 7,
+      scenarioStepSeq: 8,
+    });
+    await host.heartbeat!('session-1', {
+      heartbeatSeq: 1,
+      monotonicMs: 250,
+    });
+    causalContexts.leave(token);
+
+    const appendCalls = invoke.mock.calls.filter(
+      ([command]) => command === 'plugin:crystal-dev-profile|append',
+    );
+    expect(appendCalls).toHaveLength(2);
+    const records = appendCalls.flatMap(([, args]) =>
+      (args as { ndjson: string }).ndjson
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line)),
+    );
+    expect(
+      records.map(({ kind, producerSeq }) => ({ kind, producerSeq })),
+    ).toEqual([
+      { kind: 'trace-capabilities', producerSeq: 1 },
+      { kind: 'trace-context', producerSeq: 2 },
+      { kind: 'profiler-health', producerSeq: 3 },
+    ]);
+    expect(records.every((record) => record.producerId === 1)).toBe(true);
+    const heartbeatCall = invoke.mock.calls.find(
+      ([command]) => command === 'profile_trace_heartbeat',
+    );
+    expect(heartbeatCall?.[1]).toEqual({
+      sessionId: 'session-1',
+      heartbeat: {
+        heartbeatSeq: 1,
+        monotonicMs: 250,
+        lastTsRef: { producerId: 1, producerSeq: 3 },
+        sceneRevision: 4,
+        viewportRevision: 5,
+        inputSeq: 6,
+        gestureSeq: 7,
+        scenarioStepSeq: 8,
+      },
+    });
+  });
+
+  it('maps trace lifecycle operations to exact debug commands without a path', async () => {
+    // This catches a bridge that sends heartbeat evidence through the plugin
+    // command namespace or leaks the writer-owned filesystem path.
+    const invoke = vi.fn(async () => undefined);
+    const host = createNativeProfileRecordingHost(invoke);
+    const context = { advertisedHeartbeatIntervalMs: 250 };
+    const heartbeat = {
+      heartbeatSeq: 1,
+      monotonicMs: 12,
+      lastTsRef: { producerId: 1, producerSeq: 3 },
+      sceneRevision: 4,
+      viewportRevision: 5,
+      inputSeq: 6,
+      gestureSeq: 7,
+      scenarioStepSeq: 8,
+    };
+
+    await host.startTrace?.('session-1', context);
+    await host.heartbeat?.('session-1', heartbeat);
+    await host.stopTrace?.('session-1');
+
+    expect(invoke.mock.calls).toEqual([
+      ['profile_trace_start', { sessionId: 'session-1', context }],
+      ['profile_trace_heartbeat', { sessionId: 'session-1', heartbeat }],
+      ['profile_trace_stop', { sessionId: 'session-1' }],
+    ]);
+    expect(JSON.stringify(invoke.mock.calls)).not.toContain('path');
+  });
+
+  it('turns the shared recorder off when native trace start rejects', async () => {
+    // This catches a half-started TS LIGHT recorder surviving after the native
+    // watchdog failed to acquire the same lifecycle.
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'profile_trace_start') {
+        throw { code: 'native-watchdog-session', message: 'watchdog rejected' };
+      }
+    });
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => 1,
+      encodeRecord: (record) =>
+        new TextEncoder().encode(JSON.stringify(record)),
+    });
+    const host = createNativeProfileRecordingHost(invoke, {
+      recorder,
+      causalContexts: new CausalContextStore(),
+    });
+
+    await expect(
+      host.startTrace!('session-1', {
+        advertisedHeartbeatIntervalMs: 250,
+      }),
+    ).rejects.toThrow('watchdog rejected');
+    expect(recorder.mode()).toBe('off');
+  });
+
   it('maps recording operations to the plugin commands and camel-case payloads', async () => {
     // This catches a host adapter that targets the wrong plugin command or
     // serializes the cross-process profile payload under the wrong key.

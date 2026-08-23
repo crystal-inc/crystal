@@ -46,6 +46,8 @@ export interface ProfileRecordingStart {
   startedAtUnixMs: number;
   platform: string;
   build: string;
+  /** Present only for the causal development trace session. */
+  version?: 2;
 }
 
 export interface ProfileRecordingStop {
@@ -96,6 +98,35 @@ export interface ProfileRecordingHost {
   begin(start: ProfileRecordingStart): Promise<ProfileRecordingSession>;
   append(sessionId: string, ndjson: string): Promise<void>;
   finish(sessionId: string, stop: ProfileRecordingStop): Promise<string>;
+  startTrace?(
+    sessionId: string,
+    context: ProfileTraceSessionContext,
+  ): Promise<void>;
+  heartbeat?(
+    sessionId: string,
+    heartbeat: ProfileTraceHeartbeat,
+  ): Promise<void>;
+  stopTrace?(sessionId: string): Promise<void>;
+}
+
+export interface ProfileTraceSessionContext {
+  advertisedHeartbeatIntervalMs: number;
+}
+
+export interface ProfileTraceRef {
+  producerId: number;
+  producerSeq: number;
+}
+
+export interface ProfileTraceHeartbeat {
+  heartbeatSeq: number;
+  monotonicMs: number;
+  lastTsRef?: ProfileTraceRef;
+  sceneRevision?: number;
+  viewportRevision?: number;
+  inputSeq?: number;
+  gestureSeq?: number;
+  scenarioStepSeq?: number;
 }
 export interface NativeRenderCoreHost extends RenderCoreHost {
   /**

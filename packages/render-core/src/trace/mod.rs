@@ -11,6 +11,7 @@ pub use recorder::{
     DEFAULT_POST_TRIGGER_MS,
 };
 pub use sink::{
-    DrainTraceSink, NativeTraceControl, NativeTraceRuntime, SinkLosses, TraceBatch,
-    TraceBatchError, TraceSink, TraceSinkStatus,
+    DrainTraceSink, NativeTraceControl, NativeTraceRuntime, NativeTraceWatchdog, SinkLosses,
+    TraceBatch, TraceBatchError, TraceSink, TraceSinkStatus, WatchdogError, WatchdogHeartbeat,
+    WatchdogTickOutcome,
 };
