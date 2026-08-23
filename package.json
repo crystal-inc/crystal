@@ -44,6 +44,7 @@
     "shared:check-types": "pnpm --filter=@repo/shared check-types",
     "lint:platform-boundaries": "tsx scripts/check-platform-boundaries.ts",
     "gen:delta": "tsx scripts/generate-delta-layout.ts",
+    "gen:profiler-trace": "tsx scripts/generate-profiler-trace.ts --write",
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
     "sync:rules": "tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
     "postinstall": "bash scripts/postinstall.sh",
