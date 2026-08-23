@@ -1,7 +1,7 @@
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ArrowRight, Attachment, Square } from '@repo/ui-kit/icons';
-import { AiAttachmentPreview } from '@/features/editor/ai-chat/AiAttachmentPreview';
-import type { AiAttachmentRef } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import { AiAttachmentPreview } from './AiAttachmentPreview';
 import { TOOLBAR_SURFACE_RADIUS } from '../toolbar/metrics';
 
 const EMPTY_ATTACHMENTS: readonly AiAttachmentRef[] = [];
@@ -39,8 +39,7 @@ export function AiChatInput({
   onRemoveAttachment,
 }: AiChatInputProps) {
   const sendDisabled =
-    submitDisabled ||
-    (action === 'send' && attachments.length > 0 && !value.trim());
+    submitDisabled || (action === 'send' && !value.trim());
 
   const submit = () => {
     if (action === 'stop' || inputDisabled) return;
@@ -117,7 +116,7 @@ export function AiChatInput({
           title={action === 'stop' ? 'Stop generation' : 'Send'}
           disabled={sendDisabled}
           onClick={action === 'stop' ? onStop : submit}
-          className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-[#1A1C1F] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F] disabled:cursor-not-allowed disabled:opacity-50'
+          className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50'
         >
           {action === 'stop' ? (
             <Square aria-hidden='true' fill='currentColor' size={14} />

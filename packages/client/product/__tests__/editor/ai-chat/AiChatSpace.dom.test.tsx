@@ -359,7 +359,8 @@ describe('AiChatSpace', () => {
     { kind: 'idle' } as const,
     { kind: 'failed' } as const,
     { kind: 'kept', rootIds: ['root-1'] } as const,
-  ])('keeps submission enabled in $kind state', (state) => {
+  ])('keeps the composer editable in $kind state and enables Send for text', async (state) => {
+    const user = userEvent.setup();
     render(
       <Harness
         draft={{
@@ -375,8 +376,18 @@ describe('AiChatSpace', () => {
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .disabled,
     ).toBe(false);
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+    expect(send.disabled).toBe(true);
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'A real prompt',
+    );
+
     expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+      send.disabled,
     ).toBe(false);
   });
 

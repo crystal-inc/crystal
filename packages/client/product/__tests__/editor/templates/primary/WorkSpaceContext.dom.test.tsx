@@ -2,10 +2,8 @@ import { useState } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  type AiAttachmentRef,
-  useWorkSpaceValue,
-} from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import { useWorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
 
 const ATTACHMENT: AiAttachmentRef = {
   id: 'attachment-hero',

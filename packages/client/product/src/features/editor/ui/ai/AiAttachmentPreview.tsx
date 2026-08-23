@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { File, ImageIcon, X } from '@repo/ui-kit/icons';
-import type { AiAttachmentRef } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 export interface AiAttachmentPreviewProps {
   readonly attachment: AiAttachmentRef;

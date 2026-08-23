@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AiAttachmentRef } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { AiChatInput } from '@/features/editor/ui/ai';
 
 const ATTACHMENTS: readonly AiAttachmentRef[] = [
@@ -201,14 +201,46 @@ describe('AiChatInput', () => {
     expect(input.value).toBe('');
   });
 
-  it('ignores an empty prompt', async () => {
+  it.each([
+    ['without attachments', []],
+    ['with attachments', ATTACHMENTS],
+  ] as const)(
+    'disables Send for blank and whitespace-only prompts %s',
+    async (_label, attachments) => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn();
+      render(<Harness onSubmit={onSubmit} attachments={attachments} />);
+      const send = screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Send',
+      });
+
+      expect(send.disabled).toBe(true);
+
+      await user.type(
+        screen.getByRole('textbox', { name: 'Ask AI' }),
+        '   ',
+      );
+
+      expect(send.disabled).toBe(true);
+      await user.click(send);
+      expect(onSubmit).not.toHaveBeenCalled();
+    },
+  );
+
+  it('enables Send after the prompt contains text', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     render(<Harness onSubmit={onSubmit} />);
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
 
-    await user.keyboard('   {Enter}');
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      '  Polish spacing',
+    );
 
-    expect(onSubmit).not.toHaveBeenCalled();
+    expect(send.disabled).toBe(false);
   });
 
   it('renders Stop as the primary action without submitting from Enter', async () => {
@@ -218,7 +250,7 @@ describe('AiChatInput', () => {
     render(
       <AiChatInput
         id='test-ai-input'
-        value='A next prompt'
+        value=''
         onValueChange={vi.fn()}
         onSubmit={onSubmit}
         action='stop'
@@ -232,6 +264,11 @@ describe('AiChatInput', () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(onStop).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Stop generation',
+      }).disabled,
+    ).toBe(false);
 
     await user.click(screen.getByRole('button', { name: 'Stop generation' }));
     expect(onStop).toHaveBeenCalledOnce();

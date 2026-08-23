@@ -1,13 +1,6 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 import { generateId } from '@repo/shared';
-
-export interface AiAttachmentRef {
-  readonly id: string;
-  readonly path: string;
-  readonly name: string;
-  readonly kind: 'image' | 'file';
-  readonly previewUrl?: string;
-}
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 export interface AiChatMessage {
   readonly id: string;

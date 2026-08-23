@@ -1,7 +1,7 @@
 import type { Ref } from 'react';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import type { AiChatMessage } from '@/features/editor/templates/primary/WorkSpaceContext';
-import { AiAttachmentPreview } from './AiAttachmentPreview';
+import { AiAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentPreview';
 
 export interface AiChatTranscriptProps {
   messages: ReadonlyArray<AiChatMessage>;
