@@ -342,6 +342,9 @@ describe('descriptor-backed live draft vertical', () => {
           hashes: 2,
           ownershipCopies: 2,
           uniqueDigests: 2,
+          disposals: 0,
+          releasedBodies: 0,
+          disposed: false,
         })),
       );
       expect(materializations).toHaveLength(3);

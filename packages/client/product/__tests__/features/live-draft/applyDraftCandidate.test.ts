@@ -863,7 +863,7 @@ describe('applyDraftCandidate', () => {
           signal: new AbortController().signal,
         }),
       ).rejects.toMatchObject({
-        code: 'unavailable',
+        code: 'missing-binary',
         digest,
       } satisfies Partial<CandidateResourcePreparationError>);
 
