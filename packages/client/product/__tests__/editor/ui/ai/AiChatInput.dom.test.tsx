@@ -108,13 +108,31 @@ describe('AiChatInput', () => {
     ).toBe(true);
   });
 
+  it('does not render inactive attachment removal controls without a removal handler', () => {
+    render(<Harness onSubmit={vi.fn()} attachments={ATTACHMENTS} />);
+
+    expect(
+      screen.queryByRole('button', { name: 'Remove hero.png' }),
+    ).toBeNull();
+  });
+
   it('falls back to an image-file indicator when a preview cannot load', () => {
     render(<Harness onSubmit={vi.fn()} attachments={ATTACHMENTS} />);
 
     fireEvent.error(screen.getByRole('img', { name: 'hero.png' }));
 
     expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
-    expect(screen.getByLabelText('Image file hero.png')).toBeTruthy();
+    expect(
+      screen.getByRole('img', { name: 'Image file hero.png' }),
+    ).toBeTruthy();
+  });
+
+  it('does not reserve add-attachment space when no picker is available', () => {
+    render(<Harness onSubmit={vi.fn()} />);
+
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(input.classList.contains('pl-10')).toBe(false);
+    expect(input.classList.contains('pr-10')).toBe(true);
   });
 
   it('submits a trimmed prompt with Enter and lets the owner clear it', async () => {
