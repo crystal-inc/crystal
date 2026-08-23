@@ -7,6 +7,7 @@ import {
   decodeCompactFrameContextV2,
   decodeTraceFixture,
   encodeCompactFrameContextV2,
+  TRACE_SITE_CATALOG,
   TRACE_V2_ROUND_TRIP_EXPECTED,
   TRACE_V2_ROUND_TRIP_FIXTURE,
 } from '../../../src/render-core/trace/generated/profilerTraceV2';
@@ -177,6 +178,22 @@ describe('profiler trace v2 schema', () => {
 
     expect(rust).toContain('matches!(id, TRACE_PRODUCER_TS');
     expect(rust).not.toMatch(/TRACE_PRODUCER_TS\.\.=TRACE_PRODUCER_/);
+  });
+
+  it('documents exact mixed-lineage count samples and broken frame attribution', () => {
+    const nativeCommit = TRACE_SITE_CATALOG.get(5)!;
+    const renderFrame = TRACE_SITE_CATALOG.get(6)!;
+    const renderPresent = TRACE_SITE_CATALOG.get(7)!;
+    const causalOverflow = TRACE_SITE_CATALOG.get(12)!;
+
+    expect(nativeCommit.semanticDescription).toContain(
+      'samples[0].score is the exact unknown-contributor count',
+    );
+    expect(causalOverflow.semanticDescription).toContain(
+      'samples[0].score is the exact omitted-contributor count',
+    );
+    expect(renderFrame.allowedReasons).toContain('broken-causal-lineage');
+    expect(renderPresent.allowedReasons).toContain('broken-causal-lineage');
   });
 
   it('reports every stale artifact without writing either one', () => {

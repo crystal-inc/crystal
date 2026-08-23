@@ -6,8 +6,8 @@ use render_core::native_api::{
 use render_core::render::Viewport;
 use render_core::trace::generated_schema_v2::{
     encode_compact_frame_context_v2, CompactFrameContextV2, TraceRefV2, TRACE_ACTION_PRESENT,
-    TRACE_ACTION_PROCESS, TRACE_PRODUCER_TS, TRACE_RECORD_KIND_CANVAS_EVENT,
-    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_SITE_CATALOG,
+    TRACE_ACTION_PROCESS, TRACE_PRODUCER_TS, TRACE_REASON_BROKEN_CAUSAL_LINEAGE,
+    TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_SITE_CATALOG,
 };
 use render_core::trace::{DrainTraceSink, NativeTraceRuntime, TraceBatch, TraceRecorderConfig};
 use std::sync::Arc;
@@ -89,6 +89,10 @@ fn background_frame(context: &CompactFrameContextV2) -> Vec<u8> {
 fn clean_frame(context: &CompactFrameContextV2) -> Vec<u8> {
     let compact = encode_compact_frame_context_v2(context).unwrap();
     frame(VERSION_V2, &compact)
+}
+
+fn clean_v1_frame() -> Vec<u8> {
+    frame(VERSION_V1, &[])
 }
 
 fn drain_records(sink: &DrainTraceSink) -> Vec<render_core::trace::TraceRecord> {
@@ -310,6 +314,59 @@ fn autonomous_drive_drains_an_accepted_burst_before_presenting() {
     assert_eq!(summary.cause_refs[1].producer_seq, 202);
     assert_eq!(summary.sample_total, 2);
     assert_eq!(summary.viewport_revision, 505);
+}
+
+#[cfg(feature = "test-seams")]
+#[test]
+fn autonomous_drive_preserves_mixed_v2_v1_lineage_before_presenting() {
+    let sink = Arc::new(DrainTraceSink::new(32, 128 * 1024));
+    let runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: 32.0,
+        surface_h: 32.0,
+        ..Viewport::default()
+    };
+    let Ok(host) = RenderHost::spawn_with_trace(
+        || OffscreenTarget::build_metal(32, 32),
+        HostConfig {
+            viewport,
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+        runtime,
+    ) else {
+        eprintln!("trace_frame_commit: no Metal device; skipping mixed v1/v2 correlation");
+        return;
+    };
+
+    assert_eq!(
+        host.frame_commit_burst_for_test(vec![
+            background_frame(&context_with(301, 604)),
+            clean_v1_frame(),
+        ]),
+        Ok(vec![0, 0]),
+    );
+    let _ = host.read_frame_metrics().expect("bounded render drain");
+    host.shutdown();
+
+    let records = drain_records(&sink);
+    let summary = records
+        .iter()
+        .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+        .expect("mixed-lineage frame summary");
+    assert_eq!(summary.reason_id, TRACE_REASON_BROKEN_CAUSAL_LINEAGE);
+    assert_eq!(summary.cause_count, 1);
+    assert_eq!(summary.cause_refs[0].producer_seq, 301);
+    assert_eq!(summary.sample_total, 2);
+    assert_eq!(summary.context_flags, 0);
+    assert!(records.iter().any(|record| {
+        record.site_id == TRACE_SITE_CATALOG[4].id
+            && record.reason_id == TRACE_REASON_BROKEN_CAUSAL_LINEAGE
+            && record.count == 1
+    }));
 }
 
 #[test]

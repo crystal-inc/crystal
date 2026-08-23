@@ -10,13 +10,14 @@ use crate::render::{Clock, FrameType, InstantClock, RenderState};
 use crate::trace::generated_schema_v2::{
     CompactFrameContextV2, TRACE_ACTION_DROP, TRACE_ACTION_PRESENT, TRACE_ACTION_PROCESS,
     TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
-    TRACE_REASON_MANUAL, TRACE_REASON_RECORDS_DROPPED, TRACE_RECORD_KIND_CANVAS_EVENT,
-    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_RECORDS_DROPPED, TRACE_SUBJECT_COMMIT,
-    TRACE_SUBJECT_FRAME, TRACE_SUBJECT_PRESENT, TRACE_V2_MAX_CAUSE_REFS,
+    TRACE_REASON_BROKEN_CAUSAL_LINEAGE, TRACE_REASON_MANUAL, TRACE_REASON_RECORDS_DROPPED,
+    TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY,
+    TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_RECORD_KIND_RECORDS_DROPPED,
+    TRACE_SUBJECT_COMMIT, TRACE_SUBJECT_FRAME, TRACE_SUBJECT_PRESENT, TRACE_V2_MAX_CAUSE_REFS,
     TRACE_V2_MAX_JSON_SAFE_INTEGER,
 };
 #[cfg(debug_assertions)]
-use crate::trace::{NativeTraceRuntime, TraceBatch, TraceRecord, TraceRef};
+use crate::trace::{NativeTraceRuntime, NumericSample, TraceBatch, TraceRecord, TraceRef};
 
 use super::export_replies::ExportReplies;
 use super::frame_commit;
@@ -68,8 +69,10 @@ const CAUSAL_DIGEST_SEED: u64 = 14_695_981_039_346_656_037 & CAUSAL_DIGEST_MASK;
 struct PendingFrameContributors {
     refs: [TraceRef; TRACE_V2_MAX_CAUSE_REFS],
     count: u8,
-    total: u32,
+    total: u64,
+    unknown: u64,
     digest: u64,
+    degraded: bool,
 }
 
 #[cfg(debug_assertions)]
@@ -79,34 +82,82 @@ impl Default for PendingFrameContributors {
             refs: [TraceRef::default(); TRACE_V2_MAX_CAUSE_REFS],
             count: 0,
             total: 0,
+            unknown: 0,
             digest: CAUSAL_DIGEST_SEED,
+            degraded: false,
         }
     }
 }
 
 #[cfg(debug_assertions)]
 impl PendingFrameContributors {
-    fn push(&mut self, contributor: TraceRef) {
+    fn push_known(&mut self, contributor: TraceRef) -> bool {
+        if !self.increment_total() {
+            return false;
+        }
         if (self.count as usize) < self.refs.len() {
             self.refs[self.count as usize] = contributor;
             self.count += 1;
         }
-        self.total = self.total.saturating_add(1);
-        for value in [contributor.producer_id as u64, contributor.producer_seq] {
+        self.extend_digest([contributor.producer_id as u64, contributor.producer_seq]);
+        true
+    }
+
+    fn push_unknown(&mut self) -> bool {
+        if !self.increment_total() {
+            return false;
+        }
+        self.unknown += 1;
+        // Zero is not a valid producer identity, so the pair is an unambiguous
+        // fixed-width marker for an accepted contributor with unknown lineage.
+        self.extend_digest([0, 0]);
+        true
+    }
+
+    fn increment_total(&mut self) -> bool {
+        if self.total == TRACE_V2_MAX_JSON_SAFE_INTEGER {
+            return false;
+        }
+        self.total += 1;
+        true
+    }
+
+    fn extend_digest(&mut self, values: [u64; 2]) {
+        for value in values {
             self.digest =
                 (self.digest ^ value).wrapping_mul(CAUSAL_DIGEST_MULTIPLIER) & CAUSAL_DIGEST_MASK;
         }
     }
 
-    fn omitted(&self) -> u32 {
-        self.total.saturating_sub(u32::from(self.count))
+    fn known_omitted(&self) -> u64 {
+        self.total
+            .saturating_sub(self.unknown)
+            .saturating_sub(u64::from(self.count))
+    }
+
+    fn has_pending(&self) -> bool {
+        self.total != 0
+    }
+
+    fn incomplete(&self) -> bool {
+        self.unknown != 0 || self.degraded
     }
 
     fn copy_to(&self, record: &mut TraceRecord) {
         record.cause_count = self.count;
         record.cause_refs[..self.count as usize].copy_from_slice(&self.refs[..self.count as usize]);
-        record.sample_total = self.total;
+        record.sample_total = clamp_u32(self.total);
         record.sample_digest = self.digest;
+    }
+
+    #[cfg(test)]
+    fn seed_aggregate_for_test(&mut self, total: u64, unknown: u64, digest: u64) {
+        assert!(total <= TRACE_V2_MAX_JSON_SAFE_INTEGER);
+        assert!(unknown + u64::from(self.count) <= total);
+        assert!(digest <= CAUSAL_DIGEST_MASK);
+        self.total = total;
+        self.unknown = unknown;
+        self.digest = digest;
     }
 }
 
@@ -130,34 +181,57 @@ impl RenderTraceState {
     }
 
     fn observe_commit(&mut self, context: Option<CompactFrameContextV2>) {
-        let Some(context) = context else {
-            return;
-        };
-        self.contributors.push(TraceRef {
-            producer_id: context.commit_ref.producer_id,
-            producer_seq: context.commit_ref.producer_seq,
-        });
-        let mut record = TraceRecord::new(
-            TRACE_RECORD_KIND_CANVAS_EVENT,
-            TRACE_PRIORITY_CORRECTNESS,
-            TRACE_SCOPE_FRAME_COMMIT,
-        );
-        record.site_id = TRACE_SITE_NATIVE_FRAME_COMMIT;
-        record.action_id = TRACE_ACTION_PROCESS;
-        record.subject_id = TRACE_SUBJECT_COMMIT;
-        record.reason_id = TRACE_REASON_MANUAL;
-        copy_commit_context(&mut record, &context);
-        let _ = self.runtime.record(record);
+        match context {
+            Some(context) => {
+                let accepted = self.contributors.push_known(TraceRef {
+                    producer_id: context.commit_ref.producer_id,
+                    producer_seq: context.commit_ref.producer_seq,
+                });
+                if !accepted {
+                    self.contributors.degraded = true;
+                    self.record_causal_overflow(0, 1, Some(&context));
+                }
+                let mut record = TraceRecord::new(
+                    TRACE_RECORD_KIND_CANVAS_EVENT,
+                    TRACE_PRIORITY_CORRECTNESS,
+                    TRACE_SCOPE_FRAME_COMMIT,
+                );
+                record.site_id = TRACE_SITE_NATIVE_FRAME_COMMIT;
+                record.action_id = TRACE_ACTION_PROCESS;
+                record.subject_id = TRACE_SUBJECT_COMMIT;
+                record.reason_id = TRACE_REASON_MANUAL;
+                copy_commit_context(&mut record, &context);
+                let _ = self.runtime.record(record);
+                self.context = Some(context);
+            }
+            None => {
+                let accepted = self.contributors.push_unknown();
+                if !accepted {
+                    self.contributors.degraded = true;
+                    self.record_causal_overflow(0, 1, None);
+                }
+                self.context = None;
+                let exact_unknown = if accepted {
+                    self.contributors.unknown
+                } else {
+                    1
+                };
+                self.record_broken_lineage(0, exact_unknown);
+            }
+        }
         let _ = self.runtime.drain_point(TRACE_DRAIN_BYTES);
-        self.context = Some(context);
     }
 
     fn presented(&mut self, duration_us: u32, frame_type: FrameType) {
-        let Some(context) = self.context.clone() else {
+        if !self.contributors.has_pending() {
             return;
-        };
+        }
+        let context = self.context.clone();
         if self.next_native_frame_id > TRACE_V2_MAX_JSON_SAFE_INTEGER {
-            self.record_frame_id_exhausted(duration_us, &context);
+            if self.contributors.unknown > 0 {
+                self.record_broken_lineage(0, self.contributors.unknown);
+            }
+            self.record_frame_id_exhausted(duration_us, context.as_ref());
             let _ = self.runtime.drain_point(TRACE_DRAIN_BYTES);
             if frame_type == FrameType::Full {
                 self.reset_pending();
@@ -175,15 +249,24 @@ impl RenderTraceState {
         summary.site_id = TRACE_SITE_RENDER_FRAME;
         summary.action_id = TRACE_ACTION_PROCESS;
         summary.subject_id = TRACE_SUBJECT_FRAME;
-        summary.reason_id = TRACE_REASON_MANUAL;
+        summary.reason_id = if self.contributors.incomplete() {
+            TRACE_REASON_BROKEN_CAUSAL_LINEAGE
+        } else {
+            TRACE_REASON_MANUAL
+        };
         summary.native_frame_id = native_frame_id;
         summary.duration_us = duration_us;
         self.contributors.copy_to(&mut summary);
-        copy_scalar_context(&mut summary, &context);
+        if let Some(context) = context.as_ref() {
+            copy_scalar_context(&mut summary, context);
+        }
 
-        let omitted = self.contributors.omitted();
+        let omitted = self.contributors.known_omitted();
         if omitted > 0 {
-            self.record_causal_overflow(native_frame_id, omitted, &context);
+            self.record_causal_overflow(native_frame_id, omitted, context.as_ref());
+        }
+        if self.contributors.unknown > 0 {
+            self.record_broken_lineage(native_frame_id, self.contributors.unknown);
         }
         let _ = self.runtime.record(summary);
 
@@ -195,11 +278,13 @@ impl RenderTraceState {
         present.site_id = TRACE_SITE_RENDER_PRESENT;
         present.action_id = TRACE_ACTION_PRESENT;
         present.subject_id = TRACE_SUBJECT_PRESENT;
-        present.reason_id = TRACE_REASON_MANUAL;
+        present.reason_id = summary.reason_id;
         present.native_frame_id = native_frame_id;
         present.duration_us = duration_us;
         self.contributors.copy_to(&mut present);
-        copy_scalar_context(&mut present, &context);
+        if let Some(context) = context.as_ref() {
+            copy_scalar_context(&mut present, context);
+        }
         let _ = self.runtime.record(present);
         let _ = self.runtime.drain_point(TRACE_DRAIN_BYTES);
 
@@ -216,8 +301,8 @@ impl RenderTraceState {
     fn record_causal_overflow(
         &mut self,
         native_frame_id: u64,
-        omitted: u32,
-        context: &CompactFrameContextV2,
+        omitted: u64,
+        context: Option<&CompactFrameContextV2>,
     ) {
         let mut loss = TraceRecord::new(
             TRACE_RECORD_KIND_RECORDS_DROPPED,
@@ -229,13 +314,37 @@ impl RenderTraceState {
         loss.subject_id = TRACE_SUBJECT_COMMIT;
         loss.reason_id = TRACE_REASON_RECORDS_DROPPED;
         loss.native_frame_id = native_frame_id;
-        loss.count = omitted;
+        loss.count = clamp_u32(omitted);
         self.contributors.copy_to(&mut loss);
-        copy_scalar_context(&mut loss, context);
+        set_exact_commit_sample(&mut loss, omitted);
+        if let Some(context) = context {
+            copy_scalar_context(&mut loss, context);
+        }
         let _ = self.runtime.record(loss);
     }
 
-    fn record_frame_id_exhausted(&mut self, duration_us: u32, context: &CompactFrameContextV2) {
+    fn record_broken_lineage(&mut self, native_frame_id: u64, exact_unknown: u64) {
+        let mut health = TraceRecord::new(
+            TRACE_RECORD_KIND_PROFILER_HEALTH,
+            TRACE_PRIORITY_HEALTH,
+            TRACE_SCOPE_FRAME_COMMIT,
+        );
+        health.site_id = TRACE_SITE_NATIVE_FRAME_COMMIT;
+        health.action_id = TRACE_ACTION_PROCESS;
+        health.subject_id = TRACE_SUBJECT_COMMIT;
+        health.reason_id = TRACE_REASON_BROKEN_CAUSAL_LINEAGE;
+        health.native_frame_id = native_frame_id;
+        health.count = clamp_u32(exact_unknown);
+        self.contributors.copy_to(&mut health);
+        set_exact_commit_sample(&mut health, exact_unknown);
+        let _ = self.runtime.record(health);
+    }
+
+    fn record_frame_id_exhausted(
+        &mut self,
+        duration_us: u32,
+        context: Option<&CompactFrameContextV2>,
+    ) {
         let mut loss = TraceRecord::new(
             TRACE_RECORD_KIND_RECORDS_DROPPED,
             TRACE_PRIORITY_HEALTH,
@@ -248,9 +357,26 @@ impl RenderTraceState {
         loss.count = 2;
         loss.duration_us = duration_us;
         self.contributors.copy_to(&mut loss);
-        copy_scalar_context(&mut loss, context);
+        if let Some(context) = context {
+            copy_scalar_context(&mut loss, context);
+        }
         let _ = self.runtime.record(loss);
     }
+}
+
+#[cfg(debug_assertions)]
+fn clamp_u32(value: u64) -> u32 {
+    value.min(u64::from(u32::MAX)) as u32
+}
+
+#[cfg(debug_assertions)]
+fn set_exact_commit_sample(record: &mut TraceRecord, value: u64) {
+    debug_assert!(value <= TRACE_V2_MAX_JSON_SAFE_INTEGER);
+    record.sample_count = 1;
+    record.samples[0] = NumericSample {
+        subject_id: u64::from(TRACE_SUBJECT_COMMIT),
+        score: i64::try_from(value).expect("JSON-safe trace count fits i64"),
+    };
 }
 
 #[cfg(debug_assertions)]
@@ -636,7 +762,7 @@ fn handle(
                 let status = frame_commit::apply_validated_frame(state, &buf);
                 if status > frame_commit::FRAME_ERR_MAGIC {
                     if let Some(trace) = trace.as_deref_mut() {
-                        trace.observe_commit(Some(context));
+                        trace.observe_commit(context);
                     }
                 }
                 statuses.push(status);
@@ -1075,6 +1201,95 @@ mod trace_tests {
     }
 
     #[test]
+    fn v2_then_v1_preserves_known_refs_but_marks_the_present_lineage_incomplete() {
+        let (mut state, sink) = state();
+        state.observe_commit(Some(context(101, 404)));
+        state.observe_commit(None);
+
+        state.presented(500, FrameType::Full);
+
+        let records = drain(&sink);
+        let lineage = records
+            .iter()
+            .find(|record| {
+                record.site_id == TRACE_SITE_NATIVE_FRAME_COMMIT
+                    && record.reason_id == TRACE_REASON_BROKEN_CAUSAL_LINEAGE
+            })
+            .expect("immediate v1 lineage evidence");
+        assert_eq!(lineage.record_kind_id, TRACE_RECORD_KIND_PROFILER_HEALTH);
+        assert_eq!(lineage.priority_id, TRACE_PRIORITY_HEALTH);
+        assert_eq!(lineage.count, 1);
+        assert_eq!(lineage.sample_count, 1);
+        assert_eq!(lineage.samples[0].subject_id, u64::from(TRACE_SUBJECT_COMMIT));
+        assert_eq!(lineage.samples[0].score, 1);
+
+        let summary = records
+            .iter()
+            .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+            .expect("mixed-lineage frame summary");
+        assert_eq!(summary.reason_id, TRACE_REASON_BROKEN_CAUSAL_LINEAGE);
+        assert_eq!(summary.cause_count, 1);
+        assert_eq!(summary.cause_refs[0].producer_seq, 101);
+        assert_eq!(summary.sample_total, 2);
+        assert_eq!(summary.context_flags, 0, "v1 clears stale v2 revisions");
+
+        let present = records
+            .iter()
+            .find(|record| record.site_id == TRACE_SITE_RENDER_PRESENT)
+            .expect("mixed-lineage present evidence");
+        assert_eq!(present.reason_id, TRACE_REASON_BROKEN_CAUSAL_LINEAGE);
+        assert_eq!(present.cause_count, 1);
+        assert_eq!(present.cause_refs[0].producer_seq, 101);
+        assert_eq!(present.sample_total, 2);
+        assert_eq!(present.context_flags, 0);
+    }
+
+    #[test]
+    fn v1_then_v2_uses_latest_scalars_without_claiming_complete_lineage() {
+        let (mut state, sink) = state();
+        state.observe_commit(None);
+        state.observe_commit(Some(context(102, 405)));
+
+        state.presented(500, FrameType::Full);
+
+        let records = drain(&sink);
+        let summary = records
+            .iter()
+            .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+            .expect("mixed-lineage frame summary");
+        assert_eq!(summary.reason_id, TRACE_REASON_BROKEN_CAUSAL_LINEAGE);
+        assert_eq!(summary.cause_count, 1);
+        assert_eq!(summary.cause_refs[0].producer_seq, 102);
+        assert_eq!(summary.sample_total, 2);
+        assert_eq!(summary.sample_digest, 684_444_340_703_366);
+        assert_eq!(summary.viewport_revision, 405);
+    }
+
+    #[test]
+    fn v1_only_presents_unknown_work_until_a_full_frame_resets_it() {
+        let (mut state, sink) = state();
+        state.observe_commit(None);
+
+        state.presented(100, FrameType::Partial);
+        state.presented(200, FrameType::Full);
+        state.presented(300, FrameType::Full);
+
+        let records = drain(&sink);
+        let summaries: Vec<_> = records
+            .iter()
+            .filter(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+            .collect();
+        assert_eq!(summaries.len(), 2);
+        for summary in summaries {
+            assert_eq!(summary.reason_id, TRACE_REASON_BROKEN_CAUSAL_LINEAGE);
+            assert_eq!(summary.cause_count, 0);
+            assert_eq!(summary.sample_total, 1);
+            assert_eq!(summary.sample_digest, 5_216_116_262_268_909);
+            assert_eq!(summary.context_flags, 0);
+        }
+    }
+
+    #[test]
     fn contributor_overflow_is_explicit_and_exact() {
         let (mut state, sink) = state();
         for producer_seq in 1..=10 {
@@ -1095,6 +1310,89 @@ mod trace_tests {
         assert_eq!(loss.sample_digest, 1_468_589_114_675_360);
         assert_eq!(loss.cause_refs[0].producer_seq, 1);
         assert_eq!(loss.cause_refs[7].producer_seq, 8);
+    }
+
+    #[test]
+    fn health_samples_preserve_exact_u64_counts_when_wire_counters_clamp() {
+        let (mut state, sink) = state();
+        state.observe_commit(Some(context(1, 11)));
+        state.observe_commit(None);
+        let total = 8_589_934_601;
+        let unknown = 4_294_967_298;
+        let known_omitted = 4_294_967_302;
+        state
+            .contributors
+            .seed_aggregate_for_test(total, unknown, 123_456);
+
+        state.presented(500, FrameType::Full);
+
+        let records = drain(&sink);
+        let overflow = records
+            .iter()
+            .find(|record| {
+                record.site_id == TRACE_SITE_CAUSAL_OVERFLOW && record.native_frame_id != 0
+            })
+            .expect("known contributor overflow evidence");
+        assert_eq!(overflow.count, u32::MAX);
+        assert_eq!(overflow.sample_count, 1);
+        assert_eq!(overflow.samples[0].score, known_omitted);
+
+        let lineage = records
+            .iter()
+            .find(|record| {
+                record.site_id == TRACE_SITE_NATIVE_FRAME_COMMIT
+                    && record.native_frame_id != 0
+                    && record.reason_id == TRACE_REASON_BROKEN_CAUSAL_LINEAGE
+            })
+            .expect("unknown contributor evidence at present");
+        assert_eq!(lineage.count, u32::MAX);
+        assert_eq!(lineage.sample_count, 1);
+        assert_eq!(lineage.samples[0].score, unknown as i64);
+
+        let summary = records
+            .iter()
+            .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+            .expect("frame summary");
+        assert_eq!(summary.sample_total, u32::MAX);
+        assert_eq!(summary.sample_digest, 123_456);
+        assert_eq!(summary.reason_id, TRACE_REASON_BROKEN_CAUSAL_LINEAGE);
+    }
+
+    #[test]
+    fn json_safe_total_exhaustion_emits_loss_without_changing_total_or_digest() {
+        let (mut state, sink) = state();
+        state.observe_commit(Some(context(1, 11)));
+        state.contributors.seed_aggregate_for_test(
+            TRACE_V2_MAX_JSON_SAFE_INTEGER,
+            0,
+            777,
+        );
+
+        state.observe_commit(Some(context(2, 12)));
+        state.presented(500, FrameType::Full);
+
+        let records = drain(&sink);
+        let loss = records
+            .iter()
+            .find(|record| {
+                record.site_id == TRACE_SITE_CAUSAL_OVERFLOW
+                    && record.native_frame_id == 0
+                    && record.reason_id == TRACE_REASON_RECORDS_DROPPED
+            })
+            .expect("safe-total exhaustion evidence");
+        assert_eq!(loss.count, 1);
+        assert_eq!(loss.samples[0].score, 1);
+
+        let summary = records
+            .iter()
+            .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+            .expect("degraded frame summary");
+        assert_eq!(summary.reason_id, TRACE_REASON_BROKEN_CAUSAL_LINEAGE);
+        assert_eq!(summary.sample_total, u32::MAX);
+        assert_eq!(summary.sample_digest, 777);
+        assert_eq!(summary.cause_count, 1);
+        assert_eq!(summary.cause_refs[0].producer_seq, 1);
+        assert_eq!(summary.viewport_revision, 12);
     }
 
     #[test]
