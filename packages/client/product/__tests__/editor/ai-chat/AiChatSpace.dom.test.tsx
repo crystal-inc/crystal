@@ -298,7 +298,7 @@ describe('AiChatSpace', () => {
       await user.type(input, 'Keep this prompt');
       await user.click(screen.getByRole('button', { name: 'Add attachments' }));
 
-      await new Promise(queueMicrotask);
+      await new Promise<void>((resolve) => queueMicrotask(resolve));
 
       expect(unhandled).not.toHaveBeenCalled();
       expect(input.value).toBe('Keep this prompt');
