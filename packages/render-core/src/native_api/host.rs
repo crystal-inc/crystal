@@ -430,9 +430,6 @@ impl RenderHost {
                 Ok(decoded) => decoded.context,
                 Err(code) => return Ok(vec![code]),
             };
-            let Some(context) = context else {
-                return Ok(vec![frame_commit::FRAME_ERR_CONTEXT]);
-            };
             decoded.push((buf, context));
         }
         self.request(|reply| Msg::FrameCommitBurst {

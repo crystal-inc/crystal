@@ -175,7 +175,7 @@ pub(crate) enum Msg {
     },
     #[cfg(all(debug_assertions, feature = "test-seams"))]
     FrameCommitBurst {
-        frames: Vec<(Vec<u8>, CompactFrameContextV2)>,
+        frames: Vec<(Vec<u8>, Option<CompactFrameContextV2>)>,
         reply: Reply<Vec<i32>>,
     },
     ApplyDeltas {
