@@ -1,9 +1,7 @@
 import { useRef, useState } from 'react';
 import { getClientHost } from '@/platform/clientHostRegistry';
-import type {
-  AiAttachmentRef,
-  AiTask,
-} from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';

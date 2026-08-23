@@ -1,6 +1,6 @@
 import { generateId } from '@repo/shared';
 import type { LocalFileReference } from '@repo/product/platform';
-import type { AiAttachmentRef } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 const IMAGE_EXTENSION = /\.(?:avif|gif|jpe?g|png|svg|webp)$/i;
 
