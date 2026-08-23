@@ -1,6 +1,4 @@
 import {
-  createPreparedCandidateResourceBundle,
-  disposePreparedCandidateResourceBundle,
   decodeNativeSceneResourceBundle,
   hashCandidateResourceManifest,
   decodeNativeSceneSnapshot,
@@ -8,12 +6,10 @@ import {
   hashNativeSceneResourceBundle,
   hashNativeSceneResourceEntry,
   hashNativeSceneSnapshot,
-  isPreparedCandidateResourceBundle,
   parseNativeSceneSnapshot,
   type CandidateResourceManifestV1,
   type NativeSceneResourceBundleV2,
   type NativeSceneSnapshotV4,
-  type CandidateResourceDigestV1,
 } from '@repo/engine/serialization';
 import { canBindToken, type Token } from '@repo/engine/tokens';
 import { validateNativeSnapshotResourceClosure } from '../../snapshots/createWorkspaceFromNativeSnapshot';
@@ -32,6 +28,12 @@ import type {
   CandidateTextMark,
 } from './candidateOperation';
 import { tokenKey } from './candidateValidationHelpers';
+import {
+  createPreparedCandidateResourceBundle,
+  disposePreparedCandidateResourceBundle,
+  isPreparedCandidateResourceBundle,
+  type PreparedCandidateResourceStoreV1,
+} from './preparedCandidateResourceStore';
 
 export function createCandidateImmutableResourceContext(
   input: CreateCandidateImmutableResourceContextInput,
@@ -55,12 +57,12 @@ export function createCandidateImmutableResourceContext(
 export function createPreparedCandidateImmutableResourceContext(input: {
   readonly snapshot: unknown;
   readonly manifest: unknown;
-  readonly bodies: ReadonlyMap<CandidateResourceDigestV1, ArrayBuffer>;
+  readonly store: PreparedCandidateResourceStoreV1;
 }): PreparedCandidateImmutableResourceContext {
   const snapshot = parseNativeSceneSnapshot(input.snapshot);
   const resources = createPreparedCandidateResourceBundle({
     manifest: input.manifest,
-    bodies: input.bodies,
+    store: input.store,
   });
   const decodedGraph = decodeNativeSceneSnapshot(snapshot);
   try {
@@ -314,15 +316,21 @@ export function validateImmutableContext(
       );
     }
   }
-  for (const font of resources.fonts) {
+  const preparedMismatch =
+    prepared === null
+      ? null
+      : input.workspace.findPreparedCandidateResourceMismatch(prepared);
+  if (preparedMismatch !== null) {
+    throw new CandidateSemanticError(
+      'frozen-definition',
+      null,
+      `Immutable ${preparedMismatch.kind} "${preparedMismatch.id}" is missing or changed`,
+    );
+  }
+  for (const font of prepared === null ? resources.fonts : []) {
     const actual = input.workspace.getFont(font.id);
-    const expectedBytes =
-      prepared === null
-        ? (font as NativeSceneResourceBundleV2['fonts'][number]).bytes
-        : prepared.copyBody(
-            (font as unknown as CandidateResourceManifestV1['fonts'][number])
-              .blobDigest,
-          );
+    const expectedBytes = (font as NativeSceneResourceBundleV2['fonts'][number])
+      .bytes;
     if (
       !actual ||
       actual.family !== font.family ||
@@ -337,14 +345,10 @@ export function validateImmutableContext(
       );
     }
   }
-  for (const image of resources.images) {
-    const expectedBytes =
-      prepared === null
-        ? (image as NativeSceneResourceBundleV2['images'][number]).bytes
-        : prepared.copyBody(
-            (image as unknown as CandidateResourceManifestV1['images'][number])
-              .blobDigest,
-          );
+  for (const image of prepared === null ? resources.images : []) {
+    const expectedBytes = (
+      image as NativeSceneResourceBundleV2['images'][number]
+    ).bytes;
     if (!bytesEqual(input.workspace.getImage(image.id), expectedBytes)) {
       throw new CandidateSemanticError(
         'frozen-definition',

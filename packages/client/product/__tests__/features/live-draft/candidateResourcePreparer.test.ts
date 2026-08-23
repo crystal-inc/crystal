@@ -12,6 +12,7 @@ const digest = (bytes: Uint8Array): `sha256:${string}` =>
   `sha256:${sha256Bytes(bytes)}`;
 const UPRIGHT_DIGEST = digest(upright);
 const ITALIC_DIGEST = digest(italic);
+const MISSING_DIGEST = `sha256:${'f'.repeat(64)}` as const;
 
 function manifest() {
   return createCandidateResourceManifest({
@@ -75,9 +76,10 @@ describe('candidate resource preparer', () => {
       findByDigest,
     });
 
+    const controller = new AbortController();
     const prepared = await preparer.prepare(manifest(), {
       page: { sceneGraph: {} } as never,
-      signal: new AbortController().signal,
+      signal: controller.signal,
     });
     const snapshot = { schemaVersion: 4, nodes: [], rootIds: [] };
     const first = prepared.materialize(snapshot);
@@ -90,12 +92,19 @@ describe('candidate resource preparer', () => {
     ]);
     expect(second).toBe(first);
     expect(first.resources.manifest.fonts).toHaveLength(4);
+    expect(prepared.metrics()).toEqual({
+      residencyLoads: 1,
+      resolutions: 2,
+      hashes: 2,
+      ownershipCopies: 2,
+      uniqueDigests: 2,
+    });
     expect(arrayFrom).not.toHaveBeenCalledWith(expect.any(Uint8Array));
     prepared.dispose();
     expect(() => prepared.materialize(snapshot)).toThrow(
       expect.objectContaining({ code: 'disposed' }),
     );
-    expect(() => first.resources.copyBody(UPRIGHT_DIGEST)).toThrow(/disposed/);
+    expect(() => first.resources.manifest).toThrow(/disposed/);
   });
 
   it('reports invalid, unavailable, mismatched, and cancelled preparation as typed failures', async () => {
@@ -163,5 +172,123 @@ describe('candidate resource preparer', () => {
     await expect(
       unavailable.prepare(manifest(), { page, signal: controller.signal }),
     ).rejects.toEqual(expect.objectContaining({ code: 'cancelled' }));
+  });
+
+  it('single-flights concurrent digests and releases a failed lease-free run for retry', async () => {
+    let releaseResidency!: () => void;
+    const residency = new Promise<void>((resolve) => {
+      releaseResidency = resolve;
+    });
+    const ensureResident = vi.fn(() => residency);
+    const findByDigest = vi.fn((value: string) =>
+      value === UPRIGHT_DIGEST
+        ? { digest: UPRIGHT_DIGEST, buffer: upright.buffer }
+        : { digest: ITALIC_DIGEST, buffer: italic.buffer },
+    );
+    const preparer = createCandidateResourcePreparer({
+      ensureResident,
+      findByDigest,
+    });
+    const controller = new AbortController();
+    const options = {
+      page: { sceneGraph: {} } as never,
+      signal: controller.signal,
+    };
+
+    const firstWork = preparer.prepare(manifest(), options);
+    const secondWork = preparer.prepare(manifest(), options);
+    releaseResidency();
+    const [first, second] = await Promise.all([firstWork, secondWork]);
+
+    expect(ensureResident).toHaveBeenCalledOnce();
+    expect(findByDigest).toHaveBeenCalledTimes(2);
+    expect(first.metrics()).toEqual({
+      residencyLoads: 1,
+      resolutions: 2,
+      hashes: 2,
+      ownershipCopies: 2,
+      uniqueDigests: 2,
+    });
+    first.dispose();
+    expect(
+      second.materialize({ schemaVersion: 4, nodes: [], rootIds: [] }),
+    ).toBeDefined();
+    second.dispose();
+
+    let available = false;
+    const retryEnsureResident = vi.fn(async () => {});
+    const retry = createCandidateResourcePreparer({
+      ensureResident: retryEnsureResident,
+      findByDigest: (value) => {
+        if (!available) return null;
+        return value === UPRIGHT_DIGEST
+          ? { digest: UPRIGHT_DIGEST, buffer: upright.buffer }
+          : { digest: ITALIC_DIGEST, buffer: italic.buffer };
+      },
+    });
+    await expect(retry.prepare(manifest(), options)).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    available = true;
+    const recovered = await retry.prepare(manifest(), options);
+    expect(retryEnsureResident).toHaveBeenCalledTimes(2);
+    expect(recovered.metrics().resolutions).toBe(2);
+    recovered.dispose();
+  });
+
+  it('does not tear down a run while a concurrent prepare can still acquire its first lease', async () => {
+    let releaseResidency!: () => void;
+    const residency = new Promise<void>((resolve) => {
+      releaseResidency = resolve;
+    });
+    const preparer = createCandidateResourcePreparer({
+      ensureResident: () => residency,
+      findByDigest: (value) => {
+        if (value === UPRIGHT_DIGEST)
+          return { digest: UPRIGHT_DIGEST, buffer: upright.buffer };
+        if (value === ITALIC_DIGEST)
+          return { digest: ITALIC_DIGEST, buffer: italic.buffer };
+        return null;
+      },
+    });
+    const options = {
+      page: { sceneGraph: {} } as never,
+      signal: new AbortController().signal,
+    };
+    const unavailableManifest = {
+      ...manifest(),
+      blobs: [
+        {
+          digest: MISSING_DIGEST,
+          byteLength: 1,
+          mediaType: 'image/png',
+        },
+      ],
+      fonts: [],
+      images: [
+        {
+          id: 'missing-image',
+          blobDigest: MISSING_DIGEST,
+          mimeType: 'image/png',
+          width: 1,
+          height: 1,
+        },
+      ],
+    };
+
+    const successfulWork = preparer.prepare(manifest(), options);
+    const failedWork = preparer.prepare(unavailableManifest, options);
+    releaseResidency();
+
+    await expect(failedWork).rejects.toMatchObject({ code: 'unavailable' });
+    const successful = await successfulWork;
+    expect(successful.metrics()).toEqual({
+      residencyLoads: 1,
+      resolutions: 3,
+      hashes: 2,
+      ownershipCopies: 2,
+      uniqueDigests: 2,
+    });
+    successful.dispose();
   });
 });

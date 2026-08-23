@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   canonicalizeCandidateResourceManifest,
   createCandidateResourceManifest,
-  createPreparedCandidateResourceBundle,
   decodeCandidateResourceManifest,
   hashCandidateResourceManifest,
 } from '../../src/serialization';
@@ -72,26 +71,41 @@ describe('CandidateResourceManifestV1', () => {
     ).toThrow(/missing blob/);
   });
 
-  it('keeps resident authority intact when a consumer mutates or detaches its copy', () => {
+  it('binds each logical face to its supported variable weight and physical style body', () => {
     const manifest = interManifest();
-    const upright = new ArrayBuffer(862_936);
-    const italic = new ArrayBuffer(894_460);
-    new Uint8Array(upright)[0] = 17;
-    const prepared = createPreparedCandidateResourceBundle({
-      manifest,
-      bodies: new Map([
-        [digest('1'), upright],
-        [digest('2'), italic],
-      ]),
-    });
-    new Uint8Array(upright)[0] = 55;
-
-    const mutableCopy = prepared.copyBody(digest('1'));
-    mutableCopy[0] = 99;
-    const detachableCopy = prepared.copyBody(digest('1'));
-    structuredClone(detachableCopy.buffer, { transfer: [detachableCopy.buffer] });
-
-    expect(prepared.copyBody(digest('1'))[0]).toBe(17);
+    expect(
+      manifest.fonts.map(({ weight, style, axes, blobDigest }) => ({
+        weight,
+        style,
+        axes,
+        blobDigest,
+      })),
+    ).toEqual([
+      {
+        weight: 400,
+        style: 'italic',
+        axes: { wght: 400 },
+        blobDigest: digest('2'),
+      },
+      {
+        weight: 400,
+        style: 'normal',
+        axes: { wght: 400 },
+        blobDigest: digest('1'),
+      },
+      {
+        weight: 700,
+        style: 'italic',
+        axes: { wght: 700 },
+        blobDigest: digest('2'),
+      },
+      {
+        weight: 700,
+        style: 'normal',
+        axes: { wght: 700 },
+        blobDigest: digest('1'),
+      },
+    ]);
   });
 
   it('preserves JSON round-trip, canonical idempotence, and hash determinism', () => {

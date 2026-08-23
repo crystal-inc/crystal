@@ -5,11 +5,16 @@ import {
   type CandidateResourceDigestV1,
   type CandidateResourceManifestV1,
 } from '@repo/engine/serialization';
-import { sha256Bytes } from '@repo/shared';
 import {
+  adoptPreparedCandidateResourceBody,
+  createPreparedCandidateResourceStore,
   createPreparedCandidateImmutableResourceContext,
   disposePreparedCandidateImmutableResourceContext,
+  disposePreparedCandidateResourceStore,
+  inspectPreparedCandidateResourceStore,
   type PreparedCandidateImmutableResourceContext,
+  type PreparedCandidateResourceStoreMetricsV1,
+  type PreparedCandidateResourceStoreV1,
   type WorkspacePage,
 } from '@repo/workspace';
 
@@ -52,7 +57,13 @@ export interface CandidateResourceSourceV1 {
 export interface PreparedCandidateResourcesV1 {
   readonly manifestHash: string;
   materialize(snapshot: unknown): PreparedCandidateImmutableResourceContext;
+  metrics(): CandidateResourcePreparationMetricsV1;
   dispose(): void;
+}
+
+export interface CandidateResourcePreparationMetricsV1 extends PreparedCandidateResourceStoreMetricsV1 {
+  readonly residencyLoads: number;
+  readonly resolutions: number;
 }
 
 export interface CandidateResourcePreparerV1 {
@@ -90,6 +101,106 @@ function parseManifest(value: unknown): CandidateResourceManifestV1 {
 export function createCandidateResourcePreparer(
   source: CandidateResourceSourceV1,
 ): CandidateResourcePreparerV1 {
+  interface RunState {
+    readonly signal: AbortSignal;
+    readonly bodies: Map<CandidateResourceDigestV1, Promise<void>>;
+    readonly store: PreparedCandidateResourceStoreV1;
+    ensureResident: Promise<void> | null;
+    residencyLoads: number;
+    resolutions: number;
+    finalStoreMetrics: PreparedCandidateResourceStoreMetricsV1 | null;
+    preparations: number;
+    leases: number;
+    disposed: boolean;
+    readonly abort: () => void;
+  }
+
+  const runs = new WeakMap<AbortSignal, RunState>();
+
+  const disposeRun = (run: RunState): void => {
+    if (run.disposed) return;
+    run.disposed = true;
+    run.bodies.clear();
+    run.finalStoreMetrics = inspectPreparedCandidateResourceStore(run.store);
+    disposePreparedCandidateResourceStore(run.store);
+    run.signal.removeEventListener('abort', run.abort);
+    runs.delete(run.signal);
+  };
+
+  const runFor = (signal: AbortSignal): RunState => {
+    const existing = runs.get(signal);
+    if (existing !== undefined) return existing;
+    const run: RunState = {
+      signal,
+      bodies: new Map(),
+      store: createPreparedCandidateResourceStore(),
+      ensureResident: null,
+      residencyLoads: 0,
+      resolutions: 0,
+      finalStoreMetrics: null,
+      preparations: 0,
+      leases: 0,
+      disposed: false,
+      abort: () => disposeRun(run),
+    };
+    signal.addEventListener('abort', run.abort, { once: true });
+    runs.set(signal, run);
+    return run;
+  };
+
+  const resolveBody = (
+    run: RunState,
+    descriptor: CandidateResourceManifestV1['blobs'][number],
+    page: Pick<WorkspacePage, 'sceneGraph'>,
+  ): Promise<void> => {
+    const existing = run.bodies.get(descriptor.digest);
+    if (existing !== undefined) return existing;
+    const work = (async () => {
+      if (run.ensureResident === null) {
+        run.residencyLoads += 1;
+        run.ensureResident = source.ensureResident(page);
+      }
+      await run.ensureResident;
+      cancelled(run.signal);
+      run.resolutions += 1;
+      const resident = source.findByDigest(descriptor.digest);
+      if (resident === null) {
+        throw new CandidateResourcePreparationError(
+          'unavailable',
+          `Candidate resource ${descriptor.digest} is unavailable`,
+          descriptor.digest,
+        );
+      }
+      if (
+        resident.digest !== descriptor.digest ||
+        resident.buffer.byteLength !== descriptor.byteLength
+      ) {
+        throw new CandidateResourcePreparationError(
+          'corrupt',
+          `Candidate resource ${descriptor.digest} does not match its descriptor`,
+          descriptor.digest,
+        );
+      }
+      try {
+        adoptPreparedCandidateResourceBody(run.store, descriptor, resident);
+      } catch (cause) {
+        throw new CandidateResourcePreparationError(
+          'corrupt',
+          `Candidate resource ${descriptor.digest} does not match its digest`,
+          descriptor.digest,
+          { cause },
+        );
+      }
+    })();
+    run.bodies.set(descriptor.digest, work);
+    void work.catch(() => {
+      if (!run.disposed && run.bodies.get(descriptor.digest) === work) {
+        run.bodies.delete(descriptor.digest);
+      }
+    });
+    return work;
+  };
+
   return Object.freeze({
     async prepare(
       manifestValue: unknown,
@@ -103,45 +214,19 @@ export function createCandidateResourcePreparer(
     ) {
       cancelled(signal);
       const manifest = parseManifest(manifestValue);
-      if (manifest.blobs.length > 0) await source.ensureResident(page);
-      cancelled(signal);
-
-      const bodies = new Map<CandidateResourceDigestV1, ArrayBuffer>();
-      for (const descriptor of manifest.blobs) {
+      const run = runFor(signal);
+      run.preparations += 1;
+      try {
+        for (const descriptor of manifest.blobs) {
+          cancelled(signal);
+          await resolveBody(run, descriptor, page);
+        }
         cancelled(signal);
-        const resident = source.findByDigest(descriptor.digest);
-        if (resident === null) {
-          throw new CandidateResourcePreparationError(
-            'unavailable',
-            `Candidate resource ${descriptor.digest} is unavailable`,
-            descriptor.digest,
-          );
-        }
-        if (
-          resident.digest !== descriptor.digest ||
-          resident.buffer.byteLength !== descriptor.byteLength
-        ) {
-          throw new CandidateResourcePreparationError(
-            'corrupt',
-            `Candidate resource ${descriptor.digest} does not match its descriptor`,
-            descriptor.digest,
-          );
-        }
-        // Own the exact bytes before hashing. The registry's ArrayBuffer is authoritative at
-        // lookup time but remains mutable; verification must bind the run to the owned snapshot,
-        // not to an alias that can change between prepare() and materialize().
-        const owned = resident.buffer.slice(0);
-        const actualDigest = `sha256:${sha256Bytes(new Uint8Array(owned))}`;
-        if (actualDigest !== descriptor.digest) {
-          throw new CandidateResourcePreparationError(
-            'corrupt',
-            `Candidate resource ${descriptor.digest} does not match its digest`,
-            descriptor.digest,
-          );
-        }
-        bodies.set(descriptor.digest, owned);
+        run.leases += 1;
+      } finally {
+        run.preparations -= 1;
+        if (run.preparations === 0 && run.leases === 0) disposeRun(run);
       }
-      cancelled(signal);
 
       let disposed = false;
       const contexts = new Map<
@@ -165,10 +250,20 @@ export function createCandidateResourcePreparer(
           const context = createPreparedCandidateImmutableResourceContext({
             snapshot,
             manifest,
-            bodies,
+            store: run.store,
           });
           contexts.set(key, context);
           return context;
+        },
+        metrics() {
+          const storage =
+            run.finalStoreMetrics ??
+            inspectPreparedCandidateResourceStore(run.store);
+          return Object.freeze({
+            residencyLoads: run.residencyLoads,
+            resolutions: run.resolutions,
+            ...storage,
+          });
         },
         dispose() {
           if (disposed) return;
@@ -177,7 +272,8 @@ export function createCandidateResourcePreparer(
             disposePreparedCandidateImmutableResourceContext(context);
           }
           contexts.clear();
-          bodies.clear();
+          run.leases -= 1;
+          if (run.leases === 0) disposeRun(run);
         },
       }) satisfies PreparedCandidateResourcesV1;
     },

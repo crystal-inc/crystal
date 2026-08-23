@@ -10,7 +10,11 @@ import {
 import type { Token, TokenId } from '@repo/engine/tokens';
 import { sha256Bytes } from '@repo/shared';
 import {
+  adoptPreparedCandidateResourceBody,
+  createPreparedCandidateResourceStore,
   createPreparedCandidateImmutableResourceContext,
+  disposePreparedCandidateResourceStore,
+  inspectPreparedCandidateResourceStore,
   identityKeyedTokenSet,
   type WorkspaceDoc,
 } from '@repo/workspace';
@@ -266,15 +270,27 @@ async function preparedResourceFixture(
     themeGroups: bundle.themeGroups,
     activeThemes: bundle.activeThemes,
   });
+  const store = createPreparedCandidateResourceStore();
+  for (const descriptor of manifest.blobs) {
+    adoptPreparedCandidateResourceBody(store, descriptor, {
+      digest: descriptor.digest,
+      buffer: bodies.get(descriptor.digest)!,
+    });
+  }
   return {
     manifestHash: 'test-fixture',
     materialize: (snapshot) =>
       createPreparedCandidateImmutableResourceContext({
         snapshot,
         manifest,
-        bodies,
+        store,
       }),
-    dispose: () => bodies.clear(),
+    metrics: () => ({
+      residencyLoads: 0,
+      resolutions: manifest.blobs.length,
+      ...inspectPreparedCandidateResourceStore(store),
+    }),
+    dispose: () => disposePreparedCandidateResourceStore(store),
   };
 }
 
@@ -945,6 +961,7 @@ describe('applyDraftCandidate', () => {
       expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
       expect(doc.getFont(fontId)).toBeNull();
       expect(doc.getImage(imageId)).toBeNull();
+      expect(doc.ydoc.getMap<Uint8Array>('fontBodies').size).toBe(0);
       expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();
@@ -1011,6 +1028,7 @@ describe('applyDraftCandidate', () => {
       expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
       expect(doc.getFont(fontId)).toEqual(existingFont);
       expect(doc.getImage(imageId)).toEqual(existingImage);
+      expect(doc.ydoc.getMap<Uint8Array>('fontBodies').size).toBe(1);
       expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();

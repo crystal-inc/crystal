@@ -1,13 +1,11 @@
 import { scanDocFonts, textFragmentToPmJson } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import {
-  isPreparedCandidateResourceBundle,
   decodeNativeSceneResourceBundle,
   decodeNativeSceneSnapshot,
   parseNativeSceneSnapshot,
   type CandidateResourceManifestV1,
   type NativeSceneResourceBundleV2,
-  type PreparedCandidateResourceBundleV1,
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import { WorkspaceDoc } from '../doc/WorkspaceDoc';
@@ -19,6 +17,10 @@ import {
   type Token,
 } from '@repo/engine/tokens';
 import { identityKeyedTokenSet } from './tokenSetResourceShape';
+import {
+  isPreparedCandidateResourceBundle,
+  type PreparedCandidateResourceBundleV1,
+} from '../operations/candidate/preparedCandidateResourceStore';
 
 export interface NativeSnapshotWorkspace {
   readonly workspace: WorkspaceDoc;
@@ -93,16 +95,13 @@ async function createWorkspaceFromValidatedSnapshot(
         page.sceneGraph.addNode(node, node.parentId);
       }
 
-      for (const font of resources.fonts) {
-        const bytes =
-          prepared === null
-            ? Uint8Array.from(
-                (font as NativeSceneResourceBundleV2['fonts'][number]).bytes,
-              )
-            : prepared.copyBody(
-                (font as CandidateResourceManifestV1['fonts'][number])
-                  .blobDigest,
-              );
+      if (prepared !== null) {
+        workspace.installPreparedCandidateResources(prepared);
+      }
+      for (const font of prepared === null ? resources.fonts : []) {
+        const bytes = Uint8Array.from(
+          (font as NativeSceneResourceBundleV2['fonts'][number]).bytes,
+        );
         workspace.addFont({
           id: font.id,
           family: font.family,
@@ -111,16 +110,10 @@ async function createWorkspaceFromValidatedSnapshot(
           bytes,
         });
       }
-      for (const image of resources.images) {
-        const bytes =
-          prepared === null
-            ? Uint8Array.from(
-                (image as NativeSceneResourceBundleV2['images'][number]).bytes,
-              )
-            : prepared.copyBody(
-                (image as CandidateResourceManifestV1['images'][number])
-                  .blobDigest,
-              );
+      for (const image of prepared === null ? resources.images : []) {
+        const bytes = Uint8Array.from(
+          (image as NativeSceneResourceBundleV2['images'][number]).bytes,
+        );
         workspace.addImage(image.id, bytes);
       }
       // The bundle validator guarantees a status per Set, so a missing one is

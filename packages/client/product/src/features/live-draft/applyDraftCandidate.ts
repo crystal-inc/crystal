@@ -1,5 +1,5 @@
 import {
-  atomicWithBinaryResources,
+  atomicWithPreparedCandidateResources,
   applyCandidateOperations,
   parseCandidateOperations,
   type CandidateComponentPatch,
@@ -189,22 +189,10 @@ export async function applyDraftCandidate(input: {
   // execution share one outer atomic below; its workspace-owned compensation restores the caches
   // if any later validation or target write fails.
   const prepared = prepareDraftCandidate(input);
-  return atomicWithBinaryResources(
+  return atomicWithPreparedCandidateResources(
     input.doc,
     'Apply draft candidate',
-    {
-      fonts: prepared.resources.resources.manifest.fonts.map((font) => ({
-        id: font.id,
-        family: font.family,
-        weight: font.weight,
-        italic: font.style === 'italic',
-        bytes: prepared.resources.resources.copyBody(font.blobDigest),
-      })),
-      images: prepared.resources.resources.manifest.images.map((image) => ({
-        id: image.id,
-        bytes: prepared.resources.resources.copyBody(image.blobDigest),
-      })),
-    },
+    prepared.resources.resources,
     async () => {
       // The executor's WorkspaceActionRunner reenters the outer atomic. It therefore contributes
       // its entire batch to this one action rather than opening a second undo entry.
