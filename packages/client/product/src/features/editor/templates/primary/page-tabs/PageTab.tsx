@@ -1,4 +1,4 @@
-import type { CSSProperties, MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
@@ -49,11 +49,8 @@ export function PageTab({
   onEditComplete,
 }: PageTabProps) {
   const { ref, isDragging } = useDraggable(id);
-  const { candidateRef, connected, canvasColor } =
+  const { candidateRef, connected } =
     usePageTabWorkSurfaceCandidate(workSurfaceCandidate && !isDragging);
-  const wrapperStyle = connected
-    ? ({ '--page-tab-connected-bg': canvasColor } as CSSProperties)
-    : undefined;
   // Not while renaming: the field wants the whole tab, and a delete control
   // beside a half-typed name is an easy mis-click.
   const deletable = onDelete !== undefined && !editing;
@@ -66,11 +63,8 @@ export function PageTab({
         connected && 'z-10',
         isDragging && 'opacity-40',
       )}
-      style={wrapperStyle}
     >
       {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
-      {connected ? <ConnectedPageTabShoulders /> : null}
-      {connected ? <ConnectedPageTabBlurBand /> : null}
       {editing ? (
         <PageTabNameInput
           name={name}
@@ -150,53 +144,6 @@ export function PageTab({
       ) : null}
       {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </span>
-  );
-}
-
-/** Only the part of the renderer that physically enters the last 10px of the
- * connected tab is sampled. The titlebar remains opaque everywhere outside
- * the tab silhouette, so this rectangle can include both shoulders without
- * turning any neighbouring canvas or chrome into glass. */
-function ConnectedPageTabBlurBand() {
-  return (
-    <span
-      aria-hidden='true'
-      data-native-toolbar-glass='tabBlur'
-      className='page-tab-connected-blur-band pointer-events-none absolute right-[-10px] bottom-px left-[-10px] z-10 h-[10px]'
-    />
-  );
-}
-
-/** The concave fillets either side of a connected tab, where the tab flares out
- *  into the bar. Each is a quarter-disc of canvas colour, tangent to the
- *  horizontal at its own bottom edge — so that edge has to sit on the WORK
- *  SURFACE'S TOP, not on the tab's. The tab overhangs it by the one pixel it
- *  laps onto the canvas (`pb-px`), which is why these sit at `bottom-px`: at
- *  `bottom-0` the arc reaches tangency a pixel below the bar and is cut off
- *  mid-curve at x = sqrt(r² - (r-1)²) ≈ 4.4px, leaving a visible hard corner
- *  against the contour, whose own shoulder IS tangent at the surface top. */
-function ConnectedPageTabShoulders() {
-  return (
-    <>
-      <span
-        aria-hidden='true'
-        data-page-tab-shoulder='left'
-        className='page-tab-shoulder-surface pointer-events-none absolute bottom-px left-[-10px] z-20 h-[10px] w-[11px]'
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at top left, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
-        }}
-      />
-      <span
-        aria-hidden='true'
-        data-page-tab-shoulder='right'
-        className='page-tab-shoulder-surface pointer-events-none absolute right-[-10px] bottom-px z-20 h-[10px] w-[11px]'
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at top right, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
-        }}
-      />
-    </>
   );
 }
 

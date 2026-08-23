@@ -104,19 +104,43 @@ describe('ProductApp editor route composition', () => {
   it('uses the compact titlebar rhythm for the workspace identity', async () => {
     renderWithCatalog();
 
-    const titlebar = await screen.findByRole('banner', {
-      name: 'Editor titlebar',
-    });
     const name = await screen.findByText('Landing page');
-    const cluster = name.parentElement;
-    const folder = titlebar.querySelector('svg');
+    const identity = name.parentElement;
+    const cluster = identity?.parentElement;
+    const folder = identity?.querySelector('svg');
 
     expect(cluster?.style.marginLeft).toBe('112px');
-    expect(cluster?.classList.contains('gap-1.5')).toBe(true);
+    expect(identity?.classList.contains('gap-1.5')).toBe(true);
     expect(name.classList.contains('text-label')).toBe(true);
     expect(folder?.getAttribute('width')).toBe('16');
     expect(folder?.getAttribute('height')).toBe('16');
     expect(folder?.getAttribute('stroke-width')).toBe('1.5');
+  });
+
+  it('places the back control after the traffic lights and spaces the folder after it', async () => {
+    renderWithCatalog();
+
+    const back = await screen.findByRole('button', {
+      name: 'Back to dashboard',
+    });
+    const cluster = back.parentElement;
+    const identity = back.nextElementSibling;
+
+    expect(cluster?.style.marginLeft).toBe('112px');
+    expect(cluster?.firstElementChild).toBe(back);
+    expect(identity?.classList.contains('ml-3')).toBe(true);
+    expect(identity?.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+  });
+
+  it('returns to the Agent dashboard from the editor titlebar', async () => {
+    const user = userEvent.setup();
+    renderWithCatalog();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Back to dashboard' }),
+    );
+
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
   it('renames the open workspace from the editor top bar', async () => {

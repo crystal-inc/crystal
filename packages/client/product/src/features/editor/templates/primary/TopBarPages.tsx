@@ -95,13 +95,6 @@ export function TopBarPages() {
     return true;
   };
 
-  const schedulePageRename = (pageId: string, attempts = 2) => {
-    requestAnimationFrame(() => {
-      if (startPageRename(pageId) || attempts <= 1) return;
-      schedulePageRename(pageId, attempts - 1);
-    });
-  };
-
   const renderTab = (page: PageStripPage, grouped = false) => {
     const targets = menuTargets(page.id);
     const active = page.id === activePageId;
@@ -280,9 +273,6 @@ export function TopBarPages() {
         title='Add page'
         onClick={() => {
           void addPage()
-            .then((id) => {
-              schedulePageRename(id);
-            })
             .catch((error) => console.error('Add page failed:', error));
         }}
         className={cn(

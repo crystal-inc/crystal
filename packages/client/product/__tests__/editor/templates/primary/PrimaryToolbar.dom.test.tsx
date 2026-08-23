@@ -1,10 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { ComponentType } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
+
+const ToolbarWithCanvasSubmit = PrimaryToolbar as ComponentType<{
+  forceAiOpen?: boolean;
+  onSubmitAiPrompt?(content: string): boolean;
+}>;
 
 function selectionBubbles(container: HTMLElement) {
   return container.querySelectorAll('[data-toolbar-selection-bubble]');
@@ -83,23 +89,64 @@ describe('PrimaryToolbar', () => {
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
-  it('keeps the AI prompt forced open for the empty-page intro, then leaves it normally open', async () => {
-    const user = userEvent.setup();
+  it('keeps the AI prompt open only while the empty-page intro is pending', () => {
     const view = render(<PrimaryToolbar forceAiOpen />);
-    const logoButton = screen.getByRole('button', { name: 'Crystal' });
 
-    expect(logoButton.getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
-
-    await user.click(logoButton);
-    expect(useAiModeStore.getState().aiActive).toBe(false);
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
 
     view.rerender(<PrimaryToolbar forceAiOpen={false} />);
-    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
-
-    await user.click(logoButton);
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+  });
+
+  it('leaves the prompt unfocused when an empty-page intro forces it open', () => {
+    render(<PrimaryToolbar forceAiOpen />);
+
+    const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
+
+    expect(prompt).toBeTruthy();
+    expect(document.activeElement).not.toBe(prompt);
+  });
+
+  it('hands an accepted canvas prompt off and closes its local input', async () => {
+    const user = userEvent.setup();
+    const onSubmitAiPrompt = vi.fn(() => true);
+    render(
+      <ToolbarWithCanvasSubmit
+        forceAiOpen
+        onSubmitAiPrompt={onSubmitAiPrompt}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build a pricing page',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmitAiPrompt).toHaveBeenCalledOnce();
+    expect(onSubmitAiPrompt).toHaveBeenCalledWith('Build a pricing page');
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+  });
+
+  it('keeps the canvas prompt intact when the AI handoff is refused', async () => {
+    const user = userEvent.setup();
+    const onSubmitAiPrompt = vi.fn(() => false);
+    render(
+      <ToolbarWithCanvasSubmit
+        forceAiOpen
+        onSubmitAiPrompt={onSubmitAiPrompt}
+      />,
+    );
+    const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+
+    await user.type(prompt, 'Do not lose this');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmitAiPrompt).toHaveBeenCalledOnce();
+    expect(prompt.value).toBe('Do not lose this');
+    expect(document.body.contains(prompt)).toBe(true);
   });
 
   it('resets the toolbar-local AI draft when AI mode closes', async () => {

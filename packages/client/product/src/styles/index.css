@@ -96,48 +96,6 @@
   --panel-gutter: 20px;
 }
 
-/* The connected tab's fill, which stops short of its own bottom edge so the
-   document arriving underneath is seen rather than covered. `TitlebarSurface`
-   opens the bar over exactly this band.
-
-   The centre itself never filters: doing that samples below the tab and creates
-   a seam across the canvas. A separate 10px band owns the small glass transition
-   and therefore cannot affect any content that has not entered the tab. */
-.page-tab-connected-surface {
-  background-image: linear-gradient(
-    to bottom,
-    var(--page-tab-connected-bg) calc(100% - 11px),
-    transparent
-  );
-}
-
-/* Historical tab glass: six pixels of deliberately quiet blur, fading back to
-   the sharp renderer at the work-surface join. The element carrying this rule
-   is only 10px high and spans only the tab plus its shoulders. */
-.page-tab-connected-blur-band {
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  mask-image: linear-gradient(to top, transparent, #000 6px);
-  -webkit-mask-image: linear-gradient(to top, transparent, #000 6px);
-}
-
-/* WKWebView cannot sample the Metal sibling below it. Once the native backing
-   surface is ready, avoid paying for a CSS filter that has no valid backdrop. */
-[data-native-toolbar-glass-mode] .page-tab-connected-blur-band {
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-/* A shoulder is the canvas reaching out from under the tab, so it gives way on
-   the same schedule the tab's fill does — its box IS the band. A radial
-   gradient cannot also carry a vertical fade, so the mask carries it. Without
-   this the document stops at the tab's two vertical edges and the fillets stay
-   a flat colour, which is the join the shoulders exist to hide. */
-.page-tab-shoulder-surface {
-  mask-image: linear-gradient(to top, transparent, #000);
-  -webkit-mask-image: linear-gradient(to top, transparent, #000);
-}
-
 /* The selection is deliberately quieter than the shared glass bar/chat surfaces. */
 [data-native-toolbar-glass='selection'] {
   background: color-mix(in srgb, var(--foreground) 10%, transparent);
@@ -273,7 +231,7 @@
 
   /* Canvas */
   --canvas-dot: #d3d3d3;
-  --selection: #4f6ef7;
+  --selection: #2f5bff;
 
   /* Static */
   --white: #ffffff;
@@ -493,7 +451,7 @@
 
   /* Canvas */
   --canvas-dot: rgba(255, 255, 255, 0.22);
-  --selection: #6b8aff;
+  --selection: #2f5bff;
 
   /* Shadows */
   --shadow-glow: rgba(99, 165, 255, 0.08);

@@ -26,6 +26,7 @@ export interface WorkSpaceValue {
   readonly view: WorkSpaceView;
   readonly tasks: ReadonlyArray<AiTask>;
   createTask(): void;
+  createTaskFromPrompt(content: string): void;
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
@@ -53,16 +54,38 @@ export function useWorkSpaceValue({
     if (!open) toggle();
   }, [open, toggle]);
 
+  const openNewTask = useCallback(
+    (messages: ReadonlyArray<AiChatMessage>) => {
+      const task: AiTask = {
+        id: `task-${generateId()}`,
+        title: 'Untitled task',
+        messages,
+      };
+      setTasks((current) => [task, ...current]);
+      setView({ kind: 'chat', taskId: task.id });
+      ensureOpen();
+    },
+    [ensureOpen],
+  );
+
   const createTask = useCallback(() => {
-    const task: AiTask = {
-      id: `task-${generateId()}`,
-      title: 'Untitled task',
-      messages: [],
-    };
-    setTasks((current) => [task, ...current]);
-    setView({ kind: 'chat', taskId: task.id });
-    ensureOpen();
-  }, [ensureOpen]);
+    openNewTask([]);
+  }, [openNewTask]);
+
+  const createTaskFromPrompt = useCallback(
+    (initialPrompt: string) => {
+      const content = initialPrompt.trim();
+      if (!content) return;
+      openNewTask([
+        {
+          id: `message-${generateId()}`,
+          role: 'user',
+          content,
+        },
+      ]);
+    },
+    [openNewTask],
+  );
 
   const selectTask = useCallback(
     (taskId: string) => {
@@ -159,6 +182,7 @@ export function useWorkSpaceValue({
       view,
       tasks,
       createTask,
+      createTaskFromPrompt,
       selectTask,
       showTokens,
       renameTask,
@@ -171,6 +195,7 @@ export function useWorkSpaceValue({
       view,
       tasks,
       createTask,
+      createTaskFromPrompt,
       selectTask,
       showTokens,
       renameTask,

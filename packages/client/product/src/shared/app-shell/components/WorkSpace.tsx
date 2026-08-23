@@ -13,6 +13,10 @@ interface AppShellWorkSpaceProps {
   variant?: 'framed' | 'flush';
 }
 
+interface AppShellPanelEnterStyle extends CSSProperties {
+  '--app-shell-panel-entry-width': string;
+}
+
 const WORK_SPACE_SURFACE_BOUNDS = {
   top: 0,
   left: WORK_SPACE_LEADING_INSET,
@@ -25,9 +29,7 @@ const FLUSH_WORK_SPACE_SURFACE_BOUNDS = {
   top: 0,
   right: 0,
   bottom: 0,
-  // Flush means no FRAME, not flush to the shell's edge: the leading gutter is
-  // the slot's, and every occupant keeps it.
-  left: WORK_SPACE_LEADING_INSET,
+  left: 0,
   borderRadius: 0,
 } satisfies CSSProperties;
 
@@ -60,23 +62,31 @@ export function AppShellWorkSpace({
     variant === 'flush'
       ? FLUSH_WORK_SPACE_SURFACE_BOUNDS
       : WORK_SPACE_SURFACE_BOUNDS;
+  const surfaceWidth =
+    variant === 'flush'
+      ? width
+      : width - WORK_SPACE_LEADING_INSET - WORK_SURFACE_GUTTER;
+  const enterStyle: AppShellPanelEnterStyle = {
+    width,
+    '--app-shell-panel-entry-width': '0px',
+  };
 
   if (collapsed) return null;
 
   return (
     <section
       aria-label={ariaLabel}
-      className='relative min-h-0 shrink-0 pointer-events-auto'
-      // No background of its own: the gutter must show the shell through it,
-      // and the surface inside already paints everything to the right of it.
-      // The gutter comes OUT of the panel's width rather than being added to
+      className='app-shell-panel-enter relative min-h-0 shrink-0 overflow-hidden pointer-events-auto'
+      // No background of its own: the framed variant's gutter must show the
+      // shell through it, while the flush surface paints the whole slot. A
+      // framed gutter comes OUT of the panel's width rather than being added to
       // it, so the titlebar above — which is that same width — still ends where
       // the space does.
-      style={{ width }}
+      style={enterStyle}
     >
       <div
         className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
-        style={surfaceBounds}
+        style={{ ...surfaceBounds, width: surfaceWidth }}
       >
         {children}
       </div>
@@ -87,6 +97,7 @@ export function AppShellWorkSpace({
           className='pointer-events-none absolute'
           style={{
             ...WORK_SPACE_SURFACE_BOUNDS,
+            width: surfaceWidth,
             border: '1px solid var(--panel-border)',
             zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
           }}
