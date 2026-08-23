@@ -3,6 +3,7 @@ import {
   CanvasTraceRecorder,
   CausalContextStore,
   decodeTraceProducerId,
+  decodeTraceScopeId,
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from '../../src/host/profileRecording';
 
@@ -72,6 +73,209 @@ describe('createNativeProfileRecordingHost', () => {
         scenarioStepSeq: 8,
       },
     });
+  });
+
+  it('carries the last admitted committed context after its stack token is released', async () => {
+    const invoke = vi.fn(async () => undefined);
+    let now = 1;
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => now++,
+      encodeRecord: (record) =>
+        new TextEncoder().encode(JSON.stringify(record)),
+    });
+    const causalContexts = new CausalContextStore();
+    const host = createNativeProfileRecordingHost(invoke, {
+      recorder,
+      causalContexts,
+    });
+    await host.startTrace!('session-1', {
+      advertisedHeartbeatIntervalMs: 250,
+    });
+    const token = causalContexts.enter({
+      sceneRevision: 41,
+      viewportRevision: 42,
+      inputSeq: 43,
+      gestureSeq: 44,
+      scenarioStepSeq: 45,
+    });
+    expect(causalContexts.commit(recorder)).not.toBeNull();
+    causalContexts.leave(token);
+    expect(causalContexts.current()).toEqual({});
+
+    await host.heartbeat!('session-1', {
+      heartbeatSeq: 1,
+      monotonicMs: 250,
+    });
+
+    const heartbeatCall = invoke.mock.calls.find(
+      ([command]) => command === 'profile_trace_heartbeat',
+    );
+    expect(heartbeatCall?.[1]).toEqual({
+      sessionId: 'session-1',
+      heartbeat: {
+        heartbeatSeq: 1,
+        monotonicMs: 250,
+        lastTsRef: { producerId: 1, producerSeq: 4 },
+        sceneRevision: 41,
+        viewportRevision: 42,
+        inputSeq: 43,
+        gestureSeq: 44,
+        scenarioStepSeq: 45,
+      },
+    });
+  });
+
+  it('retries the exact failed start trace bytes before stop and finish', async () => {
+    const appendBytes: string[] = [];
+    const events: string[] = [];
+    const invoke = vi.fn(async (command: string, args?: unknown) => {
+      if (command === 'plugin:crystal-dev-profile|append') {
+        const ndjson = (args as { ndjson: string }).ndjson;
+        appendBytes.push(ndjson);
+        events.push(`append-${appendBytes.length}`);
+        if (appendBytes.length === 1)
+          throw new Error('append before admission');
+      }
+      if (command === 'profile_trace_stop') events.push('native-stop');
+      if (command === 'plugin:crystal-dev-profile|finish') {
+        events.push('finish');
+        return '/tmp/profile.ndjson';
+      }
+    });
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => 1,
+      encodeRecord: (record) =>
+        new TextEncoder().encode(JSON.stringify(record)),
+    });
+    const host = createNativeProfileRecordingHost(invoke, {
+      recorder,
+      causalContexts: new CausalContextStore(),
+    });
+
+    await expect(
+      host.startTrace!('session-1', { advertisedHeartbeatIntervalMs: 250 }),
+    ).rejects.toThrow('append before admission');
+    await host.stopTrace!('session-1');
+    await host.finish('session-1', {
+      finishedAtUnixMs: 2,
+      seq: 0,
+      reactCommitCount: 0,
+      renderFrameCount: 0,
+      droppedCount: 0,
+    });
+
+    expect(appendBytes).toHaveLength(2);
+    expect(appendBytes[1]).toBe(appendBytes[0]);
+    expect(events).toEqual(['append-1', 'append-2', 'native-stop', 'finish']);
+  });
+
+  it('reconciles a failed periodic v2 head before accepting later v1 bytes', async () => {
+    const appendBytes: string[] = [];
+    const invoke = vi.fn(async (command: string, args?: unknown) => {
+      if (command !== 'plugin:crystal-dev-profile|append') return;
+      const ndjson = (args as { ndjson: string }).ndjson;
+      appendBytes.push(ndjson);
+      if (appendBytes.length === 2) throw new Error('partial persistence');
+      if (appendBytes.length === 3 && ndjson !== appendBytes[1]) {
+        throw new Error('writer requires identical retry');
+      }
+    });
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => 1,
+      encodeRecord: (record) =>
+        new TextEncoder().encode(JSON.stringify(record)),
+    });
+    const host = createNativeProfileRecordingHost(invoke, {
+      recorder,
+      causalContexts: new CausalContextStore(),
+    });
+    await host.startTrace!('session-1', {
+      advertisedHeartbeatIntervalMs: 250,
+    });
+    await expect(
+      host.heartbeat!('session-1', {
+        heartbeatSeq: 1,
+        monotonicMs: 250,
+      }),
+    ).rejects.toThrow('partial persistence');
+
+    const v1 = '{"version":1,"kind":"react-commit"}\n';
+    await host.append('session-1', v1);
+    expect(appendBytes).toHaveLength(4);
+    expect(appendBytes[2]).toBe(appendBytes[1]);
+    expect(appendBytes[3]).toBe(v1);
+  });
+
+  it('freezes one immutable final trace chunk across append and native stop retries', async () => {
+    const appendBytes: string[] = [];
+    let stopAttempts = 0;
+    let rejectBlockedStop!: (error: Error) => void;
+    const blockedStop = new Promise<void>((_resolve, reject) => {
+      rejectBlockedStop = reject;
+    });
+    const invoke = vi.fn(async (command: string, args?: unknown) => {
+      if (command === 'plugin:crystal-dev-profile|append') {
+        const ndjson = (args as { ndjson: string }).ndjson;
+        appendBytes.push(ndjson);
+        if (appendBytes.length === 2) throw new Error('final append failed');
+      }
+      if (command === 'profile_trace_stop') {
+        stopAttempts += 1;
+        if (stopAttempts === 1) return blockedStop;
+      }
+    });
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => 1,
+      encodeRecord: () => new Uint8Array(1),
+      lightMaxBytes: 6,
+    });
+    const host = createNativeProfileRecordingHost(invoke, {
+      recorder,
+      causalContexts: new CausalContextStore(),
+    });
+    await host.startTrace!('session-1', {
+      advertisedHeartbeatIntervalMs: 250,
+    });
+    for (let index = 0; index < 6; index += 1) {
+      recorder.record({
+        kind: 'frame-summary',
+        priority: 'performance',
+        scopeId: decodeTraceScopeId(2),
+      });
+    }
+
+    await expect(host.stopTrace!('session-1')).rejects.toThrow(
+      'final append failed',
+    );
+    expect(recorder.mode()).toBe('off');
+    const stoppingWithFrozenTrace = host.stopTrace!('session-1');
+    await vi.waitFor(() => {
+      expect(stopAttempts).toBe(1);
+    });
+    expect(
+      recorder.record({
+        kind: 'profiler-health',
+        priority: 'health',
+        scopeId: decodeTraceScopeId(2),
+      }),
+    ).toBeNull();
+    rejectBlockedStop(new Error('native stop failed'));
+    await expect(stoppingWithFrozenTrace).rejects.toThrow('native stop failed');
+    await host.stopTrace!('session-1');
+
+    expect(appendBytes[2]).toBe(appendBytes[1]);
+    expect(appendBytes).toHaveLength(3);
+    const finalKinds = appendBytes[1]!
+      .trimEnd()
+      .split('\n')
+      .map((line) => JSON.parse(line).kind);
+    expect(finalKinds).toContain('records-dropped');
+    expect(finalKinds).toContain('profiler-health');
+    expect(stopAttempts).toBe(2);
   });
 
   it('maps trace lifecycle operations to exact debug commands without a path', async () => {
@@ -145,8 +349,15 @@ describe('createNativeProfileRecordingHost', () => {
     const host = createNativeProfileRecordingHost(invoke);
 
     await expect(
-      host.begin({ startedAtUnixMs: 1_700_000_000_000, platform: 'macos', build: 'dev' }),
-    ).resolves.toEqual({ sessionId: 'session-1', path: '/tmp/crystal-profile.ndjson' });
+      host.begin({
+        startedAtUnixMs: 1_700_000_000_000,
+        platform: 'macos',
+        build: 'dev',
+      }),
+    ).resolves.toEqual({
+      sessionId: 'session-1',
+      path: '/tmp/crystal-profile.ndjson',
+    });
     await host.append('session-1', '{"kind":"react-commit"}\n');
     await expect(
       host.finish('session-1', {
@@ -158,22 +369,38 @@ describe('createNativeProfileRecordingHost', () => {
       }),
     ).resolves.toBe('/tmp/crystal-profile.ndjson');
 
-    expect(invoke).toHaveBeenNthCalledWith(1, 'plugin:crystal-dev-profile|begin', {
-      start: { startedAtUnixMs: 1_700_000_000_000, platform: 'macos', build: 'dev' },
-    });
-    expect(invoke).toHaveBeenNthCalledWith(2, 'plugin:crystal-dev-profile|append', {
-      sessionId: 'session-1',
-      ndjson: '{"kind":"react-commit"}\n',
-    });
-    expect(invoke).toHaveBeenNthCalledWith(3, 'plugin:crystal-dev-profile|finish', {
-      sessionId: 'session-1',
-      stop: {
-        finishedAtUnixMs: 1_700_000_000_500,
-        seq: 3,
-        reactCommitCount: 1,
-        renderFrameCount: 1,
-        droppedCount: 0,
+    expect(invoke).toHaveBeenNthCalledWith(
+      1,
+      'plugin:crystal-dev-profile|begin',
+      {
+        start: {
+          startedAtUnixMs: 1_700_000_000_000,
+          platform: 'macos',
+          build: 'dev',
+        },
       },
-    });
+    );
+    expect(invoke).toHaveBeenNthCalledWith(
+      2,
+      'plugin:crystal-dev-profile|append',
+      {
+        sessionId: 'session-1',
+        ndjson: '{"kind":"react-commit"}\n',
+      },
+    );
+    expect(invoke).toHaveBeenNthCalledWith(
+      3,
+      'plugin:crystal-dev-profile|finish',
+      {
+        sessionId: 'session-1',
+        stop: {
+          finishedAtUnixMs: 1_700_000_000_500,
+          seq: 3,
+          reactCommitCount: 1,
+          renderFrameCount: 1,
+          droppedCount: 0,
+        },
+      },
+    );
   });
 });

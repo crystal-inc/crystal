@@ -233,6 +233,55 @@ fn profile_trace_task_error() -> NativeProfileTraceError {
 }
 
 #[cfg(debug_assertions)]
+fn start_profile_trace_transaction(
+    adapter: &NativeProfileTraceAdapter,
+    control: &NativeTraceControl,
+    session_id: &str,
+    context: TraceSessionContextV2,
+) -> Result<(), NativeProfileTraceError> {
+    adapter.start(session_id, context)?;
+    let generation =
+        adapter
+            .session_generation(session_id)?
+            .ok_or_else(|| NativeProfileTraceError {
+                code: "trace-session-closed",
+                message: "native trace session has already stopped".to_owned(),
+                retryable: false,
+            })?;
+    if let Err(error) = control.start_watchdog(generation, context.advertised_heartbeat_interval_ms)
+    {
+        let start_error = watchdog_error(error);
+        return match adapter.stop(session_id) {
+            Ok(()) => Err(start_error),
+            Err(cleanup_error) => Err(NativeProfileTraceError {
+                code: "native-trace-cleanup-pending",
+                message: format!(
+                    "{}; native cleanup pending: {}",
+                    start_error.message, cleanup_error.message
+                ),
+                retryable: true,
+            }),
+        };
+    }
+    Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn stop_profile_trace_transaction(
+    adapter: &NativeProfileTraceAdapter,
+    control: &NativeTraceControl,
+    session_id: &str,
+) -> Result<(), NativeProfileTraceError> {
+    if let Some(generation) = adapter.session_generation(session_id)? {
+        match control.stop_watchdog(generation) {
+            Ok(()) | Err(WatchdogError::InvalidSession) => {}
+            Err(error) => return Err(watchdog_error(error)),
+        }
+    }
+    adapter.stop(session_id)
+}
+
+#[cfg(debug_assertions)]
 #[tauri::command]
 pub async fn profile_trace_start(
     state: State<'_, AppState>,
@@ -246,22 +295,7 @@ pub async fn profile_trace_start(
         let _lifecycle = lifecycle
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        adapter.start(&session_id, context)?;
-        let generation =
-            adapter
-                .session_generation(&session_id)?
-                .ok_or_else(|| NativeProfileTraceError {
-                    code: "trace-session-closed",
-                    message: "native trace session has already stopped".to_owned(),
-                    retryable: false,
-                })?;
-        if let Err(error) =
-            control.start_watchdog(generation, context.advertised_heartbeat_interval_ms)
-        {
-            let _ = adapter.stop(&session_id);
-            return Err(watchdog_error(error));
-        }
-        Ok(())
+        start_profile_trace_transaction(&adapter, &control, &session_id, context)
     })
     .await
     .map_err(|_| profile_trace_task_error())?
@@ -313,10 +347,7 @@ pub async fn profile_trace_stop(
         let _lifecycle = lifecycle
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(generation) = adapter.session_generation(&session_id)? {
-            control.stop_watchdog(generation).map_err(watchdog_error)?;
-        }
-        adapter.stop(&session_id)
+        stop_profile_trace_transaction(&adapter, &control, &session_id)
     })
     .await
     .map_err(|_| profile_trace_task_error())?
@@ -896,6 +927,80 @@ pub fn host_platform() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn watchdog_start_failure_preserves_adapter_stop_failure_for_retry() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{TraceBatch, TraceRecord, TraceSink, TraceSinkStatus};
+
+        struct FailingAppender {
+            fail: AtomicBool,
+        }
+
+        impl NativeBatchAppender for FailingAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-start-cleanup".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                if self.fail.load(Ordering::Acquire) {
+                    Err(NativeProfileTraceError {
+                        code: "profile-io",
+                        message: "injected rollback persistence failure".to_owned(),
+                        retryable: true,
+                    })
+                } else {
+                    Ok(())
+                }
+            }
+        }
+
+        let appender = Arc::new(FailingAppender {
+            fail: AtomicBool::new(true),
+        });
+        let adapter = NativeProfileTraceAdapter::new(Arc::clone(&appender)).unwrap();
+        let context = TraceSessionContextV2 {
+            advertised_heartbeat_interval_ms: 250,
+        };
+        adapter.start("profile-start-cleanup", context).unwrap();
+        let mut record = TraceRecord::new(
+            render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+            render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+            7,
+        );
+        record.producer_seq = 1;
+        assert_eq!(
+            adapter
+                .sink()
+                .try_emit(TraceBatch::encode(&[record]).unwrap()),
+            TraceSinkStatus::Accepted
+        );
+        let control = NativeTraceControl::default();
+        control.start_watchdog(99, 250).unwrap();
+
+        let error =
+            start_profile_trace_transaction(&adapter, &control, "profile-start-cleanup", context)
+                .unwrap_err();
+        assert_eq!(error.code, "native-trace-cleanup-pending");
+        assert!(error.retryable);
+        assert!(error.message.contains("InvalidSession"));
+        assert!(error
+            .message
+            .contains("injected rollback persistence failure"));
+        assert_eq!(
+            adapter.session_generation("profile-start-cleanup").unwrap(),
+            Some(1)
+        );
+
+        appender.fail.store(false, Ordering::Release);
+        stop_profile_trace_transaction(&adapter, &control, "profile-start-cleanup").unwrap();
+    }
 
     #[cfg(target_os = "macos")]
     #[derive(Clone, Copy)]

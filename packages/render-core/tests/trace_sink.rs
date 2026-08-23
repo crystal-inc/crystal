@@ -268,6 +268,289 @@ fn watchdog_retries_one_exact_pending_batch_and_reports_sink_loss_after_recovery
 }
 
 #[test]
+fn watchdog_deferred_recovery_advances_through_pending_incident_and_loss_health() {
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Closed,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+    ]));
+    let runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(20, 250).unwrap();
+    clock.0.store(1_000, Ordering::Relaxed);
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Full)
+    );
+    assert_eq!(
+        control
+            .watchdog_heartbeat(
+                20,
+                WatchdogHeartbeat {
+                    heartbeat_seq: 1,
+                    monotonic_ms: 1_001,
+                    ..WatchdogHeartbeat::default()
+                },
+            )
+            .unwrap(),
+        Some(TraceSinkStatus::Full)
+    );
+
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::Pending(TraceSinkStatus::Full)
+    );
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::Pending(TraceSinkStatus::Closed)
+    );
+    assert!(matches!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::Pending(TraceSinkStatus::Accepted)
+    ));
+
+    let attempts = sink.attempts();
+    assert_eq!(attempts[0], attempts[1]);
+    assert_eq!(attempts[1], attempts[2]);
+    assert_eq!(attempts[3], attempts[4]);
+    assert_eq!(attempts[4], attempts[5]);
+    let kinds = attempts
+        .iter()
+        .flat_map(|batch| batch.decode().unwrap())
+        .map(|record| record.record_kind_id)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| **kind == TRACE_RECORD_KIND_INCIDENT_STOP)
+            .count(),
+        1
+    );
+
+    clock.0.store(2_001, Ordering::Relaxed);
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Accepted)
+    );
+    let attempts = sink.attempts();
+    let starts = attempts
+        .iter()
+        .flat_map(|batch| batch.decode().unwrap())
+        .filter(|record| record.record_kind_id == TRACE_RECORD_KIND_INCIDENT_START)
+        .map(|record| record.incident_id)
+        .collect::<Vec<_>>();
+    assert!(starts.contains(&1));
+    assert!(starts.contains(&2));
+}
+
+struct ControllableSink {
+    status: AtomicU64,
+    accepted: Mutex<Vec<TraceBatch>>,
+}
+
+impl ControllableSink {
+    fn new(status: TraceSinkStatus) -> Self {
+        Self {
+            status: AtomicU64::new(match status {
+                TraceSinkStatus::Accepted => 0,
+                TraceSinkStatus::Full => 1,
+                TraceSinkStatus::Closed => 2,
+            }),
+            accepted: Mutex::new(Vec::new()),
+        }
+    }
+
+    fn set(&self, status: TraceSinkStatus) {
+        self.status.store(
+            match status {
+                TraceSinkStatus::Accepted => 0,
+                TraceSinkStatus::Full => 1,
+                TraceSinkStatus::Closed => 2,
+            },
+            Ordering::Release,
+        );
+    }
+
+    fn accepted(&self) -> Vec<TraceBatch> {
+        self.accepted.lock().unwrap().clone()
+    }
+}
+
+impl TraceSink for ControllableSink {
+    fn try_emit(&self, batch: TraceBatch) -> TraceSinkStatus {
+        let status = match self.status.load(Ordering::Acquire) {
+            0 => TraceSinkStatus::Accepted,
+            1 => TraceSinkStatus::Full,
+            _ => TraceSinkStatus::Closed,
+        };
+        if status == TraceSinkStatus::Accepted {
+            self.accepted.lock().unwrap().push(batch);
+        }
+        status
+    }
+}
+
+#[test]
+fn watchdog_cites_only_an_accepted_current_session_native_frame() {
+    enum Handoff {
+        None,
+        Full,
+        Closed,
+        Accepted,
+    }
+    for (kind, handoff, restart, expected_native_cause) in [
+        (TRACE_RECORD_KIND_FRAME_SUMMARY, Handoff::None, false, false),
+        (TRACE_RECORD_KIND_FRAME_SUMMARY, Handoff::Full, false, false),
+        (
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            Handoff::Closed,
+            false,
+            false,
+        ),
+        (
+            TRACE_RECORD_KIND_PROFILER_HEALTH,
+            Handoff::Accepted,
+            false,
+            false,
+        ),
+        (
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            Handoff::Accepted,
+            false,
+            true,
+        ),
+        (
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            Handoff::Accepted,
+            true,
+            false,
+        ),
+    ] {
+        let clock = Arc::new(TestClock::default());
+        let sink = Arc::new(ControllableSink::new(TraceSinkStatus::Accepted));
+        let mut runtime = NativeTraceRuntime::with_clock(
+            TraceRecorderConfig::default(),
+            sink.clone(),
+            clock.clone(),
+        );
+        let control = runtime.control();
+        control.start_watchdog(30, 250).unwrap();
+        assert!(runtime
+            .record(TraceRecord::new(kind, TRACE_PRIORITY_PERFORMANCE, 7))
+            .is_some());
+        match handoff {
+            Handoff::None => {}
+            Handoff::Full => {
+                sink.set(TraceSinkStatus::Full);
+                assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+            }
+            Handoff::Closed => {
+                sink.set(TraceSinkStatus::Closed);
+                assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
+            }
+            Handoff::Accepted => {
+                assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+            }
+        }
+        if restart {
+            control.stop_watchdog(30).unwrap();
+            control.start_watchdog(31, 250).unwrap();
+        }
+        sink.set(TraceSinkStatus::Accepted);
+        clock.0.store(1_000, Ordering::Relaxed);
+        assert!(matches!(
+            control.watchdog_tick(),
+            WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Accepted)
+        ));
+        let incident = sink
+            .accepted()
+            .last()
+            .unwrap()
+            .decode()
+            .unwrap()
+            .into_iter()
+            .find(|record| record.record_kind_id == TRACE_RECORD_KIND_INCIDENT_START)
+            .unwrap();
+        let has_native_cause = incident.cause_refs[..incident.cause_count as usize]
+            .iter()
+            .any(|cause| cause.producer_id == TRACE_PRODUCER_NATIVE_RENDER);
+        assert_eq!(has_native_cause, expected_native_cause);
+    }
+}
+
+struct BlockingAcceptSink {
+    entered: std::sync::mpsc::SyncSender<()>,
+    release: Mutex<std::sync::mpsc::Receiver<()>>,
+    first: AtomicU64,
+    accepted: Mutex<Vec<TraceBatch>>,
+}
+
+impl TraceSink for BlockingAcceptSink {
+    fn try_emit(&self, batch: TraceBatch) -> TraceSinkStatus {
+        if self.first.fetch_add(1, Ordering::AcqRel) == 0 {
+            self.entered.send(()).unwrap();
+            self.release.lock().unwrap().recv().unwrap();
+        }
+        self.accepted.lock().unwrap().push(batch);
+        TraceSinkStatus::Accepted
+    }
+}
+
+#[test]
+fn accepted_handoff_straddling_stop_start_cannot_publish_the_old_frame() {
+    let clock = Arc::new(TestClock::default());
+    let (entered_tx, entered_rx) = std::sync::mpsc::sync_channel(0);
+    let (release_tx, release_rx) = std::sync::mpsc::sync_channel(0);
+    let sink = Arc::new(BlockingAcceptSink {
+        entered: entered_tx,
+        release: Mutex::new(release_rx),
+        first: AtomicU64::new(0),
+        accepted: Mutex::new(Vec::new()),
+    });
+    let mut runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(40, 250).unwrap();
+    runtime.record(TraceRecord::new(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        7,
+    ));
+    let draining = std::thread::spawn(move || runtime.drain_point(64 * 1024));
+    entered_rx.recv().unwrap();
+    control.stop_watchdog(40).unwrap();
+    control.start_watchdog(41, 250).unwrap();
+    release_tx.send(()).unwrap();
+    assert_eq!(draining.join().unwrap(), TraceSinkStatus::Accepted);
+
+    clock.0.store(1_000, Ordering::Relaxed);
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Accepted)
+    );
+    let incident = sink
+        .accepted
+        .lock()
+        .unwrap()
+        .last()
+        .unwrap()
+        .decode()
+        .unwrap()
+        .remove(0);
+    assert!(!incident.cause_refs[..incident.cause_count as usize]
+        .iter()
+        .any(|cause| cause.producer_id == TRACE_PRODUCER_NATIVE_RENDER));
+}
+
+#[test]
 fn watchdog_closed_sink_keeps_only_the_same_exact_pending_incident() {
     let clock = Arc::new(TestClock::default());
     let sink = Arc::new(ScriptedSink::new([
@@ -296,6 +579,32 @@ fn watchdog_closed_sink_keeps_only_the_same_exact_pending_incident() {
     let attempts = sink.attempts();
     assert_eq!(attempts.len(), 3);
     assert!(attempts.iter().all(|batch| batch == &attempts[0]));
+}
+
+#[test]
+fn watchdog_stop_retry_reconciles_after_sink_unavailable() {
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+    ]));
+    let runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink, clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(21, 250).unwrap();
+    clock.0.store(1_000, Ordering::Relaxed);
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Full)
+    );
+    assert_eq!(
+        control.stop_watchdog(21),
+        Err(render_core::trace::WatchdogError::SinkUnavailable)
+    );
+    assert_eq!(control.stop_watchdog(21), Ok(()));
 }
 
 #[derive(Default)]

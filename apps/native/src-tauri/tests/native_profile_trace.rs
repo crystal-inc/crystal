@@ -1309,6 +1309,16 @@ fn command_dtos_reject_unknown_unsafe_zero_and_wrong_producer_values() {
         r#"{"heartbeatSeq":1,"monotonicMs":1,"unknown":2}"#,
     )
     .is_err());
+    assert!(serde_json::from_str::<TraceHeartbeatV2>(
+        r#"{"heartbeatSeq":1,"monotonicMs":250.375}"#,
+    )
+    .is_err());
+    assert_eq!(
+        serde_json::from_str::<TraceHeartbeatV2>(r#"{"heartbeatSeq":1,"monotonicMs":250}"#)
+            .unwrap()
+            .monotonic_ms,
+        250,
+    );
 }
 
 #[test]
