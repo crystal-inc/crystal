@@ -67,6 +67,8 @@ const DEFAULT_OPTIONS: ResolvedProfileRecorderOptions = {
 };
 
 const HEARTBEAT_INTERVAL_MS = 250;
+const INVALID_HEARTBEAT_CLOCK_ERROR =
+  'Heartbeat clock must be a finite non-negative JSON-safe number.';
 
 const UNAVAILABLE_ERROR =
   'Continuous profile recording is unavailable in this host.';
@@ -114,6 +116,8 @@ export class ContinuousProfileRecorder {
   private nextHeartbeatSeq = 1;
   private traceStarted = false;
   private traceStopComplete = false;
+  private traceCleanupRequired = false;
+  private lastHeartbeatMonotonicMs = 0;
   private earlyFlushScheduled = false;
   private snapshot: ProfileRecorderSnapshot;
 
@@ -187,7 +191,7 @@ export class ContinuousProfileRecorder {
         } catch (error) {
           this.status = 'failed';
           this.error = errorMessage(error);
-          await this.finalizeFailedTraceStart(session.sessionId);
+          await this.reconcileFailedTraceStart(session.sessionId, error);
           this.publishSnapshot();
           return;
         }
@@ -252,10 +256,14 @@ export class ContinuousProfileRecorder {
       return;
     }
 
-    if (this.traceStarted && !this.traceStopComplete) {
+    if (
+      (this.traceStarted || this.traceCleanupRequired) &&
+      !this.traceStopComplete
+    ) {
       try {
         await host.stopTrace!(sessionId);
         this.traceStopComplete = true;
+        this.traceCleanupRequired = false;
       } catch (error) {
         this.status = 'failed';
         this.persistenceDegraded = true;
@@ -288,6 +296,7 @@ export class ContinuousProfileRecorder {
       this.persistenceDegraded = false;
       this.traceStarted = false;
       this.traceStopComplete = false;
+      this.traceCleanupRequired = false;
     } catch (error) {
       if (isProfileRecordingTerminalError(error)) {
         this.releaseTerminalSession(error);
@@ -430,6 +439,7 @@ export class ContinuousProfileRecorder {
     this.error = errorMessage(error);
     this.traceStarted = false;
     this.traceStopComplete = false;
+    this.traceCleanupRequired = false;
   }
 
   private resetSession(): void {
@@ -452,6 +462,8 @@ export class ContinuousProfileRecorder {
     this.nextHeartbeatSeq = 1;
     this.traceStarted = false;
     this.traceStopComplete = false;
+    this.traceCleanupRequired = false;
+    this.lastHeartbeatMonotonicMs = 0;
     this.earlyFlushScheduled = false;
   }
 
@@ -483,9 +495,24 @@ export class ContinuousProfileRecorder {
   private queueHeartbeat(): void {
     if (!this.host?.heartbeat || !this.sessionId) return;
     if (this.status !== 'recording' && this.status !== 'stopping') return;
+    const rawMonotonicMs = this.options.nowMonotonicMs();
+    if (
+      !Number.isFinite(rawMonotonicMs) ||
+      rawMonotonicMs < 0 ||
+      rawMonotonicMs > Number.MAX_SAFE_INTEGER
+    ) {
+      this.persistenceDegraded = true;
+      this.error = INVALID_HEARTBEAT_CLOCK_ERROR;
+      return;
+    }
+    const monotonicMs = Math.max(
+      this.lastHeartbeatMonotonicMs,
+      Math.floor(rawMonotonicMs),
+    );
+    this.lastHeartbeatMonotonicMs = monotonicMs;
     const heartbeat: ProfileTraceHeartbeat = {
       heartbeatSeq: this.nextHeartbeatSeq,
-      monotonicMs: this.options.nowMonotonicMs(),
+      monotonicMs,
     };
     this.nextHeartbeatSeq += 1;
     if (this.heartbeatInFlight) {
@@ -531,8 +558,21 @@ export class ContinuousProfileRecorder {
     }
   }
 
-  private async finalizeFailedTraceStart(sessionId: string): Promise<void> {
-    const originalError = this.error;
+  private async reconcileFailedTraceStart(
+    sessionId: string,
+    startError: unknown,
+  ): Promise<void> {
+    const originalError = errorMessage(startError);
+    try {
+      await this.host!.stopTrace!(sessionId);
+      this.traceStopComplete = true;
+      this.traceCleanupRequired = false;
+    } catch (cleanupError) {
+      this.traceCleanupRequired = true;
+      this.persistenceDegraded = true;
+      this.error = `${originalError}; native cleanup pending: ${errorMessage(cleanupError)}`;
+      return;
+    }
     try {
       this.lastCompletedPath = await this.host!.finish(sessionId, {
         finishedAtUnixMs: this.options.nowUnixMs(),

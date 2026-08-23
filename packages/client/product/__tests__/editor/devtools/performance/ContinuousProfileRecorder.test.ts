@@ -176,6 +176,59 @@ describe('ContinuousProfileRecorder', () => {
     expect(host.append).not.toHaveBeenCalled();
   });
 
+  it('quantizes fractional and jittering clocks without sending invalid native heartbeat DTOs', async () => {
+    const readings = [
+      250.375,
+      250.625,
+      249.875,
+      Number.NaN,
+      -1,
+      Number.MAX_SAFE_INTEGER + 1,
+      251.999,
+    ];
+    const host = fakeHost();
+    host.startTrace = vi.fn(async () => undefined);
+    host.heartbeat = vi.fn(async () => undefined);
+    host.stopTrace = vi.fn(async () => undefined);
+    const subject = recorder(host, {
+      flushIntervalMs: 1_000,
+      nowMonotonicMs: () => readings.shift()!,
+    });
+    const listener = vi.fn();
+    subject.subscribe(listener);
+    await subject.start(START);
+    listener.mockClear();
+
+    await vi.advanceTimersByTimeAsync(750);
+    expect(host.heartbeat).toHaveBeenCalledTimes(3);
+    expect(
+      vi.mocked(host.heartbeat).mock.calls.map(([, value]) => value),
+    ).toEqual([
+      { heartbeatSeq: 1, monotonicMs: 250 },
+      { heartbeatSeq: 2, monotonicMs: 250 },
+      { heartbeatSeq: 3, monotonicMs: 250 },
+    ]);
+    expect(listener).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1_250);
+    expect(host.heartbeat).toHaveBeenCalledTimes(4);
+    expect(subject.getSnapshot()).toMatchObject({
+      persistenceDegraded: true,
+      error: 'Heartbeat clock must be a finite non-negative JSON-safe number.',
+    });
+    expect(host.heartbeat).toHaveBeenLastCalledWith('session-1', {
+      heartbeatSeq: 4,
+      monotonicMs: 251,
+    });
+    expect(
+      vi
+        .mocked(host.heartbeat)
+        .mock.calls.every(([, heartbeat]) =>
+          Number.isSafeInteger(heartbeat.monotonicMs),
+        ),
+    ).toBe(true);
+  });
+
   it('finalizes a begun plugin session when native trace start fails without arming timers', async () => {
     // This catches claiming an active watchdog-backed recording after only the
     // plugin writer started.
@@ -197,12 +250,51 @@ describe('ContinuousProfileRecorder', () => {
       renderFrameCount: 0,
       droppedCount: 0,
     });
+    expect(host.stopTrace).toHaveBeenCalledWith('session-1');
     expect(host.heartbeat).not.toHaveBeenCalled();
     expect(subject.getSnapshot()).toMatchObject({
       status: 'failed',
       path: null,
       error: 'native watchdog unavailable',
     });
+  });
+
+  it('retains failed start ownership until native cleanup retries before finish', async () => {
+    const events: string[] = [];
+    const host = fakeHost();
+    host.startTrace = vi.fn(async () => {
+      events.push('start');
+      throw new Error('native watchdog unavailable');
+    });
+    host.heartbeat = vi.fn(async () => undefined);
+    host.stopTrace = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        events.push('stop-failed');
+        throw new Error('native cleanup uncertain');
+      })
+      .mockImplementationOnce(async () => {
+        events.push('stop-retried');
+      });
+    vi.mocked(host.finish).mockImplementation(async () => {
+      events.push('finish');
+      return '/tmp/crystal-profile.ndjson';
+    });
+    const subject = recorder(host);
+
+    await subject.start(START);
+    expect(subject.getSnapshot()).toMatchObject({
+      status: 'failed',
+      path: '/tmp/crystal-profile.ndjson',
+      persistenceDegraded: true,
+      error:
+        'native watchdog unavailable; native cleanup pending: native cleanup uncertain',
+    });
+    expect(host.finish).not.toHaveBeenCalled();
+
+    await subject.stop();
+    expect(events).toEqual(['start', 'stop-failed', 'stop-retried', 'finish']);
+    expect(subject.getSnapshot().status).toBe('idle');
   });
 
   it('bounds heartbeat work to one flight and one coalesced latest payload without notifying subscribers', async () => {

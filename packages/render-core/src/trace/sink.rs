@@ -250,7 +250,7 @@ struct WatchdogSession {
 struct PendingWatchdogBatch {
     batch: TraceBatch,
     closes_incident: bool,
-    reports_losses: Option<(u64, u64)>,
+    reports_losses: Option<(u64, u64, bool)>,
 }
 
 struct WatchdogState {
@@ -262,6 +262,8 @@ struct WatchdogState {
     closed_count: u64,
     reported_full_count: u64,
     reported_closed_count: u64,
+    loss_counter_exhausted: bool,
+    loss_exhaustion_reported: bool,
 }
 
 impl Default for WatchdogState {
@@ -275,6 +277,8 @@ impl Default for WatchdogState {
             closed_count: 0,
             reported_full_count: 0,
             reported_closed_count: 0,
+            loss_counter_exhausted: false,
+            loss_exhaustion_reported: false,
         }
     }
 }
@@ -283,6 +287,8 @@ struct WatchdogShared {
     clock: Arc<dyn TraceClock>,
     sink: Option<Arc<dyn TraceSink>>,
     latest_native_seq: AtomicU64,
+    latest_native_generation: AtomicU64,
+    active_session_generation: AtomicU64,
     state: Mutex<WatchdogState>,
 }
 
@@ -292,6 +298,8 @@ impl Default for WatchdogShared {
             clock: Arc::new(InstantTraceClock::default()),
             sink: None,
             latest_native_seq: AtomicU64::new(0),
+            latest_native_generation: AtomicU64::new(0),
+            active_session_generation: AtomicU64::new(0),
             state: Mutex::new(WatchdogState::default()),
         }
     }
@@ -320,6 +328,8 @@ impl NativeTraceControl {
                 clock,
                 sink: Some(sink),
                 latest_native_seq: AtomicU64::new(0),
+                latest_native_generation: AtomicU64::new(0),
+                active_session_generation: AtomicU64::new(0),
                 state: Mutex::new(WatchdogState::default()),
             }),
         }
@@ -375,6 +385,13 @@ impl NativeTraceControl {
             Some(_) => return Err(WatchdogError::InvalidSession),
             None => {}
         }
+        self.watchdog
+            .latest_native_generation
+            .store(0, Ordering::Release);
+        self.watchdog.latest_native_seq.store(0, Ordering::Release);
+        self.watchdog
+            .active_session_generation
+            .store(session_generation, Ordering::Release);
         state.session = Some(WatchdogSession {
             generation: session_generation,
             heartbeat_interval_ms: advertised_heartbeat_interval_ms,
@@ -431,26 +448,7 @@ impl NativeTraceControl {
         }
         session.recovery_requested = true;
         let _ = session;
-        let status = self.flush_pending_locked(&mut state);
-        if state.pending.is_some() {
-            return Ok(Some(status.unwrap_or(TraceSinkStatus::Full)));
-        }
-        if let Some(status) = self.report_sink_losses_locked(&mut state)? {
-            if status != TraceSinkStatus::Accepted {
-                return Ok(Some(status));
-            }
-        }
-        let incident_id = incident_id.expect("checked incident");
-        let batch = build_watchdog_stop(&mut state, now, incident_id)?;
-        let status = self.emit_locked(
-            &mut state,
-            PendingWatchdogBatch {
-                batch,
-                closes_incident: true,
-                reports_losses: None,
-            },
-        );
-        Ok(Some(status))
+        self.advance_recovery_locked(&mut state, now)
     }
 
     pub fn watchdog_tick(&self) -> WatchdogTickOutcome {
@@ -464,14 +462,20 @@ impl NativeTraceControl {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.pending.is_some() {
-            let status = self
-                .flush_pending_locked(&mut state)
-                .unwrap_or(TraceSinkStatus::Full);
-            if status == TraceSinkStatus::Accepted {
-                let _ = self.report_sink_losses_locked(&mut state);
-            }
-            return WatchdogTickOutcome::Pending(status);
+        let has_deferred_work = state.pending.is_some()
+            || state.full_count != state.reported_full_count
+            || state.closed_count != state.reported_closed_count
+            || (state.loss_counter_exhausted && !state.loss_exhaustion_reported)
+            || state
+                .session
+                .as_ref()
+                .is_some_and(|session| session.recovery_requested);
+        if has_deferred_work {
+            return match self.advance_recovery_locked(&mut state, now) {
+                Ok(Some(status)) => WatchdogTickOutcome::Pending(status),
+                Ok(None) => WatchdogTickOutcome::Idle,
+                Err(_) => WatchdogTickOutcome::Pending(TraceSinkStatus::Closed),
+            };
         }
         let Some(session) = state.session.as_ref() else {
             return WatchdogTickOutcome::Idle;
@@ -487,11 +491,16 @@ impl NativeTraceControl {
         if let Some(session) = state.session.as_mut() {
             session.incident_id = Some(incident_id);
         }
+        let session_generation = state
+            .session
+            .as_ref()
+            .map(|session| session.generation)
+            .unwrap_or(0);
         let batch = match build_watchdog_incident(
             &mut state,
             now,
             incident_id,
-            self.watchdog.latest_native_seq.load(Ordering::Acquire),
+            self.latest_native_seq_for(session_generation),
         ) {
             Ok(batch) => batch,
             Err(_) => return WatchdogTickOutcome::Pending(TraceSinkStatus::Closed),
@@ -521,6 +530,19 @@ impl NativeTraceControl {
         if session.generation != session_generation {
             return Err(WatchdogError::InvalidSession);
         }
+        match self.watchdog.active_session_generation.compare_exchange(
+            session_generation,
+            0,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) | Err(0) => {}
+            Err(_) => return Err(WatchdogError::InvalidSession),
+        }
+        self.watchdog
+            .latest_native_generation
+            .store(0, Ordering::Release);
+        self.watchdog.latest_native_seq.store(0, Ordering::Release);
         let _ = self.flush_pending_locked(&mut state);
         if state.pending.is_some() {
             return Err(WatchdogError::SinkUnavailable);
@@ -554,12 +576,101 @@ impl NativeTraceControl {
         Ok(())
     }
 
-    fn publish_native_ref(&self, trace_ref: TraceRef) {
-        if trace_ref.producer_id == TRACE_PRODUCER_NATIVE_RENDER {
-            self.watchdog
-                .latest_native_seq
-                .store(trace_ref.producer_seq, Ordering::Release);
+    fn publish_native_ref(&self, session_generation: u64, trace_ref: TraceRef) {
+        if session_generation == 0
+            || trace_ref.producer_id != TRACE_PRODUCER_NATIVE_RENDER
+            || self
+                .watchdog
+                .active_session_generation
+                .load(Ordering::Acquire)
+                != session_generation
+        {
+            return;
         }
+        self.watchdog
+            .latest_native_seq
+            .store(trace_ref.producer_seq, Ordering::Release);
+        self.watchdog
+            .latest_native_generation
+            .store(session_generation, Ordering::Release);
+        if self
+            .watchdog
+            .active_session_generation
+            .load(Ordering::Acquire)
+            != session_generation
+        {
+            self.watchdog
+                .latest_native_generation
+                .store(0, Ordering::Release);
+        }
+    }
+
+    fn latest_native_seq_for(&self, session_generation: u64) -> u64 {
+        if session_generation == 0
+            || self
+                .watchdog
+                .latest_native_generation
+                .load(Ordering::Acquire)
+                != session_generation
+        {
+            return 0;
+        }
+        let sequence = self.watchdog.latest_native_seq.load(Ordering::Acquire);
+        if self
+            .watchdog
+            .active_session_generation
+            .load(Ordering::Acquire)
+            != session_generation
+            || self
+                .watchdog
+                .latest_native_generation
+                .load(Ordering::Acquire)
+                != session_generation
+        {
+            return 0;
+        }
+        sequence
+    }
+
+    fn advance_recovery_locked(
+        &self,
+        state: &mut WatchdogState,
+        now: u64,
+    ) -> Result<Option<TraceSinkStatus>, WatchdogError> {
+        let mut latest_status = None;
+        if state.pending.is_some() {
+            let status = self
+                .flush_pending_locked(state)
+                .unwrap_or(TraceSinkStatus::Full);
+            latest_status = Some(status);
+            if status != TraceSinkStatus::Accepted {
+                return Ok(latest_status);
+            }
+        }
+        if let Some(status) = self.report_sink_losses_locked(state)? {
+            latest_status = Some(status);
+            if status != TraceSinkStatus::Accepted {
+                return Ok(latest_status);
+            }
+        }
+        let incident_id = state.session.as_ref().and_then(|session| {
+            session
+                .recovery_requested
+                .then_some(session.incident_id)
+                .flatten()
+        });
+        if let Some(incident_id) = incident_id {
+            let batch = build_watchdog_stop(state, now, incident_id)?;
+            latest_status = Some(self.emit_locked(
+                state,
+                PendingWatchdogBatch {
+                    batch,
+                    closes_incident: true,
+                    reports_losses: None,
+                },
+            ));
+        }
+        Ok(latest_status)
     }
 
     fn flush_pending_locked(&self, state: &mut WatchdogState) -> Option<TraceSinkStatus> {
@@ -567,9 +678,10 @@ impl NativeTraceControl {
         let status = self.try_emit(&pending.batch);
         match status {
             TraceSinkStatus::Accepted => {
-                if let Some((full, closed)) = pending.reports_losses {
+                if let Some((full, closed, exhaustion)) = pending.reports_losses {
                     state.reported_full_count = full;
                     state.reported_closed_count = closed;
+                    state.loss_exhaustion_reported = exhaustion;
                 }
                 if pending.closes_incident {
                     if let Some(session) = state.session.as_mut() {
@@ -579,11 +691,11 @@ impl NativeTraceControl {
                 }
             }
             TraceSinkStatus::Full => {
-                state.full_count = state.full_count.saturating_add(1);
+                count_sink_loss(&mut state.full_count, &mut state.loss_counter_exhausted);
                 state.pending = Some(pending);
             }
             TraceSinkStatus::Closed => {
-                state.closed_count = state.closed_count.saturating_add(1);
+                count_sink_loss(&mut state.closed_count, &mut state.loss_counter_exhausted);
                 state.pending = Some(pending);
             }
         }
@@ -598,9 +710,10 @@ impl NativeTraceControl {
         let status = self.try_emit(&pending.batch);
         match status {
             TraceSinkStatus::Accepted => {
-                if let Some((full, closed)) = pending.reports_losses {
+                if let Some((full, closed, exhaustion)) = pending.reports_losses {
                     state.reported_full_count = full;
                     state.reported_closed_count = closed;
+                    state.loss_exhaustion_reported = exhaustion;
                 }
                 if pending.closes_incident {
                     if let Some(session) = state.session.as_mut() {
@@ -610,11 +723,11 @@ impl NativeTraceControl {
                 }
             }
             TraceSinkStatus::Full => {
-                state.full_count = state.full_count.saturating_add(1);
+                count_sink_loss(&mut state.full_count, &mut state.loss_counter_exhausted);
                 state.pending = Some(pending);
             }
             TraceSinkStatus::Closed => {
-                state.closed_count = state.closed_count.saturating_add(1);
+                count_sink_loss(&mut state.closed_count, &mut state.loss_counter_exhausted);
                 state.pending = Some(pending);
             }
         }
@@ -625,10 +738,21 @@ impl NativeTraceControl {
         &self,
         state: &mut WatchdogState,
     ) -> Result<Option<TraceSinkStatus>, WatchdogError> {
-        let losses = (state.full_count, state.closed_count);
-        if losses == (state.reported_full_count, state.reported_closed_count) {
+        let full_delta = state.full_count.saturating_sub(state.reported_full_count);
+        let closed_delta = state
+            .closed_count
+            .saturating_sub(state.reported_closed_count);
+        let exhaustion = state.loss_counter_exhausted;
+        if full_delta == 0 && closed_delta == 0 && (!exhaustion || state.loss_exhaustion_reported) {
             return Ok(None);
         }
+        let full_segment = full_delta.min(u64::from(u32::MAX));
+        let closed_segment = closed_delta.min(u64::from(u32::MAX));
+        let reported = (
+            state.reported_full_count + full_segment,
+            state.reported_closed_count + closed_segment,
+            exhaustion,
+        );
         let now = self
             .watchdog
             .clock
@@ -639,13 +763,19 @@ impl NativeTraceControl {
             .as_ref()
             .and_then(|session| session.incident_id)
             .unwrap_or(0);
-        let batch = build_watchdog_sink_health(state, now, incident_id, losses)?;
+        let batch = build_watchdog_sink_health(
+            state,
+            now,
+            incident_id,
+            (full_segment, closed_segment),
+            exhaustion,
+        )?;
         Ok(Some(self.emit_locked(
             state,
             PendingWatchdogBatch {
                 batch,
                 closes_incident: false,
-                reports_losses: Some(losses),
+                reports_losses: Some(reported),
             },
         )))
     }
@@ -662,6 +792,14 @@ fn watchdog_deadline(now: u64, advertised_interval_ms: u64) -> u64 {
     let interval = advertised_interval_ms.saturating_mul(4).max(1_000);
     now.saturating_add(interval)
         .min(TRACE_V2_MAX_JSON_SAFE_INTEGER)
+}
+
+fn count_sink_loss(counter: &mut u64, exhausted: &mut bool) {
+    if *counter < TRACE_V2_MAX_JSON_SAFE_INTEGER {
+        *counter += 1;
+    } else {
+        *exhausted = true;
+    }
 }
 
 fn validate_watchdog_heartbeat(heartbeat: &WatchdogHeartbeat) -> Result<(), WatchdogError> {
@@ -810,15 +948,27 @@ fn build_watchdog_sink_health(
     now: u64,
     incident_id: u64,
     (full_count, closed_count): (u64, u64),
+    exhausted: bool,
 ) -> Result<TraceBatch, WatchdogError> {
     let mut health =
         next_watchdog_record(state, now, TRACE_RECORD_KIND_PROFILER_HEALTH, incident_id)?;
     health.site_id = 8;
     health.action_id = TRACE_ACTION_VERIFY;
     health.subject_id = TRACE_SUBJECT_PROFILER;
-    health.reason_id = TRACE_REASON_HEARTBEAT_MISSING;
-    health.count = full_count.min(u64::from(u32::MAX)) as u32;
-    health.sample_total = closed_count.min(u64::from(u32::MAX)) as u32;
+    health.reason_id = if exhausted {
+        TRACE_REASON_SINK_DEGRADED
+    } else {
+        TRACE_REASON_HEARTBEAT_MISSING
+    };
+    health.count = full_count as u32;
+    health.sample_total = closed_count as u32;
+    if exhausted {
+        health.samples[0] = NumericSample {
+            subject_id: u64::from(TRACE_SUBJECT_PROFILER),
+            score: -1,
+        };
+        health.sample_count = 1;
+    }
     TraceBatch::encode(&[health]).map_err(|_| WatchdogError::Exhausted)
 }
 
@@ -938,11 +1088,7 @@ impl NativeTraceRuntime {
 
     pub fn record(&mut self, record: TraceRecord) -> Option<TraceRef> {
         self.apply_control();
-        let admitted = self.recorder.record(record);
-        if let Some(trace_ref) = admitted {
-            self.control.publish_native_ref(trace_ref);
-        }
-        admitted
+        self.recorder.record(record)
     }
 
     pub fn trigger(&mut self, reason_id: u16, scope_id: u16) -> Option<u64> {
@@ -960,6 +1106,23 @@ impl NativeTraceRuntime {
         if count == 0 {
             return TraceSinkStatus::Accepted;
         }
+        let session_generation = self
+            .control
+            .watchdog
+            .active_session_generation
+            .load(Ordering::Acquire);
+        let latest_frame_ref = self
+            .recorder
+            .prefix_records(count)
+            .filter(|record| {
+                record.producer_id == TRACE_PRODUCER_NATIVE_RENDER
+                    && record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY
+            })
+            .last()
+            .map(|record| TraceRef {
+                producer_id: record.producer_id,
+                producer_seq: record.producer_seq,
+            });
         let batch = match TraceBatch::encode_iter(self.recorder.prefix_records(count), count) {
             Ok(batch) => batch,
             Err(_) => {
@@ -974,7 +1137,13 @@ impl NativeTraceRuntime {
         let count = batch.record_count();
         let status = self.sink.try_emit(batch);
         match status {
-            TraceSinkStatus::Accepted => self.recorder.discard_prefix(count),
+            TraceSinkStatus::Accepted => {
+                self.recorder.discard_prefix(count);
+                if let Some(trace_ref) = latest_frame_ref {
+                    self.control
+                        .publish_native_ref(session_generation, trace_ref);
+                }
+            }
             TraceSinkStatus::Full => {
                 self.sink_losses.full = self.sink_losses.full.saturating_add(1);
                 count_scoped_handoff_losses(
@@ -1383,5 +1552,73 @@ mod tests {
         let (last_generation, changes) = reader.join().unwrap();
         assert_eq!(last_generation, ROUNDS * 2);
         assert!(changes >= ROUNDS);
+    }
+
+    #[test]
+    fn sink_loss_reporting_segments_exact_deltas_beyond_u32_max() {
+        let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+        let control =
+            NativeTraceControl::with_watchdog(sink.clone(), Arc::new(InstantTraceClock::default()));
+        control.start_watchdog(1, 250).unwrap();
+        {
+            let mut state = control.watchdog.state.lock().unwrap();
+            state.full_count = u64::from(u32::MAX) - 1;
+            assert_eq!(
+                control.report_sink_losses_locked(&mut state).unwrap(),
+                Some(TraceSinkStatus::Accepted)
+            );
+            state.full_count += 3;
+            assert_eq!(
+                control.report_sink_losses_locked(&mut state).unwrap(),
+                Some(TraceSinkStatus::Accepted)
+            );
+            assert_eq!(state.reported_full_count, u64::from(u32::MAX) + 2);
+        }
+        let records = sink
+            .drain(64 * 1024)
+            .into_iter()
+            .flat_map(|batch| batch.decode().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(records[0].count, u32::MAX - 1);
+        assert_eq!(records[1].count, 3);
+    }
+
+    #[test]
+    fn sink_loss_counter_stops_at_json_safe_exhaustion() {
+        let control = NativeTraceControl::with_watchdog(
+            Arc::new(FullTestSink),
+            Arc::new(InstantTraceClock::default()),
+        );
+        control.start_watchdog(1, 250).unwrap();
+        let mut state = control.watchdog.state.lock().unwrap();
+        state.full_count = TRACE_V2_MAX_JSON_SAFE_INTEGER;
+        let batch = build_watchdog_stop(&mut state, 1, 1).unwrap();
+        assert_eq!(
+            control.emit_locked(
+                &mut state,
+                PendingWatchdogBatch {
+                    batch,
+                    closes_incident: false,
+                    reports_losses: None,
+                }
+            ),
+            TraceSinkStatus::Full
+        );
+        assert_eq!(state.full_count, TRACE_V2_MAX_JSON_SAFE_INTEGER);
+        let health = build_watchdog_sink_health(&mut state, 1, 1, (0, 0), true)
+            .unwrap()
+            .decode()
+            .unwrap();
+        assert_eq!(health[0].reason_id, TRACE_REASON_SINK_DEGRADED);
+        assert_eq!(health[0].sample_count, 1);
+        assert_eq!(health[0].samples[0].score, -1);
+    }
+
+    struct FullTestSink;
+
+    impl TraceSink for FullTestSink {
+        fn try_emit(&self, _batch: TraceBatch) -> TraceSinkStatus {
+            TraceSinkStatus::Full
+        }
     }
 }

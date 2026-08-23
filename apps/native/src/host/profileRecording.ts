@@ -85,6 +85,20 @@ interface TraceRetryChunk {
   readonly cursor: number;
 }
 
+interface AppendHead {
+  readonly sessionId: string;
+  readonly ndjson: string;
+  readonly acknowledge: () => void;
+}
+
+type TraceNumericContext = Readonly<{
+  sceneRevision?: number;
+  viewportRevision?: number;
+  inputSeq?: number;
+  gestureSeq?: number;
+  scenarioStepSeq?: number;
+}>;
+
 const TRACE_SESSION_SCOPE = decodeTraceScopeId(1);
 const TRACE_HEALTH_SCOPE = decodeTraceScopeId(2);
 const TRACE_SESSION_SITE = decodeTraceSiteId(1);
@@ -100,10 +114,9 @@ function serializeTraceRecords(
 
 function healthInput(
   recorder: CanvasTraceRecorder,
-  causalContexts: CausalContextStore,
+  context: TraceNumericContext,
 ): TraceRecordInput {
   const health = recorder.snapshotHealth();
-  const context = causalContexts.current();
   return {
     kind: 'profiler-health',
     priority: 'health',
@@ -146,42 +159,152 @@ export function createNativeProfileRecordingHost(
   trace?: NativeProfileTraceBridgeOptions,
 ): ProfileRecordingHost {
   let appendTail: Promise<void> = Promise.resolve();
+  let appendHead: AppendHead | null = null;
   let traceSessionId: string | null = null;
   let traceCursor = 0;
   let traceRetry: TraceRetryChunk | null = null;
-  let finalHealthPrepared = false;
+  let finalTraceRetry: TraceRetryChunk | null = null;
+  let traceFrozen = false;
+
+  const sameAppend = (left: AppendHead, right: AppendHead): boolean =>
+    left.sessionId === right.sessionId && left.ndjson === right.ndjson;
+
+  const invokeAppend = async (head: AppendHead): Promise<void> => {
+    await invokeProfileCommand<void>(
+      invokeFn,
+      'plugin:crystal-dev-profile|append',
+      { sessionId: head.sessionId, ndjson: head.ndjson },
+    );
+  };
+
+  const acknowledgeAppend = (head: AppendHead): void => {
+    if (appendHead === head) appendHead = null;
+    head.acknowledge();
+  };
+
+  const reconcileAppendHead = async (): Promise<AppendHead | null> => {
+    const retained = appendHead;
+    if (retained === null) return null;
+    await invokeAppend(retained);
+    acknowledgeAppend(retained);
+    return retained;
+  };
 
   const serializedAppend = (
     sessionId: string,
     ndjson: string,
+    acknowledge: () => void = () => undefined,
   ): Promise<void> => {
+    const requested = Object.freeze({ sessionId, ndjson, acknowledge });
     const append = appendTail
       .catch(() => undefined)
-      .then(() =>
-        invokeProfileCommand<void>(
-          invokeFn,
-          'plugin:crystal-dev-profile|append',
-          { sessionId, ndjson },
-        ),
-      );
+      .then(async () => {
+        const reconciled = await reconcileAppendHead();
+        if (reconciled !== null && sameAppend(reconciled, requested)) return;
+        appendHead = requested;
+        await invokeAppend(requested);
+        acknowledgeAppend(requested);
+      });
     appendTail = append;
     return append;
   };
 
+  const serializedFinish = <T>(
+    sessionId: string,
+    stop: unknown,
+  ): Promise<T> => {
+    const finish = appendTail
+      .catch(() => undefined)
+      .then(async () => {
+        await reconcileAppendHead();
+        return invokeProfileCommand<T>(
+          invokeFn,
+          'plugin:crystal-dev-profile|finish',
+          { sessionId, stop },
+        );
+      });
+    appendTail = finish.then(
+      () => undefined,
+      () => undefined,
+    );
+    return finish;
+  };
+
+  const flushChunk = async (
+    sessionId: string,
+    batch: TraceRetryChunk,
+    clear: () => void,
+  ): Promise<void> => {
+    await serializedAppend(sessionId, batch.ndjson, () => {
+      clear();
+      traceCursor = batch.cursor;
+    });
+  };
+
   const flushTrace = async (sessionId: string): Promise<void> => {
     if (!trace) return;
-    const batch =
-      traceRetry ??
-      (() => {
-        const snapshot = trace.recorder.snapshotSince(traceCursor);
-        const ndjson = serializeTraceRecords(snapshot.records);
-        return ndjson.length === 0 ? null : { ndjson, cursor: snapshot.cursor };
-      })();
-    if (!batch) return;
-    traceRetry = batch;
-    await serializedAppend(sessionId, batch.ndjson);
-    if (traceRetry === batch) traceRetry = null;
-    traceCursor = batch.cursor;
+    if (traceRetry === null && !traceFrozen) {
+      const snapshot = trace.recorder.snapshotSince(traceCursor);
+      const ndjson = serializeTraceRecords(snapshot.records);
+      if (ndjson.length !== 0) {
+        traceRetry = Object.freeze({ ndjson, cursor: snapshot.cursor });
+      }
+    }
+    const regular = traceRetry;
+    if (regular !== null) {
+      await flushChunk(sessionId, regular, () => {
+        if (traceRetry === regular) traceRetry = null;
+      });
+    }
+    const final = finalTraceRetry;
+    if (final !== null) {
+      await flushChunk(sessionId, final, () => {
+        if (finalTraceRetry === final) finalTraceRetry = null;
+      });
+    }
+  };
+
+  const healthContext = (): TraceNumericContext => {
+    if (!trace) return {};
+    const saved =
+      trace.recorder.snapshotSince(traceCursor).latest?.context ?? {};
+    const active = trace.causalContexts.current();
+    return {
+      ...saved,
+      ...(active.sceneRevision === undefined
+        ? {}
+        : { sceneRevision: active.sceneRevision }),
+      ...(active.viewportRevision === undefined
+        ? {}
+        : { viewportRevision: active.viewportRevision }),
+      ...(active.inputSeq === undefined ? {} : { inputSeq: active.inputSeq }),
+      ...(active.gestureSeq === undefined
+        ? {}
+        : { gestureSeq: active.gestureSeq }),
+      ...(active.scenarioStepSeq === undefined
+        ? {}
+        : { scenarioStepSeq: active.scenarioStepSeq }),
+    };
+  };
+
+  const freezeTrace = (includeFinalHealth: boolean): void => {
+    if (!trace || traceFrozen) return;
+    if (includeFinalHealth) {
+      trace.recorder.record(healthInput(trace.recorder, healthContext()));
+    }
+    const drain = trace.recorder.stop();
+    const afterCursor = traceRetry?.cursor ?? traceCursor;
+    const records = drain.records.filter(
+      (record) => record.producerSeq > afterCursor,
+    );
+    const ndjson = serializeTraceRecords(records);
+    if (ndjson.length !== 0) {
+      finalTraceRetry = Object.freeze({
+        ndjson,
+        cursor: records.at(-1)!.producerSeq,
+      });
+    }
+    traceFrozen = true;
   };
 
   return {
@@ -196,16 +319,17 @@ export function createNativeProfileRecordingHost(
       await serializedAppend(sessionId, ndjson);
     },
     finish(sessionId, stop) {
-      return invokeProfileCommand<string>(
-        invokeFn,
-        'plugin:crystal-dev-profile|finish',
-        { sessionId, stop },
-      );
+      return serializedFinish<string>(sessionId, stop);
     },
     async startTrace(sessionId, context) {
       try {
         if (trace) {
           trace.recorder.startLight({ sessionId });
+          traceSessionId = sessionId;
+          traceCursor = 0;
+          traceRetry = null;
+          finalTraceRetry = null;
+          traceFrozen = false;
           trace.recorder.record({
             kind: 'trace-capabilities',
             priority: 'health',
@@ -231,10 +355,6 @@ export function createNativeProfileRecordingHost(
               },
             ],
           });
-          traceSessionId = sessionId;
-          traceCursor = 0;
-          traceRetry = null;
-          finalHealthPrepared = false;
           await flushTrace(sessionId);
         }
         await invokeProfileCommand<void>(invokeFn, 'profile_trace_start', {
@@ -242,20 +362,14 @@ export function createNativeProfileRecordingHost(
           context,
         });
       } catch (error) {
-        if (trace && traceSessionId === sessionId) trace.recorder.stop();
-        traceSessionId = null;
-        traceCursor = 0;
-        traceRetry = null;
-        finalHealthPrepared = false;
+        if (trace && traceSessionId === sessionId) freezeTrace(false);
         throw error;
       }
     },
     async heartbeat(sessionId, heartbeat) {
       let nativeHeartbeat = heartbeat;
       if (trace && traceSessionId === sessionId) {
-        trace.recorder.record(
-          healthInput(trace.recorder, trace.causalContexts),
-        );
+        trace.recorder.record(healthInput(trace.recorder, healthContext()));
         const latest = trace.recorder.snapshotSince(traceCursor).latest;
         nativeHeartbeat = {
           ...heartbeat,
@@ -276,23 +390,18 @@ export function createNativeProfileRecordingHost(
     },
     async stopTrace(sessionId) {
       if (trace && traceSessionId === sessionId) {
-        if (!finalHealthPrepared) {
-          trace.recorder.record(
-            healthInput(trace.recorder, trace.causalContexts),
-          );
-          finalHealthPrepared = true;
-        }
+        freezeTrace(true);
         await flushTrace(sessionId);
       }
       await invokeProfileCommand<void>(invokeFn, 'profile_trace_stop', {
         sessionId,
       });
       if (trace && traceSessionId === sessionId) {
-        trace.recorder.stop();
         traceSessionId = null;
         traceCursor = 0;
         traceRetry = null;
-        finalHealthPrepared = false;
+        finalTraceRetry = null;
+        traceFrozen = false;
       }
     },
   };
