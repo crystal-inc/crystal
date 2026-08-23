@@ -394,7 +394,18 @@ function heartbeatFindings(
       record.value.kind === 'incident-start' &&
       record.value.reason === 'heartbeat-missing',
   );
-  return starts.map((start) => {
+  const groupedStarts = new Map<string, ParsedProfileTraceRecord[]>();
+  for (const start of starts) {
+    const incidentId = recordIncident(start);
+    const key = `${sessionKey(start.sessionId)}:${start.producerRef!.producerId}:${
+      incidentId ?? '<missing-incident>'
+    }`;
+    const group = groupedStarts.get(key);
+    if (group === undefined) groupedStarts.set(key, [start]);
+    else group.push(start);
+  }
+  return [...groupedStarts.values()].map((group) => {
+    const start = group[0]!;
     const incidentId = recordIncident(start);
     const nativePreWindow = [...result.analysisRecords]
       .reverse()
@@ -404,8 +415,9 @@ function heartbeatFindings(
           record.producerRef?.producerId === 2 &&
           record.lineNumber < start.lineNumber,
       );
-    const watchdogHealth = result.analysisRecords.find(
+    const watchdogHealth = result.analysisRecords.filter(
       (record) =>
+        incidentId !== undefined &&
         record.sessionId === start.sessionId &&
         record.producerRef?.producerId === 3 &&
         record.value.kind === 'profiler-health' &&
@@ -413,31 +425,33 @@ function heartbeatFindings(
     );
     const recovery = result.analysisRecords.filter(
       (record) =>
+        incidentId !== undefined &&
         record.sessionId === start.sessionId &&
         record.producerRef?.producerId === 3 &&
         record.value.kind === 'incident-stop' &&
         recordIncident(record) === incidentId,
     );
     const missingEvidence = [
+      ...(incidentId === undefined ? ['incident-identity'] : []),
       ...(nativePreWindow === undefined ? ['native-render-pre-window'] : []),
-      ...(watchdogHealth === undefined ? ['watchdog-profiler-health'] : []),
+      ...(watchdogHealth.length === 0 ? ['watchdog-profiler-health'] : []),
     ];
     const confidence: TraceConfidence =
-      missingEvidence.length === 0
-        ? 'high-confidence'
-        : missingEvidence.length === 1
-          ? 'suspected'
-          : 'unverifiable';
+      incidentId === undefined
+        ? 'unverifiable'
+        : missingEvidence.length === 0
+          ? 'high-confidence'
+          : missingEvidence.length === 1
+            ? 'suspected'
+            : 'unverifiable';
     return makeFinding(
       'profiler.heartbeat-missing',
       [
-        evidenceForRecord(start),
+        ...group.map(evidenceForRecord),
         ...(nativePreWindow === undefined
           ? []
           : [evidenceForRecord(nativePreWindow)]),
-        ...(watchdogHealth === undefined
-          ? []
-          : [evidenceForRecord(watchdogHealth)]),
+        ...watchdogHealth.map(evidenceForRecord),
         ...recovery.map(evidenceForRecord),
       ],
       {

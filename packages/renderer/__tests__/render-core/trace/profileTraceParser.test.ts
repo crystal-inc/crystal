@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { TRACE_V2_LIMITS } from '../../../src/render-core/trace/generated/profilerTraceV2';
 import {
   MAX_PROFILE_TRACE_LINE_BYTES,
   parseProfileTrace,
@@ -224,6 +225,88 @@ describe('ProfileTraceStreamParser', () => {
     });
   });
 
+  it('accepts a serialized real-recorder record with fractional monotonic time', () => {
+    const rawLine = JSON.stringify(
+      v2(1, 1, {
+        kind: 'trace-context',
+        priority: 'health',
+        monotonicMs: 1.25,
+        subject: 'session',
+      }),
+    );
+    const result = parseProfileTrace(rawLine);
+
+    expect(result.records).toMatchObject([
+      {
+        rawLine,
+        category: 'v2-causal',
+        value: { producerId: 1, producerSeq: 1, monotonicMs: 1.25 },
+      },
+    ]);
+    expect(result.analysisRecords).toHaveLength(1);
+    expect(result.issues).toEqual([]);
+  });
+
+  it('preserves future kinds and payloads from only the common v2 envelope', () => {
+    const result = parseProfileTrace(
+      [
+        {
+          v: 2,
+          kind: 'future-minimal',
+          sessionId: 'future-session',
+          producerId: 8,
+          producerSeq: 1,
+        },
+        {
+          v: 2,
+          kind: 'canvas-event',
+          sessionId: 'future-session',
+          producerId: 8,
+          producerSeq: 2,
+          payload: { kind: 'future-payload', retained: true },
+        },
+      ]
+        .map(line)
+        .join(''),
+    );
+
+    expect(result.records).toMatchObject([
+      {
+        category: 'opaque-v2',
+        producerRef: { producerId: 8, producerSeq: 1 },
+      },
+      {
+        category: 'opaque-v2',
+        producerRef: { producerId: 8, producerSeq: 2 },
+        value: { payload: { kind: 'future-payload', retained: true } },
+      },
+    ]);
+    expect(result.issues).toEqual([]);
+  });
+
+  it('keeps current session-writer kinds on their strict current shape', () => {
+    const result = parseProfileTrace(
+      line({
+        v: 2,
+        kind: 'session-start',
+        sessionId: 'current-session',
+        producerId: 4,
+        producerSeq: 1,
+        startedAtUnixMs: 1,
+        platform: 'macos',
+        build: 'debug',
+      }),
+    );
+
+    expect(result.records).toHaveLength(0);
+    expect(result.issues).toMatchObject([
+      {
+        kind: 'invalid-record-shape',
+        producerRef: { producerId: 4, producerSeq: 1 },
+      },
+    ]);
+  });
+
   it('preserves opaque additive records and unsupported JSON/binary versions', () => {
     const result = parseProfileTrace(
       [
@@ -258,6 +341,52 @@ describe('ProfileTraceStreamParser', () => {
     ]);
     expect(Object.isFrozen(result.records[0]?.value)).toBe(true);
     expect(Object.isFrozen(result.records[0]?.value.futureField)).toBe(true);
+  });
+
+  it('marks every invalid-present binary version corrupt without treating it as absent', () => {
+    const invalidVersions: readonly unknown[] = [
+      '2',
+      1.5,
+      -1,
+      Number.MAX_SAFE_INTEGER + 1,
+      null,
+      { major: 2 },
+    ];
+    const values: Readonly<Record<string, unknown>>[] = [];
+    let producerSeq = 1;
+    for (const invalidVersion of invalidVersions) {
+      values.push(v2(1, producerSeq, { binaryVersion: invalidVersion }));
+      producerSeq += 1;
+      values.push(
+        v2(1, producerSeq, {
+          payload: { kind: 'none', binaryVersion: invalidVersion },
+        }),
+      );
+      producerSeq += 1;
+    }
+    values.push(v2(2, 1));
+
+    const result = parseProfileTrace(values.map(line).join(''));
+    const invalidIssues = result.issues.filter(
+      (issue) => issue.kind === 'invalid-record-shape',
+    );
+    const capabilities = new Map(
+      result.capabilities.map((capability) => [
+        capability.key,
+        capability.state,
+      ]),
+    );
+
+    expect(result.records).toHaveLength(values.length);
+    expect(invalidIssues).toHaveLength(invalidVersions.length * 2);
+    expect(invalidIssues.map((issue) => issue.lineNumber)).toEqual(
+      Array.from(
+        { length: invalidVersions.length * 2 },
+        (_, index) => index + 1,
+      ),
+    );
+    expect(capabilities.get('producer:1:binary-version')).toBe('corrupt');
+    expect(capabilities.get('producer:2:binary-version')).toBe('not-recorded');
   });
 
   it('resolves only generated sites and rejects unsafe identities without coercion', () => {
@@ -353,6 +482,90 @@ describe('ProfileTraceStreamParser', () => {
       {
         producerRef: { producerId: 2, producerSeq: 1 },
         targetRef: { producerId: 9, producerSeq: 9 },
+      },
+    ]);
+  });
+
+  it('enforces generated causal and subject cardinality bounds before decoding', () => {
+    const cases = [
+      {
+        field: 'causeRefs',
+        maximum: TRACE_V2_LIMITS.maxCauseRefs,
+        item: (index: number) => ({ producerId: 9, producerSeq: index + 1 }),
+      },
+      {
+        field: 'subjects',
+        maximum: TRACE_V2_LIMITS.maxSubjectSamples,
+        item: (index: number) => ({ subjectId: index + 1, score: index }),
+      },
+      {
+        field: 'samples',
+        maximum: TRACE_V2_LIMITS.maxSubjectSamples,
+        item: (index: number) => ({ subjectId: index + 1, score: index }),
+      },
+    ] as const;
+
+    for (const { field, maximum, item } of cases) {
+      const exact = parseProfileTrace(
+        line(
+          v2(1, 1, {
+            [field]: Array.from({ length: maximum }, (_, index) => item(index)),
+          }),
+        ),
+      );
+      const over = parseProfileTrace(
+        line(
+          v2(1, 1, {
+            [field]: Array.from({ length: maximum + 1 }, (_, index) =>
+              item(index),
+            ),
+          }),
+        ),
+      );
+
+      expect(exact.records, `${field} at generated limit`).toHaveLength(1);
+      expect(over.records, `${field} above generated limit`).toHaveLength(0);
+      expect(over.issues, `${field} above generated limit`).toMatchObject([
+        {
+          kind: 'invalid-record-shape',
+          producerRef: { producerId: 1, producerSeq: 1 },
+        },
+      ]);
+    }
+
+    const opaqueExact = parseProfileTrace(
+      line({
+        v: 2,
+        kind: 'future-bounded',
+        sessionId: 'future-session',
+        producerId: 8,
+        producerSeq: 1,
+        causeRefs: Array.from(
+          { length: TRACE_V2_LIMITS.maxCauseRefs },
+          (_, index) => ({ producerId: 9, producerSeq: index + 1 }),
+        ),
+      }),
+    );
+    const opaqueOver = parseProfileTrace(
+      line({
+        v: 2,
+        kind: 'future-bounded',
+        sessionId: 'future-session',
+        producerId: 8,
+        producerSeq: 1,
+        causeRefs: Array.from(
+          { length: TRACE_V2_LIMITS.maxCauseRefs + 1 },
+          (_, index) => ({ producerId: 9, producerSeq: index + 1 }),
+        ),
+      }),
+    );
+
+    expect(opaqueExact.records).toMatchObject([{ category: 'opaque-v2' }]);
+    expect(opaqueOver.records).toHaveLength(0);
+    expect(opaqueOver.issues).toMatchObject([
+      {
+        kind: 'invalid-record-shape',
+        producerRef: { producerId: 8, producerSeq: 1 },
       },
     ]);
   });

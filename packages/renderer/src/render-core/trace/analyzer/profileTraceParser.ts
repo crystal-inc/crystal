@@ -6,6 +6,7 @@ import {
   TRACE_SITE_CATALOG,
   TRACE_SUBJECTS,
   TRACE_V2_BINARY_VERSION,
+  TRACE_V2_LIMITS,
   type TraceSiteCatalogEntryV2,
 } from '../generated/profilerTraceV2';
 
@@ -182,6 +183,10 @@ function isFiniteNumber(value: unknown): value is number {
 
 function isNonNegativeSafeInteger(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return isFiniteNumber(value) && value >= 0;
 }
 
 function isPositiveSafeInteger(value: unknown): value is number {
@@ -380,7 +385,12 @@ function decodedCausalRefs(
     decoded.push(Object.freeze({ field: 'causeRef', ref }));
   }
   if (value.causeRefs !== undefined) {
-    if (!Array.isArray(value.causeRefs)) return null;
+    if (
+      !Array.isArray(value.causeRefs) ||
+      value.causeRefs.length > TRACE_V2_LIMITS.maxCauseRefs
+    ) {
+      return null;
+    }
     for (const candidate of value.causeRefs) {
       const ref = traceRef(candidate);
       if (ref === null) return null;
@@ -395,7 +405,29 @@ function decodedCausalRefs(
   return Object.freeze(decoded);
 }
 
-function validOptionalV2Fields(value: Record<string, unknown>): boolean {
+function validDecodedArrayCardinalities(
+  value: Record<string, unknown>,
+): boolean {
+  if (
+    value.causeRefs !== undefined &&
+    (!Array.isArray(value.causeRefs) ||
+      value.causeRefs.length > TRACE_V2_LIMITS.maxCauseRefs)
+  ) {
+    return false;
+  }
+  for (const field of ['subjects', 'samples'] as const) {
+    if (
+      value[field] !== undefined &&
+      (!Array.isArray(value[field]) ||
+        value[field].length > TRACE_V2_LIMITS.maxSubjectSamples)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function validOptionalDecodedV2Fields(value: Record<string, unknown>): boolean {
   if (
     value.incidentId !== undefined &&
     !isPositiveSafeInteger(value.incidentId)
@@ -422,24 +454,46 @@ function validOptionalV2Fields(value: Record<string, unknown>): boolean {
       return false;
     }
   }
+  return decodedCausalRefs(value) !== null;
+}
+
+function validCurrentV2Discriminants(value: Record<string, unknown>): boolean {
   return (
     (value.action === undefined || isKnownKey(TRACE_ACTIONS, value.action)) &&
     (value.subject === undefined ||
       isKnownKey(TRACE_SUBJECTS, value.subject)) &&
-    (value.reason === undefined || isKnownKey(TRACE_REASONS, value.reason)) &&
-    decodedCausalRefs(value) !== null
+    (value.reason === undefined || isKnownKey(TRACE_REASONS, value.reason))
   );
 }
 
 function validV2CausalShape(value: Record<string, unknown>): boolean {
   return (
     validCommonV2Identity(value) &&
+    validDecodedArrayCardinalities(value) &&
     isKnownKey(TRACE_PRIORITIES, value.priority) &&
     (value.mode === 'light' || value.mode === 'deep') &&
-    isNonNegativeSafeInteger(value.monotonicMs) &&
+    isNonNegativeFiniteNumber(value.monotonicMs) &&
     isPositiveSafeInteger(value.scopeId) &&
     validKnownPayload(value) &&
-    validOptionalV2Fields(value)
+    validOptionalDecodedV2Fields(value) &&
+    validCurrentV2Discriminants(value)
+  );
+}
+
+function isOpaqueV2Extension(value: Record<string, unknown>): boolean {
+  if (!isKnownKey(TRACE_RECORD_KINDS, value.kind)) return true;
+  return (
+    isObject(value.payload) &&
+    isNonEmptyString(value.payload.kind) &&
+    !KNOWN_V2_PAYLOAD_KINDS.has(value.payload.kind)
+  );
+}
+
+function validOpaqueV2Shape(value: Record<string, unknown>): boolean {
+  return (
+    validCommonV2Identity(value) &&
+    validDecodedArrayCardinalities(value) &&
+    validOptionalDecodedV2Fields(value)
   );
 }
 
@@ -453,18 +507,36 @@ function issueCoordinates(
   return rawCoordinates(value);
 }
 
-function binaryVersions(value: Record<string, unknown>): readonly number[] {
-  const versions: number[] = [];
-  if (isNonNegativeSafeInteger(value.binaryVersion)) {
-    versions.push(value.binaryVersion);
-  }
-  if (
-    isObject(value.payload) &&
-    isNonNegativeSafeInteger(value.payload.binaryVersion)
-  ) {
-    versions.push(value.payload.binaryVersion);
-  }
-  return versions;
+type BinaryVersionObservation =
+  | {
+      readonly location: 'record' | 'payload';
+      readonly state: 'valid';
+      readonly version: number;
+    }
+  | {
+      readonly location: 'record' | 'payload';
+      readonly state: 'corrupt';
+    };
+
+function binaryVersionObservations(
+  value: Record<string, unknown>,
+): readonly BinaryVersionObservation[] {
+  const observations: BinaryVersionObservation[] = [];
+  const observe = (
+    location: BinaryVersionObservation['location'],
+    owner: Record<string, unknown>,
+  ): void => {
+    if (!Object.hasOwn(owner, 'binaryVersion')) return;
+    const version = owner.binaryVersion;
+    observations.push(
+      isNonNegativeSafeInteger(version)
+        ? { location, state: 'valid', version }
+        : { location, state: 'corrupt' },
+    );
+  };
+  observe('record', value);
+  if (isObject(value.payload)) observe('payload', value.payload);
+  return observations;
 }
 
 function parsedRecord(
@@ -672,9 +744,13 @@ export class ProfileTraceStreamParser {
       return;
     }
     if (value.v === 2) {
+      if (!validDecodedArrayCardinalities(value)) {
+        this.invalidShape(coordinates, 'invalid v2 decoded array cardinality');
+        return;
+      }
       if (
-        (value.kind === 'session-start' || value.kind === 'session-stop') &&
-        value.seq !== undefined
+        value.kind === 'session-start' ||
+        (value.kind === 'session-stop' && value.seq !== undefined)
       ) {
         if (!validV2SessionShape(value)) {
           this.invalidShape(coordinates, 'invalid v2 session-writer record');
@@ -683,16 +759,16 @@ export class ProfileTraceStreamParser {
         this.acceptV2Record(rawLine, value, 'v2-session');
         return;
       }
-      if (!validV2CausalShape(value)) {
+      const opaqueExtension = isOpaqueV2Extension(value);
+      if (
+        opaqueExtension
+          ? !validOpaqueV2Shape(value)
+          : !validV2CausalShape(value)
+      ) {
         this.invalidShape(coordinates, 'invalid v2 causal record');
         return;
       }
-      const payloadKind = (value.payload as Record<string, unknown>).kind;
-      const category =
-        isKnownKey(TRACE_RECORD_KINDS, value.kind) &&
-        KNOWN_V2_PAYLOAD_KINDS.has(String(payloadKind))
-          ? 'v2-causal'
-          : 'opaque-v2';
+      const category = opaqueExtension ? 'opaque-v2' : 'v2-causal';
       this.acceptV2Record(rawLine, value, category);
       return;
     }
@@ -725,17 +801,27 @@ export class ProfileTraceStreamParser {
     value: Record<string, unknown>,
     category: 'v2-session' | 'v2-causal' | 'opaque-v2',
   ): void {
-    for (const version of binaryVersions(value)) {
-      if (version === TRACE_V2_BINARY_VERSION) continue;
-      this.parseIssues.push(
-        freezeIssue({
-          kind: 'unsupported-binary-version',
-          lineNumber: this.currentLine,
-          message: `unsupported binary trace version ${version}`,
-          observedVersion: version,
-          ...issueCoordinates(value),
-        }),
-      );
+    for (const observation of binaryVersionObservations(value)) {
+      if (observation.state === 'corrupt') {
+        this.parseIssues.push(
+          freezeIssue({
+            kind: 'invalid-record-shape',
+            lineNumber: this.currentLine,
+            message: `invalid ${observation.location} binary trace version`,
+            ...issueCoordinates(value),
+          }),
+        );
+      } else if (observation.version !== TRACE_V2_BINARY_VERSION) {
+        this.parseIssues.push(
+          freezeIssue({
+            kind: 'unsupported-binary-version',
+            lineNumber: this.currentLine,
+            message: `unsupported binary trace version ${observation.version}`,
+            observedVersion: observation.version,
+            ...issueCoordinates(value),
+          }),
+        );
+      }
     }
     if (
       isPositiveSafeInteger(value.siteId) &&
@@ -1030,8 +1116,8 @@ function recordCapabilityEvidence(
       ...evidence,
     });
   }
-  const versions = binaryVersions(record.value);
-  if (versions.length === 0) {
+  const versionObservations = binaryVersionObservations(record.value);
+  if (versionObservations.length === 0) {
     addCapability(capabilities, {
       key: `producer:${producerId}:binary-version`,
       dimension: 'version',
@@ -1040,13 +1126,20 @@ function recordCapabilityEvidence(
       ...evidence,
     });
   } else {
-    for (const version of versions) {
+    for (const observation of versionObservations) {
       addCapability(capabilities, {
         key: `producer:${producerId}:binary-version`,
         dimension: 'version',
-        state: version === TRACE_V2_BINARY_VERSION ? 'observed' : 'unsupported',
+        state:
+          observation.state === 'corrupt'
+            ? 'corrupt'
+            : observation.version === TRACE_V2_BINARY_VERSION
+              ? 'observed'
+              : 'unsupported',
         producerId,
-        version,
+        ...(observation.state === 'valid'
+          ? { version: observation.version }
+          : {}),
         ...evidence,
       });
     }
