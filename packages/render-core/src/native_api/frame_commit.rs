@@ -26,7 +26,8 @@
 //! tag, so both wires read the same way:
 //!
 //! ```text
-//!   header:  magic u32 'GLZF' | version u16 | record_count u16 | pad u32
+//!   header:  magic u32 'GLZF' | version u16 | record_count u16 | context_len u32
+//!   context: compact profiler context bytes (v2 only)
 //!   record:  tag u8 | pad u8×3 | body_len u32 | body[body_len]
 //! ```
 //!
@@ -34,12 +35,16 @@
 //! `frame_commit_parity` guard test fails if the two sides' tags drift.
 
 use crate::render::RenderState;
+use crate::trace::generated_schema_v2::{
+    decode_compact_frame_context_v2, CompactFrameContextV2,
+};
 
 /// `'GLZF'` read as a little-endian u32 — the frame magic.
-pub(crate) const FRAME_MAGIC: u32 = 0x465a_4c47;
+pub const FRAME_MAGIC: u32 = 0x465a_4c47;
 
-/// The only wire version this decoder accepts.
-pub(crate) const FRAME_VERSION: u16 = 1;
+/// The causal frame wire emitted once a compact context is available.
+pub(crate) const FRAME_VERSION: u16 = 2;
+pub(crate) const FRAME_VERSION_V1: u16 = 1;
 
 /// Header bytes before the first record.
 const FRAME_HEADER_SIZE: usize = 12;
@@ -60,11 +65,18 @@ pub(crate) const TAG_CLEAN_MODIFIERS: u8 = 8;
 /// Rejection codes, deliberately disjoint from the delta status codes
 /// (`-1..=-8`) so a caller can tell "the FRAME was malformed" from "the delta
 /// inside it was rejected".
-pub(crate) const FRAME_ERR_MAGIC: i32 = -20;
-pub(crate) const FRAME_ERR_VERSION: i32 = -21;
-pub(crate) const FRAME_ERR_TRUNCATED: i32 = -22;
-pub(crate) const FRAME_ERR_UNKNOWN_TAG: i32 = -23;
-pub(crate) const FRAME_ERR_BODY_LEN: i32 = -24;
+pub const FRAME_ERR_MAGIC: i32 = -20;
+pub const FRAME_ERR_VERSION: i32 = -21;
+pub const FRAME_ERR_TRUNCATED: i32 = -22;
+pub const FRAME_ERR_UNKNOWN_TAG: i32 = -23;
+pub const FRAME_ERR_BODY_LEN: i32 = -24;
+pub const FRAME_ERR_CONTEXT: i32 = -25;
+
+#[derive(Debug)]
+pub struct DecodedFrameCommit<'a> {
+    pub context: Option<CompactFrameContextV2>,
+    pub records: Records<'a>,
+}
 
 fn u16_at(buf: &[u8], off: usize) -> u16 {
     u16::from_le_bytes([buf[off], buf[off + 1]])
@@ -78,7 +90,7 @@ fn f32_at(buf: &[u8], off: usize) -> f32 {
     f32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
 }
 
-/// Apply one frame's records to `state`, in order.
+/// Apply one validated frame's records to `state`, in order.
 ///
 /// # Returns
 /// * `0` — the whole frame applied and every delta inside it was accepted.
@@ -87,16 +99,24 @@ fn f32_at(buf: &[u8], off: usize) -> f32 {
 ///   remaining camera/chrome pushes are independent of the rejected delta), so
 ///   the caller gets the same "one status per delta push" contract the
 ///   unbatched `apply_deltas` had, and its recovery ladder re-BULKs as before.
-/// * `FRAME_ERR_*` — the frame itself was malformed; NOTHING is applied. A
-///   garbage buffer must not leave the mirror half-updated, so the whole buffer
-///   is validated (`validate`) before a single record touches `state`.
-pub(crate) fn apply_frame(state: &mut RenderState, buf: &[u8]) -> i32 {
-    if let Err(code) = validate(buf) {
-        return code;
-    }
+///
+/// `RenderHost` first accepts the whole owned buffer with [`decode_frame`], so
+/// malformed frames return `FRAME_ERR_*` before this is enqueued and cannot
+/// touch `RenderState`. Re-walking framing on the render thread would double
+/// production frame parsing for no safety gain.
+pub(crate) fn apply_validated_frame(state: &mut RenderState, buf: &[u8]) -> i32 {
+    let context_len = u32_at(buf, 8) as usize;
+    let records_offset = FRAME_HEADER_SIZE + context_len;
+    let record_count = u16_at(buf, 6) as usize;
+    apply_records(
+        state,
+        Records::new(buf, records_offset, record_count),
+    )
+}
 
+fn apply_records(state: &mut RenderState, records: Records<'_>) -> i32 {
     let mut first_delta_error = 0i32;
-    for (tag, body) in Records::new(buf) {
+    for (tag, body) in records {
         match tag {
             TAG_APPLY_DELTAS => {
                 let code = state.apply_deltas(body);
@@ -193,18 +213,33 @@ fn fixed_body_len(tag: u8) -> Option<usize> {
 
 /// Validate header + every record's framing BEFORE anything is applied, so a
 /// malformed buffer is a clean rejection rather than a half-applied frame.
-fn validate(buf: &[u8]) -> Result<(), i32> {
+pub fn decode_frame(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
     if buf.len() < FRAME_HEADER_SIZE {
         return Err(FRAME_ERR_TRUNCATED);
     }
     if u32_at(buf, 0) != FRAME_MAGIC {
         return Err(FRAME_ERR_MAGIC);
     }
-    if u16_at(buf, 4) != FRAME_VERSION {
-        return Err(FRAME_ERR_VERSION);
-    }
+    let version = u16_at(buf, 4);
     let count = u16_at(buf, 6) as usize;
-    let mut off = FRAME_HEADER_SIZE;
+    let context_len = u32_at(buf, 8) as usize;
+    let context_end = FRAME_HEADER_SIZE
+        .checked_add(context_len)
+        .ok_or(FRAME_ERR_CONTEXT)?;
+    if context_end > buf.len() {
+        return Err(FRAME_ERR_CONTEXT);
+    }
+    let context = match version {
+        FRAME_VERSION_V1 if context_len == 0 => None,
+        FRAME_VERSION_V1 => return Err(FRAME_ERR_CONTEXT),
+        FRAME_VERSION if context_len > 0 => Some(
+            decode_compact_frame_context_v2(&buf[FRAME_HEADER_SIZE..context_end])
+                .map_err(|_| FRAME_ERR_CONTEXT)?,
+        ),
+        FRAME_VERSION => return Err(FRAME_ERR_CONTEXT),
+        _ => return Err(FRAME_ERR_VERSION),
+    };
+    let mut off = context_end;
     for _ in 0..count {
         if off + FRAME_RECORD_TAG_SIZE > buf.len() {
             return Err(FRAME_ERR_TRUNCATED);
@@ -238,22 +273,33 @@ fn validate(buf: &[u8]) -> Result<(), i32> {
         }
         off = next;
     }
-    Ok(())
+    if off != buf.len() {
+        return Err(FRAME_ERR_TRUNCATED);
+    }
+    Ok(DecodedFrameCommit {
+        context,
+        records: Records::new(buf, context_end, count),
+    })
+}
+
+pub fn decode_frame_commit(buf: &[u8]) -> Result<DecodedFrameCommit<'_>, i32> {
+    decode_frame(buf)
 }
 
 /// Iterator over `(tag, body)` of a VALIDATED buffer.
-struct Records<'a> {
+#[derive(Debug)]
+pub struct Records<'a> {
     buf: &'a [u8],
     off: usize,
     left: usize,
 }
 
 impl<'a> Records<'a> {
-    fn new(buf: &'a [u8]) -> Self {
+    fn new(buf: &'a [u8], off: usize, left: usize) -> Self {
         Records {
             buf,
-            off: FRAME_HEADER_SIZE,
-            left: u16_at(buf, 6) as usize,
+            off,
+            left,
         }
     }
 }
@@ -282,7 +328,7 @@ mod tests {
     fn frame(records: &[(u8, Vec<u8>)]) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(&FRAME_MAGIC.to_le_bytes());
-        out.extend_from_slice(&FRAME_VERSION.to_le_bytes());
+        out.extend_from_slice(&FRAME_VERSION_V1.to_le_bytes());
         out.extend_from_slice(&(records.len() as u16).to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes()); // reserved pad
         for (tag, body) in records {
@@ -308,8 +354,11 @@ mod tests {
             (TAG_SET_VIEWPORT, viewport_body()),
             (TAG_CLEAN_MODIFIERS, vec![]),
         ]);
-        validate(&buf).expect("well-formed");
-        let seen: Vec<(u8, usize)> = Records::new(&buf).map(|(t, b)| (t, b.len())).collect();
+        let seen: Vec<(u8, usize)> = decode_frame(&buf)
+            .expect("well-formed")
+            .records
+            .map(|(t, b)| (t, b.len()))
+            .collect();
         assert_eq!(
             seen,
             vec![
@@ -353,27 +402,27 @@ mod tests {
     #[test]
     fn rejects_a_modifier_box_body_missing_the_shear_and_mirror_fields() {
         let buf = frame(&[(TAG_SET_MODIFIER_BOX, vec![0; 24])]);
-        assert_eq!(validate(&buf), Err(FRAME_ERR_BODY_LEN));
+        assert_eq!(decode_frame(&buf).unwrap_err(), FRAME_ERR_BODY_LEN);
     }
 
     #[test]
     fn rejects_a_bad_magic() {
         let mut buf = frame(&[(TAG_CLEAN_MODIFIERS, vec![])]);
         buf[0] ^= 0xff;
-        assert_eq!(validate(&buf), Err(FRAME_ERR_MAGIC));
+        assert_eq!(decode_frame(&buf).unwrap_err(), FRAME_ERR_MAGIC);
     }
 
     #[test]
     fn rejects_an_unknown_version() {
         let mut buf = frame(&[(TAG_CLEAN_MODIFIERS, vec![])]);
         buf[4] = 99;
-        assert_eq!(validate(&buf), Err(FRAME_ERR_VERSION));
+        assert_eq!(decode_frame(&buf).unwrap_err(), FRAME_ERR_VERSION);
     }
 
     #[test]
     fn rejects_an_unknown_tag() {
         let buf = frame(&[(200, vec![])]);
-        assert_eq!(validate(&buf), Err(FRAME_ERR_UNKNOWN_TAG));
+        assert_eq!(decode_frame(&buf).unwrap_err(), FRAME_ERR_UNKNOWN_TAG);
     }
 
     #[test]
@@ -381,7 +430,7 @@ mod tests {
         // A viewport record must carry exactly 6 f32 — a short body would make
         // `f32_at` read past its own record into the next one.
         let buf = frame(&[(TAG_SET_VIEWPORT, vec![0; 20])]);
-        assert_eq!(validate(&buf), Err(FRAME_ERR_BODY_LEN));
+        assert_eq!(decode_frame(&buf).unwrap_err(), FRAME_ERR_BODY_LEN);
     }
 
     #[test]
@@ -390,24 +439,24 @@ mod tests {
         // Claim a 999-byte body the buffer does not have.
         let len_off = FRAME_HEADER_SIZE + 4;
         buf[len_off..len_off + 4].copy_from_slice(&999u32.to_le_bytes());
-        assert_eq!(validate(&buf), Err(FRAME_ERR_TRUNCATED));
+        assert_eq!(decode_frame(&buf).unwrap_err(), FRAME_ERR_TRUNCATED);
     }
 
     #[test]
     fn rejects_a_truncated_header() {
-        assert_eq!(validate(&[0, 1, 2]), Err(FRAME_ERR_TRUNCATED));
+        assert_eq!(decode_frame(&[0, 1, 2]).unwrap_err(), FRAME_ERR_TRUNCATED);
     }
 
     #[test]
     fn rejects_a_count_larger_than_the_records_present() {
         let mut buf = frame(&[(TAG_CLEAN_MODIFIERS, vec![])]);
         buf[6..8].copy_from_slice(&5u16.to_le_bytes()); // claim 5 records
-        assert_eq!(validate(&buf), Err(FRAME_ERR_TRUNCATED));
+        assert_eq!(decode_frame(&buf).unwrap_err(), FRAME_ERR_TRUNCATED);
     }
 
     #[test]
     fn accepts_an_empty_frame() {
-        assert!(validate(&frame(&[])).is_ok());
-        assert_eq!(Records::new(&frame(&[])).count(), 0);
+        assert!(decode_frame(&frame(&[])).is_ok());
+        assert_eq!(decode_frame(&frame(&[])).unwrap().records.count(), 0);
     }
 }

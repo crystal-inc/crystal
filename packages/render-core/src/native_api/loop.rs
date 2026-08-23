@@ -6,6 +6,14 @@ use skia_safe::gpu::DirectContext;
 
 use crate::export::pdf::{PdfExportError, PdfExportFailure};
 use crate::render::{Clock, FrameType, InstantClock, RenderState};
+use crate::trace::generated_schema_v2::{
+    CompactFrameContextV2, TRACE_ACTION_PRESENT, TRACE_ACTION_PROCESS,
+    TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_PERFORMANCE, TRACE_REASON_MANUAL,
+    TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY,
+    TRACE_SUBJECT_COMMIT, TRACE_SUBJECT_FRAME, TRACE_SUBJECT_PRESENT,
+    TRACE_V2_MAX_JSON_SAFE_INTEGER,
+};
+use crate::trace::{NativeTraceRuntime, TraceBatch, TraceRecord, TraceRef};
 
 use super::export_replies::ExportReplies;
 use super::frame_commit;
@@ -26,6 +34,117 @@ pub(crate) enum ReceiveStrategy {
     Block,
     Poll,
     Retry,
+}
+
+const TRACE_SCOPE_FRAME_COMMIT: u16 = 2;
+const TRACE_SCOPE_RENDER_FRAME: u16 = 3;
+const TRACE_SCOPE_PRESENT: u16 = 4;
+const TRACE_SITE_NATIVE_FRAME_COMMIT: u16 = 5;
+const TRACE_SITE_RENDER_FRAME: u16 = 6;
+const TRACE_SITE_RENDER_PRESENT: u16 = 7;
+const TRACE_DRAIN_BYTES: usize =
+    TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES * 3;
+
+struct RenderTraceState {
+    runtime: NativeTraceRuntime,
+    context: Option<CompactFrameContextV2>,
+    next_native_frame_id: u64,
+}
+
+impl RenderTraceState {
+    fn new(runtime: NativeTraceRuntime) -> Self {
+        Self {
+            runtime,
+            context: None,
+            next_native_frame_id: 1,
+        }
+    }
+
+    fn observe_commit(&mut self, context: Option<CompactFrameContextV2>) {
+        self.context = context;
+        let Some(context) = self.context.as_ref() else {
+            return;
+        };
+        let mut record = TraceRecord::new(
+            TRACE_RECORD_KIND_CANVAS_EVENT,
+            TRACE_PRIORITY_CORRECTNESS,
+            TRACE_SCOPE_FRAME_COMMIT,
+        );
+        record.site_id = TRACE_SITE_NATIVE_FRAME_COMMIT;
+        record.action_id = TRACE_ACTION_PROCESS;
+        record.subject_id = TRACE_SUBJECT_COMMIT;
+        record.reason_id = TRACE_REASON_MANUAL;
+        copy_context(&mut record, context);
+        let _ = self.runtime.record(record);
+        let _ = self.runtime.drain_point(TRACE_DRAIN_BYTES);
+    }
+
+    fn presented(&mut self, duration_us: u32, frame_type: FrameType) {
+        let Some(context) = self.context.as_ref() else {
+            return;
+        };
+        if self.next_native_frame_id > TRACE_V2_MAX_JSON_SAFE_INTEGER {
+            if frame_type == FrameType::Full {
+                self.context = None;
+            }
+            return;
+        }
+        let native_frame_id = self.next_native_frame_id;
+        self.next_native_frame_id += 1;
+
+        let mut summary = TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            TRACE_SCOPE_RENDER_FRAME,
+        );
+        summary.site_id = TRACE_SITE_RENDER_FRAME;
+        summary.action_id = TRACE_ACTION_PROCESS;
+        summary.subject_id = TRACE_SUBJECT_FRAME;
+        summary.reason_id = TRACE_REASON_MANUAL;
+        summary.native_frame_id = native_frame_id;
+        summary.duration_us = duration_us;
+        copy_context(&mut summary, context);
+        let _ = self.runtime.record(summary);
+
+        let mut present = TraceRecord::new(
+            TRACE_RECORD_KIND_CANVAS_EVENT,
+            TRACE_PRIORITY_PERFORMANCE,
+            TRACE_SCOPE_PRESENT,
+        );
+        present.site_id = TRACE_SITE_RENDER_PRESENT;
+        present.action_id = TRACE_ACTION_PRESENT;
+        present.subject_id = TRACE_SUBJECT_PRESENT;
+        present.reason_id = TRACE_REASON_MANUAL;
+        present.native_frame_id = native_frame_id;
+        present.duration_us = duration_us;
+        copy_context(&mut present, context);
+        let _ = self.runtime.record(present);
+        let _ = self.runtime.drain_point(TRACE_DRAIN_BYTES);
+
+        if frame_type == FrameType::Full {
+            self.context = None;
+        }
+    }
+}
+
+fn copy_context(record: &mut TraceRecord, context: &CompactFrameContextV2) {
+    record.cause_count = 1;
+    record.cause_refs[0] = TraceRef {
+        producer_id: context.commit_ref.producer_id,
+        producer_seq: context.commit_ref.producer_seq,
+    };
+    for (flag, source, target) in [
+        (1, context.scene_revision, &mut record.scene_revision),
+        (2, context.viewport_revision, &mut record.viewport_revision),
+        (4, context.input_seq, &mut record.input_seq),
+        (8, context.gesture_seq, &mut record.gesture_seq),
+        (16, context.scenario_step_seq, &mut record.scenario_step_seq),
+    ] {
+        if let Some(value) = source {
+            record.context_flags |= flag;
+            *target = value;
+        }
+    }
 }
 
 pub(crate) fn receive_strategy(
@@ -71,6 +190,7 @@ fn present_one_frame(
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
+    trace: Option<&mut RenderTraceState>,
 ) -> Option<FrameType> {
     let started_ms = clock.now_ms();
     recorder.cycle_started(started_ms);
@@ -88,8 +208,14 @@ fn present_one_frame(
     let frame_type = state.render(budget_ms, clock);
     recorder.render_returned(clock.now_ms());
     target.end_frame(ctx);
-    recorder.presented(clock.now_ms());
+    let presented_ms = clock.now_ms();
+    recorder.presented(presented_ms);
     gpu.record(target.drain_gpu_timing(), recorder.snapshot().presented_frames);
+    if let Some(trace) = trace {
+        let duration_us = ((presented_ms - started_ms).max(0.0) * 1_000.0)
+            .min(u32::MAX as f64) as u32;
+        trace.presented(duration_us, frame_type);
+    }
     Some(frame_type)
 }
 
@@ -103,6 +229,7 @@ pub(crate) fn run_thread(
     registration_ack: RegistrationAckHook,
     rx: Receiver<Msg>,
     control: Arc<RenderHostControl>,
+    trace: Option<NativeTraceRuntime>,
 ) {
     let clock = InstantClock::new();
     let mut present = PresentRecorder::new();
@@ -110,6 +237,7 @@ pub(crate) fn run_thread(
     let mut dirty = false;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
+    let mut trace = trace.map(RenderTraceState::new);
 
     loop {
         let next = match receive_strategy(
@@ -158,6 +286,7 @@ pub(crate) fn run_thread(
                     &mut gpu,
                     &control,
                     render_drive,
+                    trace.as_mut(),
                 );
                 let _ = reply.send(result);
             }
@@ -178,7 +307,7 @@ pub(crate) fn run_thread(
                     && message.is_readback()
                     && dirty
                     && state.has_background()
-                    && render_until_full(
+                    && render_until_full_traced(
                         &mut *target,
                         &mut ctx,
                         &mut state,
@@ -186,6 +315,7 @@ pub(crate) fn run_thread(
                         &clock,
                         &mut present,
                         &mut gpu,
+                        trace.as_mut(),
                     )
                 {
                     dirty = false;
@@ -199,6 +329,7 @@ pub(crate) fn run_thread(
                     &clock,
                     &present,
                     &mut gpu,
+                    trace.as_mut(),
                 ) {
                     dirty = true;
                 }
@@ -215,6 +346,7 @@ pub(crate) fn run_thread(
                         &clock,
                         &mut present,
                         &mut gpu,
+                        trace.as_mut(),
                     ) {
                         Some(frame_type) => {
                             retry_after_missing_drawable = false;
@@ -275,6 +407,7 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
     None
 }
 
+#[cfg(test)]
 pub(crate) fn render_until_full(
     target: &mut dyn FrameTarget,
     ctx: &mut DirectContext,
@@ -284,9 +417,33 @@ pub(crate) fn render_until_full(
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
 ) -> bool {
+    render_until_full_traced(
+        target, ctx, state, budget_ms, clock, recorder, gpu, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_until_full_traced(
+    target: &mut dyn FrameTarget,
+    ctx: &mut DirectContext,
+    state: &mut RenderState,
+    budget_ms: f64,
+    clock: &InstantClock,
+    recorder: &mut PresentRecorder,
+    gpu: &mut GpuRecorder,
+    mut trace: Option<&mut RenderTraceState>,
+) -> bool {
     loop {
-        let Some(frame_type) =
-            present_one_frame(target, ctx, state, budget_ms, clock, recorder, gpu)
+        let Some(frame_type) = present_one_frame(
+            target,
+            ctx,
+            state,
+            budget_ms,
+            clock,
+            recorder,
+            gpu,
+            trace.as_deref_mut(),
+        )
         else {
             return false;
         };
@@ -306,10 +463,21 @@ fn handle(
     clock: &InstantClock,
     present: &PresentRecorder,
     gpu: &mut GpuRecorder,
+    trace: Option<&mut RenderTraceState>,
 ) -> bool {
     match message {
-        Msg::FrameCommit { buf, reply } => {
-            let _ = reply.send(frame_commit::apply_frame(state, &buf));
+        Msg::FrameCommit {
+            buf,
+            context,
+            reply,
+        } => {
+            let status = frame_commit::apply_validated_frame(state, &buf);
+            if status > frame_commit::FRAME_ERR_MAGIC {
+                if let Some(trace) = trace {
+                    trace.observe_commit(context);
+                }
+            }
+            let _ = reply.send(status);
             true
         }
         Msg::ApplyDeltas { buf, reply } => {
@@ -609,6 +777,7 @@ fn wait_explicit_until_full(
     gpu: &mut GpuRecorder,
     control: &RenderHostControl,
     render_drive: RenderDrivePolicy,
+    mut trace: Option<&mut RenderTraceState>,
 ) -> Result<RenderSettleEvidence, RenderSettleError> {
     if render_drive != RenderDrivePolicy::Explicit {
         return Err(RenderSettleError::WrongDrivePolicy);
@@ -657,6 +826,7 @@ fn wait_explicit_until_full(
             clock,
             recorder,
             gpu,
+            trace.as_deref_mut(),
         ) else {
             return Ok(RenderSettleEvidence {
                 status: RenderSettleStatus::Exhausted,
