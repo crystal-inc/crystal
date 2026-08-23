@@ -1504,7 +1504,11 @@ mod metal {
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
+            native_watchdog: Mutex::new(None),
+            #[cfg(debug_assertions)]
             native_profile_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace_lifecycle: Arc::new(Mutex::new(())),
             toolbar_glass: Mutex::new(
                 crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),
             ),

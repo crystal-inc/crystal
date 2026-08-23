@@ -19,6 +19,10 @@ const nativeTraceAdapter = readFileSync(
   join(nativeRoot, 'src-tauri/src/native_profile_trace.rs'),
   'utf8',
 );
+const renderTraceSink = readFileSync(
+  join(nativeRoot, '../../packages/render-core/src/trace/sink.rs'),
+  'utf8',
+);
 const invokeHandler = rustCompositionRoot.match(
   /\.invoke_handler\(tauri::generate_handler!\[([\s\S]*?)\]\)/,
 )?.[1];
@@ -110,16 +114,25 @@ describe('native debug profile recording boundary', () => {
   });
 
   it('adds the host capability only behind the direct Vite DEV gate', () => {
-    expect(nativeHost).toContain('...(import.meta.env.DEV');
-    expect(nativeHost).toContain(
-      'profileRecording: createNativeProfileRecordingHost',
+    expect(nativeHost).toContain('const trace = import.meta.env.DEV');
+    expect(nativeHost.match(/new CanvasTraceRecorder\(/g)).toHaveLength(1);
+    expect(nativeHost.match(/new CausalContextStore\(/g)).toHaveLength(1);
+    expect(nativeHost).toContain('traceRecorder: trace.recorder');
+    expect(nativeHost).toContain('causalContexts: trace.causalContexts');
+    expect(nativeHost).toMatch(
+      /createNativeProfileRecordingHost\([\s\S]*?trace,\s*\)/,
     );
   });
 
   it('exposes session operations without accepting a filesystem path', () => {
     expect(adapter).toContain('append(sessionId, ndjson)');
     expect(adapter).toContain('finish(sessionId, stop)');
-    expect(adapter).not.toMatch(/(?:begin|append|finish)\([^)]*\bpath\b/);
+    expect(adapter).toContain('startTrace(sessionId, context)');
+    expect(adapter).toContain('heartbeat(sessionId, heartbeat)');
+    expect(adapter).toContain('stopTrace(sessionId)');
+    expect(adapter).not.toMatch(
+      /(?:begin|append|finish|startTrace|heartbeat|stopTrace)\([^)]*\bpath\b/,
+    );
   });
 
   it('composes native trace persistence and its exact commands only in debug builds', () => {
@@ -130,7 +143,13 @@ describe('native debug profile recording boundary', () => {
       /#\[cfg\(debug_assertions\)\]\s*pub\(crate\) native_trace: Mutex<Option<NativeTraceControl>>/,
     );
     expect(rustCompositionRoot).toMatch(
+      /#\[cfg\(debug_assertions\)\]\s*pub\(crate\) native_watchdog: Mutex<Option<NativeTraceWatchdog>>/,
+    );
+    expect(rustCompositionRoot).toMatch(
       /#\[cfg\(debug_assertions\)\]\s*pub\(crate\) native_profile_trace: Mutex<Option<NativeProfileTraceAdapter>>/,
+    );
+    expect(rustCompositionRoot).toMatch(
+      /#\[cfg\(debug_assertions\)\]\s*pub\(crate\) native_trace_lifecycle: Arc<Mutex<\(\)>>/,
     );
     expect(rustCompositionRoot).toContain(
       'tauri_plugin_crystal_dev_profile::coordinator(app.handle())',
@@ -138,6 +157,9 @@ describe('native debug profile recording boundary', () => {
     expect(rustCompositionRoot).toContain('NativeProfileTraceAdapter::new');
     expect(rustCompositionRoot).toContain('NativeTraceRuntime::new');
     expect(rustCompositionRoot).toContain('runtime.control()');
+    expect(rustCompositionRoot).toContain('NativeTraceWatchdog::spawn');
+    expect(rustCompositionRoot).toContain('watchdog.shutdown()');
+    expect(renderTraceSink).toContain('crystal-profile-watchdog');
 
     const commands = [
       'profile_trace_start',
@@ -168,6 +190,9 @@ describe('native debug profile recording boundary', () => {
     expect(rustCommands).not.toMatch(
       /profile_trace_(?:start|heartbeat|stop)\([^)]*\bpath\b/,
     );
+    expect(
+      rustCommands.match(/let _lifecycle = lifecycle\s*\.lock\(\)/g),
+    ).toHaveLength(3);
 
     expect(appleHost).toMatch(
       /#\[cfg\(debug_assertions\)\]\s*trace: NativeTraceRuntime/,

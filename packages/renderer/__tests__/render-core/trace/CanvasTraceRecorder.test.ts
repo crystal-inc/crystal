@@ -62,6 +62,64 @@ function input(
 }
 
 describe('CanvasTraceRecorder', () => {
+  it('snapshots admitted records incrementally and resets the latest causal view per session', () => {
+    // This catches a heartbeat cursor that mutates the recorder, duplicates
+    // already-persisted records, or leaks the previous session's last ref.
+    const { recorder } = createHarness();
+    recorder.startLight({
+      sessionId: 'session-cursor-a',
+      sceneRevision: 10,
+      viewportRevision: 11,
+    });
+    recorder.record({
+      kind: 'trace-context',
+      priority: 'health',
+      scopeId: TEST_SCOPE_ID,
+      inputSeq: 12,
+      gestureSeq: 13,
+    });
+    recorder.record({
+      kind: 'profiler-health',
+      priority: 'health',
+      scopeId: TEST_SCOPE_ID,
+      scenarioStepSeq: 14,
+    });
+
+    const first = recorder.snapshotSince(0);
+    expect(first.records.map((record) => record.producerSeq)).toEqual([1, 2]);
+    expect(first.cursor).toBe(2);
+    expect(first.latest).toEqual({
+      ref: { producerId: 1, producerSeq: 2 },
+      context: {
+        sceneRevision: 10,
+        viewportRevision: 11,
+        scenarioStepSeq: 14,
+      },
+    });
+    expect(recorder.snapshotSince(first.cursor)).toEqual({
+      cursor: 2,
+      records: [],
+      latest: first.latest,
+    });
+    expect(recorder.snapshotSince(0).records).toHaveLength(2);
+
+    recorder.stop();
+    recorder.startLight({ sessionId: 'session-cursor-b' });
+    recorder.record({
+      kind: 'trace-capabilities',
+      priority: 'health',
+      scopeId: TEST_SCOPE_ID,
+    });
+    expect(recorder.snapshotSince(0)).toMatchObject({
+      cursor: 1,
+      records: [{ producerSeq: 1, sessionId: 'session-cursor-b' }],
+      latest: {
+        ref: { producerId: 1, producerSeq: 1 },
+        context: {},
+      },
+    });
+  });
+
   it('OFF returns null without encoding or retaining records', () => {
     const recorder = new CanvasTraceRecorder({
       producerId: decodeTraceProducerId(1),

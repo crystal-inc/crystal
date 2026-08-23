@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crystal_native_lib::native_profile_trace::{
@@ -7,7 +8,8 @@ use crystal_native_lib::native_profile_trace::{
 };
 use render_core::trace::generated_schema_v2::*;
 use render_core::trace::{
-    NumericSample, TraceBatch, TraceRecord, TraceRef, TraceSink, TraceSinkStatus,
+    NativeTraceRuntime, NumericSample, TraceBatch, TraceClock, TraceRecord, TraceRecorderConfig,
+    TraceRef, TraceSink, TraceSinkStatus, WatchdogHeartbeat,
 };
 use serde_json::Value;
 
@@ -206,6 +208,89 @@ fn retryable_failure() -> NativeProfileTraceError {
         message: "injected persistence failure".to_owned(),
         retryable: true,
     }
+}
+
+#[derive(Default)]
+struct ManualClock(AtomicU64);
+
+impl TraceClock for ManualClock {
+    fn now_ms(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+#[test]
+fn native_watchdog_persists_after_webcontent_stops_calling_or_appending() {
+    // This catches routing a missing-heartbeat incident back through JS or
+    // losing the rolling native frame accepted before the WebContent stall.
+    let appender = Arc::new(FakeAppender::active("profile-watchdog"));
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-watchdog", context()).unwrap();
+    let clock = Arc::new(ManualClock::default());
+    let mut runtime = NativeTraceRuntime::with_clock(
+        TraceRecorderConfig::default(),
+        Arc::new(adapter.sink()),
+        clock.clone(),
+    );
+    let control = runtime.control();
+    control.start_watchdog(1, 250).unwrap();
+
+    let mut frame = TraceRecord::new(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        7,
+    );
+    frame.native_frame_id = 17;
+    assert!(runtime.record(frame).is_some());
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+
+    let heartbeat = heartbeat(1, 10);
+    adapter.heartbeat("profile-watchdog", heartbeat).unwrap();
+    control
+        .watchdog_heartbeat(
+            1,
+            WatchdogHeartbeat {
+                heartbeat_seq: 1,
+                monotonic_ms: 10,
+                last_ts_ref: Some(TraceRef {
+                    producer_id: TRACE_PRODUCER_TS,
+                    producer_seq: 3,
+                }),
+                ..WatchdogHeartbeat::default()
+            },
+        )
+        .unwrap();
+
+    // No WebContent append or command occurs after this point. Native time and
+    // the manual watchdog tick alone create the incident.
+    clock.0.store(1_000, Ordering::Relaxed);
+    assert!(matches!(
+        control.watchdog_tick(),
+        render_core::trace::WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Accepted)
+    ));
+    control.stop_watchdog(1).unwrap();
+    adapter.stop("profile-watchdog").unwrap();
+
+    let records = appender
+        .persisted()
+        .into_iter()
+        .flat_map(|(_, bytes)| {
+            String::from_utf8(bytes)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(records[0]["kind"], "frame-summary");
+    assert_eq!(records[0]["producerId"], TRACE_PRODUCER_NATIVE_RENDER);
+    assert_eq!(records[1]["kind"], "incident-start");
+    assert_eq!(records[1]["producerId"], TRACE_PRODUCER_NATIVE_WATCHDOG);
+    assert_eq!(records[1]["causeRefs"][0]["producerSeq"], 3);
+    assert_eq!(records[2]["kind"], "profiler-health");
+    assert_eq!(records[3]["kind"], "profiler-health");
+    assert_eq!(records[4]["kind"], "incident-stop");
+    assert_eq!(appender.worker_names(), vec!["crystal-profile-writer"; 3]);
 }
 
 #[test]

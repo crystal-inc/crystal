@@ -51,6 +51,9 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
 #[cfg(debug_assertions)]
+use render_core::trace::{NativeTraceControl, WatchdogError, WatchdogHeartbeat};
+
+#[cfg(debug_assertions)]
 use crate::native_profile_trace::{
     NativeProfileTraceAdapter, NativeProfileTraceError, TraceHeartbeatV2, TraceSessionContextV2,
 };
@@ -168,6 +171,59 @@ fn clone_native_profile_trace(
 }
 
 #[cfg(debug_assertions)]
+fn clone_native_trace(state: &AppState) -> Result<NativeTraceControl, NativeProfileTraceError> {
+    state
+        .native_trace
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+        .ok_or_else(|| NativeProfileTraceError {
+            code: "native-trace-unavailable",
+            message: "native trace control is unavailable".to_owned(),
+            retryable: true,
+        })
+}
+
+#[cfg(debug_assertions)]
+fn clone_native_trace_lifecycle(state: &AppState) -> Arc<Mutex<()>> {
+    Arc::clone(&state.native_trace_lifecycle)
+}
+
+#[cfg(debug_assertions)]
+fn watchdog_error(error: WatchdogError) -> NativeProfileTraceError {
+    NativeProfileTraceError {
+        code: match error {
+            WatchdogError::InvalidSession => "native-watchdog-session",
+            WatchdogError::InvalidHeartbeat => "invalid-trace-heartbeat",
+            WatchdogError::StaleHeartbeat => "stale-trace-heartbeat",
+            WatchdogError::Exhausted => "native-watchdog-exhausted",
+            WatchdogError::SinkUnavailable => "native-watchdog-sink",
+        },
+        message: format!("native watchdog rejected the operation: {error:?}"),
+        retryable: matches!(error, WatchdogError::SinkUnavailable),
+    }
+}
+
+#[cfg(debug_assertions)]
+fn watchdog_heartbeat(heartbeat: TraceHeartbeatV2) -> WatchdogHeartbeat {
+    WatchdogHeartbeat {
+        heartbeat_seq: heartbeat.heartbeat_seq,
+        monotonic_ms: heartbeat.monotonic_ms,
+        last_ts_ref: heartbeat
+            .last_ts_ref
+            .map(|trace_ref| render_core::trace::TraceRef {
+                producer_id: trace_ref.producer_id,
+                producer_seq: trace_ref.producer_seq,
+            }),
+        scene_revision: heartbeat.scene_revision,
+        viewport_revision: heartbeat.viewport_revision,
+        input_seq: heartbeat.input_seq,
+        gesture_seq: heartbeat.gesture_seq,
+        scenario_step_seq: heartbeat.scenario_step_seq,
+    }
+}
+
+#[cfg(debug_assertions)]
 fn profile_trace_task_error() -> NativeProfileTraceError {
     NativeProfileTraceError {
         code: "native-trace-task",
@@ -184,9 +240,31 @@ pub async fn profile_trace_start(
     context: TraceSessionContextV2,
 ) -> Result<(), NativeProfileTraceError> {
     let adapter = clone_native_profile_trace(state.inner())?;
-    tauri::async_runtime::spawn_blocking(move || adapter.start(&session_id, context))
-        .await
-        .map_err(|_| profile_trace_task_error())?
+    let control = clone_native_trace(state.inner())?;
+    let lifecycle = clone_native_trace_lifecycle(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lifecycle = lifecycle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        adapter.start(&session_id, context)?;
+        let generation =
+            adapter
+                .session_generation(&session_id)?
+                .ok_or_else(|| NativeProfileTraceError {
+                    code: "trace-session-closed",
+                    message: "native trace session has already stopped".to_owned(),
+                    retryable: false,
+                })?;
+        if let Err(error) =
+            control.start_watchdog(generation, context.advertised_heartbeat_interval_ms)
+        {
+            let _ = adapter.stop(&session_id);
+            return Err(watchdog_error(error));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| profile_trace_task_error())?
 }
 
 #[cfg(debug_assertions)]
@@ -197,9 +275,29 @@ pub async fn profile_trace_heartbeat(
     heartbeat: TraceHeartbeatV2,
 ) -> Result<(), NativeProfileTraceError> {
     let adapter = clone_native_profile_trace(state.inner())?;
-    tauri::async_runtime::spawn_blocking(move || adapter.heartbeat(&session_id, heartbeat))
-        .await
-        .map_err(|_| profile_trace_task_error())?
+    let control = clone_native_trace(state.inner())?;
+    let lifecycle = clone_native_trace_lifecycle(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lifecycle = lifecycle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let heartbeat = heartbeat.validate()?;
+        let generation =
+            adapter
+                .session_generation(&session_id)?
+                .ok_or_else(|| NativeProfileTraceError {
+                    code: "trace-session-closed",
+                    message: "native trace session has already stopped".to_owned(),
+                    retryable: false,
+                })?;
+        adapter.heartbeat(&session_id, heartbeat)?;
+        control
+            .watchdog_heartbeat(generation, watchdog_heartbeat(heartbeat))
+            .map_err(watchdog_error)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| profile_trace_task_error())?
 }
 
 #[cfg(debug_assertions)]
@@ -209,9 +307,19 @@ pub async fn profile_trace_stop(
     session_id: String,
 ) -> Result<(), NativeProfileTraceError> {
     let adapter = clone_native_profile_trace(state.inner())?;
-    tauri::async_runtime::spawn_blocking(move || adapter.stop(&session_id))
-        .await
-        .map_err(|_| profile_trace_task_error())?
+    let control = clone_native_trace(state.inner())?;
+    let lifecycle = clone_native_trace_lifecycle(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lifecycle = lifecycle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(generation) = adapter.session_generation(&session_id)? {
+            control.stop_watchdog(generation).map_err(watchdog_error)?;
+        }
+        adapter.stop(&session_id)
+    })
+    .await
+    .map_err(|_| profile_trace_task_error())?
 }
 
 /// Shared forwarding for short synchronous sends. It clones the current host
@@ -880,7 +988,11 @@ mod tests {
             #[cfg(debug_assertions)]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
+            native_watchdog: Mutex::new(None),
+            #[cfg(debug_assertions)]
             native_profile_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace_lifecycle: Arc::new(Mutex::new(())),
             toolbar_glass: Mutex::new(
                 crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),
             ),

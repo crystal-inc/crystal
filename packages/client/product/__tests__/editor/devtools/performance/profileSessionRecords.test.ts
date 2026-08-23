@@ -2,10 +2,16 @@ import {
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
 } from '@repo/renderer';
+import {
+  decodeTraceProducerId,
+  decodeTraceProducerSeq,
+  decodeTraceScopeId,
+} from '@repo/renderer/render-core/trace';
 import { describe, expect, it } from 'vitest';
 import {
   measurementRecord,
   serializeMeasurementBatch,
+  serializeTraceV2Batch,
 } from '@/features/editor/devtools/tabs/performance/profileSessionRecords';
 import {
   profilerFrameRecord,
@@ -73,6 +79,39 @@ function populatedSnapshot(): FrameMetricsSnapshot {
 }
 
 describe('profile session records', () => {
+  it('serializes v2 causal records without adding legacy global coordinates', () => {
+    // This catches a migration serializer that renumbers producer-local trace
+    // records or adds the v1 global seq field.
+    const ndjson = serializeTraceV2Batch([
+      {
+        v: 2,
+        kind: 'profiler-health',
+        sessionId: 'session-v2',
+        producerId: decodeTraceProducerId(1),
+        producerSeq: decodeTraceProducerSeq(9),
+        monotonicMs: 250,
+        priority: 'health',
+        mode: 'light',
+        scopeId: decodeTraceScopeId(1),
+        payload: { kind: 'none' },
+      },
+    ]);
+
+    expect(JSON.parse(ndjson.trimEnd())).toEqual({
+      v: 2,
+      kind: 'profiler-health',
+      sessionId: 'session-v2',
+      producerId: 1,
+      producerSeq: 9,
+      monotonicMs: 250,
+      priority: 'health',
+      mode: 'light',
+      scopeId: 1,
+      payload: { kind: 'none' },
+    });
+    expect(ndjson.endsWith('\n')).toBe(true);
+  });
+
   it('assigns the exact v1 React commit discriminant and session coordinates', () => {
     // This catches a record builder that changes the schema discriminant or
     // loses one of React Profiler's fixed callback measurements.

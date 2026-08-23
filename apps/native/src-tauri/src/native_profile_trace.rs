@@ -827,6 +827,39 @@ impl NativeProfileTraceAdapter {
             .and_then(|active| active.heartbeat)
     }
 
+    pub(crate) fn session_generation(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<u64>, NativeProfileTraceError> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(active) = state.active.as_ref() else {
+            if state
+                .closed_session_id
+                .as_deref()
+                .is_some_and(|closed| closed == session_id)
+            {
+                return Ok(None);
+            }
+            return Err(NativeProfileTraceError::new(
+                "no-active-trace-session",
+                "no active native trace session",
+                false,
+            ));
+        };
+        if active.id.as_ref() != session_id {
+            return Err(NativeProfileTraceError::new(
+                "stale-trace-session",
+                "stale native trace session",
+                false,
+            ));
+        }
+        Ok(Some(active.generation))
+    }
+
     pub fn stop(&self, session_id: &str) -> Result<(), NativeProfileTraceError> {
         let admission = {
             let mut state = self
