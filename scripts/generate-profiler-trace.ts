@@ -1,6 +1,6 @@
 /** Generates the v2 causal trace contract from its checked-in schema. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, normalize, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 type IdMap = Record<string, number>;
@@ -37,6 +37,7 @@ interface Schema {
   confidenceIds: IdMap;
   priorities: string[];
   priorityIds: IdMap;
+  compatibility: Record<string, IdMap>;
   sites: Site[];
 }
 
@@ -84,14 +85,29 @@ function validateSchema(): void {
     assert(Number.isSafeInteger(site.id) && site.id > 0 && !siteIds.has(site.id), `site ${site.key} has a duplicate or invalid ID`);
     assert(!siteKeys.has(site.key), `site key ${site.key} is duplicated`);
     siteIds.add(site.id); siteKeys.add(site.key);
-    const normalized = normalize(site.path);
-    assert(!isAbsolute(site.path) && !normalized.startsWith(`..${'/'}`) && !normalized.startsWith('../') && relative(root, join(root, site.path)) === normalized, `site ${site.key} path must be repository-relative`);
+    assert(site.path.length > 0, `site ${site.key} path is invalid`);
+    assert(!/^[A-Za-z]:[\\/]/.test(site.path), `site ${site.key} path must be repository-relative, not drive-absolute`);
+    assert(!site.path.startsWith('\\\\') && !site.path.startsWith('//'), `site ${site.key} path must be repository-relative, not UNC`);
+    assert(!site.path.includes('\\'), `site ${site.key} path must be repository-relative and use forward slashes`);
+    assert(!site.path.startsWith('/'), `site ${site.key} path must be repository-relative, not absolute`);
+    const pathSegments = site.path.split('/');
+    assert(pathSegments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..'), `site ${site.key} path must be a canonical repository-relative path without traversal`);
     assert(site.path.length > 0 && Buffer.byteLength(site.path) <= schema.maxSitePathBytes, `site ${site.key} path is invalid`);
     assert(site.symbol.trim().length > 0, `site ${site.key} is missing a symbol`);
     assert(site.subsystem.trim().length > 0 && site.semanticDescription.trim().length > 0, `site ${site.key} is missing source metadata`);
     assert(schema.actionIds[site.action] !== undefined, `site ${site.key} action is unknown`);
     for (const reason of site.allowedReasons) assert(schema.reasonIds[reason] !== undefined, `site ${site.key} reason ${reason} is unknown`);
     for (const subject of site.allowedSubjects) assert(schema.subjectIds[subject] !== undefined, `site ${site.key} subject ${subject} is unknown`);
+  }
+  const currentCompatibility = compatibilityIds();
+  assert(Object.keys(schema.compatibility).length === Object.keys(currentCompatibility).length, 'durable compatibility groups must match the current schema');
+  for (const [group, ids] of Object.entries(currentCompatibility)) {
+    const baseline = schema.compatibility[group];
+    assert(baseline !== undefined, `durable compatibility group ${group} is missing`);
+    assert(Object.keys(baseline).length === Object.keys(ids).length, `durable compatibility entries for ${group} were removed or added without a baseline update`);
+    for (const [key, id] of Object.entries(ids)) {
+      assert(baseline[key] === id, `durable compatibility entry ${group}.${key} was removed or renumbered`);
+    }
   }
 }
 
@@ -101,21 +117,6 @@ function compatibilityIds(): Record<string, IdMap> {
     subjects: schema.subjectIds, reasons: schema.reasonIds, confidence: schema.confidenceIds,
     priorities: schema.priorityIds, sites: Object.fromEntries(schema.sites.map((site) => [site.key, site.id])),
   };
-}
-
-function assertCompatibility(outputPath: string, current: Record<string, IdMap>): void {
-  if (!existsSync(outputPath)) return;
-  const source = readFileSync(outputPath, 'utf8');
-  const match = /\/\* PROFILER_TRACE_COMPATIBILITY: (.+) \*\//.exec(source);
-  assert(match?.[1] !== undefined, `${relative(root, outputPath)} is missing its compatibility marker`);
-  const previous = JSON.parse(match[1]) as Record<string, IdMap>;
-  for (const [group, priorIds] of Object.entries(previous)) {
-    const nextIds = current[group];
-    assert(nextIds !== undefined, `checked-in compatibility group ${group} was removed`);
-    for (const [key, id] of Object.entries(priorIds)) {
-      assert(nextIds[key] === id, `checked-in compatibility entry ${group}.${key} was removed or renumbered`);
-    }
-  }
 }
 
 interface FixtureRecord { producerId: number; producerSeq: number; recordKindId: number; actionId: number; subjectId: number; reasonId: number; siteId: number; causeRefs: { producerId: number; producerSeq: number }[]; sceneRevision?: number; viewportRevision?: number; inputSeq?: number; gestureSeq?: number; scenarioStepSeq?: number; }
@@ -210,7 +211,7 @@ function stale(path: string, contents: string): boolean { return !existsSync(pat
 function main(): void {
   const args = process.argv.slice(2);
   if (args.length !== 1 || (args[0] !== '--write' && args[0] !== '--check')) throw new Error('usage: generate-profiler-trace.ts --write|--check');
-  validateSchema(); const compatibility = compatibilityIds(); assertCompatibility(tsOutputPath, compatibility); assertCompatibility(rustOutputPath, compatibility);
+  validateSchema(); const compatibility = schema.compatibility;
   const records = fixtureRecords(); const bytes = fixtureBytes(records); const outputs = [[tsOutputPath, emitTs(records, bytes, compatibility)], [rustOutputPath, emitRust(records, bytes, compatibility)]] as const;
   if (args[0] === '--check') { const stalePaths = outputs.filter(([path, contents]) => stale(path, contents)); for (const [path] of stalePaths) console.log(`stale ${relative(root, path)}`); if (stalePaths.length) process.exitCode = 1; return; }
   for (const [path, contents] of outputs) write(path, contents);
