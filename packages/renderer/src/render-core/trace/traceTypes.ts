@@ -10,6 +10,9 @@ declare const traceProducerIdBrand: unique symbol;
 declare const traceProducerSeqBrand: unique symbol;
 declare const traceSiteIdBrand: unique symbol;
 declare const traceIncidentIdBrand: unique symbol;
+declare const traceMetricIdBrand: unique symbol;
+declare const traceScopeIdBrand: unique symbol;
+declare const traceSubjectSampleIdBrand: unique symbol;
 
 export type TraceProducerId = number & {
   readonly [traceProducerIdBrand]: true;
@@ -20,6 +23,11 @@ export type TraceProducerSeq = number & {
 export type TraceSiteId = number & { readonly [traceSiteIdBrand]: true };
 export type TraceIncidentId = number & {
   readonly [traceIncidentIdBrand]: true;
+};
+export type TraceMetricId = number & { readonly [traceMetricIdBrand]: true };
+export type TraceScopeId = number & { readonly [traceScopeIdBrand]: true };
+export type TraceSubjectSampleId = number & {
+  readonly [traceSubjectSampleIdBrand]: true;
 };
 
 export type TracePriority = 'performance' | 'correctness' | 'health';
@@ -60,10 +68,42 @@ export interface BoundedNodeSampleV2 {
 }
 
 export interface TraceSubjectSampleV2 {
-  readonly key: string;
+  readonly subjectId: TraceSubjectSampleId;
   readonly score: number;
   readonly nodeSample?: BoundedNodeSampleV2;
 }
+
+export type TraceMetricFactV2 =
+  | {
+      readonly kind: 'number';
+      readonly metricId: TraceMetricId;
+      readonly value: number;
+    }
+  | {
+      readonly kind: 'boolean';
+      readonly metricId: TraceMetricId;
+      readonly value: boolean;
+    }
+  | {
+      readonly kind: 'ref';
+      readonly metricId: TraceMetricId;
+      readonly value: TraceRef;
+    };
+
+export type TraceRecordPayloadV2 =
+  | { readonly kind: 'none' }
+  | {
+      readonly kind: 'metrics';
+      readonly facts: readonly TraceMetricFactV2[];
+    }
+  | {
+      readonly kind: 'incident-trigger';
+      readonly source: 'manual' | 'automatic';
+    }
+  | {
+      readonly kind: 'records-dropped';
+      readonly drops: readonly TraceDroppedScopeV2[];
+    };
 
 export interface TraceRecordV2 extends CausalEnvelope {
   readonly v: 2;
@@ -71,6 +111,7 @@ export interface TraceRecordV2 extends CausalEnvelope {
   readonly priority: TracePriority;
   readonly mode: TraceMode;
   readonly siteId?: TraceSiteId;
+  readonly scopeId: TraceScopeId;
   readonly action?: TraceAction;
   readonly subject?: TraceSubject;
   readonly reason?: TraceReason;
@@ -82,7 +123,7 @@ export interface TraceRecordV2 extends CausalEnvelope {
   readonly scenarioStepSeq?: number;
   readonly subjects?: readonly TraceSubjectSampleV2[];
   readonly nodeSample?: BoundedNodeSampleV2;
-  readonly payload: Readonly<Record<string, unknown>>;
+  readonly payload: TraceRecordPayloadV2;
 }
 
 export interface TraceCapabilitiesV2 {
@@ -95,7 +136,7 @@ export interface TraceCapabilitiesV2 {
 }
 
 export interface TraceDroppedScopeV2 {
-  readonly scope: string;
+  readonly scopeId: TraceScopeId;
   readonly priority: TracePriority;
   readonly count: number;
 }
@@ -134,6 +175,23 @@ export function decodeTraceSiteId(value: unknown): TraceSiteId {
 
 export function decodeTraceIncidentId(value: unknown): TraceIncidentId {
   return decodeSafeNonNegativeInteger(value, 'incidentId') as TraceIncidentId;
+}
+
+export function decodeTraceMetricId(value: unknown): TraceMetricId {
+  return decodeSafeNonNegativeInteger(value, 'metricId') as TraceMetricId;
+}
+
+export function decodeTraceScopeId(value: unknown): TraceScopeId {
+  return decodeSafeNonNegativeInteger(value, 'scopeId') as TraceScopeId;
+}
+
+export function decodeTraceSubjectSampleId(
+  value: unknown,
+): TraceSubjectSampleId {
+  return decodeSafeNonNegativeInteger(
+    value,
+    'subjectId',
+  ) as TraceSubjectSampleId;
 }
 
 export function makeTraceRef(

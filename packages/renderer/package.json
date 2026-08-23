@@ -30,6 +30,7 @@
     "./render-core/channels/registerFont": "./src/render-core/channels/registerFont.ts",
     "./render-core/gpu": "./src/render-core/gpu/index.ts",
     "./render-core/latency": "./src/render-core/latency/index.ts",
+    "./render-core/trace": "./src/render-core/trace/index.ts",
     "./render-core/channels/assetRegistry": "./src/render-core/channels/assetRegistry.ts",
     "./render-core/RenderCoreCanvasEngine": "./src/render-core/RenderCoreCanvasEngine.ts",
     "./render-core/chrome/ChromeProducer": "./src/render-core/chrome/ChromeProducer.ts",

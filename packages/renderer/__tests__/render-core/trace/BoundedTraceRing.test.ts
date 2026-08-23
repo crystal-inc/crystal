@@ -7,10 +7,13 @@ import {
 } from '../../../src/render-core/trace/BoundedTraceRing';
 import {
   decodeTraceIncidentId,
+  decodeTraceMetricId,
   decodeTraceProducerId,
   decodeTraceProducerSeq,
   decodeTraceRef,
+  decodeTraceScopeId,
   decodeTraceSiteId,
+  decodeTraceSubjectSampleId,
   makeTraceRef,
 } from '../../../src/render-core/trace/traceTypes';
 
@@ -48,6 +51,9 @@ describe('BoundedTraceRing', () => {
       decodeTraceProducerSeq,
       decodeTraceSiteId,
       decodeTraceIncidentId,
+      decodeTraceMetricId,
+      decodeTraceScopeId,
+      decodeTraceSubjectSampleId,
     ];
 
     for (const decoder of decoders) {
