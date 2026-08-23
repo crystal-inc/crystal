@@ -309,17 +309,51 @@ function fnv1a32(strings: readonly string[]): string {
   return `fnv1a32:${(hash >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+function requireDenseClosedArray(
+  value: unknown,
+  maxLength: number,
+  label: string,
+): readonly unknown[] {
+  if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`);
+  if (value.length > maxLength) {
+    throw new TypeError(`${label} must contain at most ${maxLength} entries`);
+  }
+
+  const ownKeys = Reflect.ownKeys(value);
+  if (ownKeys.length !== value.length + 1) {
+    throw new TypeError(`${label} must be a dense closed array`);
+  }
+  for (let index = 0; index < value.length; index += 1) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (
+      descriptor === undefined ||
+      !descriptor.enumerable ||
+      !('value' in descriptor)
+    ) {
+      throw new TypeError(`${label} must be a dense closed array`);
+    }
+  }
+  for (const key of ownKeys) {
+    if (
+      typeof key !== 'string' ||
+      (key !== 'length' && (!/^\d+$/u.test(key) || Number(key) >= value.length))
+    ) {
+      throw new TypeError(`${label} must be a dense closed array`);
+    }
+  }
+  return value;
+}
+
 export function createBoundedNodeSample(
   nodeIds: readonly string[],
 ): BoundedNodeSampleV2 {
-  if (!Array.isArray(nodeIds)) throw new TypeError('node IDs must be an array');
-  if (nodeIds.length > MAX_NODE_INPUTS) {
-    throw new TypeError(
-      `node IDs must contain at most ${MAX_NODE_INPUTS} entries`,
-    );
-  }
+  const validatedNodeIds = requireDenseClosedArray(
+    nodeIds,
+    MAX_NODE_INPUTS,
+    'node IDs',
+  );
   const uniqueIds = new Set<string>();
-  for (const nodeId of nodeIds)
+  for (const nodeId of validatedNodeIds)
     uniqueIds.add(validateOpaqueId(nodeId, 'node ID'));
   const canonicalIds = [...uniqueIds].sort(compareStable);
   return {
@@ -330,14 +364,12 @@ export function createBoundedNodeSample(
 }
 
 function normalizeMetricFacts(value: unknown): readonly TraceMetricFactV2[] {
-  if (!Array.isArray(value))
-    throw new TypeError('metric facts must be an array');
-  if (value.length > MAX_METRIC_FACTS) {
-    throw new TypeError(
-      `metric facts must contain at most ${MAX_METRIC_FACTS} entries`,
-    );
-  }
-  return value.map((rawFact) => {
+  const facts = requireDenseClosedArray(
+    value,
+    MAX_METRIC_FACTS,
+    'metric facts',
+  );
+  return facts.map((rawFact) => {
     const fact = assertPlainRecord(rawFact, 'metric fact');
     assertKnownKeys(fact, METRIC_FACT_KEYS, 'metric fact');
     const metricId = decodeTraceMetricId(fact.metricId);
@@ -361,13 +393,12 @@ function normalizeMetricFacts(value: unknown): readonly TraceMetricFactV2[] {
 }
 
 function selectTopSubjects(value: unknown): readonly TraceSubjectSampleV2[] {
-  if (!Array.isArray(value)) throw new TypeError('subjects must be an array');
-  if (value.length > MAX_SUBJECT_INPUTS) {
-    throw new TypeError(
-      `subjects must contain at most ${MAX_SUBJECT_INPUTS} entries`,
-    );
-  }
-  return value
+  const subjects = requireDenseClosedArray(
+    value,
+    MAX_SUBJECT_INPUTS,
+    'subjects',
+  );
+  return subjects
     .map((rawSubject) => {
       const subject = assertPlainRecord(rawSubject, 'subject input');
       assertKnownKeys(subject, SUBJECT_INPUT_KEYS, 'subject input');

@@ -10,6 +10,7 @@ import {
   decodeTraceProducerId,
   decodeTraceScopeId,
   decodeTraceSubjectSampleId,
+  makeTraceRef,
   type TraceRecordV2,
 } from '../../../src/render-core/trace/traceTypes';
 
@@ -333,6 +334,164 @@ describe('CanvasTraceRecorder', () => {
         /trace record input|metric fact|finite safe|finite number/,
       );
     }
+  });
+
+  it('rejects non-closed trace refs from metric facts and causeRef before invoking the encoder', () => {
+    const cyclicRef: Record<PropertyKey, unknown> = {
+      producerId: 1,
+      producerSeq: 2,
+    };
+    cyclicRef.self = cyclicRef;
+    const nullPrototypeRef = Object.assign(Object.create(null), {
+      producerId: 1,
+      producerSeq: 2,
+    });
+    const pathRef = {
+      producerId: 1,
+      producerSeq: 2,
+      secret: '/Users/person/private.crystal',
+    };
+    const nonEnumerableRef = { producerId: 1, producerSeq: 2 };
+    Object.defineProperty(nonEnumerableRef, 'secret', {
+      value: '/Users/person/private.crystal',
+    });
+    const symbolRef = { producerId: 1, producerSeq: 2 };
+    Object.defineProperty(symbolRef, Symbol('secret'), {
+      value: '/Users/person/private.crystal',
+      enumerable: true,
+    });
+
+    const invalidRefs: readonly unknown[] = [
+      cyclicRef,
+      nullPrototypeRef,
+      pathRef,
+      nonEnumerableRef,
+      symbolRef,
+    ];
+    const publicInputs = invalidRefs.flatMap((ref) => [
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        facts: [{ kind: 'ref', metricId: 1, value: ref }],
+      },
+      {
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: 1,
+        causeRef: ref,
+      },
+    ]);
+
+    for (const candidate of publicInputs) {
+      let encoderInvoked = false;
+      const recorder = new CanvasTraceRecorder({
+        producerId: decodeTraceProducerId(1),
+        nowMonotonicMs: () => 0,
+        encodeRecord: () => {
+          encoderInvoked = true;
+          return new Uint8Array(1);
+        },
+      });
+      recorder.startLight({ sessionId: 'session-ref-privacy' });
+      expect(() =>
+        recorder.record(candidate as unknown as TraceRecordInput),
+      ).toThrow(/trace ref/);
+      expect(encoderInvoked).toBe(false);
+    }
+  });
+
+  it('rejects sparse or extended public arrays before invoking the encoder', () => {
+    const sparseFacts = new Array(1);
+    const sparseSubjects = new Array(1);
+    const sparseNodeIds = new Array(1);
+    const namedFacts: unknown[] = [{ kind: 'number', metricId: 1, value: 1 }];
+    Object.defineProperty(namedFacts, 'secret', {
+      value: '/Users/person/private.crystal',
+      enumerable: true,
+    });
+    const symbolSubjects: unknown[] = [{ subjectId: 1, score: 1 }];
+    Object.defineProperty(symbolSubjects, Symbol('secret'), {
+      value: '/Users/person/private.crystal',
+      enumerable: true,
+    });
+    const nonEnumerableNodeIds: unknown[] = ['node-1'];
+    Object.defineProperty(nonEnumerableNodeIds, 'secret', {
+      value: '/Users/person/private.crystal',
+    });
+
+    const invalidArrays = [
+      ['facts', sparseFacts],
+      ['subjects', sparseSubjects],
+      ['nodeIds', sparseNodeIds],
+      ['facts', namedFacts],
+      ['subjects', symbolSubjects],
+      ['nodeIds', nonEnumerableNodeIds],
+    ] as const;
+
+    for (const [field, value] of invalidArrays) {
+      let encoderInvoked = false;
+      const recorder = new CanvasTraceRecorder({
+        producerId: decodeTraceProducerId(1),
+        nowMonotonicMs: () => 0,
+        encodeRecord: () => {
+          encoderInvoked = true;
+          return new Uint8Array(1);
+        },
+      });
+      recorder.startLight({ sessionId: 'session-array-privacy' });
+      expect(() =>
+        recorder.record({
+          kind: 'canvas-event',
+          priority: 'performance',
+          scopeId: TEST_SCOPE_ID,
+          [field]: value,
+        } as unknown as TraceRecordInput),
+      ).toThrow(/array/);
+      expect(encoderInvoked).toBe(false);
+    }
+  });
+
+  it('accepts an ordinary trace ref and dense closed public arrays', () => {
+    const { recorder } = createHarness();
+    const causeRef = makeTraceRef(7, 8);
+    recorder.startLight({ sessionId: 'session-closed-inputs' });
+
+    expect(
+      recorder.record({
+        kind: 'canvas-event',
+        priority: 'performance',
+        scopeId: TEST_SCOPE_ID,
+        causeRef,
+        facts: [
+          { kind: 'number', metricId: SIZE_METRIC_ID, value: 12 },
+          { kind: 'ref', metricId: decodeTraceMetricId(2), value: causeRef },
+        ],
+        subjects: [
+          {
+            subjectId: decodeTraceSubjectSampleId(3),
+            score: 4,
+            nodeIds: ['node-2', 'node-1'],
+          },
+        ],
+        nodeIds: ['node-2', 'node-1'],
+      }),
+    ).not.toBeNull();
+
+    const record = recorder.stop().records[0];
+    expect(record?.causeRef).toEqual(causeRef);
+    expect(record?.payload).toMatchObject({
+      kind: 'metrics',
+      facts: [
+        { kind: 'number', value: 12 },
+        { kind: 'ref', value: causeRef },
+      ],
+    });
+    expect(record?.subjects?.[0]?.nodeSample?.ids).toEqual([
+      'node-1',
+      'node-2',
+    ]);
+    expect(record?.nodeSample?.ids).toEqual(['node-1', 'node-2']);
   });
 
   it('compile-time: arbitrary payloads and unsafe metric facts are outside the public seam', () => {
