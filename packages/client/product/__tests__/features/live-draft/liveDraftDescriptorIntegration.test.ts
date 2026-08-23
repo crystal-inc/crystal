@@ -150,6 +150,7 @@ describe('descriptor-backed live draft vertical', () => {
       const disposals: ReturnType<typeof vi.fn>[] = [];
       const materializations: ReturnType<typeof vi.fn>[] = [];
       const materializedManifestIds: string[][] = [];
+      const materializedManifestAxes: number[][] = [];
       const preparationMetrics: ReturnType<
         PreparedCandidateResourcesV1['metrics']
       >[] = [];
@@ -162,6 +163,9 @@ describe('descriptor-backed live draft vertical', () => {
             const context = valuePrepared.materialize(snapshot);
             materializedManifestIds.push(
               context.resources.manifest.fonts.map(({ id }) => id),
+            );
+            materializedManifestAxes.push(
+              context.resources.manifest.fonts.map(({ axes }) => axes.wght!),
             );
             return context;
           });
@@ -366,6 +370,11 @@ describe('descriptor-backed live draft vertical', () => {
           revisionManifest.fonts.map(({ id }) => id),
         ),
       );
+      expect(materializedManifestAxes.slice(0, 3)).toEqual([
+        [400, 400, 700, 700],
+        [400, 400, 400, 700],
+        [400, 400, 700, 700],
+      ]);
 
       run.finish();
       await waitFor(() => run.getState().kind === 'kept');
