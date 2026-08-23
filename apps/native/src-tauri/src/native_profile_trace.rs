@@ -40,6 +40,14 @@ impl NativeProfileTraceError {
             true,
         )
     }
+
+    fn lifecycle_exhausted() -> Self {
+        Self::new(
+            "native-trace-lifecycle-exhausted",
+            "native trace lifecycle epoch is exhausted",
+            false,
+        )
+    }
 }
 
 impl From<ProfileWriterError> for NativeProfileTraceError {
@@ -191,6 +199,10 @@ struct ActiveSession {
 struct StopFlight {
     result: Mutex<Option<Result<(), NativeProfileTraceError>>>,
     completed: Condvar,
+    #[cfg(test)]
+    publish_entered: Mutex<bool>,
+    #[cfg(test)]
+    publish_entered_changed: Condvar,
 }
 
 impl StopFlight {
@@ -198,6 +210,10 @@ impl StopFlight {
         Self {
             result: Mutex::new(None),
             completed: Condvar::new(),
+            #[cfg(test)]
+            publish_entered: Mutex::new(false),
+            #[cfg(test)]
+            publish_entered_changed: Condvar::new(),
         }
     }
 
@@ -218,11 +234,33 @@ impl StopFlight {
     }
 
     fn complete(&self, result: Result<(), NativeProfileTraceError>) {
+        #[cfg(test)]
+        {
+            *self
+                .publish_entered
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+            self.publish_entered_changed.notify_all();
+        }
         *self
             .result
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
         self.completed.notify_all();
+    }
+
+    #[cfg(test)]
+    fn wait_until_publish_enters(&self) {
+        let mut entered = self
+            .publish_entered
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while !*entered {
+            entered = self
+                .publish_entered_changed
+                .wait(entered)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
     }
 }
 
@@ -271,6 +309,7 @@ struct SharedState {
     active: Option<ActiveSession>,
     closed_session_id: Option<Arc<str>>,
     lifecycle_epoch: u64,
+    lifecycle_exhausted: bool,
     next_generation: u64,
     worker_closed: bool,
     health: NativeProfileTraceHealth,
@@ -278,7 +317,13 @@ struct SharedState {
 
 impl SharedState {
     fn advance_lifecycle_epoch(&mut self) {
-        self.lifecycle_epoch = self.lifecycle_epoch.wrapping_add(1);
+        if self.lifecycle_exhausted {
+            return;
+        }
+        match self.lifecycle_epoch.checked_add(1) {
+            Some(next) => self.lifecycle_epoch = next,
+            None => self.lifecycle_exhausted = true,
+        }
     }
 }
 
@@ -495,6 +540,36 @@ impl NativeProfileTraceAdapter {
         max_bytes: usize,
         max_chunk_bytes: usize,
     ) -> io::Result<Self> {
+        Self::with_limits_and_initial_lifecycle_epoch(
+            appender,
+            max_items,
+            max_bytes,
+            max_chunk_bytes,
+            0,
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn with_initial_lifecycle_epoch<A: NativeBatchAppender>(
+        appender: Arc<A>,
+        initial_lifecycle_epoch: u64,
+    ) -> io::Result<Self> {
+        Self::with_limits_and_initial_lifecycle_epoch(
+            appender,
+            NATIVE_TRACE_QUEUE_CAPACITY,
+            NATIVE_TRACE_QUEUE_MAX_BYTES,
+            MAX_NATIVE_NDJSON_CHUNK_BYTES,
+            initial_lifecycle_epoch,
+        )
+    }
+
+    fn with_limits_and_initial_lifecycle_epoch<A: NativeBatchAppender>(
+        appender: Arc<A>,
+        max_items: usize,
+        max_bytes: usize,
+        max_chunk_bytes: usize,
+        initial_lifecycle_epoch: u64,
+    ) -> io::Result<Self> {
         if max_items == 0
             || max_bytes == 0
             || max_chunk_bytes == 0
@@ -506,7 +581,10 @@ impl NativeProfileTraceAdapter {
             ));
         }
         let (sender, receiver) = mpsc::sync_channel(max_items);
-        let state = Arc::new(Mutex::new(SharedState::default()));
+        let state = Arc::new(Mutex::new(SharedState {
+            lifecycle_epoch: initial_lifecycle_epoch,
+            ..SharedState::default()
+        }));
         let reserved_bytes = Arc::new(AtomicUsize::new(0));
         let closed = Arc::new(AtomicBool::new(false));
         let worker_completion = Arc::new(WorkerCompletion::default());
@@ -591,12 +669,17 @@ impl NativeProfileTraceAdapter {
         if self.inner.closed.load(Ordering::Acquire) {
             return Err(NativeProfileTraceError::closed());
         }
-        let lifecycle_epoch = self
-            .inner
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .lifecycle_epoch;
+        let lifecycle_epoch = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.lifecycle_exhausted {
+                return Err(NativeProfileTraceError::lifecycle_exhausted());
+            }
+            state.lifecycle_epoch
+        };
         match self.inner.appender.active_session_id() {
             Some(active) if active == session_id => {}
             Some(_) => {
@@ -619,6 +702,9 @@ impl NativeProfileTraceAdapter {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.lifecycle_exhausted {
+            return Err(NativeProfileTraceError::lifecycle_exhausted());
+        }
         if state.active.is_none()
             && state
                 .closed_session_id
@@ -658,7 +744,6 @@ impl NativeProfileTraceAdapter {
             None => {
                 state.next_generation = state.next_generation.saturating_add(1).max(1);
                 let generation = state.next_generation;
-                state.advance_lifecycle_epoch();
                 state.active = Some(ActiveSession {
                     id: Arc::from(session_id),
                     generation,
@@ -832,46 +917,49 @@ impl NativeProfileTraceAdapter {
             },
             Err(_) => Err(self.terminal_worker_error(session_id)),
         };
+        if let Err(error) = drain_result {
+            let result = Err(error);
+            flight.complete(result.clone());
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(active) = state.active.as_mut() {
+                if active.id == active_id && active.generation == generation {
+                    active.stop_failed = true;
+                    if active
+                        .stop_flight
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &flight))
+                    {
+                        active.stop_flight = None;
+                    }
+                }
+            }
+            return result;
+        }
         let mut state = self
             .inner
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let result = match drain_result {
-            Ok(()) => {
-                let matches = state.active.as_ref().is_some_and(|active| {
-                    active.id == active_id
-                        && active.generation == generation
-                        && active.persisted == accepted
-                });
-                if !matches {
-                    Err(NativeProfileTraceError::new(
-                        "native-trace-drain",
-                        "native trace drain did not reach its accepted boundary",
-                        true,
-                    ))
-                } else {
-                    state.closed_session_id = Some(Arc::clone(&active_id));
-                    state.active = None;
-                    state.advance_lifecycle_epoch();
-                    Ok(())
-                }
-            }
-            Err(error) => {
-                if let Some(active) = state.active.as_mut() {
-                    if active.id == active_id && active.generation == generation {
-                        active.stop_failed = true;
-                        if active
-                            .stop_flight
-                            .as_ref()
-                            .is_some_and(|current| Arc::ptr_eq(current, &flight))
-                        {
-                            active.stop_flight = None;
-                        }
-                    }
-                }
-                Err(error)
-            }
+        let matches = state.active.as_ref().is_some_and(|active| {
+            active.id == active_id
+                && active.generation == generation
+                && active.persisted == accepted
+        });
+        let result = if !matches {
+            Err(NativeProfileTraceError::new(
+                "native-trace-drain",
+                "native trace drain did not reach its accepted boundary",
+                true,
+            ))
+        } else {
+            state.closed_session_id = Some(Arc::clone(&active_id));
+            state.active = None;
+            state.advance_lifecycle_epoch();
+            Ok(())
         };
         drop(state);
         flight.complete(result.clone());
@@ -1456,5 +1544,196 @@ mod tests {
         let batch = TraceBatch::encode(&[record]).unwrap();
         assert_eq!(sink.try_emit(batch), TraceSinkStatus::Full);
         assert_eq!(sink.reserved_bytes(), 0);
+    }
+
+    #[test]
+    fn failed_stop_publishes_to_current_callers_before_retry_admission() {
+        #[derive(Default)]
+        struct FailureState {
+            attempts: usize,
+            entered: bool,
+            released: bool,
+        }
+
+        #[derive(Default)]
+        struct BlockingFailureAppender {
+            state: Mutex<FailureState>,
+            changed: Condvar,
+        }
+
+        impl BlockingFailureAppender {
+            fn wait_until_append_enters(&self) {
+                let mut state = self.state.lock().unwrap();
+                while !state.entered {
+                    state = self.changed.wait(state).unwrap();
+                }
+            }
+
+            fn release_append(&self) {
+                let mut state = self.state.lock().unwrap();
+                state.released = true;
+                self.changed.notify_all();
+            }
+
+            fn attempts(&self) -> usize {
+                self.state.lock().unwrap().attempts
+            }
+        }
+
+        impl NativeBatchAppender for BlockingFailureAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-stop-publication".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                let mut state = self.state.lock().unwrap();
+                state.attempts += 1;
+                let attempt = state.attempts;
+                if attempt == 1 {
+                    state.entered = true;
+                    self.changed.notify_all();
+                    while !state.released {
+                        state = self.changed.wait(state).unwrap();
+                    }
+                    return Err(NativeProfileTraceError::new(
+                        "profile-io",
+                        "injected persistence failure",
+                        true,
+                    ));
+                }
+                Ok(())
+            }
+        }
+
+        let appender = Arc::new(BlockingFailureAppender::default());
+        let adapter = NativeProfileTraceAdapter::new(Arc::clone(&appender)).unwrap();
+        adapter
+            .start(
+                "profile-stop-publication",
+                TraceSessionContextV2 {
+                    advertised_heartbeat_interval_ms: 250,
+                },
+            )
+            .unwrap();
+        let mut record = TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            1,
+        );
+        record.producer_seq = 1;
+        assert_eq!(
+            adapter
+                .sink()
+                .try_emit(TraceBatch::encode(&[record]).unwrap()),
+            TraceSinkStatus::Accepted,
+        );
+        appender.wait_until_append_enters();
+
+        let (leader_done_tx, leader_done_rx) = mpsc::sync_channel(0);
+        let leader_adapter = adapter.clone();
+        let leader = thread::spawn(move || {
+            leader_done_tx
+                .send(leader_adapter.stop("profile-stop-publication"))
+                .unwrap();
+        });
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let flight = loop {
+            if let Some(flight) = adapter
+                .inner
+                .state
+                .lock()
+                .unwrap()
+                .active
+                .as_ref()
+                .and_then(|active| active.stop_flight.clone())
+            {
+                break flight;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            thread::yield_now();
+        };
+
+        let (follower_started_tx, follower_started_rx) = mpsc::sync_channel(0);
+        let (follower_done_tx, follower_done_rx) = mpsc::sync_channel(0);
+        let follower_adapter = adapter.clone();
+        let follower = thread::spawn(move || {
+            follower_started_tx.send(()).unwrap();
+            follower_done_tx
+                .send(follower_adapter.stop("profile-stop-publication"))
+                .unwrap();
+        });
+        follower_started_rx.recv().unwrap();
+        while Arc::strong_count(&flight) < 4 {
+            assert!(std::time::Instant::now() < deadline);
+            thread::yield_now();
+        }
+
+        let publication_guard = flight.result.lock().unwrap();
+        appender.release_append();
+        flight.wait_until_publish_enters();
+        let references_before_third = Arc::strong_count(&flight);
+
+        let (third_started_tx, third_started_rx) = mpsc::sync_channel(0);
+        let (third_done_tx, third_done_rx) = mpsc::sync_channel(0);
+        let third_adapter = adapter.clone();
+        let third = thread::spawn(move || {
+            third_started_tx.send(()).unwrap();
+            third_done_tx
+                .send(third_adapter.stop("profile-stop-publication"))
+                .unwrap();
+        });
+        third_started_rx.recv().unwrap();
+        let third_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let current_flight = adapter
+                .inner
+                .state
+                .lock()
+                .unwrap()
+                .active
+                .as_ref()
+                .and_then(|active| active.stop_flight.as_ref().cloned());
+            let replaced = current_flight
+                .as_ref()
+                .is_some_and(|current| !Arc::ptr_eq(current, &flight));
+            if replaced
+                || Arc::strong_count(&flight) > references_before_third
+                || appender.attempts() > 1
+            {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < third_deadline,
+                "third stop did not enter the publication/clear window",
+            );
+            thread::yield_now();
+        }
+        drop(publication_guard);
+
+        let leader_error = leader_done_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err();
+        let follower_error = follower_done_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err();
+        let third_error = third_done_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err();
+        leader.join().unwrap();
+        follower.join().unwrap();
+        third.join().unwrap();
+        assert_eq!(leader_error.code, "profile-io");
+        assert_eq!(follower_error, leader_error);
+        assert_eq!(third_error, leader_error);
+
+        adapter.stop("profile-stop-publication").unwrap();
+        assert_eq!(appender.attempts(), 2);
     }
 }
