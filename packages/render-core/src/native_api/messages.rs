@@ -48,6 +48,7 @@
 use std::sync::mpsc::SyncSender;
 
 use crate::export::pdf::PdfExportFailure;
+#[cfg(debug_assertions)]
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
@@ -168,8 +169,14 @@ pub(crate) enum Msg {
     /// delta status (see `frame_commit::apply_frame`).
     FrameCommit {
         buf: Vec<u8>,
+        #[cfg(debug_assertions)]
         context: Option<CompactFrameContextV2>,
         reply: Reply<i32>,
+    },
+    #[cfg(all(debug_assertions, feature = "test-seams"))]
+    FrameCommitBurst {
+        frames: Vec<(Vec<u8>, CompactFrameContextV2)>,
+        reply: Reply<Vec<i32>>,
     },
     ApplyDeltas {
         buf: Vec<u8>,

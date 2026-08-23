@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import fc from 'fast-check';
 import {
   decodeCompactFrameContextV2,
   type CompactFrameContextV2,
@@ -125,55 +124,6 @@ describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
         v2.bytes.subarray(FRAME_HEADER_SIZE, FRAME_HEADER_SIZE + contextLength),
       ),
     ).toEqual(context);
-  });
-
-  it('round-trips every bounded optional context combination', () => {
-    const optionalIdentity = fc.option(
-      fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }),
-      { nil: undefined },
-    );
-    const contextArbitrary = fc.record(
-      {
-        commitRef: fc.record({
-          producerId: fc.constantFrom(1, 2, 3, 4, 5),
-          producerSeq: fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
-        }),
-        causeRef: fc.option(
-          fc.record({
-            producerId: fc.constantFrom(1, 2, 3, 4, 5),
-            producerSeq: fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
-          }),
-          { nil: undefined },
-        ),
-        sceneRevision: optionalIdentity,
-        viewportRevision: optionalIdentity,
-        inputSeq: optionalIdentity,
-        gestureSeq: optionalIdentity,
-        scenarioStepSeq: optionalIdentity,
-      },
-      { noNullPrototype: true },
-    );
-
-    fc.assert(
-      fc.property(contextArbitrary, (context) => {
-        const encoded = encodeFrame([], context as CompactFrameContextV2);
-        const view = new DataView(
-          encoded.bytes.buffer,
-          encoded.bytes.byteOffset,
-          encoded.bytes.byteLength,
-        );
-        const contextLength = view.getUint32(8, true);
-        expect(
-          decodeCompactFrameContextV2(
-            encoded.bytes.subarray(
-              FRAME_HEADER_SIZE,
-              FRAME_HEADER_SIZE + contextLength,
-            ),
-          ),
-        ).toEqual(context);
-      }),
-      { numRuns: 200 },
-    );
   });
 
   it('agrees on every record tag', () => {

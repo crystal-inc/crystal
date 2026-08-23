@@ -12,6 +12,39 @@ const FIRST_PRODUCER_SEQUENCE_OFFSET: usize = 10;
 const FIRST_CAUSE_COUNT_OFFSET: usize = 28;
 
 #[test]
+fn compact_frame_context_matches_the_fixed_all_fields_golden() {
+    let golden: [u8; 61] = [
+        0x3f, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0,
+        4, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0,
+        0, 0,
+    ];
+    let expected = CompactFrameContextV2 {
+        commit_ref: TraceRefV2 {
+            producer_id: 1,
+            producer_seq: 1,
+        },
+        cause_ref: Some(TraceRefV2 {
+            producer_id: 5,
+            producer_seq: 2,
+        }),
+        scene_revision: Some(3),
+        viewport_revision: Some(4),
+        input_seq: Some(5),
+        gesture_seq: Some(6),
+        scenario_step_seq: Some(7),
+    };
+
+    assert_eq!(
+        decode_compact_frame_context_v2(&golden),
+        Ok(expected.clone())
+    );
+    assert_eq!(
+        encode_compact_frame_context_v2(&expected),
+        Ok(golden.to_vec())
+    );
+}
+
+#[test]
 fn compact_frame_context_round_trips_and_rejects_noncanonical_inputs() {
     let context = CompactFrameContextV2 {
         commit_ref: TraceRefV2 {

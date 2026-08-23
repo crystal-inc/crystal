@@ -11,7 +11,10 @@ import {
   TRACE_V2_ROUND_TRIP_FIXTURE,
 } from '../../../src/render-core/trace/generated/profilerTraceV2';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../../..');
+const repoRoot = join(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../../..',
+);
 const schemaPath = join(
   repoRoot,
   'packages/render-core/schema/profiler-trace-v2.json',
@@ -21,10 +24,7 @@ const generatedPaths = [
     repoRoot,
     'packages/renderer/src/render-core/trace/generated/profilerTraceV2.ts',
   ),
-  join(
-    repoRoot,
-    'packages/render-core/src/trace/generated_schema_v2.rs',
-  ),
+  join(repoRoot, 'packages/render-core/src/trace/generated_schema_v2.rs'),
 ] as const;
 
 function runGenerator(args: readonly string[]) {
@@ -42,7 +42,11 @@ function runGeneratorDetailed(args: readonly string[]) {
     ['exec', 'tsx', 'scripts/generate-profiler-trace.ts', ...args],
     { cwd: repoRoot, encoding: 'utf8' },
   );
-  return { status: result.status, stderr: result.stderr, stdout: result.stdout };
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    stdout: result.stdout,
+  };
 }
 
 function withMutatedSchema(
@@ -85,6 +89,26 @@ function expectSchemaFailure(
 }
 
 describe('profiler trace v2 schema', () => {
+  it('matches the fixed all-fields compact-context golden', () => {
+    const golden = Uint8Array.from([
+      0x3f, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0,
+      0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0,
+      0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0,
+    ]);
+    const context = {
+      commitRef: { producerId: 1 as const, producerSeq: 1 },
+      causeRef: { producerId: 5 as const, producerSeq: 2 },
+      sceneRevision: 3,
+      viewportRevision: 4,
+      inputSeq: 5,
+      gestureSeq: 6,
+      scenarioStepSeq: 7,
+    };
+
+    expect(encodeCompactFrameContextV2(context)).toEqual(golden);
+    expect(decodeCompactFrameContextV2(golden)).toEqual(context);
+  });
+
   it('round-trips the compact frame context without trailing data', () => {
     const context = {
       commitRef: { producerId: 1 as const, producerSeq: 41 },
@@ -148,6 +172,13 @@ describe('profiler trace v2 schema', () => {
     );
   });
 
+  it('generates exact Rust producer membership instead of a numeric range', () => {
+    const rust = readFileSync(generatedPaths[1], 'utf8');
+
+    expect(rust).toContain('matches!(id, TRACE_PRODUCER_TS');
+    expect(rust).not.toMatch(/TRACE_PRODUCER_TS\.\.=TRACE_PRODUCER_/);
+  });
+
   it('reports every stale artifact without writing either one', () => {
     const originals = generatedPaths.map((path) => ({
       path,
@@ -155,7 +186,10 @@ describe('profiler trace v2 schema', () => {
     }));
     try {
       for (const { path, contents } of originals) {
-        writeFileSync(path, Buffer.concat([contents, Buffer.from('\n// stale\n')]));
+        writeFileSync(
+          path,
+          Buffer.concat([contents, Buffer.from('\n// stale\n')]),
+        );
       }
       const beforeCheck = generatedPaths.map((path) => ({
         contents: readFileSync(path),
@@ -190,30 +224,36 @@ describe('profiler trace v2 schema', () => {
   });
 
   it('rejects renumbered durable IDs even if generated outputs are absent', () => {
-    withMutatedSchema((schema) => {
-      (schema.producerIds as Record<string, number>).ts = 99;
-    }, () => {
-      withDeletedOutputs(() => {
-        const result = runGeneratorDetailed(['--write']);
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain('durable compatibility');
-      });
-    });
+    withMutatedSchema(
+      (schema) => {
+        (schema.producerIds as Record<string, number>).ts = 99;
+      },
+      () => {
+        withDeletedOutputs(() => {
+          const result = runGeneratorDetailed(['--write']);
+          expect(result.status).not.toBe(0);
+          expect(result.stderr).toContain('durable compatibility');
+        });
+      },
+    );
   });
 
   it('rejects removed durable IDs even if generated outputs are absent', () => {
-    withMutatedSchema((schema) => {
-      schema.producers = (schema.producers as string[]).filter(
-        (producer) => producer !== 'ts',
-      );
-      delete (schema.producerIds as Record<string, number>).ts;
-    }, () => {
-      withDeletedOutputs(() => {
-        const result = runGeneratorDetailed(['--write']);
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain('durable compatibility');
-      });
-    });
+    withMutatedSchema(
+      (schema) => {
+        schema.producers = (schema.producers as string[]).filter(
+          (producer) => producer !== 'ts',
+        );
+        delete (schema.producerIds as Record<string, number>).ts;
+      },
+      () => {
+        withDeletedOutputs(() => {
+          const result = runGeneratorDetailed(['--write']);
+          expect(result.status).not.toBe(0);
+          expect(result.stderr).toContain('durable compatibility');
+        });
+      },
+    );
   });
 
   it.each([
@@ -224,13 +264,13 @@ describe('profiler trace v2 schema', () => {
     ['Windows UNC path', '\\\\server\\share\\file.ts'],
   ])('rejects %s source-site paths', (_label, path) => {
     expectSchemaFailure((schema) => {
-      ((schema.sites as Array<Record<string, unknown>>)[0]!).path = path;
+      (schema.sites as Array<Record<string, unknown>>)[0]!.path = path;
     }, 'repository-relative');
   });
 
   it('rejects blank source-site symbols', () => {
     expectSchemaFailure((schema) => {
-      ((schema.sites as Array<Record<string, unknown>>)[0]!).symbol = '   ';
+      (schema.sites as Array<Record<string, unknown>>)[0]!.symbol = '   ';
     }, 'missing a symbol');
   });
 });

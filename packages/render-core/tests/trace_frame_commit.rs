@@ -17,6 +17,20 @@ const VERSION_V1: u16 = 1;
 const VERSION_V2: u16 = 2;
 const CLEAN_MODIFIERS: u8 = 8;
 
+#[test]
+fn native_frame_trace_runtime_is_structurally_debug_only() {
+    let host = include_str!("../src/native_api/host.rs");
+    let render_loop = include_str!("../src/native_api/loop.rs");
+    let messages = include_str!("../src/native_api/messages.rs");
+
+    assert!(host.contains("#[cfg(debug_assertions)]\nuse crate::trace::NativeTraceRuntime;"));
+    assert!(host.contains("#[cfg(debug_assertions)]\n    pub fn spawn_with_trace"));
+    assert!(render_loop.contains("#[cfg(debug_assertions)]\nstruct RenderTraceState"));
+    assert!(render_loop.contains("#[cfg(debug_assertions)] trace: Option<NativeTraceRuntime>"));
+    assert!(messages
+        .contains("#[cfg(debug_assertions)]\n        context: Option<CompactFrameContextV2>"));
+}
+
 fn frame(version: u16, context: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(&FRAME_MAGIC.to_le_bytes());
@@ -46,6 +60,42 @@ fn full_context() -> CompactFrameContextV2 {
         gesture_seq: Some(606),
         scenario_step_seq: Some(707),
     }
+}
+
+fn context_with(producer_seq: u64, viewport_revision: u64) -> CompactFrameContextV2 {
+    CompactFrameContextV2 {
+        commit_ref: TraceRefV2 {
+            producer_id: TRACE_PRODUCER_TS,
+            producer_seq,
+        },
+        cause_ref: None,
+        scene_revision: Some(303),
+        viewport_revision: Some(viewport_revision),
+        input_seq: Some(505),
+        gesture_seq: Some(606),
+        scenario_step_seq: Some(707),
+    }
+}
+
+fn background_frame(context: &CompactFrameContextV2) -> Vec<u8> {
+    let compact = encode_compact_frame_context_v2(context).unwrap();
+    let mut background = Vec::new();
+    background.extend_from_slice(&0x00fa_fafau32.to_le_bytes());
+    background.extend_from_slice(&0x00e0_e0e0u32.to_le_bytes());
+    background.extend_from_slice(&1u32.to_le_bytes());
+    frame_with_record(VERSION_V2, &compact, 4, &background)
+}
+
+fn clean_frame(context: &CompactFrameContextV2) -> Vec<u8> {
+    let compact = encode_compact_frame_context_v2(context).unwrap();
+    frame(VERSION_V2, &compact)
+}
+
+fn drain_records(sink: &DrainTraceSink) -> Vec<render_core::trace::TraceRecord> {
+    sink.drain(TraceBatch::MAX_BATCH_BYTES)
+        .into_iter()
+        .flat_map(|batch| batch.decode().expect("valid trace batch"))
+        .collect()
 }
 
 fn frame_with_record(version: u16, context: &[u8], tag: u8, body: &[u8]) -> Vec<u8> {
@@ -162,6 +212,104 @@ fn traced_render_host_links_process_frame_summary_and_present_to_the_ts_commit()
     }
     assert_ne!(summary.native_frame_id, 0);
     assert_eq!(summary.native_frame_id, present.native_frame_id);
+}
+
+#[test]
+fn explicit_drive_correlates_every_commit_accepted_before_one_present() {
+    let sink = Arc::new(DrainTraceSink::new(32, 128 * 1024));
+    let runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: 32.0,
+        surface_h: 32.0,
+        ..Viewport::default()
+    };
+    let Ok(host) = RenderHost::spawn_with_trace(
+        || OffscreenTarget::build_metal(32, 32),
+        HostConfig {
+            viewport,
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Explicit,
+        },
+        runtime,
+    ) else {
+        eprintln!("trace_frame_commit: no Metal device; skipping explicit correlation");
+        return;
+    };
+
+    assert_eq!(
+        host.frame_commit(background_frame(&context_with(101, 404))),
+        Ok(0)
+    );
+    assert_eq!(
+        host.frame_commit(clean_frame(&context_with(102, 405))),
+        Ok(0)
+    );
+    host.wait_until_full(8, 1_000.0)
+        .expect("explicit render settles");
+    host.shutdown();
+
+    let records = drain_records(&sink);
+    let summary = records
+        .iter()
+        .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+        .expect("frame summary");
+    assert_eq!(summary.cause_count, 2);
+    assert_eq!(summary.cause_refs[0].producer_seq, 101);
+    assert_eq!(summary.cause_refs[1].producer_seq, 102);
+    assert_eq!(summary.sample_total, 2);
+    assert_eq!(summary.sample_digest, 7_297_973_362_663_496);
+    assert_eq!(summary.viewport_revision, 405);
+}
+
+#[cfg(feature = "test-seams")]
+#[test]
+fn autonomous_drive_drains_an_accepted_burst_before_presenting() {
+    let sink = Arc::new(DrainTraceSink::new(32, 128 * 1024));
+    let runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: 32.0,
+        surface_h: 32.0,
+        ..Viewport::default()
+    };
+    let Ok(host) = RenderHost::spawn_with_trace(
+        || OffscreenTarget::build_metal(32, 32),
+        HostConfig {
+            viewport,
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+        runtime,
+    ) else {
+        eprintln!("trace_frame_commit: no Metal device; skipping autonomous correlation");
+        return;
+    };
+
+    assert_eq!(
+        host.frame_commit_burst_for_test(vec![
+            background_frame(&context_with(201, 504)),
+            clean_frame(&context_with(202, 505)),
+        ]),
+        Ok(vec![0, 0]),
+    );
+    let _ = host.read_frame_metrics().expect("bounded render drain");
+    host.shutdown();
+
+    let records = drain_records(&sink);
+    let summary = records
+        .iter()
+        .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+        .expect("frame summary");
+    assert_eq!(summary.cause_count, 2);
+    assert_eq!(summary.cause_refs[0].producer_seq, 201);
+    assert_eq!(summary.cause_refs[1].producer_seq, 202);
+    assert_eq!(summary.sample_total, 2);
+    assert_eq!(summary.viewport_revision, 505);
 }
 
 #[test]
