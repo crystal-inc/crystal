@@ -126,7 +126,7 @@ describe('createNativeProfileRecordingHost', () => {
     });
   });
 
-  it('retries the exact failed start trace bytes before stop and finish', async () => {
+  it('retries a pre-native start append exactly and finishes without a native stop', async () => {
     const appendBytes: string[] = [];
     const events: string[] = [];
     const invoke = vi.fn(async (command: string, args?: unknown) => {
@@ -168,7 +168,49 @@ describe('createNativeProfileRecordingHost', () => {
 
     expect(appendBytes).toHaveLength(2);
     expect(appendBytes[1]).toBe(appendBytes[0]);
-    expect(events).toEqual(['append-1', 'append-2', 'native-stop', 'finish']);
+    expect(events).toEqual(['append-1', 'append-2', 'finish']);
+  });
+
+  it('treats a rejected native-start transport invoke as cleanup-required', async () => {
+    const events: string[] = [];
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'plugin:crystal-dev-profile|append') {
+        events.push('append');
+      }
+      if (command === 'profile_trace_start') {
+        events.push('native-start');
+        throw new Error('native start transport rejected');
+      }
+      if (command === 'profile_trace_stop') events.push('native-stop');
+      if (command === 'plugin:crystal-dev-profile|finish') {
+        events.push('finish');
+        return '/tmp/profile.ndjson';
+      }
+    });
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => 1,
+      encodeRecord: (record) =>
+        new TextEncoder().encode(JSON.stringify(record)),
+    });
+    const host = createNativeProfileRecordingHost(invoke, {
+      recorder,
+      causalContexts: new CausalContextStore(),
+    });
+
+    await expect(
+      host.startTrace!('session-1', { advertisedHeartbeatIntervalMs: 250 }),
+    ).rejects.toThrow('native start transport rejected');
+    await host.stopTrace!('session-1');
+    await host.finish('session-1', {
+      finishedAtUnixMs: 2,
+      seq: 0,
+      reactCommitCount: 0,
+      renderFrameCount: 0,
+      droppedCount: 0,
+    });
+
+    expect(events).toEqual(['append', 'native-start', 'native-stop', 'finish']);
   });
 
   it('reconciles a failed periodic v2 head before accepting later v1 bytes', async () => {

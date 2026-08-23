@@ -205,6 +205,16 @@ fn watchdog_error(error: WatchdogError) -> NativeProfileTraceError {
 }
 
 #[cfg(debug_assertions)]
+fn watchdog_cleanup_pending(error: WatchdogError) -> NativeProfileTraceError {
+    let error = watchdog_error(error);
+    NativeProfileTraceError {
+        code: "native-trace-cleanup-pending",
+        message: format!("watchdog cleanup pending: {}", error.message),
+        retryable: true,
+    }
+}
+
+#[cfg(debug_assertions)]
 fn watchdog_heartbeat(heartbeat: TraceHeartbeatV2) -> WatchdogHeartbeat {
     WatchdogHeartbeat {
         heartbeat_seq: heartbeat.heartbeat_seq,
@@ -239,6 +249,14 @@ fn start_profile_trace_transaction(
     session_id: &str,
     context: TraceSessionContextV2,
 ) -> Result<(), NativeProfileTraceError> {
+    let existing_generation = match adapter.session_generation(session_id) {
+        Ok(generation) => generation,
+        Err(error) if error.code == "no-active-trace-session" => None,
+        Err(error) => return Err(error),
+    };
+    control
+        .prepare_watchdog_start(existing_generation)
+        .map_err(watchdog_cleanup_pending)?;
     adapter.start(session_id, context)?;
     let generation =
         adapter
@@ -272,11 +290,12 @@ fn stop_profile_trace_transaction(
     control: &NativeTraceControl,
     session_id: &str,
 ) -> Result<(), NativeProfileTraceError> {
-    if let Some(generation) = adapter.session_generation(session_id)? {
-        match control.stop_watchdog(generation) {
-            Ok(()) | Err(WatchdogError::InvalidSession) => {}
-            Err(error) => return Err(watchdog_error(error)),
-        }
+    adapter.reconcile_persistence(session_id)?;
+    match adapter.session_generation(session_id)? {
+        Some(generation) => control.stop_watchdog(generation).map_err(watchdog_error)?,
+        None => control
+            .prepare_watchdog_start(None)
+            .map_err(watchdog_cleanup_pending)?,
     }
     adapter.stop(session_id)
 }
@@ -929,17 +948,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn watchdog_start_failure_preserves_adapter_stop_failure_for_retry() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-
+    fn generation_mismatch_never_finalizes_adapter_and_fresh_start_reconciles_idle_watchdog() {
         use crate::native_profile_trace::NativeBatchAppender;
-        use render_core::trace::{TraceBatch, TraceRecord, TraceSink, TraceSinkStatus};
 
-        struct FailingAppender {
-            fail: AtomicBool,
-        }
+        struct NoopAppender;
 
-        impl NativeBatchAppender for FailingAppender {
+        impl NativeBatchAppender for NoopAppender {
             fn active_session_id(&self) -> Option<String> {
                 Some("profile-start-cleanup".to_owned())
             }
@@ -949,57 +963,257 @@ mod tests {
                 _session_id: &str,
                 _ndjson: Vec<u8>,
             ) -> Result<(), NativeProfileTraceError> {
-                if self.fail.load(Ordering::Acquire) {
-                    Err(NativeProfileTraceError {
-                        code: "profile-io",
-                        message: "injected rollback persistence failure".to_owned(),
-                        retryable: true,
-                    })
-                } else {
-                    Ok(())
-                }
+                Ok(())
             }
         }
 
-        let appender = Arc::new(FailingAppender {
-            fail: AtomicBool::new(true),
-        });
-        let adapter = NativeProfileTraceAdapter::new(Arc::clone(&appender)).unwrap();
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(NoopAppender)).unwrap();
         let context = TraceSessionContextV2 {
             advertised_heartbeat_interval_ms: 250,
         };
         adapter.start("profile-start-cleanup", context).unwrap();
-        let mut record = TraceRecord::new(
-            render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
-            render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
-            7,
-        );
-        record.producer_seq = 1;
-        assert_eq!(
-            adapter
-                .sink()
-                .try_emit(TraceBatch::encode(&[record]).unwrap()),
-            TraceSinkStatus::Accepted
-        );
         let control = NativeTraceControl::default();
         control.start_watchdog(99, 250).unwrap();
 
-        let error =
-            start_profile_trace_transaction(&adapter, &control, "profile-start-cleanup", context)
-                .unwrap_err();
-        assert_eq!(error.code, "native-trace-cleanup-pending");
-        assert!(error.retryable);
-        assert!(error.message.contains("InvalidSession"));
-        assert!(error
-            .message
-            .contains("injected rollback persistence failure"));
+        let mismatch = stop_profile_trace_transaction(&adapter, &control, "profile-start-cleanup")
+            .unwrap_err();
+        assert_eq!(mismatch.code, "native-watchdog-session");
         assert_eq!(
             adapter.session_generation("profile-start-cleanup").unwrap(),
             Some(1)
         );
 
-        appender.fail.store(false, Ordering::Release);
+        start_profile_trace_transaction(&adapter, &control, "profile-start-cleanup", context)
+            .unwrap();
+        assert_eq!(
+            control.stop_watchdog(99),
+            Err(WatchdogError::InvalidSession),
+        );
         stop_profile_trace_transaction(&adapter, &control, "profile-start-cleanup").unwrap();
+        assert_eq!(
+            adapter.session_generation("profile-start-cleanup").unwrap(),
+            None,
+        );
+    }
+
+    #[test]
+    fn unresolved_orphan_watchdog_blocks_adapter_start_without_discarding_evidence() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{
+            NativeTraceRuntime, TraceClock, TraceRecorderConfig, TraceSinkStatus,
+            WatchdogTickOutcome,
+        };
+
+        struct NoopAppender;
+
+        impl NativeBatchAppender for NoopAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-blocked-start".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                Ok(())
+            }
+        }
+
+        #[derive(Default)]
+        struct ManualClock(AtomicU64);
+
+        impl TraceClock for ManualClock {
+            fn now_ms(&self) -> u64 {
+                self.0.load(Ordering::Acquire)
+            }
+        }
+
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(NoopAppender)).unwrap();
+        let clock = Arc::new(ManualClock::default());
+        let runtime = NativeTraceRuntime::with_clock(
+            TraceRecorderConfig::default(),
+            Arc::new(adapter.sink()),
+            clock.clone(),
+        );
+        let control = runtime.control();
+        control.start_watchdog(99, 250).unwrap();
+        clock.0.store(1_000, Ordering::Release);
+        assert_eq!(
+            control.watchdog_tick(),
+            WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Closed),
+        );
+
+        let error = start_profile_trace_transaction(
+            &adapter,
+            &control,
+            "profile-blocked-start",
+            TraceSessionContextV2 {
+                advertised_heartbeat_interval_ms: 250,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "native-trace-cleanup-pending");
+        assert!(error.retryable);
+        assert!(error.message.contains("watchdog cleanup pending"));
+        assert_eq!(
+            adapter
+                .session_generation("profile-blocked-start")
+                .unwrap_err()
+                .code,
+            "no-active-trace-session",
+        );
+        assert_eq!(
+            control.stop_watchdog(99),
+            Err(WatchdogError::SinkUnavailable),
+        );
+    }
+
+    #[test]
+    fn stop_reconciles_worker_failure_before_flushing_watchdog_evidence() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Condvar;
+
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{
+            NativeTraceRuntime, TraceBatch, TraceClock, TraceRecord, TraceRecorderConfig,
+            TraceSink, TraceSinkStatus, WatchdogTickOutcome,
+        };
+
+        #[derive(Default)]
+        struct AppenderState {
+            recovered: bool,
+            failure_observed: bool,
+            attempts: Vec<Vec<u8>>,
+            persisted: Vec<Vec<u8>>,
+        }
+
+        #[derive(Default)]
+        struct RecoveringAppender {
+            state: Mutex<AppenderState>,
+            changed: Condvar,
+        }
+
+        impl RecoveringAppender {
+            fn wait_until_failure(&self) {
+                let mut state = self.state.lock().unwrap();
+                while !state.failure_observed {
+                    state = self.changed.wait(state).unwrap();
+                }
+            }
+
+            fn recover(&self) {
+                self.state.lock().unwrap().recovered = true;
+            }
+        }
+
+        impl NativeBatchAppender for RecoveringAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-stop-reconcile".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                let mut state = self.state.lock().unwrap();
+                state.attempts.push(ndjson.clone());
+                if !state.recovered {
+                    state.failure_observed = true;
+                    self.changed.notify_all();
+                    return Err(NativeProfileTraceError {
+                        code: "profile-io",
+                        message: "injected retained persistence failure".to_owned(),
+                        retryable: true,
+                    });
+                }
+                state.persisted.push(ndjson);
+                Ok(())
+            }
+        }
+
+        #[derive(Default)]
+        struct ManualClock(AtomicU64);
+
+        impl TraceClock for ManualClock {
+            fn now_ms(&self) -> u64 {
+                self.0.load(Ordering::Acquire)
+            }
+        }
+
+        let appender = Arc::new(RecoveringAppender::default());
+        let adapter = NativeProfileTraceAdapter::new(Arc::clone(&appender)).unwrap();
+        let context = TraceSessionContextV2 {
+            advertised_heartbeat_interval_ms: 250,
+        };
+        adapter.start("profile-stop-reconcile", context).unwrap();
+        let generation = adapter
+            .session_generation("profile-stop-reconcile")
+            .unwrap()
+            .unwrap();
+        let clock = Arc::new(ManualClock::default());
+        let runtime = NativeTraceRuntime::with_clock(
+            TraceRecorderConfig::default(),
+            Arc::new(adapter.sink()),
+            clock.clone(),
+        );
+        let control = runtime.control();
+        control.start_watchdog(generation, 250).unwrap();
+        let mut frame = TraceRecord::new(
+            render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+            render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+            7,
+        );
+        frame.producer_seq = 1;
+        assert_eq!(
+            adapter
+                .sink()
+                .try_emit(TraceBatch::encode(&[frame]).unwrap()),
+            TraceSinkStatus::Accepted,
+        );
+        appender.wait_until_failure();
+        clock.0.store(1_000, Ordering::Release);
+        assert_eq!(
+            control.watchdog_tick(),
+            WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Full),
+        );
+
+        appender.recover();
+        stop_profile_trace_transaction(&adapter, &control, "profile-stop-reconcile").unwrap();
+
+        let state = appender.state.lock().unwrap();
+        assert!(state.attempts.len() >= 4);
+        assert_eq!(state.attempts[0], state.attempts[1]);
+        let kinds = state
+            .persisted
+            .iter()
+            .flat_map(|bytes| std::str::from_utf8(bytes).unwrap().lines())
+            .map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).unwrap()["kind"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|kind| kind.as_str() == "frame-summary")
+                .count(),
+            1,
+        );
+        assert_eq!(kinds.first().map(String::as_str), Some("frame-summary"));
+        assert!(kinds.iter().any(|kind| kind == "incident-start"));
+        assert!(kinds.iter().any(|kind| kind == "incident-stop"));
+        assert_eq!(
+            adapter
+                .session_generation("profile-stop-reconcile")
+                .unwrap(),
+            None,
+        );
     }
 
     #[cfg(target_os = "macos")]
