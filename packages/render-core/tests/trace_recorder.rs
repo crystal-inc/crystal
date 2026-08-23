@@ -284,30 +284,95 @@ fn warmed_light_summary_path_does_not_grow_backing_storage() {
 }
 
 #[test]
-fn full_capacity_admission_touches_bounded_slots_and_never_shifts_elements() {
+fn frame_summary_rejects_unsafe_native_frame_id_without_clamping_or_sequence_advance() {
     let bytes = TraceRecord::native_bytes();
     let (mut recorder, _) = harness(TraceRecorderConfig {
-        light_max_bytes: bytes * 4,
-        incident_max_bytes: bytes * 4,
+        light_max_bytes: bytes * 2,
+        incident_max_bytes: bytes * 2,
         ..TraceRecorderConfig::default()
     });
-    for scope in 0..4 {
-        recorder.record(record(
-            TRACE_RECORD_KIND_CANVAS_EVENT,
-            TRACE_PRIORITY_PERFORMANCE,
-            scope,
-        ));
-    }
+    assert_eq!(
+        recorder
+            .record_frame_summary(50, TRACE_V2_MAX_JSON_SAFE_INTEGER, 1, 16_000, 4, 2,)
+            .unwrap()
+            .producer_seq,
+        1
+    );
+    let retained = recorder.snapshot().records;
 
-    recorder.record(record(
-        TRACE_RECORD_KIND_PROFILER_HEALTH,
-        TRACE_PRIORITY_HEALTH,
-        9,
-    ));
-    let seam = recorder.allocation_seam();
-    assert!(seam.last_admission_slot_touches <= 12, "{seam:?}");
-    assert_eq!(seam.element_shift_count, 0);
-    assert_eq!(seam.growth_count, 0);
+    assert!(recorder
+        .record_frame_summary(51, TRACE_V2_MAX_JSON_SAFE_INTEGER + 1, 2, 16_000, 4, 2,)
+        .is_none());
+    assert_eq!(recorder.next_producer_seq(), 2);
+    assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 51), 1);
+    assert_eq!(recorder.snapshot().records, retained);
+}
+
+#[test]
+fn frame_summary_rejects_unsafe_scene_revision_without_clamping_or_sequence_advance() {
+    let bytes = TraceRecord::native_bytes();
+    let (mut recorder, _) = harness(TraceRecorderConfig {
+        light_max_bytes: bytes * 2,
+        incident_max_bytes: bytes * 2,
+        ..TraceRecorderConfig::default()
+    });
+    assert_eq!(
+        recorder
+            .record_frame_summary(52, 1, TRACE_V2_MAX_JSON_SAFE_INTEGER, 16_000, 4, 2,)
+            .unwrap()
+            .producer_seq,
+        1
+    );
+    let retained = recorder.snapshot().records;
+
+    assert!(recorder
+        .record_frame_summary(53, 2, TRACE_V2_MAX_JSON_SAFE_INTEGER + 1, 16_000, 4, 2,)
+        .is_none());
+    assert_eq!(recorder.next_producer_seq(), 2);
+    assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 53), 1);
+    assert_eq!(recorder.snapshot().records, retained);
+}
+
+#[test]
+fn full_capacity_admission_touches_bounded_slots_and_never_shifts_elements() {
+    let bytes = TraceRecord::native_bytes();
+    let mut touches = [0; 2];
+    for (case, capacity) in [4usize, 64].into_iter().enumerate() {
+        let (mut recorder, _) = harness(TraceRecorderConfig {
+            light_max_bytes: bytes * capacity,
+            incident_max_bytes: 0,
+            ..TraceRecorderConfig::default()
+        });
+        for scope in 0..capacity {
+            recorder.record(record(
+                TRACE_RECORD_KIND_CANVAS_EVENT,
+                TRACE_PRIORITY_PERFORMANCE,
+                scope as u16,
+            ));
+        }
+        let before = recorder.allocation_seam();
+
+        recorder.record(record(
+            TRACE_RECORD_KIND_PROFILER_HEALTH,
+            TRACE_PRIORITY_HEALTH,
+            100,
+        ));
+        let after = recorder.allocation_seam();
+        touches[case] = after.last_admission_slot_touches;
+
+        assert_eq!(after.backing_ptr, before.backing_ptr);
+        assert_eq!(after.backing_len_records, before.backing_len_records);
+        assert_eq!(
+            after.backing_capacity_records,
+            before.backing_capacity_records
+        );
+        assert_eq!(after.backing_len_records, capacity);
+        assert_eq!(after.backing_capacity_records, capacity);
+        assert!(after.last_admission_slot_touches <= 12, "{after:?}");
+        assert_eq!(after.element_shift_count, 0);
+        assert_eq!(after.growth_count, 0);
+    }
+    assert_eq!(touches[0], touches[1]);
 }
 
 #[test]
