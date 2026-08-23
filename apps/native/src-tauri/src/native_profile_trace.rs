@@ -189,6 +189,7 @@ struct ActiveSession {
 #[derive(Default)]
 struct SharedState {
     active: Option<ActiveSession>,
+    closed_session_id: Option<Arc<str>>,
     next_generation: u64,
     worker_closed: bool,
     health: NativeProfileTraceHealth,
@@ -488,10 +489,17 @@ impl NativeProfileTraceAdapter {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match state.active.as_mut() {
+        match state.active.as_ref() {
             Some(active) if active.id.as_ref() == session_id && active.accepting => {
-                active.context = context;
-                Ok(())
+                if active.context == context {
+                    Ok(())
+                } else {
+                    Err(NativeProfileTraceError::new(
+                        "trace-context-conflict",
+                        "native trace session is already active with a different context",
+                        false,
+                    ))
+                }
             }
             Some(_) => Err(NativeProfileTraceError::new(
                 "trace-session-active",
@@ -499,6 +507,17 @@ impl NativeProfileTraceAdapter {
                 true,
             )),
             None => {
+                if state
+                    .closed_session_id
+                    .as_deref()
+                    .is_some_and(|closed| closed == session_id)
+                {
+                    return Err(NativeProfileTraceError::new(
+                        "trace-session-closed",
+                        "native trace session has already stopped",
+                        false,
+                    ));
+                }
                 state.next_generation = state.next_generation.saturating_add(1).max(1);
                 let generation = state.next_generation;
                 state.active = Some(ActiveSession {
@@ -549,8 +568,41 @@ impl NativeProfileTraceAdapter {
                 true,
             ));
         }
-        active.heartbeat = Some(heartbeat);
-        Ok(())
+        match active.heartbeat {
+            None => {
+                active.heartbeat = Some(heartbeat);
+                Ok(())
+            }
+            Some(latest) if heartbeat.heartbeat_seq < latest.heartbeat_seq => {
+                Err(NativeProfileTraceError::new(
+                    "stale-trace-heartbeat",
+                    "native trace heartbeat sequence is older than the latest state",
+                    false,
+                ))
+            }
+            Some(latest) if heartbeat.heartbeat_seq == latest.heartbeat_seq => {
+                if heartbeat == latest {
+                    Ok(())
+                } else {
+                    Err(NativeProfileTraceError::new(
+                        "trace-heartbeat-conflict",
+                        "native trace heartbeat sequence was replayed with different state",
+                        false,
+                    ))
+                }
+            }
+            Some(latest) if heartbeat.monotonic_ms < latest.monotonic_ms => {
+                Err(NativeProfileTraceError::new(
+                    "stale-trace-heartbeat",
+                    "native trace heartbeat monotonic time regressed",
+                    false,
+                ))
+            }
+            Some(_) => {
+                active.heartbeat = Some(heartbeat);
+                Ok(())
+            }
+        }
     }
 
     pub fn latest_heartbeat(&self, session_id: &str) -> Option<TraceHeartbeatV2> {
@@ -572,6 +624,13 @@ impl NativeProfileTraceAdapter {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(active) = state.active.as_mut() else {
+                if state
+                    .closed_session_id
+                    .as_deref()
+                    .is_some_and(|closed| closed == session_id)
+                {
+                    return Ok(());
+                }
                 return Err(NativeProfileTraceError::new(
                     "no-active-trace-session",
                     "no active native trace session",
@@ -626,6 +685,7 @@ impl NativeProfileTraceAdapter {
                         true,
                     ));
                 }
+                state.closed_session_id = Some(Arc::clone(&active_id));
                 state.active = None;
                 Ok(())
             }
