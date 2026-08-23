@@ -1,8 +1,8 @@
 import type {
   NativeSceneResourceBundleV2,
   NativeSceneSnapshotV4,
-  PreparedCandidateResourceBundleV1,
 } from '@repo/engine/serialization';
+import type { PreparedCandidateResourceBundleV1 } from './preparedCandidateResourceStore';
 import {
   type PreparedPropertySource,
   type ParsedLiteral,

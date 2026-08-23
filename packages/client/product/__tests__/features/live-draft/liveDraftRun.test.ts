@@ -57,6 +57,13 @@ function disposablePreparedResources(): PreparedCandidateResourcesV1 {
     materialize: () => {
       throw new Error('The projection test double does not materialize');
     },
+    metrics: () => ({
+      residencyLoads: 0,
+      resolutions: 0,
+      hashes: 0,
+      ownershipCopies: 0,
+      uniqueDigests: 0,
+    }),
     dispose: vi.fn(),
   };
 }

@@ -1,5 +1,5 @@
 import { getUnionWorldBounds, type Bounds } from '@repo/engine/geometry';
-import type { BaseNode } from '@repo/engine/nodes';
+import { cloneNode, type BaseNode } from '@repo/engine/nodes';
 import {
   decodeNativeSceneSnapshot,
   encodeNativeSceneSnapshot,
@@ -107,7 +107,10 @@ function copyProjection(
       .find((candidate) => candidate.id === nodeId);
     ghosts.push(
       Object.freeze({
-        node: parentId === node.parentId ? node : { ...node, parentId },
+        node:
+          parentId === node.parentId
+            ? cloneNode(node, 'variant')
+            : { ...cloneNode(node, 'variant'), parentId },
         parentId,
         index: entry?.index,
       }),

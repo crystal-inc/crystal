@@ -34,6 +34,15 @@ export {
   type CreateCandidateImmutableResourceContextInput,
   type PreparedCandidateImmutableResourceContext,
 } from './applyCandidateOperations';
+export {
+  adoptPreparedCandidateResourceBody,
+  createPreparedCandidateResourceStore,
+  disposePreparedCandidateResourceStore,
+  inspectPreparedCandidateResourceStore,
+  type PreparedCandidateResourceBundleV1,
+  type PreparedCandidateResourceStoreMetricsV1,
+  type PreparedCandidateResourceStoreV1,
+} from './preparedCandidateResourceStore';
 export { nodeForestToCandidateOperations } from './nodeForestToCandidateOperations';
 export {
   createCandidateInstance,
