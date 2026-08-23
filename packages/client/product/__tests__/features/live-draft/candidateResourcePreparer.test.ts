@@ -1,26 +1,29 @@
 import { createCandidateResourceManifest } from '@repo/engine/serialization';
+import { sha256Bytes } from '@repo/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CandidateResourcePreparationError,
   createCandidateResourcePreparer,
 } from '@/features/live-draft/candidateResourcePreparer';
 
-const digest = (digit: string): `sha256:${string}` =>
-  `sha256:${digit.repeat(64)}`;
 const upright = new Uint8Array([0, 1, 0, 0, 11]);
 const italic = new Uint8Array([79, 84, 84, 79, 12, 13]);
+const digest = (bytes: Uint8Array): `sha256:${string}` =>
+  `sha256:${sha256Bytes(bytes)}`;
+const UPRIGHT_DIGEST = digest(upright);
+const ITALIC_DIGEST = digest(italic);
 
 function manifest() {
   return createCandidateResourceManifest({
     schemaVersion: 1,
     blobs: [
       {
-        digest: digest('1'),
+        digest: UPRIGHT_DIGEST,
         byteLength: upright.byteLength,
         mediaType: 'font/ttf',
       },
       {
-        digest: digest('2'),
+        digest: ITALIC_DIGEST,
         byteLength: italic.byteLength,
         mediaType: 'font/ttf',
       },
@@ -32,7 +35,7 @@ function manifest() {
         weight,
         style,
         axes: { wght: weight },
-        blobDigest: style === 'italic' ? digest('2') : digest('1'),
+        blobDigest: style === 'italic' ? ITALIC_DIGEST : UPRIGHT_DIGEST,
       })),
     ),
     images: [],
@@ -61,10 +64,10 @@ describe('candidate resource preparer', () => {
     }) as typeof Array.from);
     const ensureResident = vi.fn(async () => {});
     const findByDigest = vi.fn((value: string) => {
-      if (value === digest('1'))
-        return { digest: digest('1'), buffer: upright.buffer };
-      if (value === digest('2'))
-        return { digest: digest('2'), buffer: italic.buffer };
+      if (value === UPRIGHT_DIGEST)
+        return { digest: UPRIGHT_DIGEST, buffer: upright.buffer };
+      if (value === ITALIC_DIGEST)
+        return { digest: ITALIC_DIGEST, buffer: italic.buffer };
       return null;
     });
     const preparer = createCandidateResourcePreparer({
@@ -82,8 +85,8 @@ describe('candidate resource preparer', () => {
 
     expect(ensureResident).toHaveBeenCalledOnce();
     expect(findByDigest.mock.calls.map(([value]) => value)).toEqual([
-      digest('1'),
-      digest('2'),
+      UPRIGHT_DIGEST,
+      ITALIC_DIGEST,
     ]);
     expect(second).toBe(first);
     expect(first.resources.manifest.fonts).toHaveLength(4);
@@ -92,6 +95,7 @@ describe('candidate resource preparer', () => {
     expect(() => prepared.materialize(snapshot)).toThrow(
       expect.objectContaining({ code: 'disposed' }),
     );
+    expect(() => first.resources.copyBody(UPRIGHT_DIGEST)).toThrow(/disposed/);
   });
 
   it('reports invalid, unavailable, mismatched, and cancelled preparation as typed failures', async () => {
@@ -120,10 +124,32 @@ describe('candidate resource preparer', () => {
 
     const mismatched = createCandidateResourcePreparer({
       ensureResident: async () => {},
-      findByDigest: () => ({ digest: digest('f'), buffer: upright.buffer }),
+      findByDigest: () => ({
+        digest: `sha256:${'f'.repeat(64)}`,
+        buffer: upright.buffer,
+      }),
     });
     await expect(
       mismatched.prepare(manifest(), {
+        page,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toEqual(expect.objectContaining({ code: 'corrupt' }));
+
+    const sameLengthCorruption = upright.slice();
+    sameLengthCorruption[0] ^= 0xff;
+    const corrupted = createCandidateResourcePreparer({
+      ensureResident: async () => {},
+      findByDigest: (requested) => ({
+        digest: requested,
+        buffer:
+          requested === UPRIGHT_DIGEST
+            ? sameLengthCorruption.buffer
+            : italic.buffer,
+      }),
+    });
+    await expect(
+      corrupted.prepare(manifest(), {
         page,
         signal: new AbortController().signal,
       }),

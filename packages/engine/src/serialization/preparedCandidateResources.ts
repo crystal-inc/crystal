@@ -11,6 +11,10 @@ export interface PreparedCandidateResourceBundleV1 {
 }
 
 const preparedBundles = new WeakSet<object>();
+const preparedBufferStores = new WeakMap<
+  PreparedCandidateResourceBundleV1,
+  Map<CandidateResourceDigestV1, ArrayBuffer>
+>();
 
 export function createPreparedCandidateResourceBundle(input: {
   readonly manifest: unknown;
@@ -35,7 +39,11 @@ export function createPreparedCandidateResourceBundle(input: {
   const bundle: PreparedCandidateResourceBundleV1 = Object.freeze({
     manifest,
     copyBody(resourceDigest: CandidateResourceDigestV1) {
-      const buffer = buffers.get(resourceDigest);
+      const activeBuffers = preparedBufferStores.get(bundle);
+      if (activeBuffers === undefined) {
+        throw new Error('Prepared candidate resources have been disposed');
+      }
+      const buffer = activeBuffers.get(resourceDigest);
       if (buffer === undefined) {
         throw new Error(`Prepared body ${resourceDigest} is unavailable`);
       }
@@ -43,7 +51,18 @@ export function createPreparedCandidateResourceBundle(input: {
     },
   });
   preparedBundles.add(bundle);
+  preparedBufferStores.set(bundle, buffers);
   return bundle;
+}
+
+/** Revoke every body view and release the bundle's run-owned binary authority. */
+export function disposePreparedCandidateResourceBundle(
+  bundle: PreparedCandidateResourceBundleV1,
+): void {
+  const buffers = preparedBufferStores.get(bundle);
+  if (buffers === undefined) return;
+  buffers.clear();
+  preparedBufferStores.delete(bundle);
 }
 
 export function isPreparedCandidateResourceBundle(

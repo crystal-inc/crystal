@@ -8,6 +8,7 @@ import {
   type CandidateResourceDigestV1,
 } from '@repo/engine/serialization';
 import type { Token, TokenId } from '@repo/engine/tokens';
+import { sha256Bytes } from '@repo/shared';
 import {
   createPreparedCandidateImmutableResourceContext,
   identityKeyedTokenSet,
@@ -179,6 +180,10 @@ function isFont(bytes: Uint8Array): boolean {
   );
 }
 
+function rawDigest(bytes: Uint8Array): CandidateResourceDigestV1 {
+  return `sha256:${sha256Bytes(bytes)}`;
+}
+
 /**
  * Keeps the pre-CRY-201 behavioral inventory while adapting its canonical resource fixtures to
  * the descriptor-only production seam. This is deliberately test-only: the application has no
@@ -207,43 +212,52 @@ async function preparedResourceFixture(
       return { font, bytes: resident.bytes };
     }),
   );
-  const bodies = new Map<string, ArrayBuffer>();
-  const blobs = [
-    ...resolvedFonts.map(({ font, bytes }) => {
-      bodies.set(font.contentHash, Uint8Array.from(bytes).buffer);
-      return {
-        digest: font.contentHash as CandidateResourceDigestV1,
-        byteLength: bytes.byteLength,
-        mediaType: 'font/ttf',
-      } as const;
-    }),
-    ...bundle.images.map((image) => {
-      const bytes = new Uint8Array(image.bytes);
-      bodies.set(image.contentHash, Uint8Array.from(bytes).buffer);
-      return {
-        digest: image.contentHash as CandidateResourceDigestV1,
-        byteLength: bytes.byteLength,
-        mediaType: image.mimeType,
-      } as const;
-    }),
-  ].sort((left, right) => left.digest.localeCompare(right.digest));
+  const fontResources = resolvedFonts.map(({ font, bytes }) => ({
+    font,
+    bytes,
+    digest: rawDigest(bytes),
+  }));
+  const imageResources = bundle.images.map((image) => {
+    const bytes = new Uint8Array(image.bytes);
+    return { image, bytes, digest: rawDigest(bytes) };
+  });
+  const bodies = new Map<CandidateResourceDigestV1, ArrayBuffer>();
+  const blobsByDigest = new Map<
+    CandidateResourceDigestV1,
+    Readonly<{
+      digest: CandidateResourceDigestV1;
+      byteLength: number;
+      mediaType: string;
+    }>
+  >();
+  for (const resource of [...fontResources, ...imageResources]) {
+    bodies.set(resource.digest, Uint8Array.from(resource.bytes).buffer);
+    blobsByDigest.set(resource.digest, {
+      digest: resource.digest,
+      byteLength: resource.bytes.byteLength,
+      mediaType: 'font' in resource ? 'font/ttf' : resource.image.mimeType,
+    });
+  }
+  const blobs = [...blobsByDigest.values()].sort((left, right) =>
+    left.digest.localeCompare(right.digest),
+  );
   const manifest = createCandidateResourceManifest({
     schemaVersion: 1,
     blobs,
-    fonts: resolvedFonts.map(({ font }) => ({
+    fonts: fontResources.map(({ font, digest }) => ({
       id: font.id,
       family: font.family,
       weight: font.weight,
       style: font.style,
       axes: {},
-      blobDigest: font.contentHash as CandidateResourceDigestV1,
+      blobDigest: digest,
     })),
-    images: bundle.images.map((image) => ({
+    images: imageResources.map(({ image, digest }) => ({
       id: image.id,
       mimeType: image.mimeType,
       width: image.width,
       height: image.height,
-      blobDigest: image.contentHash as CandidateResourceDigestV1,
+      blobDigest: digest,
     })),
     tokenSets: bundle.tokenSets,
     tokenSetOrder: bundle.tokenSetOrder,
@@ -258,7 +272,7 @@ async function preparedResourceFixture(
       createPreparedCandidateImmutableResourceContext({
         snapshot,
         manifest,
-        bodies: bodies as never,
+        bodies,
       }),
     dispose: () => bodies.clear(),
   };
@@ -659,8 +673,8 @@ describe('applyDraftCandidate', () => {
     const doc = await openDoc();
     try {
       const page = doc.getPages()[0]!;
-      const digest = `sha256:${'b'.repeat(64)}` as CandidateResourceDigestV1;
       const bytes = Uint8Array.from(REAL_FONT_BYTES);
+      const digest = rawDigest(bytes);
       const descriptorManifest = createCandidateResourceManifest({
         schemaVersion: 1,
         blobs: [
@@ -722,8 +736,8 @@ describe('applyDraftCandidate', () => {
     const doc = await openDoc();
     try {
       const page = doc.getPages()[0]!;
-      const digest = `sha256:${'c'.repeat(64)}` as CandidateResourceDigestV1;
       const exact = Uint8Array.from(REAL_FONT_BYTES);
+      const digest = rawDigest(exact);
       const descriptorManifest = createCandidateResourceManifest({
         schemaVersion: 1,
         blobs: [

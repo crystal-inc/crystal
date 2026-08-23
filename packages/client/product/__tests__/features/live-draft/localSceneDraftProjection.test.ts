@@ -6,6 +6,7 @@ import {
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { WorkspaceTesting } from '@repo/workspace/testing';
+import { sha256Bytes } from '@repo/shared';
 import {
   createLocalSceneDraftProjection,
   createCandidateResourcePreparer,
@@ -44,7 +45,8 @@ const subscribeTarget = (_listener: () => void) => () => {};
 
 const REAL_FONT_BYTES = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x11]);
 
-const FONT_DIGEST = `sha256:${'a'.repeat(64)}` as CandidateResourceDigestV1;
+const FONT_DIGEST =
+  `sha256:${sha256Bytes(REAL_FONT_BYTES)}` as CandidateResourceDigestV1;
 const AUTHORITY_FONT_BUNDLE = createCandidateResourceManifest({
   schemaVersion: 1,
   blobs: [

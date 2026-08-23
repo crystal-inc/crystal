@@ -5,8 +5,10 @@ import {
   type CandidateResourceDigestV1,
   type CandidateResourceManifestV1,
 } from '@repo/engine/serialization';
+import { sha256Bytes } from '@repo/shared';
 import {
   createPreparedCandidateImmutableResourceContext,
+  disposePreparedCandidateImmutableResourceContext,
   type PreparedCandidateImmutableResourceContext,
   type WorkspacePage,
 } from '@repo/workspace';
@@ -125,7 +127,19 @@ export function createCandidateResourcePreparer(
             descriptor.digest,
           );
         }
-        bodies.set(descriptor.digest, resident.buffer);
+        // Own the exact bytes before hashing. The registry's ArrayBuffer is authoritative at
+        // lookup time but remains mutable; verification must bind the run to the owned snapshot,
+        // not to an alias that can change between prepare() and materialize().
+        const owned = resident.buffer.slice(0);
+        const actualDigest = `sha256:${sha256Bytes(new Uint8Array(owned))}`;
+        if (actualDigest !== descriptor.digest) {
+          throw new CandidateResourcePreparationError(
+            'corrupt',
+            `Candidate resource ${descriptor.digest} does not match its digest`,
+            descriptor.digest,
+          );
+        }
+        bodies.set(descriptor.digest, owned);
       }
       cancelled(signal);
 
@@ -159,6 +173,9 @@ export function createCandidateResourcePreparer(
         dispose() {
           if (disposed) return;
           disposed = true;
+          for (const context of contexts.values()) {
+            disposePreparedCandidateImmutableResourceContext(context);
+          }
           contexts.clear();
           bodies.clear();
         },

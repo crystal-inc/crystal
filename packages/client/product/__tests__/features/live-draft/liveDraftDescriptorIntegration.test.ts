@@ -1,7 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import {
-  createCandidateResourceManifest,
+  BUNDLED_INTER_CANDIDATE_RESOURCE_MANIFEST,
+  BUNDLED_INTER_ITALIC_DIGEST,
+  BUNDLED_INTER_UPRIGHT_DIGEST,
   type CandidateResourceDigestV1,
 } from '@repo/engine/serialization';
 import { WorkspaceTesting } from '@repo/workspace/testing';
@@ -16,58 +19,19 @@ import {
   type PreparedCandidateResourcesV1,
 } from '@/features/live-draft';
 
-const UPRIGHT = `sha256:${'3'.repeat(64)}` as CandidateResourceDigestV1;
-const ITALIC = `sha256:${'4'.repeat(64)}` as CandidateResourceDigestV1;
-const upright = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x31]);
-const italic = new Uint8Array([0x4f, 0x54, 0x54, 0x4f, 0x41]);
-const manifest = createCandidateResourceManifest({
-  schemaVersion: 1,
-  blobs: [
-    { digest: UPRIGHT, byteLength: upright.byteLength, mediaType: 'font/ttf' },
-    { digest: ITALIC, byteLength: italic.byteLength, mediaType: 'font/ttf' },
-  ],
-  fonts: [
-    {
-      id: 'inter-400-normal',
-      family: 'Inter',
-      weight: 400,
-      style: 'normal',
-      axes: { wght: 400 },
-      blobDigest: UPRIGHT,
-    },
-    {
-      id: 'inter-400-italic',
-      family: 'Inter',
-      weight: 400,
-      style: 'italic',
-      axes: { wght: 400 },
-      blobDigest: ITALIC,
-    },
-    {
-      id: 'inter-700-normal',
-      family: 'Inter',
-      weight: 700,
-      style: 'normal',
-      axes: { wght: 700 },
-      blobDigest: UPRIGHT,
-    },
-    {
-      id: 'inter-700-italic',
-      family: 'Inter',
-      weight: 700,
-      style: 'italic',
-      axes: { wght: 700 },
-      blobDigest: ITALIC,
-    },
-  ],
-  images: [],
-  tokenSets: [],
-  tokenSetOrder: [],
-  tokenSetStatuses: {},
-  themes: [],
-  themeGroups: [],
-  activeThemes: [],
-});
+function loadFont(name: string): ArrayBuffer {
+  const bytes = readFileSync(
+    new URL(`../../../src/assets/fonts/${name}`, import.meta.url),
+  );
+  return bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  ) as ArrayBuffer;
+}
+
+const upright = loadFont('InterVariable.ttf');
+const italic = loadFont('InterVariable-Italic.ttf');
+const manifest = BUNDLED_INTER_CANDIDATE_RESOURCE_MANIFEST;
 const operations = [
   {
     kind: 'insertNode',
@@ -106,8 +70,10 @@ describe('descriptor-backed live draft vertical', () => {
       const page = doc.getPages()[0]!;
       const localScene = new LocalScene(page.sceneGraph);
       const findByDigest = vi.fn((digest: CandidateResourceDigestV1) => {
-        if (digest === UPRIGHT) return { digest, buffer: upright.buffer };
-        if (digest === ITALIC) return { digest, buffer: italic.buffer };
+        if (digest === BUNDLED_INTER_UPRIGHT_DIGEST)
+          return { digest, buffer: upright };
+        if (digest === BUNDLED_INTER_ITALIC_DIGEST)
+          return { digest, buffer: italic };
         return null;
       });
       const basePreparer = createCandidateResourcePreparer({
@@ -182,8 +148,8 @@ describe('descriptor-backed live draft vertical', () => {
       expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
       expect(localScene.getNode('draft:root')).toBeDefined();
       expect(findByDigest.mock.calls.map(([digest]) => digest)).toEqual([
-        UPRIGHT,
-        ITALIC,
+        BUNDLED_INTER_UPRIGHT_DIGEST,
+        BUNDLED_INTER_ITALIC_DIGEST,
       ]);
       expect(prepared).not.toBeNull();
       const retained = prepared as unknown as PreparedCandidateResourcesV1;

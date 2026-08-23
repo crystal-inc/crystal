@@ -23,6 +23,7 @@ export {
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
   createPreparedCandidateImmutableResourceContext,
+  disposePreparedCandidateImmutableResourceContext,
   type ApplyCandidateOperationsInput,
   type CandidateApplyFailure,
   type CandidateApplyResult,

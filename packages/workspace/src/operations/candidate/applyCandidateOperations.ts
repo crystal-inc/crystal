@@ -79,6 +79,7 @@ import {
 export {
   createCandidateImmutableResourceContext,
   createPreparedCandidateImmutableResourceContext,
+  disposePreparedCandidateImmutableResourceContext,
 } from "./candidateImmutableResources";
 export type {
   ApplyCandidateOperationsInput,
