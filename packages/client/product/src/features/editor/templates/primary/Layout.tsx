@@ -65,6 +65,7 @@ import {
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
+import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -85,6 +86,10 @@ const EDITOR_CHROME_SURFACE_STYLE = {
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
   '--app-shell-bg': string;
+}
+
+interface AppShellPanelEnterStyle extends CSSProperties {
+  '--app-shell-panel-entry-width': string;
 }
 
 const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
@@ -118,11 +123,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   }
 
   if (boot.state === 'loading') {
-    return (
-      <div className='min-h-screen bg-bg flex items-center justify-center'>
-        <p className='text-foreground-muted text-title'>Loading...</p>
-      </div>
-    );
+    return <EditorLoadingSkeleton />;
   }
 
   return (
@@ -215,6 +216,16 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
   const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
+  const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
+    width: workSpacePanel.state.size,
+    '--app-shell-panel-entry-width': '0px',
+  };
+  const submitCanvasAiPrompt = (content: string): boolean => {
+    const accepted = draft?.start(content) ?? true;
+    if (!accepted) return false;
+    workSpace.createTaskFromPrompt(content);
+    return true;
+  };
 
   return (
     <Editor.Provider>
@@ -267,60 +278,65 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     >
                       {workSpace.open ? (
                         <div
-                          className='pointer-events-auto flex h-full min-w-0 shrink-0 items-center gap-1.5'
+                          className='app-shell-panel-enter pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
                           data-editor-work-space-titlebar
-                          style={{
-                            width: workSpacePanel.state.size,
-                            paddingLeft: TRAFFIC_LIGHT_RESERVE,
-                            paddingRight: WORK_SURFACE_GUTTER,
-                          }}
+                          style={workSpaceTitlebarEnterStyle}
                         >
-                          {activeTask ? (
-                            <AiChatHeader
-                              task={activeTask}
-                              onRename={(title) =>
-                                workSpace.renameTask(activeTask.id, title)
-                              }
-                              onDuplicate={() =>
-                                workSpace.duplicateTask(activeTask.id)
-                              }
-                              onDelete={() =>
-                                workSpace.removeTask(activeTask.id)
-                              }
-                            />
-                          ) : (
-                            /* The work-space titlebar names whichever surface
-                               the space holds. Tokens has no task to rename, so
-                               it is the name alone — same element, same
-                               typography and same slot as the chat's title, so
-                               the two surfaces read as siblings. */
-                            <>
-                              <h2 className='truncate text-title font-medium text-foreground'>
-                                Tokens
-                              </h2>
-                              {/* Sends the Tokens to the canvas: closes this
-                               *  panel and records the ask, which is the ONLY
-                               *  thing that puts the module on the canvas —
-                               *  pressing it IS asking to see them. Next to the
-                               *  name because it acts on what the name refers
-                               *  to, unlike the panel toggle at the far edge. */}
-                              <ToolIconButton
-                                icon={<ArrowRight aria-hidden='true' />}
-                                aria-label='Send Tokens to the canvas'
-                                title='Send Tokens to the canvas'
-                                onClick={() => {
-                                  revealCanvasTokens();
-                                  workSpacePanel.actions.toggle();
-                                }}
+                          <div
+                            className='flex h-full min-w-0 items-center gap-1.5'
+                            style={{
+                              width: workSpacePanel.state.size,
+                              paddingLeft: TRAFFIC_LIGHT_RESERVE,
+                              paddingRight: WORK_SURFACE_GUTTER,
+                            }}
+                          >
+                            {activeTask ? (
+                              <AiChatHeader
+                                task={activeTask}
+                                onRename={(title) =>
+                                  workSpace.renameTask(activeTask.id, title)
+                                }
+                                onDuplicate={() =>
+                                  workSpace.duplicateTask(activeTask.id)
+                                }
+                                onDelete={() =>
+                                  workSpace.removeTask(activeTask.id)
+                                }
                               />
-                              <div className='flex-1' />
-                            </>
-                          )}
-                          <AppShell.PanelToggle
-                            side='left'
-                            surface='raised'
-                            expandedLabel={closeWorkSpaceLabel}
-                          />
+                            ) : (
+                              /* The work-space titlebar names whichever surface
+                                 the space holds. Tokens has no task to rename, so
+                                 it is the name alone — same element, same
+                                 typography and same slot as the chat's title, so
+                                 the two surfaces read as siblings. */
+                              <>
+                                <h2 className='truncate text-title font-medium text-foreground'>
+                                  Tokens
+                                </h2>
+                                {/* Sends the Tokens to the canvas: closes this
+                                 *  panel and records the ask, which is the ONLY
+                                 *  thing that puts the module on the canvas —
+                                 *  pressing it IS asking to see them. Next to the
+                                 *  name because it acts on what the name refers
+                                 *  to, unlike the panel toggle at the far edge. */}
+                                <ToolIconButton
+                                  icon={<ArrowRight aria-hidden='true' />}
+                                  aria-label='Send Tokens to the canvas'
+                                  title='Send Tokens to the canvas'
+                                  onClick={() => {
+                                    revealCanvasTokens();
+                                    workSpacePanel.actions.toggle();
+                                  }}
+                                />
+                                <div className='flex-1' />
+                              </>
+                            )}
+                            <AppShell.PanelToggle
+                              side='left'
+                              surface='raised'
+                              expandedLabel={closeWorkSpaceLabel}
+                            />
+                          </div>
                         </div>
                       ) : null}
                       <div
@@ -348,7 +364,6 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           independent of what the cluster happens to contain. */}
                         <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
-
                             <TopBarPages />
                           </div>
                         </div>
@@ -448,6 +463,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                             <PrimaryToolbar
                               key={activePageId ?? 'no-active-page'}
                               forceAiOpen={showEmptyCanvasIntro}
+                              onSubmitAiPrompt={submitCanvasAiPrompt}
                             />
                           </div>
                         </div>

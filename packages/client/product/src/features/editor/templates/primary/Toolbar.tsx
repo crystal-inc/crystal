@@ -33,7 +33,13 @@ import {
   PenMenuTrigger,
 } from '@/features/editor/ui/toolbar/triggers';
 
-function ToolbarAiChatInput() {
+function ToolbarAiChatInput({
+  autoFocus,
+  onSubmit,
+}: {
+  autoFocus: boolean;
+  onSubmit(content: string): boolean;
+}) {
   const [value, setValue] = useState('');
 
   return (
@@ -41,36 +47,51 @@ function ToolbarAiChatInput() {
       id='editor-ai-prompt'
       value={value}
       onValueChange={setValue}
-      autoFocus
+      onSubmit={(content) => {
+        if (onSubmit(content)) setValue('');
+      }}
+      autoFocus={autoFocus}
     />
   );
 }
 
 interface PrimaryToolbarProps {
   forceAiOpen?: boolean;
+  onSubmitAiPrompt?(content: string): boolean;
 }
 
-export function PrimaryToolbar({ forceAiOpen = false }: PrimaryToolbarProps) {
+export function PrimaryToolbar({
+  forceAiOpen = false,
+  onSubmitAiPrompt,
+}: PrimaryToolbarProps) {
   useToolShortcuts();
   const { activeTool, setTool } = useActiveTool();
   const { aiActive, toggleAi } = useAiMode();
-  const [introOpened, setIntroOpened] = useState(forceAiOpen);
-  const aiOpen = aiActive || forceAiOpen || introOpened;
+  const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
+  const aiOpen = aiActive || (forceAiOpen && !aiPromptHandedOff);
+  const shouldFocusAiInput = aiActive && !forceAiOpen;
+
+  const submitAiPrompt = (content: string): boolean => {
+    if (!onSubmitAiPrompt?.(content)) return false;
+    setAiPromptHandedOff(true);
+    if (aiActive) toggleAi();
+    return true;
+  };
 
   const toggleAiOpen = () => {
     if (forceAiOpen) return;
-    if (introOpened) {
-      setIntroOpened(false);
-      if (aiActive) toggleAi();
-      return;
-    }
     toggleAi();
   };
 
   return (
     <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
       <div className='flex flex-col items-stretch gap-2'>
-        {aiOpen ? <ToolbarAiChatInput /> : null}
+        {aiOpen ? (
+          <ToolbarAiChatInput
+            autoFocus={shouldFocusAiInput}
+            onSubmit={submitAiPrompt}
+          />
+        ) : null}
         <div
           role='toolbar'
           aria-label='Editor tools'

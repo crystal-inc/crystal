@@ -24,8 +24,17 @@ function Harness() {
       <output aria-label='Message count'>
         {String(activeTask?.messages.length ?? 0)}
       </output>
+      <output aria-label='Latest message'>
+        {activeTask?.messages.at(-1)?.content ?? ''}
+      </output>
       <button type='button' onClick={value.createTask}>
         New task
+      </button>
+      <button
+        type='button'
+        onClick={() => value.createTaskFromPrompt('Build from the canvas')}
+      >
+        New task from canvas
       </button>
       <button type='button' onClick={value.showTokens}>
         Tokens
@@ -61,6 +70,22 @@ function Harness() {
 afterEach(cleanup);
 
 describe('useWorkSpaceValue', () => {
+  it('creates a new task together with its submitted canvas prompt', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(
+      screen.getByRole('button', { name: 'New task from canvas' }),
+    );
+
+    expect(screen.getByLabelText('Panel open').textContent).toBe('true');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('chat');
+    expect(screen.getByLabelText('Message count').textContent).toBe('1');
+    expect(screen.getByLabelText('Latest message').textContent).toBe(
+      'Build from the canvas',
+    );
+  });
+
   it('creates and opens a task, stores its message, then returns to Tokens', async () => {
     const user = userEvent.setup();
     render(<Harness />);

@@ -43,6 +43,12 @@ const pageView = vi.hoisted(() => ({
   },
 }));
 const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
+const liveDraft = vi.hoisted(() => ({
+  state: { kind: 'idle' } as const,
+  start: vi.fn(() => true),
+  finish: vi.fn(),
+  cancel: vi.fn(),
+}));
 
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
@@ -97,6 +103,12 @@ vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation,
 }));
 
+vi.mock('@/features/live-draft', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/live-draft')>()),
+  liveDraftDependencies: () => ({}),
+  useLiveDraft: () => liveDraft,
+}));
+
 vi.mock('@/features/editor/ui/editor', async () => {
   const { EditorContent } =
     await import('@/features/editor/ui/editor/components/Content');
@@ -121,11 +133,42 @@ vi.mock('@/features/editor/ui/layers', () => ({
   },
 }));
 
-vi.mock('@/features/editor/templates/primary/Toolbar', () => ({
-  PrimaryToolbar: ({ forceAiOpen = false }: { forceAiOpen?: boolean }) => (
-    <div data-force-ai-open={String(forceAiOpen)}>Editor toolbar</div>
-  ),
-}));
+vi.mock('@/features/editor/templates/primary/Toolbar', async () => {
+  const { useState } = await import('react');
+
+  function PrimaryToolbarMock({
+    forceAiOpen = false,
+    onSubmitAiPrompt,
+  }: {
+    forceAiOpen?: boolean;
+    onSubmitAiPrompt?(content: string): boolean;
+  }) {
+    const [submitted, setSubmitted] = useState(false);
+
+    return (
+      <div
+        data-force-ai-open={String(forceAiOpen)}
+        style={{ pointerEvents: 'auto' }}
+      >
+        Editor toolbar
+        {forceAiOpen && !submitted ? (
+          <button
+            type='button'
+            onClick={() => {
+              if (onSubmitAiPrompt?.('Build a pricing page')) {
+                setSubmitted(true);
+              }
+            }}
+          >
+            Send canvas prompt
+          </button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return { PrimaryToolbar: PrimaryToolbarMock };
+});
 
 vi.mock('@/features/editor/templates/primary/PropertiesPanel', () => ({
   PrimaryPropertiesPanel: () => <div>Inspector content</div>,
@@ -237,6 +280,32 @@ describe('editor work space', () => {
     ).toBe('false');
   });
 
+  it('sends the canvas prompt into a focused new task in the left AI panel', async () => {
+    const user = userEvent.setup();
+    pageView.current = {
+      pages: [
+        {
+          id: 'page-1',
+          name: 'Page 1',
+          emptyCanvasIntroPending: true,
+        },
+      ],
+      activePageId: 'page-1',
+    };
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Send canvas prompt' }),
+    );
+
+    const chat = screen.getByRole('region', { name: 'AI chat' });
+    expect(
+      within(chat).getByRole('log', { name: 'Conversation' }).textContent,
+    ).toContain('Build a pricing page');
+    const composer = within(chat).getByRole('textbox', { name: 'Ask AI' });
+    expect(document.activeElement).toBe(composer);
+  });
+
   it('opens tokens beside the canvas and below the shared top bar', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
@@ -287,7 +356,8 @@ describe('editor work space', () => {
     const closeButton = screen.getByRole('button', { name: 'Close Tokens' });
 
     expect(workSpaceTitlebar?.contains(heading)).toBe(true);
-    expect(workSpaceTitlebar?.lastElementChild).toBe(closeButton);
+    expect(closeButton.parentElement?.contains(heading)).toBe(true);
+    expect(closeButton.parentElement?.lastElementChild).toBe(closeButton);
     // The name belongs to the shell, not to the panel below it.
     expect(
       screen.getByRole('region', { name: 'Tokens' }).contains(heading),
@@ -352,7 +422,8 @@ describe('editor work space', () => {
     expect(workSpaceTitlebar).toBeTruthy();
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
     expect(workSpaceTitlebar?.contains(taskHeading)).toBe(true);
-    expect(workSpaceTitlebar?.lastElementChild).toBe(closeButton);
+    expect(closeButton.parentElement?.contains(taskHeading)).toBe(true);
+    expect(closeButton.parentElement?.lastElementChild).toBe(closeButton);
     expect(chat.contains(taskHeading)).toBe(false);
     expect(
       canvasTitlebar?.contains(screen.getByTestId('topbar-workspace')),
@@ -368,6 +439,25 @@ describe('editor work space', () => {
 
     expect(chat.style.width).toBe('428px');
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
+  });
+
+  it('reveals the work-space titlebar in sync with the opening panel', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    const workSpaceTitlebar = document.querySelector<HTMLElement>(
+      '[data-editor-work-space-titlebar]',
+    );
+    expect(workSpaceTitlebar?.classList.contains('app-shell-panel-enter')).toBe(
+      true,
+    );
+    expect(
+      workSpaceTitlebar?.style.getPropertyValue(
+        '--app-shell-panel-entry-width',
+      ),
+    ).toBe('0px');
   });
 
   it('switches the same slot to Tokens and preserves the task transcript', async () => {

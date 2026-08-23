@@ -56,6 +56,22 @@ describe('<AppShell.WorkSpace>', () => {
     ).toBeTruthy();
   });
 
+  it('reveals its fixed-width surface from zero when opened', () => {
+    const { rerender } = render(<Harness open={false}>Body</Harness>);
+
+    rerender(<Harness open>Body</Harness>);
+
+    const space = screen.getByRole('region', { name: 'Tokens' });
+    const surface = screen.getByText('Body');
+
+    expect(space.classList.contains('app-shell-panel-enter')).toBe(true);
+    expect(space.classList.contains('overflow-hidden')).toBe(true);
+    expect(space.style.getPropertyValue('--app-shell-panel-entry-width')).toBe(
+      '0px',
+    );
+    expect(surface.style.width).toBe('402px');
+  });
+
   it('takes input, unlike the canvas surface it sits beside', () => {
     render(<Harness open>Body</Harness>);
 
@@ -92,9 +108,8 @@ describe('<AppShell.WorkSpace>', () => {
     expect(surface.style.top).toBe('0px');
     expect(surface.style.right).toBe('0px');
     expect(surface.style.bottom).toBe('0px');
-    // Flush means no FRAME, not flush to the shell's edge — the leading gutter
-    // belongs to the slot and every occupant keeps it.
-    expect(surface.style.left).toBe('12px');
+    expect(surface.style.width).toBe(`${WORK_SPACE_DEFAULT_WIDTH}px`);
+    expect(surface.style.left).toBe('0px');
     expect(surface.style.borderRadius).toBe('0px');
     expect(
       space.querySelector('[data-app-shell-work-space-border]'),

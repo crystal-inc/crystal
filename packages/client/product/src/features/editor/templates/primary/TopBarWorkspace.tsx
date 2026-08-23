@@ -1,4 +1,4 @@
-import { Folder } from '@repo/ui-kit/icons';
+import { ArrowLeft, Folder } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useWorkspaceName,
@@ -8,6 +8,7 @@ import {
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
+import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
 /** Shared box of the name slot, so the editable and the read-only presentation
  *  occupy identical space and the top bar cannot shift as one replaces the
@@ -24,7 +25,7 @@ export function TopBarWorkspace({
 }: {
   panelCloseVisible: boolean;
 }) {
-  const { route } = useNavigation();
+  const { route, navigate } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
   // The name lives in the workspace catalog, which the editor does NOT wait
   // for — the document opens from its own database. Splitting the two
@@ -34,25 +35,35 @@ export function TopBarWorkspace({
 
   return (
     <div
-      className='pointer-events-auto flex min-w-0 max-w-52 items-center gap-1.5'
+      className='pointer-events-auto flex min-w-0 items-center'
       style={{
         marginLeft: panelCloseVisible ? 0 : TRAFFIC_LIGHT_RESERVE,
       }}
     >
-      <Folder
-        aria-hidden='true'
-        className='shrink-0 text-foreground-secondary'
-        size={16}
-        strokeWidth={1.5}
-      />
-      {availability === 'ready' ? (
-        <EditableWorkspaceName
-          key={`topbar-workspace-${workspaceId ?? 'none'}`}
-          workspaceId={workspaceId}
+      <button
+        type='button'
+        aria-label='Back to dashboard'
+        className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
+        onClick={() => navigate({ screen: 'agent' })}
+      >
+        <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
+      </button>
+      <div className='ml-3 flex min-w-0 max-w-52 items-center gap-1.5'>
+        <Folder
+          aria-hidden='true'
+          className='shrink-0 text-foreground-secondary'
+          size={16}
+          strokeWidth={1.5}
         />
-      ) : (
-        <UnnamedWorkspace availability={availability} />
-      )}
+        {availability === 'ready' ? (
+          <EditableWorkspaceName
+            key={`topbar-workspace-${workspaceId ?? 'none'}`}
+            workspaceId={workspaceId}
+          />
+        ) : (
+          <UnnamedWorkspace availability={availability} />
+        )}
+      </div>
     </div>
   );
 }

@@ -19,6 +19,7 @@ const bootstrap = vi.hoisted(() => ({
     surface: {},
   } as
     | { state: 'ready'; doc: object; surface: object }
+    | { state: 'loading' }
     | { state: 'error'; error: string },
 }));
 const navigation = vi.hoisted(() => ({
@@ -141,6 +142,32 @@ afterEach(() => {
 });
 
 describe('primary editor AppShell composition', () => {
+  it('shows the editor shell skeleton while the workspace is loading', () => {
+    bootstrap.current = { state: 'loading' };
+
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const loadingStatus = screen.getByRole('status', {
+      name: 'Loading editor',
+    });
+    expect(loadingStatus.getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByText('Loading...')).toBeNull();
+  });
+
+  it('removes the skeleton as soon as a warm workspace is ready', () => {
+    bootstrap.current = { state: 'loading' };
+
+    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.getByRole('status', { name: 'Loading editor' })).toBeTruthy();
+
+    bootstrap.current = { state: 'ready', doc: {}, surface: {} };
+    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.getByRole('region', { name: 'Editor shell' })).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Loading editor' })).toBeNull();
+  });
+
   it('keeps the editor shell transparent for the renderer', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -173,6 +200,23 @@ describe('primary editor AppShell composition', () => {
       'var(--app-surface-bg)',
     );
     expect(canvasSurface?.contains(workspaceActions)).toBe(true);
+  });
+
+  it('keeps the decorative titlebar surface out of pointer hit-testing', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const titlebar = screen.getByRole('banner', {
+      name: 'Editor titlebar',
+    });
+    const dragRegion = titlebar.querySelector('[data-tauri-drag-region]');
+    const titlebarSurface = titlebar.querySelector<HTMLElement>(
+      '[data-editor-titlebar-surface]',
+    );
+
+    expect(dragRegion).not.toBeNull();
+    expect(titlebarSurface?.classList.contains('pointer-events-none')).toBe(
+      true,
+    );
   });
 
   it('fills the rounded canvas masks with the white editor chrome', () => {
