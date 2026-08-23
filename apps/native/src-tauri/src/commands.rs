@@ -51,7 +51,6 @@ use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
 #[cfg(debug_assertions)]
-#[cfg(not(test))]
 use crate::native_profile_trace::{
     NativeProfileTraceAdapter, NativeProfileTraceError, TraceHeartbeatV2, TraceSessionContextV2,
 };
@@ -153,7 +152,6 @@ fn clone_host(state: &AppState) -> Result<Arc<RenderHost>, String> {
 }
 
 #[cfg(debug_assertions)]
-#[cfg(not(test))]
 fn clone_native_profile_trace(
     state: &AppState,
 ) -> Result<NativeProfileTraceAdapter, NativeProfileTraceError> {
@@ -170,7 +168,6 @@ fn clone_native_profile_trace(
 }
 
 #[cfg(debug_assertions)]
-#[cfg(not(test))]
 fn profile_trace_task_error() -> NativeProfileTraceError {
     NativeProfileTraceError {
         code: "native-trace-task",
@@ -180,7 +177,6 @@ fn profile_trace_task_error() -> NativeProfileTraceError {
 }
 
 #[cfg(debug_assertions)]
-#[cfg(not(test))]
 #[tauri::command]
 pub async fn profile_trace_start(
     state: State<'_, AppState>,
@@ -194,7 +190,6 @@ pub async fn profile_trace_start(
 }
 
 #[cfg(debug_assertions)]
-#[cfg(not(test))]
 #[tauri::command]
 pub async fn profile_trace_heartbeat(
     state: State<'_, AppState>,
@@ -208,7 +203,6 @@ pub async fn profile_trace_heartbeat(
 }
 
 #[cfg(debug_assertions)]
-#[cfg(not(test))]
 #[tauri::command]
 pub async fn profile_trace_stop(
     state: State<'_, AppState>,
@@ -883,6 +877,10 @@ mod tests {
             detached_sessions: crate::production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_profile_trace: Mutex::new(None),
             toolbar_glass: Mutex::new(
                 crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),
             ),

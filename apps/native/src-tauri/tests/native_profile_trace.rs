@@ -17,9 +17,13 @@ struct FakeAppenderState {
     attempts: Vec<(String, Vec<u8>)>,
     persisted: Vec<(String, Vec<u8>)>,
     failures: VecDeque<NativeProfileTraceError>,
+    panic_next: bool,
     blocked: bool,
     entered: bool,
     released: bool,
+    block_active_lookup: bool,
+    active_lookup_entered: bool,
+    active_lookup_released: bool,
     worker_names: Vec<String>,
 }
 
@@ -42,6 +46,26 @@ impl FakeAppender {
 
     fn set_active_session(&self, session_id: &str) {
         self.state.lock().unwrap().active_session = Some(session_id.to_owned());
+    }
+
+    fn block_next_active_lookup(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.block_active_lookup = true;
+        state.active_lookup_entered = false;
+        state.active_lookup_released = false;
+    }
+
+    fn wait_until_active_lookup_enters(&self) {
+        let mut state = self.state.lock().unwrap();
+        while !state.active_lookup_entered {
+            state = self.changed.wait(state).unwrap();
+        }
+    }
+
+    fn release_active_lookup(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.active_lookup_released = true;
+        self.changed.notify_all();
     }
 
     fn block_next_append(&self) {
@@ -68,6 +92,12 @@ impl FakeAppender {
         self.state.lock().unwrap().failures.push_back(error);
     }
 
+    fn panic_next_append(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.panic_next = true;
+        state.entered = false;
+    }
+
     fn attempts(&self) -> Vec<(String, Vec<u8>)> {
         self.state.lock().unwrap().attempts.clone()
     }
@@ -83,7 +113,16 @@ impl FakeAppender {
 
 impl NativeBatchAppender for FakeAppender {
     fn active_session_id(&self) -> Option<String> {
-        self.state.lock().unwrap().active_session.clone()
+        let mut state = self.state.lock().unwrap();
+        if state.block_active_lookup {
+            state.active_lookup_entered = true;
+            self.changed.notify_all();
+            while !state.active_lookup_released {
+                state = self.changed.wait(state).unwrap();
+            }
+            state.block_active_lookup = false;
+        }
+        state.active_session.clone()
     }
 
     fn append_native_ndjson(
@@ -99,6 +138,13 @@ impl NativeBatchAppender for FakeAppender {
                 .to_owned(),
         );
         state.attempts.push((session_id.to_owned(), ndjson.clone()));
+        if state.panic_next {
+            state.panic_next = false;
+            state.entered = true;
+            self.changed.notify_all();
+            drop(state);
+            panic!("injected native trace worker panic");
+        }
         if state.blocked {
             state.entered = true;
             self.changed.notify_all();
@@ -118,6 +164,19 @@ impl NativeBatchAppender for FakeAppender {
 fn context() -> TraceSessionContextV2 {
     TraceSessionContextV2 {
         advertised_heartbeat_interval_ms: 250,
+    }
+}
+
+fn heartbeat(heartbeat_seq: u64, monotonic_ms: u64) -> TraceHeartbeatV2 {
+    TraceHeartbeatV2 {
+        heartbeat_seq,
+        monotonic_ms,
+        last_ts_ref: None,
+        scene_revision: None,
+        viewport_revision: None,
+        input_seq: None,
+        gesture_seq: None,
+        scenario_step_seq: None,
     }
 }
 
@@ -170,7 +229,7 @@ fn blocked_worker_bounds_items_and_bytes_and_full_send_releases_reservation() {
     let adapter = NativeProfileTraceAdapter::with_limits(
         appender.clone(),
         2,
-        batch_bytes * 3,
+        batch_bytes * 4,
         32 * 1024 * 1024,
     )
     .unwrap();
@@ -220,6 +279,137 @@ fn inactive_stopping_and_disconnected_sinks_close_without_waiting() {
 
     drop(adapter);
     assert_eq!(sink.try_emit(frame_batch(3)), TraceSinkStatus::Closed);
+}
+
+#[test]
+fn unexpected_worker_panic_disconnects_the_sink_without_waiting() {
+    let appender = Arc::new(FakeAppender::active("profile-worker-panic"));
+    appender.panic_next_append();
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-worker-panic", context()).unwrap();
+    let sink = adapter.sink();
+    assert_eq!(sink.try_emit(frame_batch(1)), TraceSinkStatus::Accepted);
+    appender.wait_until_append_enters();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let mut producer_seq = 2;
+    loop {
+        match sink.try_emit(frame_batch(producer_seq)) {
+            TraceSinkStatus::Closed => break,
+            TraceSinkStatus::Accepted | TraceSinkStatus::Full => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "panicked worker did not disconnect its bounded receiver",
+                );
+                producer_seq += 1;
+                std::thread::yield_now();
+            }
+        }
+    }
+    drop(adapter);
+    assert_eq!(
+        sink.try_emit(frame_batch(producer_seq)),
+        TraceSinkStatus::Closed
+    );
+}
+
+#[test]
+fn final_drop_waits_for_the_blocked_worker_to_join() {
+    let appender = Arc::new(FakeAppender::active("profile-drop-join"));
+    appender.block_next_append();
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-drop-join", context()).unwrap();
+    let sink = adapter.sink();
+    assert_eq!(sink.try_emit(frame_batch(1)), TraceSinkStatus::Accepted);
+    appender.wait_until_append_enters();
+
+    let (drop_started_tx, drop_started_rx) = std::sync::mpsc::sync_channel(0);
+    let (drop_done_tx, drop_done_rx) = std::sync::mpsc::sync_channel(0);
+    let dropping = std::thread::spawn(move || {
+        drop_started_tx.send(()).unwrap();
+        drop(adapter);
+        drop_done_tx.send(()).unwrap();
+    });
+    drop_started_rx.recv().unwrap();
+    assert_eq!(
+        drop_done_rx.recv_timeout(std::time::Duration::from_millis(100)),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+    );
+
+    appender.release_append();
+    drop_done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    dropping.join().unwrap();
+    assert_eq!(sink.try_emit(frame_batch(2)), TraceSinkStatus::Closed);
+}
+
+#[test]
+fn stop_stays_blocked_until_every_preclosure_accepted_batch_is_persisted() {
+    let appender = Arc::new(FakeAppender::active("profile-stop-drain"));
+    appender.block_next_append();
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-stop-drain", context()).unwrap();
+    let sink = adapter.sink();
+    assert_eq!(sink.try_emit(frame_batch(1)), TraceSinkStatus::Accepted);
+    appender.wait_until_append_enters();
+
+    let (stop_started_tx, stop_started_rx) = std::sync::mpsc::sync_channel(0);
+    let (stop_done_tx, stop_done_rx) = std::sync::mpsc::sync_channel(0);
+    let stopping_adapter = adapter.clone();
+    let stopping = std::thread::spawn(move || {
+        stop_started_tx.send(()).unwrap();
+        let result = stopping_adapter.stop("profile-stop-drain");
+        stop_done_tx.send(result).unwrap();
+    });
+    stop_started_rx.recv().unwrap();
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let mut accepted_sequences = vec![1];
+    let mut producer_seq = 2;
+    loop {
+        match sink.try_emit(frame_batch(producer_seq)) {
+            TraceSinkStatus::Closed => break,
+            TraceSinkStatus::Accepted => {
+                accepted_sequences.push(producer_seq);
+                producer_seq += 1;
+            }
+            TraceSinkStatus::Full => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "stop did not close admission while the worker was blocked",
+                );
+                std::thread::yield_now();
+            }
+        }
+    }
+    assert_eq!(
+        stop_done_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty),
+    );
+
+    appender.release_append();
+    stop_done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    stopping.join().unwrap();
+    let persisted_sequences = appender
+        .persisted()
+        .iter()
+        .flat_map(|(_, bytes)| {
+            String::from_utf8(bytes.clone())
+                .unwrap()
+                .lines()
+                .map(|line| {
+                    serde_json::from_str::<Value>(line).unwrap()["producerSeq"]
+                        .as_u64()
+                        .unwrap()
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(persisted_sequences, accepted_sequences);
 }
 
 #[test]
@@ -562,6 +752,70 @@ fn completed_session_cannot_leak_an_old_batch_into_a_later_session() {
 }
 
 #[test]
+fn lifecycle_active_start_retry_requires_identical_context_and_preserves_heartbeat() {
+    let appender = Arc::new(FakeAppender::active("profile-lifecycle"));
+    let adapter = NativeProfileTraceAdapter::new(appender).unwrap();
+    let original_context = context();
+    let original_heartbeat = heartbeat(1, 500);
+    adapter
+        .start("profile-lifecycle", original_context)
+        .unwrap();
+    adapter
+        .heartbeat("profile-lifecycle", original_heartbeat)
+        .unwrap();
+
+    adapter
+        .start("profile-lifecycle", original_context)
+        .unwrap();
+    assert_eq!(
+        adapter.latest_heartbeat("profile-lifecycle"),
+        Some(original_heartbeat),
+    );
+
+    let conflicting_context = TraceSessionContextV2 {
+        advertised_heartbeat_interval_ms: 500,
+    };
+    let conflict = adapter
+        .start("profile-lifecycle", conflicting_context)
+        .unwrap_err();
+    assert_eq!(conflict.code, "trace-context-conflict");
+    assert!(!conflict.retryable);
+    assert_eq!(
+        adapter.latest_heartbeat("profile-lifecycle"),
+        Some(original_heartbeat),
+    );
+    adapter.stop("profile-lifecycle").unwrap();
+}
+
+#[test]
+fn lifecycle_successful_stop_tombstones_against_an_inflight_delayed_start() {
+    let appender = Arc::new(FakeAppender::active("profile-tombstone"));
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-tombstone", context()).unwrap();
+    let sink = adapter.sink();
+
+    appender.block_next_active_lookup();
+    let delayed_adapter = adapter.clone();
+    let delayed_start =
+        std::thread::spawn(move || delayed_adapter.start("profile-tombstone", context()));
+    appender.wait_until_active_lookup_enters();
+
+    adapter.stop("profile-tombstone").unwrap();
+    assert_eq!(sink.try_emit(frame_batch(91)), TraceSinkStatus::Closed);
+    assert_eq!(adapter.stop("profile-tombstone"), Ok(()));
+
+    appender.release_active_lookup();
+    let replay = delayed_start.join().unwrap().unwrap_err();
+    assert_eq!(replay.code, "trace-session-closed");
+    assert!(!replay.retryable);
+    assert_eq!(sink.try_emit(frame_batch(92)), TraceSinkStatus::Closed);
+
+    appender.set_active_session("profile-after-tombstone");
+    adapter.start("profile-after-tombstone", context()).unwrap();
+    adapter.stop("profile-after-tombstone").unwrap();
+}
+
+#[test]
 fn persistence_failure_retries_exact_bytes_without_duplication_or_overtaking() {
     let appender = Arc::new(FakeAppender::active("profile-retry"));
     appender.block_next_append();
@@ -630,6 +884,69 @@ fn stale_session_commands_do_not_mutate_latest_bounded_state() {
     );
     assert_eq!(adapter.latest_heartbeat("profile-active"), Some(heartbeat));
     adapter.stop("profile-active").unwrap();
+}
+
+#[test]
+fn heartbeat_order_rejects_a_gated_late_sequence_and_conflicting_replays() {
+    let appender = Arc::new(FakeAppender::active("profile-heartbeat-order"));
+    let adapter = NativeProfileTraceAdapter::new(appender).unwrap();
+    adapter.start("profile-heartbeat-order", context()).unwrap();
+
+    let (late_ready_tx, late_ready_rx) = std::sync::mpsc::sync_channel(0);
+    let (late_release_tx, late_release_rx) = std::sync::mpsc::sync_channel(0);
+    let late_adapter = adapter.clone();
+    let late = std::thread::spawn(move || {
+        late_ready_tx.send(()).unwrap();
+        late_release_rx.recv().unwrap();
+        late_adapter.heartbeat("profile-heartbeat-order", heartbeat(1, 100))
+    });
+    late_ready_rx.recv().unwrap();
+
+    let newest = heartbeat(2, 200);
+    adapter
+        .heartbeat("profile-heartbeat-order", newest)
+        .unwrap();
+    late_release_tx.send(()).unwrap();
+    let stale = late.join().unwrap().unwrap_err();
+    assert_eq!(stale.code, "stale-trace-heartbeat");
+    assert!(!stale.retryable);
+    assert_eq!(
+        adapter.latest_heartbeat("profile-heartbeat-order"),
+        Some(newest),
+    );
+
+    adapter
+        .heartbeat("profile-heartbeat-order", newest)
+        .unwrap();
+    let mut conflicting_replay = newest;
+    conflicting_replay.scene_revision = Some(9);
+    let conflict = adapter
+        .heartbeat("profile-heartbeat-order", conflicting_replay)
+        .unwrap_err();
+    assert_eq!(conflict.code, "trace-heartbeat-conflict");
+    assert!(!conflict.retryable);
+    assert_eq!(
+        adapter.latest_heartbeat("profile-heartbeat-order"),
+        Some(newest),
+    );
+
+    let monotonic_regression = adapter
+        .heartbeat("profile-heartbeat-order", heartbeat(3, 199))
+        .unwrap_err();
+    assert_eq!(monotonic_regression.code, "stale-trace-heartbeat");
+    assert!(!monotonic_regression.retryable);
+    assert_eq!(
+        adapter.latest_heartbeat("profile-heartbeat-order"),
+        Some(newest),
+    );
+
+    let next = heartbeat(3, 200);
+    adapter.heartbeat("profile-heartbeat-order", next).unwrap();
+    assert_eq!(
+        adapter.latest_heartbeat("profile-heartbeat-order"),
+        Some(next),
+    );
+    adapter.stop("profile-heartbeat-order").unwrap();
 }
 
 #[test]

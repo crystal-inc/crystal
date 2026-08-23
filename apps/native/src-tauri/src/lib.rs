@@ -26,7 +26,6 @@ use render_core::native_api::{ExportTicket, RenderHost};
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
 #[cfg(debug_assertions)]
-#[cfg(not(test))]
 use render_core::trace::NativeTraceControl;
 #[cfg(debug_assertions)]
 use render_core::trace::{NativeTraceRuntime, TraceRecorderConfig};
@@ -50,10 +49,8 @@ pub(crate) struct AppState {
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
     #[cfg(debug_assertions)]
-    #[cfg(not(test))]
     pub(crate) native_trace: Mutex<Option<NativeTraceControl>>,
     #[cfg(debug_assertions)]
-    #[cfg(not(test))]
     pub(crate) native_profile_trace: Mutex<Option<NativeProfileTraceAdapter>>,
     #[cfg(target_os = "macos")]
     pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
@@ -204,10 +201,8 @@ pub fn run() {
             export_tickets: Arc::new(Mutex::new(HashMap::new())),
             main_layer: Mutex::new(None),
             #[cfg(debug_assertions)]
-            #[cfg(not(test))]
             native_trace: Mutex::new(None),
             #[cfg(debug_assertions)]
-            #[cfg(not(test))]
             native_profile_trace: Mutex::new(None),
             #[cfg(target_os = "macos")]
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
@@ -262,9 +257,6 @@ pub fn run() {
                     (adapter, control, runtime)
                 };
 
-                #[cfg(all(debug_assertions, test))]
-                let _ = (&native_profile_trace, &native_trace);
-
                 match platform::apple::host::spawn_render_host(
                     render_layer,
                     (dev_w, dev_h),
@@ -275,7 +267,6 @@ pub fn run() {
                     Ok(host) => {
                         let state = app.state::<AppState>();
                         #[cfg(debug_assertions)]
-                        #[cfg(not(test))]
                         {
                             *state
                                 .native_trace
@@ -367,13 +358,10 @@ pub fn run() {
             commands::set_toolbar_glass_rects,
             commands::host_platform,
             #[cfg(debug_assertions)]
-            #[cfg(not(test))]
             commands::profile_trace_start,
             #[cfg(debug_assertions)]
-            #[cfg(not(test))]
             commands::profile_trace_heartbeat,
             #[cfg(debug_assertions)]
-            #[cfg(not(test))]
             commands::profile_trace_stop,
             plugin_artifact_store::plugin_artifact_store_list,
             plugin_artifact_store::plugin_artifact_store_read,
@@ -439,7 +427,6 @@ pub fn run() {
                     host.shutdown();
                 }
                 #[cfg(debug_assertions)]
-                #[cfg(not(test))]
                 {
                     state
                         .native_trace
