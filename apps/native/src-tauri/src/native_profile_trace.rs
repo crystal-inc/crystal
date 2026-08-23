@@ -1,8 +1,9 @@
 use std::collections::VecDeque;
 use std::io;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, TryLockError};
 use std::thread::{self, JoinHandle};
 
 use render_core::trace::generated_schema_v2::*;
@@ -184,22 +185,131 @@ struct ActiveSession {
     heartbeat: Option<TraceHeartbeatV2>,
     failure: Option<NativeProfileTraceError>,
     stop_failed: bool,
+    stop_flight: Option<Arc<StopFlight>>,
+}
+
+struct StopFlight {
+    result: Mutex<Option<Result<(), NativeProfileTraceError>>>,
+    completed: Condvar,
+}
+
+impl StopFlight {
+    fn new() -> Self {
+        Self {
+            result: Mutex::new(None),
+            completed: Condvar::new(),
+        }
+    }
+
+    fn wait(&self) -> Result<(), NativeProfileTraceError> {
+        let mut result = self
+            .result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        loop {
+            if let Some(result) = result.as_ref() {
+                return result.clone();
+            }
+            result = self
+                .completed
+                .wait(result)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+
+    fn complete(&self, result: Result<(), NativeProfileTraceError>) {
+        *self
+            .result
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(result);
+        self.completed.notify_all();
+    }
+}
+
+#[derive(Default)]
+struct WorkerCompletion {
+    done: Mutex<bool>,
+    completed: Condvar,
+}
+
+impl WorkerCompletion {
+    fn wait(&self) {
+        let mut done = self
+            .done
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while !*done {
+            done = self
+                .completed
+                .wait(done)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+
+    fn complete(&self) {
+        *self
+            .done
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
+        self.completed.notify_all();
+    }
+}
+
+enum StopAdmission {
+    Leader {
+        active_id: Arc<str>,
+        generation: u64,
+        accepted: u64,
+        allow_retry: bool,
+        flight: Arc<StopFlight>,
+    },
+    Follower(Arc<StopFlight>),
 }
 
 #[derive(Default)]
 struct SharedState {
     active: Option<ActiveSession>,
     closed_session_id: Option<Arc<str>>,
+    lifecycle_epoch: u64,
     next_generation: u64,
     worker_closed: bool,
     health: NativeProfileTraceHealth,
 }
 
+impl SharedState {
+    fn advance_lifecycle_epoch(&mut self) {
+        self.lifecycle_epoch = self.lifecycle_epoch.wrapping_add(1);
+    }
+}
+
 struct QueuedBatch {
     session_id: Arc<str>,
     generation: u64,
-    byte_len: usize,
+    _reservation: BatchReservation,
     batch: TraceBatch,
+}
+
+struct BatchReservation {
+    reserved_bytes: Arc<AtomicUsize>,
+    byte_len: usize,
+}
+
+impl BatchReservation {
+    fn new(reserved_bytes: Arc<AtomicUsize>, byte_len: usize) -> Self {
+        Self {
+            reserved_bytes,
+            byte_len,
+        }
+    }
+}
+
+impl Drop for BatchReservation {
+    fn drop(&mut self) {
+        let previous = self
+            .reserved_bytes
+            .fetch_sub(self.byte_len, Ordering::AcqRel);
+        debug_assert!(previous >= self.byte_len);
+    }
 }
 
 enum WorkerMessage {
@@ -245,11 +355,6 @@ impl NativeProfileTraceSink {
         }
     }
 
-    fn release(&self, byte_len: usize) {
-        let previous = self.reserved_bytes.fetch_sub(byte_len, Ordering::AcqRel);
-        debug_assert!(previous >= byte_len);
-    }
-
     pub fn reserved_bytes(&self) -> usize {
         self.reserved_bytes.load(Ordering::Acquire)
     }
@@ -277,39 +382,34 @@ impl TraceSink for NativeProfileTraceSink {
             self.count_rejection(false);
             return TraceSinkStatus::Full;
         }
+        let reservation = BatchReservation::new(Arc::clone(&self.reserved_bytes), byte_len);
         let mut state = match self.state.try_lock() {
             Ok(state) => state,
             Err(TryLockError::WouldBlock) => {
-                self.release(byte_len);
                 self.count_rejection(false);
                 return TraceSinkStatus::Full;
             }
             Err(TryLockError::Poisoned(_)) => {
-                self.release(byte_len);
                 self.closed.store(true, Ordering::Release);
                 return TraceSinkStatus::Closed;
             }
         };
         if state.worker_closed {
-            self.release(byte_len);
             state.health.degraded = true;
             state.health.closed_batches = state.health.closed_batches.saturating_add(1);
             return TraceSinkStatus::Closed;
         }
         let Some(active) = state.active.as_mut() else {
-            self.release(byte_len);
             state.health.degraded = true;
             state.health.closed_batches = state.health.closed_batches.saturating_add(1);
             return TraceSinkStatus::Closed;
         };
         if !active.accepting {
-            self.release(byte_len);
             state.health.degraded = true;
             state.health.closed_batches = state.health.closed_batches.saturating_add(1);
             return TraceSinkStatus::Closed;
         }
         if active.failure.is_some() {
-            self.release(byte_len);
             state.health.degraded = true;
             state.health.full_batches = state.health.full_batches.saturating_add(1);
             return TraceSinkStatus::Full;
@@ -317,7 +417,7 @@ impl TraceSink for NativeProfileTraceSink {
         let queued = QueuedBatch {
             session_id: Arc::clone(&active.id),
             generation: active.generation,
-            byte_len,
+            _reservation: reservation,
             batch,
         };
         match self.sender.try_send(WorkerMessage::Batch(queued)) {
@@ -329,13 +429,11 @@ impl TraceSink for NativeProfileTraceSink {
                 TraceSinkStatus::Accepted
             }
             Err(TrySendError::Full(_)) => {
-                self.release(byte_len);
                 state.health.degraded = true;
                 state.health.full_batches = state.health.full_batches.saturating_add(1);
                 TraceSinkStatus::Full
             }
             Err(TrySendError::Disconnected(_)) => {
-                self.release(byte_len);
                 state.worker_closed = true;
                 state.health.degraded = true;
                 state.health.closed_batches = state.health.closed_batches.saturating_add(1);
@@ -352,6 +450,7 @@ struct AdapterInner {
     sink: NativeProfileTraceSink,
     state: Arc<Mutex<SharedState>>,
     closed: Arc<AtomicBool>,
+    worker_completion: Arc<WorkerCompletion>,
     worker: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -359,8 +458,12 @@ impl Drop for AdapterInner {
     fn drop(&mut self) {
         self.closed.store(true, Ordering::Release);
         if let Ok(mut state) = self.state.lock() {
+            let closed_admission = state.active.as_ref().is_some_and(|active| active.accepting);
             if let Some(active) = state.active.as_mut() {
                 active.accepting = false;
+            }
+            if closed_admission {
+                state.advance_lifecycle_epoch();
             }
         }
         let _ = self.sender.send(WorkerMessage::Shutdown);
@@ -406,24 +509,31 @@ impl NativeProfileTraceAdapter {
         let state = Arc::new(Mutex::new(SharedState::default()));
         let reserved_bytes = Arc::new(AtomicUsize::new(0));
         let closed = Arc::new(AtomicBool::new(false));
+        let worker_completion = Arc::new(WorkerCompletion::default());
         let appender: Arc<dyn NativeBatchAppender> = appender;
         let worker = {
             let worker_appender = Arc::clone(&appender);
             let worker_state = Arc::clone(&state);
-            let worker_reserved = Arc::clone(&reserved_bytes);
             let worker_closed = Arc::clone(&closed);
+            let worker_completion = Arc::clone(&worker_completion);
             thread::Builder::new()
                 .name("crystal-profile-writer".to_owned())
                 .spawn(move || {
-                    worker_loop(
-                        receiver,
-                        worker_appender,
-                        worker_state,
-                        worker_reserved,
-                        worker_closed,
-                        max_items,
-                        max_chunk_bytes,
-                    )
+                    let result = catch_unwind(AssertUnwindSafe(|| {
+                        worker_loop(
+                            &receiver,
+                            worker_appender,
+                            worker_state.clone(),
+                            max_items,
+                            max_chunk_bytes,
+                        )
+                    }));
+                    if result.is_err() {
+                        terminalize_worker_panic(&receiver, &worker_state, &worker_closed);
+                    } else {
+                        terminalize_worker_close(&worker_state, &worker_closed);
+                    }
+                    worker_completion.complete();
                 })?
         };
         let sink = NativeProfileTraceSink {
@@ -440,6 +550,7 @@ impl NativeProfileTraceAdapter {
                 sink,
                 state,
                 closed,
+                worker_completion,
                 worker: Mutex::new(Some(worker)),
             }),
         })
@@ -458,6 +569,19 @@ impl NativeProfileTraceAdapter {
             .clone()
     }
 
+    fn terminal_worker_error(&self, session_id: &str) -> NativeProfileTraceError {
+        self.inner.worker_completion.wait();
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .active
+            .as_ref()
+            .filter(|active| active.id.as_ref() == session_id)
+            .and_then(|active| active.failure.clone())
+            .unwrap_or_else(NativeProfileTraceError::closed)
+    }
+
     pub fn start(
         &self,
         session_id: &str,
@@ -467,6 +591,12 @@ impl NativeProfileTraceAdapter {
         if self.inner.closed.load(Ordering::Acquire) {
             return Err(NativeProfileTraceError::closed());
         }
+        let lifecycle_epoch = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lifecycle_epoch;
         match self.inner.appender.active_session_id() {
             Some(active) if active == session_id => {}
             Some(_) => {
@@ -489,6 +619,25 @@ impl NativeProfileTraceAdapter {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.active.is_none()
+            && state
+                .closed_session_id
+                .as_deref()
+                .is_some_and(|closed| closed == session_id)
+        {
+            return Err(NativeProfileTraceError::new(
+                "trace-session-closed",
+                "native trace session has already stopped",
+                false,
+            ));
+        }
+        if state.lifecycle_epoch != lifecycle_epoch {
+            return Err(NativeProfileTraceError::new(
+                "stale-trace-lifecycle",
+                "native trace lifecycle changed during session admission",
+                false,
+            ));
+        }
         match state.active.as_ref() {
             Some(active) if active.id.as_ref() == session_id && active.accepting => {
                 if active.context == context {
@@ -507,19 +656,9 @@ impl NativeProfileTraceAdapter {
                 true,
             )),
             None => {
-                if state
-                    .closed_session_id
-                    .as_deref()
-                    .is_some_and(|closed| closed == session_id)
-                {
-                    return Err(NativeProfileTraceError::new(
-                        "trace-session-closed",
-                        "native trace session has already stopped",
-                        false,
-                    ));
-                }
                 state.next_generation = state.next_generation.saturating_add(1).max(1);
                 let generation = state.next_generation;
+                state.advance_lifecycle_epoch();
                 state.active = Some(ActiveSession {
                     id: Arc::from(session_id),
                     generation,
@@ -530,6 +669,7 @@ impl NativeProfileTraceAdapter {
                     heartbeat: None,
                     failure: None,
                     stop_failed: false,
+                    stop_flight: None,
                 });
                 Ok(())
             }
@@ -617,7 +757,7 @@ impl NativeProfileTraceAdapter {
     }
 
     pub fn stop(&self, session_id: &str) -> Result<(), NativeProfileTraceError> {
-        let (active_id, generation, accepted, allow_retry) = {
+        let admission = {
             let mut state = self
                 .inner
                 .state
@@ -644,34 +784,60 @@ impl NativeProfileTraceAdapter {
                     false,
                 ));
             }
-            active.accepting = false;
-            (
-                Arc::clone(&active.id),
-                active.generation,
-                active.accepted,
-                active.failure.is_some() && active.stop_failed,
-            )
+            let (admission, closed_admission) = if let Some(flight) = &active.stop_flight {
+                (StopAdmission::Follower(Arc::clone(flight)), false)
+            } else {
+                let closed_admission = active.accepting;
+                active.accepting = false;
+                let flight = Arc::new(StopFlight::new());
+                let admission = StopAdmission::Leader {
+                    active_id: Arc::clone(&active.id),
+                    generation: active.generation,
+                    accepted: active.accepted,
+                    allow_retry: active.failure.is_some() && active.stop_failed,
+                    flight: Arc::clone(&flight),
+                };
+                active.stop_flight = Some(flight);
+                (admission, closed_admission)
+            };
+            if closed_admission {
+                state.advance_lifecycle_epoch();
+            }
+            admission
+        };
+        let StopAdmission::Leader {
+            active_id,
+            generation,
+            accepted,
+            allow_retry,
+            flight,
+        } = admission
+        else {
+            let StopAdmission::Follower(flight) = admission else {
+                unreachable!();
+            };
+            return flight.wait();
         };
         let (reply, response) = mpsc::sync_channel(0);
-        self.inner
-            .sender
-            .send(WorkerMessage::Drain {
-                session_id: Arc::clone(&active_id),
-                generation,
-                accepted,
-                allow_retry,
-                reply,
-            })
-            .map_err(|_| NativeProfileTraceError::closed())?;
-        let result = response
-            .recv()
-            .map_err(|_| NativeProfileTraceError::closed())?;
+        let drain_result = match self.inner.sender.send(WorkerMessage::Drain {
+            session_id: Arc::clone(&active_id),
+            generation,
+            accepted,
+            allow_retry,
+            reply,
+        }) {
+            Ok(()) => match response.recv() {
+                Ok(result) => result,
+                Err(_) => Err(self.terminal_worker_error(session_id)),
+            },
+            Err(_) => Err(self.terminal_worker_error(session_id)),
+        };
         let mut state = self
             .inner
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match result {
+        let result = match drain_result {
             Ok(()) => {
                 let matches = state.active.as_ref().is_some_and(|active| {
                     active.id == active_id
@@ -679,25 +845,37 @@ impl NativeProfileTraceAdapter {
                         && active.persisted == accepted
                 });
                 if !matches {
-                    return Err(NativeProfileTraceError::new(
+                    Err(NativeProfileTraceError::new(
                         "native-trace-drain",
                         "native trace drain did not reach its accepted boundary",
                         true,
-                    ));
+                    ))
+                } else {
+                    state.closed_session_id = Some(Arc::clone(&active_id));
+                    state.active = None;
+                    state.advance_lifecycle_epoch();
+                    Ok(())
                 }
-                state.closed_session_id = Some(Arc::clone(&active_id));
-                state.active = None;
-                Ok(())
             }
             Err(error) => {
                 if let Some(active) = state.active.as_mut() {
                     if active.id == active_id && active.generation == generation {
                         active.stop_failed = true;
+                        if active
+                            .stop_flight
+                            .as_ref()
+                            .is_some_and(|current| Arc::ptr_eq(current, &flight))
+                        {
+                            active.stop_flight = None;
+                        }
                     }
                 }
                 Err(error)
             }
-        }
+        };
+        drop(state);
+        flight.complete(result.clone());
+        result
     }
 }
 
@@ -708,12 +886,48 @@ struct PendingPersistence {
     error: NativeProfileTraceError,
 }
 
+fn terminalize_worker_close(state: &Arc<Mutex<SharedState>>, closed: &AtomicBool) {
+    let mut state = state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    state.worker_closed = true;
+    closed.store(true, Ordering::Release);
+}
+
+fn terminalize_worker_panic(
+    receiver: &Receiver<WorkerMessage>,
+    state: &Arc<Mutex<SharedState>>,
+    closed: &AtomicBool,
+) {
+    let error = NativeProfileTraceError::new(
+        "native-trace-worker-panic",
+        "native profile trace worker terminated unexpectedly",
+        false,
+    );
+    let mut state = state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    state.worker_closed = true;
+    state.health.degraded = true;
+    state.health.persistence_failures = state.health.persistence_failures.saturating_add(1);
+    let closed_admission = state.active.as_ref().is_some_and(|active| active.accepting);
+    if let Some(active) = state.active.as_mut() {
+        active.accepting = false;
+        active.failure = Some(error);
+    }
+    if closed_admission {
+        state.advance_lifecycle_epoch();
+    }
+    while let Ok(message) = receiver.try_recv() {
+        drop(message);
+    }
+    closed.store(true, Ordering::Release);
+}
+
 fn worker_loop(
-    receiver: Receiver<WorkerMessage>,
+    receiver: &Receiver<WorkerMessage>,
     appender: Arc<dyn NativeBatchAppender>,
     state: Arc<Mutex<SharedState>>,
-    reserved_bytes: Arc<AtomicUsize>,
-    closed: Arc<AtomicBool>,
     max_items: usize,
     max_chunk_bytes: usize,
 ) {
@@ -735,10 +949,9 @@ fn worker_loop(
                                 false,
                             ),
                         );
-                        release_reservation(&reserved_bytes, queued.byte_len);
                     }
                 } else if let Err(failure) =
-                    persist_batch(queued, &appender, &state, &reserved_bytes, max_chunk_bytes)
+                    persist_batch(queued, &appender, &state, max_chunk_bytes)
                 {
                     pending = Some(failure);
                 }
@@ -753,7 +966,7 @@ fn worker_loop(
                 if allow_retry {
                     if let Some(mut retry) = pending.take() {
                         if retry.error.retryable {
-                            match retry_pending(&mut retry, &appender, &state, &reserved_bytes) {
+                            match retry_pending(&mut retry, &appender, &state) {
                                 Ok(()) => {
                                     clear_worker_failure(&state, &session_id, generation);
                                 }
@@ -767,13 +980,9 @@ fn worker_loop(
                         let Some(queued) = deferred.pop_front() else {
                             break;
                         };
-                        if let Err(failure) = persist_batch(
-                            queued,
-                            &appender,
-                            &state,
-                            &reserved_bytes,
-                            max_chunk_bytes,
-                        ) {
+                        if let Err(failure) =
+                            persist_batch(queued, &appender, &state, max_chunk_bytes)
+                        {
                             pending = Some(failure);
                         }
                     }
@@ -782,33 +991,21 @@ fn worker_loop(
                 let _ = reply.send(result);
             }
             WorkerMessage::Shutdown => {
-                if let Some(pending) = pending.take() {
-                    release_reservation(&reserved_bytes, pending.queued.byte_len);
-                }
-                for queued in deferred.drain(..) {
-                    release_reservation(&reserved_bytes, queued.byte_len);
-                }
+                drop(pending.take());
+                deferred.clear();
                 while let Ok(message) = receiver.try_recv() {
-                    if let WorkerMessage::Batch(queued) = message {
-                        release_reservation(&reserved_bytes, queued.byte_len);
-                    }
+                    drop(message);
                 }
                 break;
             }
         }
     }
-    closed.store(true, Ordering::Release);
-    let mut state = state
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    state.worker_closed = true;
 }
 
 fn persist_batch(
     queued: QueuedBatch,
     appender: &Arc<dyn NativeBatchAppender>,
     state: &Arc<Mutex<SharedState>>,
-    reserved_bytes: &Arc<AtomicUsize>,
     max_chunk_bytes: usize,
 ) -> Result<(), Box<PendingPersistence>> {
     let chunks = match serialize_batch(&queued.session_id, &queued.batch, max_chunk_bytes) {
@@ -833,7 +1030,7 @@ fn persist_batch(
             true,
         ),
     };
-    match retry_pending(&mut pending, appender, state, reserved_bytes) {
+    match retry_pending(&mut pending, appender, state) {
         Ok(()) => Ok(()),
         Err(()) => Err(Box::new(pending)),
     }
@@ -843,7 +1040,6 @@ fn retry_pending(
     pending: &mut PendingPersistence,
     appender: &Arc<dyn NativeBatchAppender>,
     state: &Arc<Mutex<SharedState>>,
-    reserved_bytes: &Arc<AtomicUsize>,
 ) -> Result<(), ()> {
     let Some(chunks) = pending.chunks.as_ref() else {
         return Err(());
@@ -859,7 +1055,6 @@ fn retry_pending(
         }
     }
     mark_persisted(state, &pending.queued);
-    release_reservation(reserved_bytes, pending.queued.byte_len);
     Ok(())
 }
 
@@ -935,11 +1130,6 @@ fn drain_result(
             true,
         ))
     }
-}
-
-fn release_reservation(reserved_bytes: &AtomicUsize, byte_len: usize) {
-    let previous = reserved_bytes.fetch_sub(byte_len, Ordering::AcqRel);
-    debug_assert!(previous >= byte_len);
 }
 
 #[derive(Serialize)]

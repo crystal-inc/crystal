@@ -114,15 +114,16 @@ impl FakeAppender {
 impl NativeBatchAppender for FakeAppender {
     fn active_session_id(&self) -> Option<String> {
         let mut state = self.state.lock().unwrap();
+        let active_session = state.active_session.clone();
         if state.block_active_lookup {
+            state.block_active_lookup = false;
             state.active_lookup_entered = true;
             self.changed.notify_all();
             while !state.active_lookup_released {
                 state = self.changed.wait(state).unwrap();
             }
-            state.block_active_lookup = false;
         }
-        state.active_session.clone()
+        active_session
     }
 
     fn append_native_ndjson(
@@ -138,13 +139,6 @@ impl NativeBatchAppender for FakeAppender {
                 .to_owned(),
         );
         state.attempts.push((session_id.to_owned(), ndjson.clone()));
-        if state.panic_next {
-            state.panic_next = false;
-            state.entered = true;
-            self.changed.notify_all();
-            drop(state);
-            panic!("injected native trace worker panic");
-        }
         if state.blocked {
             state.entered = true;
             self.changed.notify_all();
@@ -152,6 +146,13 @@ impl NativeBatchAppender for FakeAppender {
                 state = self.changed.wait(state).unwrap();
             }
             state.blocked = false;
+        }
+        if state.panic_next {
+            state.panic_next = false;
+            state.entered = true;
+            self.changed.notify_all();
+            drop(state);
+            panic!("injected native trace worker panic");
         }
         if let Some(error) = state.failures.pop_front() {
             return Err(error);
@@ -282,35 +283,58 @@ fn inactive_stopping_and_disconnected_sinks_close_without_waiting() {
 }
 
 #[test]
-fn unexpected_worker_panic_disconnects_the_sink_without_waiting() {
+fn unexpected_worker_panic_terminalizes_state_and_releases_every_reservation() {
     let appender = Arc::new(FakeAppender::active("profile-worker-panic"));
+    appender.block_next_append();
     appender.panic_next_append();
-    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    let batch_bytes = frame_batch(1).byte_len();
+    let adapter = NativeProfileTraceAdapter::with_limits(
+        appender.clone(),
+        2,
+        batch_bytes * 4,
+        32 * 1024 * 1024,
+    )
+    .unwrap();
     adapter.start("profile-worker-panic", context()).unwrap();
     let sink = adapter.sink();
     assert_eq!(sink.try_emit(frame_batch(1)), TraceSinkStatus::Accepted);
     appender.wait_until_append_enters();
+    assert_eq!(sink.try_emit(frame_batch(2)), TraceSinkStatus::Accepted);
+    assert_eq!(sink.try_emit(frame_batch(3)), TraceSinkStatus::Accepted);
+    assert_eq!(sink.reserved_bytes(), batch_bytes * 3);
+    appender.release_append();
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    let mut producer_seq = 2;
     loop {
-        match sink.try_emit(frame_batch(producer_seq)) {
+        match sink.try_emit(frame_batch(4)) {
             TraceSinkStatus::Closed => break,
             TraceSinkStatus::Accepted | TraceSinkStatus::Full => {
                 assert!(
                     std::time::Instant::now() < deadline,
                     "panicked worker did not disconnect its bounded receiver",
                 );
-                producer_seq += 1;
                 std::thread::yield_now();
             }
         }
     }
-    drop(adapter);
-    assert_eq!(
-        sink.try_emit(frame_batch(producer_seq)),
-        TraceSinkStatus::Closed
-    );
+    assert_eq!(sink.reserved_bytes(), 0);
+    let health = adapter.health();
+    assert!(health.degraded);
+    assert_eq!(health.persistence_failures, 1);
+    let stop_error = adapter.stop("profile-worker-panic").unwrap_err();
+    assert_eq!(stop_error.code, "native-trace-worker-panic");
+    assert!(!stop_error.retryable);
+
+    let (drop_done_tx, drop_done_rx) = std::sync::mpsc::sync_channel(0);
+    let dropping = std::thread::spawn(move || {
+        drop(adapter);
+        drop_done_tx.send(()).unwrap();
+    });
+    drop_done_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    dropping.join().unwrap();
+    assert_eq!(sink.try_emit(frame_batch(5)), TraceSinkStatus::Closed);
 }
 
 #[test]
@@ -410,6 +434,147 @@ fn stop_stays_blocked_until_every_preclosure_accepted_batch_is_persisted() {
         })
         .collect::<Vec<_>>();
     assert_eq!(persisted_sequences, accepted_sequences);
+}
+
+#[test]
+fn overlapping_stops_share_one_successful_drain_result() {
+    let appender = Arc::new(FakeAppender::active("profile-stop-flight"));
+    appender.block_next_append();
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-stop-flight", context()).unwrap();
+    let sink = adapter.sink();
+    assert_eq!(sink.try_emit(frame_batch(1)), TraceSinkStatus::Accepted);
+    appender.wait_until_append_enters();
+
+    let (leader_done_tx, leader_done_rx) = std::sync::mpsc::sync_channel(0);
+    let leader_adapter = adapter.clone();
+    let leader = std::thread::spawn(move || {
+        leader_done_tx
+            .send(leader_adapter.stop("profile-stop-flight"))
+            .unwrap();
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match adapter.heartbeat("profile-stop-flight", heartbeat(1, 11)) {
+            Ok(()) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "leading stop did not close admission",
+                );
+                std::thread::yield_now();
+            }
+            Err(error) => {
+                assert_eq!(error.code, "trace-session-stopping");
+                break;
+            }
+        }
+    }
+
+    let (follower_started_tx, follower_started_rx) = std::sync::mpsc::sync_channel(0);
+    let (follower_done_tx, follower_done_rx) = std::sync::mpsc::sync_channel(0);
+    let follower_adapter = adapter.clone();
+    let follower = std::thread::spawn(move || {
+        follower_started_tx.send(()).unwrap();
+        follower_done_tx
+            .send(follower_adapter.stop("profile-stop-flight"))
+            .unwrap();
+    });
+    follower_started_rx.recv().unwrap();
+    assert_eq!(
+        follower_done_rx.recv_timeout(std::time::Duration::from_millis(100)),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+    );
+    assert_eq!(
+        leader_done_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty),
+    );
+
+    appender.release_append();
+    leader_done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    follower_done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    leader.join().unwrap();
+    follower.join().unwrap();
+    assert_eq!(appender.persisted().len(), 1);
+    assert_eq!(adapter.stop("profile-stop-flight"), Ok(()));
+}
+
+#[test]
+fn overlapping_stops_share_failure_before_a_later_retry() {
+    let appender = Arc::new(FakeAppender::active("profile-stop-flight-retry"));
+    appender.block_next_append();
+    appender.fail_next(retryable_failure());
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter
+        .start("profile-stop-flight-retry", context())
+        .unwrap();
+    let sink = adapter.sink();
+    assert_eq!(sink.try_emit(frame_batch(1)), TraceSinkStatus::Accepted);
+    appender.wait_until_append_enters();
+
+    let (leader_done_tx, leader_done_rx) = std::sync::mpsc::sync_channel(0);
+    let leader_adapter = adapter.clone();
+    let leader = std::thread::spawn(move || {
+        leader_done_tx
+            .send(leader_adapter.stop("profile-stop-flight-retry"))
+            .unwrap();
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match adapter.heartbeat("profile-stop-flight-retry", heartbeat(1, 11)) {
+            Ok(()) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "leading stop did not close admission",
+                );
+                std::thread::yield_now();
+            }
+            Err(error) => {
+                assert_eq!(error.code, "trace-session-stopping");
+                break;
+            }
+        }
+    }
+
+    let (follower_started_tx, follower_started_rx) = std::sync::mpsc::sync_channel(0);
+    let (follower_done_tx, follower_done_rx) = std::sync::mpsc::sync_channel(0);
+    let follower_adapter = adapter.clone();
+    let follower = std::thread::spawn(move || {
+        follower_started_tx.send(()).unwrap();
+        follower_done_tx
+            .send(follower_adapter.stop("profile-stop-flight-retry"))
+            .unwrap();
+    });
+    follower_started_rx.recv().unwrap();
+    assert_eq!(
+        follower_done_rx.recv_timeout(std::time::Duration::from_millis(100)),
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout),
+    );
+
+    appender.release_append();
+    let leader_error = leader_done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .unwrap_err();
+    let follower_error = follower_done_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .unwrap_err();
+    leader.join().unwrap();
+    follower.join().unwrap();
+    assert_eq!(leader_error, retryable_failure());
+    assert_eq!(follower_error, leader_error);
+
+    adapter.stop("profile-stop-flight-retry").unwrap();
+    let attempts = appender.attempts();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[0], attempts[1]);
+    assert_eq!(appender.persisted().len(), 1);
 }
 
 #[test]
@@ -813,6 +978,32 @@ fn lifecycle_successful_stop_tombstones_against_an_inflight_delayed_start() {
     appender.set_active_session("profile-after-tombstone");
     adapter.start("profile-after-tombstone", context()).unwrap();
     adapter.stop("profile-after-tombstone").unwrap();
+}
+
+#[test]
+fn lifecycle_epoch_rejects_a_delayed_old_start_after_a_complete_new_session() {
+    let appender = Arc::new(FakeAppender::active("profile-epoch-a"));
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-epoch-a", context()).unwrap();
+    let sink = adapter.sink();
+
+    appender.block_next_active_lookup();
+    let delayed_adapter = adapter.clone();
+    let delayed_start =
+        std::thread::spawn(move || delayed_adapter.start("profile-epoch-a", context()));
+    appender.wait_until_active_lookup_enters();
+
+    adapter.stop("profile-epoch-a").unwrap();
+    appender.set_active_session("profile-epoch-b");
+    adapter.start("profile-epoch-b", context()).unwrap();
+    adapter.stop("profile-epoch-b").unwrap();
+
+    appender.release_active_lookup();
+    let stale = delayed_start.join().unwrap().unwrap_err();
+    assert_eq!(stale.code, "stale-trace-lifecycle");
+    assert!(!stale.retryable);
+    assert_eq!(sink.try_emit(frame_batch(93)), TraceSinkStatus::Closed);
+    assert_eq!(adapter.stop("profile-epoch-b"), Ok(()));
 }
 
 #[test]
