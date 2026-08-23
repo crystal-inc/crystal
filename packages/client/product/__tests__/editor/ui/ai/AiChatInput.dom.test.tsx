@@ -2,14 +2,37 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { AiAttachmentRef } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { AiChatInput } from '@/features/editor/ui/ai';
+
+const ATTACHMENTS: readonly AiAttachmentRef[] = [
+  {
+    id: 'attachment-image',
+    path: '/Users/test/Desktop/hero.png',
+    name: 'hero.png',
+    kind: 'image',
+    previewUrl: 'asset://hero',
+  },
+  {
+    id: 'attachment-file',
+    path: '/Users/test/Desktop/brief.md',
+    name: 'brief.md',
+    kind: 'file',
+  },
+];
 
 function Harness({
   onSubmit,
   disabled = false,
+  attachments = [],
+  onAddAttachments,
+  onRemoveAttachment,
 }: {
   onSubmit: (value: string) => void;
   disabled?: boolean;
+  attachments?: readonly AiAttachmentRef[];
+  onAddAttachments?: () => void;
+  onRemoveAttachment?: (attachmentId: string) => void;
 }) {
   const [value, setValue] = useState('');
 
@@ -24,6 +47,9 @@ function Harness({
       }}
       disabled={disabled}
       autoFocus
+      attachments={attachments}
+      onAddAttachments={onAddAttachments}
+      onRemoveAttachment={onRemoveAttachment}
     />
   );
 }
@@ -39,6 +65,56 @@ describe('AiChatInput', () => {
     expect(prompt.classList.contains('focus-within:ring-primary/30')).toBe(
       true,
     );
+  });
+
+  it('shows attachment previews and forwards their composer actions', async () => {
+    const user = userEvent.setup();
+    const onAddAttachments = vi.fn();
+    const onRemoveAttachment = vi.fn();
+    render(
+      <Harness
+        onSubmit={vi.fn()}
+        attachments={ATTACHMENTS}
+        onAddAttachments={onAddAttachments}
+        onRemoveAttachment={onRemoveAttachment}
+      />,
+    );
+
+    expect(
+      screen.getByRole<HTMLImageElement>('img', { name: 'hero.png' }).src,
+    ).toBe('asset://hero');
+    expect(screen.getByText('brief.md')).toBeTruthy();
+    expect(
+      screen
+        .getByRole('region', { name: 'AI prompt' })
+        .classList.contains('h-[164px]'),
+    ).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Remove hero.png' }));
+    expect(onRemoveAttachment).toHaveBeenCalledWith('attachment-image');
+
+    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+    expect(onAddAttachments).toHaveBeenCalledOnce();
+  });
+
+  it('hides the picker and disables Send when attachments are the only content', () => {
+    render(<Harness onSubmit={vi.fn()} attachments={ATTACHMENTS} />);
+
+    expect(
+      screen.queryByRole('button', { name: 'Add attachments' }),
+    ).toBeNull();
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
+  });
+
+  it('falls back to an image-file indicator when a preview cannot load', () => {
+    render(<Harness onSubmit={vi.fn()} attachments={ATTACHMENTS} />);
+
+    fireEvent.error(screen.getByRole('img', { name: 'hero.png' }));
+
+    expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
+    expect(screen.getByLabelText('Image file hero.png')).toBeTruthy();
   });
 
   it('submits a trimmed prompt with Enter and lets the owner clear it', async () => {
