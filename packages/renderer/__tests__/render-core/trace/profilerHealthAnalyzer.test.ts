@@ -307,6 +307,107 @@ describe('analyzeProfilerHealth', () => {
     ).toBeUndefined();
   });
 
+  it('requires a positive matching incident identity for watchdog health corroboration', () => {
+    const missingIdentity = findings([
+      v2(2, 1, { kind: 'frame-summary', nativeFrameId: 7, siteId: 6 }),
+      v2(3, 1, {
+        kind: 'incident-start',
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+      v2(3, 2, {
+        kind: 'profiler-health',
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+    ]);
+    const mismatchedIdentity = findings([
+      v2(2, 1, { kind: 'frame-summary', nativeFrameId: 7, siteId: 6 }),
+      v2(3, 1, {
+        kind: 'incident-start',
+        incidentId: 20,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+      v2(3, 2, {
+        kind: 'profiler-health',
+        incidentId: 21,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+    ]);
+
+    expect(
+      finding(missingIdentity, 'profiler.heartbeat-missing'),
+    ).toMatchObject({
+      confidence: 'unverifiable',
+      incidentId: null,
+      missingEvidence: ['incident-identity', 'watchdog-profiler-health'],
+      evidenceRefs: [
+        { producerId: 3, producerSeq: 1 },
+        { producerId: 2, producerSeq: 1 },
+      ],
+    });
+    expect(
+      finding(mismatchedIdentity, 'profiler.heartbeat-missing'),
+    ).toMatchObject({
+      confidence: 'suspected',
+      incidentId: 20,
+      missingEvidence: ['watchdog-profiler-health'],
+      evidenceRefs: [
+        { producerId: 3, producerSeq: 1 },
+        { producerId: 2, producerSeq: 1 },
+      ],
+    });
+  });
+
+  it('coalesces duplicate watchdog starts for one incident with ordered unique evidence', () => {
+    const result = findings([
+      v2(2, 1, { kind: 'frame-summary', nativeFrameId: 7, siteId: 6 }),
+      v2(3, 1, {
+        kind: 'incident-start',
+        incidentId: 30,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+      v2(3, 2, {
+        kind: 'incident-start',
+        incidentId: 30,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+      v2(3, 3, {
+        kind: 'profiler-health',
+        incidentId: 30,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+      v2(3, 4, {
+        kind: 'incident-stop',
+        incidentId: 30,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+    ]);
+    const heartbeat = result.filter(
+      (candidate) => candidate.id === 'profiler.heartbeat-missing',
+    );
+
+    expect(heartbeat).toHaveLength(1);
+    expect(heartbeat[0]).toMatchObject({
+      confidence: 'high-confidence',
+      incidentId: 30,
+      missingEvidence: [],
+      evidenceRefs: [
+        { producerId: 3, producerSeq: 1 },
+        { producerId: 3, producerSeq: 2 },
+        { producerId: 2, producerSeq: 1 },
+        { producerId: 3, producerSeq: 3 },
+        { producerId: 3, producerSeq: 4 },
+      ],
+    });
+  });
+
   it('reports explicit unsupported evidence with generated sites only', () => {
     const result = findings([
       v2(3, 1, {
