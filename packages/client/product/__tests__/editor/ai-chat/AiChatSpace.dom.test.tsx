@@ -45,6 +45,7 @@ function Harness({
 
   return (
     <AiChatSpace
+      agentRun={undefined}
       draft={draft}
       task={task}
       availableModels={AVAILABLE_MODELS}
@@ -99,6 +100,10 @@ afterEach(cleanup);
 describe('AiChatSpace', () => {
   it('opens one streamed native child in the existing pane and preserves the root draft', async () => {
     const user = userEvent.setup();
+    let completeChild!: () => void;
+    const childMayComplete = new Promise<void>((resolve) => {
+      completeChild = resolve;
+    });
     const openRun = vi.fn(async () => ({
       async *[Symbol.asyncIterator]() {
         yield { kind: 'run.opened', runId: 'run-1', rootNodeId: 'node-root' };
@@ -148,9 +153,10 @@ describe('AiChatSpace', () => {
             id: 'item-delegation',
             childNodeIds: ['node-child'],
             label: 'Delegated to Researcher',
-            status: 'completed',
+            status: 'in-progress',
           },
         };
+        await childMayComplete;
         yield {
           kind: 'transcript.upserted',
           runId: 'run-1',
@@ -197,11 +203,24 @@ describe('AiChatSpace', () => {
           turnId: 'turn-child',
           outcome: 'completed',
         };
+        yield {
+          kind: 'transcript.upserted',
+          runId: 'run-1',
+          nodeId: 'node-root',
+          turnId: 'turn-root',
+          phase: 'final',
+          item: {
+            kind: 'delegation',
+            id: 'item-delegation',
+            childNodeIds: ['node-child'],
+            label: 'Delegated to Researcher',
+            status: 'completed',
+          },
+        };
         yield { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' };
       },
     }));
     const run = createLiveAgentRun({
-      workingDirectory: '/workspace',
       transport: { openRun },
     });
     render(<LiveRunHarness run={run} />);
@@ -216,8 +235,12 @@ describe('AiChatSpace', () => {
     expect(openRun).toHaveBeenCalledWith({
       model: 'claude-sonnet',
       prompt: 'Start native work',
-      workingDirectory: '/workspace',
     }, expect.any(AbortSignal));
+    expect(within(delegation.parentElement!).getByText('In progress')).toBeTruthy();
+    completeChild();
+    await waitFor(() =>
+      expect(within(delegation.parentElement!).getByText('Completed')).toBeTruthy(),
+    );
     const rootLog = screen.getByRole('log', { name: 'Conversation' });
     expect(rootLog.textContent).toMatch(
       /Root before delegation.*Delegated to Researcher.*Root after delegation/,
@@ -248,9 +271,11 @@ describe('AiChatSpace', () => {
   it('records the prompt and starts exactly one Frontier draft', async () => {
     const user = userEvent.setup();
     const start = vi.fn(() => true);
+    const startAgentRun = vi.fn(() => true);
     const onRecordPrompt = vi.fn();
     render(
       <AiChatSpace
+        agentRun={{ state: { kind: 'idle' }, start: startAgentRun }}
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
@@ -274,6 +299,7 @@ describe('AiChatSpace', () => {
     expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page');
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith('A pricing page', 'claude-sonnet');
+    expect(startAgentRun).not.toHaveBeenCalled();
   });
 
   it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {
@@ -287,6 +313,7 @@ describe('AiChatSpace', () => {
       .mockImplementation(() => 1);
     render(
       <AiChatSpace
+        agentRun={undefined}
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}

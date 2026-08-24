@@ -13,10 +13,10 @@ export interface AiChatSpaceProps {
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
   onRecordPrompt(content: string): void;
-  readonly agentRun?: Readonly<{
+  readonly agentRun: Readonly<{
     state: LiveAgentRunState;
     start(prompt: string, model: string): boolean;
-  }>;
+  }> | undefined;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
    * route answers 403 outside development, so a production surface that offered generation would be
@@ -77,11 +77,11 @@ export function AiChatSpace({
   const transcriptItems = selectedNode?.transcript ?? legacyItems;
 
   const handleSubmit = (content: string) => {
-    const accepted = agentRun
-      ? agentRun.start(content, task.selectedModel)
-      : (draft?.start(content, task.selectedModel) ?? true);
+    const accepted = draft
+      ? draft.start(content, task.selectedModel)
+      : (agentRun?.start(content, task.selectedModel) ?? true);
     if (!accepted) return;
-    if (!agentRun) onRecordPrompt(content);
+    if (draft || !agentRun) onRecordPrompt(content);
     setValue('');
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView?.({ block: 'end' });

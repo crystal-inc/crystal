@@ -94,12 +94,15 @@ describe('public live agent run stream', () => {
     expect(OpenAgentRunInputSchema.parse({
       model: 'claude-sonnet',
       prompt: 'Inspect the toolbar',
-      workingDirectory: '/workspace',
     })).toEqual({
       model: 'claude-sonnet',
       prompt: 'Inspect the toolbar',
-      workingDirectory: '/workspace',
     })
+    expect(OpenAgentRunInputSchema.safeParse({
+      model: 'claude-sonnet',
+      prompt: 'Inspect the toolbar',
+      workingDirectory: '/client-controlled-path',
+    }).success).toBe(false)
   })
 
   it('does not expose provider identities or records', () => {

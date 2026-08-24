@@ -105,6 +105,7 @@ function Harness({
       {activeTask ? (
         <AiChatSpace
           key={activeTask.id}
+          agentRun={undefined}
           task={activeTask}
           availableModels={MODELS}
           onSelectModel={(model) =>

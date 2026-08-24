@@ -44,11 +44,11 @@ export interface LiveAgentRun {
   getState(): LiveAgentRunState;
   subscribe(listener: () => void): () => void;
   start(prompt: string, model: string): boolean;
+  dispose(): void;
 }
 
 export interface CreateLiveAgentRunInput {
   readonly transport?: AgentRunTransport;
-  readonly workingDirectory: string;
 }
 
 const IDLE = Object.freeze({ kind: 'idle' as const });
@@ -148,6 +148,7 @@ export function createLiveAgentRun(
   const transport = input.transport ?? rpcTransport();
   const listeners = new Set<() => void>();
   let state: LiveAgentRunState = IDLE;
+  let activeController: AbortController | null = null;
 
   const setState = (next: LiveAgentRunState): void => {
     state = next;
@@ -179,9 +180,13 @@ export function createLiveAgentRun(
               projection,
             });
           }
+          return;
         } else {
           setState({ kind: 'running', projection });
         }
+      }
+      if (!controller.signal.aborted && state.kind === 'running') {
+        setState({ kind: 'failed', projection: projectionFrom(state) });
       }
     } catch {
       if (!controller.signal.aborted) {
@@ -204,11 +209,16 @@ export function createLiveAgentRun(
         {
           model,
           prompt,
-          workingDirectory: input.workingDirectory,
         },
         controller,
       );
+      activeController = controller;
       return true;
+    },
+    dispose() {
+      activeController?.abort();
+      activeController = null;
+      setState(IDLE);
     },
   };
 }
