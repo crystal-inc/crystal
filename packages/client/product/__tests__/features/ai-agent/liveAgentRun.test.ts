@@ -341,6 +341,53 @@ describe('createLiveAgentRun', () => {
     });
   });
 
+  it('accepts the first terminal of a new turn after stale reopen activity', async () => {
+    const events: readonly AgentRunEvent[] = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
+      node('root', null),
+      {
+        kind: 'turn.terminal',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-a',
+        outcome: 'completed',
+      },
+      {
+        kind: 'node.status.changed',
+        runId: 'run-1',
+        nodeId: 'root',
+        status: 'running',
+      },
+      {
+        kind: 'transcript.upserted',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-a',
+        phase: 'optimistic',
+        item: { kind: 'message', id: 'stale-a', role: 'assistant', content: 'A' },
+      },
+      { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
+      {
+        kind: 'turn.terminal',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-b',
+        outcome: 'interrupted',
+      },
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Accept terminal B', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'terminal',
+      projection: { nodes: { root: { status: 'interrupted' } } },
+    });
+  });
+
   it('preserves the projection when run.opened is delivered repeatedly', async () => {
     const opened: AgentRunEvent = {
       kind: 'run.opened',

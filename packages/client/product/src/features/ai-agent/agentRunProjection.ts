@@ -170,9 +170,17 @@ export function createAgentRunProjector(): AgentRunProjector {
       return;
     }
     if (event.kind === 'turn.terminal') {
-      terminalTurns.add(turnKey(event.nodeId, event.turnId));
+      const key = turnKey(event.nodeId, event.turnId);
+      const alreadyTerminal = terminalTurns.has(key);
+      terminalTurns.add(key);
       const currentTurnId = currentTurnByNode.get(event.nodeId);
-      if (currentTurnId !== undefined && currentTurnId !== event.turnId) return;
+      if (
+        alreadyTerminal &&
+        currentTurnId !== undefined &&
+        currentTurnId !== event.turnId
+      ) {
+        return;
+      }
       currentTurnByNode.set(event.nodeId, event.turnId);
       const status = statusFromTurn(event.outcome);
       if (node.status !== status) replaceNode({ ...node, status });
