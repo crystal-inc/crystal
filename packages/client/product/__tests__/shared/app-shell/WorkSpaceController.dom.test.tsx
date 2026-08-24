@@ -32,6 +32,9 @@ function Harness() {
       >
         Overgrow
       </button>
+      <button type='button' onClick={panel.actions.reset}>
+        Reset
+      </button>
     </>
   );
 }
@@ -72,5 +75,23 @@ describe('useAppShellWorkSpaceController', () => {
     expect(screen.getByText('true').getAttribute('data-width')).toBe(
       String(WORK_SPACE_MAX_WIDTH),
     );
+  });
+
+  it('restores the mounted panel to its closed default-width baseline', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'Toggle' }));
+    await user.click(screen.getByRole('button', { name: 'Overgrow' }));
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+
+    const readout = screen.getByText('true');
+    expect(readout.getAttribute('data-width')).toBe(
+      String(WORK_SPACE_DEFAULT_WIDTH),
+    );
+    expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBe(
+      'true',
+    );
+    expect(localStorage.getItem('editor:panel:workSpace:width')).toBe('420');
   });
 });

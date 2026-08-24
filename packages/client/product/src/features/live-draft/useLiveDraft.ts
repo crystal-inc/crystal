@@ -1,4 +1,4 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import {
   createLiveDraftRun,
@@ -31,13 +31,20 @@ export function useLiveDraft(
   start: (prompt: string, model: string) => boolean;
   finish: () => void;
   cancel: () => void;
+  cancelOwnedBy: (taskId: string) => void;
+  reset: () => Promise<void>;
 }> {
   const [run] = useState<LiveDraftRunV1>(() =>
     createLiveDraftRun(dependencies),
   );
   const [ownerTaskId, setOwnerTaskId] = useState<string | null>(null);
+  const ownerTaskIdRef = useRef<string | null>(null);
 
-  const runState = useSyncExternalStore(run.subscribe, run.getState, run.getState);
+  const runState = useSyncExternalStore(
+    run.subscribe,
+    run.getState,
+    run.getState,
+  );
 
   // The run holds an in-flight stream and an overlay projection; both are external to React and
   // both must be released when the surface goes away.
@@ -46,6 +53,7 @@ export function useLiveDraft(
   const start = useCallback(
     (prompt: string, model: string) => {
       if (taskId === null || !run.start(prompt, model)) return false;
+      ownerTaskIdRef.current = taskId;
       setOwnerTaskId(taskId);
       return true;
     },
@@ -53,11 +61,27 @@ export function useLiveDraft(
   );
   const finish = useCallback(() => run.finish(), [run]);
   const cancel = useCallback(() => run.cancel(), [run]);
+  const cancelOwnedBy = useCallback(
+    (removedTaskId: string) => {
+      if (ownerTaskIdRef.current !== removedTaskId) return;
+      ownerTaskIdRef.current = null;
+      setOwnerTaskId(null);
+      run.cancel();
+    },
+    [run],
+  );
+  const reset = useCallback(async () => {
+    await run.reset();
+    ownerTaskIdRef.current = null;
+    setOwnerTaskId(null);
+  }, [run]);
 
   return {
     state: ownerTaskId === taskId ? runState : ({ kind: 'idle' } as const),
     start,
     finish,
     cancel,
+    cancelOwnedBy,
+    reset,
   };
 }

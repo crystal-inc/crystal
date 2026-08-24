@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -9,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { resetCurrentEditorTransientState } from '@/features/editor/lifecycle/useEditorTransientStateReset';
 
 const bootstrap = vi.hoisted(() => ({
   current: {
@@ -405,4 +407,35 @@ describe('editor work space', () => {
     expect(screen.getByText('Keep this message')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
+
+  it.each([
+    ['Tokens', 'Tokens'],
+    ['AI chat', 'New task'],
+  ] as const)(
+    'resets an open %s workspace in the mounted editor',
+    async (_surface, openControl) => {
+      const user = userEvent.setup();
+      render(<PrimaryLayout workspaceId='workspace-1' />);
+
+      await user.click(screen.getByRole('button', { name: openControl }));
+      const region = screen.getByRole('region', { name: _surface });
+      within(region).getByRole('separator', { name: 'Resize panel' }).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(region.style.width).toBe('428px');
+
+      await act(async () => {
+        await resetCurrentEditorTransientState();
+      });
+
+      expect(screen.queryByRole('region', { name: _surface })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Untitled task' }),
+      ).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Tokens' }));
+      expect(screen.getByRole('region', { name: 'Tokens' }).style.width).toBe(
+        '420px',
+      );
+    },
+  );
 });

@@ -30,6 +30,7 @@ export interface WorkSpaceValue {
   selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string): void;
   recordPrompt(taskId: string, content: string): void;
+  reset(): void;
 }
 
 interface WorkSpacePanelControls {
@@ -165,6 +166,11 @@ export function useWorkSpaceValue({
     [tasks, appendMessage],
   );
 
+  const reset = useCallback(() => {
+    setTasks([]);
+    setView({ kind: 'tokens' });
+  }, []);
+
   return useMemo(
     () => ({
       open,
@@ -179,6 +185,7 @@ export function useWorkSpaceValue({
       selectTaskModel,
       removeTask,
       recordPrompt,
+      reset,
     }),
     [
       open,
@@ -193,6 +200,7 @@ export function useWorkSpaceValue({
       selectTaskModel,
       removeTask,
       recordPrompt,
+      reset,
     ],
   );
 }
