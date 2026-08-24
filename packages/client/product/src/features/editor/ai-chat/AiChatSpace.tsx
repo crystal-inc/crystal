@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
-import type { AgentModelSummary } from '@repo/api-contracts';
+import type { AgentModelSummary, AgentTranscriptItem } from '@repo/api-contracts';
 import { Select } from '@repo/ui-kit/inputs/Select';
+import { ArrowLeft } from '@repo/ui-kit/icons';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import type { LiveAgentRunState } from '@/features/ai-agent/liveAgentRun';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
@@ -11,6 +13,10 @@ export interface AiChatSpaceProps {
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
   onRecordPrompt(content: string): void;
+  readonly agentRun?: Readonly<{
+    state: LiveAgentRunState;
+    start(prompt: string, model: string): boolean;
+  }>;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
    * route answers 403 outside development, so a production surface that offered generation would be
@@ -33,21 +39,49 @@ export function AiChatSpace({
   availableModels,
   onSelectModel,
   onRecordPrompt,
+  agentRun,
   draft,
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const submissionDisabled =
+  const draftSubmissionDisabled =
     draft?.state.kind === 'drafting' || draft?.state.kind === 'ready';
+  const projection =
+    agentRun?.state.kind === 'running' ||
+    agentRun?.state.kind === 'terminal' ||
+    agentRun?.state.kind === 'failed'
+      ? agentRun.state.projection
+      : null;
+  const rootNode = projection?.nodes[projection.rootNodeId];
+  const selectedNode =
+    projection?.nodes[selectedNodeId ?? projection.rootNodeId] ?? rootNode;
+  const parentNode = selectedNode?.parentId
+    ? projection?.nodes[selectedNode.parentId]
+    : undefined;
+  const childSelected = parentNode !== undefined;
+  const runStarted = agentRun !== undefined && agentRun.state.kind !== 'idle';
   const modelSelectionDisabled =
     availableModels.length === 0 ||
     task.messages.length > 0 ||
-    submissionDisabled;
+    draftSubmissionDisabled ||
+    runStarted;
+  const legacyItems: readonly AgentTranscriptItem[] = task.messages.map(
+    (message) => ({
+      kind: 'message',
+      id: message.id,
+      role: message.role,
+      content: message.content,
+    }),
+  );
+  const transcriptItems = selectedNode?.transcript ?? legacyItems;
 
   const handleSubmit = (content: string) => {
-    const accepted = draft?.start(content, task.selectedModel) ?? true;
+    const accepted = agentRun
+      ? agentRun.start(content, task.selectedModel)
+      : (draft?.start(content, task.selectedModel) ?? true);
     if (!accepted) return;
-    onRecordPrompt(content);
+    if (!agentRun) onRecordPrompt(content);
     setValue('');
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView?.({ block: 'end' });
@@ -56,8 +90,28 @@ export function AiChatSpace({
 
   return (
     <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
-      <AiChatTranscript messages={task.messages} endRef={bottomRef} />
+      <AiChatTranscript
+        items={transcriptItems}
+        nodeLabel={(nodeId) => projection?.nodes[nodeId]?.label ?? 'Agent'}
+        onOpenNode={setSelectedNodeId}
+        endRef={bottomRef}
+      />
       <div className='shrink-0 px-3 pb-3 pt-2'>
+        {parentNode ? (
+          <button
+            type='button'
+            className='mb-2 flex items-center gap-1 text-title text-foreground-secondary'
+            aria-label={`Back to ${parentNode.label}`}
+            onClick={() =>
+              setSelectedNodeId(
+                parentNode.id === projection?.rootNodeId ? null : parentNode.id,
+              )
+            }
+          >
+            <ArrowLeft aria-hidden='true' size={14} />
+            {parentNode.label}
+          </button>
+        ) : null}
         {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
             reference live, so the status UI would ship to production even though it
             could never render. As a build-time constant the branch is unreachable
@@ -89,7 +143,8 @@ export function AiChatSpace({
           value={value}
           onValueChange={setValue}
           onSubmit={handleSubmit}
-          disabled={submissionDisabled}
+          disabled={draftSubmissionDisabled || childSelected}
+          sendDisabled={runStarted}
           autoFocus
         />
       </div>

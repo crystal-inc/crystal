@@ -1,4 +1,4 @@
-import { oc } from '@orpc/contract'
+import { eventIterator, oc } from '@orpc/contract'
 import { z } from 'zod'
 
 export const AgentModelSummarySchema = z
@@ -10,6 +10,144 @@ export const AgentModelSummarySchema = z
 
 export type AgentModelSummary = z.infer<typeof AgentModelSummarySchema>
 
+const CrystalIdentitySchema = z.string().min(1)
+
+export const AgentNodeStatusSchema = z.enum([
+  'pending',
+  'running',
+  'completed',
+  'failed',
+  'interrupted',
+  'closed',
+  'needs-attention',
+])
+
+export const AgentNodeSchema = z
+  .object({
+    id: CrystalIdentitySchema,
+    parentId: CrystalIdentitySchema.nullable(),
+    label: z.string().min(1),
+    status: AgentNodeStatusSchema,
+    capabilities: z
+      .object({
+        directInput: z.boolean(),
+      })
+      .strict(),
+  })
+  .strict()
+
+const AgentMessageItemSchema = z
+  .object({
+    kind: z.literal('message'),
+    id: CrystalIdentitySchema,
+    role: z.enum(['user', 'assistant']),
+    content: z.string(),
+  })
+  .strict()
+
+const AgentDelegationItemSchema = z
+  .object({
+    kind: z.literal('delegation'),
+    id: CrystalIdentitySchema,
+    childNodeIds: z.array(CrystalIdentitySchema).min(1).readonly(),
+    label: z.string().min(1),
+    status: z.enum(['in-progress', 'completed', 'failed']),
+  })
+  .strict()
+
+const AgentActivityItemSchema = z
+  .object({
+    kind: z.literal('activity'),
+    id: CrystalIdentitySchema,
+    label: z.string().min(1),
+    status: z.enum(['in-progress', 'completed', 'failed']),
+  })
+  .strict()
+
+export const AgentTranscriptItemSchema = z.discriminatedUnion('kind', [
+  AgentMessageItemSchema,
+  AgentDelegationItemSchema,
+  AgentActivityItemSchema,
+])
+
+export const AgentRunEventSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('run.opened'),
+      runId: CrystalIdentitySchema,
+      rootNodeId: CrystalIdentitySchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('agent.discovered'),
+      runId: CrystalIdentitySchema,
+      node: AgentNodeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('node.status.changed'),
+      runId: CrystalIdentitySchema,
+      nodeId: CrystalIdentitySchema,
+      status: AgentNodeStatusSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('transcript.upserted'),
+      runId: CrystalIdentitySchema,
+      nodeId: CrystalIdentitySchema,
+      turnId: CrystalIdentitySchema,
+      phase: z.enum(['optimistic', 'final']),
+      item: AgentTranscriptItemSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('turn.terminal'),
+      runId: CrystalIdentitySchema,
+      nodeId: CrystalIdentitySchema,
+      turnId: CrystalIdentitySchema,
+      outcome: z.enum(['completed', 'failed', 'interrupted']),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('run.terminal'),
+      runId: CrystalIdentitySchema,
+      outcome: z.enum(['completed', 'failed', 'interrupted']),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('diagnostic'),
+      runId: CrystalIdentitySchema,
+      level: z.enum(['info', 'warning', 'error']),
+      code: z.string().min(1),
+      message: z.string().min(1),
+    })
+    .strict(),
+])
+
+export type AgentNodeStatus = z.infer<typeof AgentNodeStatusSchema>
+export type AgentNode = z.infer<typeof AgentNodeSchema>
+export type AgentTranscriptItem = z.infer<typeof AgentTranscriptItemSchema>
+export type AgentRunEvent = z.infer<typeof AgentRunEventSchema>
+
+export const OpenAgentRunInputSchema = z
+  .object({
+    model: z.string().min(1),
+    prompt: z.string().trim().min(1),
+    workingDirectory: z.string().min(1),
+  })
+  .strict()
+
+export type OpenAgentRunInput = z.infer<typeof OpenAgentRunInputSchema>
+
 export const aiContract = {
   listModels: oc.output(z.array(AgentModelSummarySchema)),
+  openRun: oc
+    .input(OpenAgentRunInputSchema)
+    .output(eventIterator(AgentRunEventSchema)),
 }

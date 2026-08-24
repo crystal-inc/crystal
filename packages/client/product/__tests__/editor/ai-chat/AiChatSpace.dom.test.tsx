@@ -1,10 +1,14 @@
-import { useState } from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { useState, useSyncExternalStore } from 'react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import type { LiveDraftStateV1 } from '@/features/live-draft';
+import {
+  createLiveAgentRun,
+  type LiveAgentRun,
+} from '@/features/ai-agent/liveAgentRun';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -77,9 +81,170 @@ function HeaderHarness() {
   );
 }
 
+function LiveRunHarness({ run }: Readonly<{ run: LiveAgentRun }>) {
+  const state = useSyncExternalStore(run.subscribe, run.getState);
+  return (
+    <AiChatSpace
+      task={INITIAL_TASK}
+      availableModels={AVAILABLE_MODELS}
+      onSelectModel={vi.fn()}
+      onRecordPrompt={vi.fn()}
+      agentRun={{ state, start: run.start }}
+    />
+  );
+}
+
 afterEach(cleanup);
 
 describe('AiChatSpace', () => {
+  it('opens one streamed native child in the existing pane and preserves the root draft', async () => {
+    const user = userEvent.setup();
+    const openRun = vi.fn(async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { kind: 'run.opened', runId: 'run-1', rootNodeId: 'node-root' };
+        yield {
+          kind: 'agent.discovered',
+          runId: 'run-1',
+          node: {
+            id: 'node-root',
+            parentId: null,
+            label: 'Main agent',
+            status: 'running',
+            capabilities: { directInput: true },
+          },
+        };
+        yield {
+          kind: 'transcript.upserted',
+          runId: 'run-1',
+          nodeId: 'node-root',
+          turnId: 'turn-root',
+          phase: 'final',
+          item: {
+            kind: 'message',
+            id: 'item-root-before',
+            role: 'assistant',
+            content: 'Root before delegation',
+          },
+        };
+        yield {
+          kind: 'agent.discovered',
+          runId: 'run-1',
+          node: {
+            id: 'node-child',
+            parentId: 'node-root',
+            label: 'Researcher',
+            status: 'running',
+            capabilities: { directInput: false },
+          },
+        };
+        yield {
+          kind: 'transcript.upserted',
+          runId: 'run-1',
+          nodeId: 'node-root',
+          turnId: 'turn-root',
+          phase: 'final',
+          item: {
+            kind: 'delegation',
+            id: 'item-delegation',
+            childNodeIds: ['node-child'],
+            label: 'Delegated to Researcher',
+            status: 'completed',
+          },
+        };
+        yield {
+          kind: 'transcript.upserted',
+          runId: 'run-1',
+          nodeId: 'node-root',
+          turnId: 'turn-root',
+          phase: 'final',
+          item: {
+            kind: 'message',
+            id: 'item-root-after',
+            role: 'assistant',
+            content: 'Root after delegation',
+          },
+        };
+        yield {
+          kind: 'transcript.upserted',
+          runId: 'run-1',
+          nodeId: 'node-child',
+          turnId: 'turn-child',
+          phase: 'final',
+          item: {
+            kind: 'message',
+            id: 'item-child-output',
+            role: 'assistant',
+            content: 'Child-only terminal output',
+          },
+        };
+        yield {
+          kind: 'transcript.upserted',
+          runId: 'run-1',
+          nodeId: 'node-child',
+          turnId: 'turn-child',
+          phase: 'final',
+          item: {
+            kind: 'activity',
+            id: 'item-child-activity',
+            label: 'Inspected toolbar files',
+            status: 'completed',
+          },
+        };
+        yield {
+          kind: 'turn.terminal',
+          runId: 'run-1',
+          nodeId: 'node-child',
+          turnId: 'turn-child',
+          outcome: 'completed',
+        };
+        yield { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' };
+      },
+    }));
+    const run = createLiveAgentRun({
+      workingDirectory: '/workspace',
+      transport: { openRun },
+    });
+    render(<LiveRunHarness run={run} />);
+
+    await user.clear(screen.getByRole('textbox', { name: 'Ask AI' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Start native work');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const delegation = await screen.findByRole('button', {
+      name: 'Open Researcher',
+    });
+    expect(openRun).toHaveBeenCalledWith({
+      model: 'claude-sonnet',
+      prompt: 'Start native work',
+      workingDirectory: '/workspace',
+    }, expect.any(AbortSignal));
+    const rootLog = screen.getByRole('log', { name: 'Conversation' });
+    expect(rootLog.textContent).toMatch(
+      /Root before delegation.*Delegated to Researcher.*Root after delegation/,
+    );
+    expect(rootLog.textContent).not.toContain('Child-only terminal output');
+
+    const composer = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    await waitFor(() => expect(composer.disabled).toBe(false));
+    await user.type(composer, 'Unsent root follow-up');
+    await user.click(delegation);
+
+    expect(screen.getByRole('log', { name: 'Conversation' }).textContent).toContain(
+      'Child-only terminal output',
+    );
+    expect(screen.getByText('Inspected toolbar files')).toBeTruthy();
+    expect(composer.disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Back to Main agent' }));
+    expect(screen.getByRole('log', { name: 'Conversation' }).textContent).not.toContain(
+      'Child-only terminal output',
+    );
+    expect(composer.value).toBe('Unsent root follow-up');
+  });
+
   it('records the prompt and starts exactly one Frontier draft', async () => {
     const user = userEvent.setup();
     const start = vi.fn(() => true);
