@@ -23,7 +23,7 @@ const TRACE_SITE_RUNTIME_CLOSED_DEGRADED: u16 = 17;
 use render_core::trace::{
     DrainTraceSink, NativeTraceRuntime, NativeTraceWatchdog, NumericSample, TraceBatch,
     TraceBatchError, TraceClock, TraceRecord, TraceRecorderConfig, TraceRef, TraceSink,
-    TraceSinkStatus, WatchdogHeartbeat, WatchdogTickOutcome,
+    TraceSinkStatus, WatchdogError, WatchdogHeartbeat, WatchdogTickOutcome,
 };
 
 #[derive(Default)]
@@ -960,6 +960,77 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
         record.record_kind_id == TRACE_RECORD_KIND_PROFILER_HEALTH
             && record.reason_id == TRACE_REASON_SINK_DEGRADED
     }));
+}
+
+#[test]
+fn runtime_recomputes_retry_after_light_expiry_before_accepting_loss_evidence() {
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+    ]));
+    let mut runtime = NativeTraceRuntime::with_clock(
+        TraceRecorderConfig {
+            light_max_age_ms: 10,
+            ..TraceRecorderConfig::default()
+        },
+        sink.clone(),
+        clock.clone(),
+    );
+    let control = runtime.control();
+    control.start_watchdog(64, 250).unwrap();
+    for _ in 0..2 {
+        assert!(runtime
+            .record(TraceRecord::new(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_PERFORMANCE,
+                51,
+            ))
+            .is_some());
+    }
+
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+    clock.0.store(100, Ordering::Relaxed);
+    assert!(runtime.snapshot().records.is_empty());
+    let newer = runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            52,
+        ))
+        .unwrap();
+
+    let one_record = TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES;
+    assert_eq!(
+        runtime.drain_point(one_record),
+        TraceSinkStatus::Accepted,
+        "recovery must merge the current arena, not a stale failed-attempt count",
+    );
+    let first_recovery = sink.accepted()[0].decode().unwrap();
+    assert_eq!(first_recovery.len(), 1);
+    assert_eq!(first_recovery[0].producer_seq, newer.producer_seq);
+    assert_eq!(first_recovery[0].scope_id, 52);
+    assert_eq!(
+        control.stop_watchdog(64),
+        Err(WatchdogError::SinkUnavailable),
+        "stop cannot close cleanly before the exact degradation report is accepted",
+    );
+
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    let accepted = sink.accepted();
+    assert_eq!(accepted.len(), 2);
+    let report = accepted[1].decode().unwrap();
+    assert_eq!(report.len(), 1);
+    assert_eq!(report[0].site_id, TRACE_SITE_RUNTIME_FULL_DEGRADED);
+    assert_eq!(report[0].priority_id, TRACE_PRIORITY_HEALTH);
+    assert_eq!(report[0].scope_id, 51);
+    assert_eq!(report[0].count, 2);
+    assert_eq!(
+        report[0].samples[0].score,
+        i64::from(TRACE_PRIORITY_PERFORMANCE),
+    );
+    assert_eq!(control.stop_watchdog(64), Ok(()));
 }
 
 #[test]

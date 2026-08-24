@@ -1731,6 +1731,25 @@ mod tests {
     use std::sync::Barrier;
 
     #[test]
+    fn encode_iter_rejects_declared_record_count_mismatch() {
+        let mut record = TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            1,
+        );
+        record.producer_seq = 1;
+
+        assert_eq!(
+            TraceBatch::encode_iter(std::iter::empty(), 1).unwrap_err(),
+            TraceBatchError::InvalidCount,
+        );
+        assert_eq!(
+            TraceBatch::encode_iter([record, record].into_iter(), 1).unwrap_err(),
+            TraceBatchError::InvalidCount,
+        );
+    }
+
+    #[test]
     fn try_emit_returns_full_while_queue_lock_is_contended() {
         let sink = DrainTraceSink::new(1, 4096);
         let _guard = sink.state.lock().unwrap();
