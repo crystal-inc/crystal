@@ -35,7 +35,7 @@ describe('public live agent run stream', () => {
           parentId: null,
           label: 'Main agent',
           status: 'running',
-          capabilities: { directInput: true },
+          capabilities: { directInput: true, targetedStop: false },
         },
       },
       {
@@ -46,7 +46,7 @@ describe('public live agent run stream', () => {
           parentId: 'node-root',
           label: 'Researcher',
           status: 'pending',
-          capabilities: { directInput: false },
+          capabilities: { directInput: false, targetedStop: false },
         },
       },
       {
@@ -114,7 +114,7 @@ describe('public live agent run stream', () => {
         parentId: 'node-root',
         label: 'Researcher',
         status: 'running',
-        capabilities: { directInput: false },
+        capabilities: { directInput: false, targetedStop: false },
         providerThreadId: 'thread-provider-private',
       },
     }).success).toBe(false)
