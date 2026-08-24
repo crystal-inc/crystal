@@ -11,9 +11,15 @@ const NATIVE_SURFACE_SELECTOR = [
   '[data-native-toolbar-glass="bar"]',
   '[data-native-toolbar-glass="selection"]',
   '[data-native-toolbar-glass="auxiliary"]',
+  '[data-native-toolbar-glass="tabBlur"]',
 ].join(', ');
 
-const NATIVE_GLASS_ROLES: readonly ToolbarGlassRole[] = ['bar', 'selection', 'auxiliary'];
+const NATIVE_GLASS_ROLES: readonly ToolbarGlassRole[] = [
+  'bar',
+  'selection',
+  'auxiliary',
+  'tabBlur',
+];
 
 /** Hard ceiling on how long one transition is tracked. `transitionend` /
  *  `transitioncancel` clear entries on the normal path; this only bounds the
@@ -72,7 +78,11 @@ export function measureNativeToolbarGlassRects(root: HTMLElement): ToolbarGlassR
       y: bounds.top,
       width: bounds.width,
       height: bounds.height,
-      cornerRadius: Math.min(bounds.width, bounds.height) / 2,
+      // The tab band is revealed through the connected tab's already-clipped
+      // silhouette. Rounding its native backing rectangle would cut the blur
+      // away a second time at the two concave shoulders.
+      cornerRadius:
+        role === 'tabBlur' ? 0 : Math.min(bounds.width, bounds.height) / 2,
     });
   }
 
@@ -95,7 +105,15 @@ export async function syncNativeToolbarGlass(
   root.dataset.nativeToolbarGlassMode = mode;
 }
 
-export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassHost): () => void {
+export interface NativeToolbarGlassConnection {
+  (): void;
+  refresh(): void;
+}
+
+export function connectNativeToolbarGlass(
+  root: HTMLElement,
+  host: ToolbarGlassHost,
+): NativeToolbarGlassConnection {
   const hostState = getToolbarGlassHostState(host);
   const generation = ++hostState.generation;
   let frame = 0;
@@ -188,7 +206,7 @@ export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassH
   root.addEventListener('transitioncancel', onTransitionDone);
   schedule();
 
-  return () => {
+  const disconnect = (() => {
     disposed = true;
     mutationObserver.disconnect();
     resizeObserver.disconnect();
@@ -201,9 +219,10 @@ export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassH
     void enqueueToolbarGlassHostOperation(hostState, async () => {
       await Promise.resolve();
       if (hostState.generation === generation) await host.clear();
-    })
-      .catch(() => {});
-  };
+    }).catch(() => {});
+  }) as NativeToolbarGlassConnection;
+  disconnect.refresh = schedule;
+  return disconnect;
 }
 
 export function useNativeToolbarGlass(rootRef: RefObject<HTMLElement | null>): void {

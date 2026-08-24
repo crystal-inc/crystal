@@ -63,6 +63,8 @@ describe('primary editor top-bar chrome', () => {
       ),
     ).toBe(true);
 
+    activePage.getBoundingClientRect = () =>
+      DOMRect.fromRect({ width: 93, height: 28 });
     await user.dblClick(activePage);
 
     const pageName = screen.getByRole('textbox', { name: 'Page name' });
@@ -78,6 +80,37 @@ describe('primary editor top-bar chrome', () => {
         'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
       ),
     ).toBe(true);
+  });
+
+  it('keeps the rendered tab width fixed only while its name is being edited', async () => {
+    const { user } = await renderWithDoc(
+      <PageTabWorkSurfaceBridge canvasColor='#fafafa'>
+        <TopBarPages />
+      </PageTabWorkSurfaceBridge>,
+    );
+    const pageTab = screen.getByRole('tab', { name: 'Page 1' });
+    const tabSlot = pageTab.parentElement?.parentElement as HTMLElement;
+    pageTab.getBoundingClientRect = () =>
+      DOMRect.fromRect({ width: 93, height: 28 });
+
+    await user.dblClick(pageTab);
+
+    const pageName = screen.getByRole('textbox', { name: 'Page name' });
+    expect(tabSlot.style.width).toBe('93px');
+    expect(tabSlot.style.flexBasis).toBe('93px');
+    expect(pageName.classList.contains('min-w-0')).toBe(true);
+
+    await user.clear(pageName);
+    await user.type(
+      pageName,
+      'A page name long enough to overflow the original tab width',
+    );
+    expect(tabSlot.style.width).toBe('93px');
+
+    await user.keyboard('{Enter}');
+
+    expect(tabSlot.style.width).toBe('');
+    expect(tabSlot.style.flexBasis).toBe('');
   });
 
   it('renders nothing while no view is surfaced at window level', () => {

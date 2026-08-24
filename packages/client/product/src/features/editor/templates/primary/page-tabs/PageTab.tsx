@@ -70,6 +70,7 @@ export function PageTab({
     >
       {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
       {connected ? <ConnectedPageTabShoulders /> : null}
+      {connected ? <ConnectedPageTabBlurBand /> : null}
       {editing ? (
         <PageTabNameInput
           name={name}
@@ -152,6 +153,20 @@ export function PageTab({
   );
 }
 
+/** Only the part of the renderer that physically enters the last 10px of the
+ * connected tab is sampled. The titlebar remains opaque everywhere outside
+ * the tab silhouette, so this rectangle can include both shoulders without
+ * turning any neighbouring canvas or chrome into glass. */
+function ConnectedPageTabBlurBand() {
+  return (
+    <span
+      aria-hidden='true'
+      data-native-toolbar-glass='tabBlur'
+      className='page-tab-connected-blur-band pointer-events-none absolute right-[-10px] bottom-px left-[-10px] z-10 h-[10px]'
+    />
+  );
+}
+
 /** The concave fillets either side of a connected tab, where the tab flares out
  *  into the bar. Each is a quarter-disc of canvas colour, tangent to the
  *  horizontal at its own bottom edge — so that edge has to sit on the WORK
@@ -204,7 +219,7 @@ function PageTabNameInput({
   return (
     <div
       className={cn(
-        'w-full min-w-0',
+        'w-full min-w-0 overflow-hidden',
         connected
           ? PAGE_TAB_CONNECTED_CENTER_CLASS_NAME
           : PAGE_TAB_HEIGHT_CLASS_NAME,
@@ -230,7 +245,7 @@ function PageTabNameInput({
            field being edited has the caret and its own selection saying so,
            and a ring around the tab it lives in reads as a second border. */
         className={cn(
-          'h-full w-full appearance-none border-0 bg-transparent px-4 text-label font-medium leading-[1.25] outline-none',
+          'h-full w-full min-w-0 appearance-none border-0 bg-transparent px-4 text-label font-medium leading-[1.25] outline-none',
           connected
             ? 'rounded-t-[10px] rounded-b-none'
             : PAGE_TAB_RADIUS_CLASS_NAME,
