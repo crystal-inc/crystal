@@ -430,6 +430,7 @@ const dependencies: E2EResetDependencies = {
   },
   async settleRenderer() {
     if (!activeEngine) throw new Error('E2E reset engine was not frozen');
+    activeEngine.resync();
     return activeEngine.settleApplied();
   },
   waitForAccessibility() {
