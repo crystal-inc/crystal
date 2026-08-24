@@ -96,8 +96,8 @@ name: Contract drift
 #
 # `submodules: true` is only one level, but explicit initialization keeps this
 # job's private-repository access and dependency boundary auditable. We check
-# out with `submodules: false` and initialize both direct private workspace
-# paths explicitly and non-recursively. `git submodule
+# out with `submodules: false` and initialize ONE path explicitly,
+# non-recursively, exactly like bump-server-submodule.yml does. `git submodule
 # update` is non-recursive by default; `submodule.recurse false` is set anyway
 # so an inherited config can't silently flip it back on.
 
@@ -125,9 +125,9 @@ jobs:
           submodules: false
 
       # The default GITHUB_TOKEN cannot read another repository, so it cannot
-      # check out private submodules. Mint one installation token scoped to the
-      # two direct private workspaces that pnpm discovers through tracked links.
-      - name: Generate App token (for private workspace access)
+      # check out a private submodule. Mint a narrowly-scoped installation token
+      # for crystal-server only — the same pattern as the server bump workflow.
+      - name: Generate App token (for crystal-server access)
         id: app-token
         uses: actions/create-github-app-token@v1
         with:
@@ -135,29 +135,26 @@ jobs:
           app-id: ${{ secrets.GLAZE_SYNC_BOT_APP_ID }}
           private-key: ${{ secrets.GLAZE_SYNC_BOT_APP_PRIVATE_KEY }}
           owner: crystal-inc
-          repositories: |
-            crystal-server
-            crystal-ai
+          repositories: crystal-server
           # The installation carries contents:write org-wide; this job only ever
           # reads. Downscope so the token that lives alongside PR-authored code
-          # cannot write to either private workspace.
+          # cannot write to crystal-server.
           permission-contents: read
 
-      # Two submodules, one level each. The url rewrite turns .gitmodules' SSH
-      # URLs into authenticated HTTPS fetches without editing the tracked file.
-      - name: Initialize private workspace submodules (one level, no recursion)
+      # ONE submodule, one level. The url rewrite turns .gitmodules' SSH URL
+      # into an authenticated HTTPS fetch without editing the tracked file.
+      - name: Initialize crystal-server submodule (one level, no recursion)
         env:
-          CRYSTAL_PRIVATE_TOKEN: ${{ steps.app-token.outputs.token }}
+          CRYSTAL_SERVER_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           git config submodule.recurse false
           # No --depth 1: the recorded pointer is frequently NOT the remote tip
           # (that is the whole point of a pin), and a shallow fetch of a
-          # non-tip SHA is fragile. Take bounded, non-recursive full clones.
-          git -c "url.https://x-access-token:${CRYSTAL_PRIVATE_TOKEN}@github.com/.insteadOf=git@github.com:" \
-              submodule update --init .private/crystal-server .private/crystal-ai
+          # non-tip SHA is fragile. crystal-server is small; take the full clone.
+          git -c "url.https://x-access-token:${CRYSTAL_SERVER_TOKEN}@github.com/.insteadOf=git@github.com:" \
+              submodule update --init .private/crystal-server
           echo "Pinned server: $(git rev-parse HEAD:.private/crystal-server)"
-          echo "Pinned AI workspace: $(git rev-parse HEAD:.private/crystal-ai)"
 
       # crystal wires the server into its pnpm workspace through symlinks:
       #   apps/server                        -> .private/crystal-server/apps/server  (tracked, restored by checkout)
@@ -170,13 +167,14 @@ jobs:
       # to the PHYSICAL path, so they land in .private/crystal-server/node_modules.
       # Without the mirror, tsc cannot resolve the server's dependencies.
       #
-      # Both private workspaces are initialized above, so link restoration must
-      # succeed. Explicit assertions keep the server's physical pnpm wiring
-      # visible; ensure-links validates the AI workspace links as well.
+      # crystal-ai is deliberately not initialized: this guard only compiles the
+      # pinned server, and its narrowly-scoped token cannot read the AI repo.
+      # Allow exactly that missing workspace while keeping every other manifest
+      # submodule strict. Explicit assertions keep the physical pnpm wiring visible.
       - name: Restore workspace symlinks
         run: |
           set -euo pipefail
-          bash scripts/ensure-links.sh
+          bash scripts/ensure-links.sh --allow-uninitialized .private/crystal-ai
           for link in .private/crystal-server/node_modules .private/crystal-server/.private/crystal; do
             if [ ! -L "$link" ]; then
               echo "✗ required symlink missing or not a symlink: $link"

@@ -585,6 +585,7 @@ pub(crate) enum ToolbarGlassRole {
     Bar,
     Selection,
     Auxiliary,
+    TabBlur,
 }
 
 #[derive(Clone, Debug, serde::Deserialize)]
@@ -602,16 +603,21 @@ fn normalize_toolbar_glass_rects(rects: Vec<ToolbarGlassRect>) -> Vec<ToolbarGla
     let mut bar = None;
     let mut selection = None;
     let mut auxiliary = None;
+    let mut tab_blur = None;
 
     for rect in rects {
         match rect.role {
             ToolbarGlassRole::Bar => bar = Some(rect),
             ToolbarGlassRole::Selection => selection = Some(rect),
             ToolbarGlassRole::Auxiliary => auxiliary = Some(rect),
+            ToolbarGlassRole::TabBlur => tab_blur = Some(rect),
         }
     }
 
-    [bar, selection, auxiliary].into_iter().flatten().collect()
+    [bar, selection, auxiliary, tab_blur]
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
 /// Keeps AppKit glass capsules aligned with their HTML controls. The response
@@ -887,12 +893,25 @@ mod tests {
     }
 
     #[test]
+    fn tab_blur_rect_deserializes_as_its_own_native_surface_role() {
+        let rect: ToolbarGlassRect = serde_json::from_str(
+            r#"{"role":"tabBlur","x":1,"y":2,"width":138,"height":10,"cornerRadius":0}"#,
+        )
+        .expect("valid tab blur rect");
+
+        assert_eq!(rect.role, ToolbarGlassRole::TabBlur);
+        assert_eq!(rect.height, 10.0);
+        assert_eq!(rect.corner_radius, 0.0);
+    }
+
+    #[test]
     fn normalize_toolbar_glass_rects_keeps_last_rect_per_role_in_stable_role_order() {
         let rects = vec![
             toolbar_rect(ToolbarGlassRole::Auxiliary, 10.0),
             toolbar_rect(ToolbarGlassRole::Bar, 20.0),
             toolbar_rect(ToolbarGlassRole::Selection, 30.0),
             toolbar_rect(ToolbarGlassRole::Bar, 40.0),
+            toolbar_rect(ToolbarGlassRole::TabBlur, 50.0),
         ];
 
         let normalized = normalize_toolbar_glass_rects(rects);
@@ -905,6 +924,7 @@ mod tests {
                 (ToolbarGlassRole::Bar, 40.0),
                 (ToolbarGlassRole::Selection, 30.0),
                 (ToolbarGlassRole::Auxiliary, 10.0),
+                (ToolbarGlassRole::TabBlur, 50.0),
             ]
         );
     }

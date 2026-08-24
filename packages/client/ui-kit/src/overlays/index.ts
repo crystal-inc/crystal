@@ -13,5 +13,6 @@ export {
   type UseOverlayReturn,
 } from './useOverlay';
 export { clampOffscreen, type ClampOffscreenInput } from './drag/clampOffscreen';
+export { holdDragCursor } from './drag/dragCursor';
 export { useDragBounds, type UseDragBoundsOptions } from './drag/useDragBounds';
 export { DragBounds } from './drag/DragBounds';

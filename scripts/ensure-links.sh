@@ -8,7 +8,13 @@
 # manifest — never tracked submodule content. So it can never disturb local
 # work on a submodule branch.
 #
-# Usage: bash scripts/ensure-links.sh   (or `pnpm ensure:links`)
+# Usage:
+#   bash scripts/ensure-links.sh
+#   bash scripts/ensure-links.sh --allow-uninitialized .private/crystal-ai
+#
+# The opt-in exception is for narrow CI jobs that intentionally initialize only
+# one private workspace. Every allowed path must still be declared in
+# links.manifest.sh; the default remains strict for local development.
 set -euo pipefail
 
 # Resolve repo root from this script's location, not CWD — robust even when
@@ -19,6 +25,52 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source scripts/links.manifest.sh
 # shellcheck source=scripts/sub-git.sh
 source scripts/sub-git.sh
+
+allowed_uninitialized=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --allow-uninitialized)
+      if [ "$#" -lt 2 ]; then
+        echo "[links] --allow-uninitialized requires a submodule path" >&2
+        exit 2
+      fi
+      allowed_uninitialized+=("$2")
+      shift 2
+      ;;
+    *)
+      echo "[links] unknown argument: $1" >&2
+      exit 2
+      ;;
+  esac
+done
+
+is_manifest_submodule() {
+  local candidate="$1" sub
+  if [ "${#SUBMODULES[@]}" -gt 0 ]; then
+    for sub in "${SUBMODULES[@]}"; do
+      [ "$candidate" = "$sub" ] && return 0
+    done
+  fi
+  return 1
+}
+
+is_allowed_uninitialized() {
+  local candidate="$1" allowed
+  [ "${#allowed_uninitialized[@]}" -gt 0 ] || return 1
+  for allowed in "${allowed_uninitialized[@]}"; do
+    [ "$candidate" = "$allowed" ] && return 0
+  done
+  return 1
+}
+
+if [ "${#allowed_uninitialized[@]}" -gt 0 ]; then
+  for allowed in "${allowed_uninitialized[@]}"; do
+    if ! is_manifest_submodule "$allowed"; then
+      echo "[links] cannot allow unknown submodule: $allowed" >&2
+      exit 2
+    fi
+  done
+fi
 
 restore_link() {
   local link="$1" target="$2"
@@ -81,12 +133,20 @@ if [ "${#LINKS[@]}" -gt 0 ]; then
   done
 fi
 
+missing_required=0
 if [ "${#uninitialized[@]}" -gt 0 ]; then
   for sub in "${uninitialized[@]}"; do
-    echo "[links] submodule not initialized: $sub" >&2
+    if is_allowed_uninitialized "$sub"; then
+      echo "[links] intentionally uninitialized: $sub"
+    else
+      echo "[links] submodule not initialized: $sub" >&2
+      missing_required=1
+    fi
   done
-  echo "[links] run \`pnpm setup:submodules --bootstrap\` first." >&2
-  status=1
+  if [ "$missing_required" -eq 1 ]; then
+    echo "[links] run \`pnpm setup:submodules --bootstrap\` first." >&2
+    status=1
+  fi
 fi
 
 # A manifest link whose PATH lives inside a submodule (the nested back-link) is
