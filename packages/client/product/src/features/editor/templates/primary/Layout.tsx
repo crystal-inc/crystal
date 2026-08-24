@@ -65,6 +65,7 @@ import {
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
+import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -82,6 +83,8 @@ interface NavigationActions {
 const EDITOR_CHROME_SURFACE_STYLE = {
   backgroundColor: 'transparent',
 } satisfies CSSProperties;
+
+const EMPTY_AGENT_MODELS = [] as const;
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
   '--app-shell-bg': string;
@@ -158,6 +161,8 @@ function PrimaryEditor({ back, forward }: NavigationActions) {
 
 /** The editor shell + canvas + chrome. */
 function PrimaryEditorBody({ back, forward }: NavigationActions) {
+  const { data: availableModels = EMPTY_AGENT_MODELS } =
+    useAvailableAgentModels();
   const { background } = useCanvasPreferences();
   const { pages, activePageId } = usePages();
   const rootIds = useSceneRootIds();
@@ -191,26 +196,32 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const workSpace = useWorkSpaceValue({
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
+    availableModels,
   });
+  const activeView = workSpace.view;
+  const activeTask =
+    activeView.kind === 'chat'
+      ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
+      : null;
   /*
    * ONE run for the whole editor, created here rather than inside the panel.
    * `AiChatSpace` is keyed by task id and unmounts when the panel closes, and a
    * draft projects onto the CANVAS — a run owned by the panel would be disposed
    * mid-stream by switching tasks or collapsing the panel, abandoning a draft the
-   * user can still see.
+   * user can still see. The hook owns that run under the task that started it, so
+   * switching tasks keeps the run alive without showing its terminal state in an
+   * unrelated conversation.
    *
    * DEV-only, like the editor devtools: the draft route answers 403 outside
    * development by design, so offering generation in a shipped build would promise
    * something that cannot happen. `AiChatSpace` renders chat alone without it.
    */
-  const liveDraft = useLiveDraft(liveDraftDependencies());
+  const liveDraft = useLiveDraft(
+    liveDraftDependencies(),
+    activeTask?.id ?? null,
+  );
   const draft = import.meta.env.DEV ? liveDraft : undefined;
-  const activeView = workSpace.view;
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
-  const activeTask =
-    activeView.kind === 'chat'
-      ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
-      : null;
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
@@ -384,6 +395,10 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                             <AiChatSpace
                               key={activeTask.id}
                               task={activeTask}
+                              availableModels={availableModels}
+                              onSelectModel={(model) =>
+                                workSpace.selectTaskModel(activeTask.id, model)
+                              }
                               onRecordPrompt={(content) =>
                                 workSpace.recordPrompt(activeTask.id, content)
                               }

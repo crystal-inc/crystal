@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react';
-import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AgentModelSummary } from '@repo/api-contracts';
+import { Select } from '@repo/ui-kit/inputs/Select';
+import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
 
 export interface AiChatSpaceProps {
   task: AiTask;
+  availableModels: readonly AgentModelSummary[];
+  onSelectModel(model: string): void;
   onRecordPrompt(content: string): void;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
@@ -18,20 +22,30 @@ export interface AiChatSpaceProps {
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
-    start(prompt: string): boolean;
+    start(prompt: string, model: string): boolean;
     finish(): void;
     cancel(): void;
   }>;
 }
 
-export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
+export function AiChatSpace({
+  task,
+  availableModels,
+  onSelectModel,
+  onRecordPrompt,
+  draft,
+}: AiChatSpaceProps) {
   const [value, setValue] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
   const submissionDisabled =
     draft?.state.kind === 'drafting' || draft?.state.kind === 'ready';
+  const modelSelectionDisabled =
+    availableModels.length === 0 ||
+    task.messages.length > 0 ||
+    submissionDisabled;
 
   const handleSubmit = (content: string) => {
-    const accepted = draft?.start(content) ?? true;
+    const accepted = draft?.start(content, task.selectedModel) ?? true;
     if (!accepted) return;
     onRecordPrompt(content);
     setValue('');
@@ -57,6 +71,19 @@ export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
             />
           </div>
         ) : null}
+        <div className='pb-2'>
+          <Select
+            aria-label='AI model'
+            value={task.selectedModel}
+            onChange={onSelectModel}
+            options={availableModels.map((model) => ({
+              value: model.id,
+              label: model.displayName,
+            }))}
+            disabled={modelSelectionDisabled}
+            className='w-40'
+          />
+        </div>
         <AiChatInput
           id='editor-ai-chat-composer'
           value={value}

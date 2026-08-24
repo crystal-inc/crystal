@@ -75,6 +75,11 @@ import {
   type PageStripEntry,
   type PageStripGroup,
 } from './pageStripOrder';
+import {
+  isPreparedCandidateResourceBundle,
+  withPreparedCandidateResourceBody,
+  type PreparedCandidateResourceBundleV1,
+} from '../operations/candidate/preparedCandidateResourceStore';
 
 export interface WorkspaceDocOptions {
   workspaceId: string;
@@ -98,6 +103,15 @@ export interface WorkspaceFontResource {
   weight: number;
   italic: boolean;
   bytes: Uint8Array;
+}
+
+/** @internal Freeze-safe metadata; physical bytes live as direct Yjs binary values. */
+export interface WorkspaceStoredFontResource {
+  id: string;
+  family: string;
+  weight: number;
+  italic: boolean;
+  bodyKey: string;
 }
 
 /** Exact image bytes keyed by their caller-owned durable id. */
@@ -328,15 +342,13 @@ export class WorkspaceDoc {
   private get yImages(): Y.Map<Uint8Array> {
     return this.requireRoots().images;
   }
-  /**
-   * Document font registry: resource id → raw font bytes. Same shape and
-   * lifetime rules as the image registry — the caller owns the id, Yjs owns
-   * the persistence. Read by the renderer's font push channel and by candidate
-   * execution, which must carry a document's exact fonts into an isolated
-   * clone rather than depending on ambient system fonts.
-   */
-  private get yFonts(): Y.Map<WorkspaceFontResource> {
+  /** Logical font tuple metadata; raw bodies live separately in `yFontBodies`. */
+  private get yFonts(): Y.Map<WorkspaceStoredFontResource> {
     return this.requireRoots().fonts;
+  }
+  /** Opaque body key → direct Yjs binary value, kept out of the metadata freeze walk. */
+  private get yFontBodies(): Y.Map<Uint8Array> {
+    return this.requireRoots().fontBodies;
   }
   private get yPluginData(): Y.Map<unknown> {
     return this.requireRoots().pluginData;
@@ -348,6 +360,8 @@ export class WorkspaceDoc {
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
   private runtimeInitialized = false;
+  private preparedCandidateResources: PreparedCandidateResourceBundleV1 | null =
+    null;
 
   /** Stable identity of the open workspace. */
   get id(): string {
@@ -953,6 +967,7 @@ export class WorkspaceDoc {
 
     const priorFonts = new Map<string, WorkspaceFontResource | null>();
     const priorImages = new Map<string, Uint8Array | null>();
+    const introducedFontBodies = new Set<string>();
     for (const font of stagedFonts) {
       if (!priorFonts.has(font.id)) {
         priorFonts.set(font.id, this.getFont(font.id));
@@ -968,7 +983,10 @@ export class WorkspaceDoc {
       transact(this.ydoc, this, () => {
         for (const [id, resource] of priorFonts) {
           if (resource === null) this.yFonts.delete(id);
-          else this.yFonts.set(id, copyFontResource(resource));
+          else this.storeFontResource(resource);
+        }
+        for (const bodyKey of introducedFontBodies) {
+          this.yFontBodies.delete(bodyKey);
         }
         for (const [id, bytes] of priorImages) {
           if (bytes === null) this.yImages.delete(id);
@@ -984,10 +1002,143 @@ export class WorkspaceDoc {
 
     transact(this.ydoc, this, () => {
       for (const font of stagedFonts) {
-        this.yFonts.set(font.id, copyFontResource(font));
+        const inserted = this.storeFontResource(font);
+        if (inserted !== null) introducedFontBodies.add(inserted);
       }
       for (const image of stagedImages) {
         this.yImages.set(image.id, image.bytes.slice());
+      }
+    });
+  }
+
+  /** @internal Install trusted run-owned bodies in an ephemeral validation workspace. */
+  installPreparedCandidateResources(
+    resources: PreparedCandidateResourceBundleV1,
+  ): void {
+    if (!isPreparedCandidateResourceBundle(resources)) {
+      throw new Error('Prepared candidate resources are not trusted');
+    }
+    this.preparedCandidateResources = resources;
+  }
+
+  /** @internal Compare trusted resources by tuple and run-owned backing identity, never bytes. */
+  findPreparedCandidateResourceMismatch(
+    resources: PreparedCandidateResourceBundleV1,
+  ): { readonly kind: 'font' | 'image'; readonly id: string } | null {
+    if (!isPreparedCandidateResourceBundle(resources)) {
+      throw new Error('Prepared candidate resources are not trusted');
+    }
+    if (this.preparedCandidateResources === resources) return null;
+    const manifest = resources.manifest;
+    for (const font of manifest.fonts) {
+      const actual = this.yFonts.get(font.id);
+      const body = this.yFontBodies.get(font.blobDigest);
+      const matches = withPreparedCandidateResourceBody(
+        resources,
+        font.blobDigest,
+        (expectedBody) =>
+          actual !== undefined &&
+          actual.family === font.family &&
+          actual.weight === font.weight &&
+          actual.italic === (font.style === 'italic') &&
+          actual.bodyKey === font.blobDigest &&
+          body !== undefined &&
+          body.buffer === expectedBody &&
+          body.byteOffset === 0 &&
+          body.byteLength === expectedBody.byteLength,
+      );
+      if (!matches) return { kind: 'font', id: font.id };
+    }
+    for (const image of manifest.images) {
+      const actual = this.yImages.get(image.id);
+      const matches = withPreparedCandidateResourceBody(
+        resources,
+        image.blobDigest,
+        (body) =>
+          actual !== undefined &&
+          actual.buffer === body &&
+          actual.byteOffset === 0 &&
+          actual.byteLength === body.byteLength,
+      );
+      if (!matches) return { kind: 'image', id: image.id };
+    }
+    return null;
+  }
+
+  /** @internal Stage trusted bodies without copying them once per logical manifest entry. */
+  stagePreparedCandidateResourcesForAtomic(
+    resources: PreparedCandidateResourceBundleV1,
+  ): void {
+    if (!isPreparedCandidateResourceBundle(resources)) {
+      throw new Error('Prepared candidate resources are not trusted');
+    }
+    const manifest = resources.manifest;
+    const priorFonts = new Map<string, WorkspaceStoredFontResource | null>();
+    const priorFontBodies = new Map<
+      (typeof manifest.fonts)[number]['blobDigest'],
+      Uint8Array | null
+    >();
+    const priorImages = new Map<string, Uint8Array | null>();
+    for (const font of manifest.fonts) {
+      if (!priorFonts.has(font.id)) {
+        priorFonts.set(font.id, this.yFonts.get(font.id) ?? null);
+      }
+      if (!priorFontBodies.has(font.blobDigest)) {
+        priorFontBodies.set(
+          font.blobDigest,
+          this.yFontBodies.get(font.blobDigest) ?? null,
+        );
+      }
+    }
+    for (const image of manifest.images) {
+      if (!priorImages.has(image.id)) {
+        priorImages.set(image.id, this.yImages.get(image.id) ?? null);
+      }
+    }
+
+    const registered = this.registerAtomicRollback(() => {
+      transact(this.ydoc, this, () => {
+        for (const [id, resource] of priorFonts) {
+          if (resource === null) this.yFonts.delete(id);
+          else this.yFonts.set(id, resource);
+        }
+        for (const [bodyKey, body] of priorFontBodies) {
+          if (body === null) this.yFontBodies.delete(bodyKey);
+          else this.yFontBodies.set(bodyKey, body);
+        }
+        for (const [id, bytes] of priorImages) {
+          if (bytes === null) this.yImages.delete(id);
+          else this.yImages.set(id, bytes);
+        }
+      });
+    });
+    if (!registered) {
+      throw new Error(
+        'Prepared candidate resources can only be staged inside an active atomic action',
+      );
+    }
+
+    transact(this.ydoc, this, () => {
+      for (const bodyKey of priorFontBodies.keys()) {
+        withPreparedCandidateResourceBody(resources, bodyKey, (body) =>
+          this.yFontBodies.set(bodyKey, new Uint8Array(body)),
+        );
+      }
+      for (const font of manifest.fonts) {
+        withPreparedCandidateResourceBody(resources, font.blobDigest, () => {
+          this.yFonts.set(font.id, {
+            id: font.id,
+            family: font.family,
+            weight: font.weight,
+            italic: font.style === 'italic',
+            bodyKey: font.blobDigest,
+          });
+        });
+      }
+      for (const image of manifest.images) {
+        withPreparedCandidateResourceBody(resources, image.blobDigest, (body) =>
+          this.yImages.set(image.id, new Uint8Array(body)),
+        );
       }
     });
   }
@@ -1028,19 +1179,50 @@ export class WorkspaceDoc {
    */
   addFont(resource: WorkspaceFontResource): void {
     transact(this.ydoc, this, () => {
-      this.yFonts.set(resource.id, copyFontResource(resource));
+      this.storeFontResource(resource);
     });
   }
 
   /** Read an exact font resource with defensive bytes, or `null` when absent. */
   getFont(id: string): WorkspaceFontResource | null {
     const resource = this.yFonts.get(id);
-    return resource ? copyFontResource(resource) : null;
+    if (resource === undefined) return null;
+    const bytes = this.yFontBodies.get(resource.bodyKey);
+    return bytes === undefined
+      ? null
+      : {
+          id: resource.id,
+          family: resource.family,
+          weight: resource.weight,
+          italic: resource.italic,
+          bytes: bytes.slice(),
+        };
   }
 
   /** Every font resource with defensive byte copies, in document insertion order. */
   getFonts(): readonly WorkspaceFontResource[] {
-    return [...this.yFonts.values()].map(copyFontResource);
+    return [...this.yFonts.keys()].flatMap((id) => {
+      const resource = this.getFont(id);
+      return resource === null ? [] : [resource];
+    });
+  }
+
+  private storeFontResource(resource: WorkspaceFontResource): string | null {
+    // Generic font registration remains id-addressed, matching the legacy
+    // one-body-per-logical-font behavior without imposing a new synchronous
+    // whole-font hash. Prepared candidate adoption uses its verified digest as
+    // the body key and is the only path that content-deduplicates physical faces.
+    const bodyKey = `font-id:${resource.id}`;
+    const inserted = this.yFontBodies.has(bodyKey) ? null : bodyKey;
+    this.yFontBodies.set(bodyKey, resource.bytes.slice());
+    this.yFonts.set(resource.id, {
+      id: resource.id,
+      family: resource.family,
+      weight: resource.weight,
+      italic: resource.italic,
+      bodyKey,
+    });
+    return inserted;
   }
 
   // --- Teardown ---
@@ -1110,6 +1292,7 @@ export class WorkspaceDoc {
     this._tokenStore = null;
     this._tokenThemeStore = null;
     this._pluginData = null;
+    this.preparedCandidateResources = null;
     await attempt(() => this.persistence?.destroy());
     this.persistence = undefined;
     await attempt(() => this.ydoc.destroy());

@@ -71,6 +71,7 @@ function SidebarHarness() {
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
+    availableModels: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
   });
 
   return (

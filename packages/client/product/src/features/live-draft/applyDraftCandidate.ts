@@ -1,19 +1,14 @@
 import {
-  createNativeSceneResourceBundle,
-  decodeNativeSceneResourceBundle,
-  type NativeSceneResourceBundleV2,
-} from '@repo/engine/serialization';
-import {
-  atomicWithBinaryResources,
+  atomicWithPreparedCandidateResources,
   applyCandidateOperations,
-  createCandidateImmutableResourceContext,
   parseCandidateOperations,
   type CandidateComponentPatch,
-  type CandidateImmutableResourceContext,
   type CandidateOperation,
+  type PreparedCandidateImmutableResourceContext,
   type WorkspaceDoc,
   type WorkspacePage,
 } from '@repo/workspace';
+import type { PreparedCandidateResourcesV1 } from './candidateResourcePreparer';
 import type { DraftSlotPlacementV1 } from './draftSlots';
 
 type CandidateTransform = Extract<
@@ -125,43 +120,6 @@ function shiftRootsTo(
   return parseCandidateOperations([...operations, ...placement]);
 }
 
-/**
- * The four-byte signatures a font file opens with: TrueType (`0x00010000`), CFF OpenType (`OTTO`),
- * legacy Mac TrueType (`true`), a collection (`ttcf`), and the two WOFF wrappers.
- */
-const FONT_SIGNATURES: readonly (readonly number[])[] = [
-  [0x00, 0x01, 0x00, 0x00],
-  [0x4f, 0x54, 0x54, 0x4f],
-  [0x74, 0x72, 0x75, 0x65],
-  [0x74, 0x74, 0x63, 0x66],
-  [0x77, 0x4f, 0x46, 0x46],
-  [0x77, 0x4f, 0x46, 0x32],
-];
-
-function looksLikeFont(bytes: readonly number[]): boolean {
-  return FONT_SIGNATURES.some((signature) =>
-    signature.every((byte, index) => bytes[index] === byte),
-  );
-}
-
-/**
- * Where real font bytes come from when the bundle's are not real.
- *
- * Declared here rather than imported from `workspace-preview`: this is the port THIS feature
- * depends on, and it needs two of that source's operations and none of its subset metadata.
- * `editorPreviewFontSource` satisfies it structurally, so the composition root hands it over
- * without either feature importing the other — and the applier stays drivable in a test with no
- * renderer, no font loader and no editor.
- */
-export interface DraftFontSourceV1 {
-  ensureResident(page: Pick<WorkspacePage, 'sceneGraph'>): Promise<void>;
-  findAll(
-    family: string,
-    weight: number,
-    italic: boolean,
-  ): readonly { readonly bytes: Uint8Array }[];
-}
-
 export interface DraftCandidatePayloadV1 {
   readonly rootIds: readonly string[];
   readonly operations: unknown;
@@ -171,119 +129,28 @@ export interface DraftCandidatePayloadV1 {
 
 export interface PreparedDraftCandidateV1 {
   readonly operations: readonly CandidateOperation[];
-  readonly resources: CandidateImmutableResourceContext;
-}
-
-/**
- * Give every bundle font real bytes, or refuse the candidate.
- *
- * THE PROBLEM. The backend's layout adapter emits Inter faces whose bytes are a FOUR-BYTE authority
- * handle (`[70, 48, weight/100, italic]`; its own comment says "not a font: the projector never
- * reads them"). Registered as-is, `collectPreviewResources` — which prefers an embedded document
- * face over the resident one BY TUPLE — would resolve Inter to garbage in every later preview bake,
- * for the whole page rather than the drafted part, and a document that also holds a real embedded
- * Inter would lose preview generation outright (`embeddedFontsByTuple` throws on two byte arrays
- * for one tuple). Resource registries are content-addressed and sit OUTSIDE `UndoManager` scope, so
- * `Cmd+Z` takes the nodes back and leaves the bytes.
- *
- * THE FIX IS A SUBSTITUTION, NOT A REJECTION, and three facts make it sound:
- *
- *  - nothing in the apply path READS a bundle font's bytes. `validateImmutableContext` only checks
- *    that the document holds the same bytes the bundle carries, and the snapshot's closure check
- *    matches on `(family, weight, style)`. The tuple has to exist; the bytes only have to be real.
- *  - both hashes are derived CLIENT-SIDE from whatever bundle object is handed to
- *    `createCandidateImmutableResourceContext`, so substituting first is self-consistent. No server
- *    hash is pinned to these bytes.
- *  - what lands under `(Inter, 400, false)` is then the very face `collectPreviewResources` would
- *    have resolved for that tuple anyway. The wound was garbage BEATING the resident face; this
- *    puts the resident face there.
- *
- * Fonts are not sent over the wire instead, and that is a measurement rather than a preference:
- * embedding real faces in the bundle cost ~10 MB and pushed one generation past 70 seconds, because
- * the bundle is cloned and content-hashed at every pipeline stage.
- *
- * The refusal remains as the FALLBACK — a tuple with no resident face has no real bytes available
- * anywhere, and registering the handle would be the original wound. It throws rather than skipping
- * because `validateImmutableContext` requires every bundle font to be present on the document
- * byte-for-byte: a skipped face fails the batch anyway, as `Immutable font "…" is missing or
- * changed`, which points at the document instead of at the bundle that is actually wrong.
- */
-async function resolveBundleFonts(
-  bundle: NativeSceneResourceBundleV2,
-  page: Pick<WorkspacePage, 'sceneGraph'>,
-  fonts: DraftFontSourceV1,
-): Promise<NativeSceneResourceBundleV2> {
-  const suspect = bundle.fonts.filter((font) => !looksLikeFont(font.bytes));
-  if (suspect.length === 0) return bundle;
-  // Best effort, and awaited before any lookup: a face the editor has not needed yet is not
-  // registered yet, and `findAll` would report the tuple as absent while the bytes were one
-  // `await` away.
-  await fonts.ensureResident(page);
-
-  const unusable: string[] = [];
-  const resolved = bundle.fonts.map((font) => {
-    if (looksLikeFont(font.bytes)) return font;
-    // The first face is the canonical, unsubsetted one — `findAll` sorts the entry with no subset
-    // tag ahead of the subsets.
-    const resident = fonts.findAll(
-      font.family,
-      font.weight,
-      font.style === 'italic',
-    )[0];
-    if (resident === undefined) {
-      unusable.push(font.id);
-      return font;
-    }
-    return { ...font, bytes: Array.from(resident.bytes) };
-  });
-  if (unusable.length > 0) {
-    throw new Error(
-      `Draft candidate carries font resources whose bytes are not a font, and no resident face was found for them: ${unusable.join(', ')}`,
-    );
-  }
-  // Rebuilt rather than patched: each entry's `contentHash` covers its bytes, and
-  // `createNativeSceneResourceBundle` strips and recomputes every hash from the payload it is
-  // given, so the substituted bundle is internally consistent before either bundle-level hash is
-  // taken over it.
-  return createNativeSceneResourceBundle({
-    schemaVersion: 2,
-    fonts: resolved,
-    images: bundle.images,
-    tokenSets: bundle.tokenSets,
-    tokenSetOrder: bundle.tokenSetOrder,
-    tokenSetStatuses: bundle.tokenSetStatuses,
-    themes: bundle.themes,
-    themeGroups: bundle.themeGroups,
-    activeThemes: bundle.activeThemes,
-  });
+  readonly resources: PreparedCandidateImmutableResourceContext;
 }
 
 /**
  * Validate and place a candidate without writing to the user's document.
  *
- * Preview and final acceptance both pass through this boundary. Font authority handles are
- * replaced here, before either caller owns a workspace to write to, and the returned resource
- * context is the exact immutable context both executors consume. Token Sets, Themes and Theme
+ * Preview and final acceptance both pass through this boundary. The prepared resource sidecar is
+ * materialized here without entering canonical JSON, and the returned immutable context is the
+ * exact context both executors consume. Token Sets, Themes and Theme
  * Groups name definitions the candidate treats as already present: the applier verifies them
  * against the store, while `createTokenSet` / `setToken` operations introduce new ones. A bundle
  * carrying Tokens is therefore legitimate and requires no separate resource installation here.
  */
-export async function prepareDraftCandidate(input: {
-  readonly page: Pick<WorkspacePage, 'sceneGraph'>;
+export function prepareDraftCandidate(input: {
   readonly candidate: DraftCandidatePayloadV1;
   readonly placement: DraftSlotPlacementV1;
-  readonly fonts: DraftFontSourceV1;
-}): Promise<PreparedDraftCandidateV1> {
+  readonly preparedResources: PreparedCandidateResourcesV1;
+}): PreparedDraftCandidateV1 {
   const operations = parseCandidateOperations(input.candidate.operations);
-  const bundle = await resolveBundleFonts(
-    decodeNativeSceneResourceBundle(input.candidate.resources),
-    input.page,
-    input.fonts,
+  const resources = input.preparedResources.materialize(
+    input.candidate.snapshot,
   );
-  const resources = createCandidateImmutableResourceContext({
-    snapshot: input.candidate.snapshot,
-    resources: bundle,
-  });
   const placed = shiftRootsTo(
     operations,
     input.candidate.rootIds,
@@ -315,29 +182,35 @@ export async function applyDraftCandidate(input: {
   readonly page: WorkspacePage;
   readonly candidate: DraftCandidatePayloadV1;
   readonly placement: DraftSlotPlacementV1;
-  readonly fonts: DraftFontSourceV1;
+  readonly preparedResources: PreparedCandidateResourcesV1;
+  readonly expectedRevision: string;
 }): Promise<readonly string[]> {
-  // Parsing, bundle repair and placement all refuse before the first write. Resource-dependent
+  // Parsing, resource materialization and placement all refuse before the first write. Resource-dependent
   // candidate validation has to see the binary entries on the document, so resource staging and
   // execution share one outer atomic below; its workspace-owned compensation restores the caches
   // if any later validation or target write fails.
-  const prepared = await prepareDraftCandidate(input);
-  return atomicWithBinaryResources(
+  const prepared = prepareDraftCandidate(input);
+  return applyPreparedDraftCandidate({
+    doc: input.doc,
+    page: input.page,
+    preparedCandidate: prepared,
+    expectedRevision: input.expectedRevision,
+  });
+}
+
+/** Commit the exact placed resource context that produced the installed preview. */
+export async function applyPreparedDraftCandidate(input: {
+  readonly doc: WorkspaceDoc;
+  readonly page: WorkspacePage;
+  readonly preparedCandidate: PreparedDraftCandidateV1;
+  readonly expectedRevision: string;
+}): Promise<readonly string[]> {
+  const prepared = input.preparedCandidate;
+  return atomicWithPreparedCandidateResources(
     input.doc,
     'Apply draft candidate',
-    {
-      fonts: prepared.resources.resources.fonts.map((font) => ({
-        id: font.id,
-        family: font.family,
-        weight: font.weight,
-        italic: font.style === 'italic',
-        bytes: Uint8Array.from(font.bytes),
-      })),
-      images: prepared.resources.resources.images.map((image) => ({
-        id: image.id,
-        bytes: Uint8Array.from(image.bytes),
-      })),
-    },
+    input.expectedRevision,
+    prepared.resources.resources,
     async () => {
       // The executor's WorkspaceActionRunner reenters the outer atomic. It therefore contributes
       // its entire batch to this one action rather than opening a second undo entry.

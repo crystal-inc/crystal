@@ -22,14 +22,29 @@ export {
 export {
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
+  createPreparedCandidateImmutableResourceContext,
+  disposePreparedCandidateImmutableResourceContext,
   type ApplyCandidateOperationsInput,
   type CandidateApplyFailure,
   type CandidateApplyResult,
   type CandidateApplySuccess,
   type CandidateDiagnostic,
   type CandidateImmutableResourceContext,
+  type CandidateOperationResourceContext,
   type CreateCandidateImmutableResourceContextInput,
+  type PreparedCandidateImmutableResourceContext,
 } from './applyCandidateOperations';
+export {
+  adoptPreparedCandidateResourceBody,
+  adoptPreparedCandidateResourceBodyAsync,
+  createPreparedCandidateResourceStore,
+  disposePreparedCandidateResourceStore,
+  inspectPreparedCandidateResourceStore,
+  type PreparedCandidateResourceBundleV1,
+  type PreparedCandidateDigestVerifierV1,
+  type PreparedCandidateResourceStoreMetricsV1,
+  type PreparedCandidateResourceStoreV1,
+} from './preparedCandidateResourceStore';
 export { nodeForestToCandidateOperations } from './nodeForestToCandidateOperations';
 export {
   createCandidateInstance,

@@ -48,6 +48,12 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
+vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
+  useAvailableAgentModels: () => ({
+    data: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+  }),
+}));
+
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // This file is about where the shell puts its chrome. The Tokens module reads
   // the Token store, which these tests deliberately do not stand up.
