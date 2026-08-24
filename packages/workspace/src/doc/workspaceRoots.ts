@@ -4,7 +4,7 @@
  *
  * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages,
  * tokenSets, themes, themeGroups, activeThemes, tokenSetStatuses,
- * editingSessions, images, fonts, pluginData, candidateCommits). This module
+ * editingSessions, images, fonts, fontBodies, pluginData, candidateCommits). This module
  * is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
  * hydrated document's roots for schema compatibility (`inspectHydratedRootTypes`).
@@ -12,7 +12,7 @@
 
 import * as Y from 'yjs';
 import { WorkspaceSchemaVersionError } from './workspaceSchema';
-import type { WorkspaceFontResource } from './WorkspaceDoc';
+import type { WorkspaceStoredFontResource } from './WorkspaceDoc';
 
 export const META = 'meta';
 export const PAGES = 'pages';
@@ -25,6 +25,7 @@ export const SET_STATUSES = 'tokenSetStatuses';
 export const EDITING_SESSIONS = 'editingSessions';
 export const IMAGES = 'images';
 export const FONTS = 'fonts';
+export const FONT_BODIES = 'fontBodies';
 export const PLUGIN_DATA = 'pluginData';
 /** Additive F0 commit ledger. Deliberately excluded from user Undo scope. */
 export const CANDIDATE_COMMITS = 'candidateCommits';
@@ -48,6 +49,7 @@ export const KNOWN_ROOTS = new Set([
   EDITING_SESSIONS,
   IMAGES,
   FONTS,
+  FONT_BODIES,
   PLUGIN_DATA,
   CANDIDATE_COMMITS,
 ]);
@@ -63,7 +65,8 @@ export interface WorkspaceRoots {
   readonly setStatuses: Y.Map<string>;
   readonly editingSessions: Y.Map<string | null>;
   readonly images: Y.Map<Uint8Array>;
-  readonly fonts: Y.Map<WorkspaceFontResource>;
+  readonly fonts: Y.Map<WorkspaceStoredFontResource>;
+  readonly fontBodies: Y.Map<Uint8Array>;
   readonly pluginData: Y.Map<unknown>;
   readonly candidateCommits: Y.Map<unknown>;
 }
@@ -74,10 +77,15 @@ export interface WorkspaceRoots {
  * Inspect that evidence before asking Yjs for a typed getter, since the getter
  * itself would otherwise mask an incompatible persisted root type.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs exposes hydrated shared roots as AbstractType<YEvent<any>>.
-export function isMapCompatibleHydratedRoot(root: Y.AbstractType<any>): boolean {
+export function isMapCompatibleHydratedRoot(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs exposes hydrated shared roots as AbstractType<YEvent<any>>.
+  root: Y.AbstractType<any>,
+): boolean {
   if (root instanceof Y.Map) return true;
-  return Object.getPrototypeOf(root) === Y.AbstractType.prototype && root._start === null;
+  return (
+    Object.getPrototypeOf(root) === Y.AbstractType.prototype &&
+    root._start === null
+  );
 }
 
 function bindRootMap<T>(doc: Y.Doc, name: string): Y.Map<T> {
@@ -102,7 +110,8 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     setStatuses: bindRootMap<string>(doc, SET_STATUSES),
     editingSessions: bindRootMap<string | null>(doc, EDITING_SESSIONS),
     images: bindRootMap<Uint8Array>(doc, IMAGES),
-    fonts: bindRootMap<WorkspaceFontResource>(doc, FONTS),
+    fonts: bindRootMap<WorkspaceStoredFontResource>(doc, FONTS),
+    fontBodies: bindRootMap<Uint8Array>(doc, FONT_BODIES),
     pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
     candidateCommits: bindRootMap<unknown>(doc, CANDIDATE_COMMITS),
   };
