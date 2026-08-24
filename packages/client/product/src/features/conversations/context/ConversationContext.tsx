@@ -1,5 +1,5 @@
 import { createContext, use, type ReactNode } from 'react';
-import type { ConversationService } from '@/composition';
+import type { ConversationService } from '../service';
 
 const ConversationContext = createContext<ConversationService | null>(null);
 

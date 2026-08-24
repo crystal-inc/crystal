@@ -22,7 +22,6 @@ export function createLocalProductServices(): ProductServices {
         new IndexedDbConversationRepository(),
       ),
       queryOptions: localQueryOptions,
-      mutationOptions: localMutationOptions,
     },
     workspaceCatalog: {
       createWorkspaceCatalog: createLocalWorkspaceCatalog,

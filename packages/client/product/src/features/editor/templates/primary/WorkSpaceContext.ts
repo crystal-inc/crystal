@@ -1,13 +1,8 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
-import { generateId } from '@repo/shared';
 import type { AgentModelSummary } from '@repo/api-contracts';
-import {
-  createAiTask,
-  selectAiTaskModel,
-  type AiChatMessage,
-  type AiTask,
-} from '@/features/ai-agent/domain/aiTask';
+import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
+import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
 
 /**
  * What the work space shows. Tokens has no surface dimension here: the aside
@@ -49,42 +44,34 @@ export function useWorkSpaceValue({
   availableModels,
   conversationPersistence,
 }: WorkSpacePanelControls): WorkSpaceValue {
-  const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>(
-    () => conversationPersistence?.initialTasks ?? [],
-  );
-  const [persistedTaskIds, setPersistedTaskIds] = useState<ReadonlySet<string>>(
-    () => new Set(conversationPersistence?.initialTasks.map((task) => task.id)),
-  );
-  const [view, setView] = useState<WorkSpaceView>(() => {
-    const selected = conversationPersistence?.selectedConversationId;
-    return selected &&
-      conversationPersistence?.initialTasks.some((task) => task.id === selected)
-      ? { kind: 'chat', taskId: selected }
-      : { kind: 'tokens' };
+  const chatTasks = useAiChatTasks({
+    availableModels,
+    conversationPersistence,
   });
+  const [view, setView] = useState<WorkSpaceView>(() =>
+    chatTasks.initialSelectedTaskId
+      ? { kind: 'chat', taskId: chatTasks.initialSelectedTaskId }
+      : { kind: 'tokens' },
+  );
 
   const ensureOpen = useCallback(() => {
     if (!open) toggle();
   }, [open, toggle]);
 
   const createTask = useCallback(() => {
-    const task = createAiTask({
-      id: `task-${generateId()}`,
-      availableModels,
-    });
-    if (task === null) return;
-    setTasks((current) => [task, ...current]);
-    setView({ kind: 'chat', taskId: task.id });
+    const taskId = chatTasks.create();
+    if (taskId === null) return;
+    setView({ kind: 'chat', taskId });
     ensureOpen();
-  }, [availableModels, ensureOpen]);
+  }, [chatTasks, ensureOpen]);
 
   const selectTask = useCallback(
     (taskId: string) => {
-      if (!tasks.some((task) => task.id === taskId)) return;
+      if (!chatTasks.tasks.some((task) => task.id === taskId)) return;
       setView({ kind: 'chat', taskId });
       ensureOpen();
     },
-    [ensureOpen, tasks],
+    [chatTasks.tasks, ensureOpen],
   );
 
   const showTokens = useCallback(() => {
@@ -96,150 +83,50 @@ export function useWorkSpaceValue({
     ensureOpen();
   }, [ensureOpen, open, toggle, view.kind]);
 
-  const renameTask = useCallback(
-    (taskId: string, title: string) => {
-      const nextTitle = title.trim();
-      if (!nextTitle) return;
-      const persistRename = async () => {
-        if (conversationPersistence && persistedTaskIds.has(taskId)) {
-          await conversationPersistence.rename(taskId, nextTitle);
-        }
-        setTasks((current) =>
-          current.map((task) =>
-            task.id === taskId ? { ...task, title: nextTitle } : task,
-          ),
-        );
-      };
-      void persistRename();
-    },
-    [conversationPersistence, persistedTaskIds],
-  );
-
-  const duplicateTask = useCallback(
-    (taskId: string) => {
-      const index = tasks.findIndex((task) => task.id === taskId);
-      const source = tasks[index];
-      if (index === -1 || !source) return;
-      const copy: AiTask = {
-        ...source,
-        id: `task-${generateId()}`,
-        messages: source.messages.map((message) => ({
-          ...message,
-          id: `message-${generateId()}`,
-        })),
-      };
-      setTasks([...tasks.slice(0, index + 1), copy, ...tasks.slice(index + 1)]);
-    },
-    [tasks],
-  );
-
-  const selectTaskModel = useCallback(
-    (taskId: string, model: string) => {
-      setTasks((current) =>
-        current.map((task) =>
-          task.id === taskId
-            ? selectAiTaskModel(task, model, availableModels)
-            : task,
-        ),
-      );
-    },
-    [availableModels],
-  );
-
   const removeTask = useCallback(
     (taskId: string) => {
-      const index = tasks.findIndex((task) => task.id === taskId);
-      if (index === -1) return;
-      const remaining = tasks.filter((task) => task.id !== taskId);
-      setTasks(remaining);
+      const fallbackTaskId = chatTasks.remove(taskId);
+      if (fallbackTaskId === undefined) return;
       if (view.kind !== 'chat' || view.taskId !== taskId) return;
-      const fallback = remaining[Math.min(index, remaining.length - 1)];
       setView(
-        fallback ? { kind: 'chat', taskId: fallback.id } : { kind: 'tokens' },
+        fallbackTaskId
+          ? { kind: 'chat', taskId: fallbackTaskId }
+          : { kind: 'tokens' },
       );
     },
-    [tasks, view],
-  );
-
-  const appendMessage = useCallback(
-    (taskId: string, message: AiChatMessage) => {
-      setTasks((current) =>
-        current.map((task) =>
-          task.id === taskId
-            ? { ...task, messages: [...task.messages, message] }
-            : task,
-        ),
-      );
-    },
-    [],
-  );
-
-  const recordPrompt = useCallback(
-    async (taskId: string, content: string) => {
-      const nextContent = content.trim();
-      const task = tasks.find((candidate) => candidate.id === taskId);
-      if (!nextContent || !task) return false;
-
-      if (conversationPersistence && !persistedTaskIds.has(taskId)) {
-        const acceptedTask = await conversationPersistence.acceptFirstPrompt(
-          task,
-          nextContent,
-        );
-        setTasks((current) =>
-          current.map((candidate) =>
-            candidate.id === taskId ? acceptedTask : candidate,
-          ),
-        );
-        setPersistedTaskIds((current) => new Set(current).add(taskId));
-        return true;
-      }
-
-      if (conversationPersistence) return false;
-      appendMessage(taskId, {
-        id: `message-${generateId()}`,
-        role: 'user',
-        content: nextContent,
-      });
-      return true;
-    },
-    [tasks, appendMessage, conversationPersistence, persistedTaskIds],
+    [chatTasks, view],
   );
 
   const reset = useCallback(() => {
-    setTasks([]);
-    setPersistedTaskIds(new Set());
+    chatTasks.reset();
     setView({ kind: 'tokens' });
-  }, []);
+  }, [chatTasks]);
 
   return useMemo(
     () => ({
       open,
       view,
-      tasks,
+      tasks: chatTasks.tasks,
       canCreateTask: availableModels.length > 0,
       createTask,
       selectTask,
       showTokens,
-      renameTask,
-      duplicateTask,
-      selectTaskModel,
+      renameTask: chatTasks.rename,
+      duplicateTask: chatTasks.duplicate,
+      selectTaskModel: chatTasks.selectModel,
       removeTask,
-      recordPrompt,
+      recordPrompt: chatTasks.recordPrompt,
       reset,
     }),
     [
       open,
       view,
-      tasks,
+      chatTasks,
       availableModels.length,
       createTask,
       selectTask,
       showTokens,
-      renameTask,
-      duplicateTask,
-      selectTaskModel,
       removeTask,
-      recordPrompt,
       reset,
     ],
   );

@@ -28,6 +28,7 @@ export function useLiveDraft(
   taskId: string | null,
 ): Readonly<{
   state: LiveDraftStateV1;
+  canStart: boolean;
   start: (prompt: string, model: string) => boolean;
   finish: () => void;
   cancel: () => void;
@@ -78,6 +79,10 @@ export function useLiveDraft(
 
   return {
     state: ownerTaskId === taskId ? runState : ({ kind: 'idle' } as const),
+    canStart:
+      taskId !== null &&
+      runState.kind !== 'drafting' &&
+      runState.kind !== 'ready',
     start,
     finish,
     cancel,

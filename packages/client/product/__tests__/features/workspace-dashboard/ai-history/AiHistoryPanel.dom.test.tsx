@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project, ProjectId, WorkspaceSummary } from '@repo/workspace';
@@ -71,23 +77,49 @@ function workspace(id: string, projectId: ProjectId): WorkspaceSummary {
   };
 }
 
+function draftWorkspace(id: string): WorkspaceSummary {
+  return {
+    ...workspace(id, projects[0]!.id),
+    location: { kind: 'draft', teamId: fakeTeamId, ownerId: fakeUserId },
+  };
+}
+
 async function renderDashboard(path = '/') {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
   const workspaces = [
     workspace('trace-workspace', projects[0]!.id),
     workspace('mobile-workspace', projects[1]!.id),
+    draftWorkspace('draft-workspace'),
   ];
   catalog.listProjects = vi.fn(async () => projects);
   catalog.listWorkspaces = vi.fn(async (query) =>
-    query.kind === 'project'
-      ? workspaces.filter(
-          (candidate) =>
-            candidate.location.kind === 'project' &&
-            candidate.location.projectId === query.projectId,
-        )
-      : [],
+    workspaces.filter((candidate) => {
+      if (query.kind === 'project') {
+        return (
+          candidate.location.kind === 'project' &&
+          candidate.location.projectId === query.projectId
+        );
+      }
+      return (
+        query.kind === 'drafts' &&
+        candidate.location.kind === 'draft' &&
+        candidate.location.ownerId === query.userId
+      );
+    }),
   );
+  const listeners = new Set<() => void>();
+  catalog.subscribe = vi.fn((listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  });
+  catalog.moveWorkspace = vi.fn(async ({ id, location }) => {
+    const index = workspaces.findIndex((candidate) => candidate.id === id);
+    const current = workspaces[index];
+    if (index < 0 || current === undefined) return;
+    workspaces[index] = { ...current, location };
+    listeners.forEach((listener) => listener());
+  });
 
   const repository = new InMemoryConversationRepository();
   let nextTimestamp = 100;
@@ -108,23 +140,32 @@ async function renderDashboard(path = '/') {
     selectedModel: 'model-1',
     text: 'Audit tab bar spacing',
   });
+  await application.acceptFirstPrompt({
+    conversationId: 'draft-chat',
+    workspaceId: 'draft-workspace',
+    selectedModel: 'model-1',
+    text: 'Explore a checkout flow',
+  });
   const localServices = createLocalProductServices();
 
-  return render(
-    <ProductApp
-      composition={{
-        screens: { editor: editorScreen },
-        services: {
-          conversations: { ...localServices.conversations, application },
-          workspaceCatalog: {
-            ...localServices.workspaceCatalog,
-            createWorkspaceCatalog: async () => catalog,
+  return {
+    ...render(
+      <ProductApp
+        composition={{
+          screens: { editor: editorScreen },
+          services: {
+            conversations: { ...localServices.conversations, application },
+            workspaceCatalog: {
+              ...localServices.workspaceCatalog,
+              createWorkspaceCatalog: async () => catalog,
+            },
+            workspacePreview: localServices.workspacePreview,
           },
-          workspacePreview: localServices.workspacePreview,
-        },
-      }}
-    />,
-  );
+        }}
+      />,
+    ),
+    catalog,
+  };
 }
 
 afterEach(() => {
@@ -150,6 +191,7 @@ describe('AiHistoryPanel', () => {
         await within(history).findByText('Refactor button tokens'),
       ).toBeTruthy();
       expect(within(history).getByText('Audit tab bar spacing')).toBeTruthy();
+      expect(within(history).getByText('Explore a checkout flow')).toBeTruthy();
       expect(history.textContent).not.toContain('trace-chat');
       expect(history.textContent).not.toContain('trace-workspace');
     },
@@ -165,12 +207,41 @@ describe('AiHistoryPanel', () => {
       (await within(history).findAllByRole('heading', { level: 4 })).map(
         (heading) => heading.textContent?.trim(),
       ),
-    ).toEqual(['Trace Core', 'Mobile Kit']);
+    ).toEqual(['Trace Core', 'Mobile Kit', 'Drafts']);
     expect(
       within(
         within(history).getByRole('list', { name: 'Trace Core chats' }),
       ).getAllByRole('listitem'),
     ).toHaveLength(1);
+  });
+
+  it('regroups chats when the workspace catalogue moves their owner', async () => {
+    const { catalog } = await renderDashboard();
+
+    expect(
+      within(
+        await screen.findByRole('list', { name: 'Trace Core chats' }),
+      ).getByText('Refactor button tokens'),
+    ).toBeTruthy();
+
+    await catalog.moveWorkspace({
+      id: 'trace-workspace' as WorkspaceSummary['id'],
+      location: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: projects[1]!.id,
+      },
+      actorId: fakeUserId,
+      at: 2,
+    });
+
+    await waitFor(() => {
+      expect(
+        within(
+          screen.getByRole('list', { name: 'Mobile Kit chats' }),
+        ).getByText('Refactor button tokens'),
+      ).toBeTruthy();
+    });
   });
 
   it('opens the owning workspace and restores the selected conversation identity', async () => {

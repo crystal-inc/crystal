@@ -64,6 +64,9 @@ describe('IndexedDbConversationRepository', () => {
     ['an unsupported version', { version: 2 }],
     ['an arbitrary provider bag', { provider: { nativeId: 'external-1' } }],
     ['a native session path', { sessionPath: '/private/provider/history' }],
+    ['a padded persisted identifier', { id: ' conversation-1 ' }],
+    ['a whitespace-only title', { title: '   ' }],
+    ['a whitespace-only continuation reference', { continuationReference: ' ' }],
   ])('rejects %s at the stored DTO boundary', async (_name, extra) => {
     const repository = new IndexedDbConversationRepository({
       databaseName: `crystal-conversation-untrusted-${crypto.randomUUID()}`,
