@@ -397,11 +397,8 @@ fn existing_render_loss_sites_keep_their_distinct_non_journal_payload_semantics(
     let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
     adapter.start("profile-render-loss", context()).unwrap();
 
-    let mut causal_overflow = TraceRecord::new(
-        TRACE_RECORD_KIND_RECORDS_DROPPED,
-        TRACE_PRIORITY_HEALTH,
-        3,
-    );
+    let mut causal_overflow =
+        TraceRecord::new(TRACE_RECORD_KIND_RECORDS_DROPPED, TRACE_PRIORITY_HEALTH, 3);
     causal_overflow.producer_seq = 1;
     causal_overflow.monotonic_ms = 1;
     causal_overflow.site_id = 12;
@@ -414,11 +411,8 @@ fn existing_render_loss_sites_keep_their_distinct_non_journal_payload_semantics(
         subject_id: u64::from(TRACE_SUBJECT_COMMIT),
         score: 99,
     };
-    let mut frame_id_exhausted = TraceRecord::new(
-        TRACE_RECORD_KIND_RECORDS_DROPPED,
-        TRACE_PRIORITY_HEALTH,
-        6,
-    );
+    let mut frame_id_exhausted =
+        TraceRecord::new(TRACE_RECORD_KIND_RECORDS_DROPPED, TRACE_PRIORITY_HEALTH, 6);
     frame_id_exhausted.producer_seq = 2;
     frame_id_exhausted.monotonic_ms = 2;
     frame_id_exhausted.site_id = 13;

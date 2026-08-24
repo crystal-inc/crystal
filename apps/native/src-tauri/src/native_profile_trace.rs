@@ -15,6 +15,7 @@ pub const NATIVE_TRACE_QUEUE_CAPACITY: usize = 64;
 pub const NATIVE_TRACE_QUEUE_MAX_BYTES: usize = 16 * 1024 * 1024;
 const MAX_NATIVE_NDJSON_CHUNK_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ADVERTISED_HEARTBEAT_INTERVAL_MS: u64 = 60_000;
+const TRACE_SITE_RECORDER_DROP: u16 = 14;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1399,8 +1400,18 @@ fn drain_result(
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct EmptyPayload {
+struct SerializedDrop {
+    scope_id: u16,
+    priority: &'static str,
+    count: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SerializedPayload {
     kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    drops: Option<[SerializedDrop; 1]>,
 }
 
 #[derive(Serialize)]
@@ -1422,7 +1433,7 @@ struct SerializedTraceLine<'a> {
     producer_seq: u64,
     monotonic_ms: u64,
     scope_id: u16,
-    payload: EmptyPayload,
+    payload: SerializedPayload,
     #[serde(skip_serializing_if = "Option::is_none")]
     incident_id: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1531,6 +1542,37 @@ fn serialize_record(
                 .collect::<Vec<_>>(),
         )
     };
+    let payload = if record.record_kind_id == TRACE_RECORD_KIND_RECORDS_DROPPED
+        && record.site_id == TRACE_SITE_RECORDER_DROP
+    {
+        if record.sample_count != 1 {
+            return Err(NativeProfileTraceError::new(
+                "invalid-native-trace-loss",
+                "native records-dropped evidence requires one affected-priority sample",
+                false,
+            ));
+        }
+        let affected_priority_id = u16::try_from(record.samples[0].score).map_err(|_| {
+            NativeProfileTraceError::new(
+                "invalid-native-trace-loss",
+                "native records-dropped affected priority is invalid",
+                false,
+            )
+        })?;
+        SerializedPayload {
+            kind: "records-dropped",
+            drops: Some([SerializedDrop {
+                scope_id: record.scope_id,
+                priority: priority(affected_priority_id)?,
+                count: record.count,
+            }]),
+        }
+    } else {
+        SerializedPayload {
+            kind: "none",
+            drops: None,
+        }
+    };
     let line = SerializedTraceLine {
         v: 2,
         kind: record_kind(record.record_kind_id)?,
@@ -1545,7 +1587,7 @@ fn serialize_record(
         producer_seq: record.producer_seq,
         monotonic_ms: record.monotonic_ms,
         scope_id: record.scope_id,
-        payload: EmptyPayload { kind: "none" },
+        payload,
         incident_id: nonzero(record.incident_id),
         native_frame_id: nonzero(record.native_frame_id),
         site_id: nonzero(record.site_id),

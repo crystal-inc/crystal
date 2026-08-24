@@ -7,11 +7,19 @@ use std::time::Duration;
 use super::generated_schema_v2::*;
 use super::record::{NumericSample, TraceRecord, TraceRecordError, TraceRef};
 use super::recorder::{
-    InstantTraceClock, NativeTraceRecorder, TraceClock, TraceRecorderConfig, TraceRecorderSnapshot,
+    InstantTraceClock, NativeLossJournalAllocationSeam, NativeLossSource, NativeTraceRecorder,
+    TraceClock, TraceRecorderConfig, TraceRecorderSnapshot,
 };
 
 const MAX_BATCH_BYTES: usize = 32 * 1024 * 1024;
 const WIRE_RECORD_BYTES: usize = 455;
+// The lower JSON-safe bits identify the profile generation. The two high bits
+// form a bounded render-thread/stop-thread handshake: stop first closes active
+// admission, then refuses to finalize while a mutation is in flight or any
+// producer-2 record/report admitted during that generation remains unresolved.
+const NATIVE_EVIDENCE_DRAINING: u64 = 1 << 62;
+const NATIVE_EVIDENCE_UNRESOLVED: u64 = 1 << 63;
+const NATIVE_EVIDENCE_GENERATION_MASK: u64 = TRACE_V2_MAX_JSON_SAFE_INTEGER;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TraceSinkStatus {
@@ -289,6 +297,7 @@ struct WatchdogShared {
     latest_native_seq: AtomicU64,
     latest_native_generation: AtomicU64,
     active_session_generation: AtomicU64,
+    unresolved_native_evidence: AtomicU64,
     state: Mutex<WatchdogState>,
 }
 
@@ -300,6 +309,7 @@ impl Default for WatchdogShared {
             latest_native_seq: AtomicU64::new(0),
             latest_native_generation: AtomicU64::new(0),
             active_session_generation: AtomicU64::new(0),
+            unresolved_native_evidence: AtomicU64::new(0),
             state: Mutex::new(WatchdogState::default()),
         }
     }
@@ -330,6 +340,7 @@ impl NativeTraceControl {
                 latest_native_seq: AtomicU64::new(0),
                 latest_native_generation: AtomicU64::new(0),
                 active_session_generation: AtomicU64::new(0),
+                unresolved_native_evidence: AtomicU64::new(0),
                 state: Mutex::new(WatchdogState::default()),
             }),
         }
@@ -391,6 +402,9 @@ impl NativeTraceControl {
             .store(0, Ordering::Release);
         self.watchdog.latest_native_seq.store(0, Ordering::Release);
         self.watchdog
+            .unresolved_native_evidence
+            .store(session_generation, Ordering::Release);
+        self.watchdog
             .active_session_generation
             .store(session_generation, Ordering::Release);
         state.session = Some(WatchdogSession {
@@ -415,10 +429,28 @@ impl NativeTraceControl {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(session_generation) = state.session.as_ref().map(|session| session.generation)
         else {
+            if self
+                .watchdog
+                .active_session_generation
+                .load(Ordering::Acquire)
+                == 0
+            {
+                self.watchdog
+                    .unresolved_native_evidence
+                    .store(0, Ordering::Release);
+            }
             return Ok(());
         };
         if expected_session_generation == Some(session_generation) {
             return Ok(());
+        }
+        if native_evidence_has_pending(
+            self.watchdog
+                .unresolved_native_evidence
+                .load(Ordering::Acquire),
+            session_generation,
+        ) {
+            return Err(WatchdogError::SinkUnavailable);
         }
         if watchdog_has_unresolved_evidence(&state) {
             return Err(WatchdogError::SinkUnavailable);
@@ -574,19 +606,42 @@ impl NativeTraceControl {
             Ok(_) | Err(0) => {}
             Err(_) => return Err(WatchdogError::InvalidSession),
         }
+        if native_evidence_has_pending(
+            self.watchdog
+                .unresolved_native_evidence
+                .load(Ordering::Acquire),
+            session_generation,
+        ) {
+            return self.retry_native_stop(session_generation);
+        }
         self.watchdog
-            .latest_native_generation
+            .unresolved_native_evidence
             .store(0, Ordering::Release);
-        self.watchdog.latest_native_seq.store(0, Ordering::Release);
+        let pending_was_loss_report = state
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.reports_losses.is_some());
         let _ = self.flush_pending_locked(state);
         if state.pending.is_some() {
-            return Err(WatchdogError::SinkUnavailable);
+            return self.retry_native_stop(session_generation);
         }
-        if self
-            .report_sink_losses_locked(state)?
-            .is_some_and(|status| status != TraceSinkStatus::Accepted)
-        {
-            return Err(WatchdogError::SinkUnavailable);
+        if pending_was_loss_report && watchdog_has_unreported_sink_loss(state) {
+            return self.retry_native_stop(session_generation);
+        }
+        if !pending_was_loss_report {
+            let sink_loss_status = match self.report_sink_losses_locked(state) {
+                Ok(status) => status,
+                Err(error) => {
+                    self.rearm_native_generation(session_generation);
+                    return Err(error);
+                }
+            };
+            if sink_loss_status.is_some_and(|status| status != TraceSinkStatus::Accepted) {
+                return self.retry_native_stop(session_generation);
+            }
+            if watchdog_has_unreported_sink_loss(state) {
+                return self.retry_native_stop(session_generation);
+            }
         }
         if let Some(incident_id) = state.session.as_ref().and_then(|active| active.incident_id) {
             let now = self
@@ -594,7 +649,13 @@ impl NativeTraceControl {
                 .clock
                 .now_ms()
                 .min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
-            let batch = build_watchdog_stop(state, now, incident_id)?;
+            let batch = match build_watchdog_stop(state, now, incident_id) {
+                Ok(batch) => batch,
+                Err(error) => {
+                    self.rearm_native_generation(session_generation);
+                    return Err(error);
+                }
+            };
             let status = self.emit_locked(
                 state,
                 PendingWatchdogBatch {
@@ -604,11 +665,38 @@ impl NativeTraceControl {
                 },
             );
             if status != TraceSinkStatus::Accepted {
-                return Err(WatchdogError::SinkUnavailable);
+                return self.retry_native_stop(session_generation);
             }
         }
         state.session = None;
+        self.watchdog
+            .latest_native_generation
+            .store(0, Ordering::Release);
+        self.watchdog.latest_native_seq.store(0, Ordering::Release);
         Ok(())
+    }
+
+    fn retry_native_stop(&self, session_generation: u64) -> Result<(), WatchdogError> {
+        self.rearm_native_generation(session_generation);
+        Err(WatchdogError::SinkUnavailable)
+    }
+
+    fn rearm_native_generation(&self, session_generation: u64) {
+        let evidence = self
+            .watchdog
+            .unresolved_native_evidence
+            .load(Ordering::Acquire);
+        if evidence & NATIVE_EVIDENCE_GENERATION_MASK != session_generation {
+            self.watchdog
+                .unresolved_native_evidence
+                .store(session_generation, Ordering::Release);
+        }
+        let _ = self.watchdog.active_session_generation.compare_exchange(
+            0,
+            session_generation,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
     }
 
     fn publish_native_ref(&self, session_generation: u64, trace_ref: TraceRef) {
@@ -838,6 +926,17 @@ fn watchdog_has_unresolved_evidence(state: &WatchdogState) -> bool {
             .session
             .as_ref()
             .is_some_and(|session| session.incident_id.is_some() || session.recovery_requested)
+}
+
+fn native_evidence_has_pending(state: u64, session_generation: u64) -> bool {
+    state & NATIVE_EVIDENCE_GENERATION_MASK == session_generation
+        && state & (NATIVE_EVIDENCE_DRAINING | NATIVE_EVIDENCE_UNRESOLVED) != 0
+}
+
+fn watchdog_has_unreported_sink_loss(state: &WatchdogState) -> bool {
+    state.full_count != state.reported_full_count
+        || state.closed_count != state.reported_closed_count
+        || (state.loss_counter_exhausted && !state.loss_exhaustion_reported)
 }
 
 fn count_sink_loss(counter: &mut u64, exhausted: &mut bool) {
@@ -1087,7 +1186,9 @@ pub struct NativeTraceRuntime {
     control: NativeTraceControl,
     observed_trigger_generation: u32,
     sink_losses: SinkLosses,
-    sink_scope_losses: Box<[u64]>,
+    retry_plan: Option<(usize, bool)>,
+    #[cfg(test)]
+    force_next_encode_error: bool,
 }
 
 impl NativeTraceRuntime {
@@ -1124,7 +1225,9 @@ impl NativeTraceRuntime {
             control,
             observed_trigger_generation: 0,
             sink_losses: SinkLosses::default(),
-            sink_scope_losses: vec![0; 3 * (u16::MAX as usize + 1)].into_boxed_slice(),
+            retry_plan: None,
+            #[cfg(test)]
+            force_next_encode_error: false,
         }
     }
 
@@ -1133,33 +1236,47 @@ impl NativeTraceRuntime {
     }
 
     pub fn record(&mut self, record: TraceRecord) -> Option<TraceRef> {
+        let session_generation = self.begin_session_mutation();
         self.apply_control();
-        self.recorder.record(record)
+        let result = self.recorder.record(record);
+        self.finish_session_mutation(session_generation);
+        result
     }
 
     pub fn trigger(&mut self, reason_id: u16, scope_id: u16) -> Option<u64> {
-        self.recorder.trigger(reason_id, scope_id)
+        let session_generation = self.begin_session_mutation();
+        let result = self.recorder.trigger(reason_id, scope_id);
+        self.finish_session_mutation(session_generation);
+        result
     }
 
     pub fn drain_point(&mut self, max_bytes: usize) -> TraceSinkStatus {
+        let session_generation = self.begin_session_mutation();
         self.apply_control();
+        self.recorder.prepare_loss_report();
         let batch_limit = max_bytes.min(MAX_BATCH_BYTES);
         let wire_records = batch_limit.saturating_sub(TraceBatch::HEADER_BYTES) / WIRE_RECORD_BYTES;
-        let count = wire_records.min(self.recorder.retained_len());
-        if count == 0 && self.recorder.retained_len() != 0 {
+        let (normal_count, includes_pending) = self
+            .retry_plan
+            .unwrap_or_else(|| self.recorder.loss_drain_plan(wire_records));
+        let attempted_count = normal_count + usize::from(includes_pending);
+        if attempted_count > wire_records {
+            self.finish_session_mutation(session_generation);
             return TraceSinkStatus::Full;
         }
-        if count == 0 {
+        if attempted_count == 0
+            && (self.recorder.retained_len() != 0 || self.recorder.has_unresolved_loss())
+        {
+            self.finish_session_mutation(session_generation);
+            return TraceSinkStatus::Full;
+        }
+        if attempted_count == 0 {
+            self.finish_session_mutation(session_generation);
             return TraceSinkStatus::Accepted;
         }
-        let session_generation = self
-            .control
-            .watchdog
-            .active_session_generation
-            .load(Ordering::Acquire);
         let latest_frame_ref = self
             .recorder
-            .prefix_records(count)
+            .prefix_records(normal_count)
             .filter(|record| {
                 record.producer_id == TRACE_PRODUCER_NATIVE_RENDER
                     && record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY
@@ -1169,55 +1286,198 @@ impl NativeTraceRuntime {
                 producer_id: record.producer_id,
                 producer_seq: record.producer_seq,
             });
-        let batch = match TraceBatch::encode_iter(self.recorder.prefix_records(count), count) {
+        #[cfg(test)]
+        let forced_encode_error = std::mem::take(&mut self.force_next_encode_error);
+        #[cfg(not(test))]
+        let forced_encode_error = false;
+        let encoded = if forced_encode_error {
+            Err(TraceBatchError::InvalidLength)
+        } else if includes_pending {
+            TraceBatch::encode_iter(
+                self.recorder
+                    .prefix_records(normal_count)
+                    .chain(self.recorder.pending_loss_report()),
+                attempted_count,
+            )
+        } else {
+            TraceBatch::encode_iter(self.recorder.prefix_records(normal_count), attempted_count)
+        };
+        let batch = match encoded {
             Ok(batch) => batch,
             Err(_) => {
-                self.sink_losses.encode_error = self.sink_losses.encode_error.saturating_add(1);
-                count_scoped_handoff_losses(
-                    &mut self.sink_scope_losses,
-                    self.recorder.prefix_records(count),
-                );
+                self.retry_plan
+                    .get_or_insert((normal_count, includes_pending));
+                if session_generation != 0 {
+                    self.sink_losses.encode_error = self.sink_losses.encode_error.saturating_add(1);
+                    self.recorder.count_runtime_attempt_loss(
+                        NativeLossSource::RuntimeEncode,
+                        normal_count,
+                        includes_pending,
+                    );
+                }
+                self.finish_session_mutation(session_generation);
                 return TraceSinkStatus::Full;
             }
         };
-        let count = batch.record_count();
         let status = self.sink.try_emit(batch);
         match status {
             TraceSinkStatus::Accepted => {
-                self.recorder.discard_prefix(count);
+                self.recorder.discard_prefix(normal_count);
+                if includes_pending {
+                    self.recorder.acknowledge_loss_report();
+                }
+                self.retry_plan = None;
                 if let Some(trace_ref) = latest_frame_ref {
                     self.control
                         .publish_native_ref(session_generation, trace_ref);
                 }
             }
             TraceSinkStatus::Full => {
-                self.sink_losses.full = self.sink_losses.full.saturating_add(1);
-                count_scoped_handoff_losses(
-                    &mut self.sink_scope_losses,
-                    self.recorder.prefix_records(count),
-                );
+                self.retry_plan
+                    .get_or_insert((normal_count, includes_pending));
+                if session_generation != 0 {
+                    self.sink_losses.full = self.sink_losses.full.saturating_add(1);
+                    self.recorder.count_runtime_attempt_loss(
+                        NativeLossSource::RuntimeFull,
+                        normal_count,
+                        includes_pending,
+                    );
+                }
             }
             TraceSinkStatus::Closed => {
-                self.sink_losses.closed = self.sink_losses.closed.saturating_add(1);
-                count_scoped_handoff_losses(
-                    &mut self.sink_scope_losses,
-                    self.recorder.prefix_records(count),
-                );
+                self.retry_plan
+                    .get_or_insert((normal_count, includes_pending));
+                if session_generation != 0 {
+                    self.sink_losses.closed = self.sink_losses.closed.saturating_add(1);
+                    self.recorder.count_runtime_attempt_loss(
+                        NativeLossSource::RuntimeClosed,
+                        normal_count,
+                        includes_pending,
+                    );
+                }
             }
         }
+        self.finish_session_mutation(session_generation);
         status
     }
 
     pub fn snapshot(&mut self) -> TraceRecorderSnapshot {
-        self.recorder.snapshot()
+        let session_generation = self.begin_session_mutation();
+        let snapshot = self.recorder.snapshot();
+        self.finish_session_mutation(session_generation);
+        snapshot
     }
     pub fn sink_losses(&self) -> SinkLosses {
         self.sink_losses
     }
     pub fn sink_loss_count(&self, priority_id: u16, scope_id: u16) -> u64 {
-        priority_offset(priority_id)
-            .map(|offset| self.sink_scope_losses[offset + scope_id as usize])
-            .unwrap_or(0)
+        [
+            NativeLossSource::RuntimeEncode,
+            NativeLossSource::RuntimeFull,
+            NativeLossSource::RuntimeClosed,
+        ]
+        .into_iter()
+        .map(|source| {
+            self.recorder
+                .runtime_loss_count(source, priority_id, scope_id)
+        })
+        .fold(0u64, u64::saturating_add)
+    }
+    pub fn loss_journal_allocation_seam(&self) -> NativeLossJournalAllocationSeam {
+        self.recorder.loss_journal_allocation_seam()
+    }
+
+    #[cfg(test)]
+    fn seed_recorder_loss_for_test(&mut self, priority_id: u16, scope_id: u16, count: u64) {
+        let session_generation = self.begin_session_mutation();
+        self.recorder.count_runtime_loss(
+            NativeLossSource::RecorderDrop,
+            priority_id,
+            scope_id,
+            count,
+        );
+        self.finish_session_mutation(session_generation);
+    }
+
+    #[cfg(test)]
+    fn force_next_encode_error_for_test(&mut self) {
+        self.force_next_encode_error = true;
+    }
+
+    fn begin_session_mutation(&self) -> u64 {
+        let generation = self
+            .control
+            .watchdog
+            .active_session_generation
+            .load(Ordering::Acquire);
+        if generation == 0 {
+            return 0;
+        }
+        let observed = self
+            .control
+            .watchdog
+            .unresolved_native_evidence
+            .load(Ordering::Acquire);
+        // One strong CAS is deliberate: this render-path seam is O(1) and never
+        // spins against a concurrent stop. A lost race is classified after the
+        // stop boundary rather than extending the generation.
+        if observed & NATIVE_EVIDENCE_GENERATION_MASK != generation
+            || observed & NATIVE_EVIDENCE_DRAINING != 0
+            || self
+                .control
+                .watchdog
+                .unresolved_native_evidence
+                .compare_exchange(
+                    observed,
+                    observed | NATIVE_EVIDENCE_DRAINING,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_err()
+        {
+            return 0;
+        }
+        if self
+            .control
+            .watchdog
+            .active_session_generation
+            .load(Ordering::Acquire)
+            == generation
+        {
+            return generation;
+        }
+        self.finish_session_mutation(generation);
+        0
+    }
+
+    fn finish_session_mutation(&self, generation: u64) {
+        if generation == 0 {
+            return;
+        }
+        let observed = self
+            .control
+            .watchdog
+            .unresolved_native_evidence
+            .load(Ordering::Acquire);
+        if observed & NATIVE_EVIDENCE_GENERATION_MASK != generation {
+            return;
+        }
+        let unresolved = if self.recorder.retained_len() != 0 || self.recorder.has_unresolved_loss()
+        {
+            NATIVE_EVIDENCE_UNRESOLVED
+        } else {
+            0
+        };
+        let _ = self
+            .control
+            .watchdog
+            .unresolved_native_evidence
+            .compare_exchange(
+                observed,
+                generation | unresolved,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
     }
 
     fn apply_control(&mut self) {
@@ -1291,24 +1551,6 @@ fn decode_block(bytes: &[u8]) -> Result<Vec<TraceRecord>, TraceBatchError> {
         return Err(TraceBatchError::TrailingBytes);
     }
     Ok(records)
-}
-
-fn priority_offset(priority_id: u16) -> Option<usize> {
-    match priority_id {
-        TRACE_PRIORITY_PERFORMANCE => Some(0),
-        TRACE_PRIORITY_CORRECTNESS => Some(u16::MAX as usize + 1),
-        TRACE_PRIORITY_HEALTH => Some(2 * (u16::MAX as usize + 1)),
-        _ => None,
-    }
-}
-
-fn count_scoped_handoff_losses(losses: &mut [u64], records: impl Iterator<Item = TraceRecord>) {
-    for record in records {
-        if let Some(offset) = priority_offset(record.priority_id) {
-            let slot = &mut losses[offset + record.scope_id as usize];
-            *slot = slot.saturating_add(1);
-        }
-    }
 }
 
 fn encode_record(out: &mut Vec<u8>, record: &TraceRecord) -> Result<(), TraceBatchError> {
@@ -1788,6 +2030,7 @@ mod tests {
     fn transient_encode_failure_persists_degradation_after_source_recovery() {
         let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
         let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+        runtime.control().start_watchdog(98, 250).unwrap();
         assert!(runtime
             .record(TraceRecord::new(
                 TRACE_RECORD_KIND_FRAME_SUMMARY,
