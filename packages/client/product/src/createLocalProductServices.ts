@@ -3,6 +3,7 @@ import type { ProductServices } from './composition';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 import { createConversationApplication } from './features/conversations/application/createConversationApplication';
 import { IndexedDbConversationRepository } from './features/conversations/repository/IndexedDbConversationRepository';
+import { createApiConversationRuntime } from './features/conversations/runtime/ApiConversationRuntime';
 
 export function createLocalProductServices(): ProductServices {
   const localQueryOptions = {
@@ -20,6 +21,7 @@ export function createLocalProductServices(): ProductServices {
     conversations: {
       application: createConversationApplication(
         new IndexedDbConversationRepository(),
+        { runtime: createApiConversationRuntime() },
       ),
       queryOptions: localQueryOptions,
     },

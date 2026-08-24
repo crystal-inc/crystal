@@ -25,7 +25,11 @@ export interface WorkSpaceValue {
   duplicateTask(taskId: string): void;
   selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string): void;
-  recordPrompt(taskId: string, content: string): Promise<boolean> | boolean;
+  recordPrompt(
+    taskId: string,
+    content: string,
+    options?: { complete?: boolean },
+  ): Promise<boolean> | boolean;
   reset(): void;
 }
 

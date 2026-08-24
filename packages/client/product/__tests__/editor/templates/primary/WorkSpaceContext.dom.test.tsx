@@ -141,6 +141,16 @@ function PersistedHarness({
       await changed();
       return conversationToAiTask(accepted);
     },
+    completePrompt: async (task, text) => {
+      const completed = await application.submitPrompt({
+        conversationId: task.id,
+        workspaceId: 'workspace-1',
+        selectedModel: task.selectedModel,
+        text,
+      });
+      await changed();
+      return conversationToAiTask(completed);
+    },
     rename: async (conversationId, title) => {
       await application.rename(conversationId, title);
       await changed();
@@ -165,6 +175,9 @@ function PersistedHarness({
       <output aria-label='Persisted message'>
         {activeTask?.messages[0]?.content ?? ''}
       </output>
+      <output aria-label='Persisted latest message'>
+        {activeTask?.messages.at(-1)?.content ?? ''}
+      </output>
       <button type='button' onClick={value.createTask}>
         New persisted task
       </button>
@@ -176,6 +189,17 @@ function PersistedHarness({
         }}
       >
         Send persisted prompt
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (activeTask)
+            void value.recordPrompt(activeTask.id, 'Text chat prompt', {
+              complete: true,
+            });
+        }}
+      >
+        Complete text prompt
       </button>
       <button
         type='button'
@@ -353,5 +377,65 @@ describe('useWorkSpaceValue', () => {
         }),
       );
     });
+  });
+
+  it('completes text chat once and restores the assistant message after remount', async () => {
+    const user = userEvent.setup();
+    const repository = new InMemoryConversationRepository();
+    let runtimeCalls = 0;
+    const createApplication = () =>
+      createConversationApplication(repository, {
+        now: () => 300,
+        generateId: () => crypto.randomUUID(),
+        runtime: {
+          async completeTurn() {
+            runtimeCalls += 1;
+            return {
+              kind: 'completed',
+              continuationReference: 'opaque-reference',
+              parts: [
+                {
+                  kind: 'text',
+                  phase: 'final',
+                  text: 'Restored assistant answer',
+                },
+              ],
+            };
+          },
+        },
+      });
+    const application = createApplication();
+    const mounted = render(
+      <PersistedHarness application={application} initialTasks={[]} />,
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'New persisted task' }),
+    );
+    const conversationId =
+      screen.getByLabelText('Persisted task id').textContent!;
+
+    await user.click(
+      screen.getByRole('button', { name: 'Complete text prompt' }),
+    );
+    await waitFor(() => {
+      expect(screen.getByLabelText('Persisted latest message').textContent).toBe(
+        'Restored assistant answer',
+      );
+    });
+    expect(runtimeCalls).toBe(1);
+
+    mounted.unmount();
+    const reopened = await createApplication().read(conversationId);
+    render(
+      <PersistedHarness
+        application={createApplication()}
+        initialTasks={[conversationToAiTask(reopened!)]}
+        selectedConversationId={conversationId}
+      />,
+    );
+    expect(screen.getByLabelText('Persisted latest message').textContent).toBe(
+      'Restored assistant answer',
+    );
+    expect(runtimeCalls).toBe(1);
   });
 });

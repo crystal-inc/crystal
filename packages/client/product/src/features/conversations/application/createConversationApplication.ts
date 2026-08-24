@@ -3,6 +3,7 @@ import {
   type Conversation,
 } from '../domain/conversation';
 import type { ConversationRepository } from '../repository/ConversationRepository';
+import type { ConversationRuntime } from '../runtime/ConversationRuntime';
 
 const TITLE_LIMIT = 72;
 
@@ -15,6 +16,10 @@ export interface FirstPromptInput {
 
 export interface ConversationApplication {
   acceptFirstPrompt(input: FirstPromptInput): Promise<Conversation>;
+  submitPrompt(
+    input: FirstPromptInput,
+    signal?: AbortSignal,
+  ): Promise<Conversation>;
   read(conversationId: string): Promise<Conversation | null>;
   list(): Promise<Conversation[]>;
   rename(conversationId: string, title: string): Promise<Conversation>;
@@ -23,6 +28,7 @@ export interface ConversationApplication {
 interface ConversationApplicationDependencies {
   now(): number;
   generateId(): string;
+  runtime?: ConversationRuntime;
 }
 
 const defaultDependencies: ConversationApplicationDependencies = {
@@ -55,9 +61,121 @@ export function createConversationApplication(
   repository: ConversationRepository,
   dependencies: Partial<ConversationApplicationDependencies> = {},
 ): ConversationApplication {
-  const { now, generateId } = { ...defaultDependencies, ...dependencies };
+  const { now, generateId, runtime } = {
+    ...defaultDependencies,
+    ...dependencies,
+  };
+  const submittingConversationIds = new Set<string>();
 
-  return {
+  function pendingTurn(conversation: Conversation) {
+    return conversation.turns.find((turn) => turn.status === 'pending');
+  }
+
+  async function persistAcceptedPrompt(
+    input: FirstPromptInput,
+  ): Promise<Conversation> {
+    const existing = await repository.read(input.conversationId);
+    if (!existing) {
+      return application.acceptFirstPrompt(input);
+    }
+    if (
+      existing.workspaceId !== singleLineText(input.workspaceId, 'Identifier') ||
+      existing.selectedModel !== singleLineText(input.selectedModel, 'Identifier')
+    ) {
+      throw new Error('Conversation workspace and model cannot be changed');
+    }
+    if (pendingTurn(existing)) {
+      throw new Error('Conversation already has a nonterminal turn');
+    }
+    if (existing.continuationReference === null) {
+      throw new Error('Conversation continuation is unavailable');
+    }
+    const text = acceptedPromptText(input.text);
+    const acceptedAt = now();
+    const accepted: Conversation = {
+      ...existing,
+      lastActivityAt: acceptedAt,
+      turns: [
+        ...existing.turns,
+        {
+          id: generateId(),
+          status: 'pending',
+          createdAt: acceptedAt,
+          entries: [
+            {
+              kind: 'user-message',
+              id: generateId(),
+              createdAt: acceptedAt,
+              text,
+            },
+          ],
+        },
+      ],
+    };
+    await repository.replace(accepted);
+    return accepted;
+  }
+
+  async function recordTerminalResult(
+    conversation: Conversation,
+    result:
+      | Awaited<ReturnType<ConversationRuntime['completeTurn']>>
+      | { readonly kind: 'uncertain' },
+  ): Promise<Conversation> {
+    const turn = conversation.turns.at(-1);
+    if (!turn || turn.status !== 'pending') {
+      throw new Error('Conversation has no pending turn');
+    }
+    const retainedReference =
+      result.kind === 'uncertain'
+        ? conversation.continuationReference
+        : result.continuationReference;
+    const referenceChanged =
+      conversation.continuationReference !== null &&
+      retainedReference !== conversation.continuationReference;
+    const terminalAt = now();
+    const terminalTurn =
+      result.kind === 'completed' && !referenceChanged
+        ? {
+            ...turn,
+            status: 'completed' as const,
+            entries: [
+              ...turn.entries,
+              {
+                kind: 'assistant-message' as const,
+                id: generateId(),
+                createdAt: terminalAt,
+                parts: [...result.parts],
+              },
+            ],
+          }
+        : {
+            ...turn,
+            status:
+              result.kind === 'failed'
+                ? ('failed' as const)
+                : ('unknown' as const),
+            error:
+              result.kind === 'failed'
+                ? 'The agent could not complete this turn'
+                : 'Crystal could not confirm how this turn ended',
+          };
+    const terminal: Conversation = {
+      ...conversation,
+      continuationReference: referenceChanged
+        ? conversation.continuationReference
+        : retainedReference,
+      lastActivityAt:
+        terminalTurn.status === 'completed'
+          ? terminalAt
+          : conversation.lastActivityAt,
+      turns: [...conversation.turns.slice(0, -1), terminalTurn],
+    };
+    await repository.replace(terminal);
+    return terminal;
+  }
+
+  const application: ConversationApplication = {
     async acceptFirstPrompt(input) {
       const text = acceptedPromptText(input.text);
       const acceptedAt = now();
@@ -91,6 +209,41 @@ export function createConversationApplication(
       return conversation;
     },
 
+    async submitPrompt(input, signal) {
+      if (!runtime) throw new Error('Conversation runtime is unavailable');
+      if (submittingConversationIds.has(input.conversationId)) {
+        throw new Error('Conversation already has a nonterminal turn');
+      }
+      submittingConversationIds.add(input.conversationId);
+      try {
+        const accepted = await persistAcceptedPrompt(input);
+        const turn = accepted.turns.at(-1);
+        const userEntry = turn?.entries.find(
+          (entry) => entry.kind === 'user-message',
+        );
+        if (!turn || turn.status !== 'pending' || !userEntry) {
+          throw new Error('Conversation has no pending user turn');
+        }
+        let result:
+          | Awaited<ReturnType<ConversationRuntime['completeTurn']>>
+          | { readonly kind: 'uncertain' };
+        try {
+          result = await runtime.completeTurn({
+            workspaceId: accepted.workspaceId,
+            selectedModel: accepted.selectedModel,
+            continuationReference: accepted.continuationReference,
+            text: userEntry.text,
+            ...(signal ? { signal } : {}),
+          });
+        } catch {
+          result = { kind: 'uncertain' };
+        }
+        return await recordTerminalResult(accepted, result);
+      } finally {
+        submittingConversationIds.delete(input.conversationId);
+      }
+    },
+
     read: (conversationId) => repository.read(conversationId),
     list: () => repository.list(),
 
@@ -106,4 +259,5 @@ export function createConversationApplication(
       return renamed;
     },
   };
+  return application;
 }
