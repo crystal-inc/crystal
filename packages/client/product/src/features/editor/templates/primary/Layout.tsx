@@ -220,6 +220,11 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     liveDraftDependencies(),
     activeTask?.id ?? null,
   );
+  const removeTask = (taskId: string) => {
+    liveDraft.cancelOwnedBy(taskId);
+    workSpace.removeTask(taskId);
+  };
+  const ownedWorkSpace = { ...workSpace, removeTask };
   const draft = import.meta.env.DEV ? liveDraft : undefined;
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
@@ -242,7 +247,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
         }}
         meta={{}}
       >
-        <WorkSpaceContext value={workSpace}>
+        <WorkSpaceContext value={ownedWorkSpace}>
           <AppShell.Frame aria-label='Editor shell'>
             {/*
               One full-window renderer layer under the whole shell, never inside
@@ -295,9 +300,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               onDuplicate={() =>
                                 workSpace.duplicateTask(activeTask.id)
                               }
-                              onDelete={() =>
-                                workSpace.removeTask(activeTask.id)
-                              }
+                              onDelete={() => removeTask(activeTask.id)}
                             />
                           ) : (
                             /* The work-space titlebar names whichever surface
@@ -359,7 +362,6 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           independent of what the cluster happens to contain. */}
                         <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
-
                             <TopBarPages />
                           </div>
                         </div>
