@@ -66,6 +66,7 @@ import {
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
+import { useEditorTransientStateReset } from '@/features/editor/lifecycle/useEditorTransientStateReset';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -220,6 +221,11 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     liveDraftDependencies(),
     activeTask?.id ?? null,
   );
+  useEditorTransientStateReset({
+    resetDraft: liveDraft.reset,
+    resetWorkspace: workSpace.reset,
+    resetPanel: workSpacePanel.actions.reset,
+  });
   const removeTask = (taskId: string) => {
     liveDraft.cancelOwnedBy(taskId);
     workSpace.removeTask(taskId);

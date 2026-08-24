@@ -79,6 +79,15 @@ function Harness({
       <button type='button' onClick={workSpace.createTask}>
         New task
       </button>
+      <button
+        type='button'
+        onClick={async () => {
+          await draft.reset();
+          workSpace.reset();
+        }}
+      >
+        Reset editor state
+      </button>
       {workSpace.tasks.map((task) => (
         <div key={task.id}>
           <TaskButton task={task} workSpace={workSpace} />
@@ -183,5 +192,42 @@ describe('live draft task ownership', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+  });
+
+  it('cancels the owned run and clears its task during an editor reset', async () => {
+    const generate = vi.fn(async function* (
+      _prompt: string,
+      _model: string,
+      signal: AbortSignal,
+    ) {
+      await new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve(), { once: true }),
+      );
+      yield { kind: 'failed' as const };
+    });
+    const projectionClear = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <Harness
+        draftDependencies={{
+          ...dependencies,
+          gateway: { generate },
+          projection: { ...dependencies.projection, clear: projectionClear },
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Netflix');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+
+    await user.click(
+      screen.getByRole('button', { name: 'Reset editor state' }),
+    );
+
+    await waitFor(() => expect(projectionClear).toHaveBeenCalled());
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Open task-/ })).toBeNull();
   });
 });

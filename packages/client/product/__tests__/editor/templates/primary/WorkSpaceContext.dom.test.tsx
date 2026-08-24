@@ -43,6 +43,9 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
       <button type='button' onClick={value.showTokens}>
         Tokens
       </button>
+      <button type='button' onClick={value.reset}>
+        Reset
+      </button>
       <button
         type='button'
         onClick={() => {
@@ -172,5 +175,18 @@ describe('useWorkSpaceValue', () => {
 
     expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
     expect(screen.getByLabelText('Task models').textContent).toBe('');
+  });
+
+  it('clears mounted task history and returns to Tokens', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
+    expect(screen.getByLabelText('Task models').textContent).toBe('');
+    expect(screen.getByLabelText('Message count').textContent).toBe('0');
   });
 });

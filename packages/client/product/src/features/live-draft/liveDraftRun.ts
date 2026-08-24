@@ -130,6 +130,8 @@ export interface LiveDraftRunV1 {
   start(prompt: string, model: string): boolean;
   finish(): void;
   cancel(): void;
+  /** Cancel reversible work, or wait until an in-flight commit can no longer mutate the document. */
+  reset(): Promise<void>;
   dispose(): void;
 }
 
@@ -244,6 +246,7 @@ export function createLiveDraftRun(
   }
   let state: LiveDraftStateV1 = IDLE;
   const listeners = new Set<() => void>();
+  const settlementWaiters = new Map<Session, Set<() => void>>();
   let active: Session | null = null;
 
   let owned: OwnedLocalScene | null = null;
@@ -253,6 +256,22 @@ export function createLiveDraftRun(
   const setState = (next: LiveDraftStateV1): void => {
     state = next;
     for (const listener of [...listeners]) listener();
+  };
+
+  const settleSession = (session: Session): void => {
+    const waiters = settlementWaiters.get(session);
+    if (!waiters) return;
+    settlementWaiters.delete(session);
+    for (const resolve of waiters) resolve();
+  };
+
+  const waitForSessionSettlement = (session: Session): Promise<void> => {
+    if (active !== session) return Promise.resolve();
+    return new Promise((resolve) => {
+      const waiters = settlementWaiters.get(session) ?? new Set<() => void>();
+      waiters.add(resolve);
+      settlementWaiters.set(session, waiters);
+    });
   };
 
   const publishDrafting = (slots: readonly DraftSlotSpecV1[]): void => {
@@ -405,6 +424,17 @@ export function createLiveDraftRun(
     safeCleanup(() => session.controller.abort());
     clearProjection(session);
     setState(FAILED);
+    settleSession(session);
+  };
+
+  const cancelSession = (session: Session): boolean => {
+    if (active !== session || session.committing) return false;
+    active = null;
+    safeCleanup(() => session.controller.abort());
+    clearProjection(session);
+    setState(IDLE);
+    settleSession(session);
+    return true;
   };
 
   const armTerminalDeadline = (
@@ -483,6 +513,7 @@ export function createLiveDraftRun(
     if (active !== session) return;
     active = null;
     setState(Object.freeze({ kind: 'kept' as const, rootIds }));
+    settleSession(session);
     try {
       dependencies.select(rootIds);
       dependencies.focus(rootIds);
@@ -814,11 +845,13 @@ export function createLiveDraftRun(
     },
     cancel: () => {
       const session = active;
-      if (session === null || session.committing) return;
-      active = null;
-      safeCleanup(() => session.controller.abort());
-      clearProjection(session);
-      setState(IDLE);
+      if (session !== null) cancelSession(session);
+    },
+    reset: () => {
+      const session = active;
+      if (session === null) return Promise.resolve();
+      if (cancelSession(session)) return Promise.resolve();
+      return waitForSessionSettlement(session);
     },
     /**
      * Release everything the run holds and leave it STARTABLE.
@@ -841,6 +874,7 @@ export function createLiveDraftRun(
       }
       listeners.clear();
       state = IDLE;
+      if (session !== null) settleSession(session);
     },
   };
 }
