@@ -193,8 +193,11 @@ export function createAgentRunProjector(): AgentRunProjector {
       if (projection === null || projection.nodes[projection.rootNodeId] === undefined) {
         return false;
       }
-      return Object.values(projection.nodes).every((node) =>
-        isAgentNodeTerminal(node.status),
+      return (
+        orphanEvents.size === 0 &&
+        Object.values(projection.nodes).every((node) =>
+          isAgentNodeTerminal(node.status),
+        )
       );
     },
   };

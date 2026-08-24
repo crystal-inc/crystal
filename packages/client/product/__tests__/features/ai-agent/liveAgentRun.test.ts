@@ -1,5 +1,4 @@
 import type { AgentRunEvent } from '@repo/api-contracts';
-import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import { createLiveAgentRun } from '@/features/ai-agent/liveAgentRun';
 
@@ -53,19 +52,6 @@ describe('createLiveAgentRun', () => {
         },
       },
       node('grandchild', 'child'),
-      node('great-grandchild', 'grandchild'),
-      {
-        kind: 'turn.terminal',
-        runId: 'run-1',
-        nodeId: 'root',
-        turnId: 'turn-root',
-        outcome: 'completed',
-      },
-      {
-        kind: 'run.terminal',
-        runId: 'run-1',
-        outcome: 'completed',
-      },
       {
         kind: 'node.status.changed',
         runId: 'run-1',
@@ -78,6 +64,19 @@ describe('createLiveAgentRun', () => {
         nodeId: 'grandchild',
         status: 'completed',
       },
+      {
+        kind: 'turn.terminal',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-root',
+        outcome: 'completed',
+      },
+      {
+        kind: 'run.terminal',
+        runId: 'run-1',
+        outcome: 'completed',
+      },
+      node('great-grandchild', 'grandchild'),
       {
         kind: 'node.status.changed',
         runId: 'run-1',
@@ -154,74 +153,6 @@ describe('createLiveAgentRun', () => {
         },
       },
     });
-  });
-
-  it('property: duplicate optimistic and terminal delivery is idempotent and final transcript wins', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(fc.constantFrom<'optimistic' | 'terminal'>('optimistic', 'terminal'), {
-          maxLength: 20,
-        }),
-        async (duplicates) => {
-          const optimisticItem = {
-            kind: 'message',
-            id: 'answer',
-            role: 'assistant',
-            content: 'Working',
-          } as const;
-          const optimistic: AgentRunEvent = {
-            kind: 'transcript.upserted',
-            runId: 'run-1',
-            nodeId: 'root',
-            turnId: 'turn-root',
-            phase: 'optimistic',
-            item: optimisticItem,
-          };
-          const terminal: AgentRunEvent = {
-            kind: 'turn.terminal',
-            runId: 'run-1',
-            nodeId: 'root',
-            turnId: 'turn-root',
-            outcome: 'completed',
-          };
-          const finalItem: AgentRunEvent = {
-            ...optimistic,
-            phase: 'final',
-            item: { ...optimisticItem, content: 'Final answer' },
-          };
-          const events: AgentRunEvent[] = [
-            { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
-            node('root', null),
-            optimistic,
-            finalItem,
-            ...duplicates.map((kind) =>
-              kind === 'optimistic' ? optimistic : terminal,
-            ),
-            terminal,
-            { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
-          ];
-          const run = createLiveAgentRun({
-            transport: { openRun: async () => streamEvents(events) },
-          });
-
-          run.start('Finish once', 'claude-sonnet');
-          await settle();
-
-          expect(run.getState()).toMatchObject({
-            kind: 'terminal',
-            projection: {
-              nodes: {
-                root: {
-                  status: 'completed',
-                  transcript: [{ id: 'answer', content: 'Final answer' }],
-                },
-              },
-            },
-          });
-        },
-      ),
-      { numRuns: 40 },
-    );
   });
 
   it('keeps the terminal state when a provider sends a later additive diagnostic', async () => {

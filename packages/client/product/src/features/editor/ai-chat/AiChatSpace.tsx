@@ -219,7 +219,7 @@ export function AiChatSpace({
           autoFocus
         />
         <ActiveAgentList
-          children={activeChildren}
+          agents={activeChildren}
           onOpenNode={setSelectedNodeId}
         />
       </div>
