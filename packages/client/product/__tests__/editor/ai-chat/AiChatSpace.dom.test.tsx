@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import type { LiveDraftStateV1 } from '@/features/live-draft';
 import { pickLocalFiles } from '../../_setup/clientHost';
@@ -10,6 +10,7 @@ import { pickLocalFiles } from '../../_setup/clientHost';
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
   title: 'Untitled task',
+  selectedModel: 'claude-sonnet',
   messages: [
     {
       id: 'message-user',
@@ -26,17 +27,29 @@ const INITIAL_TASK: AiTask = {
   ],
 };
 
+const AVAILABLE_MODELS = [
+  { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
+  { id: 'claude-opus', displayName: 'Claude Opus' },
+  { id: 'gpt-5.6-terra', displayName: 'GPT-5.6 Terra' },
+] as const;
+
 function Harness({
   draft,
+  initialTask = INITIAL_TASK,
 }: Readonly<{
   draft?: React.ComponentProps<typeof AiChatSpace>['draft'];
+  initialTask?: AiTask;
 }> = {}) {
-  const [task, setTask] = useState<AiTask>(INITIAL_TASK);
+  const [task, setTask] = useState<AiTask>(initialTask);
 
   return (
     <AiChatSpace
       draft={draft}
       task={task}
+      availableModels={AVAILABLE_MODELS}
+      onSelectModel={(selectedModel) =>
+        setTask((current) => ({ ...current, selectedModel }))
+      }
       onRecordPrompt={(content) =>
         setTask((current) => ({
           ...current,
@@ -82,6 +95,8 @@ describe('AiChatSpace', () => {
     render(
       <AiChatSpace
         task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
         onRecordPrompt={onRecordPrompt}
         draft={{
           state: { kind: 'idle' },
@@ -101,14 +116,14 @@ describe('AiChatSpace', () => {
     expect(onRecordPrompt).toHaveBeenCalledOnce();
     expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page', []);
     expect(start).toHaveBeenCalledOnce();
-    expect(start).toHaveBeenCalledWith('A pricing page');
+    expect(start).toHaveBeenCalledWith('A pricing page', 'claude-sonnet');
   });
 
   it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {
     const user = userEvent.setup();
     const gatewayRun = vi.fn((_prompt: string) => undefined);
     gatewayRun('already running');
-    const start = vi.fn((_prompt: string) => false);
+    const start = vi.fn((_prompt: string, _model: string) => false);
     const onRecordPrompt = vi.fn();
     const requestFrame = vi
       .spyOn(window, 'requestAnimationFrame')
@@ -116,12 +131,14 @@ describe('AiChatSpace', () => {
     render(
       <AiChatSpace
         task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
         onRecordPrompt={onRecordPrompt}
         draft={{
           // The run is authoritative even if React has not painted its latest state yet.
           state: { kind: 'idle' },
-          start: (prompt) => {
-            const accepted = start(prompt);
+          start: (prompt, model) => {
+            const accepted = start(prompt, model);
             if (accepted) gatewayRun(prompt);
             return accepted;
           },
@@ -159,6 +176,8 @@ describe('AiChatSpace', () => {
     render(
       <AiChatSpace
         task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
         onRecordPrompt={onRecordPrompt}
         draft={{
           state: drafting,
@@ -212,6 +231,8 @@ describe('AiChatSpace', () => {
     render(
       <AiChatSpace
         task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
         onRecordPrompt={onRecordPrompt}
         draft={{
           state: { kind: 'idle' },
@@ -242,7 +263,10 @@ describe('AiChatSpace', () => {
       expect.objectContaining({ path: '/tmp/hero.png', kind: 'image' }),
       expect.objectContaining({ path: '/tmp/brief.md', kind: 'file' }),
     ]);
-    expect(start).toHaveBeenCalledWith('Use these references');
+    expect(start).toHaveBeenCalledWith(
+      'Use these references',
+      'claude-sonnet',
+    );
     expect(start).not.toHaveBeenCalledWith(expect.stringContaining('/tmp/'));
     expect(input.value).toBe('');
     expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
@@ -258,6 +282,8 @@ describe('AiChatSpace', () => {
     render(
       <AiChatSpace
         task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
         onRecordPrompt={onRecordPrompt}
         draft={{
           state: { kind: 'idle' },
@@ -308,6 +334,49 @@ describe('AiChatSpace', () => {
     }
   });
 
+  it('offers only available models and changes the selection before work begins', async () => {
+    const user = userEvent.setup();
+    render(<Harness initialTask={{ ...INITIAL_TASK, messages: [] }} />);
+
+    const modelSelect = screen.getByRole('combobox', { name: 'AI model' });
+    expect(modelSelect.textContent).toContain('Claude Sonnet');
+    expect(modelSelect.getAttribute('aria-disabled')).toBeNull();
+
+    await user.click(modelSelect);
+    expect(screen.queryByRole('option', { name: 'Claude Haiku' })).toBeNull();
+    await user.click(screen.getByRole('option', { name: 'GPT-5.6 Terra' }));
+
+    expect(modelSelect.textContent).toContain('GPT-5.6 Terra');
+  });
+
+  it('locks model selection after a message exists', () => {
+    render(<Harness />);
+
+    expect(
+      screen
+        .getByRole('combobox', { name: 'AI model' })
+        .getAttribute('aria-disabled'),
+    ).toBe('true');
+  });
+
+  it('retains the selected model when the draft reports a provider failure', () => {
+    render(
+      <Harness
+        initialTask={{ ...INITIAL_TASK, selectedModel: 'claude-opus' }}
+        draft={{
+          state: { kind: 'failed' },
+          start: () => true,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByRole('combobox', { name: 'AI model' }).textContent,
+    ).toContain('Claude Opus');
+  });
+
   it('forwards explicit acceptance for a ready draft', async () => {
     const user = userEvent.setup();
     const finish = vi.fn();
@@ -323,8 +392,9 @@ describe('AiChatSpace', () => {
       },
       projection: {
         runId: 'run-1',
+        candidateId: 'cand-1',
         revision: 1,
-        sourceHash: `sha256:${'1'.repeat(64)}`,
+        revisionDigest: `sha256:${'1'.repeat(64)}`,
       },
       committing: false,
     };
@@ -452,6 +522,8 @@ describe('AiChatSpace', () => {
             },
           ],
         }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
         onRecordPrompt={vi.fn()}
       />,
     );

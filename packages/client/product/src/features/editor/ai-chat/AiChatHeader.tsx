@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MoreHorizontal } from '@repo/ui-kit/icons';
 import { ContextMenu } from '@repo/ui-kit/overlays';
-import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
 
 export interface AiChatHeaderProps {

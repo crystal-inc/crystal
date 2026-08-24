@@ -123,6 +123,10 @@ export { Persistence } from './persistence/Persistence';
 export { AtomicError } from './atomic/AtomicError';
 export { atomicWithBinaryResources } from './atomic/atomicWithBinaryResources';
 export {
+  atomicWithPreparedCandidateResources,
+  WorkspaceRevisionConflictError,
+} from './atomic/atomicWithPreparedCandidateResources';
+export {
   WorkspaceActionRunner,
   type WorkspaceActionCommitted,
   type WorkspaceActionFailure,

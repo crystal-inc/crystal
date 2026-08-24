@@ -1,16 +1,30 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import {
+  createCandidateResourceManifest,
   createNativeSceneResourceBundle,
+  decodeNativeSceneResourceBundle,
   encodeNativeSceneSnapshot,
+  type CandidateResourceDigestV1,
 } from '@repo/engine/serialization';
 import type { Token, TokenId } from '@repo/engine/tokens';
-import { identityKeyedTokenSet, type WorkspaceDoc } from '@repo/workspace';
-import { WorkspaceTesting } from '@repo/workspace/testing';
+import { sha256Bytes } from '@repo/shared';
 import {
-  applyDraftCandidate,
-  type DraftFontSourceV1,
-} from '@/features/live-draft/applyDraftCandidate';
+  adoptPreparedCandidateResourceBody,
+  createPreparedCandidateResourceStore,
+  createPreparedCandidateImmutableResourceContext,
+  disposePreparedCandidateResourceStore,
+  inspectPreparedCandidateResourceStore,
+  identityKeyedTokenSet,
+  type WorkspaceDoc,
+} from '@repo/workspace';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { applyDraftCandidate as applyPreparedDraftCandidate } from '@/features/live-draft/applyDraftCandidate';
+import type { PreparedCandidateResourcesV1 } from '@/features/live-draft/candidateResourcePreparer';
+import {
+  CandidateResourcePreparationError,
+  createCandidateResourcePreparer,
+} from '@/features/live-draft/candidateResourcePreparer';
 import type { DraftSlotPlacementV1 } from '@/features/live-draft/draftSlots';
 import type { LiveDraftCandidateV1 } from '@/features/live-draft/liveDraftRun';
 
@@ -49,16 +63,7 @@ const CANDIDATE_ROOT_X = 10;
 
 /** Opens with the TrueType signature `0x00010000`, which is all the applier's check reads. */
 const REAL_FONT_BYTES = [0x00, 0x01, 0x00, 0x00, 0x11, 0x22];
-/** A second, DIFFERENT real face, so a substitution cannot pass by resolving every tuple alike. */
 const REAL_FONT_BYTES_BOLD_ITALIC = [0x4f, 0x54, 0x54, 0x4f, 0x33, 0x44];
-
-/**
- * What the backend's layout adapter actually emits for every Inter face
- * (`dev-design-layout.adapter.ts`): `[70, 48, weight / 100, italic ? 1 : 0]`, described there as
- * "an immutable authority handle, not a font".
- */
-const AUTHORITY_HANDLE_BYTES = [70, 48, 4, 0];
-
 function insertRoot(id: string) {
   return {
     kind: 'insertNode' as const,
@@ -131,8 +136,14 @@ function candidate(
  * exist — and `ensureCalls` pins that the applier awaits residency BEFORE it looks anything up, the
  * one ordering that decides whether a face the editor has not needed yet is found.
  */
-interface StubFontSource extends DraftFontSourceV1 {
+interface StubFontSource {
   ensureCalls: number;
+  ensureResident(): Promise<void>;
+  findAll(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): readonly { readonly bytes: Uint8Array }[];
 }
 
 function fontSource(
@@ -159,6 +170,152 @@ function fontSource(
  * source is never read.
  */
 const fonts = fontSource();
+
+function isFont(bytes: Uint8Array): boolean {
+  return (
+    (bytes[0] === 0x00 &&
+      bytes[1] === 0x01 &&
+      bytes[2] === 0x00 &&
+      bytes[3] === 0x00) ||
+    (bytes[0] === 0x4f &&
+      bytes[1] === 0x54 &&
+      bytes[2] === 0x54 &&
+      bytes[3] === 0x4f)
+  );
+}
+
+function rawDigest(bytes: Uint8Array): CandidateResourceDigestV1 {
+  return `sha256:${sha256Bytes(bytes)}`;
+}
+
+/**
+ * Keeps the existing behavioral inventory while adapting its canonical resource fixtures to
+ * the descriptor-only production seam. This is deliberately test-only: the application has no
+ * native-bundle reader or tuple fallback on its active path.
+ */
+async function preparedResourceFixture(
+  value: unknown,
+  source: StubFontSource,
+): Promise<PreparedCandidateResourcesV1> {
+  const bundle = decodeNativeSceneResourceBundle(value);
+  const resolvedFonts = await Promise.all(
+    bundle.fonts.map(async (font) => {
+      const bytes = new Uint8Array(font.bytes);
+      if (isFont(bytes)) return { font, bytes };
+      await source.ensureResident();
+      const resident = source.findAll(
+        font.family,
+        font.weight,
+        font.style === 'italic',
+      )[0];
+      if (resident === undefined) {
+        throw new Error(
+          `No resident font face for ${font.family} ${font.weight} ${font.style}`,
+        );
+      }
+      return { font, bytes: resident.bytes };
+    }),
+  );
+  const fontResources = resolvedFonts.map(({ font, bytes }) => ({
+    font,
+    bytes,
+    digest: rawDigest(bytes),
+  }));
+  const imageResources = bundle.images.map((image) => {
+    const bytes = new Uint8Array(image.bytes);
+    return { image, bytes, digest: rawDigest(bytes) };
+  });
+  const bodies = new Map<CandidateResourceDigestV1, ArrayBuffer>();
+  const blobsByDigest = new Map<
+    CandidateResourceDigestV1,
+    Readonly<{
+      digest: CandidateResourceDigestV1;
+      byteLength: number;
+      mediaType: string;
+    }>
+  >();
+  for (const resource of [...fontResources, ...imageResources]) {
+    bodies.set(resource.digest, Uint8Array.from(resource.bytes).buffer);
+    blobsByDigest.set(resource.digest, {
+      digest: resource.digest,
+      byteLength: resource.bytes.byteLength,
+      mediaType: 'font' in resource ? 'font/ttf' : resource.image.mimeType,
+    });
+  }
+  const blobs = [...blobsByDigest.values()].sort((left, right) =>
+    left.digest.localeCompare(right.digest),
+  );
+  const manifest = createCandidateResourceManifest({
+    schemaVersion: 1,
+    blobs,
+    fonts: fontResources.map(({ font, digest }) => ({
+      id: font.id,
+      family: font.family,
+      weight: font.weight,
+      style: font.style,
+      axes: {},
+      blobDigest: digest,
+    })),
+    images: imageResources.map(({ image, digest }) => ({
+      id: image.id,
+      mimeType: image.mimeType,
+      width: image.width,
+      height: image.height,
+      blobDigest: digest,
+    })),
+    tokenSets: bundle.tokenSets,
+    tokenSetOrder: bundle.tokenSetOrder,
+    tokenSetStatuses: bundle.tokenSetStatuses,
+    themes: bundle.themes,
+    themeGroups: bundle.themeGroups,
+    activeThemes: bundle.activeThemes,
+  });
+  const store = createPreparedCandidateResourceStore();
+  for (const descriptor of manifest.blobs) {
+    adoptPreparedCandidateResourceBody(store, descriptor, {
+      digest: descriptor.digest,
+      buffer: bodies.get(descriptor.digest)!,
+    });
+  }
+  return {
+    manifestHash: 'test-fixture',
+    materialize: (snapshot) =>
+      createPreparedCandidateImmutableResourceContext({
+        snapshot,
+        manifest,
+        store,
+      }),
+    metrics: () => ({
+      residencyLoads: 0,
+      resolutions: manifest.blobs.length,
+      ...inspectPreparedCandidateResourceStore(store),
+    }),
+    subscribeInvalidated: () => () => {},
+    dispose: () => disposePreparedCandidateResourceStore(store),
+  };
+}
+
+async function applyDraftCandidate(input: {
+  readonly doc: WorkspaceDoc;
+  readonly page: ReturnType<WorkspaceDoc['getPages']>[number];
+  readonly candidate: LiveDraftCandidateV1;
+  readonly placement: DraftSlotPlacementV1;
+  readonly fonts: StubFontSource;
+}): Promise<readonly string[]> {
+  const preparedResources = await preparedResourceFixture(
+    input.candidate.resources,
+    input.fonts,
+  );
+  try {
+    return await applyPreparedDraftCandidate({
+      ...input,
+      preparedResources,
+      expectedRevision: input.doc.getRevision(),
+    });
+  } finally {
+    preparedResources.dispose();
+  }
+}
 
 async function openDoc(): Promise<WorkspaceDoc> {
   return WorkspaceTesting.open({
@@ -533,171 +690,191 @@ describe('applyDraftCandidate', () => {
     }
   });
 
-  it('substitutes the resident face for a bundle font that is not a font', async () => {
+  it('installs one exact descriptor body for multiple logical font uses', async () => {
     const doc = await openDoc();
     try {
       const page = doc.getPages()[0]!;
-      const source = fontSource({
-        'Inter:400:false': REAL_FONT_BYTES,
-        'Inter:700:true': REAL_FONT_BYTES_BOLD_ITALIC,
-        // A resident face under a tuple whose bundle entry is ALREADY real, and deliberately
-        // different from it.
-        'Courier:400:false': REAL_FONT_BYTES_BOLD_ITALIC,
-      });
-      const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 2,
+      const bytes = Uint8Array.from(REAL_FONT_BYTES);
+      const digest = rawDigest(bytes);
+      const descriptorManifest = createCandidateResourceManifest({
+        schemaVersion: 1,
+        blobs: [
+          { digest, byteLength: bytes.byteLength, mediaType: 'font/ttf' },
+        ],
         fonts: [
           {
-            id: 'frontier-dev-inter-400-normal',
+            id: 'inter-400-normal',
             family: 'Inter',
             weight: 400,
             style: 'normal',
-            bytes: AUTHORITY_HANDLE_BYTES,
+            axes: { wght: 400 },
+            blobDigest: digest,
           },
           {
-            id: 'frontier-dev-inter-700-italic',
+            id: 'inter-700-normal',
             family: 'Inter',
             weight: 700,
-            style: 'italic',
-            bytes: [70, 48, 7, 1],
-          },
-          {
-            id: 'draft-courier-400-normal',
-            family: 'Courier',
-            weight: 400,
             style: 'normal',
-            bytes: REAL_FONT_BYTES,
+            axes: { wght: 700 },
+            blobDigest: digest,
           },
         ],
         images: [],
         tokenSets: [],
+        tokenSetOrder: [],
+        tokenSetStatuses: {},
         themes: [],
         themeGroups: [],
         activeThemes: [],
       });
+      const findByDigest = vi.fn(() => ({ digest, buffer: bytes.buffer }));
+      const preparedResources = await createCandidateResourcePreparer({
+        ensureResident: async () => {},
+        findByDigest,
+        findCanonicalDigest: () => digest,
+        subscribeCanonicalRegistrations: () => () => {},
+      }).prepare(descriptorManifest, {
+        page,
+        signal: new AbortController().signal,
+      });
+
+      const sameLengthCorruption = bytes.slice();
+      sameLengthCorruption[sameLengthCorruption.byteLength - 1] ^= 0xff;
+      const fontBodies = doc.ydoc.getMap<Uint8Array>('fontBodies');
+      fontBodies.set(digest, sameLengthCorruption);
 
       await expect(
-        applyDraftCandidate({
+        applyPreparedDraftCandidate({
           doc,
           page,
-          candidate: candidate({ resources: bundle }),
+          candidate: candidate({
+            resources: descriptorManifest,
+            operations: [insertRoot('draft:root'), insertRoot('draft:root')],
+          }),
           placement: placementAt(0),
-          fonts: source,
+          preparedResources,
+          expectedRevision: doc.getRevision(),
         }),
-      ).resolves.toEqual(['draft:root']);
+      ).rejects.toThrow('Duplicate node id "draft:root"');
+      expect(fontBodies.get(digest)).toBe(sameLengthCorruption);
 
-      // What lands under each tuple is the REAL face — the same one `collectPreviewResources` would
-      // have resolved from residency — not the four-byte authority handle the server sent.
-      expect(doc.getFont('frontier-dev-inter-400-normal')?.bytes).toEqual(
-        new Uint8Array(REAL_FONT_BYTES),
-      );
-      expect(doc.getFont('frontier-dev-inter-700-italic')?.bytes).toEqual(
-        new Uint8Array(REAL_FONT_BYTES_BOLD_ITALIC),
-      );
-      // Per FONT, not per bundle: a face that is already real keeps its own bytes even while a
-      // sibling in the same bundle is being repaired.
-      expect(doc.getFont('draft-courier-400-normal')?.bytes).toEqual(
-        new Uint8Array(REAL_FONT_BYTES),
-      );
-      expect(source.ensureCalls).toBe(1);
+      await applyPreparedDraftCandidate({
+        doc,
+        page,
+        candidate: candidate({ resources: descriptorManifest }),
+        placement: placementAt(0),
+        preparedResources,
+        expectedRevision: doc.getRevision(),
+      });
+
+      expect(findByDigest).toHaveBeenCalledOnce();
+      expect(fontBodies.get(digest)).not.toBe(sameLengthCorruption);
+      expect(fontBodies.get(digest)).toEqual(bytes);
+      expect(doc.getFont('inter-400-normal')?.bytes).toEqual(bytes);
+      expect(doc.getFont('inter-700-normal')?.bytes).toEqual(bytes);
+      preparedResources.dispose();
     } finally {
       await doc.destroy();
     }
   });
 
-  it('does not touch a bundle whose fonts are already real', async () => {
+  it('uses digest identity without consulting a same-tuple alternative', async () => {
     const doc = await openDoc();
     try {
       const page = doc.getPages()[0]!;
-      const source = fontSource({
-        'Inter:400:false': REAL_FONT_BYTES_BOLD_ITALIC,
-      });
-      const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 2,
+      const exact = Uint8Array.from(REAL_FONT_BYTES);
+      const digest = rawDigest(exact);
+      const descriptorManifest = createCandidateResourceManifest({
+        schemaVersion: 1,
+        blobs: [
+          { digest, byteLength: exact.byteLength, mediaType: 'font/ttf' },
+        ],
         fonts: [
           {
             id: 'draft-inter-400-normal',
             family: 'Inter',
             weight: 400,
             style: 'normal',
-            bytes: REAL_FONT_BYTES,
+            axes: {},
+            blobDigest: digest,
           },
         ],
         images: [],
         tokenSets: [],
+        tokenSetOrder: [],
+        tokenSetStatuses: {},
         themes: [],
         themeGroups: [],
         activeThemes: [],
       });
-
-      await applyDraftCandidate({
-        doc,
+      const preparedResources = await createCandidateResourcePreparer({
+        ensureResident: async () => {},
+        findByDigest: () => ({ digest, buffer: exact.buffer }),
+        findCanonicalDigest: () => digest,
+        subscribeCanonicalRegistrations: () => () => {},
+      }).prepare(descriptorManifest, {
         page,
-        candidate: candidate({ resources: bundle }),
-        placement: placementAt(0),
-        fonts: source,
+        signal: new AbortController().signal,
       });
 
-      // Substitution is a repair, not a policy: bytes that ARE a font are the bundle's own business,
-      // and residency is not even awaited for them.
-      expect(doc.getFont('draft-inter-400-normal')?.bytes).toEqual(
-        new Uint8Array(REAL_FONT_BYTES),
-      );
-      expect(source.ensureCalls).toBe(0);
+      await applyPreparedDraftCandidate({
+        doc,
+        page,
+        candidate: candidate({ resources: descriptorManifest }),
+        placement: placementAt(0),
+        preparedResources,
+        expectedRevision: doc.getRevision(),
+      });
+      expect(doc.getFont('draft-inter-400-normal')?.bytes).toEqual(exact);
+      preparedResources.dispose();
     } finally {
       await doc.destroy();
     }
   });
 
-  it('refuses when no resident face exists for a bundle font that is not a font', async () => {
+  it('refuses an unavailable descriptor before any workspace mutation', async () => {
     const doc = await openDoc();
     try {
       const page = doc.getPages()[0]!;
-      const imageId = 'a'.repeat(40);
-      const bundle = createNativeSceneResourceBundle({
-        schemaVersion: 2,
+      const digest = `sha256:${'d'.repeat(64)}` as CandidateResourceDigestV1;
+      const descriptorManifest = createCandidateResourceManifest({
+        schemaVersion: 1,
+        blobs: [{ digest, byteLength: 6, mediaType: 'font/ttf' }],
         fonts: [
           {
-            id: 'frontier-dev-inter-400-normal',
+            id: 'inter-missing',
             family: 'Inter',
             weight: 400,
             style: 'normal',
-            bytes: AUTHORITY_HANDLE_BYTES,
+            axes: {},
+            blobDigest: digest,
           },
         ],
-        images: [
-          {
-            id: imageId,
-            mimeType: 'image/png',
-            width: 1,
-            height: 1,
-            bytes: [137, 80, 78, 71],
-          },
-        ],
+        images: [],
         tokenSets: [],
+        tokenSetOrder: [],
+        tokenSetStatuses: {},
         themes: [],
         themeGroups: [],
         activeThemes: [],
       });
 
-      // `fonts` is the empty source: nothing resident to substitute, so the fallback fires. This is
-      // the last line of defence and it has to stay — registering the handle is the whole wound.
       await expect(
-        applyDraftCandidate({
-          doc,
+        createCandidateResourcePreparer({
+          ensureResident: async () => {},
+          findByDigest: () => null,
+          findCanonicalDigest: () => digest,
+          subscribeCanonicalRegistrations: () => () => {},
+        }).prepare(descriptorManifest, {
           page,
-          candidate: candidate({ resources: bundle }),
-          placement: placementAt(0),
-          fonts,
+          signal: new AbortController().signal,
         }),
-      ).rejects.toThrow(
-        /no resident face was found.*frontier-dev-inter-400-normal/,
-      );
+      ).rejects.toMatchObject({
+        code: 'missing-binary',
+        digest,
+      } satisfies Partial<CandidateResourcePreparationError>);
 
-      // The registries are content-addressed and outside undo scope, so anything written before the
-      // refusal would survive every Cmd+Z the user has. Nothing is written.
-      expect(doc.getFont('frontier-dev-inter-400-normal')).toBeNull();
-      expect(doc.getImage(imageId)).toBeNull();
+      expect(doc.getFont('inter-missing')).toBeNull();
       expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();
@@ -819,6 +996,7 @@ describe('applyDraftCandidate', () => {
       expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
       expect(doc.getFont(fontId)).toBeNull();
       expect(doc.getImage(imageId)).toBeNull();
+      expect(doc.ydoc.getMap<Uint8Array>('fontBodies').size).toBe(0);
       expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();
@@ -885,6 +1063,7 @@ describe('applyDraftCandidate', () => {
       expect(page.sceneGraph.getNode('draft:root')).toBeUndefined();
       expect(doc.getFont(fontId)).toEqual(existingFont);
       expect(doc.getImage(imageId)).toEqual(existingImage);
+      expect(doc.ydoc.getMap<Uint8Array>('fontBodies').size).toBe(1);
       expect(doc.undo.undoStackLength).toBe(0);
     } finally {
       await doc.destroy();

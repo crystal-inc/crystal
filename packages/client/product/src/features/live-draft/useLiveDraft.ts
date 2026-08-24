@@ -23,25 +23,41 @@ import {
  * accessor that closes over per-render state; pass module- or store-level readers, not inline
  * closures over `useState` values.
  */
-export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
+export function useLiveDraft(
+  dependencies: LiveDraftDependenciesV1,
+  taskId: string | null,
+): Readonly<{
   state: LiveDraftStateV1;
-  start: (prompt: string) => boolean;
+  start: (prompt: string, model: string) => boolean;
   finish: () => void;
   cancel: () => void;
 }> {
   const [run] = useState<LiveDraftRunV1>(() =>
     createLiveDraftRun(dependencies),
   );
+  const [ownerTaskId, setOwnerTaskId] = useState<string | null>(null);
 
-  const state = useSyncExternalStore(run.subscribe, run.getState, run.getState);
+  const runState = useSyncExternalStore(run.subscribe, run.getState, run.getState);
 
   // The run holds an in-flight stream and an overlay projection; both are external to React and
   // both must be released when the surface goes away.
   useMountEffect(() => () => run.dispose());
 
-  const start = useCallback((prompt: string) => run.start(prompt), [run]);
+  const start = useCallback(
+    (prompt: string, model: string) => {
+      if (taskId === null || !run.start(prompt, model)) return false;
+      setOwnerTaskId(taskId);
+      return true;
+    },
+    [run, taskId],
+  );
   const finish = useCallback(() => run.finish(), [run]);
   const cancel = useCallback(() => run.cancel(), [run]);
 
-  return { state, start, finish, cancel };
+  return {
+    state: ownerTaskId === taskId ? runState : ({ kind: 'idle' } as const),
+    start,
+    finish,
+    cancel,
+  };
 }

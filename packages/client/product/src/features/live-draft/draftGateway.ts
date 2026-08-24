@@ -10,7 +10,7 @@ import {
   type DraftViewEventV1,
 } from './contract';
 
-const FAILED: DraftViewEventV1 = Object.freeze({ kind: 'failed' });
+const FAILED: DraftViewEventV1 = { kind: 'failed' };
 
 /**
  * Did this event fail to parse because its `kind` is one we do not have, rather than because a kind
@@ -54,20 +54,20 @@ function toDraftViewEvent(
         revision: parsed.revision,
         baseRevision: parsed.baseRevision,
         sourceHash: parsed.sourceHash,
+        revisionDigest: parsed.revisionDigest,
         rootIds: parsed.rootIds,
         operations: parsed.operations,
         snapshot: parsed.snapshot,
         resources: parsed.resources,
         diagnostics: parsed.diagnostics,
       };
-    case 'candidate':
+    case 'candidate-ready':
       return {
-        kind: 'candidate',
+        kind: 'candidate-ready',
+        runId: parsed.runId,
         candidateId: parsed.candidateId,
-        rootIds: parsed.rootIds,
-        operations: parsed.operations,
-        snapshot: parsed.snapshot,
-        resources: parsed.resources,
+        revision: parsed.revision,
+        revisionDigest: parsed.revisionDigest,
       };
     case 'failed':
       return FAILED;
@@ -77,11 +77,12 @@ function toDraftViewEvent(
 async function* streamDraft(
   transport: DraftTransportV1,
   prompt: string,
+  model: string,
   signal: AbortSignal,
 ): AsyncGenerator<DraftViewEventV1> {
   let iterator: AsyncIterator<unknown>;
   try {
-    const stream = await transport.generate(prompt, signal);
+    const stream = await transport.generate(prompt, model, signal);
     iterator = stream[Symbol.asyncIterator]();
   } catch (error) {
     // The abort case comes FIRST, because it is the likeliest one here: oRPC awaits the fetch before
@@ -153,11 +154,12 @@ async function* streamDraft(
 
 type LiveDraftClient = ContractRouterClient<typeof liveDraftContract>;
 
-function createRpcDraftTransport(): DraftTransportV1 {
-  const client: LiveDraftClient = createORPCClient(rpcLink);
+export function createRpcDraftTransport(
+  client: LiveDraftClient = createORPCClient(rpcLink),
+): DraftTransportV1 {
   return {
-    generate: (prompt, signal) =>
-      client.frontierDraft.generate({ prompt }, { signal }),
+    generate: (prompt, model, signal) =>
+      client.frontierDraft.generate({ prompt, model }, { signal }),
   };
 }
 
@@ -165,6 +167,7 @@ export function createDraftGateway(
   transport: DraftTransportV1 = createRpcDraftTransport(),
 ): DraftGatewayV1 {
   return {
-    generate: (prompt, signal) => streamDraft(transport, prompt, signal),
+    generate: (prompt, model, signal) =>
+      streamDraft(transport, prompt, model, signal),
   };
 }

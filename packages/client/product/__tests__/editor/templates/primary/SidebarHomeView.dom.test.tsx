@@ -31,11 +31,18 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 
-function SidebarHarness() {
+function SidebarHarness({
+  availableModels = [
+    { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
+  ],
+}: Readonly<{
+  availableModels?: readonly { id: string; displayName: string }[];
+}>) {
   const [open, setOpen] = useState(false);
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
+    availableModels,
   });
 
   return (
@@ -46,8 +53,10 @@ function SidebarHarness() {
 }
 
 /** Renders the view over a page holding a few layers, so the tree has content. */
-function renderView() {
-  return renderWithDoc(<SidebarHarness />, {
+function renderView(
+  availableModels?: readonly { id: string; displayName: string }[],
+) {
+  return renderWithDoc(<SidebarHarness availableModels={availableModels} />, {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
@@ -219,6 +228,17 @@ describe('SidebarHomeView', () => {
     // The `+` stays put once the section has content — it is the section's
     // create affordance, not an empty state that disappears.
     expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+  });
+
+  it('disables New task while no model is available', async () => {
+    const { user } = await renderView([]);
+    const add = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'New task',
+    });
+
+    expect(add.disabled).toBe(true);
+    await user.click(add);
+    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
   });
 
   it('does not render an empty Tasks section', async () => {
