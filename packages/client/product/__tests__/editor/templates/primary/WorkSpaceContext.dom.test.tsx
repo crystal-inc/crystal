@@ -11,6 +11,7 @@ import {
   type ConversationApplication,
   type EditorConversationPersistence,
 } from '@/features/conversations';
+import { renderWithDoc } from '../../../_test-utils';
 
 const MODELS: readonly AgentModelSummary[] = [
   { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
@@ -68,7 +69,8 @@ function Harness({
       <button
         type='button'
         onClick={() => {
-          if (activeTask) value.recordPrompt(activeTask.id, 'Tighten spacing');
+          if (activeTask)
+            value.persistDraftPrompt(activeTask.id, 'Tighten spacing');
         }}
       >
         Send
@@ -185,7 +187,7 @@ function PersistedHarness({
         type='button'
         onClick={() => {
           if (activeTask)
-            void value.recordPrompt(activeTask.id, 'Durable prompt');
+            void value.persistDraftPrompt(activeTask.id, 'Durable prompt');
         }}
       >
         Send persisted prompt
@@ -194,9 +196,10 @@ function PersistedHarness({
         type='button'
         onClick={() => {
           if (activeTask)
-            void value.recordPrompt(activeTask.id, 'Text chat prompt', {
-              complete: true,
-            });
+            void value.submitConversationPrompt(
+              activeTask.id,
+              'Text chat prompt',
+            );
         }}
       >
         Complete text prompt
@@ -380,7 +383,6 @@ describe('useWorkSpaceValue', () => {
   });
 
   it('completes text chat once and restores the assistant message after remount', async () => {
-    const user = userEvent.setup();
     const repository = new InMemoryConversationRepository();
     let runtimeCalls = 0;
     const createApplication = () =>
@@ -405,9 +407,10 @@ describe('useWorkSpaceValue', () => {
         },
       });
     const application = createApplication();
-    const mounted = render(
+    const mounted = await renderWithDoc(
       <PersistedHarness application={application} initialTasks={[]} />,
     );
+    const { user } = mounted;
     await user.click(
       screen.getByRole('button', { name: 'New persisted task' }),
     );
@@ -426,7 +429,7 @@ describe('useWorkSpaceValue', () => {
 
     mounted.unmount();
     const reopened = await createApplication().read(conversationId);
-    render(
+    await renderWithDoc(
       <PersistedHarness
         application={createApplication()}
         initialTasks={[conversationToAiTask(reopened!)]}

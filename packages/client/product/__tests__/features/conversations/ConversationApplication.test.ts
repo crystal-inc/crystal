@@ -307,6 +307,47 @@ describe('durable conversation runtime lifecycle', () => {
     );
   });
 
+  it('merges the terminal result into the latest aggregate without overwriting a concurrent rename', async () => {
+    const repository = new InMemoryConversationRepository();
+    let finishRuntime!: () => void;
+    const runtimePending = new Promise<void>((resolve) => {
+      finishRuntime = resolve;
+    });
+    const application = createConversationApplication(repository, {
+      now: () => 100,
+      generateId: () => `id-${crypto.randomUUID()}`,
+      runtime: {
+        async completeTurn() {
+          await runtimePending;
+          return {
+            kind: 'completed',
+            continuationReference: 'opaque-reference',
+            parts: [{ kind: 'text', phase: 'final', text: 'Visible answer' }],
+          };
+        },
+      },
+    });
+    const submission = application.submitPrompt(FIRST_PROMPT);
+    await vi.waitFor(async () => {
+      expect((await repository.read('conversation-1'))?.turns[0]?.status).toBe(
+        'pending',
+      );
+    });
+
+    await application.rename('conversation-1', 'Renamed while running');
+    finishRuntime();
+
+    await expect(submission).resolves.toEqual(
+      expect.objectContaining({
+        title: 'Renamed while running',
+        turns: [expect.objectContaining({ status: 'completed' })],
+      }),
+    );
+    await expect(repository.read('conversation-1')).resolves.toEqual(
+      expect.objectContaining({ title: 'Renamed while running' }),
+    );
+  });
+
   it('does not invoke the runtime when accepting the pending turn fails to persist', async () => {
     let runtimeCalls = 0;
     const application = createConversationApplication(
@@ -394,6 +435,10 @@ describe('durable conversation runtime lifecycle', () => {
     );
     expect(runtimeCalls).toBe(1);
     await Promise.resolve();
+    expect(runtimeCalls).toBe(1);
+    await expect(
+      application.submitPrompt({ ...FIRST_PROMPT, text: 'Do not replay it' }),
+    ).rejects.toThrow('Conversation already has a nonterminal turn');
     expect(runtimeCalls).toBe(1);
   });
 

@@ -10,7 +10,7 @@ export interface EditorConversationPersistence {
   initialTasks: readonly AiTask[];
   selectedConversationId?: string;
   acceptFirstPrompt(task: AiTask, text: string): Promise<AiTask>;
-  completePrompt?(task: AiTask, text: string): Promise<AiTask>;
+  completePrompt(task: AiTask, text: string): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
 }
 

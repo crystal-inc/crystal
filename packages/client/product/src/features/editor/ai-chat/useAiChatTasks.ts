@@ -17,11 +17,8 @@ interface AiChatTaskCollection {
   duplicate(taskId: string): void;
   selectModel(taskId: string, model: string): void;
   remove(taskId: string): string | null | undefined;
-  recordPrompt(
-    taskId: string,
-    content: string,
-    options?: { complete?: boolean },
-  ): Promise<boolean>;
+  persistDraftPrompt(taskId: string, content: string): Promise<boolean>;
+  submitConversationPrompt(taskId: string, content: string): Promise<boolean>;
   reset(): void;
 }
 
@@ -133,29 +130,11 @@ export function useAiChatTasks({
     [],
   );
 
-  const recordPrompt = useCallback(
-    async (
-      taskId: string,
-      content: string,
-      options: { complete?: boolean } = {},
-    ) => {
+  const persistDraftPrompt = useCallback(
+    async (taskId: string, content: string) => {
       const nextContent = content.trim();
       const task = tasks.find((candidate) => candidate.id === taskId);
       if (!nextContent || !task) return false;
-
-      if (conversationPersistence?.completePrompt && options.complete) {
-        const acceptedTask = await conversationPersistence.completePrompt(
-          task,
-          nextContent,
-        );
-        setTasks((current) =>
-          current.map((candidate) =>
-            candidate.id === taskId ? acceptedTask : candidate,
-          ),
-        );
-        setPersistedTaskIds((current) => new Set(current).add(taskId));
-        return true;
-      }
 
       if (conversationPersistence && !persistedTaskIds.has(taskId)) {
         const acceptedTask = await conversationPersistence.acceptFirstPrompt(
@@ -182,6 +161,26 @@ export function useAiChatTasks({
     [tasks, appendMessage, conversationPersistence, persistedTaskIds],
   );
 
+  const submitConversationPrompt = useCallback(
+    async (taskId: string, content: string) => {
+      const nextContent = content.trim();
+      const task = tasks.find((candidate) => candidate.id === taskId);
+      if (!nextContent || !task || !conversationPersistence) return false;
+      const completedTask = await conversationPersistence.completePrompt(
+        task,
+        nextContent,
+      );
+      setTasks((current) =>
+        current.map((candidate) =>
+          candidate.id === taskId ? completedTask : candidate,
+        ),
+      );
+      setPersistedTaskIds((current) => new Set(current).add(taskId));
+      return true;
+    },
+    [conversationPersistence, tasks],
+  );
+
   const reset = useCallback(() => {
     setTasks([]);
     setPersistedTaskIds(new Set());
@@ -195,7 +194,8 @@ export function useAiChatTasks({
     duplicate,
     selectModel,
     remove,
-    recordPrompt,
+    persistDraftPrompt,
+    submitConversationPrompt,
     reset,
   };
 }

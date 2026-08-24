@@ -10,7 +10,8 @@ export interface AiChatSpaceProps {
   task: AiTask;
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
-  onRecordPrompt(content: string): Promise<boolean> | boolean;
+  onPersistDraftPrompt(content: string): Promise<boolean> | boolean;
+  onSubmitConversationPrompt(content: string): Promise<boolean> | boolean;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
    * route answers 403 outside development, so a production surface that offered generation would be
@@ -34,7 +35,8 @@ export function AiChatSpace({
   task,
   availableModels,
   onSelectModel,
-  onRecordPrompt,
+  onPersistDraftPrompt,
+  onSubmitConversationPrompt,
   draft,
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
@@ -55,7 +57,9 @@ export function AiChatSpace({
     setSubmitting(true);
     setSubmissionError(null);
     try {
-      const accepted = await onRecordPrompt(content);
+      const accepted = draft
+        ? await onPersistDraftPrompt(content)
+        : await onSubmitConversationPrompt(content);
       if (accepted === false) return;
       if (draft && !draft.start(content, task.selectedModel)) return;
       setValue('');
