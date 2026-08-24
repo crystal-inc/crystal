@@ -10,7 +10,7 @@ export interface AiChatSpaceProps {
   task: AiTask;
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
-  onRecordPrompt(content: string): void;
+  onRecordPrompt(content: string): Promise<boolean> | boolean;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
    * route answers 403 outside development, so a production surface that offered generation would be
@@ -36,18 +36,23 @@ export function AiChatSpace({
   draft,
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const submissionDisabled =
-    draft?.state.kind === 'drafting' || draft?.state.kind === 'ready';
+    submitting ||
+    draft?.state.kind === 'drafting' ||
+    draft?.state.kind === 'ready';
   const modelSelectionDisabled =
     availableModels.length === 0 ||
     task.messages.length > 0 ||
     submissionDisabled;
 
-  const handleSubmit = (content: string) => {
-    const accepted = draft?.start(content, task.selectedModel) ?? true;
-    if (!accepted) return;
-    onRecordPrompt(content);
+  const handleSubmit = async (content: string) => {
+    if (draft && !draft.start(content, task.selectedModel)) return;
+    setSubmitting(true);
+    const accepted = await onRecordPrompt(content);
+    setSubmitting(false);
+    if (accepted === false) return;
     setValue('');
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView?.({ block: 'end' });

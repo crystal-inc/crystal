@@ -4,6 +4,7 @@ import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from './features/workspace-preview/generation/types';
+import type { ConversationApplication } from './features/conversations/application/createConversationApplication';
 
 export type ProductScreen<Props> =
   | ComponentType<Props>
@@ -11,6 +12,7 @@ export type ProductScreen<Props> =
 
 export interface EditorScreenProps {
   workspaceId: string;
+  conversationId?: string;
 }
 
 export interface ProductScreens {
@@ -47,9 +49,16 @@ export interface WorkspacePreviewService {
   mutationOptions: ProductMutationOptions;
 }
 
+export interface ConversationService {
+  application: ConversationApplication;
+  queryOptions: ProductQueryOptions;
+  mutationOptions: ProductMutationOptions;
+}
+
 export interface ProductServices {
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
+  conversations: ConversationService;
 }
 
 /**

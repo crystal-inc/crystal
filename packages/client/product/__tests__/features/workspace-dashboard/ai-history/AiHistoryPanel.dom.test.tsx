@@ -1,23 +1,113 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Project, ProjectId, WorkspaceSummary } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { createFakeWorkspaceCatalog } from '../../workspace-catalog/_fakeCatalog';
+import {
+  createConversationApplication,
+  InMemoryConversationRepository,
+} from '@/features/conversations';
+import {
+  createFakeWorkspaceCatalog,
+  fakeTeamId,
+  fakeUserId,
+} from '../../workspace-catalog/_fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
-  vi.fn(({ workspaceId }: { workspaceId: string }) => (
-    <h1>{`Editor ${workspaceId}`}</h1>
-  )),
+  vi.fn(
+    ({
+      workspaceId,
+      conversationId,
+    }: {
+      workspaceId: string;
+      conversationId?: string;
+    }) => <h1>{`Editor ${workspaceId} ${conversationId ?? ''}`}</h1>,
+  ),
 );
 
 vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
 }));
 
-function renderDashboard(path: string) {
+const projects: Project[] = [
+  {
+    id: 'trace-core' as ProjectId,
+    teamId: fakeTeamId,
+    name: 'Trace Core',
+    sortKey: 'a',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+  },
+  {
+    id: 'mobile-kit' as ProjectId,
+    teamId: fakeTeamId,
+    name: 'Mobile Kit',
+    sortKey: 'b',
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+  },
+];
+
+function workspace(id: string, projectId: ProjectId): WorkspaceSummary {
+  return {
+    id: id as WorkspaceSummary['id'],
+    name: id,
+    location: { kind: 'project', teamId: fakeTeamId, projectId },
+    sortKey: id,
+    thumbnail: null,
+    createdBy: fakeUserId,
+    updatedBy: fakeUserId,
+    createdAt: 1,
+    updatedAt: 1,
+    trashedAt: null,
+    lastOpenedAt: null,
+  };
+}
+
+async function renderDashboard(path = '/') {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
+  const workspaces = [
+    workspace('trace-workspace', projects[0]!.id),
+    workspace('mobile-workspace', projects[1]!.id),
+  ];
+  catalog.listProjects = vi.fn(async () => projects);
+  catalog.listWorkspaces = vi.fn(async (query) =>
+    query.kind === 'project'
+      ? workspaces.filter(
+          (candidate) =>
+            candidate.location.kind === 'project' &&
+            candidate.location.projectId === query.projectId,
+        )
+      : [],
+  );
+
+  const repository = new InMemoryConversationRepository();
+  let nextTimestamp = 100;
+  let nextId = 0;
+  const application = createConversationApplication(repository, {
+    now: () => nextTimestamp++,
+    generateId: () => `crystal-id-${nextId++}`,
+  });
+  await application.acceptFirstPrompt({
+    conversationId: 'trace-chat',
+    workspaceId: 'trace-workspace',
+    selectedModel: 'model-1',
+    text: 'Refactor button tokens',
+  });
+  await application.acceptFirstPrompt({
+    conversationId: 'mobile-chat',
+    workspaceId: 'mobile-workspace',
+    selectedModel: 'model-1',
+    text: 'Audit tab bar spacing',
+  });
   const localServices = createLocalProductServices();
 
   return render(
@@ -25,6 +115,7 @@ function renderDashboard(path: string) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          conversations: { ...localServices.conversations, application },
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -45,129 +136,80 @@ afterEach(() => {
 
 describe('AiHistoryPanel', () => {
   it.each(['/', '/recent'])(
-    'renders the same shared history in workspace navigation on %s',
+    'renders repository conversations in shared workspace navigation on %s',
     async (path) => {
-      renderDashboard(path);
-
+      await renderDashboard(path);
       const sidebar = await screen.findByRole('complementary', {
         name: 'Workspace navigation',
       });
-      // The sidebar landmark mounts immediately; its team-scoped history only
-      // after `useCurrentTeam` settles. Await inside the landmark so this pins
-      // "history renders in the sidebar", not "it happened to be there yet".
       const history = await within(sidebar).findByRole('navigation', {
         name: 'AI history navigation',
       });
 
       expect(
-        within(sidebar).queryByRole('heading', {
-          level: 2,
-          name: 'AI history',
-        }),
-      ).toBeNull();
-      expect(
-        screen.queryByRole('complementary', { name: 'Side panel' }),
-      ).toBeNull();
-      expect(
-        screen.getByRole('button', { name: 'Show side panel' }),
+        await within(history).findByText('Refactor button tokens'),
       ).toBeTruthy();
-      expect(
-        within(history).getByRole('heading', {
-          name: 'Projects',
-        }),
-      ).toBeTruthy();
-      expect(
-        within(history).queryByRole('heading', { name: 'Chats' }),
-      ).toBeNull();
-      expect(history.textContent).toContain('Refactor button tokens');
-      expect(history.textContent).not.toContain('Continue canvas testing');
+      expect(within(history).getByText('Audit tab bar spacing')).toBeTruthy();
+      expect(history.textContent).not.toContain('trace-chat');
+      expect(history.textContent).not.toContain('trace-workspace');
     },
   );
 
-  it('keeps sidebar history available while the empty right panel starts collapsed', async () => {
-    renderDashboard('/');
-
-    await screen.findByRole('region', { name: 'Start a chat' });
+  it('groups chats through their persisted workspace and the catalogue project', async () => {
+    await renderDashboard();
     const history = await screen.findByRole('navigation', {
       name: 'AI history navigation',
     });
 
     expect(
-      screen.getByRole('button', { name: 'Show side panel' }),
-    ).toBeTruthy();
+      (await within(history).findAllByRole('heading', { level: 4 })).map(
+        (heading) => heading.textContent?.trim(),
+      ),
+    ).toEqual(['Trace Core', 'Mobile Kit']);
     expect(
-      screen.queryByRole('complementary', { name: 'Side panel' }),
-    ).toBeNull();
-    expect(within(history).getByText('Refactor button tokens')).toBeTruthy();
+      within(
+        within(history).getByRole('list', { name: 'Trace Core chats' }),
+      ).getAllByRole('listitem'),
+    ).toHaveLength(1);
   });
 
-  it('renders the exact static 1+2 project chats and nothing outside a project', async () => {
-    renderDashboard('/');
-
-    const history = await screen.findByRole('navigation', {
-      name: 'AI history navigation',
-    });
-
-    const projectHeadings = await within(history).findAllByRole('heading', {
-      level: 4,
-    });
-    const traceChats = within(history).getByRole('list', {
-      name: 'Trace Core chats',
-    });
-    const mobileChats = within(history).getByRole('list', {
-      name: 'Mobile Kit chats',
-    });
-
-    expect(projectHeadings.map((heading) => heading.textContent?.trim())).toEqual(
-      ['Trace Core', 'Mobile Kit'],
-    );
-    expect(within(traceChats).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(mobileChats).getAllByRole('listitem')).toHaveLength(2);
-    expect(
-      within(history).queryByRole('list', { name: 'Standalone chats' }),
-    ).toBeNull();
-    expect(within(history).getAllByRole('list')).toHaveLength(2);
-  });
-
-  it('collapses and restores chats for each concrete project', async () => {
+  it('opens the owning workspace and restores the selected conversation identity', async () => {
     const user = userEvent.setup();
-    renderDashboard('/');
+    await renderDashboard();
 
+    await user.click(await screen.findByText('Refactor button tokens'));
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Editor trace-workspace trace-chat',
+      }),
+    ).toBeTruthy();
+    expect(editorScreen).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        workspaceId: 'trace-workspace',
+        conversationId: 'trace-chat',
+      }),
+      undefined,
+    );
+  });
+
+  it('collapses and restores a concrete project group', async () => {
+    const user = userEvent.setup();
+    await renderDashboard();
     const history = await screen.findByRole('navigation', {
       name: 'AI history navigation',
     });
-    const projectToggle = within(history).getByRole('button', {
+    const projectToggle = await within(history).findByRole('button', {
       name: 'Trace Core',
     });
 
-    // Every section in this menu is a disclosure (Projects, and each project
-    // under it), so the group header is a heading wrapping its own toggle — the
-    // WAI-ARIA accordion shape. Collapsing "Projects" must not be confused with
-    // collapsing one project, so both toggles are asserted independently.
-    const groupToggle = within(history).getByRole('button', {
-      name: 'Projects',
-    });
-    expect(groupToggle).not.toBe(projectToggle);
-    expect(projectToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(
-      within(history).getByRole('list', { name: 'Trace Core chats' }),
-    ).toBeTruthy();
-
     await user.click(projectToggle);
-
-    expect(projectToggle.getAttribute('aria-expanded')).toBe('false');
     expect(
       within(history).queryByRole('list', { name: 'Trace Core chats' }),
     ).toBeNull();
-    expect(
-      within(history).getByRole('list', { name: 'Mobile Kit chats' }),
-    ).toBeTruthy();
-
     await user.click(projectToggle);
-
     expect(
       within(history).getByRole('list', { name: 'Trace Core chats' }),
     ).toBeTruthy();
   });
-
 });

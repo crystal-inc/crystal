@@ -47,7 +47,7 @@ function Harness({
       onSelectModel={(selectedModel) =>
         setTask((current) => ({ ...current, selectedModel }))
       }
-      onRecordPrompt={(content) =>
+      onRecordPrompt={(content) => {
         setTask((current) => ({
           ...current,
           messages: [
@@ -58,8 +58,9 @@ function Harness({
               content,
             },
           ],
-        }))
-      }
+        }));
+        return true;
+      }}
     />
   );
 }

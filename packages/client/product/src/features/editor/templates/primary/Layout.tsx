@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { ArrowRight } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Editor } from '@/features/editor/ui/editor';
@@ -67,9 +68,15 @@ import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasI
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 import { useEditorTransientStateReset } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import {
+  conversationToAiTask,
+  useConversations,
+  useEditorConversationPersistence,
+} from '@/features/conversations';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
+  conversationId?: string;
 }
 
 interface NavigationActions {
@@ -97,7 +104,10 @@ const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
 
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
-export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
+export function PrimaryLayout({
+  workspaceId,
+  conversationId,
+}: PrimaryLayoutProps) {
   useDisableBrowserZoom();
   useZoomKeyboard();
   const boot = useBootstrapWorkspace(workspaceId);
@@ -145,23 +155,68 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
         <RequireWorkspacePreviewRuntime>
           <WorkspacePreviewLifecycle workspace={boot.doc} />
         </RequireWorkspacePreviewRuntime>
-        <PrimaryEditor back={back} forward={forward} />
+        <PrimaryEditor
+          workspaceId={workspaceId}
+          conversationId={conversationId}
+          back={back}
+          forward={forward}
+        />
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
   );
 }
 
 /** Inner component — only mounts after the doc is ready. */
-function PrimaryEditor({ back, forward }: NavigationActions) {
+function PrimaryEditor({
+  workspaceId,
+  conversationId,
+  back,
+  forward,
+}: NavigationActions & { workspaceId: string; conversationId?: string }) {
+  const conversations = useConversations();
+
+  if (conversations.isPending) {
+    return <p role='status'>Loading conversations…</p>;
+  }
+
+  if (conversations.isError) {
+    return <p role='alert'>{conversations.error.message}</p>;
+  }
+
+  const initialTasks = conversations.data
+    .filter((conversation) => conversation.workspaceId === workspaceId)
+    .map(conversationToAiTask);
+
   return (
     <PrimaryNavProvider>
-      <PrimaryEditorBody back={back} forward={forward} />
+      <PrimaryEditorBody
+        back={back}
+        forward={forward}
+        conversationPersistence={{
+          workspaceId,
+          initialTasks,
+          selectedConversationId: conversationId,
+        }}
+      />
     </PrimaryNavProvider>
   );
 }
 
 /** The editor shell + canvas + chrome. */
-function PrimaryEditorBody({ back, forward }: NavigationActions) {
+function PrimaryEditorBody({
+  back,
+  forward,
+  conversationPersistence,
+}: NavigationActions & {
+  conversationPersistence: {
+    workspaceId: string;
+    initialTasks: readonly import('@/features/ai-agent/domain/aiTask').AiTask[];
+    selectedConversationId?: string;
+  };
+}) {
+  const persistedConversations = useEditorConversationPersistence(
+    conversationPersistence,
+  );
   const { data: availableModels = EMPTY_AGENT_MODELS } =
     useAvailableAgentModels();
   const { background } = useCanvasPreferences();
@@ -185,6 +240,14 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
       collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
     }),
   });
+  useMountEffect(() => {
+    if (
+      conversationPersistence.selectedConversationId !== undefined &&
+      workSpacePanel.state.collapsed
+    ) {
+      workSpacePanel.actions.toggle();
+    }
+  });
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
   // the canvas. Handing its share over is what lets the frame publish both
@@ -198,6 +261,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
     availableModels,
+    conversationPersistence: persistedConversations,
   });
   const activeView = workSpace.view;
   const activeTask =

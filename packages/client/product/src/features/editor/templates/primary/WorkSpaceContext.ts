@@ -7,6 +7,7 @@ import {
   type AiChatMessage,
   type AiTask,
 } from '@/features/ai-agent/domain/aiTask';
+import type { EditorConversationPersistence } from '@/features/conversations';
 
 /**
  * What the work space shows. Tokens has no surface dimension here: the aside
@@ -29,7 +30,7 @@ export interface WorkSpaceValue {
   duplicateTask(taskId: string): void;
   selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string): void;
-  recordPrompt(taskId: string, content: string): void;
+  recordPrompt(taskId: string, content: string): Promise<boolean> | boolean;
   reset(): void;
 }
 
@@ -37,6 +38,7 @@ interface WorkSpacePanelControls {
   readonly open: boolean;
   readonly availableModels: readonly AgentModelSummary[];
   toggle(): void;
+  readonly conversationPersistence?: EditorConversationPersistence;
 }
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
@@ -45,9 +47,21 @@ export function useWorkSpaceValue({
   open,
   toggle,
   availableModels,
+  conversationPersistence,
 }: WorkSpacePanelControls): WorkSpaceValue {
-  const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
-  const [view, setView] = useState<WorkSpaceView>({ kind: 'tokens' });
+  const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>(
+    () => conversationPersistence?.initialTasks ?? [],
+  );
+  const [persistedTaskIds, setPersistedTaskIds] = useState<ReadonlySet<string>>(
+    () => new Set(conversationPersistence?.initialTasks.map((task) => task.id)),
+  );
+  const [view, setView] = useState<WorkSpaceView>(() => {
+    const selected = conversationPersistence?.selectedConversationId;
+    return selected &&
+      conversationPersistence?.initialTasks.some((task) => task.id === selected)
+      ? { kind: 'chat', taskId: selected }
+      : { kind: 'tokens' };
+  });
 
   const ensureOpen = useCallback(() => {
     if (!open) toggle();
@@ -82,15 +96,24 @@ export function useWorkSpaceValue({
     ensureOpen();
   }, [ensureOpen, open, toggle, view.kind]);
 
-  const renameTask = useCallback((taskId: string, title: string) => {
-    const nextTitle = title.trim();
-    if (!nextTitle) return;
-    setTasks((current) =>
-      current.map((task) =>
-        task.id === taskId ? { ...task, title: nextTitle } : task,
-      ),
-    );
-  }, []);
+  const renameTask = useCallback(
+    (taskId: string, title: string) => {
+      const nextTitle = title.trim();
+      if (!nextTitle) return;
+      const persistRename = async () => {
+        if (conversationPersistence && persistedTaskIds.has(taskId)) {
+          await conversationPersistence.rename(taskId, nextTitle);
+        }
+        setTasks((current) =>
+          current.map((task) =>
+            task.id === taskId ? { ...task, title: nextTitle } : task,
+          ),
+        );
+      };
+      void persistRename();
+    },
+    [conversationPersistence, persistedTaskIds],
+  );
 
   const duplicateTask = useCallback(
     (taskId: string) => {
@@ -132,9 +155,7 @@ export function useWorkSpaceValue({
       if (view.kind !== 'chat' || view.taskId !== taskId) return;
       const fallback = remaining[Math.min(index, remaining.length - 1)];
       setView(
-        fallback
-          ? { kind: 'chat', taskId: fallback.id }
-          : { kind: 'tokens' },
+        fallback ? { kind: 'chat', taskId: fallback.id } : { kind: 'tokens' },
       );
     },
     [tasks, view],
@@ -154,20 +175,39 @@ export function useWorkSpaceValue({
   );
 
   const recordPrompt = useCallback(
-    (taskId: string, content: string) => {
+    async (taskId: string, content: string) => {
       const nextContent = content.trim();
-      if (!nextContent || !tasks.some((task) => task.id === taskId)) return;
+      const task = tasks.find((candidate) => candidate.id === taskId);
+      if (!nextContent || !task) return false;
+
+      if (conversationPersistence && !persistedTaskIds.has(taskId)) {
+        const acceptedTask = await conversationPersistence.acceptFirstPrompt(
+          task,
+          nextContent,
+        );
+        setTasks((current) =>
+          current.map((candidate) =>
+            candidate.id === taskId ? acceptedTask : candidate,
+          ),
+        );
+        setPersistedTaskIds((current) => new Set(current).add(taskId));
+        return true;
+      }
+
+      if (conversationPersistence) return false;
       appendMessage(taskId, {
         id: `message-${generateId()}`,
         role: 'user',
         content: nextContent,
       });
+      return true;
     },
-    [tasks, appendMessage],
+    [tasks, appendMessage, conversationPersistence, persistedTaskIds],
   );
 
   const reset = useCallback(() => {
     setTasks([]);
+    setPersistedTaskIds(new Set());
     setView({ kind: 'tokens' });
   }, []);
 
