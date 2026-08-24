@@ -67,8 +67,10 @@ export function createConversationApplication(
   };
   const submittingConversationIds = new Set<string>();
 
-  function pendingTurn(conversation: Conversation) {
-    return conversation.turns.find((turn) => turn.status === 'pending');
+  function nonterminalTurn(conversation: Conversation) {
+    return conversation.turns.find(
+      (turn) => turn.status === 'pending' || turn.status === 'unknown',
+    );
   }
 
   async function persistAcceptedPrompt(
@@ -84,7 +86,7 @@ export function createConversationApplication(
     ) {
       throw new Error('Conversation workspace and model cannot be changed');
     }
-    if (pendingTurn(existing)) {
+    if (nonterminalTurn(existing)) {
       throw new Error('Conversation already has a nonterminal turn');
     }
     if (existing.continuationReference === null) {
@@ -117,12 +119,20 @@ export function createConversationApplication(
   }
 
   async function recordTerminalResult(
-    conversation: Conversation,
+    conversationId: string,
+    turnId: string,
     result:
       | Awaited<ReturnType<ConversationRuntime['completeTurn']>>
       | { readonly kind: 'uncertain' },
   ): Promise<Conversation> {
-    const turn = conversation.turns.at(-1);
+    const conversation = await repository.read(conversationId);
+    if (!conversation) {
+      throw new Error(`Conversation not found: ${conversationId}`);
+    }
+    const turnIndex = conversation.turns.findIndex(
+      (candidate) => candidate.id === turnId,
+    );
+    const turn = conversation.turns[turnIndex];
     if (!turn || turn.status !== 'pending') {
       throw new Error('Conversation has no pending turn');
     }
@@ -169,7 +179,9 @@ export function createConversationApplication(
         terminalTurn.status === 'completed'
           ? terminalAt
           : conversation.lastActivityAt,
-      turns: [...conversation.turns.slice(0, -1), terminalTurn],
+      turns: conversation.turns.map((candidate, index) =>
+        index === turnIndex ? terminalTurn : candidate,
+      ),
     };
     await repository.replace(terminal);
     return terminal;
@@ -238,7 +250,7 @@ export function createConversationApplication(
         } catch {
           result = { kind: 'uncertain' };
         }
-        return await recordTerminalResult(accepted, result);
+        return await recordTerminalResult(accepted.id, turn.id, result);
       } finally {
         submittingConversationIds.delete(input.conversationId);
       }

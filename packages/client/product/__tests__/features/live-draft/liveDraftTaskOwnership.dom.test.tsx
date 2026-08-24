@@ -110,9 +110,10 @@ function Harness({
           onSelectModel={(model) =>
             workSpace.selectTaskModel(activeTask.id, model)
           }
-          onRecordPrompt={(content) =>
-            workSpace.recordPrompt(activeTask.id, content)
+          onPersistDraftPrompt={(content) =>
+            workSpace.persistDraftPrompt(activeTask.id, content)
           }
+          onSubmitConversationPrompt={() => false}
           draft={draft}
         />
       ) : null}

@@ -471,10 +471,17 @@ function PrimaryEditorBody({
                               onSelectModel={(model) =>
                                 workSpace.selectTaskModel(activeTask.id, model)
                               }
-                              onRecordPrompt={(content) =>
-                                workSpace.recordPrompt(activeTask.id, content, {
-                                  complete: draft === undefined,
-                                })
+                              onPersistDraftPrompt={(content) =>
+                                workSpace.persistDraftPrompt(
+                                  activeTask.id,
+                                  content,
+                                )
+                              }
+                              onSubmitConversationPrompt={(content) =>
+                                workSpace.submitConversationPrompt(
+                                  activeTask.id,
+                                  content,
+                                )
                               }
                               draft={draft}
                             />

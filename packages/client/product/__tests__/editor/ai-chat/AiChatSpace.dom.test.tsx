@@ -38,6 +38,20 @@ function Harness({
   initialTask?: AiTask;
 }> = {}) {
   const [task, setTask] = useState<AiTask>(initialTask);
+  const recordPrompt = (content: string) => {
+    setTask((current) => ({
+      ...current,
+      messages: [
+        ...current.messages,
+        {
+          id: `message-${current.messages.length + 1}`,
+          role: 'user',
+          content,
+        },
+      ],
+    }));
+    return true;
+  };
 
   return (
     <AiChatSpace
@@ -47,20 +61,8 @@ function Harness({
       onSelectModel={(selectedModel) =>
         setTask((current) => ({ ...current, selectedModel }))
       }
-      onRecordPrompt={(content) => {
-        setTask((current) => ({
-          ...current,
-          messages: [
-            ...current.messages,
-            {
-              id: `message-${current.messages.length + 1}`,
-              role: 'user',
-              content,
-            },
-          ],
-        }));
-        return true;
-      }}
+      onPersistDraftPrompt={recordPrompt}
+      onSubmitConversationPrompt={recordPrompt}
     />
   );
 }
@@ -84,13 +86,15 @@ describe('AiChatSpace', () => {
   it('records the prompt and starts exactly one Frontier draft', async () => {
     const user = userEvent.setup();
     const start = vi.fn(() => true);
-    const onRecordPrompt = vi.fn();
+    const onPersistDraftPrompt = vi.fn();
+    const onSubmitConversationPrompt = vi.fn();
     render(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
+        onPersistDraftPrompt={onPersistDraftPrompt}
+        onSubmitConversationPrompt={onSubmitConversationPrompt}
         draft={{
           state: { kind: 'idle' },
           canStart: true,
@@ -107,13 +111,41 @@ describe('AiChatSpace', () => {
     );
     await user.click(screen.getByRole('button', { name: /send/i }));
 
-    expect(onRecordPrompt).toHaveBeenCalledOnce();
-    expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page');
+    expect(onPersistDraftPrompt).toHaveBeenCalledOnce();
+    expect(onPersistDraftPrompt).toHaveBeenCalledWith('A pricing page');
+    expect(onSubmitConversationPrompt).not.toHaveBeenCalled();
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith('A pricing page', 'claude-sonnet');
-    expect(onRecordPrompt.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(onPersistDraftPrompt.mock.invocationCallOrder[0]).toBeLessThan(
       start.mock.invocationCallOrder[0]!,
     );
+  });
+
+  it('submits a text-chat prompt without starting or persisting a Frontier draft', async () => {
+    const user = userEvent.setup();
+    const onPersistDraftPrompt = vi.fn();
+    const onSubmitConversationPrompt = vi.fn(() => true);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onPersistDraftPrompt={onPersistDraftPrompt}
+        onSubmitConversationPrompt={onSubmitConversationPrompt}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Continue the discussion',
+    );
+    await user.click(screen.getByRole('button', { name: /send/i }));
+
+    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
+    expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
+      'Continue the discussion',
+    );
+    expect(onPersistDraftPrompt).not.toHaveBeenCalled();
   });
 
   it('does not persist or start when the shared draft is unavailable', async () => {
@@ -121,7 +153,7 @@ describe('AiChatSpace', () => {
     const gatewayRun = vi.fn((_prompt: string) => undefined);
     gatewayRun('already running');
     const start = vi.fn((_prompt: string, _model: string) => false);
-    const onRecordPrompt = vi.fn();
+    const onPersistDraftPrompt = vi.fn();
     const requestFrame = vi
       .spyOn(window, 'requestAnimationFrame')
       .mockImplementation(() => 1);
@@ -130,7 +162,8 @@ describe('AiChatSpace', () => {
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
+        onPersistDraftPrompt={onPersistDraftPrompt}
+        onSubmitConversationPrompt={vi.fn()}
         draft={{
           // Another task owns the shared run even though this task projects idle.
           state: { kind: 'idle' },
@@ -157,7 +190,7 @@ describe('AiChatSpace', () => {
 
     expect(start).not.toHaveBeenCalled();
     expect(gatewayRun).toHaveBeenCalledOnce();
-    expect(onRecordPrompt).not.toHaveBeenCalled();
+    expect(onPersistDraftPrompt).not.toHaveBeenCalled();
     expect(input.value).toBe('');
     expect(input.disabled).toBe(true);
     expect(requestFrame).not.toHaveBeenCalled();
@@ -408,9 +441,10 @@ describe('AiChatSpace', () => {
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={async () => {
+        onPersistDraftPrompt={async () => {
           throw new Error('Conversation storage is unavailable');
         }}
+        onSubmitConversationPrompt={vi.fn()}
         draft={{
           state: { kind: 'idle' },
           canStart: true,

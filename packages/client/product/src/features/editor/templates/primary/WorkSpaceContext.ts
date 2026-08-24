@@ -25,10 +25,10 @@ export interface WorkSpaceValue {
   duplicateTask(taskId: string): void;
   selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string): void;
-  recordPrompt(
+  persistDraftPrompt(taskId: string, content: string): Promise<boolean> | boolean;
+  submitConversationPrompt(
     taskId: string,
     content: string,
-    options?: { complete?: boolean },
   ): Promise<boolean> | boolean;
   reset(): void;
 }
@@ -119,7 +119,8 @@ export function useWorkSpaceValue({
       duplicateTask: chatTasks.duplicate,
       selectTaskModel: chatTasks.selectModel,
       removeTask,
-      recordPrompt: chatTasks.recordPrompt,
+      persistDraftPrompt: chatTasks.persistDraftPrompt,
+      submitConversationPrompt: chatTasks.submitConversationPrompt,
       reset,
     }),
     [
