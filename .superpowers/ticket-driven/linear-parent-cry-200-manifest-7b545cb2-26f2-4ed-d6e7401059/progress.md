@@ -134,8 +134,11 @@ codex/cry-194-multi-provider-runtime
 
 ### CRY-204
 
-- status: pending
-- dispatch: not-started
+- status: running
+- base: 679a116d7
+- tracker: In Progress (confirmed 2026-08-24)
+- dispatch: started
+- preflight audit: terminal identity must match the latest received and latest successfully projected revision; Keep additionally requires a projection-document revision CAS before staging resources.
 
 ### CRY-205
 
