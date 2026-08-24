@@ -392,6 +392,70 @@ fn native_recorder_loss_persists_canonical_private_ndjson_without_webcontent() {
 }
 
 #[test]
+fn existing_render_loss_sites_keep_their_distinct_non_journal_payload_semantics() {
+    let appender = Arc::new(FakeAppender::active("profile-render-loss"));
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-render-loss", context()).unwrap();
+
+    let mut causal_overflow = TraceRecord::new(
+        TRACE_RECORD_KIND_RECORDS_DROPPED,
+        TRACE_PRIORITY_HEALTH,
+        3,
+    );
+    causal_overflow.producer_seq = 1;
+    causal_overflow.monotonic_ms = 1;
+    causal_overflow.site_id = 12;
+    causal_overflow.action_id = TRACE_ACTION_DROP;
+    causal_overflow.subject_id = TRACE_SUBJECT_COMMIT;
+    causal_overflow.reason_id = TRACE_REASON_RECORDS_DROPPED;
+    causal_overflow.count = 99;
+    causal_overflow.sample_count = 1;
+    causal_overflow.samples[0] = NumericSample {
+        subject_id: u64::from(TRACE_SUBJECT_COMMIT),
+        score: 99,
+    };
+    let mut frame_id_exhausted = TraceRecord::new(
+        TRACE_RECORD_KIND_RECORDS_DROPPED,
+        TRACE_PRIORITY_HEALTH,
+        6,
+    );
+    frame_id_exhausted.producer_seq = 2;
+    frame_id_exhausted.monotonic_ms = 2;
+    frame_id_exhausted.site_id = 13;
+    frame_id_exhausted.action_id = TRACE_ACTION_DROP;
+    frame_id_exhausted.subject_id = TRACE_SUBJECT_FRAME;
+    frame_id_exhausted.reason_id = TRACE_REASON_RECORDS_DROPPED;
+    frame_id_exhausted.count = 2;
+
+    assert_eq!(
+        adapter
+            .sink()
+            .try_emit(TraceBatch::encode(&[causal_overflow, frame_id_exhausted]).unwrap()),
+        TraceSinkStatus::Accepted,
+    );
+    adapter.stop("profile-render-loss").unwrap();
+
+    let records = appender
+        .persisted()
+        .into_iter()
+        .flat_map(|(_, bytes)| {
+            String::from_utf8(bytes)
+                .unwrap()
+                .lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0]["siteId"], 12);
+    assert_eq!(records[0]["payload"], serde_json::json!({ "kind": "none" }));
+    assert_eq!(records[0]["samples"][0]["score"], 99);
+    assert_eq!(records[1]["siteId"], 13);
+    assert_eq!(records[1]["payload"], serde_json::json!({ "kind": "none" }));
+    assert!(records[1].get("samples").is_none());
+}
+
+#[test]
 fn blocked_worker_bounds_items_and_bytes_and_full_send_releases_reservation() {
     let appender = Arc::new(FakeAppender::active("profile-bounded"));
     appender.block_next_append();
