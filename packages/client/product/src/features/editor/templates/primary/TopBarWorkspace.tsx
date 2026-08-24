@@ -1,5 +1,6 @@
-import { Folder } from '@repo/ui-kit/icons';
+import { ArrowLeft, Folder } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
+import { TitlebarButton } from '@/shared/app-shell/controls/TitlebarButton';
 import {
   useWorkspaceName,
   useWorkspaceNameAvailability,
@@ -24,7 +25,7 @@ export function TopBarWorkspace({
 }: {
   panelCloseVisible: boolean;
 }) {
-  const { route } = useNavigation();
+  const { route, navigate } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
   // The name lives in the workspace catalog, which the editor does NOT wait
   // for — the document opens from its own database. Splitting the two
@@ -39,6 +40,12 @@ export function TopBarWorkspace({
         marginLeft: panelCloseVisible ? 0 : TRAFFIC_LIGHT_RESERVE,
       }}
     >
+      <TitlebarButton
+        label='Back to dashboard'
+        onClick={() => navigate({ screen: 'agent' })}
+      >
+        <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
+      </TitlebarButton>
       <Folder
         aria-hidden='true'
         className='shrink-0 text-foreground-secondary'

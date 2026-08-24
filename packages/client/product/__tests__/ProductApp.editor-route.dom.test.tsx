@@ -104,12 +104,12 @@ describe('ProductApp editor route composition', () => {
   it('uses the compact titlebar rhythm for the workspace identity', async () => {
     renderWithCatalog();
 
-    const titlebar = await screen.findByRole('banner', {
+    await screen.findByRole('banner', {
       name: 'Editor titlebar',
     });
     const name = await screen.findByText('Landing page');
     const cluster = name.parentElement;
-    const folder = titlebar.querySelector('svg');
+    const folder = name.previousElementSibling;
 
     expect(cluster?.style.marginLeft).toBe('112px');
     expect(cluster?.classList.contains('gap-1.5')).toBe(true);
@@ -117,6 +117,17 @@ describe('ProductApp editor route composition', () => {
     expect(folder?.getAttribute('width')).toBe('16');
     expect(folder?.getAttribute('height')).toBe('16');
     expect(folder?.getAttribute('stroke-width')).toBe('1.5');
+  });
+
+  it('returns directly from the editor to the dashboard', async () => {
+    const user = userEvent.setup();
+    renderWithCatalog();
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Back to dashboard' }),
+    );
+
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
   it('renames the open workspace from the editor top bar', async () => {
