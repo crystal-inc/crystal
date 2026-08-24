@@ -1,3 +1,5 @@
+#![cfg(all(feature = "metal", not(target_os = "emscripten")))]
+
 use proptest::prelude::*;
 use render_core::native_api::{
     decode_frame_commit, HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost,
