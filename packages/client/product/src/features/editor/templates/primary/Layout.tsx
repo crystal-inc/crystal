@@ -84,7 +84,7 @@ const EDITOR_CHROME_SURFACE_STYLE = {
   backgroundColor: 'transparent',
 } satisfies CSSProperties;
 
-const EMPTY_AGENT_MODELS = Object.freeze([]);
+const EMPTY_AGENT_MODELS = [] as const;
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
   '--app-shell-bg': string;

@@ -83,9 +83,9 @@ export interface CandidateResourceSourceV1 {
   ): () => void;
 }
 
-export const CANDIDATE_RESOURCE_PREPARATION_LIMITS = Object.freeze({
+export const CANDIDATE_RESOURCE_PREPARATION_LIMITS = {
   resolutionTimeoutMs: 30_000,
-});
+} as const;
 
 export interface CandidateResourceDeadlineSchedulerV1 {
   schedule(milliseconds: number, listener: () => void): () => void;

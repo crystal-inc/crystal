@@ -139,7 +139,7 @@ export interface LiveDraftRunV1 {
  */
 const LIVE_DRAFT_OVERLAY_OWNER: OverlayOwner = Symbol('live-draft-slots');
 
-export const LIVE_DRAFT_LIMITS = Object.freeze({ terminalWaitMs: 30_000 });
+export const LIVE_DRAFT_LIMITS = { terminalWaitMs: 30_000 } as const;
 
 export class LiveDraftTerminalWaitError extends Error {
   readonly code = 'terminal-wait-timeout' as const;
