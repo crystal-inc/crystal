@@ -472,7 +472,9 @@ function PrimaryEditorBody({
                                 workSpace.selectTaskModel(activeTask.id, model)
                               }
                               onRecordPrompt={(content) =>
-                                workSpace.recordPrompt(activeTask.id, content)
+                                workSpace.recordPrompt(activeTask.id, content, {
+                                  complete: draft === undefined,
+                                })
                               }
                               draft={draft}
                             />

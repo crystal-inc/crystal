@@ -10,6 +10,54 @@ export const AgentModelSummarySchema = z
 
 export type AgentModelSummary = z.infer<typeof AgentModelSummarySchema>
 
+const OpaqueContinuationReferenceSchema = z.string().trim().min(1).max(512)
+
+export const AssistantTextPartSchema = z
+  .object({
+    kind: z.literal('text'),
+    phase: z.enum(['commentary', 'final', 'unknown']),
+    text: z.string().refine((value) => value.trim().length > 0),
+  })
+  .strict()
+
+export const CompleteConversationTurnInputSchema = z
+  .object({
+    workspaceId: z.string().trim().min(1).max(512),
+    selectedModel: z.string().trim().min(1).max(128),
+    continuationReference: OpaqueContinuationReferenceSchema.nullable(),
+    text: z.string().trim().min(1).max(1_000_000),
+  })
+  .strict()
+
+export const CompleteConversationTurnResultSchema = z.discriminatedUnion(
+  'kind',
+  [
+    z
+      .object({
+        kind: z.literal('completed'),
+        continuationReference: OpaqueContinuationReferenceSchema,
+        parts: z.array(AssistantTextPartSchema).min(1),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.enum(['failed', 'interrupted']),
+        continuationReference: OpaqueContinuationReferenceSchema.nullable(),
+      })
+      .strict(),
+  ],
+)
+
+export type CompleteConversationTurnInput = z.infer<
+  typeof CompleteConversationTurnInputSchema
+>
+export type CompleteConversationTurnResult = z.infer<
+  typeof CompleteConversationTurnResultSchema
+>
+
 export const aiContract = {
   listModels: oc.output(z.array(AgentModelSummarySchema)),
+  completeConversationTurn: oc
+    .input(CompleteConversationTurnInputSchema)
+    .output(CompleteConversationTurnResultSchema),
 }

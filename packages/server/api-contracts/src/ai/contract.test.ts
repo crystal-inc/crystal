@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { AgentModelSummarySchema } from './contract'
+import {
+  AgentModelSummarySchema,
+  CompleteConversationTurnInputSchema,
+  CompleteConversationTurnResultSchema,
+} from './contract'
 
 describe('public agent model summary', () => {
   it('contains only the stable id and display name needed by the selector', () => {
@@ -16,5 +20,51 @@ describe('public agent model summary', () => {
       displayName: 'Claude Sonnet',
       provider: 'claude-code',
     }).success).toBe(false)
+  })
+})
+
+describe('provider-neutral conversation turn contract', () => {
+  it('accepts only the selected model, Crystal workspace, new input, and opaque continuation', () => {
+    expect(CompleteConversationTurnInputSchema.parse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      text: 'Only this new prompt',
+    })).toEqual({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      text: 'Only this new prompt',
+    })
+    expect(CompleteConversationTurnInputSchema.safeParse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: null,
+      text: 'New prompt',
+      messages: [{ role: 'assistant', content: 'replayed transcript' }],
+    }).success).toBe(false)
+  })
+
+  it('returns only semantic text parts and an opaque continuation', () => {
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'unknown', text: 'Visible answer' }],
+    })).toEqual({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'unknown', text: 'Visible answer' }],
+    })
+    expect(CompleteConversationTurnResultSchema.safeParse({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'final', text: 'Visible answer' }],
+      usage: { totalTokens: 9 },
+    }).success).toBe(false)
+
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'failed',
+      continuationReference: null,
+    })).toEqual({ kind: 'failed', continuationReference: null })
   })
 })

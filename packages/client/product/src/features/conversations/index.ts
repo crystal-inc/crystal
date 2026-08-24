@@ -9,6 +9,8 @@ export {
   type ConversationApplication,
 } from './application/createConversationApplication';
 export { InMemoryConversationRepository } from './repository/InMemoryConversationRepository';
+export { createApiConversationRuntime } from './runtime/ApiConversationRuntime';
+export type { ConversationRuntime } from './runtime/ConversationRuntime';
 export {
   CONVERSATION_DATABASE_NAME,
   IndexedDbConversationRepository,

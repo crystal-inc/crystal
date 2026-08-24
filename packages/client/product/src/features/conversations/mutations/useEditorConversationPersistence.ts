@@ -10,6 +10,7 @@ export interface EditorConversationPersistence {
   initialTasks: readonly AiTask[];
   selectedConversationId?: string;
   acceptFirstPrompt(task: AiTask, text: string): Promise<AiTask>;
+  completePrompt?(task: AiTask, text: string): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
 }
 
@@ -42,6 +43,19 @@ export function useEditorConversationPersistence({
     },
     [application, invalidateHistory, workspaceId],
   );
+  const completePrompt = useCallback(
+    async (task: AiTask, text: string) => {
+      const completed = await application.submitPrompt({
+        conversationId: task.id,
+        workspaceId,
+        selectedModel: task.selectedModel,
+        text,
+      });
+      await invalidateHistory();
+      return conversationToAiTask(completed);
+    },
+    [application, invalidateHistory, workspaceId],
+  );
   const rename = useCallback(
     async (conversationId: string, title: string) => {
       await application.rename(conversationId, title);
@@ -55,8 +69,15 @@ export function useEditorConversationPersistence({
       initialTasks,
       selectedConversationId,
       acceptFirstPrompt,
+      completePrompt,
       rename,
     }),
-    [initialTasks, selectedConversationId, acceptFirstPrompt, rename],
+    [
+      initialTasks,
+      selectedConversationId,
+      acceptFirstPrompt,
+      completePrompt,
+      rename,
+    ],
   );
 }
