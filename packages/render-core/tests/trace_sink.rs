@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
+use proptest::prelude::*;
 use render_core::trace::generated_schema_v2::{
     TRACE_ACTION_DROP, TRACE_ACTION_VERIFY, TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH,
     TRACE_PRIORITY_PERFORMANCE, TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_NATIVE_WATCHDOG,
@@ -190,6 +191,7 @@ fn watchdog_uses_four_times_a_larger_interval_and_rejects_stale_heartbeats() {
 struct ScriptedSink {
     statuses: Mutex<VecDeque<TraceSinkStatus>>,
     attempts: Mutex<Vec<TraceBatch>>,
+    accepted: Mutex<Vec<TraceBatch>>,
 }
 
 impl ScriptedSink {
@@ -197,22 +199,32 @@ impl ScriptedSink {
         Self {
             statuses: Mutex::new(statuses.into_iter().collect()),
             attempts: Mutex::new(Vec::new()),
+            accepted: Mutex::new(Vec::new()),
         }
     }
 
     fn attempts(&self) -> Vec<TraceBatch> {
         self.attempts.lock().unwrap().clone()
     }
+
+    fn accepted(&self) -> Vec<TraceBatch> {
+        self.accepted.lock().unwrap().clone()
+    }
 }
 
 impl TraceSink for ScriptedSink {
     fn try_emit(&self, batch: TraceBatch) -> TraceSinkStatus {
-        self.attempts.lock().unwrap().push(batch);
-        self.statuses
+        self.attempts.lock().unwrap().push(batch.clone());
+        let status = self
+            .statuses
             .lock()
             .unwrap()
             .pop_front()
-            .unwrap_or(TraceSinkStatus::Closed)
+            .unwrap_or(TraceSinkStatus::Closed);
+        if status == TraceSinkStatus::Accepted {
+            self.accepted.lock().unwrap().push(batch);
+        }
+        status
     }
 }
 
@@ -1015,6 +1027,115 @@ fn watchdog_stop_waits_for_runtime_evidence_and_its_degradation_report() {
     );
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
     assert_eq!(control.stop_watchdog(71), Ok(()));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
+
+    #[test]
+    fn randomized_loss_journal_matches_exact_ack_model(
+        operations in prop::collection::vec((1u16..=3, 80u16..=87, 0usize..=2), 1..=8),
+    ) {
+        let mut ordered_keys = Vec::<(u16, u16)>::new();
+        let mut recorder_counts = std::collections::BTreeMap::<(u16, u16), u32>::new();
+        let mut failures = std::collections::BTreeMap::<(u16, u16), usize>::new();
+        for (priority, scope, retry_count) in &operations {
+            let key = (*priority, *scope);
+            if !recorder_counts.contains_key(&key) {
+                ordered_keys.push(key);
+                failures.insert(key, *retry_count);
+            }
+            *recorder_counts.entry(key).or_default() += 1;
+        }
+        let mut scripted_statuses = vec![TraceSinkStatus::Accepted];
+        for key in &ordered_keys {
+            scripted_statuses.extend(
+                std::iter::repeat_n(TraceSinkStatus::Full, failures[key]),
+            );
+            scripted_statuses.push(TraceSinkStatus::Accepted);
+        }
+        let failed_scopes = ordered_keys
+            .iter()
+            .filter(|key| failures[key] != 0)
+            .map(|(_, scope)| *scope)
+            .collect::<std::collections::BTreeSet<_>>();
+        scripted_statuses.extend(std::iter::repeat_n(
+            TraceSinkStatus::Accepted,
+            failed_scopes.len(),
+        ));
+
+        let sink = Arc::new(ScriptedSink::new(scripted_statuses.clone()));
+        let bytes = TraceRecord::native_bytes();
+        let mut runtime = NativeTraceRuntime::new(
+            TraceRecorderConfig {
+                light_max_bytes: bytes,
+                incident_max_bytes: bytes,
+                ..TraceRecorderConfig::default()
+            },
+            sink.clone(),
+        );
+        prop_assert!(runtime
+            .record(TraceRecord::new(
+                TRACE_RECORD_KIND_PROFILER_HEALTH,
+                TRACE_PRIORITY_HEALTH,
+                79,
+            ))
+            .is_some());
+        prop_assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+        for (priority, scope, _) in &operations {
+            prop_assert!(runtime
+                .record(TraceRecord::new(
+                    TRACE_RECORD_KIND_FRAME_SUMMARY,
+                    *priority,
+                    *scope,
+                ))
+                .is_none());
+        }
+        for _ in 1..scripted_statuses.len() + 4 {
+            let _ = runtime.drain_point(64 * 1024);
+        }
+
+        let accepted = sink
+            .accepted()
+            .into_iter()
+            .flat_map(|batch| batch.decode().unwrap())
+            .collect::<Vec<_>>();
+        let mut actual_recorder = std::collections::BTreeMap::new();
+        let mut actual_full = std::collections::BTreeMap::new();
+        for record in accepted.iter().skip(1) {
+            let key = (record.samples[0].score as u16, record.scope_id);
+            match record.site_id {
+                TRACE_SITE_RECORDER_DROP => {
+                    *actual_recorder.entry(key).or_insert(0u32) += record.count;
+                }
+                TRACE_SITE_RUNTIME_FULL_DEGRADED => {
+                    *actual_full.entry(key).or_insert(0u32) += record.count;
+                }
+                site => prop_assert!(false, "unexpected journal source site {site}"),
+            }
+        }
+        prop_assert_eq!(actual_recorder, recorder_counts);
+        let expected_full = ordered_keys.iter().fold(
+            std::collections::BTreeMap::<(u16, u16), u32>::new(),
+            |mut counts, key| {
+                let retries = failures[key] as u32;
+                if retries != 0 {
+                    *counts.entry((TRACE_PRIORITY_HEALTH, key.1)).or_default() += retries;
+                }
+                counts
+            },
+        );
+        prop_assert_eq!(actual_full, expected_full);
+        prop_assert!(accepted
+            .windows(2)
+            .all(|pair| pair[0].producer_seq < pair[1].producer_seq));
+        let attempts = sink.attempts();
+        for (index, status) in scripted_statuses.iter().enumerate() {
+            if *status == TraceSinkStatus::Full {
+                prop_assert_eq!(&attempts[index], &attempts[index + 1]);
+            }
+        }
+    }
 }
 
 #[test]
