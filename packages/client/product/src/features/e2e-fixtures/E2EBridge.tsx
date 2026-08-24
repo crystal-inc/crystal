@@ -21,6 +21,11 @@ import {
   parseE2EExternalClipboardPayload,
   stageE2EExternalClipboardPayload,
 } from './externalClipboardTransport';
+import {
+  getLiveDraftE2EEvidence,
+  resetLiveDraftE2EEvidence,
+  subscribeLiveDraftE2EEvidence,
+} from './liveDraftEvidence';
 
 const READY_LABELS = {
   wasm: 'Canvas renderer: WASM',
@@ -56,6 +61,10 @@ export function E2EBridge() {
     useEditingStore.subscribe,
     useEditingStore.getState,
   );
+  const liveDraftEvidence = useSyncExternalStore(
+    subscribeLiveDraftE2EEvidence,
+    getLiveDraftE2EEvidence,
+  );
   const canvasVisibleRect = getCanvasVisibleRect();
   const rendererLabel =
     rendererStatus.kind === 'ready'
@@ -87,6 +96,12 @@ export function E2EBridge() {
           aria-label='Focus E2E viewport precondition'
           className='size-1 shrink-0 border-0 p-0'
           onClick={() => viewportInputRef.current?.focus()}
+        />
+        <button
+          type='button'
+          aria-label='Reset live draft E2E evidence'
+          className='size-1 shrink-0 border-0 p-0'
+          onClick={resetLiveDraftE2EEvidence}
         />
         <input
           ref={clipboardInputRef}
@@ -152,6 +167,13 @@ export function E2EBridge() {
         readOnly
         aria-label='E2E reset status'
         value={JSON.stringify(reportedResetStatus)}
+        className='sr-only'
+      />
+      <input
+        type='text'
+        readOnly
+        aria-label='Live draft E2E evidence'
+        value={JSON.stringify(liveDraftEvidence)}
         className='sr-only'
       />
       <input

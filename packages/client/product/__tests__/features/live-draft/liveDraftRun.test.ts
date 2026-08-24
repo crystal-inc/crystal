@@ -564,6 +564,52 @@ afterEach(async () => {
 });
 
 describe('useLiveDraft run', () => {
+  it('reports revision and resource evidence through an injected observer without carrying payload bytes', async () => {
+    const order: string[] = [];
+    const observer = {
+      revisionReceived: vi.fn(() => order.push('received')),
+      revisionProjected: vi.fn(),
+      resourcesDisposed: vi.fn(),
+    };
+    const harness = await createHarness({ observer });
+    const projected = projectableRevision();
+    const received = { ...projected };
+    Object.defineProperty(received, 'operations', {
+      enumerable: true,
+      get: () => {
+        order.push('payload-read');
+        return projected.operations;
+      },
+    });
+
+    harness.run.start('a complete design', 'gpt-5.6-sol');
+    harness.channel.push(received);
+    await settle();
+
+    expect(order.slice(0, 2)).toEqual(['received', 'payload-read']);
+    expect(observer.revisionReceived).toHaveBeenCalledWith(
+      projectionFrom(projected),
+    );
+    expect(observer.revisionProjected).toHaveBeenCalledWith({
+      projection: projectionFrom(projected),
+      resources: expect.objectContaining({
+        residencyLoads: 0,
+        resolutions: 0,
+        hashes: 0,
+        ownershipCopies: 0,
+      }),
+    });
+    expect(observer.revisionProjected.mock.calls[0]?.[0]).not.toHaveProperty(
+      'operations',
+    );
+
+    harness.run.cancel();
+    expect(observer.resourcesDisposed).toHaveBeenCalledWith({
+      projection: projectionFrom(projected),
+      resources: expect.objectContaining({ disposals: 0 }),
+    });
+  });
+
   it('never writes to the committed scene graph while drafting', async () => {
     const harness = await createHarness();
     const mutations = spyOnGraphMutations(harness.graph);
