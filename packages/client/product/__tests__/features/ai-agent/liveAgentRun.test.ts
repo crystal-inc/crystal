@@ -155,6 +155,41 @@ describe('createLiveAgentRun', () => {
     });
   });
 
+  it('accepts a final terminal event after the provider reopens the same turn', async () => {
+    const terminal: AgentRunEvent = {
+      kind: 'turn.terminal',
+      runId: 'run-1',
+      nodeId: 'root',
+      turnId: 'turn-root',
+      outcome: 'completed',
+    };
+    const events: readonly AgentRunEvent[] = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
+      node('root', null),
+      terminal,
+      {
+        kind: 'node.status.changed',
+        runId: 'run-1',
+        nodeId: 'root',
+        status: 'running',
+      },
+      terminal,
+      { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Continue the same turn', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'terminal',
+      outcome: 'completed',
+      projection: { nodes: { root: { status: 'completed' } } },
+    });
+  });
+
   it('keeps the terminal state when a provider sends a later additive diagnostic', async () => {
     const openRun = vi.fn(async () => ({
       async *[Symbol.asyncIterator]() {
