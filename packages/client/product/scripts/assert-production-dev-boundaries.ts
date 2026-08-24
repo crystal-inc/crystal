@@ -64,6 +64,7 @@ export const forbiddenMarkers = [
   'packages/render-core/src/native_api/frame_commit.rs',
   'packages/render-core/src/native_api/loop.rs',
   'packages/render-core/src/trace/recorder.rs',
+  'packages/render-core/src/trace/sink.rs',
   'apps/native/src-tauri/src/native_profile_trace.rs',
   'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
 ] as const;

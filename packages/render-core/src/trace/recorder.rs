@@ -2,11 +2,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::generated_schema_v2::{
-    TRACE_ACTION_SIGNAL, TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH,
-    TRACE_PRIORITY_PERFORMANCE, TRACE_PRODUCER_NATIVE_RENDER, TRACE_RECORD_KIND_FRAME_SUMMARY,
-    TRACE_RECORD_KIND_INCIDENT_START, TRACE_SUBJECT_PROFILER, TRACE_V2_MAX_JSON_SAFE_INTEGER,
+    TRACE_ACTION_DROP, TRACE_ACTION_SIGNAL, TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH,
+    TRACE_PRIORITY_PERFORMANCE, TRACE_PRODUCER_NATIVE_RENDER, TRACE_REASON_RECORDS_DROPPED,
+    TRACE_REASON_SINK_DEGRADED, TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_INCIDENT_START,
+    TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_RECORD_KIND_RECORDS_DROPPED, TRACE_SUBJECT_PROFILER,
+    TRACE_SUBJECT_TRANSPORT, TRACE_V2_MAX_JSON_SAFE_INTEGER,
 };
-use super::record::{TraceRecord, TraceRef};
+use super::record::{NumericSample, TraceRecord, TraceRef};
 
 pub const DEFAULT_LIGHT_MAX_AGE_MS: u64 = 2_000;
 pub const DEFAULT_LIGHT_MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -14,6 +16,14 @@ pub const DEFAULT_POST_TRIGGER_MS: u64 = 1_000;
 pub const DEFAULT_MAX_INCIDENT_DURATION_MS: u64 = 5_000;
 pub const DEFAULT_INCIDENT_MAX_BYTES: usize = 32 * 1024 * 1024;
 const NONE: usize = usize::MAX;
+const LOSS_PRIORITY_COUNT: usize = 3;
+const LOSS_SCOPE_COUNT: usize = u16::MAX as usize + 1;
+const LOSS_SOURCE_COUNT: usize = 4;
+const LOSS_CELL_COUNT: usize = LOSS_SOURCE_COUNT * LOSS_PRIORITY_COUNT * LOSS_SCOPE_COUNT;
+const TRACE_SITE_RECORDER_DROP: u16 = 14;
+const TRACE_SITE_RUNTIME_ENCODE_DEGRADED: u16 = 15;
+const TRACE_SITE_RUNTIME_FULL_DEGRADED: u16 = 16;
+const TRACE_SITE_RUNTIME_CLOSED_DEGRADED: u16 = 17;
 
 pub trait TraceClock: Send + Sync + 'static {
     fn now_ms(&self) -> u64;
@@ -71,6 +81,223 @@ pub struct RecorderAllocationSeam {
     pub growth_count: u64,
     pub element_shift_count: u64,
     pub last_admission_slot_touches: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NativeLossJournalAllocationSeam {
+    pub cumulative_ptr: usize,
+    pub cumulative_len: usize,
+    pub unreported_ptr: usize,
+    pub unreported_len: usize,
+    pub dirty_fifo_ptr: usize,
+    pub dirty_fifo_len: usize,
+    pub membership_ptr: usize,
+    pub membership_len: usize,
+    pub growth_count: u64,
+    pub last_update_touches: u64,
+    pub pending_slot_capacity: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NativeLossSource {
+    RecorderDrop = 0,
+    RuntimeEncode = 1,
+    RuntimeFull = 2,
+    RuntimeClosed = 3,
+}
+
+#[derive(Clone, Copy)]
+struct PendingNativeLossReport {
+    record: TraceRecord,
+    key: usize,
+    segment: u64,
+}
+
+struct NativeLossJournal {
+    cumulative: Box<[u64]>,
+    unreported: Box<[u64]>,
+    dirty_fifo: Box<[usize]>,
+    membership: Box<[bool]>,
+    dirty_head: usize,
+    dirty_len: usize,
+    pending: Option<PendingNativeLossReport>,
+    last_update_touches: u64,
+}
+
+impl NativeLossJournal {
+    fn new() -> Self {
+        Self {
+            cumulative: vec![0; LOSS_CELL_COUNT].into_boxed_slice(),
+            unreported: vec![0; LOSS_CELL_COUNT].into_boxed_slice(),
+            dirty_fifo: vec![NONE; LOSS_CELL_COUNT].into_boxed_slice(),
+            membership: vec![false; LOSS_CELL_COUNT].into_boxed_slice(),
+            dirty_head: 0,
+            dirty_len: 0,
+            pending: None,
+            last_update_touches: 0,
+        }
+    }
+
+    fn count(&mut self, source: NativeLossSource, priority_id: u16, scope_id: u16, count: u64) {
+        self.last_update_touches = 0;
+        if count == 0 {
+            return;
+        }
+        let Some(priority) = priority_index(priority_id) else {
+            return;
+        };
+        let key = ((source as usize * LOSS_PRIORITY_COUNT + priority) * LOSS_SCOPE_COUNT)
+            + scope_id as usize;
+        self.cumulative[key] = self.cumulative[key].saturating_add(count);
+        self.last_update_touches += 1;
+        self.unreported[key] = self.unreported[key].saturating_add(count);
+        self.last_update_touches += 1;
+        if self.membership[key] {
+            return;
+        }
+        debug_assert!(self.dirty_len < self.dirty_fifo.len());
+        let tail = (self.dirty_head + self.dirty_len) % self.dirty_fifo.len();
+        self.dirty_fifo[tail] = key;
+        self.dirty_len += 1;
+        self.membership[key] = true;
+        self.last_update_touches += 3;
+    }
+
+    fn prepare_pending(&mut self, producer_seq: u64, monotonic_ms: u64) -> bool {
+        if self.pending.is_some() {
+            return false;
+        }
+        if self.dirty_len == 0 {
+            return false;
+        }
+        let key = self.dirty_fifo[self.dirty_head];
+        self.dirty_fifo[self.dirty_head] = NONE;
+        self.dirty_head = (self.dirty_head + 1) % self.dirty_fifo.len();
+        self.dirty_len -= 1;
+        let segment = self.unreported[key].min(u64::from(u32::MAX));
+        debug_assert!(segment > 0);
+        let (source, priority_id, scope_id) = decode_loss_key(key);
+        let (record_kind_id, site_id, subject_id, reason_id) = match source {
+            NativeLossSource::RecorderDrop => (
+                TRACE_RECORD_KIND_RECORDS_DROPPED,
+                TRACE_SITE_RECORDER_DROP,
+                TRACE_SUBJECT_PROFILER,
+                TRACE_REASON_RECORDS_DROPPED,
+            ),
+            NativeLossSource::RuntimeEncode => (
+                TRACE_RECORD_KIND_PROFILER_HEALTH,
+                TRACE_SITE_RUNTIME_ENCODE_DEGRADED,
+                TRACE_SUBJECT_TRANSPORT,
+                TRACE_REASON_SINK_DEGRADED,
+            ),
+            NativeLossSource::RuntimeFull => (
+                TRACE_RECORD_KIND_PROFILER_HEALTH,
+                TRACE_SITE_RUNTIME_FULL_DEGRADED,
+                TRACE_SUBJECT_TRANSPORT,
+                TRACE_REASON_SINK_DEGRADED,
+            ),
+            NativeLossSource::RuntimeClosed => (
+                TRACE_RECORD_KIND_PROFILER_HEALTH,
+                TRACE_SITE_RUNTIME_CLOSED_DEGRADED,
+                TRACE_SUBJECT_TRANSPORT,
+                TRACE_REASON_SINK_DEGRADED,
+            ),
+        };
+        let mut record = TraceRecord::new(record_kind_id, TRACE_PRIORITY_HEALTH, scope_id);
+        record.producer_seq = producer_seq;
+        record.monotonic_ms = monotonic_ms;
+        record.site_id = site_id;
+        record.action_id = TRACE_ACTION_DROP;
+        record.subject_id = subject_id;
+        record.reason_id = reason_id;
+        record.count = segment as u32;
+        record.sample_count = 1;
+        record.samples[0] = NumericSample {
+            subject_id: u64::from(subject_id),
+            score: i64::from(priority_id),
+        };
+        self.pending = Some(PendingNativeLossReport {
+            record,
+            key,
+            segment,
+        });
+        true
+    }
+
+    fn pending_record(&self) -> Option<TraceRecord> {
+        self.pending.map(|pending| pending.record)
+    }
+
+    fn acknowledge_pending(&mut self) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        debug_assert!(self.unreported[pending.key] >= pending.segment);
+        self.unreported[pending.key] -= pending.segment;
+        if self.unreported[pending.key] == 0 {
+            self.membership[pending.key] = false;
+            return;
+        }
+        debug_assert!(self.dirty_len < self.dirty_fifo.len());
+        let tail = (self.dirty_head + self.dirty_len) % self.dirty_fifo.len();
+        self.dirty_fifo[tail] = pending.key;
+        self.dirty_len += 1;
+    }
+
+    fn has_unresolved(&self) -> bool {
+        self.pending.is_some() || self.dirty_len != 0
+    }
+
+    fn cumulative(&self, source: NativeLossSource, priority_id: u16, scope_id: u16) -> u64 {
+        let Some(priority) = priority_index(priority_id) else {
+            return 0;
+        };
+        let key = ((source as usize * LOSS_PRIORITY_COUNT + priority) * LOSS_SCOPE_COUNT)
+            + scope_id as usize;
+        self.cumulative[key]
+    }
+
+    fn recorder_total(&self) -> u64 {
+        self.source_total(NativeLossSource::RecorderDrop)
+    }
+
+    fn source_total(&self, source: NativeLossSource) -> u64 {
+        let start = source as usize * LOSS_PRIORITY_COUNT * LOSS_SCOPE_COUNT;
+        self.cumulative[start..start + LOSS_PRIORITY_COUNT * LOSS_SCOPE_COUNT]
+            .iter()
+            .copied()
+            .fold(0u64, u64::saturating_add)
+    }
+
+    fn allocation_seam(&self) -> NativeLossJournalAllocationSeam {
+        NativeLossJournalAllocationSeam {
+            cumulative_ptr: self.cumulative.as_ptr() as usize,
+            cumulative_len: self.cumulative.len(),
+            unreported_ptr: self.unreported.as_ptr() as usize,
+            unreported_len: self.unreported.len(),
+            dirty_fifo_ptr: self.dirty_fifo.as_ptr() as usize,
+            dirty_fifo_len: self.dirty_fifo.len(),
+            membership_ptr: self.membership.as_ptr() as usize,
+            membership_len: self.membership.len(),
+            growth_count: 0,
+            last_update_touches: self.last_update_touches,
+            pending_slot_capacity: 1,
+        }
+    }
+}
+
+fn decode_loss_key(key: usize) -> (NativeLossSource, u16, u16) {
+    let source_priority = key / LOSS_SCOPE_COUNT;
+    let source = match source_priority / LOSS_PRIORITY_COUNT {
+        0 => NativeLossSource::RecorderDrop,
+        1 => NativeLossSource::RuntimeEncode,
+        2 => NativeLossSource::RuntimeFull,
+        3 => NativeLossSource::RuntimeClosed,
+        _ => unreachable!("validated native loss source"),
+    };
+    let priority_id = (source_priority % LOSS_PRIORITY_COUNT) as u16 + TRACE_PRIORITY_PERFORMANCE;
+    let scope_id = (key % LOSS_SCOPE_COUNT) as u16;
+    (source, priority_id, scope_id)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -325,7 +552,7 @@ pub struct NativeTraceRecorder {
     incident_id: Option<u64>,
     incident_started_ms: u64,
     deep_until_ms: u64,
-    losses: Box<[u64]>,
+    loss_journal: NativeLossJournal,
     last_admission_slot_touches: u64,
 }
 impl NativeTraceRecorder {
@@ -347,7 +574,7 @@ impl NativeTraceRecorder {
             incident_id: None,
             incident_started_ms: 0,
             deep_until_ms: 0,
-            losses: vec![0; 3 * (u16::MAX as usize + 1)].into_boxed_slice(),
+            loss_journal: NativeLossJournal::new(),
             last_admission_slot_touches: 0,
         }
     }
@@ -477,12 +704,11 @@ impl NativeTraceRecorder {
         self.next_producer_seq
     }
     pub fn loss_count(&self, priority_id: u16, scope_id: u16) -> u64 {
-        priority_index(priority_id)
-            .map(|p| self.losses[p * (u16::MAX as usize + 1) + scope_id as usize])
-            .unwrap_or(0)
+        self.loss_journal
+            .cumulative(NativeLossSource::RecorderDrop, priority_id, scope_id)
     }
     pub fn total_losses(&self) -> u64 {
-        self.losses.iter().sum()
+        self.loss_journal.recorder_total()
     }
     pub fn allocation_seam(&self) -> RecorderAllocationSeam {
         RecorderAllocationSeam {
@@ -510,6 +736,96 @@ impl NativeTraceRecorder {
     }
     pub(crate) fn retained_len(&self) -> usize {
         self.arena.len()
+    }
+    #[cfg(test)]
+    pub(crate) fn count_runtime_loss(
+        &mut self,
+        source: NativeLossSource,
+        priority_id: u16,
+        scope_id: u16,
+        count: u64,
+    ) {
+        self.loss_journal
+            .count(source, priority_id, scope_id, count);
+    }
+    pub(crate) fn prepare_loss_report(&mut self) -> Option<TraceRecord> {
+        if let Some(record) = self.loss_journal.pending_record() {
+            return Some(record);
+        }
+        if self.next_producer_seq > TRACE_V2_MAX_JSON_SAFE_INTEGER {
+            return None;
+        }
+        let now = self.clock.now_ms().min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
+        if self
+            .loss_journal
+            .prepare_pending(self.next_producer_seq, now)
+        {
+            self.next_producer_seq += 1;
+        }
+        self.loss_journal.pending_record()
+    }
+    pub(crate) fn pending_loss_report(&self) -> Option<TraceRecord> {
+        self.loss_journal.pending_record()
+    }
+    pub(crate) fn loss_drain_plan(&self, max_records: usize) -> (usize, bool) {
+        let Some(pending) = self.loss_journal.pending_record() else {
+            return (max_records.min(self.arena.len()), false);
+        };
+        let normal_count = self
+            .prefix_records(max_records)
+            .take_while(|record| record.producer_seq < pending.producer_seq)
+            .count();
+        let next_normal = self.prefix_records(normal_count + 1).nth(normal_count);
+        let no_older_normal_remains =
+            next_normal.is_none_or(|record| record.producer_seq > pending.producer_seq);
+        (
+            normal_count,
+            normal_count < max_records && no_older_normal_remains,
+        )
+    }
+    pub(crate) fn count_runtime_attempt_loss(
+        &mut self,
+        source: NativeLossSource,
+        normal_count: usize,
+        includes_pending: bool,
+    ) {
+        let pending = includes_pending
+            .then(|| self.loss_journal.pending_record())
+            .flatten();
+        let arena = &self.arena;
+        let journal = &mut self.loss_journal;
+        let records = TraceRecordIter {
+            arena,
+            next: arena.chronological_head,
+            remaining: normal_count.min(arena.len()),
+            position: 0,
+            incident_coverage: if self.mode == TraceMode::Deep {
+                arena.len()
+            } else {
+                arena.completed_len
+            },
+            incident_id: self.incident_id.unwrap_or(0),
+        };
+        for record in records.chain(pending) {
+            journal.count(source, record.priority_id, record.scope_id, 1);
+        }
+    }
+    pub(crate) fn acknowledge_loss_report(&mut self) {
+        self.loss_journal.acknowledge_pending();
+    }
+    pub(crate) fn has_unresolved_loss(&self) -> bool {
+        self.loss_journal.has_unresolved()
+    }
+    pub(crate) fn runtime_loss_count(
+        &self,
+        source: NativeLossSource,
+        priority_id: u16,
+        scope_id: u16,
+    ) -> u64 {
+        self.loss_journal.cumulative(source, priority_id, scope_id)
+    }
+    pub fn loss_journal_allocation_seam(&self) -> NativeLossJournalAllocationSeam {
+        self.loss_journal.allocation_seam()
     }
     pub(crate) fn discard_prefix(&mut self, count: usize) {
         let mut touches = 0;
@@ -599,10 +915,8 @@ impl NativeTraceRecorder {
         true
     }
     fn count_loss(&mut self, priority_id: u16, scope_id: u16) {
-        if let Some(priority) = priority_index(priority_id) {
-            let index = priority * (u16::MAX as usize + 1) + scope_id as usize;
-            self.losses[index] = self.losses[index].saturating_add(1);
-        }
+        self.loss_journal
+            .count(NativeLossSource::RecorderDrop, priority_id, scope_id, 1);
     }
 }
 

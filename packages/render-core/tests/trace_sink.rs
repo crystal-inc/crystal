@@ -18,7 +18,6 @@ use render_core::trace::generated_schema_v2::{
 };
 
 const TRACE_SITE_RECORDER_DROP: u16 = 14;
-const TRACE_SITE_RUNTIME_ENCODE_DEGRADED: u16 = 15;
 const TRACE_SITE_RUNTIME_FULL_DEGRADED: u16 = 16;
 const TRACE_SITE_RUNTIME_CLOSED_DEGRADED: u16 = 17;
 use render_core::trace::{
@@ -545,10 +544,14 @@ fn accepted_handoff_straddling_stop_start_cannot_publish_the_old_frame() {
     ));
     let draining = std::thread::spawn(move || runtime.drain_point(64 * 1024));
     entered_rx.recv().unwrap();
-    control.stop_watchdog(40).unwrap();
-    control.start_watchdog(41, 250).unwrap();
+    assert_eq!(
+        control.stop_watchdog(40),
+        Err(render_core::trace::WatchdogError::SinkUnavailable),
+    );
     release_tx.send(()).unwrap();
     assert_eq!(draining.join().unwrap(), TraceSinkStatus::Accepted);
+    control.stop_watchdog(40).unwrap();
+    control.start_watchdog(41, 250).unwrap();
 
     clock.0.store(1_000, Ordering::Relaxed);
     assert_eq!(
@@ -716,6 +719,7 @@ impl TraceSink for FullSink {
 fn full_handoff_retains_evidence_and_counts_exact_sink_loss() {
     let sink = Arc::new(FullSink);
     let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink);
+    runtime.control().start_watchdog(61, 250).unwrap();
     runtime.record(TraceRecord::new(
         TRACE_RECORD_KIND_FRAME_SUMMARY,
         TRACE_PRIORITY_PERFORMANCE,
@@ -741,6 +745,7 @@ impl TraceSink for ClosedSink {
 #[test]
 fn closed_handoff_retains_evidence_and_counts_exact_sink_loss() {
     let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), Arc::new(ClosedSink));
+    runtime.control().start_watchdog(62, 250).unwrap();
     runtime.record(TraceRecord::new(
         TRACE_RECORD_KIND_FRAME_SUMMARY,
         TRACE_PRIORITY_PERFORMANCE,
@@ -875,6 +880,7 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
         TraceSinkStatus::Accepted,
     ]));
     let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+    runtime.control().start_watchdog(63, 250).unwrap();
     assert_eq!(
         runtime
             .record(TraceRecord::new(
@@ -1083,8 +1089,7 @@ fn active_session_stop_waits_for_an_ordinary_retained_partial_drain() {
 
 #[test]
 fn sink_loss_totals_remain_batch_attempts_while_journal_counts_affected_records() {
-    let mut runtime =
-        NativeTraceRuntime::new(TraceRecorderConfig::default(), Arc::new(FullSink));
+    let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), Arc::new(FullSink));
     runtime.control().start_watchdog(75, 250).unwrap();
     for scope_id in [65, 66] {
         assert!(runtime
@@ -1098,14 +1103,8 @@ fn sink_loss_totals_remain_batch_attempts_while_journal_counts_affected_records(
 
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
     assert_eq!(runtime.sink_losses().full, 1);
-    assert_eq!(
-        runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 65),
-        1,
-    );
-    assert_eq!(
-        runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 66),
-        1,
-    );
+    assert_eq!(runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 65), 1,);
+    assert_eq!(runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 66), 1,);
 }
 
 #[test]
@@ -1190,6 +1189,7 @@ proptest! {
             },
             sink.clone(),
         );
+        runtime.control().start_watchdog(64, 250).unwrap();
         prop_assert!(runtime
             .record(TraceRecord::new(
                 TRACE_RECORD_KIND_PROFILER_HEALTH,
@@ -1197,7 +1197,6 @@ proptest! {
                 79,
             ))
             .is_some());
-        prop_assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
         for (priority, scope, _) in &operations {
             prop_assert!(runtime
                 .record(TraceRecord::new(
@@ -1207,6 +1206,10 @@ proptest! {
                 ))
                 .is_none());
         }
+        prop_assert_eq!(
+            runtime.drain_point(TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES),
+            TraceSinkStatus::Accepted,
+        );
         for _ in 1..scripted_statuses.len() + 4 {
             let _ = runtime.drain_point(64 * 1024);
         }
