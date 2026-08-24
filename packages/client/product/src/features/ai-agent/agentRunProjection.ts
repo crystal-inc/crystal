@@ -98,7 +98,6 @@ export function createAgentRunProjector(): AgentRunProjector {
   let projection: AgentRunProjection | null = null;
   const orphanEvents = new Map<string, NodeEvent[]>();
   const finalItems = new Set<string>();
-  const terminalTurns = new Set<string>();
 
   const buffer = (nodeId: string, event: NodeEvent): void => {
     const events = orphanEvents.get(nodeId) ?? [];
@@ -127,10 +126,8 @@ export function createAgentRunProjector(): AgentRunProjector {
       return;
     }
     if (event.kind === 'turn.terminal') {
-      const turnKey = `${event.nodeId}\u0000${event.turnId}`;
-      if (terminalTurns.has(turnKey)) return;
-      terminalTurns.add(turnKey);
-      replaceNode({ ...node, status: statusFromTurn(event.outcome) });
+      const status = statusFromTurn(event.outcome);
+      if (node.status !== status) replaceNode({ ...node, status });
       return;
     }
     const itemKey = `${event.nodeId}\u0000${event.item.id}`;
@@ -157,7 +154,6 @@ export function createAgentRunProjector(): AgentRunProjector {
         };
         orphanEvents.clear();
         finalItems.clear();
-        terminalTurns.clear();
         return projection;
       }
       if (projection === null || event.runId !== projection.runId) return projection;
