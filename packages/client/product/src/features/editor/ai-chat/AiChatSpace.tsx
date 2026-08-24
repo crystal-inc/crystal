@@ -5,7 +5,6 @@ import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
-import { LIVE_DRAFT_BUILD } from '@/env';
 
 export interface AiChatSpaceProps {
   task: AiTask;
@@ -59,9 +58,11 @@ export function AiChatSpace({
     <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
       <AiChatTranscript messages={task.messages} endRef={bottomRef} />
       <div className='shrink-0 px-3 pb-3 pt-2'>
-        {/* The build-kind gate, rather than the prop alone, lets Rollup drop the
-            status UI from normal production while retaining it in local E2E. */}
-        {LIVE_DRAFT_BUILD && draft ? (
+        {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
+            reference live, so the status UI would ship to production even though it
+            could never render. As a build-time constant the branch is unreachable
+            and Rollup drops the component. */}
+        {import.meta.env.DEV && draft ? (
           <div className='pb-2'>
             <LiveDraftStatus
               state={draft.state}

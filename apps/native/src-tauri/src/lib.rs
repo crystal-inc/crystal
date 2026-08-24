@@ -80,25 +80,8 @@ pub(crate) fn detached_sessions_for_app_state(
     Arc::clone(&state.detached_sessions)
 }
 
-#[cfg(feature = "e2e-runtime")]
-fn should_use_e2e_incognito(identifier: &str) -> bool {
-    identifier != "com.crystal.design.cry205"
-}
-
 fn should_shutdown_detached_sessions(label: &str, event: &tauri::WindowEvent) -> bool {
     label == "main" && matches!(event, tauri::WindowEvent::Destroyed)
-}
-
-#[cfg(all(test, feature = "e2e-runtime"))]
-mod e2e_store_tests {
-    use super::should_use_e2e_incognito;
-
-    #[test]
-    fn only_the_cry205_proof_bundle_keeps_its_store_between_app_launches() {
-        assert!(!should_use_e2e_incognito("com.crystal.design.cry205"));
-        assert!(should_use_e2e_incognito("com.crystal.design"));
-        assert!(should_use_e2e_incognito("com.crystal.design.some-other-proof"));
-    }
 }
 
 pub(crate) fn handle_detached_window_event<H, S>(state: &S, label: &str, event: &tauri::WindowEvent)
@@ -176,18 +159,13 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(feature = "e2e-runtime")]
-    {
-        let incognito = should_use_e2e_incognito(&context.config().identifier);
-        for window in &mut context.config_mut().app.windows {
-            // A packaged E2E build changes frequently while keeping the production
-            // bundle identifier. A non-persistent store makes each launched test
-            // process read the assets embedded in that exact binary instead of a
-            // prior WKWebView network cache. Product builds retain their normal
-            // persistent store and application data. The uniquely identified
-            // CRY-205 proof bundle is persistent so an app relaunch can verify the
-            // same local workspace rather than an in-memory route.
-            window.incognito = incognito;
-        }
+    for window in &mut context.config_mut().app.windows {
+        // A packaged E2E build changes frequently while keeping the production
+        // bundle identifier. A non-persistent store makes each launched test
+        // process read the assets embedded in that exact binary instead of a
+        // prior WKWebView network cache. Product builds retain their normal
+        // persistent store and application data.
+        window.incognito = true;
     }
 
     let builder = tauri::Builder::default();
