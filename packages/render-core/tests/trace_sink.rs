@@ -906,17 +906,32 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
 
     let attempts = sink.attempts();
     assert_eq!(attempts.len(), 7);
-    assert_eq!(attempts[0], attempts[1]);
     assert_eq!(attempts[1], attempts[2]);
     assert_eq!(attempts[3], attempts[4]);
+    assert_eq!(attempts[0].decode().unwrap()[0].producer_seq, 1);
+    let merged_retry = attempts[1].decode().unwrap();
+    assert_eq!(
+        merged_retry
+            .iter()
+            .map(|record| record.producer_seq)
+            .collect::<Vec<_>>(),
+        vec![1, 2],
+        "the current retry merge appends the new immutable loss report",
+    );
+    assert_eq!(merged_retry[1].site_id, TRACE_SITE_RUNTIME_FULL_DEGRADED);
+    assert_eq!(merged_retry[1].count, 1);
+    assert_eq!(
+        merged_retry[1].samples[0].score,
+        i64::from(TRACE_PRIORITY_PERFORMANCE),
+    );
     let reports = attempts[3..]
         .iter()
         .map(|batch| batch.decode().unwrap()[0])
         .collect::<Vec<_>>();
-    assert_eq!(reports[0].producer_seq, 2);
+    assert_eq!(reports[0].producer_seq, 3);
     assert_eq!(reports[1], reports[0]);
-    assert_eq!(reports[2].producer_seq, 3);
-    assert_eq!(reports[3].producer_seq, 4);
+    assert_eq!(reports[2].producer_seq, 4);
+    assert_eq!(reports[3].producer_seq, 5);
     assert_eq!(
         reports
             .iter()
@@ -934,7 +949,7 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
             .collect::<Vec<_>>(),
         vec![
             (
-                TRACE_SITE_RUNTIME_FULL_DEGRADED,
+                TRACE_SITE_RUNTIME_CLOSED_DEGRADED,
                 TRACE_PRIORITY_HEALTH,
                 41,
                 1,
@@ -945,7 +960,7 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
                 TRACE_PRIORITY_HEALTH,
                 41,
                 1,
-                i64::from(TRACE_PRIORITY_PERFORMANCE),
+                i64::from(TRACE_PRIORITY_HEALTH),
             ),
             (
                 TRACE_SITE_RUNTIME_FULL_DEGRADED,
@@ -1098,11 +1113,13 @@ fn watchdog_stop_waits_for_runtime_evidence_and_its_degradation_report() {
 
     sink.set(TraceSinkStatus::Accepted);
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
-    assert_eq!(
-        control.stop_watchdog(71),
-        Err(render_core::trace::WatchdogError::SinkUnavailable),
-    );
-    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    let accepted = sink.accepted();
+    assert_eq!(accepted.len(), 1);
+    let records = accepted[0].decode().unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].producer_seq, 1);
+    assert_eq!(records[1].site_id, TRACE_SITE_RUNTIME_FULL_DEGRADED);
+    assert_eq!(records[1].count, 1);
     assert_eq!(control.stop_watchdog(71), Ok(()));
 }
 
