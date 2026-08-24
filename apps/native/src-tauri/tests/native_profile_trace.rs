@@ -316,6 +316,82 @@ fn native_batch_persists_without_a_webcontent_append() {
 }
 
 #[test]
+fn native_recorder_loss_persists_canonical_private_ndjson_without_webcontent() {
+    let appender = Arc::new(FakeAppender::active("profile-native-loss"));
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-native-loss", context()).unwrap();
+    let record_bytes = TraceRecord::native_bytes();
+    let mut runtime = NativeTraceRuntime::new(
+        TraceRecorderConfig {
+            light_max_bytes: record_bytes,
+            incident_max_bytes: record_bytes,
+            ..TraceRecorderConfig::default()
+        },
+        Arc::new(adapter.sink()),
+    );
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_PROFILER_HEALTH,
+            TRACE_PRIORITY_HEALTH,
+            70,
+        ))
+        .is_some());
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            71,
+        ))
+        .is_none());
+
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    adapter.stop("profile-native-loss").unwrap();
+
+    let lines = appender
+        .persisted()
+        .into_iter()
+        .flat_map(|(_, bytes)| {
+            String::from_utf8(bytes)
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let records = lines
+        .iter()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect::<Vec<_>>();
+    let loss = records
+        .iter()
+        .find(|record| record["kind"] == "records-dropped")
+        .expect("persisted producer-2 recorder loss");
+    assert_eq!(loss["producerId"], TRACE_PRODUCER_NATIVE_RENDER);
+    assert_eq!(loss["producerSeq"], 2);
+    assert_eq!(loss["priority"], "health");
+    assert_eq!(loss["scopeId"], 71);
+    assert_eq!(loss["siteId"], 14);
+    assert_eq!(loss["reason"], "records-dropped");
+    assert_eq!(
+        loss["payload"],
+        serde_json::json!({
+            "kind": "records-dropped",
+            "drops": [{
+                "scopeId": 71,
+                "priority": "performance",
+                "count": 1,
+            }],
+        }),
+    );
+    assert!(lines.iter().all(|line| {
+        !line.contains("/Users/")
+            && !line.contains("profile-native-loss/")
+            && !line.contains("packages/render-core/src")
+    }));
+}
+
+#[test]
 fn blocked_worker_bounds_items_and_bytes_and_full_send_releases_reservation() {
     let appender = Arc::new(FakeAppender::active("profile-bounded"));
     appender.block_next_append();
