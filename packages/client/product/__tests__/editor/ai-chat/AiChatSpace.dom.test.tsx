@@ -84,12 +84,21 @@ function HeaderHarness() {
 
 function LiveRunHarness({ run }: Readonly<{ run: LiveAgentRun }>) {
   const state = useSyncExternalStore(run.subscribe, run.getState);
+  const [task, setTask] = useState(INITIAL_TASK);
   return (
     <AiChatSpace
-      task={INITIAL_TASK}
+      task={task}
       availableModels={AVAILABLE_MODELS}
       onSelectModel={vi.fn()}
-      onRecordPrompt={vi.fn()}
+      onRecordPrompt={(content) =>
+        setTask((current) => ({
+          ...current,
+          messages: [
+            ...current.messages,
+            { id: `message-${current.messages.length}`, role: 'user', content },
+          ],
+        }))
+      }
       agentRun={{ state, start: run.start, reset: run.reset }}
     />
   );
@@ -334,6 +343,47 @@ describe('AiChatSpace', () => {
     expect(screen.getByRole('alert').textContent).toContain('Agent run failed');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(reset).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the accepted prompt when the stream fails after discovering an empty root', async () => {
+    const user = userEvent.setup();
+    const run = createLiveAgentRun({
+      transport: {
+        async openRun() {
+          return {
+            async *[Symbol.asyncIterator]() {
+              yield {
+                kind: 'run.opened',
+                runId: 'run-partial',
+                rootNodeId: 'root-partial',
+              };
+              yield {
+                kind: 'agent.discovered',
+                runId: 'run-partial',
+                node: {
+                  id: 'root-partial',
+                  parentId: null,
+                  label: 'Main agent',
+                  status: 'running',
+                  capabilities: { directInput: true },
+                },
+              };
+            },
+          };
+        },
+      },
+    });
+    render(<LiveRunHarness run={run} />);
+
+    const composer = screen.getByRole('textbox', { name: 'Ask AI' });
+    await user.clear(composer);
+    await user.type(composer, 'Accepted before the stream failed');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    await screen.findByRole('alert');
+    expect(screen.getByRole('log', { name: 'Conversation' }).textContent).toContain(
+      'Accepted before the stream failed',
+    );
   });
 
   it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {
