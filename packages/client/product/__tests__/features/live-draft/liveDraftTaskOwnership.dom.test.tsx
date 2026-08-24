@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
@@ -52,7 +58,9 @@ function TaskButton({
   );
 }
 
-function Harness() {
+function Harness({
+  draftDependencies = dependencies,
+}: Readonly<{ draftDependencies?: LiveDraftDependenciesV1 }>) {
   const [open, setOpen] = useState(false);
   const workSpace = useWorkSpaceValue({
     open,
@@ -64,7 +72,7 @@ function Harness() {
     view.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === view.taskId) ?? null)
       : null;
-  const draft = useLiveDraft(dependencies, activeTask?.id ?? null);
+  const draft = useLiveDraft(draftDependencies, activeTask?.id ?? null);
 
   return (
     <>
@@ -72,7 +80,18 @@ function Harness() {
         New task
       </button>
       {workSpace.tasks.map((task) => (
-        <TaskButton key={task.id} task={task} workSpace={workSpace} />
+        <div key={task.id}>
+          <TaskButton task={task} workSpace={workSpace} />
+          <button
+            type='button'
+            onClick={() => {
+              draft.cancelOwnedBy(task.id);
+              workSpace.removeTask(task.id);
+            }}
+          >
+            Delete {task.id}
+          </button>
+        </div>
       ))}
       {activeTask ? (
         <AiChatSpace
@@ -104,7 +123,9 @@ describe('live draft task ownership', () => {
     await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Netflix');
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() =>
-      expect(screen.getByRole('region', { name: 'Draft progress' })).toBeTruthy(),
+      expect(
+        screen.getByRole('region', { name: 'Draft progress' }),
+      ).toBeTruthy(),
     );
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
@@ -124,5 +145,43 @@ describe('live draft task ownership', () => {
         'Netflix',
       ),
     ).toBeTruthy();
+  });
+
+  it('cancels the run when its owning task is deleted and lets a new task start', async () => {
+    const generate = vi.fn(async function* (
+      _prompt: string,
+      _model: string,
+      signal: AbortSignal,
+    ) {
+      await new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve(), { once: true }),
+      );
+      yield { kind: 'failed' as const };
+    });
+    const projectionClear = vi.fn();
+    const draftDependencies: LiveDraftDependenciesV1 = {
+      ...dependencies,
+      gateway: { generate },
+      projection: { ...dependencies.projection, clear: projectionClear },
+    };
+    const user = userEvent.setup();
+    render(<Harness draftDependencies={draftDependencies} />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    const deleteOwner = screen.getByRole('button', { name: /^Delete task-/ });
+    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Netflix');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+
+    await user.click(deleteOwner);
+    await waitFor(() => expect(projectionClear).toHaveBeenCalled());
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Dashboard',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
   });
 });

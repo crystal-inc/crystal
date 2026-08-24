@@ -1169,6 +1169,9 @@ importers:
         specifier: 'catalog:'
         version: 3.25.76
     devDependencies:
+      '@fast-check/vitest':
+        specifier: catalog:testing
+        version: 0.3.0(vitest@3.2.4)
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../tooling/eslint-config
