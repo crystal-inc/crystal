@@ -245,6 +245,124 @@ describe('createLiveAgentRun', () => {
     });
   });
 
+  it('does not let a suppressed optimistic duplicate reclaim the current turn', async () => {
+    const answer = (turnId: string, phase: 'optimistic' | 'final'): AgentRunEvent => ({
+      kind: 'transcript.upserted',
+      runId: 'run-1',
+      nodeId: 'root',
+      turnId,
+      phase,
+      item: { kind: 'message', id: turnId, role: 'assistant', content: turnId },
+    });
+    const terminal = (turnId: string): AgentRunEvent => ({
+      kind: 'turn.terminal',
+      runId: 'run-1',
+      nodeId: 'root',
+      turnId,
+      outcome: 'completed',
+    });
+    const events: readonly AgentRunEvent[] = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
+      node('root', null),
+      answer('turn-a', 'final'),
+      terminal('turn-a'),
+      {
+        kind: 'node.status.changed',
+        runId: 'run-1',
+        nodeId: 'root',
+        status: 'running',
+      },
+      answer('turn-b', 'final'),
+      answer('turn-a', 'optimistic'),
+      { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
+      terminal('turn-b'),
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Keep turn B current', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'terminal',
+      projection: { nodes: { root: { status: 'completed' } } },
+    });
+  });
+
+  it('preserves the projection when run.opened is delivered repeatedly', async () => {
+    const opened: AgentRunEvent = {
+      kind: 'run.opened',
+      runId: 'run-1',
+      rootNodeId: 'root',
+    };
+    const events: readonly AgentRunEvent[] = [
+      opened,
+      node('root', null),
+      {
+        kind: 'transcript.upserted',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-root',
+        phase: 'final',
+        item: { kind: 'message', id: 'answer', role: 'assistant', content: 'Kept' },
+      },
+      opened,
+      {
+        kind: 'turn.terminal',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-root',
+        outcome: 'completed',
+      },
+      { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Keep the projection', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'terminal',
+      projection: {
+        nodes: { root: { transcript: [{ id: 'answer', content: 'Kept' }] } },
+      },
+    });
+  });
+
+  it('fails visibly when a second run.opened contradicts the active run', async () => {
+    const events: readonly AgentRunEvent[] = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
+      node('root', null),
+      { kind: 'run.opened', runId: 'run-2', rootNodeId: 'other-root' },
+      {
+        kind: 'agent.discovered',
+        runId: 'run-2',
+        node: {
+          id: 'other-root',
+          parentId: null,
+          label: 'Other root',
+          status: 'completed',
+          capabilities: { directInput: false, targetedStop: false },
+        },
+      },
+      { kind: 'run.terminal', runId: 'run-2', outcome: 'completed' },
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Reject the conflicting run', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'failed',
+      projection: { runId: 'run-1', rootNodeId: 'root' },
+    });
+  });
+
   it('waits for a delegated child that is discovered after run.terminal', async () => {
     const events: readonly AgentRunEvent[] = [
       { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },

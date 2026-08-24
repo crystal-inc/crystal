@@ -173,10 +173,10 @@ export function createAgentRunProjector(): AgentRunProjector {
       if (node.status !== status) replaceNode({ ...node, status });
       return;
     }
-    currentTurnByNode.set(event.nodeId, event.turnId);
     const itemKey = `${event.nodeId}\u0000${event.item.id}`;
     if (event.phase === 'optimistic' && finalItems.has(itemKey)) return;
     if (event.phase === 'final') finalItems.add(itemKey);
+    currentTurnByNode.set(event.nodeId, event.turnId);
     const item =
       event.item.kind === 'delegation'
         ? {
@@ -190,6 +190,15 @@ export function createAgentRunProjector(): AgentRunProjector {
   return {
     apply(event) {
       if (event.kind === 'run.opened') {
+        if (projection !== null) {
+          if (
+            event.runId === projection.runId &&
+            event.rootNodeId === projection.rootNodeId
+          ) {
+            return projection;
+          }
+          throw new Error('Conflicting run.opened event');
+        }
         projection = {
           runId: event.runId,
           rootNodeId: event.rootNodeId,
