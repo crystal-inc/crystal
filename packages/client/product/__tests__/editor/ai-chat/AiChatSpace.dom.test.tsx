@@ -378,6 +378,42 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Stop Finished researcher' }).disabled,
     ).toBe(true);
+
+    cleanup();
+    render(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'failed',
+            projection: {
+              runId: 'run-failed',
+              rootNodeId: 'failed-root',
+              diagnostics: [],
+              nodes: {
+                'failed-root': {
+                  id: 'failed-root',
+                  parentId: null,
+                  label: 'Disconnected agent',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: true },
+                  transcript: [],
+                },
+              },
+            },
+          },
+          start: vi.fn(() => false),
+          reset: vi.fn(),
+          stop,
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Stop Disconnected agent' }).disabled,
+    ).toBe(true);
   });
 
   it('opens one streamed native child in the existing pane and preserves the root draft', async () => {

@@ -160,6 +160,7 @@ export function AiChatSpace({
               className='text-label text-foreground-secondary disabled:opacity-50'
               aria-label={`Stop ${selectedNode.label}`}
               disabled={
+                agentRun?.state.kind !== 'running' ||
                 isAgentNodeTerminal(selectedNode.status) ||
                 !selectedNode.capabilities.targetedStop ||
                 agentRun?.stop === undefined
