@@ -90,7 +90,7 @@ function LiveRunHarness({ run }: Readonly<{ run: LiveAgentRun }>) {
       availableModels={AVAILABLE_MODELS}
       onSelectModel={vi.fn()}
       onRecordPrompt={vi.fn()}
-      agentRun={{ state, start: run.start }}
+      agentRun={{ state, start: run.start, reset: run.reset }}
     />
   );
 }
@@ -275,7 +275,11 @@ describe('AiChatSpace', () => {
     const onRecordPrompt = vi.fn();
     render(
       <AiChatSpace
-        agentRun={{ state: { kind: 'idle' }, start: startAgentRun }}
+        agentRun={{
+          state: { kind: 'idle' },
+          start: startAgentRun,
+          reset: vi.fn(),
+        }}
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
@@ -300,6 +304,36 @@ describe('AiChatSpace', () => {
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith('A pricing page', 'claude-sonnet');
     expect(startAgentRun).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed accepted prompt and lets the user reset the run for retry', async () => {
+    const user = userEvent.setup();
+    const reset = vi.fn();
+    render(
+      <AiChatSpace
+        task={{
+          ...INITIAL_TASK,
+          messages: [{
+            id: 'failed-prompt',
+            role: 'user',
+            content: 'The accepted prompt',
+          }],
+        }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={vi.fn()}
+        agentRun={{
+          state: { kind: 'failed', projection: null },
+          start: vi.fn(() => false),
+          reset,
+        }}
+      />,
+    );
+
+    expect(screen.getByText('The accepted prompt')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Agent run failed');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(reset).toHaveBeenCalledOnce();
   });
 
   it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {

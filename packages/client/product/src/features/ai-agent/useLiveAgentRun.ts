@@ -17,6 +17,7 @@ const IDLE = { kind: 'idle' } as const;
 export function useLiveAgentRun(taskId: string | null): Readonly<{
   state: LiveAgentRunState;
   start(prompt: string, model: string): boolean;
+  reset(): void;
   cancelOwnedBy(taskId: string): void;
 }> {
   const [run] = useState(() => createLiveAgentRun({}));
@@ -39,19 +40,23 @@ export function useLiveAgentRun(taskId: string | null): Readonly<{
     },
     [run, taskId],
   );
+  const reset = useCallback(() => {
+    run.reset();
+    ownerTaskIdRef.current = null;
+    setOwnerTaskId(null);
+  }, [run]);
   const cancelOwnedBy = useCallback(
     (removedTaskId: string) => {
       if (ownerTaskIdRef.current !== removedTaskId) return;
-      run.dispose();
-      ownerTaskIdRef.current = null;
-      setOwnerTaskId(null);
+      reset();
     },
-    [run],
+    [reset],
   );
 
   return {
     state: ownerTaskId === taskId ? runState : IDLE,
     start,
+    reset,
     cancelOwnedBy,
   };
 }
