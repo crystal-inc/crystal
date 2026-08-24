@@ -149,10 +149,17 @@ codex/cry-194-multi-provider-runtime
 
 ### CRY-205
 
-- status: running
+- status: merge-ready with deferred post-merge proof
 - base: 61caa32cb
 - tracker: In Progress (confirmed 2026-08-24)
-- dispatch: started
+- dispatch: implementation and review complete
+- server commit: 87027110106101ba507ec585ad778f491f926a91
+- root commit: 52c6749af796d92240b504a5a5d2d8d7e0106aaf
+- report: `.superpowers/ticket-driven/linear-parent-cry-200-manifest-7b545cb2-26f2-4ed-d6e7401059/reports/CRY-205.md`
+- independent verification: Product focused 51/51; Server focused 30/30; Product and Server typecheck/lint PASS; Server build PASS; production bundle boundary PASS after the expected sandbox-only IPC rerun outside the sandbox; root/server diff-check PASS.
+- review: Standards PASS; Spec PASS_WITH_DEFERRED_PROOF; no actionable implementation findings remain.
+- real application proof: GPT-5.6 Sol emitted and projected 5 cumulative revisions; Keep succeeded; four logical Inter uses were backed by two physical bodies and warm resource counters stayed constant; exact isolated processes and ports were cleaned up.
+- deferred by explicit user decision for post-merge verification: simple-text E2E, non-destructive direct-route reopen, interactive generated-text font edits, completed native save/export, and repeated exact packaged timing/stall/RSS/transfer measurements. Tracker remains In Progress and these are not claimed complete.
 - isolated application identity: product `Crystal CRY-205 5205`, bundle ID `com.crystal.design.cry205`, API 5205, E2E side-channel 5206, Appium 5207; packaged frontend has no Vite port.
 - screenshot rule: capture the exact application window element from the dedicated automation session, never the desktop/currently visible screen.
 - preflight gaps to prove/fix minimally: packaged E2E must admit the existing AI chat without enabling it in normal production; measurements must be exposed through an E2E-only observer; model discovery must inherit the user's existing local CLI auth and executable path without collecting credentials.
