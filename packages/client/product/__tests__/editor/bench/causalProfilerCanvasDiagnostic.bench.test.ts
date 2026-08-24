@@ -4,10 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
-  bootstrapAdjacentSuperblockP95ConfidenceInterval,
-  groupAdjacentTraceOverheadSuperblocks,
-  runTraceOverheadHarness,
-  type TraceOverheadWorkloadContext,
+  groupAdjacentCanvasTraceDiagnosticSuperblocks,
+  runCanvasTraceDiagnostic,
+  type CanvasTraceDiagnosticWorkloadContext,
 } from '@repo/renderer/render-core/trace';
 import { describe, expect, it } from 'vitest';
 
@@ -18,12 +17,7 @@ import {
 } from '@/features/editor/bench/buildBenchScene';
 
 const RESULT_PREFIX = 'CAUSAL_PROFILER_CANVAS_DIAGNOSTIC_RESULT ';
-const WARMUPS = 1;
-const BOOTSTRAP_RESAMPLES = 512;
-const BOOTSTRAP_SEED = 0xcafef00d;
-const DIAGNOSTIC_SWEEPS = 8;
-const TIMING_SCOPE = 'inner-scene-build-v1' as const;
-const FOUNDATION_SCENE_IDS = [
+const DIAGNOSTIC_SCENE_IDS = [
   'mixed-1k',
   'mixed-10k',
   'rects-50k',
@@ -40,9 +34,7 @@ const FOUNDATION_SCENE_IDS = [
 
 function requireFullGc(candidate: unknown): () => void {
   if (typeof candidate !== 'function') {
-    throw new Error(
-      'causal profiler foundation benchmark requires --expose-gc',
-    );
+    throw new Error('causal profiler canvas diagnostic requires --expose-gc');
   }
   return () => candidate();
 }
@@ -71,13 +63,13 @@ describe('causal profiler canvas diagnostic', () => {
 
   it('pins one authoritative scene build per diagnostic case callback', () => {
     const source = readFileSync(fileURLToPath(import.meta.url), 'utf8');
-    const caseListOption = ['caseIds', ': FOUNDATION_SCENE_IDS'].join('');
+    const caseListOption = ['caseIds', ': DIAGNOSTIC_SCENE_IDS'].join('');
     const oneCaseBuild = ['buildBenchScene(graph, ', 'caseId', ')'].join('');
     const innerSuiteLoop = [
       'for (const sceneId of ',
-      'FOUNDATION_SCENE_IDS)',
+      'DIAGNOSTIC_SCENE_IDS)',
     ].join('');
-    const fixedPilot = ['const DIAGNOSTIC_', 'SWEEPS = 8;'].join('');
+    const fixedRunner = ['runCanvasTrace', 'Diagnostic({'].join('');
     const observationGraphSlot = ['let observation', 'Graph:'].join('');
     const teardownSeam = ['const after', 'Observation = async'].join('');
     const rootPackage = JSON.parse(
@@ -97,12 +89,12 @@ describe('causal profiler canvas diagnostic', () => {
     expect(rootPackage.scripts['profiler:bench:canvas-diagnostic']).toBe(
       exactRootCommand,
     );
-    expect(source).toContain(fixedPilot);
+    expect(source).toContain(fixedRunner);
     expect(source).toContain(observationGraphSlot);
     expect(source).toContain(teardownSeam);
     expect(source).toContain(caseListOption);
     expect(source).toMatch(
-      /const workload = \(\{\s*caseId,?\s*\}: TraceOverheadWorkloadContext/u,
+      /const workload = \(\{\s*caseId,?\s*\}: CanvasTraceDiagnosticWorkloadContext/u,
     );
     expect(source).toContain(oneCaseBuild);
     expect(source).not.toContain(innerSuiteLoop);
@@ -115,8 +107,8 @@ describe('causal profiler canvas diagnostic', () => {
   it(
     'measures the complete tracked reference suite and emits one stable machine result',
     async () => {
-      expect(FOUNDATION_SCENE_IDS).toEqual(Object.keys(BENCH_SCENES));
-      expect(FOUNDATION_SCENE_IDS).toContain('flat-100k');
+      expect(DIAGNOSTIC_SCENE_IDS).toEqual(Object.keys(BENCH_SCENES));
+      expect(DIAGNOSTIC_SCENE_IDS).toContain('flat-100k');
 
       const source = readFileSync(fileURLToPath(import.meta.url), 'utf8');
       expect(source).toContain("from '@repo/renderer/render-core/trace'");
@@ -142,7 +134,7 @@ describe('causal profiler canvas diagnostic', () => {
       };
       const workload = ({
         caseId,
-      }: TraceOverheadWorkloadContext<BenchSceneId>): void => {
+      }: CanvasTraceDiagnosticWorkloadContext<BenchSceneId>): void => {
         const graph = observationGraph;
         if (graph === undefined) {
           throw new Error('benchmark observation graph was not initialized');
@@ -164,31 +156,27 @@ describe('causal profiler canvas diagnostic', () => {
           await yieldToRunner();
         }
       };
-      const result = await runTraceOverheadHarness({
-        repetitions: DIAGNOSTIC_SWEEPS,
-        warmups: WARMUPS,
-        caseIds: FOUNDATION_SCENE_IDS,
-        bootstrapResamples: BOOTSTRAP_RESAMPLES,
-        bootstrapSeed: BOOTSTRAP_SEED,
+      const result = await runCanvasTraceDiagnostic({
+        caseIds: DIAGNOSTIC_SCENE_IDS,
         clock: () => performance.now(),
         beforeObservation,
         afterObservation,
         workload,
       });
 
-      expect([...sceneBuildCounts.keys()]).toEqual(FOUNDATION_SCENE_IDS);
+      expect([...sceneBuildCounts.keys()]).toEqual(DIAGNOSTIC_SCENE_IDS);
       expect(new Set(sceneBuildCounts.values()).size).toBe(1);
       expect(sceneBuildCounts.get('flat-100k')).toBeGreaterThan(0);
       expect(observationGraph).toBeUndefined();
 
-      const rawSuperblocks = groupAdjacentTraceOverheadSuperblocks(
+      const rawSuperblocks = groupAdjacentCanvasTraceDiagnosticSuperblocks(
         result.sweeps,
       );
       const machineResult = {
-        policyVersion: 'causal-profiler-canvas-diagnostic-v1',
-        timingScope: TIMING_SCOPE,
-        sweeps: result.repetitions,
-        warmups: result.warmups,
+        policyVersion: result.policyVersion,
+        timingScope: result.timingScope,
+        sweeps: result.measuredSweepCount,
+        warmups: result.warmupSweepCount,
         warmupSamples: {
           sweeps: result.warmupSweeps.map(({ sweepIndex, pairs }) => ({
             sweepIndex,
@@ -200,7 +188,7 @@ describe('causal profiler canvas diagnostic', () => {
           })),
         },
         bootstrapCount: result.bootstrapResamples,
-        sceneIds: [...FOUNDATION_SCENE_IDS],
+        sceneIds: [...DIAGNOSTIC_SCENE_IDS],
         independentUnitCount: rawSuperblocks.length,
         rawSuperblocks: rawSuperblocks.map(
           ({ superblockIndex, sweepIndices, sweeps }) => ({
@@ -218,12 +206,8 @@ describe('causal profiler canvas diagnostic', () => {
         ),
         off: result.off,
         light: result.light,
-        marginalP95RegressionPercent: result.paired.p95RegressionPercent,
-        adjacentSuperblockBootstrapCi95:
-          bootstrapAdjacentSuperblockP95ConfidenceInterval(result.sweeps, {
-            seed: result.bootstrapSeed,
-            resamples: result.bootstrapResamples,
-          }),
+        marginalP95RegressionPercent: result.marginalP95RegressionPercent,
+        adjacentSuperblockBootstrapCi95: result.adjacentSuperblockBootstrapCi95,
         allocations: result.allocations,
         profiler: result.profiler,
       };

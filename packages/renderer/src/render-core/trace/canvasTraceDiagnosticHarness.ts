@@ -11,104 +11,111 @@ import {
   type TraceRef,
 } from './traceTypes';
 
-export const TRACE_OVERHEAD_POLICY_VERSION =
-  'causal-profiler-foundation-v1' as const;
+export const CANVAS_TRACE_DIAGNOSTIC_POLICY = Object.freeze({
+  policyVersion: 'causal-profiler-canvas-diagnostic-v1' as const,
+  timingScope: 'inner-scene-build-v1' as const,
+  measuredSweeps: 8,
+  warmupSweeps: 1,
+  bootstrapResamples: 512,
+  bootstrapSeed: 0xcafef00d,
+});
 
-const MAX_RETRY_STEPS = 8;
 const MAX_CASES = 64;
 const MAX_CASE_ID_LENGTH = 128;
-const DEFAULT_CASE_ID = 'anonymous';
-const FOUNDATION_SCOPE_ID = decodeTraceScopeId(1);
+const DIAGNOSTIC_SCOPE_ID = decodeTraceScopeId(1);
 const TEXT_ENCODER = new TextEncoder();
 
-export type TraceOverheadMode = 'off' | 'light';
-export type TraceOverheadPhase = 'warmup' | 'measured';
-export type TraceOverheadGateStatus = 'pass' | 'fail' | 'inconclusive';
+export type CanvasTraceDiagnosticMode = 'off' | 'light';
+export type CanvasTraceDiagnosticPhase = 'warmup' | 'measured';
 
-export interface TraceOverheadWorkloadContext<CaseId extends string = string> {
-  readonly mode: TraceOverheadMode;
-  readonly phase: TraceOverheadPhase;
+export interface CanvasTraceDiagnosticWorkloadContext<
+  CaseId extends string = string,
+> {
+  readonly mode: CanvasTraceDiagnosticMode;
+  readonly phase: CanvasTraceDiagnosticPhase;
   readonly sweepIndex: number;
   readonly caseIndex: number;
   readonly caseId: CaseId;
 }
 
-export interface TraceOverheadWorkloadResult {
+export interface CanvasTraceDiagnosticWorkloadResult {
   readonly allocations?: number;
 }
 
-export interface TraceOverheadRecorderObservation {
-  readonly phase: TraceOverheadPhase;
+export interface CanvasTraceDiagnosticRecorderObservation {
+  readonly phase: CanvasTraceDiagnosticPhase;
   readonly sweepIndex: number;
 }
 
-export interface TraceOverheadLightRecorder {
+export interface CanvasTraceDiagnosticLightRecorder {
   startLight(context: TraceSessionContext): void;
   record(input: TraceRecordInput): TraceRef | null;
   stop(): TraceRecorderDrain;
 }
 
-export interface TraceOverheadObservation {
+export interface CanvasTraceDiagnosticObservation {
   readonly durationMs: number;
   readonly allocations: number | null;
 }
 
-export interface TraceOverheadLightObservation extends TraceOverheadObservation {
+export interface CanvasTraceDiagnosticLightObservation extends CanvasTraceDiagnosticObservation {
   readonly profilerEncodedBytes: number;
   readonly profilerDrops: number;
 }
 
-export interface TraceOverheadPair {
+export interface CanvasTraceDiagnosticPair {
   readonly sweepIndex: number;
   readonly caseIndex: number;
   readonly caseId: string;
-  readonly executionOrder: readonly [TraceOverheadMode, TraceOverheadMode];
-  readonly off: TraceOverheadObservation;
-  readonly light: TraceOverheadLightObservation;
+  readonly executionOrder: readonly [
+    CanvasTraceDiagnosticMode,
+    CanvasTraceDiagnosticMode,
+  ];
+  readonly off: CanvasTraceDiagnosticObservation;
+  readonly light: CanvasTraceDiagnosticLightObservation;
 }
 
-export interface TraceOverheadSweep {
+export interface CanvasTraceDiagnosticSweep {
   readonly sweepIndex: number;
-  readonly pairs: readonly TraceOverheadPair[];
+  readonly pairs: readonly CanvasTraceDiagnosticPair[];
 }
 
-export interface TraceOverheadAdjacentSuperblock {
+export interface CanvasTraceDiagnosticAdjacentSuperblock {
   readonly superblockIndex: number;
   readonly sweepIndices: readonly [number, number];
-  readonly sweeps: readonly [TraceOverheadSweep, TraceOverheadSweep];
+  readonly sweeps: readonly [
+    CanvasTraceDiagnosticSweep,
+    CanvasTraceDiagnosticSweep,
+  ];
 }
 
-export interface TraceOverheadSummary {
+export interface CanvasTraceDiagnosticSummary {
   readonly sampleCount: number;
   readonly median: number;
   readonly p95: number;
 }
 
-export interface TraceOverheadConfidenceInterval {
+export interface CanvasTraceDiagnosticConfidenceInterval {
   readonly lower: number;
   readonly upper: number;
 }
 
-export interface TraceOverheadHarnessResult {
-  readonly policyVersion: typeof TRACE_OVERHEAD_POLICY_VERSION;
-  readonly repetitions: number;
-  readonly warmups: number;
+export interface CanvasTraceDiagnosticResult {
+  readonly policyVersion: typeof CANVAS_TRACE_DIAGNOSTIC_POLICY.policyVersion;
+  readonly timingScope: typeof CANVAS_TRACE_DIAGNOSTIC_POLICY.timingScope;
+  readonly measuredSweepCount: number;
+  readonly warmupSweepCount: number;
   readonly bootstrapResamples: number;
-  readonly bootstrapSeed: number;
-  readonly stabilizerConfigured: boolean;
-  readonly teardownConfigured: boolean;
   readonly caseIds: readonly string[];
-  readonly warmupSweeps: readonly TraceOverheadSweep[];
-  readonly sweeps: readonly TraceOverheadSweep[];
-  readonly off: TraceOverheadSummary;
-  readonly light: TraceOverheadSummary;
-  readonly paired: Readonly<{
-    p95RegressionPercent: number;
-    ci95: TraceOverheadConfidenceInterval;
-  }>;
+  readonly warmupSweeps: readonly CanvasTraceDiagnosticSweep[];
+  readonly sweeps: readonly CanvasTraceDiagnosticSweep[];
+  readonly off: CanvasTraceDiagnosticSummary;
+  readonly light: CanvasTraceDiagnosticSummary;
+  readonly marginalP95RegressionPercent: number;
+  readonly adjacentSuperblockBootstrapCi95: CanvasTraceDiagnosticConfidenceInterval;
   readonly allocations: Readonly<{
-    off: TraceOverheadSummary;
-    light: TraceOverheadSummary;
+    off: CanvasTraceDiagnosticSummary;
+    light: CanvasTraceDiagnosticSummary;
   }> | null;
   readonly profiler: Readonly<{
     encodedBytes: number;
@@ -116,61 +123,32 @@ export interface TraceOverheadHarnessResult {
   }>;
 }
 
-export interface RunTraceOverheadHarnessOptions<
+export interface RunCanvasTraceDiagnosticOptions<
   CaseId extends string = string,
 > {
-  readonly repetitions: number;
-  readonly warmups: number;
-  readonly caseIds?: readonly CaseId[];
-  readonly bootstrapResamples: number;
-  readonly bootstrapSeed: number;
+  readonly caseIds: readonly CaseId[];
   readonly clock: () => number;
   readonly beforeObservation?: (
-    context: TraceOverheadWorkloadContext<CaseId>,
+    context: CanvasTraceDiagnosticWorkloadContext<CaseId>,
   ) => void | Promise<void>;
   readonly afterObservation?: (
-    context: TraceOverheadWorkloadContext<CaseId>,
+    context: CanvasTraceDiagnosticWorkloadContext<CaseId>,
   ) => void | Promise<void>;
   readonly workload: (
-    context: TraceOverheadWorkloadContext<CaseId>,
+    context: CanvasTraceDiagnosticWorkloadContext<CaseId>,
   ) =>
     | void
-    | TraceOverheadWorkloadResult
-    | Promise<void | TraceOverheadWorkloadResult>;
+    | CanvasTraceDiagnosticWorkloadResult
+    | Promise<void | CanvasTraceDiagnosticWorkloadResult>;
   readonly createLightRecorder?: (
     options: CanvasTraceRecorderOptions,
-    observation: TraceOverheadRecorderObservation,
-  ) => TraceOverheadLightRecorder;
+    observation: CanvasTraceDiagnosticRecorderObservation,
+  ) => CanvasTraceDiagnosticLightRecorder;
 }
 
-interface BootstrapOptions {
+export interface CanvasTraceDiagnosticBootstrapOptions {
   readonly seed: number;
   readonly resamples: number;
-}
-
-interface GateMeasurement<Result> {
-  readonly result: Result;
-  readonly ci95: TraceOverheadConfidenceInterval;
-}
-
-export interface TraceOverheadRetryHistoryEntry {
-  readonly repetitions: number;
-  readonly status: TraceOverheadGateStatus;
-  readonly ci95: TraceOverheadConfidenceInterval;
-}
-
-export interface RunBoundedTraceOverheadGateOptions<Result> {
-  readonly gatePercent: number;
-  readonly repetitionCounts: readonly number[];
-  readonly measure: (
-    repetitions: number,
-  ) => GateMeasurement<Result> | Promise<GateMeasurement<Result>>;
-}
-
-export interface BoundedTraceOverheadGateResult<Result> {
-  readonly status: TraceOverheadGateStatus;
-  readonly result: Result;
-  readonly retryHistory: readonly TraceOverheadRetryHistoryEntry[];
 }
 
 function requireFiniteNonNegative(value: number, field: string): number {
@@ -203,18 +181,16 @@ function containsControlCharacter(value: string): boolean {
 }
 
 function validateCaseIds<CaseId extends string>(
-  candidate: readonly CaseId[] | undefined,
+  candidate: readonly CaseId[],
 ): readonly CaseId[] {
-  const caseIds =
-    candidate ?? ([DEFAULT_CASE_ID] as unknown as readonly CaseId[]);
-  if (!Array.isArray(caseIds) || caseIds.length === 0) {
+  if (!Array.isArray(candidate) || candidate.length === 0) {
     throw new TypeError('case IDs must be a non-empty array');
   }
-  if (caseIds.length > MAX_CASES) {
+  if (candidate.length > MAX_CASES) {
     throw new TypeError(`case IDs must contain at most ${MAX_CASES} entries`);
   }
   const unique = new Set<string>();
-  return caseIds.map((caseId, index): CaseId => {
+  return candidate.map((caseId, index): CaseId => {
     const checkedCaseId: string = caseId;
     if (
       typeof checkedCaseId !== 'string' ||
@@ -279,7 +255,7 @@ function finitePercentile(
   return sorted[Math.ceil(percentile * sorted.length) - 1]!;
 }
 
-export function nearestRankPercentile(
+function nearestRankPercentile(
   samples: readonly number[],
   percentile: number,
 ): number {
@@ -291,9 +267,9 @@ export function nearestRankPercentile(
   return sorted[Math.ceil(percentile * sorted.length) - 1]!;
 }
 
-export function summarizeDurations(
+export function summarizeCanvasTraceDiagnosticDurations(
   samples: readonly number[],
-): TraceOverheadSummary {
+): CanvasTraceDiagnosticSummary {
   const validated = validateSamples(samples, 'duration samples');
   const sorted = [...validated].sort((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
@@ -309,9 +285,9 @@ export function summarizeDurations(
 }
 
 function validatePair(
-  value: TraceOverheadPair,
+  value: CanvasTraceDiagnosticPair,
   index: number,
-): TraceOverheadPair {
+): CanvasTraceDiagnosticPair {
   requireFiniteNonNegative(
     value.off.durationMs,
     `pairs[${index}].OFF duration`,
@@ -327,8 +303,8 @@ function validatePair(
 }
 
 function validateSweeps(
-  sweeps: readonly TraceOverheadSweep[],
-): readonly TraceOverheadSweep[] {
+  sweeps: readonly CanvasTraceDiagnosticSweep[],
+): readonly CanvasTraceDiagnosticSweep[] {
   if (!Array.isArray(sweeps) || sweeps.length === 0) {
     throw new TypeError('sweeps must be a non-empty array');
   }
@@ -338,7 +314,7 @@ function validateSweeps(
       sweep.sweepIndex,
       `sweeps[${sweepPosition}].sweepIndex`,
     );
-    const pairs: readonly TraceOverheadPair[] = sweep.pairs;
+    const pairs: readonly CanvasTraceDiagnosticPair[] = sweep.pairs;
     if (!Array.isArray(pairs) || pairs.length === 0) {
       throw new TypeError(
         `sweeps[${sweepPosition}].pairs must be a non-empty array`,
@@ -375,38 +351,8 @@ function validateSweeps(
   });
 }
 
-function validateAbsoluteSweepPrefix(
-  sweeps: readonly TraceOverheadSweep[],
-  expectedLength: number,
-  field: string,
-): void {
-  if (sweeps.length !== expectedLength) {
-    throw new TypeError(
-      `${field} must contain exactly ${expectedLength} sweep entries`,
-    );
-  }
-  for (let index = 0; index < sweeps.length; index += 1) {
-    if (sweeps[index]!.sweepIndex !== index) {
-      throw new TypeError(
-        `${field} sweep indices must form an absolute contiguous prefix`,
-      );
-    }
-  }
-  if (sweeps.length > 0) validateSweeps(sweeps);
-}
-
-function equalStrings(
-  left: readonly string[],
-  right: readonly string[],
-): boolean {
-  return (
-    left.length === right.length &&
-    left.every((value, index) => value === right[index])
-  );
-}
-
-function pairedP95RegressionPercent(
-  pairs: readonly TraceOverheadPair[],
+function marginalP95RegressionPercent(
+  pairs: readonly CanvasTraceDiagnosticPair[],
 ): number {
   if (!Array.isArray(pairs) || pairs.length === 0) {
     throw new TypeError('pairs must be a non-empty array');
@@ -437,46 +383,9 @@ function createSeededRandom(seed: number): () => number {
   };
 }
 
-export function bootstrapPairedP95ConfidenceInterval(
-  sweeps: readonly TraceOverheadSweep[],
-  options: BootstrapOptions,
-): TraceOverheadConfidenceInterval {
-  const validated = validateSweeps(sweeps);
-  const evenSweeps = validated.filter(({ sweepIndex }) => sweepIndex % 2 === 0);
-  const oddSweeps = validated.filter(({ sweepIndex }) => sweepIndex % 2 === 1);
-  if (evenSweeps.length === 0 || oddSweeps.length === 0) {
-    throw new TypeError(
-      'bootstrap requires non-zero even and odd sweep strata',
-    );
-  }
-  if (evenSweeps.length !== oddSweeps.length) {
-    throw new TypeError('bootstrap requires equal even and odd sweep strata');
-  }
-  const resamples = requirePositiveInteger(
-    options.resamples,
-    'bootstrap resamples',
-  );
-  const random = createSeededRandom(options.seed);
-  const regressions: number[] = [];
-  for (let sampleIndex = 0; sampleIndex < resamples; sampleIndex += 1) {
-    const sample: TraceOverheadPair[] = [];
-    for (const stratum of [evenSweeps, oddSweeps]) {
-      for (let drawIndex = 0; drawIndex < stratum.length; drawIndex += 1) {
-        const selected = stratum[Math.floor(random() * stratum.length)]!;
-        sample.push(...selected.pairs);
-      }
-    }
-    regressions.push(pairedP95RegressionPercent(sample));
-  }
-  return {
-    lower: finitePercentile(regressions, 0.025, 'bootstrap regressions'),
-    upper: finitePercentile(regressions, 0.975, 'bootstrap regressions'),
-  };
-}
-
-export function groupAdjacentTraceOverheadSuperblocks(
-  sweeps: readonly TraceOverheadSweep[],
-): readonly TraceOverheadAdjacentSuperblock[] {
+export function groupAdjacentCanvasTraceDiagnosticSuperblocks(
+  sweeps: readonly CanvasTraceDiagnosticSweep[],
+): readonly CanvasTraceDiagnosticAdjacentSuperblock[] {
   if (!Array.isArray(sweeps) || sweeps.length === 0) {
     throw new TypeError('sweeps must be a non-empty array');
   }
@@ -506,11 +415,11 @@ export function groupAdjacentTraceOverheadSuperblocks(
   );
 }
 
-export function bootstrapAdjacentSuperblockP95ConfidenceInterval(
-  sweeps: readonly TraceOverheadSweep[],
-  options: BootstrapOptions,
-): TraceOverheadConfidenceInterval {
-  const superblocks = groupAdjacentTraceOverheadSuperblocks(sweeps);
+export function bootstrapAdjacentCanvasTraceDiagnosticP95ConfidenceInterval(
+  sweeps: readonly CanvasTraceDiagnosticSweep[],
+  options: CanvasTraceDiagnosticBootstrapOptions,
+): CanvasTraceDiagnosticConfidenceInterval {
+  const superblocks = groupAdjacentCanvasTraceDiagnosticSuperblocks(sweeps);
   const resamples = requirePositiveInteger(
     options.resamples,
     'bootstrap resamples',
@@ -518,12 +427,12 @@ export function bootstrapAdjacentSuperblockP95ConfidenceInterval(
   const random = createSeededRandom(options.seed);
   const regressions: number[] = [];
   for (let sampleIndex = 0; sampleIndex < resamples; sampleIndex += 1) {
-    const sample: TraceOverheadPair[] = [];
+    const sample: CanvasTraceDiagnosticPair[] = [];
     for (let drawIndex = 0; drawIndex < superblocks.length; drawIndex += 1) {
       const selected = superblocks[Math.floor(random() * superblocks.length)]!;
       for (const sweep of selected.sweeps) sample.push(...sweep.pairs);
     }
-    regressions.push(pairedP95RegressionPercent(sample));
+    regressions.push(marginalP95RegressionPercent(sample));
   }
   return {
     lower: finitePercentile(regressions, 0.025, 'bootstrap regressions'),
@@ -531,31 +440,8 @@ export function bootstrapAdjacentSuperblockP95ConfidenceInterval(
   };
 }
 
-function validateConfidenceInterval(
-  interval: TraceOverheadConfidenceInterval,
-): TraceOverheadConfidenceInterval {
-  if (!Number.isFinite(interval.lower) || !Number.isFinite(interval.upper)) {
-    throw new TypeError('confidence interval bounds must be finite');
-  }
-  if (interval.lower > interval.upper) {
-    throw new TypeError('confidence interval bounds must be ordered');
-  }
-  return interval;
-}
-
-export function classifyTraceOverheadGate(
-  interval: TraceOverheadConfidenceInterval,
-  gatePercent: number,
-): TraceOverheadGateStatus {
-  const validated = validateConfidenceInterval(interval);
-  const gate = requireFiniteNonNegative(gatePercent, 'gate percent');
-  if (validated.lower > gate) return 'fail';
-  if (validated.upper <= gate) return 'pass';
-  return 'inconclusive';
-}
-
 function allocationSample(
-  result: void | TraceOverheadWorkloadResult,
+  result: void | CanvasTraceDiagnosticWorkloadResult,
 ): number | null {
   if (result === undefined || result.allocations === undefined) return null;
   return requireFiniteNonNegative(result.allocations, 'workload allocations');
@@ -568,94 +454,26 @@ function dropTotal(drain: TraceRecorderDrain): number {
   );
 }
 
-function foundationBreadcrumb(): TraceRecordInput {
+function diagnosticBreadcrumb(): TraceRecordInput {
   return {
     kind: 'trace-context',
     priority: 'correctness',
-    scopeId: FOUNDATION_SCOPE_ID,
+    scopeId: DIAGNOSTIC_SCOPE_ID,
   };
 }
 
-function foundationSummary(): TraceRecordInput {
+function diagnosticSummary(): TraceRecordInput {
   return {
     kind: 'frame-summary',
     priority: 'performance',
-    scopeId: FOUNDATION_SCOPE_ID,
+    scopeId: DIAGNOSTIC_SCOPE_ID,
   };
 }
 
-async function measureTraceOverheadHarness<CaseId extends string = string>(
-  options: RunTraceOverheadHarnessOptions<CaseId>,
-  previous?: TraceOverheadHarnessResult,
-): Promise<TraceOverheadHarnessResult> {
-  const repetitions = requirePositiveInteger(
-    options.repetitions,
-    'repetitions',
-  );
-  if (repetitions % 2 !== 0) {
-    throw new TypeError('repetitions must be an even positive integer');
-  }
-  const warmups = requireNonNegativeInteger(options.warmups, 'warmups');
-  const bootstrapResamples = requirePositiveInteger(
-    options.bootstrapResamples,
-    'bootstrap resamples',
-  );
+export async function runCanvasTraceDiagnostic<CaseId extends string = string>(
+  options: RunCanvasTraceDiagnosticOptions<CaseId>,
+): Promise<CanvasTraceDiagnosticResult> {
   const caseIds = validateCaseIds(options.caseIds);
-  if (previous !== undefined) {
-    if (previous.policyVersion !== TRACE_OVERHEAD_POLICY_VERSION) {
-      throw new TypeError('incremental policy version must match');
-    }
-    if (repetitions <= previous.repetitions) {
-      throw new TypeError(
-        'incremental repetitions must be greater than the prior prefix',
-      );
-    }
-    if (warmups !== previous.warmups) {
-      throw new TypeError('incremental warmups must match');
-    }
-    if (bootstrapResamples !== previous.bootstrapResamples) {
-      throw new TypeError('incremental bootstrap resamples must match');
-    }
-    if (options.bootstrapSeed !== previous.bootstrapSeed) {
-      throw new TypeError('incremental bootstrap seed must match');
-    }
-    if (
-      (options.beforeObservation !== undefined) !==
-      previous.stabilizerConfigured
-    ) {
-      throw new TypeError('incremental stabilizer configuration must match');
-    }
-    if (
-      (options.afterObservation !== undefined) !==
-      previous.teardownConfigured
-    ) {
-      throw new TypeError('incremental teardown configuration must match');
-    }
-    const previousCaseIds = validateCaseIds(previous.caseIds);
-    if (!equalStrings(caseIds, previousCaseIds)) {
-      throw new TypeError('incremental case IDs must match');
-    }
-    validateAbsoluteSweepPrefix(
-      previous.warmupSweeps,
-      previous.warmups,
-      'incremental warmup',
-    );
-    validateAbsoluteSweepPrefix(
-      previous.sweeps,
-      previous.repetitions,
-      'incremental measured',
-    );
-    for (const sweep of [...previous.warmupSweeps, ...previous.sweeps]) {
-      if (
-        !equalStrings(
-          caseIds,
-          sweep.pairs.map(({ caseId }) => caseId),
-        )
-      ) {
-        throw new TypeError('incremental case IDs must match every sweep');
-      }
-    }
-  }
   if (typeof options.clock !== 'function') {
     throw new TypeError('clock must be a function');
   }
@@ -678,20 +496,29 @@ async function measureTraceOverheadHarness<CaseId extends string = string>(
     options.createLightRecorder ??
     ((recorderOptions: CanvasTraceRecorderOptions) =>
       new CanvasTraceRecorder(recorderOptions));
+  let activeRecordClockReading: number | undefined;
+  const readRecordClock = (): number => {
+    // One admission asks for time both for its record and ring maintenance.
+    // Take one real validated sample per record and reuse only that sample.
+    activeRecordClockReading ??= readClock();
+    return activeRecordClockReading;
+  };
 
   const runSweep = async (
-    phase: TraceOverheadPhase,
+    phase: CanvasTraceDiagnosticPhase,
     sweepIndex: number,
-  ): Promise<TraceOverheadSweep> => {
-    const executionOrder: readonly [TraceOverheadMode, TraceOverheadMode] =
-      sweepIndex % 2 === 0 ? ['off', 'light'] : ['light', 'off'];
-    const off: TraceOverheadObservation[] = [];
-    const light: TraceOverheadLightObservation[] = [];
+  ): Promise<CanvasTraceDiagnosticSweep> => {
+    const executionOrder: readonly [
+      CanvasTraceDiagnosticMode,
+      CanvasTraceDiagnosticMode,
+    ] = sweepIndex % 2 === 0 ? ['off', 'light'] : ['light', 'off'];
+    const off: CanvasTraceDiagnosticObservation[] = [];
+    const light: CanvasTraceDiagnosticLightObservation[] = [];
 
     for (const mode of executionOrder) {
       if (mode === 'off') {
         for (let caseIndex = 0; caseIndex < caseIds.length; caseIndex += 1) {
-          const context: TraceOverheadWorkloadContext<CaseId> = {
+          const context: CanvasTraceDiagnosticWorkloadContext<CaseId> = {
             mode,
             phase,
             sweepIndex,
@@ -720,7 +547,7 @@ async function measureTraceOverheadHarness<CaseId extends string = string>(
       const recorder = createLightRecorder(
         {
           producerId: decodeTraceProducerId(1),
-          nowMonotonicMs: () => lastClockReading,
+          nowMonotonicMs: readRecordClock,
           encodeRecord(record) {
             const encoded = TEXT_ENCODER.encode(JSON.stringify(record));
             encodedBytes += encoded.byteLength;
@@ -729,12 +556,22 @@ async function measureTraceOverheadHarness<CaseId extends string = string>(
         },
         { phase, sweepIndex },
       );
+      const recordWithFreshClock = (
+        input: TraceRecordInput,
+      ): TraceRef | null => {
+        activeRecordClockReading = undefined;
+        try {
+          return recorder.record(input);
+        } finally {
+          activeRecordClockReading = undefined;
+        }
+      };
       try {
         recorder.startLight({
-          sessionId: `foundation-${phase}-${sweepIndex}`,
+          sessionId: `canvas-diagnostic-${phase}-${sweepIndex}`,
         });
         for (let caseIndex = 0; caseIndex < caseIds.length; caseIndex += 1) {
-          const context: TraceOverheadWorkloadContext<CaseId> = {
+          const context: CanvasTraceDiagnosticWorkloadContext<CaseId> = {
             mode,
             phase,
             sweepIndex,
@@ -746,11 +583,11 @@ async function measureTraceOverheadHarness<CaseId extends string = string>(
             const startedAtMs = readClock();
             const encodedBefore = encodedBytes;
             let caseDrops = 0;
-            if (recorder.record(foundationBreadcrumb()) === null) {
+            if (recordWithFreshClock(diagnosticBreadcrumb()) === null) {
               caseDrops += 1;
             }
             const workloadResult = await options.workload(context);
-            if (recorder.record(foundationSummary()) === null) {
+            if (recordWithFreshClock(diagnosticSummary()) === null) {
               caseDrops += 1;
             }
             const endedAtMs = readClock();
@@ -791,60 +628,59 @@ async function measureTraceOverheadHarness<CaseId extends string = string>(
     };
   };
 
-  const warmupSweeps: TraceOverheadSweep[] = previous
-    ? [...previous.warmupSweeps]
-    : [];
-  if (previous === undefined) {
-    for (let sweepIndex = 0; sweepIndex < warmups; sweepIndex += 1) {
-      warmupSweeps.push(await runSweep('warmup', sweepIndex));
-    }
-  }
-  const sweeps: TraceOverheadSweep[] = previous ? [...previous.sweeps] : [];
+  const warmupSweeps: CanvasTraceDiagnosticSweep[] = [];
   for (
-    let sweepIndex = previous?.repetitions ?? 0;
-    sweepIndex < repetitions;
+    let sweepIndex = 0;
+    sweepIndex < CANVAS_TRACE_DIAGNOSTIC_POLICY.warmupSweeps;
+    sweepIndex += 1
+  ) {
+    warmupSweeps.push(await runSweep('warmup', sweepIndex));
+  }
+  const sweeps: CanvasTraceDiagnosticSweep[] = [];
+  for (
+    let sweepIndex = 0;
+    sweepIndex < CANVAS_TRACE_DIAGNOSTIC_POLICY.measuredSweeps;
     sweepIndex += 1
   ) {
     sweeps.push(await runSweep('measured', sweepIndex));
   }
   const pairs = sweeps.flatMap((sweep) => sweep.pairs);
-
-  const off = summarizeDurations(pairs.map((value) => value.off.durationMs));
-  const light = summarizeDurations(
-    pairs.map((value) => value.light.durationMs),
-  );
-  const pairedRegression = pairedP95RegressionPercent(pairs);
-  const ci95 = bootstrapAdjacentSuperblockP95ConfidenceInterval(sweeps, {
-    seed: options.bootstrapSeed,
-    resamples: bootstrapResamples,
-  });
   const hasAllocations = pairs.every(
     (value) =>
       value.off.allocations !== null && value.light.allocations !== null,
   );
   const allocations = hasAllocations
     ? {
-        off: summarizeDurations(pairs.map((value) => value.off.allocations!)),
-        light: summarizeDurations(
+        off: summarizeCanvasTraceDiagnosticDurations(
+          pairs.map((value) => value.off.allocations!),
+        ),
+        light: summarizeCanvasTraceDiagnosticDurations(
           pairs.map((value) => value.light.allocations!),
         ),
       }
     : null;
 
   return deepFreeze({
-    policyVersion: TRACE_OVERHEAD_POLICY_VERSION,
-    repetitions,
-    warmups,
-    bootstrapResamples,
-    bootstrapSeed: options.bootstrapSeed,
-    stabilizerConfigured: options.beforeObservation !== undefined,
-    teardownConfigured: options.afterObservation !== undefined,
+    policyVersion: CANVAS_TRACE_DIAGNOSTIC_POLICY.policyVersion,
+    timingScope: CANVAS_TRACE_DIAGNOSTIC_POLICY.timingScope,
+    measuredSweepCount: CANVAS_TRACE_DIAGNOSTIC_POLICY.measuredSweeps,
+    warmupSweepCount: CANVAS_TRACE_DIAGNOSTIC_POLICY.warmupSweeps,
+    bootstrapResamples: CANVAS_TRACE_DIAGNOSTIC_POLICY.bootstrapResamples,
     caseIds: [...caseIds],
     warmupSweeps,
     sweeps,
-    off,
-    light,
-    paired: { p95RegressionPercent: pairedRegression, ci95 },
+    off: summarizeCanvasTraceDiagnosticDurations(
+      pairs.map((value) => value.off.durationMs),
+    ),
+    light: summarizeCanvasTraceDiagnosticDurations(
+      pairs.map((value) => value.light.durationMs),
+    ),
+    marginalP95RegressionPercent: marginalP95RegressionPercent(pairs),
+    adjacentSuperblockBootstrapCi95:
+      bootstrapAdjacentCanvasTraceDiagnosticP95ConfidenceInterval(sweeps, {
+        seed: CANVAS_TRACE_DIAGNOSTIC_POLICY.bootstrapSeed,
+        resamples: CANVAS_TRACE_DIAGNOSTIC_POLICY.bootstrapResamples,
+      }),
     allocations,
     profiler: {
       encodedBytes: pairs.reduce(
@@ -857,62 +693,4 @@ async function measureTraceOverheadHarness<CaseId extends string = string>(
       ),
     },
   });
-}
-
-export function runTraceOverheadHarness<CaseId extends string = string>(
-  options: RunTraceOverheadHarnessOptions<CaseId>,
-): Promise<TraceOverheadHarnessResult> {
-  return measureTraceOverheadHarness(options);
-}
-
-export function extendTraceOverheadHarness<CaseId extends string = string>(
-  previous: TraceOverheadHarnessResult,
-  options: RunTraceOverheadHarnessOptions<CaseId>,
-): Promise<TraceOverheadHarnessResult> {
-  return measureTraceOverheadHarness(options, previous);
-}
-
-export async function runBoundedTraceOverheadGate<Result>(
-  options: RunBoundedTraceOverheadGateOptions<Result>,
-): Promise<BoundedTraceOverheadGateResult<Result>> {
-  const counts = options.repetitionCounts;
-  if (!Array.isArray(counts) || counts.length === 0) {
-    throw new TypeError('repetition counts must be a non-empty array');
-  }
-  if (counts.length > MAX_RETRY_STEPS) {
-    throw new TypeError(
-      `repetition counts must contain at most ${MAX_RETRY_STEPS} steps`,
-    );
-  }
-  let previous = 0;
-  for (const count of counts) {
-    requirePositiveInteger(count, 'repetition count');
-    if (count % 2 !== 0) {
-      throw new TypeError('repetition counts must contain only even integers');
-    }
-    if (count <= previous) {
-      throw new TypeError('repetition counts must be strictly increasing');
-    }
-    previous = count;
-  }
-  if (typeof options.measure !== 'function') {
-    throw new TypeError('measure must be a function');
-  }
-
-  const history: TraceOverheadRetryHistoryEntry[] = [];
-  for (let index = 0; index < counts.length; index += 1) {
-    const repetitions = counts[index]!;
-    const measurement = await options.measure(repetitions);
-    const ci95 = validateConfidenceInterval(measurement.ci95);
-    const status = classifyTraceOverheadGate(ci95, options.gatePercent);
-    history.push({ repetitions, status, ci95: { ...ci95 } });
-    if (status !== 'inconclusive' || index === counts.length - 1) {
-      return deepFreeze({
-        status,
-        result: measurement.result,
-        retryHistory: history,
-      });
-    }
-  }
-  throw new Error('bounded overhead gate exhausted without a result');
 }
