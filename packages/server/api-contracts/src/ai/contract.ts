@@ -139,7 +139,6 @@ export const OpenAgentRunInputSchema = z
   .object({
     model: z.string().min(1),
     prompt: z.string().trim().min(1),
-    workingDirectory: z.string().min(1),
   })
   .strict()
 

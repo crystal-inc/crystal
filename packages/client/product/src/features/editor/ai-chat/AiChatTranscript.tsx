@@ -48,6 +48,13 @@ export function AiChatTranscript({
                 className='rounded-lg border border-border-subtle px-3 py-2 text-title text-foreground'
               >
                 <div>{item.label}</div>
+                <div className='text-foreground-secondary'>
+                  {item.status === 'in-progress'
+                    ? 'In progress'
+                    : item.status === 'completed'
+                      ? 'Completed'
+                      : 'Failed'}
+                </div>
                 {item.childNodeIds.map((nodeId) => (
                   <button
                     key={nodeId}

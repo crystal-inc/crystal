@@ -66,6 +66,7 @@ import {
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
+import { useLiveAgentRun } from '@/features/ai-agent/useLiveAgentRun';
 import { useEditorTransientStateReset } from '@/features/editor/lifecycle/useEditorTransientStateReset';
 
 interface PrimaryLayoutProps {
@@ -221,6 +222,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     liveDraftDependencies(),
     activeTask?.id ?? null,
   );
+  const liveAgentRun = useLiveAgentRun(activeTask?.id ?? null);
   useEditorTransientStateReset({
     resetDraft: liveDraft.reset,
     resetWorkspace: workSpace.reset,
@@ -228,6 +230,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   });
   const removeTask = (taskId: string) => {
     liveDraft.cancelOwnedBy(taskId);
+    liveAgentRun.cancelOwnedBy(taskId);
     workSpace.removeTask(taskId);
   };
   const ownedWorkSpace = { ...workSpace, removeTask };
@@ -410,6 +413,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               onRecordPrompt={(content) =>
                                 workSpace.recordPrompt(activeTask.id, content)
                               }
+                              agentRun={liveAgentRun}
                               draft={draft}
                             />
                           ) : (
