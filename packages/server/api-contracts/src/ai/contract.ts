@@ -31,6 +31,7 @@ export const AgentNodeSchema = z
     capabilities: z
       .object({
         directInput: z.boolean(),
+        targetedStop: z.boolean(),
       })
       .strict(),
   })

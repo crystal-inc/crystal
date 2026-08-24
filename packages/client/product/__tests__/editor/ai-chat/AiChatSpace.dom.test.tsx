@@ -104,9 +104,268 @@ function LiveRunHarness({ run }: Readonly<{ run: LiveAgentRun }>) {
   );
 }
 
+function RemountingLiveRunHarness({ run }: Readonly<{ run: LiveAgentRun }>) {
+  const state = useSyncExternalStore(run.subscribe, run.getState);
+  const [visible, setVisible] = useState(true);
+  return (
+    <>
+      <button type='button' onClick={() => setVisible((current) => !current)}>
+        Toggle chat
+      </button>
+      {visible ? (
+        <AiChatSpace
+          task={{ ...INITIAL_TASK, messages: [] }}
+          availableModels={AVAILABLE_MODELS}
+          onSelectModel={vi.fn()}
+          onRecordPrompt={vi.fn()}
+          agentRun={{ state, start: run.start, reset: run.reset }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 afterEach(cleanup);
 
 describe('AiChatSpace', () => {
+  it('navigates a recursive tree and lists only nonterminal direct children', async () => {
+    const user = userEvent.setup();
+    let finishTree!: () => void;
+    const treeMayFinish = new Promise<void>((resolve) => {
+      finishTree = resolve;
+    });
+    const run = createLiveAgentRun({
+      transport: {
+        async openRun() {
+          return {
+            async *[Symbol.asyncIterator]() {
+              yield { kind: 'run.opened', runId: 'run-tree', rootNodeId: 'root' };
+              for (const streamedNode of [
+                { id: 'root', parentId: null, label: 'Main agent', status: 'running' },
+                { id: 'child', parentId: 'root', label: 'Researcher', status: 'running' },
+                { id: 'completed-child', parentId: 'root', label: 'Finished reviewer', status: 'completed' },
+                { id: 'grandchild', parentId: 'child', label: 'Deep inspector', status: 'running' },
+              ] as const) {
+                yield {
+                  kind: 'agent.discovered',
+                  runId: 'run-tree',
+                  node: {
+                    ...streamedNode,
+                    capabilities: { directInput: false, targetedStop: false },
+                  },
+                };
+              }
+              yield {
+                kind: 'transcript.upserted',
+                runId: 'run-tree',
+                nodeId: 'root',
+                turnId: 'turn-root',
+                phase: 'final',
+                item: {
+                  kind: 'delegation',
+                  id: 'root-delegation',
+                  childNodeIds: ['child', 'completed-child'],
+                  label: 'Root delegations',
+                  status: 'in-progress',
+                },
+              };
+              yield {
+                kind: 'transcript.upserted',
+                runId: 'run-tree',
+                nodeId: 'child',
+                turnId: 'turn-child',
+                phase: 'final',
+                item: {
+                  kind: 'delegation',
+                  id: 'child-delegation',
+                  childNodeIds: ['grandchild'],
+                  label: 'Nested delegation',
+                  status: 'in-progress',
+                },
+              };
+              await treeMayFinish;
+              for (const nodeId of ['grandchild', 'child', 'root'] as const) {
+                yield {
+                  kind: 'node.status.changed',
+                  runId: 'run-tree',
+                  nodeId,
+                  status: 'completed',
+                };
+              }
+              yield { kind: 'run.terminal', runId: 'run-tree', outcome: 'completed' };
+            },
+          };
+        },
+      },
+    });
+    render(<LiveRunHarness run={run} />);
+
+    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Delegate deeply');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    const rootActive = await screen.findByRole('list', { name: 'Active agents' });
+    expect(within(rootActive).getByRole('button', { name: 'Open active agent Researcher' })).toBeTruthy();
+    expect(within(rootActive).queryByText('Finished reviewer')).toBeNull();
+    expect(within(rootActive).queryByText('Deep inspector')).toBeNull();
+
+    await user.click(within(rootActive).getByRole('button', { name: 'Open active agent Researcher' }));
+    expect(screen.getByRole('button', { name: 'Back to Main agent' })).toBeTruthy();
+    const nestedActive = screen.getByRole('list', { name: 'Active agents' });
+    expect(within(nestedActive).getByRole('button', { name: 'Open active agent Deep inspector' })).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Stop Researcher' }).disabled,
+    ).toBe(true);
+
+    finishTree();
+    await waitFor(() =>
+      expect(screen.queryByRole('list', { name: 'Active agents' })).toBeNull(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Back to Main agent' }));
+    expect(screen.getByRole('button', { name: 'Open Finished reviewer' })).toBeTruthy();
+  });
+
+  it('keeps consuming descendant work while the chat panel is hidden and remounted', async () => {
+    const user = userEvent.setup();
+    let publishChild!: () => void;
+    const childMayPublish = new Promise<void>((resolve) => {
+      publishChild = resolve;
+    });
+    let finishRun!: () => void;
+    const runMayFinish = new Promise<void>((resolve) => {
+      finishRun = resolve;
+    });
+    let transportSignal!: AbortSignal;
+    const run = createLiveAgentRun({
+      transport: {
+        async openRun(_input, signal) {
+          transportSignal = signal;
+          return {
+            async *[Symbol.asyncIterator]() {
+              yield { kind: 'run.opened', runId: 'run-hidden', rootNodeId: 'root' };
+              yield {
+                kind: 'agent.discovered',
+                runId: 'run-hidden',
+                node: {
+                  id: 'root',
+                  parentId: null,
+                  label: 'Main agent',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                },
+              };
+              await childMayPublish;
+              yield {
+                kind: 'agent.discovered',
+                runId: 'run-hidden',
+                node: {
+                  id: 'child',
+                  parentId: 'root',
+                  label: 'Background child',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                },
+              };
+              yield {
+                kind: 'transcript.upserted',
+                runId: 'run-hidden',
+                nodeId: 'root',
+                turnId: 'turn-root',
+                phase: 'final',
+                item: {
+                  kind: 'delegation',
+                  id: 'delegation-hidden',
+                  childNodeIds: ['child'],
+                  label: 'Background delegation',
+                  status: 'in-progress',
+                },
+              };
+              await runMayFinish;
+              for (const nodeId of ['child', 'root'] as const) {
+                yield {
+                  kind: 'node.status.changed',
+                  runId: 'run-hidden',
+                  nodeId,
+                  status: 'completed',
+                };
+              }
+              yield { kind: 'run.terminal', runId: 'run-hidden', outcome: 'completed' };
+            },
+          };
+        },
+      },
+    });
+    render(<RemountingLiveRunHarness run={run} />);
+
+    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Keep running');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Toggle chat' }));
+    publishChild();
+    await waitFor(() => expect(run.getState()).toMatchObject({
+      kind: 'running',
+      projection: { nodes: { child: { parentId: 'root' } } },
+    }));
+
+    expect(transportSignal.aborted).toBe(false);
+    await user.click(screen.getByRole('button', { name: 'Toggle chat' }));
+    expect(await screen.findByRole('button', { name: 'Open active agent Background child' })).toBeTruthy();
+    finishRun();
+  });
+
+  it('sends Stop only for the selected node when its adapter exposes targeted control', async () => {
+    const user = userEvent.setup();
+    const stop = vi.fn(() => true);
+    render(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-stop',
+              rootNodeId: 'root',
+              diagnostics: [],
+              nodes: {
+                root: {
+                  id: 'root',
+                  parentId: null,
+                  label: 'Main agent',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: true },
+                  transcript: [{
+                    kind: 'delegation',
+                    id: 'delegation-stop',
+                    childNodeIds: ['child'],
+                    label: 'Delegated work',
+                    status: 'in-progress',
+                  }],
+                },
+                child: {
+                  id: 'child',
+                  parentId: 'root',
+                  label: 'Researcher',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: true },
+                  transcript: [],
+                },
+              },
+            },
+          },
+          start: vi.fn(() => false),
+          reset: vi.fn(),
+          stop,
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Open Researcher' }));
+    await user.click(screen.getByRole('button', { name: 'Stop Researcher' }));
+
+    expect(stop).toHaveBeenCalledExactlyOnceWith('child');
+  });
+
   it('opens one streamed native child in the existing pane and preserves the root draft', async () => {
     const user = userEvent.setup();
     let completeChild!: () => void;
@@ -124,7 +383,7 @@ describe('AiChatSpace', () => {
             parentId: null,
             label: 'Main agent',
             status: 'running',
-            capabilities: { directInput: true },
+            capabilities: { directInput: true, targetedStop: false },
           },
         };
         yield {
@@ -148,7 +407,7 @@ describe('AiChatSpace', () => {
             parentId: 'node-root',
             label: 'Researcher',
             status: 'running',
-            capabilities: { directInput: false },
+            capabilities: { directInput: false, targetedStop: false },
           },
         };
         yield {
@@ -210,6 +469,13 @@ describe('AiChatSpace', () => {
           runId: 'run-1',
           nodeId: 'node-child',
           turnId: 'turn-child',
+          outcome: 'completed',
+        };
+        yield {
+          kind: 'turn.terminal',
+          runId: 'run-1',
+          nodeId: 'node-root',
+          turnId: 'turn-root',
           outcome: 'completed',
         };
         yield {
@@ -365,7 +631,7 @@ describe('AiChatSpace', () => {
                   parentId: null,
                   label: 'Main agent',
                   status: 'running',
-                  capabilities: { directInput: true },
+                  capabilities: { directInput: true, targetedStop: false },
                 },
               };
             },

@@ -4,9 +4,11 @@ import { Select } from '@repo/ui-kit/inputs/Select';
 import { ArrowLeft } from '@repo/ui-kit/icons';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { LiveAgentRunState } from '@/features/ai-agent/liveAgentRun';
+import { isAgentNodeTerminal } from '@/features/ai-agent/agentRunProjection';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
+import { ActiveAgentList } from './ActiveAgentList';
 
 export interface AiChatSpaceProps {
   task: AiTask;
@@ -17,6 +19,7 @@ export interface AiChatSpaceProps {
     state: LiveAgentRunState;
     start(prompt: string, model: string): boolean;
     reset(): void;
+    stop?(nodeId: string): boolean;
   }> | undefined;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
@@ -81,7 +84,14 @@ export function AiChatSpace({
   const parentNode = selectedNode?.parentId
     ? projection?.nodes[selectedNode.parentId]
     : undefined;
-  const childSelected = parentNode !== undefined;
+  const childSelected = selectedNode?.parentId != null;
+  const activeChildren = selectedNode
+    ? Object.values(projection?.nodes ?? {}).filter(
+        (node) =>
+          node.parentId === selectedNode.id &&
+          !isAgentNodeTerminal(node.status),
+      )
+    : [];
   const runStarted = agentRun !== undefined && agentRun.state.kind !== 'idle';
   const modelSelectionDisabled =
     availableModels.length === 0 ||
@@ -124,20 +134,39 @@ export function AiChatSpace({
         endRef={bottomRef}
       />
       <div className='shrink-0 px-3 pb-3 pt-2'>
-        {parentNode ? (
-          <button
-            type='button'
-            className='mb-2 flex items-center gap-1 text-title text-foreground-secondary'
-            aria-label={`Back to ${parentNode.label}`}
-            onClick={() =>
-              setSelectedNodeId(
-                parentNode.id === projection?.rootNodeId ? null : parentNode.id,
-              )
-            }
-          >
-            <ArrowLeft aria-hidden='true' size={14} />
-            {parentNode.label}
-          </button>
+        {selectedNode ? (
+          <div className='mb-2 flex items-center justify-between gap-2'>
+            {parentNode ? (
+              <button
+                type='button'
+                className='flex items-center gap-1 text-title text-foreground-secondary'
+                aria-label={`Back to ${parentNode.label}`}
+                onClick={() =>
+                  setSelectedNodeId(
+                    parentNode.id === projection?.rootNodeId
+                      ? null
+                      : parentNode.id,
+                  )
+                }
+              >
+                <ArrowLeft aria-hidden='true' size={14} />
+                {parentNode.label}
+              </button>
+            ) : (
+              <span />
+            )}
+            <button
+              type='button'
+              className='text-label text-foreground-secondary disabled:opacity-50'
+              aria-label={`Stop ${selectedNode.label}`}
+              disabled={
+                !selectedNode.capabilities.targetedStop || agentRun?.stop === undefined
+              }
+              onClick={() => agentRun?.stop?.(selectedNode.id)}
+            >
+              Stop
+            </button>
+          </div>
         ) : null}
         {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
             reference live, so the status UI would ship to production even though it
@@ -188,6 +217,10 @@ export function AiChatSpace({
           disabled={draftSubmissionDisabled || childSelected}
           sendDisabled={runStarted}
           autoFocus
+        />
+        <ActiveAgentList
+          children={activeChildren}
+          onOpenNode={setSelectedNodeId}
         />
       </div>
     </div>
