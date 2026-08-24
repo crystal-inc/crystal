@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
+import type { AgentModelSummary } from '@repo/api-contracts';
+import { Select } from '@repo/ui-kit/inputs/Select';
 import { getClientHost } from '@/platform/clientHostRegistry';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
-import type { AiTask } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
@@ -9,6 +11,8 @@ import { attachmentFromLocalFile, mergeAttachments } from './attachmentModel';
 
 export interface AiChatSpaceProps {
   task: AiTask;
+  availableModels: readonly AgentModelSummary[];
+  onSelectModel(model: string): void;
   onRecordPrompt(
     content: string,
     attachments: readonly AiAttachmentRef[],
@@ -24,13 +28,19 @@ export interface AiChatSpaceProps {
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
-    start(prompt: string): boolean;
+    start(prompt: string, model: string): boolean;
     finish(): void;
     cancel(): void;
   }>;
 }
 
-export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
+export function AiChatSpace({
+  task,
+  availableModels,
+  onSelectModel,
+  onRecordPrompt,
+  draft,
+}: AiChatSpaceProps) {
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>(
     [],
@@ -39,6 +49,11 @@ export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
   const drafting = draft?.state.kind === 'drafting';
   const ready = draft?.state.kind === 'ready';
   const pickLocalFiles = getClientHost().files.pickLocalFiles;
+  const modelSelectionDisabled =
+    availableModels.length === 0 ||
+    task.messages.length > 0 ||
+    drafting ||
+    ready;
 
   const handleAddAttachments = async () => {
     if (!pickLocalFiles) return;
@@ -57,7 +72,7 @@ export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
   };
 
   const handleSubmit = (content: string) => {
-    const accepted = draft?.start(content) ?? true;
+    const accepted = draft?.start(content, task.selectedModel) ?? true;
     if (!accepted) return;
     onRecordPrompt(content, attachments);
     setValue('');
@@ -84,6 +99,19 @@ export function AiChatSpace({ task, onRecordPrompt, draft }: AiChatSpaceProps) {
             />
           </div>
         ) : null}
+        <div className='pb-2'>
+          <Select
+            aria-label='AI model'
+            value={task.selectedModel}
+            onChange={onSelectModel}
+            options={availableModels.map((model) => ({
+              value: model.id,
+              label: model.displayName,
+            }))}
+            disabled={modelSelectionDisabled}
+            className='w-40'
+          />
+        </div>
         <AiChatInput
           id='editor-ai-chat-composer'
           value={value}

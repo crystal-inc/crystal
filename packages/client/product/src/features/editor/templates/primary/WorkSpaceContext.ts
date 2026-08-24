@@ -1,19 +1,13 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
+import type { AgentModelSummary } from '@repo/api-contracts';
 import { generateId } from '@repo/shared';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
-
-export interface AiChatMessage {
-  readonly id: string;
-  readonly role: 'user' | 'assistant';
-  readonly content: string;
-  readonly attachments: ReadonlyArray<AiAttachmentRef>;
-}
-
-export interface AiTask {
-  readonly id: string;
-  readonly title: string;
-  readonly messages: ReadonlyArray<AiChatMessage>;
-}
+import {
+  createAiTask,
+  selectAiTaskModel,
+  type AiChatMessage,
+  type AiTask,
+} from '@/features/ai-agent/domain/aiTask';
 
 /**
  * What the work space shows. Tokens has no surface dimension here: the aside
@@ -27,6 +21,7 @@ export interface WorkSpaceValue {
   readonly open: boolean;
   readonly view: WorkSpaceView;
   readonly tasks: ReadonlyArray<AiTask>;
+  readonly canCreateTask: boolean;
   createTask(): void;
   createTaskFromPrompt(content: string): void;
   selectTask(taskId: string): void;
@@ -34,6 +29,7 @@ export interface WorkSpaceValue {
   showTokens(): void;
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
+  selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string): void;
   recordPrompt(
     taskId: string,
@@ -44,6 +40,7 @@ export interface WorkSpaceValue {
 
 interface WorkSpacePanelControls {
   readonly open: boolean;
+  readonly availableModels: readonly AgentModelSummary[];
   toggle(): void;
 }
 
@@ -52,6 +49,7 @@ export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
 export function useWorkSpaceValue({
   open,
   toggle,
+  availableModels,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
   const [view, setView] = useState<WorkSpaceView>({ kind: 'tokens' });
@@ -62,16 +60,17 @@ export function useWorkSpaceValue({
 
   const openNewTask = useCallback(
     (messages: ReadonlyArray<AiChatMessage>) => {
-      const task: AiTask = {
+      const task = createAiTask({
         id: `task-${generateId()}`,
-        title: 'Untitled task',
-        messages,
-      };
-      setTasks((current) => [task, ...current]);
-      setView({ kind: 'chat', taskId: task.id });
+        availableModels,
+      });
+      if (task === null) return;
+      const startedTask: AiTask = { ...task, messages };
+      setTasks((current) => [startedTask, ...current]);
+      setView({ kind: 'chat', taskId: startedTask.id });
       ensureOpen();
     },
-    [ensureOpen],
+    [availableModels, ensureOpen],
   );
 
   const createTask = useCallback(() => {
@@ -140,6 +139,19 @@ export function useWorkSpaceValue({
     [tasks],
   );
 
+  const selectTaskModel = useCallback(
+    (taskId: string, model: string) => {
+      setTasks((current) =>
+        current.map((task) =>
+          task.id === taskId
+            ? selectAiTaskModel(task, model, availableModels)
+            : task,
+        ),
+      );
+    },
+    [availableModels],
+  );
+
   const removeTask = useCallback(
     (taskId: string) => {
       const index = tasks.findIndex((task) => task.id === taskId);
@@ -191,12 +203,14 @@ export function useWorkSpaceValue({
       open,
       view,
       tasks,
+      canCreateTask: availableModels.length > 0,
       createTask,
       createTaskFromPrompt,
       selectTask,
       showTokens,
       renameTask,
       duplicateTask,
+      selectTaskModel,
       removeTask,
       recordPrompt,
     }),
@@ -204,12 +218,14 @@ export function useWorkSpaceValue({
       open,
       view,
       tasks,
+      availableModels.length,
       createTask,
       createTaskFromPrompt,
       selectTask,
       showTokens,
       renameTask,
       duplicateTask,
+      selectTaskModel,
       removeTask,
       recordPrompt,
     ],

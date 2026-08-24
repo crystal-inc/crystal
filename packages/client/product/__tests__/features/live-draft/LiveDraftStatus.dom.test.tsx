@@ -21,8 +21,9 @@ const ready = (committing: boolean): LiveDraftStateV1 => ({
   candidate: CANDIDATE,
   projection: {
     runId: 'run-1',
+    candidateId: 'cand-1',
     revision: 3,
-    sourceHash: `sha256:${'3'.repeat(64)}`,
+    revisionDigest: `sha256:${'3'.repeat(64)}`,
   },
   committing,
 });

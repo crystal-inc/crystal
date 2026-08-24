@@ -49,17 +49,19 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('WorkspaceDoc', () => {
-  it('writes exactly schema version 4 for a fresh workspace', async () => {
+  it('writes exactly schema version 5 for a fresh workspace', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: 'fresh-schema-version',
     });
 
-    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(4);
+    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(5);
     await doc.destroy();
   });
 
   it('persists only the canonical Token, Theme, and Theme Group vocabulary', async () => {
-    const doc = await WorkspaceTesting.open({ workspaceId: 'canonical-token-roots' });
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'canonical-token-roots',
+    });
     try {
       doc.tokenStore.addSet({ id: 'brand', name: 'Brand', tokens: {} });
       const tokenId = parseTokenId('brand-color');
@@ -99,8 +101,12 @@ describe('WorkspaceDoc', () => {
         expect(doc.ydoc.share.has(legacyRoot)).toBe(false);
       }
 
-      const tokenSet = doc.ydoc.getMap<Y.Map<unknown>>('tokenSets').get('brand')!;
-      const token = (tokenSet.get('tokens') as Y.Map<Y.Map<unknown>>).get(tokenId)!;
+      const tokenSet = doc.ydoc
+        .getMap<Y.Map<unknown>>('tokenSets')
+        .get('brand')!;
+      const token = (tokenSet.get('tokens') as Y.Map<Y.Map<unknown>>).get(
+        tokenId,
+      )!;
       expect(tokenSet.has('variables')).toBe(false);
       expect(token.has('scopes')).toBe(false);
 
@@ -118,7 +124,9 @@ describe('WorkspaceDoc', () => {
         .get('scheme')!;
       expect(tokenThemeGroup.get('themeIds')).toEqual(['dark']);
       expect(tokenThemeGroup.has('modeIds')).toBe(false);
-      expect(doc.ydoc.getMap<string>('activeThemes').get('scheme')).toBe('dark');
+      expect(doc.ydoc.getMap<string>('activeThemes').get('scheme')).toBe(
+        'dark',
+      );
     } finally {
       await doc.destroy();
     }
@@ -126,6 +134,7 @@ describe('WorkspaceDoc', () => {
 
   it.each([
     ['missing', undefined],
+    ['superseded', 4],
     ['different', 99],
   ] as const)(
     'rejects a %s schema version without changing persisted state',
@@ -151,7 +160,7 @@ describe('WorkspaceDoc', () => {
 
   it('rejects legacy Token roots even when they forge the current version', async () => {
     const source = new Y.Doc();
-    source.getMap<unknown>('meta').set('storeVersion', 4);
+    source.getMap<unknown>('meta').set('storeVersion', 5);
     source.getMap<unknown>('pluginData').set('schemaVersion', 1);
     source.getMap<unknown>('sets').set('legacy', true);
     const diagnostic = await WorkspaceTesting.inspectUpdateGate(

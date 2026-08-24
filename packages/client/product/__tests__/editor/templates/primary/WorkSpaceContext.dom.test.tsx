@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { useWorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
+import type { AgentModelSummary } from '@repo/api-contracts';
 
 const ATTACHMENT: AiAttachmentRef = {
   id: 'attachment-hero',
@@ -12,11 +13,17 @@ const ATTACHMENT: AiAttachmentRef = {
   kind: 'image',
 };
 
-function Harness() {
+const MODELS: readonly AgentModelSummary[] = [
+  { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
+  { id: 'claude-opus', displayName: 'Claude Opus' },
+];
+
+function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] }) {
   const [open, setOpen] = useState(false);
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
+    availableModels: models,
   });
   const activeTaskId = value.view.kind === 'chat' ? value.view.taskId : null;
   const activeTask =
@@ -40,6 +47,12 @@ function Harness() {
       </output>
       <output aria-label='Latest attachment name'>
         {activeTask?.messages.at(-1)?.attachments.at(-1)?.name ?? ''}
+      </output>
+      <output aria-label='Selected model'>
+        {activeTask?.selectedModel ?? ''}
+      </output>
+      <output aria-label='Task models'>
+        {value.tasks.map((task) => task.selectedModel).join(',')}
       </output>
       <button type='button' onClick={value.createTask}>
         New task
@@ -70,6 +83,38 @@ function Harness() {
         }}
       >
         Send
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (activeTask) value.selectTaskModel(activeTask.id, 'claude-opus');
+        }}
+      >
+        Select Opus
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (activeTask) value.selectTaskModel(activeTask.id, 'claude-sonnet');
+        }}
+      >
+        Select Sonnet
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (activeTask) value.selectTaskModel(activeTask.id, 'missing-model');
+        }}
+      >
+        Select unavailable
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (activeTask) value.duplicateTask(activeTask.id);
+        }}
+      >
+        Duplicate active
       </button>
       <button
         type='button'
@@ -135,5 +180,45 @@ describe('useWorkSpaceValue', () => {
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('false');
+  });
+
+  it('defaults to the first available model, permits only an available pre-message change, and duplicates it', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    expect(screen.getByLabelText('Selected model').textContent).toBe(
+      'claude-sonnet',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Select unavailable' }));
+    expect(screen.getByLabelText('Selected model').textContent).toBe(
+      'claude-sonnet',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Select Opus' }));
+    expect(screen.getByLabelText('Selected model').textContent).toBe(
+      'claude-opus',
+    );
+    await user.click(screen.getByRole('button', { name: 'Duplicate active' }));
+    expect(screen.getByLabelText('Task models').textContent).toBe(
+      'claude-opus,claude-opus',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Select Sonnet' }));
+    expect(screen.getByLabelText('Selected model').textContent).toBe(
+      'claude-opus',
+    );
+  });
+
+  it('does not create a task when no model is available', async () => {
+    const user = userEvent.setup();
+    render(<Harness models={[]} />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
+    expect(screen.getByLabelText('Task models').textContent).toBe('');
   });
 });
