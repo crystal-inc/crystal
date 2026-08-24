@@ -32,6 +32,7 @@ export function useLiveDraft(
   finish: () => void;
   cancel: () => void;
   cancelOwnedBy: (taskId: string) => void;
+  reset: () => Promise<void>;
 }> {
   const [run] = useState<LiveDraftRunV1>(() =>
     createLiveDraftRun(dependencies),
@@ -69,6 +70,11 @@ export function useLiveDraft(
     },
     [run],
   );
+  const reset = useCallback(async () => {
+    await run.reset();
+    ownerTaskIdRef.current = null;
+    setOwnerTaskId(null);
+  }, [run]);
 
   return {
     state: ownerTaskId === taskId ? runState : ({ kind: 'idle' } as const),
@@ -76,5 +82,6 @@ export function useLiveDraft(
     finish,
     cancel,
     cancelOwnedBy,
+    reset,
   };
 }

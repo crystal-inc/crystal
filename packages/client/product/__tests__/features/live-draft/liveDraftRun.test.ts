@@ -1651,7 +1651,7 @@ describe('useLiveDraft run', () => {
     expect(harness.localScene.size().ghosts).toBe(0);
   });
 
-  it('says it is committing, and refuses a cancel, once the applier is running', async () => {
+  it('refuses cancellation and keeps reset pending until the active commit settles', async () => {
     const pending = deferred<readonly string[]>();
     const projected = revision({ revision: 1 });
     const harness = await createHarness({
@@ -1694,10 +1694,18 @@ describe('useLiveDraft run', () => {
       committing: true,
     });
 
-    pending.resolve(['applied-root']);
+    let resetSettled = false;
+    const reset = harness.run.reset().then(() => {
+      resetSettled = true;
+    });
     await settle();
+    expect(resetSettled).toBe(false);
 
-    // The cancel changed nothing: the document was written, so the run says so.
+    pending.resolve(['applied-root']);
+    await reset;
+
+    // Neither cancellation nor reset interrupted the write: reset only settles once the run can no
+    // longer mutate the document behind the next scenario.
     expect(harness.run.getState()).toEqual({
       kind: 'kept',
       rootIds: ['applied-root'],
