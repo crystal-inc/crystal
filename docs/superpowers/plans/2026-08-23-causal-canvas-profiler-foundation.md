@@ -414,8 +414,8 @@ profiler.interrupted-session
 
 - Modify: `packages/client/product/scripts/assert-production-dev-boundaries.ts`
 - Modify: `packages/client/product/__tests__/platform/productionBundleTargets.architecture.test.ts`
-- Create: `packages/renderer/src/render-core/trace/traceOverheadHarness.ts`
-- Create: `packages/renderer/__tests__/render-core/trace/traceOverheadHarness.test.ts`
+- Create: `packages/renderer/src/render-core/trace/canvasTraceDiagnosticHarness.ts`
+- Create: `packages/renderer/__tests__/render-core/trace/canvasTraceDiagnosticHarness.test.ts`
 - Create: `packages/renderer/src/render-core/trace/recorderCoreOverheadGate.ts`
 - Create: `packages/renderer/__tests__/render-core/trace/recorderCoreOverheadGate.test.ts`
 - Modify: `packages/renderer/src/render-core/trace/index.ts`

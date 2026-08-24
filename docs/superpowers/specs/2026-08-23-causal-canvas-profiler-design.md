@@ -621,10 +621,12 @@ ring bound. The result explicitly excludes session lifecycle, long-session
 eviction/GC, relative reference-scene overhead, and end-to-end application
 overhead.
 
-### Canvas end-to-end diagnostic
+### Canvas trace diagnostic
 
 The complete existing 12-scene `BENCH_SCENES`/`buildBenchScene` workload remains
-an unchanged heavy diagnostic with timing scope `inner-scene-build-v1`. It runs
+an unchanged heavy diagnostic implemented by the dedicated
+`canvasTraceDiagnosticHarness` module with timing scope
+`inner-scene-build-v1`. It runs
 one fixed eight-sweep pilot, preserves adjacent crossover pairs as four raw
 superblocks, reports `independentUnitCount`, exact bytes/drops, and labels its
 existing ratio as a marginal p95 regression from a paired crossover design. It

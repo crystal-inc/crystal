@@ -50,6 +50,7 @@ const expectedForbiddenMarkers = [
   'CAUSAL_PROFILER_CANVAS_DIAGNOSTIC_RESULT',
   'causalProfilerFoundation.bench.test.ts',
   'causalProfilerCanvasDiagnostic.bench.test.ts',
+  'packages/renderer/src/render-core/trace/canvasTraceDiagnosticHarness.ts',
   'Continuous profile recording',
   'continuous profile',
   'continuous recording unavailable in this host',
