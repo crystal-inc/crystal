@@ -95,6 +95,14 @@ function deferred<T>() {
 function deferredFontSource() {
   const entered = deferred<void>();
   const release = deferred<void>();
+  const canonicalListeners = new Set<
+    (entry: {
+      family: string;
+      weight: number;
+      italic: boolean;
+      digest: CandidateResourceDigestV1;
+    }) => void
+  >();
   const source = {
     ensureResident: async () => {
       entered.resolve(undefined);
@@ -105,9 +113,24 @@ function deferredFontSource() {
         ? { digest, buffer: REAL_FONT_BYTES.buffer }
         : null,
     findCanonicalDigest: () => FONT_DIGEST,
-    subscribeCanonicalRegistrations: () => () => {},
+    subscribeCanonicalRegistrations: (
+      listener: (entry: {
+        family: string;
+        weight: number;
+        italic: boolean;
+        digest: CandidateResourceDigestV1;
+      }) => void,
+    ) => {
+      canonicalListeners.add(listener);
+      return () => canonicalListeners.delete(listener);
+    },
   };
-  return { entered, release, source: createCandidateResourcePreparer(source) };
+  return {
+    entered,
+    release,
+    source: createCandidateResourcePreparer(source),
+    listenerCount: () => canonicalListeners.size,
+  };
 }
 
 function rotatingFontPreparer() {
@@ -485,6 +508,7 @@ describe('LocalScene draft projection', () => {
       expect(secondScene.size().ghosts).toBe(0);
       expect(firstPage.sceneGraph.getAllNodes().size).toBe(0);
       expect(secondPage.sceneGraph.getAllNodes().size).toBe(0);
+      expect(blocked.listenerCount()).toBe(0);
     } finally {
       await firstDoc.destroy();
       await secondDoc.destroy();
@@ -572,6 +596,7 @@ describe('LocalScene draft projection', () => {
         expect.arrayContaining(['draft:root', 'draft:latest-child']),
       );
       expect(localScene.getNode('draft:first-child')).toBeUndefined();
+      expect(blocked.listenerCount()).toBe(1);
     } finally {
       await doc.destroy();
     }
