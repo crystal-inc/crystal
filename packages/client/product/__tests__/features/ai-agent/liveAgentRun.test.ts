@@ -190,6 +190,61 @@ describe('createLiveAgentRun', () => {
     });
   });
 
+  it('ignores a delayed terminal from a superseded turn after the node reopens', async () => {
+    const turnTerminal = (
+      turnId: string,
+      outcome: 'completed' | 'interrupted',
+    ): AgentRunEvent => ({
+      kind: 'turn.terminal',
+      runId: 'run-1',
+      nodeId: 'root',
+      turnId,
+      outcome,
+    });
+    const events: readonly AgentRunEvent[] = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
+      node('root', null),
+      {
+        kind: 'transcript.upserted',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-a',
+        phase: 'final',
+        item: { kind: 'message', id: 'turn-a', role: 'assistant', content: 'A' },
+      },
+      turnTerminal('turn-a', 'completed'),
+      {
+        kind: 'node.status.changed',
+        runId: 'run-1',
+        nodeId: 'root',
+        status: 'running',
+      },
+      {
+        kind: 'transcript.upserted',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-b',
+        phase: 'final',
+        item: { kind: 'message', id: 'turn-b', role: 'assistant', content: 'B' },
+      },
+      turnTerminal('turn-a', 'completed'),
+      { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
+      turnTerminal('turn-b', 'interrupted'),
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Continue in a new turn', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'terminal',
+      outcome: 'completed',
+      projection: { nodes: { root: { status: 'interrupted' } } },
+    });
+  });
+
   it('waits for a delegated child that is discovered after run.terminal', async () => {
     const events: readonly AgentRunEvent[] = [
       { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
@@ -246,6 +301,33 @@ describe('createLiveAgentRun', () => {
     });
   });
 
+  it('waits for a missing ancestor of an already discovered descendant', async () => {
+    const events: readonly AgentRunEvent[] = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
+      node('root', null, 'completed'),
+      node('grandchild', 'child', 'completed'),
+      { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
+      node('child', 'root', 'completed'),
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Reconcile the missing parent', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'terminal',
+      projection: {
+        nodes: {
+          root: { parentId: null, status: 'completed' },
+          child: { parentId: 'root', status: 'completed' },
+          grandchild: { parentId: 'child', status: 'completed' },
+        },
+      },
+    });
+  });
+
   it('keeps the terminal state when a provider sends a later additive diagnostic', async () => {
     const openRun = vi.fn(async () => ({
       async *[Symbol.asyncIterator]() {
@@ -285,6 +367,67 @@ describe('createLiveAgentRun', () => {
       { model: 'claude-sonnet', prompt: 'Inspect the toolbar' },
       expect.any(AbortSignal),
     );
+  });
+
+  it('sends a provider-neutral Stop command only for a safe running node', async () => {
+    let finishRun!: () => void;
+    const runMayFinish = new Promise<void>((resolve) => {
+      finishRun = resolve;
+    });
+    const stopNode = vi.fn(async () => true);
+    const run = createLiveAgentRun({
+      transport: {
+        stopNode,
+        async openRun() {
+          return {
+            async *[Symbol.asyncIterator]() {
+              yield { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' };
+              yield node('root', null);
+              yield {
+                kind: 'agent.discovered',
+                runId: 'run-1',
+                node: {
+                  id: 'child',
+                  parentId: 'root',
+                  label: 'Child',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: true },
+                },
+              };
+              await runMayFinish;
+              yield {
+                kind: 'node.status.changed',
+                runId: 'run-1',
+                nodeId: 'child',
+                status: 'completed',
+              };
+              yield {
+                kind: 'node.status.changed',
+                runId: 'run-1',
+                nodeId: 'root',
+                status: 'completed',
+              };
+              yield { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' };
+            },
+          };
+        },
+      },
+    });
+
+    run.start('Stop only the child', 'claude-sonnet');
+    await settle();
+
+    await expect(run.stop('root')).resolves.toBe(false);
+    await expect(run.stop('child')).resolves.toBe(true);
+    expect(stopNode).toHaveBeenCalledExactlyOnceWith({
+      runId: 'run-1',
+      nodeId: 'child',
+    });
+
+    finishRun();
+    await settle();
+    await expect(run.stop('child')).resolves.toBe(false);
+    expect(stopNode).toHaveBeenCalledOnce();
   });
 
   it('fails a stream that ends without run.terminal', async () => {

@@ -3,6 +3,7 @@ import {
   AgentModelSummarySchema,
   AgentRunEventSchema,
   OpenAgentRunInputSchema,
+  StopAgentNodeInputSchema,
 } from './contract'
 
 describe('public agent model summary', () => {
@@ -103,6 +104,10 @@ describe('public live agent run stream', () => {
       prompt: 'Inspect the toolbar',
       workingDirectory: '/client-controlled-path',
     }).success).toBe(false)
+    expect(StopAgentNodeInputSchema.parse({
+      runId: 'run-1',
+      nodeId: 'node-child',
+    })).toEqual({ runId: 'run-1', nodeId: 'node-child' })
   })
 
   it('does not expose provider identities or records', () => {
