@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { AgentModelSummarySchema } from './contract'
+import {
+  AgentModelSummarySchema,
+  AgentRunEventSchema,
+  OpenAgentRunInputSchema,
+} from './contract'
 
 describe('public agent model summary', () => {
   it('contains only the stable id and display name needed by the selector', () => {
@@ -15,6 +19,110 @@ describe('public agent model summary', () => {
       id: 'claude-sonnet',
       displayName: 'Claude Sonnet',
       provider: 'claude-code',
+    }).success).toBe(false)
+  })
+})
+
+describe('public live agent run stream', () => {
+  it('carries the complete provider-neutral root and child lifecycle', () => {
+    const events = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'node-root' },
+      {
+        kind: 'agent.discovered',
+        runId: 'run-1',
+        node: {
+          id: 'node-root',
+          parentId: null,
+          label: 'Main agent',
+          status: 'running',
+          capabilities: { directInput: true },
+        },
+      },
+      {
+        kind: 'agent.discovered',
+        runId: 'run-1',
+        node: {
+          id: 'node-child',
+          parentId: 'node-root',
+          label: 'Researcher',
+          status: 'pending',
+          capabilities: { directInput: false },
+        },
+      },
+      {
+        kind: 'node.status.changed',
+        runId: 'run-1',
+        nodeId: 'node-child',
+        status: 'running',
+      },
+      {
+        kind: 'transcript.upserted',
+        runId: 'run-1',
+        nodeId: 'node-root',
+        turnId: 'turn-root',
+        phase: 'final',
+        item: {
+          kind: 'delegation',
+          id: 'item-delegation',
+          childNodeIds: ['node-child'],
+          label: 'Delegated to Researcher',
+          status: 'completed',
+        },
+      },
+      {
+        kind: 'turn.terminal',
+        runId: 'run-1',
+        nodeId: 'node-child',
+        turnId: 'turn-child',
+        outcome: 'completed',
+      },
+      {
+        kind: 'run.terminal',
+        runId: 'run-1',
+        outcome: 'completed',
+      },
+      {
+        kind: 'diagnostic',
+        runId: 'run-1',
+        level: 'warning',
+        code: 'CHILD_OUTPUT_DELAYED',
+        message: 'A child event arrived late',
+      },
+    ] as const
+
+    expect(events.map((event) => AgentRunEventSchema.parse(event))).toEqual(events)
+    expect(OpenAgentRunInputSchema.parse({
+      model: 'claude-sonnet',
+      prompt: 'Inspect the toolbar',
+      workingDirectory: '/workspace',
+    })).toEqual({
+      model: 'claude-sonnet',
+      prompt: 'Inspect the toolbar',
+      workingDirectory: '/workspace',
+    })
+  })
+
+  it('does not expose provider identities or records', () => {
+    expect(AgentRunEventSchema.safeParse({
+      kind: 'agent.discovered',
+      runId: 'run-1',
+      node: {
+        id: 'node-child',
+        parentId: 'node-root',
+        label: 'Researcher',
+        status: 'running',
+        capabilities: { directInput: false },
+        providerThreadId: 'thread-provider-private',
+      },
+    }).success).toBe(false)
+
+    expect(AgentRunEventSchema.safeParse({
+      kind: 'diagnostic',
+      runId: 'run-1',
+      level: 'warning',
+      code: 'SAFE_CODE',
+      message: 'Safe summary',
+      rawProviderRecord: { token: 'secret' },
     }).success).toBe(false)
   })
 })
