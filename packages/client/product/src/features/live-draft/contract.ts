@@ -31,8 +31,8 @@ import { z } from 'zod';
  * than a restatement — but the gateway rebuilds each event explicitly anyway, so the drop is visible
  * in code and not a property of a zod default.
  *
- * Candidate and revision payloads are checked for PRESENCE and nothing else, and those are two
- * separate decisions:
+ * Revision payloads are checked for PRESENCE and nothing else, and those are two separate
+ * decisions:
  *
  * Their SHAPES are not second-guessed here because the applier owns them — `parseCandidateOperations`
  * and the resource-bundle decoder in `@repo/workspace` validate them where they are used, and a
@@ -40,7 +40,7 @@ import { z } from 'zod';
  * would have accepted.
  *
  * Their PRESENCE is this boundary's job, and requiring it does not violate the subset rule: the
- * server guarantees operations, snapshot and resources on every candidate and revision, plus
+ * server guarantees operations, snapshot and resources on every revision, plus
  * diagnostics on every revision. `z.unknown()` cannot express that — verified against this repo's
  * zod (3.25.76), an object key holding `z.unknown()` parses when the key is absent — hence
  * `z.custom`. The test is `!== undefined` rather than `!= null`, because `null` is a legitimate
@@ -68,6 +68,9 @@ const DraftViewEventBaseSchema = z.discriminatedUnion('kind', [
     sourceHash: z
       .string()
       .regex(/^sha256:[a-f0-9]{64}$/, 'expected a sha256 digest'),
+    revisionDigest: z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/, 'expected a sha256 digest'),
     rootIds: z.array(z.string()).min(1),
     operations: requiredOpaquePayload(),
     snapshot: requiredOpaquePayload(),
@@ -75,12 +78,13 @@ const DraftViewEventBaseSchema = z.discriminatedUnion('kind', [
     diagnostics: requiredOpaquePayload(),
   }),
   z.object({
-    kind: z.literal('candidate'),
+    kind: z.literal('candidate-ready'),
+    runId: z.string(),
     candidateId: z.string(),
-    rootIds: z.array(z.string()),
-    operations: requiredOpaquePayload(),
-    snapshot: requiredOpaquePayload(),
-    resources: requiredOpaquePayload(),
+    revision: z.number().int().positive().safe(),
+    revisionDigest: z
+      .string()
+      .regex(/^sha256:[a-f0-9]{64}$/, 'expected a sha256 digest'),
   }),
   z.object({
     kind: z.literal('failed'),
@@ -110,11 +114,20 @@ export type CandidateRevisionV1 = Readonly<{
   revision: number;
   baseRevision: number | null;
   sourceHash: string;
+  revisionDigest: string;
   rootIds: readonly string[];
   operations: unknown;
   snapshot: unknown;
   resources: unknown;
   diagnostics: unknown;
+}>;
+
+export type CandidateReadyV1 = Readonly<{
+  kind: 'candidate-ready';
+  runId: string;
+  candidateId: string;
+  revision: number;
+  revisionDigest: string;
 }>;
 
 /**
@@ -132,14 +145,7 @@ export type DraftViewEventV1 =
     }>
   | Readonly<{ kind: 'section-complete'; sectionId: string }>
   | CandidateRevisionV1
-  | Readonly<{
-      kind: 'candidate';
-      candidateId: string;
-      rootIds: readonly string[];
-      operations: unknown;
-      snapshot: unknown;
-      resources: unknown;
-    }>
+  | CandidateReadyV1
   | Readonly<{ kind: 'failed' }>;
 
 /**

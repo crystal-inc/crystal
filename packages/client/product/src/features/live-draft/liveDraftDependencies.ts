@@ -13,7 +13,7 @@ import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { editorPreviewFontSource } from '@/features/workspace-preview/generation/previewFontSource';
-import { applyDraftCandidate } from './applyDraftCandidate';
+import { applyPreparedDraftCandidate } from './applyDraftCandidate';
 import { createCandidateResourcePreparer } from './candidateResourcePreparer';
 import { createDraftGateway } from './draftGateway';
 import { createLocalSceneDraftProjection } from './localSceneDraftProjection';
@@ -80,13 +80,12 @@ function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
       subscribeTarget: subscribeDraftTarget,
       resourcePreparer,
     }),
-    applyCandidate: ({ doc, page, candidate, placement, preparedResources }) =>
-      applyDraftCandidate({
+    applyCandidate: ({ doc, page, preparedCandidate, expectedRevision }) =>
+      applyPreparedDraftCandidate({
         doc,
         page,
-        candidate,
-        placement,
-        preparedResources,
+        preparedCandidate,
+        expectedRevision,
       }),
     select: (rootIds) =>
       useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds)),

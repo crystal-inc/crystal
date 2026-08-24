@@ -1,5 +1,6 @@
 export {
   applyDraftCandidate,
+  applyPreparedDraftCandidate,
   prepareDraftCandidate,
   type DraftCandidatePayloadV1,
   type PreparedDraftCandidateV1,
@@ -21,6 +22,7 @@ export {
   type DraftSlotSpecV1,
 } from './draftSlots';
 export {
+  type CandidateReadyV1,
   type CandidateRevisionV1,
   type DraftGatewayV1,
   type DraftTransportV1,

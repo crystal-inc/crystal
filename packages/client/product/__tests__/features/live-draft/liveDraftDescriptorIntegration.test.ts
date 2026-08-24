@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { buildTextDocFragment, scanDocFonts } from '@repo/engine/nodes';
+import {
+  buildTextDocFragment,
+  scanDocFonts,
+  textFragmentToPmJson,
+} from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { createTestNode } from '@repo/engine/testing';
 import {
@@ -8,13 +12,14 @@ import {
   BUNDLED_INTER_ITALIC_DIGEST,
   BUNDLED_INTER_UPRIGHT_DIGEST,
   createCandidateResourceManifest,
+  prepareCandidateRevisionPayload,
   type CandidateResourceDigestV1,
 } from '@repo/engine/serialization';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { WorkspaceDoc, nodeForestToCandidateOperations } from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
-  applyDraftCandidate,
+  applyPreparedDraftCandidate,
   createCandidateResourcePreparer,
   createDraftGateway,
   createLiveDraftRun,
@@ -23,6 +28,7 @@ import {
   type DraftTransportV1,
   type PreparedCandidateResourcesV1,
 } from '@/features/live-draft';
+import type { PreparedDraftCandidateV1 } from '@/features/live-draft/applyDraftCandidate';
 import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
 import { renderWorkspacePreviewJob } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
 import { sha256Bytes } from '@repo/shared';
@@ -110,6 +116,17 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   throw new Error('Timed out waiting for live draft state');
 }
 
+interface TextJsonNode {
+  readonly text?: string;
+  readonly content?: readonly TextJsonNode[];
+}
+
+function textContent(node: TextJsonNode): string {
+  return (
+    node.text ?? node.content?.map((child) => textContent(child)).join('') ?? ''
+  );
+}
+
 describe('descriptor-backed live draft vertical', () => {
   it('streams cumulative revisions and keeps the final one through one two-body run context', async () => {
     const doc = await WorkspaceTesting.open({
@@ -146,7 +163,7 @@ describe('descriptor-backed live draft vertical', () => {
         subscribeCanonicalRegistrations: () => () => {},
       });
       let prepared: PreparedCandidateResourcesV1 | null = null;
-      let appliedPrepared: PreparedCandidateResourcesV1 | null = null;
+      let appliedPreparedCandidate: PreparedDraftCandidateV1 | null = null;
       const disposals: ReturnType<typeof vi.fn>[] = [];
       const materializations: ReturnType<typeof vi.fn>[] = [];
       const materializedManifestIds: string[][] = [];
@@ -221,21 +238,30 @@ describe('descriptor-backed live draft vertical', () => {
           [700, 'italic'],
         ]),
       ];
-      const revisions = revisionOperations.map((operations, index) => ({
-        kind: 'candidate-revision' as const,
-        runId: 'run-1',
-        candidateId: 'candidate-1',
-        revision: index + 1,
-        baseRevision: index === 0 ? null : index,
-        sourceHash: `sha256:${String(index + 5).repeat(64)}`,
-        rootIds: operations.flatMap((operation) =>
-          operation.kind === 'insertNode' ? [operation.node.id] : [],
-        ),
-        operations,
-        snapshot: { schemaVersion: 4 as const, nodes: [], rootIds: [] },
-        resources: revisionManifests[index]!,
-        diagnostics: [],
-      }));
+      const revisions = revisionOperations.map((operations, index) => {
+        const preparedPayload = prepareCandidateRevisionPayload({
+          rootIds: operations.flatMap((operation) =>
+            operation.kind === 'insertNode' ? [operation.node.id] : [],
+          ),
+          operations,
+          snapshot: { schemaVersion: 4 as const, nodes: [], rootIds: [] },
+          resources: revisionManifests[index]!,
+        });
+        return {
+          kind: 'candidate-revision' as const,
+          runId: 'run-1',
+          candidateId: 'candidate-1',
+          revision: index + 1,
+          baseRevision: index === 0 ? null : index,
+          sourceHash: `sha256:${String(index + 5).repeat(64)}`,
+          revisionDigest: preparedPayload.revisionDigest,
+          ...preparedPayload.payload,
+          diagnostics: [],
+        };
+      });
+      expect(new Set(revisions.map(({ revisionDigest }) => revisionDigest)).size).toBe(
+        3,
+      );
       const finalRevision = revisions.at(-1)!;
       const revisionContinues = revisions.map(() => {
         let release!: () => void;
@@ -256,12 +282,11 @@ describe('descriptor-backed live draft vertical', () => {
               await revisionContinues[index]!.promise;
             }
             yield {
-              kind: 'candidate',
+              kind: 'candidate-ready',
+              runId: finalRevision.runId,
               candidateId: 'candidate-1',
-              rootIds: finalRevision.rootIds,
-              operations: finalRevision.operations,
-              snapshot: finalRevision.snapshot,
-              resources: revisionManifests.at(-1)!,
+              revision: finalRevision.revision,
+              revisionDigest: finalRevision.revisionDigest,
             };
           })(),
       };
@@ -277,8 +302,8 @@ describe('descriptor-backed live draft vertical', () => {
         getCommitTarget: () => ({ doc, page }),
         getSlotPlacement: () => ({ x: 700, y: 0, width: 960 }),
         applyCandidate: (input) => {
-          appliedPrepared = input.preparedResources;
-          return applyDraftCandidate(input);
+          appliedPreparedCandidate = input.preparedCandidate;
+          return applyPreparedDraftCandidate(input);
         },
         select: () => {},
         focus: () => {},
@@ -381,6 +406,37 @@ describe('descriptor-backed live draft vertical', () => {
 
       run.finish();
       await waitFor(() => run.getState().kind === 'kept');
+      expect([...page.sceneGraph.getAllNodes().keys()].sort()).toEqual([
+        'draft:body',
+        'draft:footer',
+        'draft:header',
+      ]);
+      expect(
+        finalRevision.rootIds.map((id) => {
+          const node = page.sceneGraph.getNode(id)!;
+          return {
+            id,
+            name: node.name,
+            text: textContent(textFragmentToPmJson(node.components.text!.doc)),
+          };
+        }),
+      ).toEqual([
+        {
+          id: 'draft:header',
+          name: 'Header regular italic',
+          text: 'Header regular italic',
+        },
+        {
+          id: 'draft:body',
+          name: 'Body bold',
+          text: 'Body bold',
+        },
+        {
+          id: 'draft:footer',
+          name: 'Footer bold italic',
+          text: 'Footer bold italic',
+        },
+      ]);
       expect(
         page.sceneGraph.getNode('draft:footer')?.components.transform.x,
       ).toBe(700);
@@ -433,12 +489,67 @@ describe('descriptor-backed live draft vertical', () => {
       expect(
         [...persistedFonts.values()].every(({ bytes }) => bytes === undefined),
       ).toBe(true);
-      expect(appliedPrepared).toBe(prepared);
+      expect(appliedPreparedCandidate).not.toBeNull();
+      expect(appliedPreparedCandidate!.resources).toBe(
+        materializations.at(-1)!.mock.results[0]!.value,
+      );
       expect(disposals).toHaveLength(3);
       expect(disposals.map((dispose) => dispose.mock.calls.length)).toEqual([
         1, 1, 1,
       ]);
       expect(localScene.size().ghosts).toBe(0);
+
+      const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
+        doc.captureSnapshot(),
+      );
+      try {
+        const reopenedPage = reopened.getPages()[0]!;
+        expect(
+          [...reopenedPage.sceneGraph.getAllNodes().keys()].sort(),
+        ).toEqual(['draft:body', 'draft:footer', 'draft:header']);
+        expect(scanDocFonts(reopenedPage.sceneGraph)).toEqual([
+          { family: 'Inter', weight: 400, italic: true },
+          { family: 'Inter', weight: 700, italic: false },
+          { family: 'Inter', weight: 700, italic: true },
+        ]);
+        expect(
+          reopened.getFonts().map(({ family, weight, italic, bytes }) => ({
+            family,
+            weight,
+            italic,
+            digest: `sha256:${sha256Bytes(bytes)}`,
+          })),
+        ).toEqual([
+          {
+            family: 'Inter',
+            weight: 400,
+            italic: false,
+            digest: BUNDLED_INTER_UPRIGHT_DIGEST,
+          },
+          {
+            family: 'Inter',
+            weight: 400,
+            italic: true,
+            digest: BUNDLED_INTER_ITALIC_DIGEST,
+          },
+          {
+            family: 'Inter',
+            weight: 700,
+            italic: false,
+            digest: BUNDLED_INTER_UPRIGHT_DIGEST,
+          },
+          {
+            family: 'Inter',
+            weight: 700,
+            italic: true,
+            digest: BUNDLED_INTER_ITALIC_DIGEST,
+          },
+        ]);
+        await collectPreviewResources(reopened, reopenedPage, fallback);
+        expect(fallback.ensureResident).not.toHaveBeenCalled();
+      } finally {
+        await reopened.destroy();
+      }
 
       const registerFont = vi.fn();
       const applyDeltas = vi.fn((_delta: ArrayBuffer) => 0);

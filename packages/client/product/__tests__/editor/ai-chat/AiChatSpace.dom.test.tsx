@@ -191,11 +191,7 @@ describe('AiChatSpace', () => {
 
   it('offers only available models and changes the selection before work begins', async () => {
     const user = userEvent.setup();
-    render(
-      <Harness
-        initialTask={{ ...INITIAL_TASK, messages: [] }}
-      />,
-    );
+    render(<Harness initialTask={{ ...INITIAL_TASK, messages: [] }} />);
 
     const modelSelect = screen.getByRole('combobox', { name: 'AI model' });
     expect(modelSelect.textContent).toContain('Claude Sonnet');
@@ -251,8 +247,9 @@ describe('AiChatSpace', () => {
       },
       projection: {
         runId: 'run-1',
+        candidateId: 'cand-1',
         revision: 1,
-        sourceHash: `sha256:${'1'.repeat(64)}`,
+        revisionDigest: `sha256:${'1'.repeat(64)}`,
       },
       committing: false,
     };
