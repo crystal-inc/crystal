@@ -3,6 +3,7 @@ import { createPublishedCapability } from '@/shared/capability/createPublishedCa
 
 interface EditorTransientStateResetActions {
   resetDraft(): Promise<void>;
+  resetAgentRun(): void;
   resetWorkspace(): void;
   resetPanel(): void;
 }
@@ -25,6 +26,7 @@ export async function resetCurrentEditorTransientState(): Promise<void> {
 
 export function useEditorTransientStateReset({
   resetDraft,
+  resetAgentRun,
   resetWorkspace,
   resetPanel,
 }: EditorTransientStateResetActions): void {
@@ -32,6 +34,7 @@ export function useEditorTransientStateReset({
     current.publish({
       async reset() {
         await resetDraft();
+        resetAgentRun();
         resetWorkspace();
         resetPanel();
       },

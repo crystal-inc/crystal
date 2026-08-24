@@ -44,6 +44,7 @@ export interface LiveAgentRun {
   getState(): LiveAgentRunState;
   subscribe(listener: () => void): () => void;
   start(prompt: string, model: string): boolean;
+  reset(): void;
   dispose(): void;
 }
 
@@ -155,6 +156,12 @@ export function createLiveAgentRun(
     for (const listener of [...listeners]) listener();
   };
 
+  const reset = (): void => {
+    activeController?.abort();
+    activeController = null;
+    setState(IDLE);
+  };
+
   const consume = async (
     request: OpenAgentRunInput,
     controller: AbortController,
@@ -215,10 +222,7 @@ export function createLiveAgentRun(
       activeController = controller;
       return true;
     },
-    dispose() {
-      activeController?.abort();
-      activeController = null;
-      setState(IDLE);
-    },
+    reset,
+    dispose: reset,
   };
 }

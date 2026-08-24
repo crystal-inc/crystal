@@ -68,4 +68,23 @@ describe('createLiveAgentRun', () => {
       projection: { runId: 'run-1' },
     });
   });
+
+  it('can reset a failed run before starting another attempt', async () => {
+    const openRun = vi.fn(async () => ({
+      async *[Symbol.asyncIterator]() {
+        yield { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root-1' };
+      },
+    }));
+    const run = createLiveAgentRun({ transport: { openRun } });
+
+    expect(run.start('First attempt', 'claude-sonnet')).toBe(true);
+    await settle();
+    expect(run.getState().kind).toBe('failed');
+
+    run.reset();
+
+    expect(run.getState().kind).toBe('idle');
+    expect(run.start('Second attempt', 'claude-sonnet')).toBe(true);
+    expect(openRun).toHaveBeenCalledTimes(2);
+  });
 });

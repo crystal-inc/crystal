@@ -16,6 +16,7 @@ export interface AiChatSpaceProps {
   readonly agentRun: Readonly<{
     state: LiveAgentRunState;
     start(prompt: string, model: string): boolean;
+    reset(): void;
   }> | undefined;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
@@ -81,7 +82,7 @@ export function AiChatSpace({
       ? draft.start(content, task.selectedModel)
       : (agentRun?.start(content, task.selectedModel) ?? true);
     if (!accepted) return;
-    if (draft || !agentRun) onRecordPrompt(content);
+    onRecordPrompt(content);
     setValue('');
     requestAnimationFrame(() => {
       bottomRef.current?.scrollIntoView?.({ block: 'end' });
@@ -123,6 +124,21 @@ export function AiChatSpace({
               onFinish={draft.finish}
               onCancel={draft.cancel}
             />
+          </div>
+        ) : null}
+        {agentRun?.state.kind === 'failed' ? (
+          <div
+            role='alert'
+            className='mb-2 flex items-center justify-between gap-2 rounded-md bg-app-control-hover px-3 py-2 text-title text-foreground-secondary'
+          >
+            <span>Agent run failed</span>
+            <button
+              type='button'
+              className='text-foreground underline'
+              onClick={agentRun.reset}
+            >
+              Try again
+            </button>
           </div>
         ) : null}
         <div className='pb-2'>

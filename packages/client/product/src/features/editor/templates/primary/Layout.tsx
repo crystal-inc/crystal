@@ -225,6 +225,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const liveAgentRun = useLiveAgentRun(activeTask?.id ?? null);
   useEditorTransientStateReset({
     resetDraft: liveDraft.reset,
+    resetAgentRun: liveAgentRun.reset,
     resetWorkspace: workSpace.reset,
     resetPanel: workSpacePanel.actions.reset,
   });
