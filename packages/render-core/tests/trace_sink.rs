@@ -4,15 +4,22 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use render_core::trace::generated_schema_v2::{
-    TRACE_ACTION_VERIFY, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
-    TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_NATIVE_WATCHDOG, TRACE_PRODUCER_TS,
-    TRACE_REASON_HEARTBEAT_MISSING, TRACE_REASON_UNSUPPORTED_CAPABILITY,
+    TRACE_ACTION_DROP, TRACE_ACTION_VERIFY, TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH,
+    TRACE_PRIORITY_PERFORMANCE, TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_NATIVE_WATCHDOG,
+    TRACE_PRODUCER_TS, TRACE_REASON_HEARTBEAT_MISSING, TRACE_REASON_RECORDS_DROPPED,
+    TRACE_REASON_SINK_DEGRADED, TRACE_REASON_UNSUPPORTED_CAPABILITY,
     TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_INCIDENT_START,
-    TRACE_RECORD_KIND_INCIDENT_STOP, TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_SITE_CATALOG,
-    TRACE_SUBJECT_GPU, TRACE_SUBJECT_PRESENT, TRACE_SUBJECT_PROFILER, TRACE_SUBJECT_QUEUE,
-    TRACE_SUBJECT_TRANSPORT, TRACE_V2_MAGIC, TRACE_V2_MAX_CAUSE_REFS,
-    TRACE_V2_MAX_JSON_SAFE_INTEGER, TRACE_V2_MAX_SUBJECT_SAMPLES,
+    TRACE_RECORD_KIND_INCIDENT_STOP, TRACE_RECORD_KIND_PROFILER_HEALTH,
+    TRACE_RECORD_KIND_RECORDS_DROPPED, TRACE_SITE_CATALOG, TRACE_SUBJECT_GPU,
+    TRACE_SUBJECT_PRESENT, TRACE_SUBJECT_PROFILER, TRACE_SUBJECT_QUEUE, TRACE_SUBJECT_TRANSPORT,
+    TRACE_V2_MAGIC, TRACE_V2_MAX_CAUSE_REFS, TRACE_V2_MAX_JSON_SAFE_INTEGER,
+    TRACE_V2_MAX_SUBJECT_SAMPLES,
 };
+
+const TRACE_SITE_RECORDER_DROP: u16 = 14;
+const TRACE_SITE_RUNTIME_ENCODE_DEGRADED: u16 = 15;
+const TRACE_SITE_RUNTIME_FULL_DEGRADED: u16 = 16;
+const TRACE_SITE_RUNTIME_CLOSED_DEGRADED: u16 = 17;
 use render_core::trace::{
     DrainTraceSink, NativeTraceRuntime, NativeTraceWatchdog, NumericSample, TraceBatch,
     TraceBatchError, TraceClock, TraceRecord, TraceRecorderConfig, TraceRef, TraceSink,
@@ -731,6 +738,283 @@ fn closed_handoff_retains_evidence_and_counts_exact_sink_loss() {
     assert_eq!(runtime.snapshot().records.len(), 1);
     assert_eq!(runtime.sink_losses().closed, 1);
     assert_eq!(runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 8), 1);
+}
+
+#[test]
+fn recorder_rejection_and_priority_eviction_persist_exact_loss_records() {
+    let record_bytes = TraceRecord::native_bytes();
+    let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+    let mut runtime = NativeTraceRuntime::new(
+        TraceRecorderConfig {
+            light_max_bytes: record_bytes * 2,
+            incident_max_bytes: record_bytes * 2,
+            ..TraceRecorderConfig::default()
+        },
+        sink.clone(),
+    );
+
+    assert_eq!(
+        runtime
+            .record(TraceRecord::new(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_PERFORMANCE,
+                21,
+            ))
+            .unwrap()
+            .producer_seq,
+        1,
+    );
+    assert_eq!(
+        runtime
+            .record(TraceRecord::new(
+                TRACE_RECORD_KIND_PROFILER_HEALTH,
+                TRACE_PRIORITY_HEALTH,
+                22,
+            ))
+            .unwrap()
+            .producer_seq,
+        2,
+    );
+    assert_eq!(
+        runtime
+            .record(TraceRecord::new(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_CORRECTNESS,
+                23,
+            ))
+            .unwrap()
+            .producer_seq,
+        3,
+    );
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_CORRECTNESS,
+            24,
+        ))
+        .is_none());
+
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    let records = sink
+        .drain(64 * 1024)
+        .into_iter()
+        .flat_map(|batch| batch.decode().unwrap())
+        .collect::<Vec<_>>();
+    let losses = records
+        .iter()
+        .filter(|record| record.record_kind_id == TRACE_RECORD_KIND_RECORDS_DROPPED)
+        .collect::<Vec<_>>();
+    assert_eq!(losses.len(), 2);
+    assert_eq!(
+        losses
+            .iter()
+            .map(|record| {
+                (
+                    record.site_id,
+                    record.priority_id,
+                    record.scope_id,
+                    record.count,
+                    record.samples[0].score,
+                )
+            })
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                TRACE_SITE_RECORDER_DROP,
+                TRACE_PRIORITY_HEALTH,
+                21,
+                1,
+                i64::from(TRACE_PRIORITY_PERFORMANCE),
+            ),
+            (
+                TRACE_SITE_RECORDER_DROP,
+                TRACE_PRIORITY_HEALTH,
+                24,
+                1,
+                i64::from(TRACE_PRIORITY_CORRECTNESS),
+            ),
+        ],
+    );
+    assert!(losses.iter().all(|record| {
+        record.action_id == TRACE_ACTION_DROP
+            && record.reason_id == TRACE_REASON_RECORDS_DROPPED
+            && record.sample_count == 1
+    }));
+    assert_eq!(
+        records
+            .iter()
+            .map(|record| record.producer_seq)
+            .collect::<Vec<_>>(),
+        vec![2, 3, 4, 5],
+        "the rejected record must not consume producer sequence 4",
+    );
+}
+
+#[test]
+fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff() {
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Closed,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+    ]));
+    let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+    assert_eq!(
+        runtime
+            .record(TraceRecord::new(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_PERFORMANCE,
+                41,
+            ))
+            .unwrap()
+            .producer_seq,
+        1,
+    );
+
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+    assert_eq!(runtime.snapshot().records.len(), 1);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
+    assert_eq!(runtime.snapshot().records.len(), 1);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert!(runtime.snapshot().records.is_empty());
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+
+    let attempts = sink.attempts();
+    assert_eq!(attempts.len(), 7);
+    assert_eq!(attempts[0], attempts[1]);
+    assert_eq!(attempts[1], attempts[2]);
+    assert_eq!(attempts[3], attempts[4]);
+    let reports = attempts[3..]
+        .iter()
+        .map(|batch| batch.decode().unwrap()[0])
+        .collect::<Vec<_>>();
+    assert_eq!(reports[0].producer_seq, 2);
+    assert_eq!(reports[1], reports[0]);
+    assert_eq!(reports[2].producer_seq, 3);
+    assert_eq!(reports[3].producer_seq, 4);
+    assert_eq!(
+        reports
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| *index != 1)
+            .map(|(_, record)| {
+                (
+                    record.site_id,
+                    record.priority_id,
+                    record.scope_id,
+                    record.count,
+                    record.samples[0].score,
+                )
+            })
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                TRACE_SITE_RUNTIME_FULL_DEGRADED,
+                TRACE_PRIORITY_HEALTH,
+                41,
+                1,
+                i64::from(TRACE_PRIORITY_PERFORMANCE),
+            ),
+            (
+                TRACE_SITE_RUNTIME_CLOSED_DEGRADED,
+                TRACE_PRIORITY_HEALTH,
+                41,
+                1,
+                i64::from(TRACE_PRIORITY_PERFORMANCE),
+            ),
+            (
+                TRACE_SITE_RUNTIME_FULL_DEGRADED,
+                TRACE_PRIORITY_HEALTH,
+                41,
+                1,
+                i64::from(TRACE_PRIORITY_HEALTH),
+            ),
+        ],
+    );
+    assert!(reports.iter().all(|record| {
+        record.record_kind_id == TRACE_RECORD_KIND_PROFILER_HEALTH
+            && record.reason_id == TRACE_REASON_SINK_DEGRADED
+    }));
+}
+
+#[test]
+fn producer_loss_journal_storage_is_fixed_and_one_update_is_constant_work() {
+    let record_bytes = TraceRecord::native_bytes();
+    let sink = Arc::new(DrainTraceSink::new(4, 16 * 1024));
+    let mut runtime = NativeTraceRuntime::new(
+        TraceRecorderConfig {
+            light_max_bytes: record_bytes,
+            incident_max_bytes: record_bytes,
+            ..TraceRecorderConfig::default()
+        },
+        sink,
+    );
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            51,
+        ))
+        .is_some());
+    let before = runtime.loss_journal_allocation_seam();
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            52,
+        ))
+        .is_none());
+    let after = runtime.loss_journal_allocation_seam();
+
+    assert_eq!(after.cumulative_ptr, before.cumulative_ptr);
+    assert_eq!(after.unreported_ptr, before.unreported_ptr);
+    assert_eq!(after.dirty_fifo_ptr, before.dirty_fifo_ptr);
+    assert_eq!(after.membership_ptr, before.membership_ptr);
+    assert_eq!(after.cumulative_len, before.cumulative_len);
+    assert_eq!(after.unreported_len, before.unreported_len);
+    assert_eq!(after.dirty_fifo_len, before.dirty_fifo_len);
+    assert_eq!(after.membership_len, before.membership_len);
+    assert_eq!(after.growth_count, 0);
+    assert!(after.last_update_touches <= 6, "{after:?}");
+    assert_eq!(after.pending_slot_capacity, 1);
+}
+
+#[test]
+fn watchdog_stop_waits_for_runtime_evidence_and_its_degradation_report() {
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ControllableSink::new(TraceSinkStatus::Full));
+    let mut runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock);
+    let control = runtime.control();
+    control.start_watchdog(71, 250).unwrap();
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            61,
+        ))
+        .is_some());
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+    assert_eq!(
+        control.stop_watchdog(71),
+        Err(render_core::trace::WatchdogError::SinkUnavailable),
+    );
+
+    sink.set(TraceSinkStatus::Accepted);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(
+        control.stop_watchdog(71),
+        Err(render_core::trace::WatchdogError::SinkUnavailable),
+    );
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(control.stop_watchdog(71), Ok(()));
 }
 
 #[test]

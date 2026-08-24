@@ -1749,6 +1749,102 @@ mod tests {
         assert_eq!(exhaustion_records, 2);
     }
 
+    #[test]
+    fn producer_loss_segments_above_u32_max_acknowledge_exactly_once() {
+        let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+        let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+        runtime.seed_recorder_loss_for_test(
+            TRACE_PRIORITY_PERFORMANCE,
+            91,
+            u64::from(u32::MAX) + 2,
+        );
+
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+        let records = sink
+            .drain(64 * 1024)
+            .into_iter()
+            .flat_map(|batch| batch.decode().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(records.len(), 2);
+        assert_eq!(
+            records
+                .iter()
+                .map(|record| (record.producer_seq, record.count))
+                .collect::<Vec<_>>(),
+            vec![(1, u32::MAX), (2, 2)],
+        );
+        assert!(records.iter().all(|record| {
+            record.record_kind_id == TRACE_RECORD_KIND_RECORDS_DROPPED
+                && record.priority_id == TRACE_PRIORITY_HEALTH
+                && record.site_id == 14
+                && record.scope_id == 91
+                && record.samples[0].score == i64::from(TRACE_PRIORITY_PERFORMANCE)
+        }));
+    }
+
+    #[test]
+    fn transient_encode_failure_persists_degradation_after_source_recovery() {
+        let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+        let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+        assert!(runtime
+            .record(TraceRecord::new(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_PERFORMANCE,
+                92,
+            ))
+            .is_some());
+        runtime.force_next_encode_error_for_test();
+
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+        assert_eq!(runtime.snapshot().records.len(), 1);
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+        let records = sink
+            .drain(64 * 1024)
+            .into_iter()
+            .flat_map(|batch| batch.decode().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].producer_seq, 1);
+        assert_eq!(records[1].producer_seq, 2);
+        assert_eq!(records[1].record_kind_id, TRACE_RECORD_KIND_PROFILER_HEALTH);
+        assert_eq!(records[1].reason_id, TRACE_REASON_SINK_DEGRADED);
+        assert_eq!(records[1].site_id, 15);
+        assert_eq!(records[1].scope_id, 92);
+        assert_eq!(records[1].count, 1);
+        assert_eq!(
+            records[1].samples[0].score,
+            i64::from(TRACE_PRIORITY_PERFORMANCE),
+        );
+    }
+
+    #[test]
+    fn watchdog_stop_above_u32_max_remains_retryable_until_final_loss_segment() {
+        let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+        let control =
+            NativeTraceControl::with_watchdog(sink.clone(), Arc::new(InstantTraceClock::default()));
+        control.start_watchdog(99, 250).unwrap();
+        {
+            let mut state = control.watchdog.state.lock().unwrap();
+            state.full_count = u64::from(u32::MAX) + 2;
+        }
+
+        assert_eq!(
+            control.stop_watchdog(99),
+            Err(WatchdogError::SinkUnavailable),
+        );
+        let first = sink.drain(64 * 1024)[0].decode().unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].count, u32::MAX);
+        assert_eq!(control.stop_watchdog(99), Ok(()));
+        let second = sink.drain(64 * 1024)[0].decode().unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].count, 2);
+        assert_eq!(second[0].producer_seq, first[0].producer_seq + 1);
+    }
+
     struct FullTestSink;
 
     impl TraceSink for FullTestSink {

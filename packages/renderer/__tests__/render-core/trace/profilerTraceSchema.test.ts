@@ -196,6 +196,42 @@ describe('profiler trace v2 schema', () => {
     expect(renderPresent.allowedReasons).toContain('broken-causal-lineage');
   });
 
+  it('pins additive native recorder and runtime loss sources', () => {
+    expect(
+      [14, 15, 16, 17].map((siteId) => TRACE_SITE_CATALOG.get(siteId)),
+    ).toEqual([
+      expect.objectContaining({
+        key: 'rust.profile.recorder-drop',
+        path: 'packages/render-core/src/trace/recorder.rs',
+        allowedReasons: ['records-dropped'],
+        allowedSubjects: ['profiler'],
+      }),
+      expect.objectContaining({
+        key: 'rust.profile.runtime-encode',
+        path: 'packages/render-core/src/trace/sink.rs',
+        allowedReasons: ['sink-degraded'],
+        allowedSubjects: ['transport'],
+      }),
+      expect.objectContaining({
+        key: 'rust.profile.runtime-full',
+        path: 'packages/render-core/src/trace/sink.rs',
+        allowedReasons: ['sink-degraded'],
+        allowedSubjects: ['transport'],
+      }),
+      expect.objectContaining({
+        key: 'rust.profile.runtime-closed',
+        path: 'packages/render-core/src/trace/sink.rs',
+        allowedReasons: ['sink-degraded'],
+        allowedSubjects: ['transport'],
+      }),
+    ]);
+    for (const siteId of [14, 15, 16, 17]) {
+      expect(TRACE_SITE_CATALOG.get(siteId)?.semanticDescription).toContain(
+        'samples[0].score is the affected priority ID',
+      );
+    }
+  });
+
   it('reports every stale artifact without writing either one', () => {
     const originals = generatedPaths.map((path) => ({
       path,
