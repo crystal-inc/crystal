@@ -120,10 +120,17 @@ codex/cry-194-multi-provider-runtime
 
 ### CRY-203
 
-- status: running
+- status: complete
 - base: 8159aaae9
-- tracker: In Progress (confirmed 2026-08-23)
-- dispatch: started
+- tracker: Done (updated 2026-08-24 after independent verification)
+- dispatch: complete
+- root commits: 59600393b, 78a0365d6
+- report commit: 61f2fd615
+- report: `.superpowers/ticket-driven/linear-parent-cry-200-manifest-7b545cb2-26f2-4ed-d6e7401059/reports/CRY-203.md`
+- implementer verification: Product+adapter 88/88; Engine 11/11 focused and 3866/3866 broad; Workspace 3/3 focused; typecheck/lint/build/boundaries PASS; Standards PASS; Spec PASS.
+- independent verification: Product 88/88 in `NODE_ENV=development`; Engine 11/11; Workspace 3/3 in `NODE_ENV=development`; Product/Engine/Workspace typecheck and lint PASS; root diff-check PASS.
+- measured SHA decision: exact two Inter bodies over seven repeats; synchronous median 28.766 ms vs WebCrypto 0.975 ms, identical digests; WebCrypto also enables cancellable waiting without late store publication.
+- preserved baseline: full Workspace has the same 7 unrelated failures; full Product has the same 2 environment WASM-fetch failures.
 
 ### CRY-204
 
