@@ -2,17 +2,22 @@ import type {
   AgentNode,
   AgentTranscriptItem,
   OpenAgentRunInput,
+  StopAgentNodeInput,
 } from '@repo/api-contracts';
 import { AgentRunEventSchema } from '@repo/api-contracts';
 import type { z } from 'zod';
 import { apiClient } from '@/shared/api/client';
-import { createAgentRunProjector } from './agentRunProjection';
+import {
+  createAgentRunProjector,
+  isAgentNodeTerminal,
+} from './agentRunProjection';
 
 export interface AgentRunTransport {
   openRun(
     input: OpenAgentRunInput,
     signal: AbortSignal,
   ): Promise<AsyncIterable<unknown>>;
+  stopNode?(input: StopAgentNodeInput): Promise<boolean>;
 }
 
 export interface AgentRunNodeProjection extends AgentNode {
@@ -44,6 +49,7 @@ export interface LiveAgentRun {
   getState(): LiveAgentRunState;
   subscribe(listener: () => void): () => void;
   start(prompt: string, model: string): boolean;
+  stop(nodeId: string): Promise<boolean>;
   reset(): void;
   dispose(): void;
 }
@@ -65,6 +71,7 @@ function unknownEventKind(error: z.ZodError): boolean {
 function rpcTransport(): AgentRunTransport {
   return {
     openRun: (input, signal) => apiClient.ai.openRun(input, { signal }),
+    stopNode: (input) => apiClient.ai.stopNode(input),
   };
 }
 
@@ -146,6 +153,26 @@ export function createLiveAgentRun(
       );
       activeController = controller;
       return true;
+    },
+    async stop(nodeId) {
+      if (state.kind !== 'running' || state.projection === null) return false;
+      const node = state.projection.nodes[nodeId];
+      if (
+        node === undefined ||
+        isAgentNodeTerminal(node.status) ||
+        !node.capabilities.targetedStop ||
+        transport.stopNode === undefined
+      ) {
+        return false;
+      }
+      try {
+        return await transport.stopNode({
+          runId: state.projection.runId,
+          nodeId,
+        });
+      } catch {
+        return false;
+      }
     },
     reset,
     dispose: reset,

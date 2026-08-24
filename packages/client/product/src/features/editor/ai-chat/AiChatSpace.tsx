@@ -19,7 +19,7 @@ export interface AiChatSpaceProps {
     state: LiveAgentRunState;
     start(prompt: string, model: string): boolean;
     reset(): void;
-    stop?(nodeId: string): boolean;
+    stop?(nodeId: string): boolean | Promise<boolean>;
   }> | undefined;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
@@ -160,7 +160,9 @@ export function AiChatSpace({
               className='text-label text-foreground-secondary disabled:opacity-50'
               aria-label={`Stop ${selectedNode.label}`}
               disabled={
-                !selectedNode.capabilities.targetedStop || agentRun?.stop === undefined
+                isAgentNodeTerminal(selectedNode.status) ||
+                !selectedNode.capabilities.targetedStop ||
+                agentRun?.stop === undefined
               }
               onClick={() => agentRun?.stop?.(selectedNode.id)}
             >

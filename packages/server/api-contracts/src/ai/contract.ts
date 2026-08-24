@@ -145,9 +145,19 @@ export const OpenAgentRunInputSchema = z
 
 export type OpenAgentRunInput = z.infer<typeof OpenAgentRunInputSchema>
 
+export const StopAgentNodeInputSchema = z
+  .object({
+    runId: CrystalIdentitySchema,
+    nodeId: CrystalIdentitySchema,
+  })
+  .strict()
+
+export type StopAgentNodeInput = z.infer<typeof StopAgentNodeInputSchema>
+
 export const aiContract = {
   listModels: oc.output(z.array(AgentModelSummarySchema)),
   openRun: oc
     .input(OpenAgentRunInputSchema)
     .output(eventIterator(AgentRunEventSchema)),
+  stopNode: oc.input(StopAgentNodeInputSchema).output(z.boolean()),
 }

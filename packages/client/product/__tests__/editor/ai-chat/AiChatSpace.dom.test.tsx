@@ -337,7 +337,7 @@ describe('AiChatSpace', () => {
                   transcript: [{
                     kind: 'delegation',
                     id: 'delegation-stop',
-                    childNodeIds: ['child'],
+                    childNodeIds: ['child', 'terminal-child'],
                     label: 'Delegated work',
                     status: 'in-progress',
                   }],
@@ -347,6 +347,14 @@ describe('AiChatSpace', () => {
                   parentId: 'root',
                   label: 'Researcher',
                   status: 'running',
+                  capabilities: { directInput: false, targetedStop: true },
+                  transcript: [],
+                },
+                'terminal-child': {
+                  id: 'terminal-child',
+                  parentId: 'root',
+                  label: 'Finished researcher',
+                  status: 'completed',
                   capabilities: { directInput: false, targetedStop: true },
                   transcript: [],
                 },
@@ -364,6 +372,12 @@ describe('AiChatSpace', () => {
     await user.click(screen.getByRole('button', { name: 'Stop Researcher' }));
 
     expect(stop).toHaveBeenCalledExactlyOnceWith('child');
+
+    await user.click(screen.getByRole('button', { name: 'Back to Main agent' }));
+    await user.click(screen.getByRole('button', { name: 'Open Finished researcher' }));
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Stop Finished researcher' }).disabled,
+    ).toBe(true);
   });
 
   it('opens one streamed native child in the existing pane and preserves the root draft', async () => {

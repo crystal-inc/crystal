@@ -98,6 +98,25 @@ function areDelegatedChildrenTerminal(
   );
 }
 
+function isRootedTreeConnected(
+  nodes: AgentRunProjection['nodes'],
+  rootNodeId: string,
+): boolean {
+  if (nodes[rootNodeId]?.parentId !== null) return false;
+  return Object.keys(nodes).every((nodeId) => {
+    const visited = new Set<string>();
+    let currentNodeId = nodeId;
+    while (currentNodeId !== rootNodeId) {
+      if (visited.has(currentNodeId)) return false;
+      visited.add(currentNodeId);
+      const parentId = nodes[currentNodeId]?.parentId;
+      if (parentId == null || nodes[parentId] === undefined) return false;
+      currentNodeId = parentId;
+    }
+    return true;
+  });
+}
+
 export interface AgentRunProjector {
   apply(event: AgentRunEvent): AgentRunProjection | null;
   getProjection(): AgentRunProjection | null;
@@ -113,6 +132,7 @@ export function createAgentRunProjector(): AgentRunProjector {
   let projection: AgentRunProjection | null = null;
   const orphanEvents = new Map<string, NodeEvent[]>();
   const finalItems = new Set<string>();
+  const currentTurnByNode = new Map<string, string>();
 
   const buffer = (nodeId: string, event: NodeEvent): void => {
     const events = orphanEvents.get(nodeId) ?? [];
@@ -137,14 +157,23 @@ export function createAgentRunProjector(): AgentRunProjector {
       return;
     }
     if (event.kind === 'node.status.changed') {
-      if (node.status !== event.status) replaceNode({ ...node, status: event.status });
+      if (node.status !== event.status) {
+        if (event.status === 'running' && isAgentNodeTerminal(node.status)) {
+          currentTurnByNode.delete(event.nodeId);
+        }
+        replaceNode({ ...node, status: event.status });
+      }
       return;
     }
     if (event.kind === 'turn.terminal') {
+      const currentTurnId = currentTurnByNode.get(event.nodeId);
+      if (currentTurnId !== undefined && currentTurnId !== event.turnId) return;
+      currentTurnByNode.set(event.nodeId, event.turnId);
       const status = statusFromTurn(event.outcome);
       if (node.status !== status) replaceNode({ ...node, status });
       return;
     }
+    currentTurnByNode.set(event.nodeId, event.turnId);
     const itemKey = `${event.nodeId}\u0000${event.item.id}`;
     if (event.phase === 'optimistic' && finalItems.has(itemKey)) return;
     if (event.phase === 'final') finalItems.add(itemKey);
@@ -169,6 +198,7 @@ export function createAgentRunProjector(): AgentRunProjector {
         };
         orphanEvents.clear();
         finalItems.clear();
+        currentTurnByNode.clear();
         return projection;
       }
       if (projection === null || event.runId !== projection.runId) return projection;
@@ -209,7 +239,8 @@ export function createAgentRunProjector(): AgentRunProjector {
         Object.values(projection.nodes).every((node) =>
           isAgentNodeTerminal(node.status),
         ) &&
-        areDelegatedChildrenTerminal(projection.nodes)
+        areDelegatedChildrenTerminal(projection.nodes) &&
+        isRootedTreeConnected(projection.nodes, projection.rootNodeId)
       );
     },
   };
