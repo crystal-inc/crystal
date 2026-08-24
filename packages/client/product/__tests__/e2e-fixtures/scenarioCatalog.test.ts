@@ -1155,7 +1155,7 @@ describe('scenarioCatalog', () => {
 
   it('keeps fixture geometry outside the reserved text-properties probe region', () => {
     expect(TEXT_PROPERTIES_PROBE_REGION).toEqual({
-      x: 40,
+      x: 300,
       y: 520,
       width: 540,
       height: 90,

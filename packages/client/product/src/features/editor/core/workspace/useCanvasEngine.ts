@@ -215,6 +215,7 @@ export function useCanvasEngine(
         id: `canvas-engine-${nextCanvasEngineId++}`,
         beginReset: () => live.beginReset(),
         endReset: () => live.endReset(),
+        resync: () => live.markDirty(),
         settleApplied: () => live.settleToFullApplied(),
       };
       resetPort = port;
