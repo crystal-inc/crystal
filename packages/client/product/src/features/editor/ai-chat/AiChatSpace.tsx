@@ -35,6 +35,27 @@ export interface AiChatSpaceProps {
   }>;
 }
 
+function mergeMissingLocalMessages(
+  localItems: readonly AgentTranscriptItem[],
+  streamedItems: readonly AgentTranscriptItem[],
+): readonly AgentTranscriptItem[] {
+  const claimedStreamIndexes = new Set<number>();
+  const missing = localItems.filter((localItem) => {
+    if (localItem.kind !== 'message') return false;
+    const match = streamedItems.findIndex(
+      (streamedItem, index) =>
+        !claimedStreamIndexes.has(index) &&
+        streamedItem.kind === 'message' &&
+        streamedItem.role === localItem.role &&
+        streamedItem.content === localItem.content,
+    );
+    if (match === -1) return true;
+    claimedStreamIndexes.add(match);
+    return false;
+  });
+  return [...missing, ...streamedItems];
+}
+
 export function AiChatSpace({
   task,
   availableModels,
@@ -75,7 +96,12 @@ export function AiChatSpace({
       content: message.content,
     }),
   );
-  const transcriptItems = selectedNode?.transcript ?? legacyItems;
+  const transcriptItems =
+    selectedNode &&
+    agentRun?.state.kind === 'failed' &&
+    selectedNode.id === projection?.rootNodeId
+      ? mergeMissingLocalMessages(legacyItems, selectedNode.transcript)
+      : (selectedNode?.transcript ?? legacyItems);
 
   const handleSubmit = (content: string) => {
     const accepted = draft
