@@ -197,8 +197,6 @@ jobs:
       #     `pnpm dlx oneagent@latest` — an unpinned network fetch that also
       #     REWRITES tracked files. A gate must be hermetic and must not dirty
       #     the tree it is judging.
-      #   * it also stops a dependency's install script from running with the
-      #     crystal-server token still in the job.
       # Nothing tsc needs comes from an install script — the workspace packages
       # are all source-first ("types": "src/index.ts", no build step), so there
       # is no dist/ to produce first.

@@ -4,6 +4,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createNativeHost } from '../../src/host/createNativeHost';
+import { readHostPlatform } from '../../src/host/hostPlatform';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: vi.fn() }));
@@ -18,7 +19,7 @@ describe('createNativeHost', () => {
   });
 
   it('provides native capabilities without exposing target identity', () => {
-    const host = createNativeHost();
+    const host = createNativeHost({ platform: 'macos' });
 
     expect(host).not.toHaveProperty('runtime');
     expect(host).not.toHaveProperty('os');
@@ -42,7 +43,7 @@ describe('createNativeHost', () => {
         return { destroyed: true };
       throw new Error(`unexpected command ${command}`);
     });
-    const host = createNativeHost();
+    const host = createNativeHost({ platform: 'macos' });
 
     expect(Object.isFrozen(host.detachedRenderer)).toBe(true);
     expect(host.detachedRenderer).not.toHaveProperty('session');
@@ -64,7 +65,7 @@ describe('createNativeHost', () => {
       },
     };
 
-    const host = createNativeHost({ detachedRenderer });
+    const host = createNativeHost({ platform: 'macos', detachedRenderer });
 
     expect(host.detachedRenderer).toBe(detachedRenderer);
     expect(Object.isFrozen(detachedRenderer)).toBe(false);
@@ -74,7 +75,7 @@ describe('createNativeHost', () => {
   it('does not accept caller-supplied renderer identity', () => {
     const compileOnly = (): void => {
       // @ts-expect-error build identity belongs to the detached session renderer
-      createNativeHost({ buildId: 'caller-owned' });
+      createNativeHost({ platform: 'macos', buildId: 'caller-owned' });
     };
     expect(compileOnly).toBeTypeOf('function');
     expect(createNativeHost.toString()).not.toMatch(
@@ -84,7 +85,7 @@ describe('createNativeHost', () => {
 
   it('uses Tauri dialog and filesystem persistence', async () => {
     vi.mocked(save).mockResolvedValue('/tmp/export.txt');
-    const host = createNativeHost();
+    const host = createNativeHost({ platform: 'macos' });
 
     await expect(host.files.save('hello', 'export.txt', 'text/plain')).resolves.toBe('saved');
     expect(save).toHaveBeenCalledWith({ defaultPath: 'export.txt' });
@@ -92,7 +93,7 @@ describe('createNativeHost', () => {
   });
 
   it('uses webview history for product paths', () => {
-    const host = createNativeHost();
+    const host = createNativeHost({ platform: 'macos' });
     const listener = vi.fn();
     const unsubscribe = host.navigation.subscribe(listener);
 
@@ -106,7 +107,7 @@ describe('createNativeHost', () => {
 
   it('syncs native toolbar glass geometry through a dedicated capability', async () => {
     vi.mocked(invoke).mockResolvedValue('liquid');
-    const host = createNativeHost();
+    const host = createNativeHost({ platform: 'macos' });
     const rects = [
       { role: 'bar' as const, x: 12, y: 24, width: 80, height: 40, cornerRadius: 20 },
       {
@@ -139,5 +140,57 @@ describe('createNativeHost', () => {
       rects: [],
       viewportH: 900,
     });
+  });
+});
+
+describe('the local bridge, per platform', () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset();
+  });
+
+  it('offers it on macOS, where a loopback listener stays alive', () => {
+    expect(createNativeHost({ platform: 'macos' }).localBridge).toBeDefined();
+  });
+
+  it('omits it on iOS, which shares this exact frontend with macOS', () => {
+    // Not a throwing implementation: an ABSENT optional property cannot be
+    // called, so the product's sync entry point is unreachable here at compile
+    // time rather than failing in front of a designer.
+    expect(createNativeHost({ platform: 'ios' }).localBridge).toBeUndefined();
+    expect('localBridge' in createNativeHost({ platform: 'ios' })).toBe(false);
+  });
+
+  it('omits it on a platform nobody has checked', () => {
+    expect(createNativeHost({ platform: 'other' }).localBridge).toBeUndefined();
+  });
+});
+
+describe('readHostPlatform', () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset();
+  });
+
+  it('takes the answer from the shell, which compiled it in', async () => {
+    vi.mocked(invoke).mockResolvedValue('ios');
+
+    await expect(readHostPlatform()).resolves.toBe('ios');
+    expect(invoke).toHaveBeenCalledWith('host_platform');
+  });
+
+  it('never sniffs the browser for it', () => {
+    // iPadOS reports itself as a Mac in desktop mode, so a frontend that
+    // guessed would hand an iPad every decision meant for macOS.
+    expect(readHostPlatform.toString()).not.toMatch(/navigator|userAgent|platform\s*===\s*['"]Mac/);
+  });
+
+  it('answers "other" when there is nobody to ask, or the word is unknown', async () => {
+    vi.mocked(invoke).mockRejectedValue(new Error('no shell'));
+    await expect(readHostPlatform()).resolves.toBe('other');
+
+    vi.mocked(invoke).mockResolvedValue('freebsd');
+    await expect(readHostPlatform()).resolves.toBe('other');
+
+    vi.mocked(invoke).mockResolvedValue('constructor');
+    await expect(readHostPlatform()).resolves.toBe('other');
   });
 });

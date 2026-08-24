@@ -8,9 +8,17 @@ function FileView() {
 }
 
 /**
- * Single source of truth for the sidebar's views. The `SidebarView` union, the
- * sidebar's active-view lookup and the top bar's resource chips all derive from
- * this one array — adding a view is a single entry here, no three-site drift.
+ * Single source of truth for the LEFT PANEL's views — the panel `Sidebar.tsx`
+ * renders. The `SidebarView` union, that panel's active-view lookup and the top
+ * bar's resource chips all derive from this one array, so a view that belongs
+ * to the panel is one entry here rather than three sites drifting.
+ *
+ * WHAT IT DOES NOT DO: put a view in front of a person. `Sidebar.tsx` is its
+ * only renderer, and `PrimaryLayout` — the layout the application actually
+ * mounts — renders `SidebarHomeView` directly instead. So registering a feature
+ * here does NOT make it reachable. Canvas sync is deliberately absent: it is
+ * mounted in the work space by `Layout.tsx`, which is a surface the shipped app
+ * really renders, and `EditorWorkSpace.dom.test.tsx` walks the route to it.
  */
 export const SIDEBAR_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },

@@ -81,6 +81,21 @@ describe('legacy AI architecture boundary', () => {
     for (const path of [
       '../../../../../README.md',
       '../../../../../.oneagent/instructions.md',
+    ]) {
+      const documentation = read(path);
+      expect(documentation, path).toContain('packages/ai');
+      expect(documentation, path).toContain(
+        '.github/workflows/bump-ai-submodule.yml',
+      );
+      expect(documentation, path).toContain(
+        '.github/workflows/bump-server-submodule.yml',
+      );
+      expect(documentation, path).not.toMatch(
+        /AI preview bridge|apps\/web preview consumer/,
+      );
+    }
+
+    for (const path of [
       '../../../../../.oneagent/rules/packages-workspace-architecture.md',
       '../../../../../packages/workspace/README.md',
       '../../../../../packages/renderer/src/core/PresenceProvider.ts',

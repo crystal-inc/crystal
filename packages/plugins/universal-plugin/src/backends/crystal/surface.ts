@@ -238,6 +238,32 @@ export interface CrystalSurface {
    * writes a DESIGN component property — see the note on {@link CrystalHandle.componentProperties}.
    */
   setInstanceProperty(input: { nodeId: string; defId: string; value: string | boolean }): Promise<CrystalOpResult>;
+  /**
+   * Turn nodes that already exist into a COMPONENT SET whose variants they are.
+   *
+   * Shaped like {@link groupNodes} because on crystal that is what a component set
+   * is: a container made FROM nodes, not an empty thing to create and fill. It
+   * is also why the neutral `create-component` has no command of its own here —
+   * crystal has no component outside a set, so a component is materialized as an
+   * ordinary node and BECOMES a variant when its set is made. A neutral stream
+   * that never combines one is refused at flush rather than leaving a plain
+   * frame that merely looks like a component.
+   */
+  createComponentSet(input: {
+    nodeIds: readonly string[];
+  }): Promise<CrystalOpResult<{ setId: string; variantIds: readonly string[] }>>;
+  /**
+   * Place an INSTANCE of one variant of a component set.
+   *
+   * `componentSetId` and not just the variant, because that is crystal's own
+   * instance identity: an instance names the set it belongs to and which variant
+   * of it is active.
+   */
+  createInstance(input: {
+    componentSetId: string;
+    variantId: string;
+    position: { x: number; y: number };
+  }): Promise<CrystalOpResult<{ instanceId: string }>>;
   removeNode(input: { nodeIds: readonly string[] }): Promise<CrystalOpResult>;
   getNodeSnapshot(id: string): {
     type: ReadableNodeKind;
@@ -346,6 +372,21 @@ export interface CrystalHandle {
   effects?: CrystalEffect[];
   placement?: { parent: CrystalHandle | null; index?: number };
   groupMembers?: readonly CrystalHandle[];
+  /**
+   * A handle made by the neutral `create-component`.
+   *
+   * crystal has no component that lives outside a set, so this materializes as an
+   * ordinary node and is turned into a variant by the {@link componentVariants}
+   * of some set in the SAME commit. `adoptedBy` is that set, filled when the set
+   * handle is made; a component that reaches flush without one is refused, since
+   * leaving a plain frame behind would be a component in name only.
+   */
+  componentElect?: true;
+  adoptedBy?: CrystalHandle;
+  /** The components this handle combines into a set. */
+  componentVariants?: readonly CrystalHandle[];
+  /** The component (variant) this handle is an instance OF. */
+  instanceOf?: CrystalHandle;
   ungrouped?: boolean;
   characters?: string;
   componentProperties?: Record<string, string | boolean>;

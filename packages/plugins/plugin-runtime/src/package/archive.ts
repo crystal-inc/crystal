@@ -1,5 +1,6 @@
 import { inflateSync } from 'fflate';
 
+import { strictUtf8Decoder, utf8ByteLength } from '../text/utf8';
 import { parsePluginManifest } from './manifest';
 import {
   DEFAULT_PLUGIN_PACKAGE_LIMITS,
@@ -18,8 +19,6 @@ const ENCRYPTED_FLAG = 0x0001;
 const DEFLATE_OPTION_FLAGS = 0x0006;
 const SUPPORTED_FLAGS = UTF8_FLAG | DESCRIPTOR_FLAG | DEFLATE_OPTION_FLAGS;
 const ZIP64_SENTINEL = 0xffffffff;
-const decoder = new TextDecoder('utf-8', { fatal: true });
-const encoder = new TextEncoder();
 
 interface CentralEntry {
   readonly name: string;
@@ -114,7 +113,7 @@ function findEocd(bytes: Uint8Array): number {
 
 function decodeName(raw: Uint8Array): string {
   try {
-    return decoder.decode(raw);
+    return strictUtf8Decoder().decode(raw);
   } catch {
     return fail({ kind: 'InvalidPath', reason: 'entry name is not valid UTF-8' });
   }
@@ -137,7 +136,7 @@ function validatePath(name: string, limits: PluginPackageLimits): string {
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
     return fail({ kind: 'InvalidPath', reason: 'entry path is not normalized', entry: name });
   }
-  if (encoder.encode(name).length > limits.maxPathBytes) {
+  if (utf8ByteLength(name) > limits.maxPathBytes) {
     return fail({ kind: 'LimitExceeded', limit: 'pathBytes', entry: name });
   }
   if (segments.length > limits.maxPathDepth) {

@@ -27,6 +27,7 @@ describe('devTrace', () => {
       'atomic',
       'atomic-context',
       'bootstrap',
+      'canvas-sync',
       'cleanup',
       'creation',
       'current-doc',

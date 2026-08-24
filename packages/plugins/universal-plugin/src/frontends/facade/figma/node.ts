@@ -59,6 +59,9 @@ const FIGMA_TYPE: Record<ReadableNodeKind, string | null> = {
   image: null,
   polygon: 'POLYGON',
   star: 'STAR',
+  component: 'COMPONENT',
+  componentSet: 'COMPONENT_SET',
+  instance: 'INSTANCE',
 };
 
 function figmaType(kind: ReadableNodeKind): string {
@@ -309,7 +312,10 @@ export function figmaNodeProxy(
         get: () => {
           const values = { ...rich.variantProperties };
           for (const [key, value] of staged.componentPropertyWrites()) {
-            if (key in values && typeof value === 'string') values[key] = value;
+            // `Object.hasOwn` rather than `in`: `key` is a `defId` the hosted
+            // plugin chose, and `in` is true for `constructor` on any object —
+            // so this fabricated a variant property the host never reported.
+            if (Object.hasOwn(values, key) && typeof value === 'string') values[key] = value;
           }
           return values;
         },

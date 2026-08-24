@@ -15,7 +15,7 @@ import { createRecorder } from '../../src/frontends/universal/recorder';
 import { figmaAdapter } from '../../src/backends/figma/adapter';
 import { crystalAdapter } from '../../src/backends/crystal/adapter';
 import { penpotAdapter } from '../../src/backends/penpot/adapter';
-import { createFakeFigma } from '../backends/figma/_fakeFigma';
+import { createFakeFigma } from '../../src/testing/fakeFigma';
 import { createFakeCrystal } from '../backends/crystal/_fakeCrystal';
 import { createFakePenpot } from '../backends/penpot/_fakePenpot';
 import {
@@ -46,6 +46,9 @@ function preflight(adapter: AdapterProbe, op: Operation): void {
     case 'create': return adapter.assertNodeKind(op.nodeKind);
     case 'place-node': return adapter.assertPlacement(op.index);
     case 'group': return adapter.assertGroup(op.nodes.length, op.index);
+    case 'create-component': return adapter.assertComponent();
+    case 'create-component-set': return adapter.assertComponentSet(op.variants.length, op.index);
+    case 'create-instance': return adapter.assertInstance();
     case 'ungroup': return adapter.assertUngroup();
     case 'set-scalar': return adapter.assertScalar(op.prop, op.value);
     case 'set-fills': return adapter.assertFills(op.value);
@@ -345,6 +348,12 @@ describe('capability descriptor honesty guardian', () => {
         op = { kind: 'group', ref, nodes: [nodeId('guardian-child')], parent: null };
       } else if (descriptor.op === 'ungroup') {
         op = { kind: 'ungroup', ref };
+      } else if (descriptor.op === 'create-component') {
+        op = { kind: 'create-component', ref, config: {} };
+      } else if (descriptor.op === 'create-component-set') {
+        op = { kind: 'create-component-set', ref, variants: [nodeId('guardian-variant')], parent: null };
+      } else if (descriptor.op === 'create-instance') {
+        op = { kind: 'create-instance', ref, component: nodeId('guardian-component'), config: {} };
       } else if (descriptor.op === 'remove') {
         op = { kind: 'remove', ref };
       } else if (descriptor.op === 'set-component-property') {
@@ -417,6 +426,12 @@ describe('capability descriptor honesty guardian', () => {
         recorder.tx.group([staged]);
       } else if (descriptor.op === 'ungroup') {
         recorder.tx.ungroup(recorder.tx.group([staged]));
+      } else if (descriptor.op === 'create-component') {
+        recorder.tx.createComponent();
+      } else if (descriptor.op === 'create-component-set') {
+        recorder.tx.createComponentSet([recorder.tx.createComponent()]);
+      } else if (descriptor.op === 'create-instance') {
+        recorder.tx.createInstance(recorder.tx.createComponent());
       } else if (descriptor.op === 'remove') {
         staged.remove();
       } else if (descriptor.op !== 'create') {

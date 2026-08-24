@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-local-bridge-start"
+description = "Enables the local_bridge_start command without any pre-configured scope."
+commands.allow = ["local_bridge_start"]
+
+[[permission]]
+identifier = "deny-local-bridge-start"
+description = "Denies the local_bridge_start command without any pre-configured scope."
+commands.deny = ["local_bridge_start"]

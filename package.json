@@ -5,7 +5,8 @@
     "build": "turbo run build",
     "dev": "turbo run dev",
     "lint": "turbo run lint && pnpm lint:platform-boundaries",
-    "test": "turbo run test",
+    "test": "turbo run test && pnpm test:scripts",
+    "test:scripts": "vitest run scripts/__tests__/check-no-nul-source-files.test.ts --exclude \".private/**\"",
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "check-types": "turbo run check-types",
     "web:dev": "pnpm --parallel --filter=web --filter=server dev",
@@ -53,7 +54,8 @@
   "devDependencies": {
     "prettier": "^3.7.4",
     "tsx": "catalog:",
-    "turbo": "^2.9.14"
+    "turbo": "^2.9.14",
+    "vitest": "catalog:testing"
   },
   "packageManager": "pnpm@9.15.9",
   "engines": {

@@ -1,18 +1,18 @@
-import { textFragmentToPmJson } from "@repo/engine/nodes";
-import { createTestNode as createNode } from "@repo/engine/testing";
-import { createNativeSceneResourceBundle } from "@repo/engine/serialization";
-import { describe, expect, it } from "vitest";
-import { WorkspaceTesting } from "../../../src/testing";
-import type { WorkspacePage } from "../../../src/doc/WorkspacePage";
+import { textFragmentToPmJson } from '@repo/engine/nodes';
+import { createTestNode as createNode } from '@repo/engine/testing';
+import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
+import { describe, expect, it } from 'vitest';
+import { WorkspaceTesting } from '../../../src/testing';
+import type { WorkspacePage } from '../../../src/doc/WorkspacePage';
 import {
   applyCandidateOperations,
   createCandidateImmutableResourceContext,
-} from "../../../src/operations/candidate/applyCandidateOperations";
+} from '../../../src/operations/candidate/applyCandidateOperations';
 import {
   hashCandidateSourceMapProjection,
   snapshotCandidateSourceMap,
-} from "../../../src/operations/candidate/candidateSourceMap";
-import { EMPTY_CONTEXT, tokenSetFromPaths } from "./_fixtures";
+} from '../../../src/operations/candidate/candidateSourceMap';
+import { EMPTY_CONTEXT, tokenSetFromPaths } from './_fixtures';
 
 const EMPTY_SOURCE_MAP_HASH = hashCandidateSourceMapProjection(
   snapshotCandidateSourceMap(new Map()),
@@ -20,7 +20,7 @@ const EMPTY_SOURCE_MAP_HASH = hashCandidateSourceMapProjection(
 
 function patchAuthority(mutableBaseNodeIds: readonly string[]) {
   return {
-    mode: "candidate-patch",
+    mode: 'candidate-patch',
     parentSourceMapHash: EMPTY_SOURCE_MAP_HASH,
     mutableBaseNodeIds: [...mutableBaseNodeIds],
     protectedProjectNodeIds: [],
@@ -30,51 +30,51 @@ function patchAuthority(mutableBaseNodeIds: readonly string[]) {
 
 const solidFill = (referenceId: string, red: number) => ({
   referenceId,
-  paint: { type: "solid" as const, color: { r: red, g: 0, b: 0, a: 1 } },
+  paint: { type: 'solid' as const, color: { r: red, g: 0, b: 0, a: 1 } },
   opacity: 1,
   visible: true,
 });
 
-describe("candidate-patch graph-backed mutable targets", () => {
-  it("prepares a Property binding from the target node Theme snapshot", async () => {
+describe('candidate-patch graph-backed mutable targets', () => {
+  it('prepares a Property binding from the target node Theme snapshot', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-target-theme-${crypto.randomUUID()}`,
     });
     try {
       const page = workspace.getPages()[0]!;
-      const rect = createNode("rect");
-      rect.id = "themed-rect";
+      const rect = createNode('rect');
+      rect.id = 'themed-rect';
       rect.components.themeOverrides = {
-        overrides: { scheme: "dark" },
+        overrides: { scheme: 'dark' },
       };
       page.sceneGraph.addNode(rect, null);
 
       const width = {
-        name: "layout.width",
-        type: "sizing" as const,
-        value: { type: "sizing" as const, source: "144px" },
+        name: 'layout.width',
+        type: 'sizing' as const,
+        value: { type: 'sizing' as const, source: '144px' },
       };
       workspace.tokenStore.addSet(
-        tokenSetFromPaths("dimensions", "Dimensions", {
-          "layout.width": width,
+        tokenSetFromPaths('dimensions', 'Dimensions', {
+          'layout.width': width,
         }),
       );
-      workspace.tokenThemeStore.createGroup({ id: "scheme", name: "Scheme" });
+      workspace.tokenThemeStore.createGroup({ id: 'scheme', name: 'Scheme' });
       workspace.tokenThemeStore.createTokenTheme({
-        id: "light",
-        name: "Light",
-        groupId: "scheme",
-        sets: [{ setId: "dimensions", status: "disabled" }],
+        id: 'light',
+        name: 'Light',
+        groupId: 'scheme',
+        sets: [{ setId: 'dimensions', status: 'disabled' }],
       });
       workspace.tokenThemeStore.createTokenTheme({
-        id: "dark",
-        name: "Dark",
-        groupId: "scheme",
-        sets: [{ setId: "dimensions", status: "enabled" }],
+        id: 'dark',
+        name: 'Dark',
+        groupId: 'scheme',
+        sets: [{ setId: 'dimensions', status: 'enabled' }],
       });
-      workspace.tokenThemeStore.selectTokenTheme("scheme", "light");
+      workspace.tokenThemeStore.selectTokenTheme('scheme', 'light');
       expect(workspace.tokenStore.getEnabledPaths()).not.toContain(
-        "layout.width",
+        'layout.width',
       );
 
       const resources = createCandidateImmutableResourceContext({
@@ -85,31 +85,33 @@ describe("candidate-patch graph-backed mutable targets", () => {
           images: [],
           tokenSets: [
             {
-              id: "dimensions",
-              name: "Dimensions",
-              tokens: { "layout.width": width },
+              id: 'dimensions',
+              name: 'Dimensions',
+              tokens: { 'layout.width': width },
             },
           ],
           themes: [
             {
-              id: "light",
-              name: "Light",
+              id: 'light',
+              name: 'Light',
               themeGroupId: 'scheme',
-              tokenSetStatuses: [{ tokenSetId: "dimensions", status: "disabled" }],
+              tokenSetStatuses: [
+                { tokenSetId: 'dimensions', status: 'disabled' },
+              ],
             },
             {
-              id: "dark",
-              name: "Dark",
+              id: 'dark',
+              name: 'Dark',
               themeGroupId: 'scheme',
-              tokenSetStatuses: [{ tokenSetId: "dimensions", status: "enabled" }],
+              tokenSetStatuses: [
+                { tokenSetId: 'dimensions', status: 'enabled' },
+              ],
             },
           ],
           themeGroups: [
-            { id: "scheme", name: "Scheme", themeIds: ["light", "dark"] },
+            { id: 'scheme', name: 'Scheme', themeIds: ['light', 'dark'] },
           ],
-          activeThemes: [
-            { themeGroupId: "scheme", themeId: "light" },
-          ],
+          activeThemes: [{ themeGroupId: 'scheme', themeId: 'light' }],
         }),
       });
 
@@ -117,15 +119,15 @@ describe("candidate-patch graph-backed mutable targets", () => {
         workspace,
         page,
         resources,
-        authority: patchAuthority(["themed-rect"]),
+        authority: patchAuthority(['themed-rect']),
         operations: [
           {
-            kind: "applyToken",
-            nodeId: "themed-rect",
+            kind: 'applyToken',
+            nodeId: 'themed-rect',
             binding: {
-              setId: "dimensions",
-              path: "layout.width",
-              target: { kind: "transform", field: "width" },
+              setId: 'dimensions',
+              path: 'layout.width',
+              target: { kind: 'transform', field: 'width' },
             },
           },
         ],
@@ -133,21 +135,21 @@ describe("candidate-patch graph-backed mutable targets", () => {
 
       expect(result.ok).toBe(true);
       expect(
-        page.sceneGraph.getNode("themed-rect")?.components.transform.width,
+        page.sceneGraph.getNode('themed-rect')?.components.transform.width,
       ).toBe(144);
     } finally {
       await workspace.destroy();
     }
   });
 
-  it("updates one mutable rect in both the isolated dry run and target commit", async () => {
+  it('updates one mutable rect in both the isolated dry run and target commit', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-target-${crypto.randomUUID()}`,
     });
     try {
       const page = workspace.getPages()[0]!;
-      const rect = createNode("rect");
-      rect.id = "base-rect";
+      const rect = createNode('rect');
+      rect.id = 'base-rect';
       page.sceneGraph.addNode(rect, null);
       let dryRunX: number | null = null;
       let targetX: number | null = null;
@@ -158,13 +160,13 @@ describe("candidate-patch graph-backed mutable targets", () => {
           workspace,
           page,
           resources: EMPTY_CONTEXT,
-          authority: patchAuthority(["base-rect"]),
+          authority: patchAuthority(['base-rect']),
           operations: [
             {
-              kind: "updateComponent",
-              nodeId: "base-rect",
+              kind: 'updateComponent',
+              nodeId: 'base-rect',
               patch: {
-                component: "transform",
+                component: 'transform',
                 value: { x: 42, y: 3, width: 20, height: 10, rotation: 0 },
               },
             },
@@ -173,7 +175,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
         {
           afterDryRunOperationApplied: (_index) => {
             dryRunX =
-              dryPage?.sceneGraph.getNode("base-rect")?.components.transform
+              dryPage?.sceneGraph.getNode('base-rect')?.components.transform
                 .x ?? null;
           },
           onDryRunWorkspaceCreated: (dryWorkspace) => {
@@ -181,7 +183,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
           },
           afterTargetOperationApplied: () => {
             targetX =
-              page.sceneGraph.getNode("base-rect")?.components.transform.x ??
+              page.sceneGraph.getNode('base-rect')?.components.transform.x ??
               null;
           },
         },
@@ -190,7 +192,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
       expect(result.ok).toBe(true);
       expect(dryRunX).toBe(42);
       expect(targetX).toBe(42);
-      expect(page.sceneGraph.getNode("base-rect")?.components.transform.x).toBe(
+      expect(page.sceneGraph.getNode('base-rect')?.components.transform.x).toBe(
         42,
       );
     } finally {
@@ -198,32 +200,32 @@ describe("candidate-patch graph-backed mutable targets", () => {
     }
   });
 
-  it("updates a pre-existing collection item on a mutable node", async () => {
+  it('updates a pre-existing collection item on a mutable node', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-collection-${crypto.randomUUID()}`,
     });
     try {
       const page = workspace.getPages()[0]!;
-      const rect = createNode("rect");
-      rect.id = "base-rect";
+      const rect = createNode('rect');
+      rect.id = 'base-rect';
       page.sceneGraph.addNode(rect, null);
-      page.sceneGraph.replaceCollectionItems("base-rect", "fills", [
-        solidFill("existing-fill", 1),
+      page.sceneGraph.replaceCollectionItems('base-rect', 'fills', [
+        solidFill('existing-fill', 1),
       ]);
 
       const result = await applyCandidateOperations({
         workspace,
         page,
         resources: EMPTY_CONTEXT,
-        authority: patchAuthority(["base-rect"]),
+        authority: patchAuthority(['base-rect']),
         operations: [
           {
-            kind: "updateCollectionItem",
-            nodeId: "base-rect",
-            itemId: "existing-fill",
+            kind: 'updateCollectionItem',
+            nodeId: 'base-rect',
+            itemId: 'existing-fill',
             patch: {
-              collection: "fills",
-              value: solidFill("existing-fill", 0.25),
+              collection: 'fills',
+              value: solidFill('existing-fill', 0.25),
             },
           },
         ],
@@ -231,47 +233,47 @@ describe("candidate-patch graph-backed mutable targets", () => {
 
       expect(result.ok).toBe(true);
       expect(
-        page.sceneGraph.getNode("base-rect")?.components.fills?.fills[0],
+        page.sceneGraph.getNode('base-rect')?.components.fills?.fills[0],
       ).toMatchObject({
-        referenceId: "existing-fill",
-        paint: { type: "solid", color: { r: 0.25 } },
+        referenceId: 'existing-fill',
+        paint: { type: 'solid', color: { r: 0.25 } },
       });
     } finally {
       await workspace.destroy();
     }
   });
 
-  it("keeps hydrated collection state synchronized across remove and insert", async () => {
+  it('keeps hydrated collection state synchronized across remove and insert', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-collection-sync-${crypto.randomUUID()}`,
     });
     try {
       const page = workspace.getPages()[0]!;
-      const rect = createNode("rect");
-      rect.id = "base-rect";
+      const rect = createNode('rect');
+      rect.id = 'base-rect';
       page.sceneGraph.addNode(rect, null);
-      page.sceneGraph.replaceCollectionItems("base-rect", "fills", [
-        solidFill("reused-fill", 1),
+      page.sceneGraph.replaceCollectionItems('base-rect', 'fills', [
+        solidFill('reused-fill', 1),
       ]);
 
       const result = await applyCandidateOperations({
         workspace,
         page,
         resources: EMPTY_CONTEXT,
-        authority: patchAuthority(["base-rect"]),
+        authority: patchAuthority(['base-rect']),
         operations: [
           {
-            kind: "removeCollectionItem",
-            nodeId: "base-rect",
-            itemId: "reused-fill",
+            kind: 'removeCollectionItem',
+            nodeId: 'base-rect',
+            itemId: 'reused-fill',
           },
           {
-            kind: "insertCollectionItem",
-            nodeId: "base-rect",
+            kind: 'insertCollectionItem',
+            nodeId: 'base-rect',
             item: {
-              id: "reused-fill",
-              collection: "fills",
-              value: solidFill("reused-fill", 0.5),
+              id: 'reused-fill',
+              collection: 'fills',
+              value: solidFill('reused-fill', 0.5),
             },
           },
         ],
@@ -279,11 +281,11 @@ describe("candidate-patch graph-backed mutable targets", () => {
 
       expect(result.ok).toBe(true);
       expect(
-        page.sceneGraph.getNode("base-rect")?.components.fills?.fills,
+        page.sceneGraph.getNode('base-rect')?.components.fills?.fills,
       ).toMatchObject([
         {
-          referenceId: "reused-fill",
-          paint: { type: "solid", color: { r: 0.5 } },
+          referenceId: 'reused-fill',
+          paint: { type: 'solid', color: { r: 0.5 } },
         },
       ]);
     } finally {
@@ -291,32 +293,32 @@ describe("candidate-patch graph-backed mutable targets", () => {
     }
   });
 
-  it("authors text and a paragraph attribute on a mutable graph-backed text node", async () => {
+  it('authors text and a paragraph attribute on a mutable graph-backed text node', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-text-${crypto.randomUUID()}`,
     });
     try {
       const page = workspace.getPages()[0]!;
-      const text = createNode("text");
-      text.id = "base-text";
+      const text = createNode('text');
+      text.id = 'base-text';
       page.sceneGraph.addNode(text, null);
 
       const result = await applyCandidateOperations({
         workspace,
         page,
         resources: EMPTY_CONTEXT,
-        authority: patchAuthority(["base-text"]),
+        authority: patchAuthority(['base-text']),
         operations: [
           {
-            kind: "setTextContent",
-            nodeId: "base-text",
-            document: { paragraphs: [{ id: "p-1", text: "Mutable" }] },
+            kind: 'setTextContent',
+            nodeId: 'base-text',
+            document: { paragraphs: [{ id: 'p-1', text: 'Mutable' }] },
           },
           {
-            kind: "applyParagraphAttr",
-            nodeId: "base-text",
-            paragraphId: "p-1",
-            attr: { type: "textAlign", value: "center" },
+            kind: 'applyParagraphAttr',
+            nodeId: 'base-text',
+            paragraphId: 'p-1',
+            attr: { type: 'textAlign', value: 'center' },
           },
         ],
       });
@@ -324,13 +326,13 @@ describe("candidate-patch graph-backed mutable targets", () => {
       expect(result.ok).toBe(true);
       expect(
         textFragmentToPmJson(
-          page.sceneGraph.getNode("base-text")!.components.text!.doc,
+          page.sceneGraph.getNode('base-text')!.components.text!.doc,
         ),
       ).toMatchObject({
         content: [
           {
-            attrs: { textAlign: "center" },
-            content: [{ text: "Mutable" }],
+            attrs: { textAlign: 'center' },
+            content: [{ text: 'Mutable' }],
           },
         ],
       });
@@ -339,25 +341,25 @@ describe("candidate-patch graph-backed mutable targets", () => {
     }
   });
 
-  it("keeps node-level applyToken available on a mutable graph-backed node", async () => {
+  it('keeps node-level applyToken available on a mutable graph-backed node', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-binding-${crypto.randomUUID()}`,
     });
     try {
       const page = workspace.getPages()[0]!;
-      const rect = createNode("rect");
-      rect.id = "base-rect";
+      const rect = createNode('rect');
+      rect.id = 'base-rect';
       page.sceneGraph.addNode(rect, null);
-      page.sceneGraph.replaceCollectionItems("base-rect", "fills", [
-        solidFill("existing-fill", 0),
+      page.sceneGraph.replaceCollectionItems('base-rect', 'fills', [
+        solidFill('existing-fill', 0),
       ]);
       const brand = {
-        name: "brand",
-        type: "color" as const,
-        value: { type: "color" as const, source: "#ff0000" },
+        name: 'brand',
+        type: 'color' as const,
+        value: { type: 'color' as const, source: '#ff0000' },
       };
       workspace.tokenStore.addSet(
-        tokenSetFromPaths("frozen-vars", "Frozen", { brand }),
+        tokenSetFromPaths('frozen-vars', 'Frozen', { brand }),
       );
       const resources = createCandidateImmutableResourceContext({
         snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -367,8 +369,8 @@ describe("candidate-patch graph-backed mutable targets", () => {
           images: [],
           tokenSets: [
             {
-              id: "frozen-vars",
-              name: "Frozen",
+              id: 'frozen-vars',
+              name: 'Frozen',
               tokens: { brand },
             },
           ],
@@ -382,18 +384,18 @@ describe("candidate-patch graph-backed mutable targets", () => {
         workspace,
         page,
         resources,
-        authority: patchAuthority(["base-rect"]),
+        authority: patchAuthority(['base-rect']),
         operations: [
           {
-            kind: "applyToken",
-            nodeId: "base-rect",
+            kind: 'applyToken',
+            nodeId: 'base-rect',
             binding: {
-              setId: "frozen-vars",
-              path: "brand",
+              setId: 'frozen-vars',
+              path: 'brand',
               target: {
-                kind: "fill",
-                fillKey: "existing-fill",
-                field: "paint",
+                kind: 'fill',
+                fillKey: 'existing-fill',
+                field: 'paint',
               },
             },
           },
@@ -402,21 +404,21 @@ describe("candidate-patch graph-backed mutable targets", () => {
 
       expect(result.ok).toBe(true);
       expect(
-        page.sceneGraph.getNode("base-rect")?.components.valueSources?.sources,
+        page.sceneGraph.getNode('base-rect')?.components.valueSources?.sources,
       ).toMatchObject({
-        "fill:existing-fill:paint": { source: "{brand}" },
+        'fill:existing-fill:paint': { source: '{brand}' },
       });
       expect(
-        page.sceneGraph.getNode("base-rect")?.components.fills?.fills[0],
+        page.sceneGraph.getNode('base-rect')?.components.fills?.fills[0],
       ).toMatchObject({
-        paint: { type: "solid", color: { r: 1, g: 0, b: 0, a: 1 } },
+        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
       });
     } finally {
       await workspace.destroy();
     }
   });
 
-  it("refuses an authorized mutable id that is missing from the graph", async () => {
+  it('refuses an authorized mutable id that is missing from the graph', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-missing-${crypto.randomUUID()}`,
     });
@@ -425,13 +427,13 @@ describe("candidate-patch graph-backed mutable targets", () => {
         workspace,
         page: workspace.getPages()[0]!,
         resources: EMPTY_CONTEXT,
-        authority: patchAuthority(["missing-node"]),
+        authority: patchAuthority(['missing-node']),
         operations: [
           {
-            kind: "updateComponent",
-            nodeId: "missing-node",
+            kind: 'updateComponent',
+            nodeId: 'missing-node',
             patch: {
-              component: "transform",
+              component: 'transform',
               value: { x: 1, y: 0, width: 1, height: 1, rotation: 0 },
             },
           },
@@ -440,7 +442,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
 
       expect(result).toMatchObject({
         ok: false,
-        diagnostics: [{ code: "invalid-reference", operationIndex: 0 }],
+        diagnostics: [{ code: 'invalid-reference', operationIndex: 0 }],
       });
       expect(result.diagnostics[0]!.message).toContain(
         'Authorized mutable node "missing-node" does not exist',
@@ -450,27 +452,27 @@ describe("candidate-patch graph-backed mutable targets", () => {
     }
   });
 
-  it("still refuses the same pre-existing target under candidate-create", async () => {
+  it('still refuses the same pre-existing target under candidate-create', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-create-refusal-${crypto.randomUUID()}`,
     });
     try {
       const page = workspace.getPages()[0]!;
-      const rect = createNode("rect");
-      rect.id = "base-rect";
+      const rect = createNode('rect');
+      rect.id = 'base-rect';
       page.sceneGraph.addNode(rect, null);
 
       const result = await applyCandidateOperations({
         workspace,
         page,
         resources: EMPTY_CONTEXT,
-        authority: { mode: "candidate-create" },
+        authority: { mode: 'candidate-create' },
         operations: [
           {
-            kind: "updateComponent",
-            nodeId: "base-rect",
+            kind: 'updateComponent',
+            nodeId: 'base-rect',
             patch: {
-              component: "transform",
+              component: 'transform',
               value: { x: 1, y: 0, width: 1, height: 1, rotation: 0 },
             },
           },
@@ -479,9 +481,9 @@ describe("candidate-patch graph-backed mutable targets", () => {
 
       expect(result).toMatchObject({
         ok: false,
-        diagnostics: [{ code: "authority-violation", operationIndex: 0 }],
+        diagnostics: [{ code: 'authority-violation', operationIndex: 0 }],
       });
-      expect(page.sceneGraph.getNode("base-rect")?.components.transform.x).toBe(
+      expect(page.sceneGraph.getNode('base-rect')?.components.transform.x).toBe(
         0,
       );
     } finally {
@@ -489,26 +491,26 @@ describe("candidate-patch graph-backed mutable targets", () => {
     }
   });
 
-  it("rejects duplicate reference ids while hydrating graph-backed validation state", async () => {
+  it('rejects duplicate reference ids while hydrating graph-backed validation state', async () => {
     const workspace = await WorkspaceTesting.open({
       workspaceId: `patch-duplicate-reference-${crypto.randomUUID()}`,
     });
     try {
       const page = workspace.getPages()[0]!;
-      const rect = createNode("rect");
-      rect.id = "base-rect";
+      const rect = createNode('rect');
+      rect.id = 'base-rect';
       page.sceneGraph.addNode(rect, null);
-      page.sceneGraph.replaceCollectionItems("base-rect", "fills", [
-        solidFill("duplicate-ref", 0),
+      page.sceneGraph.replaceCollectionItems('base-rect', 'fills', [
+        solidFill('duplicate-ref', 0),
       ]);
-      page.sceneGraph.replaceCollectionItems("base-rect", "strokes", [
+      page.sceneGraph.replaceCollectionItems('base-rect', 'strokes', [
         {
-          referenceId: "duplicate-ref",
-          paint: { type: "solid", color: { r: 0, g: 0, b: 0, a: 1 } },
-          weight: { kind: "uniform", value: 1 },
+          referenceId: 'duplicate-ref',
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          weight: { kind: 'uniform', value: 1 },
           opacity: 1,
           visible: true,
-          position: "center",
+          position: 'center',
         },
       ]);
 
@@ -516,13 +518,13 @@ describe("candidate-patch graph-backed mutable targets", () => {
         workspace,
         page,
         resources: EMPTY_CONTEXT,
-        authority: patchAuthority(["base-rect"]),
+        authority: patchAuthority(['base-rect']),
         operations: [
           {
-            kind: "updateComponent",
-            nodeId: "base-rect",
+            kind: 'updateComponent',
+            nodeId: 'base-rect',
             patch: {
-              component: "transform",
+              component: 'transform',
               value: { x: 1, y: 0, width: 1, height: 1, rotation: 0 },
             },
           },
@@ -531,7 +533,7 @@ describe("candidate-patch graph-backed mutable targets", () => {
 
       expect(result).toMatchObject({
         ok: false,
-        diagnostics: [{ code: "duplicate-id", operationIndex: 0 }],
+        diagnostics: [{ code: 'duplicate-id', operationIndex: 0 }],
       });
     } finally {
       await workspace.destroy();

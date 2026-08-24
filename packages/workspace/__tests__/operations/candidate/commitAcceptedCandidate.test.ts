@@ -6,7 +6,7 @@ import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import { canonicalJsonStringify } from '@repo/shared';
 import * as Y from 'yjs';
 import { describe, expect, it, vi } from 'vitest';
-import type { WorkspacePage } from '../../../src/doc/WorkspacePage';
+import { EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN, type WorkspacePage } from '../../../src/doc/WorkspacePage';
 import * as candidatePublicApi from '../../../src/operations/candidate';
 import {
   WorkspaceActionRunner,
@@ -358,7 +358,10 @@ describe('commitAcceptedCandidate', () => {
       const beforeHash = pageHash(fixture.page);
       const beforeUndo = fixture.workspace.undo.undoStackLength;
       const updates: Uint8Array[] = [];
-      const onUpdate = (update: Uint8Array) => updates.push(update);
+      const onUpdate = (update: Uint8Array, origin: unknown) => {
+        if (origin !== EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN)
+          updates.push(update);
+      };
       fixture.workspace.ydoc.on('update', onUpdate);
       const runner = new WorkspaceActionRunner(fixture.workspace, {
         ownerId: 'commit-test-owner',
@@ -508,7 +511,10 @@ describe('commitAcceptedCandidate', () => {
     try {
       const beforeUndo = fixture.workspace.undo.undoStackLength;
       const updates: Uint8Array[] = [];
-      fixture.workspace.ydoc.on('update', (update) => updates.push(update));
+      fixture.workspace.ydoc.on('update', (update, origin) => {
+        if (origin !== EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN)
+          updates.push(update);
+      });
 
       const result = await commitAcceptedCandidate(fixture.input);
 
@@ -758,7 +764,10 @@ describe('commitAcceptedCandidate', () => {
     const fixture = await createFixture('commit-candidate-concurrent');
     try {
       const updates: Uint8Array[] = [];
-      fixture.workspace.ydoc.on('update', (update) => updates.push(update));
+      fixture.workspace.ydoc.on('update', (update, origin) => {
+        if (origin !== EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN)
+          updates.push(update);
+      });
 
       const results = await Promise.all([
         commitAcceptedCandidate(fixture.input),
@@ -783,7 +792,10 @@ describe('commitAcceptedCandidate', () => {
     const fixture = await createFixture('commit-candidate-concurrent-nonce');
     try {
       const updates: Uint8Array[] = [];
-      fixture.workspace.ydoc.on('update', (update) => updates.push(update));
+      fixture.workspace.ydoc.on('update', (update, origin) => {
+        if (origin !== EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN)
+          updates.push(update);
+      });
 
       const results = await Promise.all([
         commitAcceptedCandidate(fixture.input),

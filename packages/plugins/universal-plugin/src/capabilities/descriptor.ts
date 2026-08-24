@@ -134,11 +134,21 @@ const DESCRIPTORS = [
   // (a solid vs gradient paint is classified at runtime). `descriptorForConfigField('fills')`
   // returns the FIRST match (`node.solidFill`) by design — the paint-type
   // classifier picks the precise capability.
-  { method: 'node.gradientFill', route: 'operation', tier: 'extended', configField: 'fills', op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'map' }), note: 'linear/radial neutral fills; unsupported host cases remain never-silent' },
+  { method: 'node.gradientFill', route: 'operation', tier: 'extended', configField: 'fills', op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'map' }), note: 'LINEAR neutral gradient fills; radial has its own row below because figma refuses it, and unsupported host cases remain never-silent' },
+  // A row of its OWN, and not a cell of `node.gradientFill`, because the two
+  // answers differ on figma: a linear gradient maps, a radial one is refused
+  // outright by `convert/figma/paint`. Sharing one row forced one word to cover
+  // both, and `degrade` was the word chosen — so the registry believed a radial
+  // gradient crossed with a loss when in fact it did not cross at all, under a
+  // capability name (`node.radialGradientFill`) the registry had never heard of.
+  // That refusal poisoned a whole write frame (CRY-171). The name here and the
+  // name the converter throws under are now the same string, taken from the
+  // shared figma vocabulary, and a test asserts it.
+  { method: 'node.radialGradientFill', route: 'operation', tier: 'extended', configField: null, op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'unavailable', crystal: 'map', penpot: 'map' }), note: 'radial neutral gradient fill through the shared fills operation; figma can neither write one (its gradientTransform is not mapped) nor read one back, so the cell is an audited refusal rather than a degrade' },
   { method: 'node.solidStroke', route: 'operation', tier: 'extended', configField: 'strokes', op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'solid stroke replacement through the shared stroke operation' },
   { method: 'node.imageFill', route: 'operation', tier: 'extended', configField: null, op: 'set-fills', syntax: { writes: ['fills'], config: ['fills'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'canonical image paint through whole-fill replacement; Penpot ImageData cannot be reconstructed from a stable id' },
   { method: 'node.imageAdjust', route: 'operation', tier: 'extended', configField: null, op: 'set-image-properties', syntax: { calls: ['setImageProperties'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'dedicated image-node patch; Figma projects it onto the node image paint' },
-  { method: 'node.autoLayoutFlex', route: 'operation', tier: 'extended', configField: null, op: 'set-flex-layout', syntax: { calls: ['setFlexLayout', 'addFlexLayout'] }, async: false, hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'degrade' }), note: 'canonical no-wrap flex container; host-only values fail explicitly instead of being approximated' },
+  { method: 'node.autoLayoutFlex', route: 'operation', tier: 'extended', configField: null, op: 'set-flex-layout', syntax: { calls: ['setFlexLayout', 'addFlexLayout'] }, async: false, hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'degrade' }), note: 'canonical no-wrap flex container; host-only values fail explicitly instead of being approximated. `degrade` on penpot covers WRITING a layout: REMOVING one (a null value) is refused there, a CRY-157 scope decision rather than a platform limit, and the adapter says so' },
   { method: 'node.autoLayoutFlexChild', route: 'operation', tier: 'extended', configField: null, op: 'set-flex-child', syntax: { calls: ['setFlexChild'] }, async: false, hosts: H({ figma: 'degrade', crystal: 'map', penpot: 'degrade' }), note: 'child sizing carries its parent explicitly so primary/cross axes are deterministic' },
   // --- Runtime events (R2) — event subscription hub (no write op). The neutral
   //     intersection crystal can serve maps on all three hosts; the full host kind
@@ -174,11 +184,86 @@ const DESCRIPTORS = [
   { method: 'node.constraints', route: 'operation', tier: 'host-specific', configField: 'constraints', op: 'set-constraints', syntax: { writes: ['constraints', 'constraintsHorizontal', 'constraintsVertical'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'neutral per-axis constraints map losslessly' },
   // TODO: Add boolean operations after the live-versus-destructive node model is approved.
   { method: 'node.booleanOp', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { calls: ['booleanOp'] }, async: false, hosts: U({ figma: 'unavailable', crystal: 'unavailable', penpot: 'unavailable' }) },
+  // TODO: Add masking after the cross-host compositing contract is approved (see the
+  // `node.clipContent` neighbour, which is the only clipping this SDK models today).
+  // DECLARED so it can be REFUSED. A mask is a `RECTANGLE` like any other, so a
+  // reader that does not model the flag carries the shape and loses the masking
+  // without a word — the node looks right and the document is wrong. Declaring a
+  // capability unavailable builds nothing; it is how the boundary gets stated at
+  // all, and it is what turns an incidental absence into an audited refusal a
+  // reader can quote back to the user.
+  { method: 'node.isMask', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { writes: ['isMask'] }, async: false, hosts: U({ figma: 'unavailable', crystal: 'unavailable', penpot: 'unavailable' }), note: 'crystal has no mask model, so a masked node has no faithful neutral target on any host' },
   { method: 'node.autoLayoutGrid', route: 'operation', tier: 'host-specific', configField: 'layoutGrids', op: 'set-layout-grids', syntax: { calls: ['addGridLayout'], writes: ['layoutGrids', 'guides'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'layout-grid overlay, not CSS-grid auto-layout' },
   { method: 'node.variantProps', route: 'operation', tier: 'host-specific', configField: null, op: 'set-component-property', syntax: { calls: ['setProperties', 'setVariantProperty'], reads: ['variantProperties'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'variant-axis values route through set-component-property; Penpot has no per-instance setter' },
   { method: 'variables.createSet', route: 'operation', tier: 'host-specific', configField: null, op: 'create-variable-set', syntax: { calls: ['createVariableSet'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'creation-only common slice; host allocates the persistent set identity' },
   { method: 'variables.set', route: 'operation', tier: 'host-specific', configField: null, op: 'create-variable', syntax: { calls: ['createVariable'] }, async: true, hosts: H({ figma: 'map', crystal: 'map', penpot: 'map' }), note: 'creates a finite number or CSS-hex color in a set created earlier in the same action' },
   { method: 'node.componentProperties', route: 'operation', tier: 'host-specific', configField: null, op: 'set-component-property', syntax: { calls: ['setProperties'], reads: ['componentProperties'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'typed component properties route through set-component-property' },
+  // ---- The component system: making one, grouping them, instancing one ----
+  //
+  // Three rows and not one, because they are three different calls taking three
+  // different inputs on every host that has them: a component is created, a set
+  // is made BY COMBINING components that already exist, and an instance is made
+  // FROM a component. Penpot's plugin API exposes no component model at all, so
+  // all three refuse there — declared rather than merely absent, so a reader can
+  // quote the refusal back to a user.
+  { method: 'node.create.component', route: 'operation', tier: 'host-specific', configField: null, op: 'create-component', syntax: { calls: ['createComponent'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'figma createComponent; crystal materializes a frame that BECOMES a variant when its set is made, since crystal has no component outside a set' },
+  { method: 'node.create.componentSet', route: 'operation', tier: 'host-specific', configField: null, op: 'create-component-set', syntax: { calls: ['combineAsVariants', 'createComponentSet'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'figma combineAsVariants; crystal createComponent over the nodes being combined' },
+  { method: 'node.create.instance', route: 'operation', tier: 'host-specific', configField: null, op: 'create-instance', syntax: { calls: ['createInstance'] }, async: false, hosts: H({ figma: 'map', crystal: 'map', penpot: 'unavailable' }), note: 'figma component.createInstance; crystal createInstance against the variant and its set' },
+  // TODO: Add instance rebinding once BOTH hosts can express it. figma has
+  // `swapComponent`; crystal has no operation that repoints an existing instance
+  // at a different component, so there is no faithful neutral target and the
+  // neutral SDK models none. DECLARED so a reader can say "changing which
+  // component an instance points at does not cross" instead of quietly leaving
+  // the two documents disagreeing about it for ever.
+  { method: 'node.instanceSwap', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { calls: ['swapComponent'] }, async: false, hosts: U({ figma: 'unavailable', crystal: 'unavailable', penpot: 'unavailable' }), note: 'crystal cannot repoint an existing instance, so an instance swap has no faithful neutral target on any host' },
+  // TODO: Add per-layer instance overrides once there is a neutral model for a
+  // route from an instance root to one layer inside it. figma exposes overrides
+  // only as the sublayer nodes themselves; crystal carries an explicit
+  // `instanceOverrides` layer-path model. Neither reads as the other, and a
+  // reader that carried an instance without its overrides would put the
+  // component's defaults on the other canvas and say nothing — so the refusal is
+  // declared, and named to the user, rather than left to be discovered.
+  // TODO: Add component-property DEFINITION authoring once there is a neutral
+  // operation for it. figma has `addComponentProperty` / `editComponentProperty`
+  // on a component, and crystal has the same pair, but the neutral SDK models
+  // neither — so a definition's default and its options have no way to cross.
+  // DECLARED so a pairing can say that once, rather than leaving a designer to
+  // find that a property arrived with an empty default nobody chose.
+  { method: 'node.componentPropertyDefs', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { calls: ['addComponentProperty', 'editComponentProperty'], reads: ['componentPropertyDefinitions'] }, async: false, hosts: U({ figma: 'unavailable', crystal: 'unavailable', penpot: 'unavailable' }), note: 'the neutral SDK has no operation that authors a component-property definition, so a definition itself has no faithful target on any host' },
+  { method: 'node.instanceOverrides', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: { reads: ['overrides'] }, async: false, hosts: U({ figma: 'unavailable', crystal: 'unavailable', penpot: 'unavailable' }), note: 'the two hosts model a per-layer override so differently that there is no neutral route from an instance root to a layer inside it' },
+  // TODO: Add per-paint visibility once the neutral `Paint` models it. figma
+  // and crystal both carry a `visible` flag on each fill and stroke; the neutral
+  // paint does not, so a hidden fill READS as a visible one and compares equal
+  // to it. DECLARED so a pairing can say that out loud rather than leaving a
+  // designer to find that hiding a fill did not cross — and so that a writer
+  // knows it is holding a value it was never told, which is why the workspace
+  // port preserves the flag it already has instead of asserting `true`.
+  // NO analyzer syntax, and that is the honest entry rather than an omission.
+  // The lost value is a field on a PAINT (`fill.visible`), and the neutral
+  // surface has no spelling that reaches one — which is the whole reason this
+  // row is unavailable. Claiming `writes: ['fills']` would index every `.fills =`
+  // assignment to a method blocked on every host, so `uplug check --strict`
+  // would refuse plugins that set a fill perfectly well; claiming
+  // `writes: ['visible']` would collide with `node.visible` and refuse every
+  // node-level hide. A declaration with nothing to analyze says so.
+  { method: 'node.paintVisible', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: {}, async: false, hosts: U({ figma: 'unavailable', crystal: 'unavailable', penpot: 'unavailable' }), note: 'the neutral Paint has no visibility flag, so a per-paint hide has no faithful neutral target on any host' },
+  // TODO: Add shared styles once there is a neutral model for one. A node bound
+  // to a shared fill / text / effect style carries the STYLE's identity, not a
+  // copy of its values, and the neutral SDK models no style at all — so the
+  // binding has nowhere to go and a node arrives on the other side with the
+  // right colour and no link back to the thing that decides it. Editing the
+  // style then changes one document and not the other, which is the silent
+  // divergence this registry exists to make impossible.
+  // DECLARED rather than merely absent, like `node.isMask` and
+  // `node.paintVisible` beside it: an audited refusal is a sentence a pairing
+  // can show, and an absence is not. It is also the honest place for it —
+  // CRY-157 puts styles out of scope with variables, so this row records the
+  // decision instead of leaving the next reader to rediscover it.
+  // NO analyzer syntax, for the same reason `node.paintVisible` has none: the
+  // lost value is a `fillStyleId` / `textStyleId` handle that the neutral
+  // surface has no spelling for at all, and claiming `writes: ['fills']` would
+  // refuse every plugin that sets a fill perfectly well.
+  { method: 'node.styleBinding', route: 'unavailable', tier: 'host-specific', configField: null, op: null, syntax: {}, async: false, hosts: U({ figma: 'unavailable', crystal: 'unavailable', penpot: 'unavailable' }), note: 'the neutral SDK models no shared style, so a node\'s binding to one has no faithful target on any host; its VALUES still cross as ordinary fills, strokes and effects' },
 ] satisfies readonly CapabilityDescriptor[];
 
 export const CAPABILITIES: readonly CapabilityDescriptor[] = DESCRIPTORS;

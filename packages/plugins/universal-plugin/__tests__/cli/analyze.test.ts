@@ -267,3 +267,64 @@ describe('analyzeSource', () => {
     expect(unknown).toEqual(new Set());
   });
 });
+
+/**
+ * A plugin whose ordinary JavaScript happens to name a member of
+ * `Object.prototype`.
+ *
+ * This is a build tool shipped for other people's plugins, so the failure is not
+ * ours to see: a plugin author writes `x.hasOwnProperty(y)` — a line with
+ * nothing wrong with it — and `buildUniversalPlugin` dies with a `TypeError`
+ * pointing at our internals, which they have no way to interpret.
+ *
+ * The names are not interchangeable, and the reason this suite lists both
+ * arities is that the old behaviour DEPENDED on arity. A plain-object lookup
+ * returned a `Function`, `?? []` never fired on it, and the next line's
+ * `routes.length === 0` early-out was therefore deciding on `Function.length`:
+ * `toString` and `valueOf` take no arguments and were saved by accident, while
+ * `hasOwnProperty`, `constructor` and `isPrototypeOf` take one and reached
+ * `routes.map(...)`. A guard that holds for half its inputs by coincidence is
+ * the shape of this whole family, so both halves are pinned here — refactoring
+ * that early-out must not be able to widen the bug back out again.
+ */
+describe('analyzeSource on source that names Object.prototype', () => {
+  const ARITY_ZERO = ['toString', 'valueOf', 'toLocaleString'] as const;
+  const ARITY_ONE = ['hasOwnProperty', 'constructor', 'isPrototypeOf', 'propertyIsEnumerable'] as const;
+
+  for (const name of [...ARITY_ZERO, ...ARITY_ONE]) {
+    it(`completes rather than throwing on a plugin calling .${name}()`, () => {
+      const code = `
+        export function run(tx: any) {
+          const value: any = {};
+          value.${name}('k');
+          tx.${name}('k');
+        }`;
+
+      // The whole assertion is that this returns at all. A prototype member is
+      // not universal API, so it contributes no method and is not an unknown
+      // either — `${name}` does not match the API-shaped verb prefix.
+      const { methods, unknown } = analyzeSource(code);
+      expect(methods.has('node.create')).toBe(false);
+      expect(unknown.has(name)).toBe(false);
+    });
+  }
+
+  it('completes on a property WRITE and a READ named off the prototype', () => {
+    // The other three tables the analyzer walks, reached by the two loops above
+    // the call loop rather than by `methodsForSelectedCall`.
+    const code = `
+      export function run(tx: any) {
+        const value: any = {};
+        value.constructor = 1;
+        const read = value.hasOwnProperty;
+        return read;
+      }`;
+
+    expect(() => analyzeSource(code)).not.toThrow();
+  });
+
+  it('still maps real API syntax, so the guard did not close the door it guards', () => {
+    const { methods } = analyzeSource('export function run(tx: any) { tx.createRectangle(); }');
+    expect(methods.has('node.create')).toBe(true);
+  });
+});

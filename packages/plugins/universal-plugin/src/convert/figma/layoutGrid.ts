@@ -1,6 +1,12 @@
 /// <reference types="@figma/plugin-typings" />
-import type { LayoutGrid as NeutralLayoutGrid, LayoutGridAlignment } from '../../layoutGrid';
+import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import { Unavailable } from '../../errors';
+import {
+  FIGMA_LAYOUT_GRID_ALIGNMENTS,
+  FIGMA_LAYOUT_GRID_PATTERNS,
+  readFigmaLayoutGridAlignment,
+  readFigmaLayoutGridPattern,
+} from '../../vocabulary/figma';
 import { figmaRGBToHex, hexToFigmaRGB } from './color';
 
 /**
@@ -12,21 +18,13 @@ import { figmaRGBToHex, hexToFigmaRGB } from './color';
  *
  * Field map: `sectionSize ↔ size`, `gutterSize ↔ gutter`, `offset ↔ margin`,
  * `alignment` case-map, `color` hex ↔ RGBA (alpha carried on `a`).
+ *
+ * The pattern and alignment enums come from `vocabulary/figma`, shared with
+ * Crystal's `.fig` importer, which carried a byte-identical copy of both until
+ * CRY-168. Their words collide with the CONSTRAINT table's on purpose — figma
+ * reuses `MIN`/`MAX`/`CENTER`/`STRETCH` for a different question — so they are
+ * their own rows rather than a shared one.
  */
-
-const NEUTRAL_TO_FIGMA_ALIGN: Record<LayoutGridAlignment, 'MIN' | 'MAX' | 'STRETCH' | 'CENTER'> = {
-  min: 'MIN',
-  max: 'MAX',
-  center: 'CENTER',
-  stretch: 'STRETCH',
-};
-
-const FIGMA_TO_NEUTRAL_ALIGN: Record<string, LayoutGridAlignment> = {
-  MIN: 'min',
-  MAX: 'max',
-  CENTER: 'center',
-  STRETCH: 'stretch',
-};
 
 /** neutral hex → the figma `RGBA` a layout grid's `color` carries (alpha folded onto `a`). */
 function hexToFigmaRGBA(hex: string): RGBA {
@@ -37,11 +35,11 @@ function hexToFigmaRGBA(hex: string): RGBA {
 function neutralLayoutGridToFigma(g: NeutralLayoutGrid): LayoutGrid {
   const color = hexToFigmaRGBA(g.color);
   if (g.pattern === 'grid') {
-    return { pattern: 'GRID', sectionSize: g.size, visible: g.visible, color };
+    return { pattern: FIGMA_LAYOUT_GRID_PATTERNS.grid.figma, sectionSize: g.size, visible: g.visible, color };
   }
   return {
-    pattern: g.pattern === 'columns' ? 'COLUMNS' : 'ROWS',
-    alignment: NEUTRAL_TO_FIGMA_ALIGN[g.alignment],
+    pattern: FIGMA_LAYOUT_GRID_PATTERNS[g.pattern].figma,
+    alignment: FIGMA_LAYOUT_GRID_ALIGNMENTS[g.alignment].figma,
     gutterSize: g.gutter,
     count: g.count,
     sectionSize: g.size,
@@ -54,15 +52,22 @@ function neutralLayoutGridToFigma(g: NeutralLayoutGrid): LayoutGrid {
 function figmaLayoutGridToNeutral(g: LayoutGrid): NeutralLayoutGrid {
   const color = g.color ? figmaRGBToHex({ r: g.color.r, g: g.color.g, b: g.color.b }, g.color.a) : '#ff0000';
   const visible = g.visible ?? true;
-  if (g.pattern === 'GRID') {
+  // Narrowed on figma's OWN spelling, taken from the table: figma's `LayoutGrid`
+  // is a discriminated union and only the literal discriminates it, so reading the
+  // neutral word first would lose the narrowing and the fields with it.
+  if (g.pattern === FIGMA_LAYOUT_GRID_PATTERNS.grid.figma) {
     return { pattern: 'grid', visible, color, count: 0, size: g.sectionSize, gutter: 0, margin: 0, alignment: 'stretch' };
   }
-  const alignment = FIGMA_TO_NEUTRAL_ALIGN[g.alignment];
+  const pattern = readFigmaLayoutGridPattern(g.pattern);
+  if (pattern === undefined) {
+    throw new Unavailable('node.autoLayoutGrid', 'figma', `unknown figma grid pattern: ${JSON.stringify(g.pattern)}`);
+  }
+  const alignment = readFigmaLayoutGridAlignment(g.alignment);
   if (alignment === undefined) {
-    throw new Unavailable('node.layoutGrids', 'figma', `unknown figma grid alignment: ${JSON.stringify(g.alignment)}`);
+    throw new Unavailable('node.autoLayoutGrid', 'figma', `unknown figma grid alignment: ${JSON.stringify(g.alignment)}`);
   }
   return {
-    pattern: g.pattern === 'COLUMNS' ? 'columns' : 'rows',
+    pattern,
     visible,
     color,
     count: g.count,

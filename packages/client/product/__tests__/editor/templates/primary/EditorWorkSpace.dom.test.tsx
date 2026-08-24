@@ -71,7 +71,8 @@ vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
     children,
   // The shell holds no document here, but chrome inside it reads the open
   // workspace's identity to scope per-document preferences (the canvas
-  // column's module heights). Its id is all any of them needs.
+  // column's module heights). Canvas sync also reads this context; its
+  // reachability test never starts a bridge, so the id is all either path needs.
   useWorkspaceDoc: () => ({ id: 'workspace-1' }),
 }));
 
@@ -368,6 +369,39 @@ describe('editor work space', () => {
 
     expect(chat.style.width).toBe('428px');
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
+  });
+
+  /**
+   * The reachability guard for canvas sync.
+   *
+   * `CanvasSyncPanel` was once registered only into `SIDEBAR_VIEWS`, whose sole
+   * renderer is `Sidebar.tsx` — a component this layout does not mount and no
+   * production file imports. The feature therefore worked, was tested, and
+   * could not be opened by anybody. This test mounts the SHIPPED layout and
+   * walks the route a designer walks, so putting the panel back somewhere
+   * unreachable fails here rather than after release.
+   *
+   * It deliberately asserts on copy the panel itself owns (the shell without a
+   * local bridge explains that the desktop app is needed), not on the region
+   * label — a placeholder with the right `aria-label` would otherwise pass.
+   */
+  it('opens the real canvas-sync panel from the editor chrome', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.queryByRole('region', { name: 'Canvas sync' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Canvas sync' }));
+
+    const space = screen.getByRole('region', { name: 'Canvas sync' });
+    expect(within(space).getByText(/desktop app/i)).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Close Canvas sync' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Canvas sync' }));
+    expect(screen.queryByRole('region', { name: 'Canvas sync' })).toBeNull();
   });
 
   it('switches the same slot to Tokens and preserves the task transcript', async () => {

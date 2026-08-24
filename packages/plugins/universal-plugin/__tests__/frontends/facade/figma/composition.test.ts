@@ -7,7 +7,7 @@ import { createFigmaBackend } from '../../../../src/backends/figma';
 import { angleToGradientTransform } from '../../../../src/convert/figma/gradientTransform';
 import { createFakePenpot } from '../../../backends/penpot/_fakePenpot';
 import { createFakeCrystal } from '../../../backends/crystal/_fakeCrystal';
-import { createFakeFigma } from '../../../backends/figma/_fakeFigma';
+import { createFakeFigma } from '../../../../src/testing/fakeFigma';
 
 /**
  * The composition proof for `@crystal/universal-plugin`: ONE Figma-style plugin, written once

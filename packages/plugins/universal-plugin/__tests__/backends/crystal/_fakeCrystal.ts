@@ -53,6 +53,9 @@ export interface FakeCrystal {
   updateComponentCalls: UpdateComponentCall[];
   /** Every `setInstanceProperty` (DESIGN component-property write) the adapter sent. */
   setInstancePropertyCalls: SetInstancePropertyCall[];
+  /** The node-id lists the adapter asked to be combined into a component set. */
+  createComponentSetCalls: string[][];
+  createInstanceCalls: Parameters<CrystalSurface['createInstance']>[0][];
   removeNodeCalls: string[][];
   moveNodeCalls: Parameters<CrystalSurface['moveNode']>[0][];
   updateNodeCalls: Parameters<CrystalSurface['updateNode']>[0][];
@@ -77,6 +80,9 @@ export function createFakeCrystal(): FakeCrystal {
   const nodes: RecordedNode[] = [];
   const updateComponentCalls: UpdateComponentCall[] = [];
   const setInstancePropertyCalls: SetInstancePropertyCall[] = [];
+  const createComponentSetCalls: string[][] = [];
+  const createInstanceCalls: Parameters<CrystalSurface['createInstance']>[0][] = [];
+  let minted = 0;
   const removeNodeCalls: string[][] = [];
   const moveNodeCalls: Parameters<CrystalSurface['moveNode']>[0][] = [];
   const updateNodeCalls: Parameters<CrystalSurface['updateNode']>[0][] = [];
@@ -183,6 +189,28 @@ export function createFakeCrystal(): FakeCrystal {
       }
       return { ok: true };
     },
+    createComponentSet: async ({ nodeIds }) => {
+      createComponentSetCalls.push([...nodeIds]);
+      const setId = `set-${++minted}`;
+      // Mirrors crystal: the set is a real node the variants move into.
+      nodes.push({ id: setId, type: 'componentSet', parentId: null, components: {} });
+      for (const id of nodeIds) {
+        const variant = findById(id);
+        if (variant) variant.parentId = setId;
+      }
+      return { ok: true, data: { setId, variantIds: [...nodeIds] } };
+    },
+    createInstance: async (input) => {
+      createInstanceCalls.push(input);
+      const instanceId = `instance-${++minted}`;
+      nodes.push({
+        id: instanceId,
+        type: 'instance',
+        parentId: null,
+        components: { transform: { ...input.position }, instance: { ...input } },
+      });
+      return { ok: true, data: { instanceId } };
+    },
     removeNode: async ({ nodeIds }) => {
       removeNodeCalls.push([...nodeIds]);
       for (const id of nodeIds) {
@@ -208,6 +236,8 @@ export function createFakeCrystal(): FakeCrystal {
     nodes,
     updateComponentCalls,
     setInstancePropertyCalls,
+    createComponentSetCalls,
+    createInstanceCalls,
     removeNodeCalls,
     moveNodeCalls,
     updateNodeCalls,

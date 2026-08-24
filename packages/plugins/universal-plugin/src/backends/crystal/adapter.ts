@@ -62,7 +62,7 @@ type ScalarValue = number | string | boolean;
 type ScalarComponent = 'transform' | 'appearance' | 'children';
 
 /**
- * Mappable scalar prop → the crystal COMPONENT + key it writes. The Record's keys
+ * Mappable scalar prop → the crystal COMPONENT + key it writes. The Map's keys
  * are the SOLE source of truth for "which scalars have a faithful crystal
  * COMPONENT mapping": positional/size in `transform`, display flags + blend mode
  * in `appearance`, clip toggle in `children`. (`name` is NOT here — it's a
@@ -70,19 +70,32 @@ type ScalarComponent = 'transform' | 'appearance' | 'children';
  * identity string (the neutral 16 ⊆ crystal's `AppearanceComponent.blendMode` set,
  * so no converter). `scalarRoute` resolves a component route or throws so the
  * validate pass and the apply pass share the exact same allowlist and error.
+ *
+ * A `Map` rather than the plain object it used to be, and this host had the
+ * worst version of the defect. `op.prop` is type-checked by `validateOps` and
+ * never checked for MEMBERSHIP, so `"toString"` indexed straight through to
+ * `Object.prototype` and returned a `Function`. `if (route)` is truthy for a
+ * function, so the `Unavailable` below never fired — and because a function has
+ * neither `.component` nor `.key`, the value was written into a component named
+ * by the STRING `"undefined"`, under a key of the same name. Not a dropped
+ * write: real data, in a fabricated place. The atomic pre-flight resolves
+ * through this same table, so both passes agreed on that answer, which is
+ * precisely the guarantee two passes exist to provide.
  */
-const SCALAR_ROUTING: Record<string, { component: ScalarComponent; key: string }> = {
-  x: { component: 'transform', key: 'x' },
-  y: { component: 'transform', key: 'y' },
-  width: { component: 'transform', key: 'width' },
-  height: { component: 'transform', key: 'height' },
-  rotation: { component: 'transform', key: 'rotation' },
-  opacity: { component: 'appearance', key: 'opacity' },
-  visible: { component: 'appearance', key: 'visible' },
-  locked: { component: 'appearance', key: 'locked' },
-  blendMode: { component: 'appearance', key: 'blendMode' },
-  clipContent: { component: 'children', key: 'clipContent' },
-};
+const SCALAR_ROUTING: ReadonlyMap<string, { component: ScalarComponent; key: string }> = new Map(
+  Object.entries({
+    x: { component: 'transform', key: 'x' },
+    y: { component: 'transform', key: 'y' },
+    width: { component: 'transform', key: 'width' },
+    height: { component: 'transform', key: 'height' },
+    rotation: { component: 'transform', key: 'rotation' },
+    opacity: { component: 'appearance', key: 'opacity' },
+    visible: { component: 'appearance', key: 'visible' },
+    locked: { component: 'appearance', key: 'locked' },
+    blendMode: { component: 'appearance', key: 'blendMode' },
+    clipContent: { component: 'children', key: 'clipContent' },
+  } satisfies Record<string, { component: ScalarComponent; key: string }>),
+);
 
 /**
  * Resolve a component-backed scalar's crystal route, or throw the honest degrade
@@ -90,8 +103,8 @@ const SCALAR_ROUTING: Record<string, { component: ScalarComponent; key: string }
  * intercepted as a node-level field first.
  */
 const scalarRoute = (prop: string): { component: ScalarComponent; key: string } => {
-  const route = SCALAR_ROUTING[prop];
-  if (route) return route;
+  const route = SCALAR_ROUTING.get(prop);
+  if (route !== undefined) return route;
   throw new Unavailable('node.' + prop, 'crystal', `scalar "${prop}" has no faithful crystal mapping yet`);
 };
 
@@ -155,9 +168,11 @@ const applyImageProperties = (handle: CrystalHandle, value: ImageNodePropertiesP
   if (value.tileScale !== undefined) patch.tileScale = value.tileScale === null ? undefined : value.tileScale;
 };
 
-const applyFlexLayout = (handle: CrystalHandle, value: FlexLayoutConfig): void => {
+const applyFlexLayout = (handle: CrystalHandle, value: FlexLayoutConfig | null): void => {
   const children = (handle.components.children ??= {});
-  children.layout = { ...value };
+  // crystal's `ChildrenComponent.layout` is `LayoutConfig | null`, so removing a
+  // layout is a real value rather than a component that has to be deleted.
+  children.layout = value === null ? null : { ...value };
 };
 
 const applyFlexChild = (handle: CrystalHandle, value: FlexChildLayoutConfig): void => {
@@ -316,6 +331,44 @@ export function crystalAdapter(
     placeNode: (handle, parent, index) => {
       handle.placement = { parent, ...(index === undefined ? {} : { index }) };
     },
+    createComponent: () => ({
+      // A frame, until a set adopts it. crystal has no component outside a set —
+      // see `CrystalHandle.componentElect`, and the flush refusal that stops one
+      // being left behind as a plain frame.
+      refKind: 'new',
+      nodeKind: 'component',
+      components: {},
+      componentElect: true,
+    }),
+    createComponentSet: (variants, parent, index) => {
+      const wrong = variants.find((variant) => variant.nodeKind !== 'component');
+      if (wrong !== undefined) {
+        throw new Unavailable(
+          'node.create.componentSet',
+          'crystal',
+          `a component set combines components; got "${wrong.nodeKind}"`,
+        );
+      }
+      const set: CrystalHandle = {
+        refKind: 'new',
+        nodeKind: 'componentSet',
+        components: {},
+        componentVariants: [...variants],
+        placement: { parent, ...(index === undefined ? {} : { index }) },
+      };
+      for (const variant of variants) variant.adoptedBy = set;
+      return set;
+    },
+    createInstance: (component) => {
+      if (component.nodeKind !== 'component') {
+        throw new Unavailable(
+          'node.create.instance',
+          'crystal',
+          `an instance is made from a component; got "${component.nodeKind}"`,
+        );
+      }
+      return { refKind: 'new', nodeKind: 'instance', components: {}, instanceOf: component };
+    },
     groupNodes: (handles, parent, index) => ({
       refKind: 'new',
       nodeKind: 'group',
@@ -423,6 +476,13 @@ export function crystalAdapter(
 
     // --- pure validators (mirror the mutators exactly) ---
     assertNodeKind: assertKnownNodeKind,
+    // crystal can make all three. Whether the handles given to a set are actually
+    // components, and whether the one an instance is made from is one, are
+    // handle facts — refused at apply with a typed Unavailable naming what
+    // arrived, the same way `ungroup` refuses a non-group.
+    assertComponent: () => {},
+    assertComponentSet: (_count, _index) => {},
+    assertInstance: () => {},
     assertPlacement: (_index) => {},
     assertGroup: (_count, _index) => {},
     assertUngroup: () => {},
@@ -536,6 +596,46 @@ export function crystalAdapter(
         if (value === undefined) throw new Unavailable('flush', 'crystal', message);
         return value;
       };
+      /**
+       * The component set a variant belongs to.
+       *
+       * Known by construction when this same commit made the set; read from the
+       * host when the component was already there, because a variant's set is
+       * its parent and nothing in the buffered handle says so.
+       */
+      const componentSetOf = async (component: CrystalHandle, variantId: string): Promise<string> => {
+        if (component.adoptedBy !== undefined) return materialize(component.adoptedBy);
+        const rich = await surface.getNodeRich(variantId);
+        const parentId = rich?.parentId;
+        if (parentId === null || parentId === undefined) {
+          return fail(`component "${variantId}" is not inside a component set, so it has nothing to instance`);
+        }
+        return parentId;
+      };
+
+      /**
+       * Put a node where it was asked to go, AFTER the command that made it.
+       *
+       * A component set and an instance are each made by a dedicated command
+       * that takes no parent: a set is made where its variants already were, and
+       * an instance where its position said. So a placement is a move
+       * afterwards rather than an argument — one command, not two shapes for
+       * every creating call.
+       */
+      const placeAfterCreation = async (
+        handle: CrystalHandle,
+        nodeId: string,
+        parentId: string | null,
+      ): Promise<void> => {
+        if (handle.placement === undefined) return;
+        const moved = await surface.moveNode({
+          nodeId,
+          newParentId: parentId,
+          ...(handle.placement.index === undefined ? {} : { index: handle.placement.index }),
+        });
+        if (!moved.ok) fail(moved.error?.message ?? 'moveNode failed');
+      };
+
       const materializing = new Set<CrystalHandle>();
       const materialize = async (handle: CrystalHandle): Promise<string> => {
         if (handle.realId !== undefined) return handle.realId;
@@ -543,6 +643,36 @@ export function crystalAdapter(
         materializing.add(handle);
         try {
           const parentId = handle.placement?.parent ? await materialize(handle.placement.parent) : null;
+          if (handle.componentVariants) {
+            const nodeIds = await Promise.all(handle.componentVariants.map(materialize));
+            const result = await surface.createComponentSet({ nodeIds });
+            if (!result.ok) fail(result.error?.message ?? 'createComponentSet failed');
+            const setId = requireId(result.data?.setId, 'createComponentSet returned no set id');
+            handle.realId = setId;
+            await placeAfterCreation(handle, setId, parentId);
+            return setId;
+          }
+          if (handle.instanceOf) {
+            const variantId = await materialize(handle.instanceOf);
+            const setId = await componentSetOf(handle.instanceOf, variantId);
+            const transform = handle.components.transform as { x?: number; y?: number } | undefined;
+            const result = await surface.createInstance({
+              componentSetId: setId,
+              variantId,
+              position: { x: transform?.x ?? 0, y: transform?.y ?? 0 },
+            });
+            if (!result.ok) fail(result.error?.message ?? 'createInstance failed');
+            const instanceId = requireId(result.data?.instanceId, 'createInstance returned no instance id');
+            handle.realId = instanceId;
+            await placeAfterCreation(handle, instanceId, parentId);
+            return instanceId;
+          }
+          if (handle.componentElect && handle.adoptedBy === undefined) {
+            // Never silent: crystal has no component that lives outside a set, so
+            // a component nothing combined would land as a plain frame that
+            // merely looks like one. Refusing names what the stream is missing.
+            fail('a component exists only inside a component set on this host, and nothing combined this one');
+          }
           if (handle.groupMembers) {
             const nodeIds = await Promise.all(handle.groupMembers.map(materialize));
             const result = await surface.groupNodes({
@@ -555,13 +685,22 @@ export function crystalAdapter(
             handle.realId = nodeId;
             return nodeId;
           }
-          const components: Record<string, unknown> = { ...handle.components };
-          if (handle.fills) components.fills = handle.fills;
-          if (handle.strokes) components.strokes = handle.strokes;
-          if (handle.effects) components.effects = handle.effects;
+          const components = {
+            ...handle.components,
+            ...(handle.fills ? { fills: handle.fills } : {}),
+            ...(handle.strokes ? { strokes: handle.strokes } : {}),
+            ...(handle.effects ? { effects: handle.effects } : {}),
+          };
           const result = await surface.insertNode({
             parentId,
-            node: { type: handle.nodeKind, ...(handle.name === undefined ? {} : { name: handle.name }), components },
+            node: {
+              // A component-elect is inserted as the FRAME it will be: crystal
+              // has no standalone component node, and the set that adopts it
+              // is what turns it into a variant.
+              type: handle.componentElect ? 'frame' : handle.nodeKind,
+              ...(handle.name === undefined ? {} : { name: handle.name }),
+              components,
+            },
             ...(handle.placement?.index === undefined ? {} : { index: handle.placement.index }),
           });
           if (!result.ok) fail(result.error?.message ?? 'insertNode failed');
@@ -574,7 +713,7 @@ export function crystalAdapter(
       };
 
       for (const handle of ctx.nodes.values()) {
-        if (!handle.removed || handle.groupMembers) await materialize(handle);
+        if (!handle.removed || handle.groupMembers || handle.componentVariants) await materialize(handle);
       }
 
       for (const handle of ctx.nodes.values()) {
@@ -595,7 +734,11 @@ export function crystalAdapter(
           });
           if (!result.ok) fail(result.error?.message ?? 'moveNode failed');
         }
-        const needsPostCreateWrites = handle.refKind === 'existing' || handle.groupMembers !== undefined;
+        const needsPostCreateWrites =
+          handle.refKind === 'existing' ||
+          handle.groupMembers !== undefined ||
+          handle.componentVariants !== undefined ||
+          handle.instanceOf !== undefined;
         if (needsPostCreateWrites && handle.name !== undefined) {
           const result = await surface.updateNode({ nodeId: id, patch: { name: handle.name } });
           if (!result.ok) fail(result.error?.message ?? 'updateNode failed');

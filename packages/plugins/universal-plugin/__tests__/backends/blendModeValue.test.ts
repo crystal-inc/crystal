@@ -8,7 +8,7 @@ import { nodeId, type Operation } from '../../src/ir/operation';
 import { NEUTRAL_BLEND_MODES, type BlendMode } from '../../src/blendMode';
 import { neutralBlendModeToFigma } from '../../src/convert/figma';
 import type { HostBackend } from '../../src/backends/HostBackend';
-import { createFakeFigma } from './figma/_fakeFigma';
+import { createFakeFigma } from '../../src/testing/fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
 import { createFakeCrystal } from './crystal/_fakeCrystal';
 

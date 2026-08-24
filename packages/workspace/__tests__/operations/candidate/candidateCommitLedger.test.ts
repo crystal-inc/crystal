@@ -13,6 +13,7 @@ import {
   type CandidateCommitReceiptV1,
 } from "../../../src/operations/candidate";
 import { WorkspaceTesting } from "../../../src/testing";
+import { EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN } from "../../../src/doc/WorkspacePage";
 
 const SHA_A = `sha256:${"a".repeat(64)}`;
 const SHA_B = `sha256:${"b".repeat(64)}`;
@@ -102,7 +103,8 @@ describe("candidate commit ledger", () => {
       const ledger = candidateCommitLedgerFor(workspace);
       const storedReceipt = receipt();
       let updates = 0;
-      const onUpdate = () => {
+      const onUpdate = (_update: Uint8Array, origin: unknown) => {
+        if (origin === EMPTY_CANVAS_INTRO_RECONCILE_ORIGIN) return;
         updates += 1;
       };
       workspace.ydoc.on("update", onUpdate);

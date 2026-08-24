@@ -3,28 +3,16 @@ import type {
   WorkspaceActions,
 } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type {
-  BaseNode,
-  CornerRadius,
-  InvalidNodeGeometryError,
-  NodeComponents,
+import {
+  NODE_TYPES,
+  parseNodeTransformGeometry,
+  type InvalidNodeGeometryError,
+  type NodeType,
 } from '@repo/engine/nodes';
-import { hasComponent, parseNodeTransformGeometry } from '@repo/engine/nodes';
 import { createTokenId } from '@repo/engine/tokens';
-import {
-  generateId,
-  isUniformValue,
-  perCornerValue,
-  uniformValue,
-} from '@repo/shared';
-import {
-  createColorStop,
-  strokeScalarWidth,
-  type Fill,
-  type Paint,
-  type Stroke,
-} from '@repo/paint';
+import { generateId } from '@repo/shared';
 import type {
+  CreateInstanceInput,
   InsertNodeInput,
   UpdateComponentInput,
   SetInstancePropertyInput,
@@ -39,11 +27,8 @@ import {
 import {
   createCrystalBackend,
   type CrystalSurface,
-  type CrystalRichNode,
   type CrystalCornerRadius,
-  type CrystalFill,
-  type CrystalPaint,
-  type CrystalStroke,
+  type CrystalRichNode,
   crystalRichNodeToNeutral,
 } from '@crystal/universal-plugin/crystal';
 import {
@@ -56,6 +41,15 @@ import {
   createExport,
   type SessionBackend,
 } from '@crystal/universal-plugin/session';
+import {
+  baseNodeToCrystalRich,
+  baseNodeToScalar,
+  fromCrystalCorner,
+  fromCrystalFill,
+  fromCrystalNodeComponents,
+  fromCrystalStroke,
+  type CrystalScalar,
+} from './crystalNodeBridge';
 import { getPluginBridge } from './bridge';
 import { createUiHost } from './uiHost';
 import { createNotifyPort } from './ports/notifyPort';
@@ -80,204 +74,17 @@ import { createExportPort } from './ports/exportPort';
  * `Unimplemented` stubs until R4 (ui) and R5 (the rest) wire real adapters.
  */
 
-// ── BaseNode → CrystalRichNode (the R1 read direction, at the host boundary) ──
-
-type CrystalScalar =
-  ReturnType<NonNullable<CrystalSurface['getNodeSnapshot']>> extends infer T
-    ? T extends null
-      ? never
-      : NonNullable<T>
-    : never;
-
-function baseNodeToScalar(node: BaseNode): NonNullable<CrystalScalar> {
-  const t = node.components.transform;
-  const a = node.components.appearance;
-  return {
-    type: node.type,
-    x: t.x,
-    y: t.y,
-    width: t.width,
-    height: t.height,
-    rotation: t.rotation,
-    name: node.name,
-    opacity: a.opacity,
-    visible: a.visible,
-    locked: a.locked,
-  };
-}
-
-function toCrystalCorner(node: BaseNode): CrystalCornerRadius | undefined {
-  if (!hasComponent(node, 'cornerRadius')) return undefined;
-  const c = node.components.cornerRadius.cornerRadius;
-  if (isUniformValue(c)) return { radius: c.value };
-  return { ...c.values };
-}
-
-function toCrystalPaint(paint: Paint): CrystalPaint {
-  if (paint.type === 'solid')
-    return { type: 'solid', color: { ...paint.color } };
-  if (paint.type === 'image') {
-    return {
-      type: 'image',
-      imageHash: paint.imageHash,
-      scaleMode: paint.scaleMode,
-      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
-      ...(paint.cropTransform
-        ? { cropTransform: [...paint.cropTransform] }
-        : {}),
-      ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
-    };
-  }
-  const stops = paint.stops.map(({ position, color }) => ({
-    position,
-    color: { ...color },
-  }));
-  const transform = paint.transform
-    ? { transform: [...paint.transform] as typeof paint.transform }
-    : {};
-  switch (paint.type) {
-    case 'linear-gradient':
-      return { type: paint.type, angle: paint.angle, stops, ...transform };
-    case 'radial-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        radius: { ...paint.radius },
-        stops,
-        ...transform,
-      };
-    case 'angular-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        angle: paint.angle,
-        stops,
-        ...transform,
-      };
-    case 'diamond-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        radius: { ...paint.radius },
-        stops,
-        ...transform,
-      };
-  }
-}
-
-function fromCrystalPaint(paint: CrystalPaint): Paint {
-  if (paint.type === 'solid')
-    return { type: 'solid', color: { ...paint.color } };
-  if (paint.type === 'image') {
-    return {
-      type: 'image',
-      imageHash: paint.imageHash,
-      scaleMode: paint.scaleMode,
-      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
-      ...(paint.cropTransform
-        ? { cropTransform: [...paint.cropTransform] }
-        : {}),
-      ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
-    };
-  }
-  const stops = paint.stops.map((stop) =>
-    createColorStop({
-      position: stop.position,
-      color: { ...stop.color },
-    }),
-  );
-  const transform = paint.transform
-    ? { transform: [...paint.transform] as typeof paint.transform }
-    : {};
-  switch (paint.type) {
-    case 'linear-gradient':
-      return { type: paint.type, angle: paint.angle, stops, ...transform };
-    case 'radial-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        radius: { ...paint.radius },
-        stops,
-        ...transform,
-      };
-    case 'angular-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        angle: paint.angle,
-        stops,
-        ...transform,
-      };
-    case 'diamond-gradient':
-      return {
-        type: paint.type,
-        center: { ...paint.center },
-        radius: { ...paint.radius },
-        stops,
-        ...transform,
-      };
-  }
-}
-
-function toCrystalFill(fill: Fill): CrystalFill {
-  return { ...fill, paint: toCrystalPaint(fill.paint) };
-}
-
-function toCrystalStroke(stroke: Stroke): CrystalStroke {
-  // CrystalStroke carries a scalar `width` (the plugin SDK is uniform-only); a
-  // per-side weight reduces to its effective scalar (max side).
-  const { weight, ...rest } = stroke;
-  return {
-    ...rest,
-    paint: toCrystalPaint(stroke.paint),
-    width: strokeScalarWidth(weight),
-  };
-}
-
-function fromCrystalFill(fill: CrystalFill): Fill {
-  return { ...fill, paint: fromCrystalPaint(fill.paint) };
-}
-
-function fromCrystalStroke(stroke: CrystalStroke): Stroke {
-  const { width, ...rest } = stroke;
-  return {
-    ...rest,
-    paint: fromCrystalPaint(stroke.paint),
-    weight: uniformValue(width),
-  };
-}
-
-function fromCrystalCorner(cornerRadius: CrystalCornerRadius): CornerRadius {
-  if ('radius' in cornerRadius) return uniformValue(cornerRadius.radius);
-  return perCornerValue({ ...cornerRadius });
-}
-
-function fromCrystalNodeComponents(
-  components: Record<string, unknown> | undefined,
-): Partial<NodeComponents> | undefined {
-  if (!components) return undefined;
-  const result = { ...components } as Record<string, unknown>;
-  if (Array.isArray(result.fills)) {
-    result.fills = { fills: (result.fills as CrystalFill[]).map(fromCrystalFill) };
-  }
-  if (Array.isArray(result.strokes)) {
-    result.strokes = {
-      strokes: (result.strokes as CrystalStroke[]).map(fromCrystalStroke),
-    };
-  }
-  if (Array.isArray(result.effects))
-    result.effects = { effects: result.effects };
-  if (result.cornerRadius) {
-    result.cornerRadius = {
-      cornerRadius: fromCrystalCorner(result.cornerRadius as CrystalCornerRadius),
-    };
-  }
-  return result as Partial<NodeComponents>;
-}
-
 type NormalizeCrystalInsertNodeResult =
   | { ok: true; value: InsertNodeInput }
   | { ok: false; error: InvalidNodeGeometryError };
+
+/** A neutral read kind narrowed to a type this document can actually insert. */
+function asNodeType(kind: string): NodeType {
+  if (!(NODE_TYPES as readonly string[]).includes(kind)) {
+    throw new Error(`the plugin host cannot insert a "${kind}"`);
+  }
+  return kind as NodeType;
+}
 
 export function normalizeCrystalInsertNode(
   input: Parameters<CrystalSurface['insertNode']>[0],
@@ -292,7 +99,13 @@ export function normalizeCrystalInsertNode(
     value: {
       parentId: input.parentId,
       node: {
-        type: node.type,
+        // The neutral READ vocabulary is wider than what crystal can insert — it
+        // names a component, a set and an instance, none of which is a node
+        // TYPE here. None of them reaches this path: the SDK's crystal adapter
+        // routes each to its own command and materializes a component-elect as
+        // a `frame`. A word that did reach here is a disagreement between that
+        // adapter and this one, so it is refused rather than coerced.
+        type: asNodeType(node.type),
         ...(node.name === undefined ? {} : { name: node.name }),
         components: {
           ...componentOverrides,
@@ -301,31 +114,6 @@ export function normalizeCrystalInsertNode(
       },
       ...(input.index === undefined ? {} : { index: input.index }),
     },
-  };
-}
-
-function baseNodeToCrystalRich(
-  node: BaseNode,
-  childrenIds: readonly string[],
-): CrystalRichNode {
-  const scalar = baseNodeToScalar(node);
-  return {
-    id: node.id,
-    ...scalar,
-    // Internal interaction identities never cross the plugin contract.
-    fills: hasComponent(node, 'fills')
-      ? node.components.fills.fills.map(toCrystalFill)
-      : [],
-    strokes: hasComponent(node, 'strokes')
-      ? node.components.strokes.strokes.map(toCrystalStroke)
-      : [],
-    cornerRadius: toCrystalCorner(node),
-    effects: hasComponent(node, 'effects')
-      ? node.components.effects.effects
-      : [],
-    blendMode: node.components.appearance.blendMode,
-    parentId: node.parentId,
-    childrenIds: [...childrenIds],
   };
 }
 
@@ -453,9 +241,9 @@ function createCrystalSurface(
         },
       });
       return result.ok
-        // `variableId` is the SDK's response field, not ours — the
-        // `createVariable` contract is the universal plugin API's.
-        ? { ok: true, data: { variableId: String(tokenId) } }
+        ? // `variableId` is the SDK's response field, not ours — the
+          // `createVariable` contract is the universal plugin API's.
+          { ok: true, data: { variableId: String(tokenId) } }
         : { ok: false, error: result.error };
     },
     insertNode: (input) => {
@@ -469,7 +257,9 @@ function createCrystalSurface(
           ? ({
               ...input,
               patch: {
-                cornerRadius: fromCrystalCorner(input.patch as CrystalCornerRadius),
+                cornerRadius: fromCrystalCorner(
+                  input.patch as CrystalCornerRadius,
+                ),
               },
             } as UpdateComponentInput)
           : (input as UpdateComponentInput),
@@ -526,6 +316,51 @@ function createCrystalSurface(
       return getActions().replaceCollectionItems(input);
     },
     setTextContent: (input) => getActions().setTextContent(input),
+    // A component set is made FROM nodes that already exist, which is exactly
+    // what this document's `createComponent` does — it takes the nodes and
+    // returns the set wrapping them as variants. There is no empty set to make
+    // and fill, on this host or on the one the neutral operation was written
+    // against, which is why the neutral shape takes its members too.
+    createComponentSet: async (input) => {
+      const result = await getActions().createComponent({
+        nodeIds: input.nodeIds,
+      });
+      const setId = result.data?.setId;
+      if (!result.ok || setId === undefined) {
+        return {
+          ok: false,
+          error: result.error ?? {
+            code: 'create-component-failed',
+            message: 'createComponent returned no set id',
+          },
+        };
+      }
+      return {
+        ok: true,
+        data: {
+          setId: String(setId),
+          variantIds: (result.data?.variantIds ?? []).map(String),
+        },
+      };
+    },
+    createInstance: async (input) => {
+      const result = await getActions().createInstance({
+        componentSetId: input.componentSetId,
+        variantId: input.variantId,
+        position: input.position,
+      } as CreateInstanceInput);
+      const instanceId = result.data?.instanceId;
+      if (!result.ok || instanceId === undefined) {
+        return {
+          ok: false,
+          error: result.error ?? {
+            code: 'create-instance-failed',
+            message: 'createInstance returned no instance id',
+          },
+        };
+      }
+      return { ok: true, data: { instanceId: String(instanceId) } };
+    },
     setInstanceProperty: (input) =>
       getActions().setInstanceProperty({
         instanceId: input.nodeId,

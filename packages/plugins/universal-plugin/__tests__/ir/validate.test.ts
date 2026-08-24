@@ -162,4 +162,51 @@ describe('validateOps', () => {
     expect(() => validateOps(missingSet)).toThrow(/variable set/);
     expect(() => validateOps(malformed)).toThrow(InvalidOpError);
   });
+  it('accepts a component set built from components made first, and rejects one built from nothing', () => {
+    const large = nodeId('large');
+    const small = nodeId('small');
+    const set = nodeId('set');
+
+    const valid = [
+      { kind: 'create-component', ref: large, config: {} },
+      { kind: 'create-component', ref: small, config: {} },
+      { kind: 'create-component-set', ref: set, variants: [large, small], parent: null },
+    ] as unknown as Operation[];
+
+    // A set is made BY combining, so there is nothing to validate about an
+    // empty one — and no host could carry it out.
+    const empty = [
+      { kind: 'create-component-set', ref: set, variants: [], parent: null },
+    ] as unknown as Operation[];
+    // Its variants have to exist by the time it names them.
+    const early = [
+      { kind: 'create-component-set', ref: set, variants: [large], parent: null },
+      { kind: 'create-component', ref: large, config: {} },
+    ] as unknown as Operation[];
+    const itself = [
+      { kind: 'create-component', ref: large, config: {} },
+      { kind: 'create-component-set', ref: set, variants: [large, set], parent: null },
+    ] as unknown as Operation[];
+
+    expect(() => validateOps(valid)).not.toThrow();
+    expect(() => validateOps(empty)).toThrow(/at least one component/);
+    expect(() => validateOps(early)).toThrow(/before it is materialized/);
+    expect(() => validateOps(itself)).toThrow(InvalidOpError);
+  });
+
+  it('rejects an instance of nothing, and an instance of itself', () => {
+    const component = nodeId('component');
+    const use = nodeId('use');
+
+    const valid = [
+      { kind: 'create-component', ref: component, config: {} },
+      { kind: 'create-instance', ref: use, component, config: {} },
+    ] as unknown as Operation[];
+    const nameless = [{ kind: 'create-instance', ref: use, config: {} }] as unknown as Operation[];
+    const itself = [{ kind: 'create-instance', ref: use, component: use, config: {} }] as unknown as Operation[];
+
+    expect(() => validateOps(valid)).not.toThrow();
+    expect(() => validateOps(nameless)).toThrow(/missing component ref/);
+    expect(() => validateOps(itself)).toThrow(/instance of itself/);
+  });
 });

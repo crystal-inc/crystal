@@ -43,6 +43,12 @@ export function createWebHost(options: CreateWebHostOptions = {}): ClientHost {
     },
     renderer: { kind: 'wasm', load: loadRenderCore },
     detachedRenderer: options.detachedRenderer ?? createDetachedRenderCoreHost(),
+    // TODO: `localBridge` is deliberately absent. A page cannot listen for an
+    // incoming connection, so canvas sync cannot reach a design tool running on
+    // this machine from here at all. The capability is OPTIONAL on `ClientHost`
+    // precisely so this omission is the whole statement: calling the sync entry
+    // point from web code does not compile, and the product reports a typed
+    // unavailability instead of offering a control that could never work.
     configureViewport: () => () => {},
   };
 }

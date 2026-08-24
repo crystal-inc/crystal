@@ -44,6 +44,8 @@ plugin artifact (.zip)
 
 The runtime controls whether code may execute and which host operations it may request. The universal SDK controls how plugin code describes design-tool operations across supported hosts. Neither package receives application stores directly.
 
+**Known open: the SDK currently imports runtime VALUES, which inverts that arrow.** Six SDK modules import runtime values rather than types. Four are the plugin-data contract: `universal-plugin/src/ir/validate.ts` (`SHARED_PLUGIN_DATA_NAMESPACE_PATTERN`) and `universal-plugin/src/backends/{figma,penpot,crystal}/adapter.ts` (`validatePrivatePluginDataEntry`, `validateSharedPluginDataEntry`). The other two are deliberately pure, sandbox-safe contracts: `tooling/manifestProjection.ts` uses `isPermissionName`, and `frontends/runtime/clientStorage.ts` uses the arithmetic-only `utf8ByteLength` whose artifact coverage proves it constructs no codec. The direction remains backwards even for those safe values, so the next runtime-only assumption must not travel the same road. Fixing it means owning these shared validation and text contracts somewhere both packages may depend on, and letting `@crystal/plugin-runtime` import that — not the reverse. Recorded as open, deliberately not widened into the canvas-sync work; the plugin-data half also touches `workspace/src/plugin-data/PluginDataStore.ts`. Type-only imports are fine and stay.
+
 ## TypeScript runtime
 
 `plugin-runtime/src/` is organized by authority boundary:
@@ -57,9 +59,16 @@ src/
 ├── storage/       quota-aware storage session and backend contract
 ├── pluginData/    private/shared plugin-data validation
 ├── network/       exact-origin policy parsing and authorization
+├── text/          UTF-8 byte counting, and codecs constructed on first use
 ├── vm/            host-neutral PluginVm interface
 └── web/           QuickJS worker implementation and generated WASM glue
 ```
+
+**No module in `src/` constructs a `TextEncoder` or a `TextDecoder` at module scope, and a caller that only needs a byte COUNT constructs neither at all.** A plugin's main thread is not a browser — Figma's exposes neither codec — and a `new` expression is a side effect no bundler can prove pure, so a module-scope codec is neither dropped nor deferred: it ships to every host the module reaches and throws `ReferenceError` on import, before any plugin code runs.
+
+Deferring is only half the fix, because a lazy codec still throws the first time a runtime without one reaches it — as the plugin-data quota did, on Figma's main thread, after the import-time crash was gone. So `text/utf8.ts` offers both: `utf8ByteLength` computes a length arithmetically for the quota and limit checks (plugin data, RPC ids, archive and manifest paths, storage keys), and `utf8Encoder()` / `strictUtf8Decoder()` are constructed on first use for the few callers that genuinely produce or consume bytes (`package/digest.ts`, `rpc/codec.ts`, `package/{archive,manifest}.ts`). The generated WASM glue in `web/generated/` is the one exception and runs only in the browser host or a Worker.
+
+Two guards hold this. `__tests__/moduleScopeSideEffects.test.ts` evaluates every module here — except `web/pluginWorker.ts`, a Worker entry that is evaluable only inside a Worker realm — with both codecs deleted from the global scope. And `universal-plugin`'s `__tests__/tooling/sandboxArtifact.test.ts` pins the built Figma artifact's codec-construction budget at zero, which is the only number that cannot hide a deferred crash on a path no fixture takes.
 
 Artifact storage is injected through `PluginArtifactStore`. The browser host implements it with IndexedDB in `apps/web`; the Tauri host implements it with its application-data directory in `apps/native`. Storage location and catalog persistence therefore remain host concerns, while lifecycle rules stay shared.
 

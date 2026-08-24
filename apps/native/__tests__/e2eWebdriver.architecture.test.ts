@@ -110,8 +110,11 @@ describe('test-only embedded WebDriver', () => {
     const build = readFileSync(resolve(pluginRoot, 'build.rs'), 'utf8');
     const lib = readFileSync(resolve(pluginRoot, 'src/lib.rs'), 'utf8');
 
+    // The claim is that THIS plugin is a member of the native cargo workspace.
+    // It deliberately does not pin the rest of the list — a second local plugin
+    // (the local-bridge crate) is a legitimate neighbour, not a regression here.
     expect(cargo).toMatch(
-      /\[workspace\][\s\S]*members\s*=\s*\[\s*"plugins\/tauri-plugin-crystal-e2e-runtime",?\s*\]/,
+      /\[workspace\][\s\S]*members\s*=\s*\[[\s\S]*"plugins\/tauri-plugin-crystal-e2e-runtime"/,
     );
     expect(pluginCargo).toContain(
       'name = "tauri-plugin-crystal-e2e-runtime"',

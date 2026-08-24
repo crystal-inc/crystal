@@ -52,6 +52,7 @@ import {
 import {
   META,
   META_STORE_VERSION,
+  META_UPDATED_AT,
   PLUGIN_DATA,
   bindWorkspaceRoots,
   inspectHydratedRootTypes,
@@ -75,6 +76,12 @@ import {
   type PageStripEntry,
   type PageStripGroup,
 } from './pageStripOrder';
+import {
+  anchorPageHistoryAction as anchorPageHistoryActionIn,
+  capturePageHistory as capturePageHistoryFrom,
+  restorePageHistory as restorePageHistoryIn,
+  type WorkspacePageHistorySnapshot,
+} from './pageHistory';
 
 export interface WorkspaceDocOptions {
   workspaceId: string;
@@ -703,6 +710,30 @@ export class WorkspaceDoc {
   }
 
   // --- Pages (thin delegators over the WorkspacePages manager) ---
+
+  /** Capture page presence and mutable registry fields for one action. */
+  capturePageHistory(
+    pageIds: readonly string[],
+    fullPageIds: readonly string[] = [],
+  ): WorkspacePageHistorySnapshot {
+    return capturePageHistoryFrom(this.yPages, pageIds, fullPageIds);
+  }
+
+  /**
+   * Restore only action-owned page metadata; live page content is not replaced
+   * unless the action itself created or deleted that page.
+   */
+  restorePageHistory(
+    expected: WorkspacePageHistorySnapshot,
+    desired: WorkspacePageHistorySnapshot,
+  ): void {
+    restorePageHistoryIn(this.yPages, expected, desired);
+  }
+
+  /** Give a page-only action one tracked native item to own its sidecar. */
+  anchorPageHistoryAction(): void {
+    anchorPageHistoryActionIn(this.ydoc, this.yMeta, META_UPDATED_AT, this);
+  }
 
   getPages(): readonly WorkspacePage[] {
     if (this.orderedPagesCache) return this.orderedPagesCache;

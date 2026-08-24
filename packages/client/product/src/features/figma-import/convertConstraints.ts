@@ -1,20 +1,19 @@
 import type { ConstraintsComponent, ConstraintValue } from '@repo/engine/nodes';
+import { readFigmaConstraint } from '@crystal/universal-plugin/vocabulary/figma';
 import type { FigmaNodeChange } from './parseFigFile';
 import type { PushWarning } from './importWarnings';
 
-/** Figma's `.fig` constraint enum → the neutral engine value. Same 5-value model. */
-const FIGMA_CONSTRAINT: Record<string, ConstraintValue> = {
-  MIN: 'min',
-  MAX: 'max',
-  CENTER: 'center',
-  STRETCH: 'stretch',
-  SCALE: 'scale',
-};
-
-/** Map one axis; an unrecognised enum falls back to `min` AND reports the loss. */
+/**
+ * Which Figma constraint enum means which is decided ONCE, in
+ * `@crystal/universal-plugin/vocabulary/figma`, and read here and by the sync SDK's
+ * figma converter — the same five-value model on both sides, so the two cannot
+ * come to disagree about it.
+ *
+ * Map one axis; an unrecognised enum falls back to `min` AND reports the loss.
+ */
 function mapAxis(raw: string | undefined, axis: 'horizontal' | 'vertical', push?: PushWarning): ConstraintValue {
   if (raw === undefined) return 'min';
-  const mapped = FIGMA_CONSTRAINT[raw];
+  const mapped = readFigmaConstraint(raw);
   if (mapped === undefined) {
     push?.('Constraints', `unsupported ${axis} constraint "${raw}" — fell back to ${axis === 'horizontal' ? 'left' : 'top'} (min)`);
     return 'min';

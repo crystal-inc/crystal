@@ -17,6 +17,12 @@
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
+    "build:client": {
+      "dependsOn": ["^build", "//#ensure:links"],
+      "env": ["FIGMA_PLUGIN_ID"],
+      "inputs": ["$TURBO_DEFAULT$"],
+      "outputs": ["generated/**"]
+    },
     "build:wasm": {
       "cache": false,
       "dependsOn": ["//#ensure:links"],

@@ -14,6 +14,25 @@ import type { CrystalSurface } from './surface';
  * adapter module (`./adapter`).
  */
 export const createCrystalBackend = (surface: CrystalSurface): HostBackend => createBackend(crystalAdapter(surface));
+/**
+ * The crystal host converter, exported beside {@link crystalRichNodeToNeutral} so a
+ * host binding has BOTH directions.
+ *
+ * The read direction alone is not enough for anything that has to write back
+ * what it read: a caller with only `crystalRichNodeToNeutral` would have to invent
+ * its own neutral → host mapping, and two mappings of one boundary drift.
+ */
+export { crystalConverter } from '../../convert/crystal';
+/**
+ * The colour half of the same boundary.
+ *
+ * A layout grid's colour is the one value in the neutral overlay model that is
+ * not already a number: the neutral grid carries a CSS hex and crystal carries an
+ * `RGBA`. A host binding that has to read or write a grid needs the conversion,
+ * and writing its own would be a second answer to "what colour is this band" —
+ * the exact drift `crystalConverter` is exported to prevent for paints.
+ */
+export { crystalRGBAToHex, hexToCrystalRGBA } from '../../convert/crystal/color';
 export { createCrystalRpcBackend } from './rpc';
 export type { CrystalRpc } from './rpc';
 

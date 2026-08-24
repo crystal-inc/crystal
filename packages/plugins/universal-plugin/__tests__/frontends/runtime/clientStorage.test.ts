@@ -56,3 +56,42 @@ describe('createClientStorage (R5 neutral capability)', () => {
     expect(await storage.getAsync('ok')).toBe('small');
   });
 });
+
+/**
+ * The quota is measured without `TextEncoder`, because a plugin's main thread is
+ * not a browser and Figma's has none — constructing one at module scope threw
+ * `ReferenceError: 'TextEncoder' is not defined` on import, killing every plugin
+ * this SDK builds before its own code ran. Observed in Figma Desktop.
+ *
+ * The counting itself now lives in `@crystal/plugin-runtime`'s `utf8ByteLength`,
+ * where the exhaustive table pins it against the real `TextEncoder`. What is left
+ * here is what only this capability can say: the cap measures `JSON.stringify` of
+ * the value, and the rejection reports that same number. A representative slice of
+ * inputs is kept so a wiring mistake between the two still shows up here.
+ */
+describe('byte measurement without TextEncoder', () => {
+  const reference = new TextEncoder();
+
+  const HIGH_SURROGATE = String.fromCharCode(0xd800);
+
+  const cases: readonly (readonly [string, string])[] = [
+    ['ascii', 'hello world'],
+    ['two-byte latin', 'zażółć gęślą jaźń'],
+    ['surrogate pair, four bytes', '😀🎨'],
+    ['lone high surrogate', `a${HIGH_SURROGATE}b`],
+  ];
+
+  it.each(cases)('counts %s exactly as TextEncoder does', async (_label, text) => {
+    const port = makeFakeKVPort();
+    // A zero cap rejects every value, and the error carries the measured length —
+    // which is the number under test.
+    const storage = createClientStorage(port, { maxValueBytes: 0 });
+
+    // JSON.stringify is what the quota actually measures, so measure the same.
+    const expected = reference.encode(JSON.stringify(text)).length;
+
+    await expect(storage.setAsync('k', text)).rejects.toSatisfy(
+      (error: unknown) => (error as ClientStorageQuotaError).byteLength === expected,
+    );
+  });
+});

@@ -1,22 +1,20 @@
 import type { RGBA } from '@repo/paint';
-import type { LayoutGrid, LayoutGridAlignment, LayoutGridComponent, LayoutGridPattern } from '@repo/engine/nodes';
+import type { LayoutGrid, LayoutGridAlignment, LayoutGridComponent } from '@repo/engine/nodes';
+import {
+  readFigmaLayoutGridAlignment,
+  readFigmaLayoutGridPattern,
+} from '@crystal/universal-plugin/vocabulary/figma';
 import type { FigmaColor, FigmaLayoutGrid, FigmaNodeChange } from './parseFigFile';
 import type { PushWarning } from './importWarnings';
 
-/** Figma's `.fig` grid pattern enum → the neutral engine pattern. */
-const FIGMA_PATTERN: Record<string, LayoutGridPattern> = {
-  COLUMNS: 'columns',
-  ROWS: 'rows',
-  GRID: 'grid',
-};
-
-/** Figma's `.fig` grid alignment enum → the neutral engine alignment. Same 4-value model. */
-const FIGMA_ALIGNMENT: Record<string, LayoutGridAlignment> = {
-  MIN: 'min',
-  MAX: 'max',
-  CENTER: 'center',
-  STRETCH: 'stretch',
-};
+/*
+ * The grid pattern and alignment enums come from
+ * `@crystal/universal-plugin/vocabulary/figma`, shared with the sync SDK's figma
+ * converter, which carried a byte-identical copy of both until CRY-168. Their
+ * words collide with the CONSTRAINT table's on purpose — figma reuses
+ * `MIN`/`MAX`/`CENTER`/`STRETCH` for a different question — so they are their own
+ * rows there rather than a shared one.
+ */
 
 /** Figma's default layout-grid color: red at 10% (used when a grid omits its color). */
 const DEFAULT_GRID_COLOR: RGBA = { r: 1, g: 0, b: 0, a: 0.1 };
@@ -32,7 +30,7 @@ function convertColor(c: FigmaColor): RGBA {
  * `alignment` falls back to `stretch` (Figma's columns/rows default) and reports.
  */
 function convertGrid(g: FigmaLayoutGrid, push?: PushWarning): LayoutGrid | null {
-  const pattern = g.pattern === undefined ? undefined : FIGMA_PATTERN[g.pattern];
+  const pattern = g.pattern === undefined ? undefined : readFigmaLayoutGridPattern(g.pattern);
   if (pattern === undefined) {
     push?.('Layout grid', `unsupported grid pattern "${g.pattern ?? 'unknown'}" — the grid was dropped`);
     return null;
@@ -40,7 +38,7 @@ function convertGrid(g: FigmaLayoutGrid, push?: PushWarning): LayoutGrid | null 
 
   let alignment: LayoutGridAlignment = 'stretch';
   if (g.alignment !== undefined) {
-    const mapped = FIGMA_ALIGNMENT[g.alignment];
+    const mapped = readFigmaLayoutGridAlignment(g.alignment);
     if (mapped === undefined) {
       push?.('Layout grid', `unsupported grid alignment "${g.alignment}" — fell back to stretch`);
     } else {

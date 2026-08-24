@@ -1,6 +1,9 @@
 export type {
   ClientHost,
   FileHost,
+  LocalBridgeConnectionV1,
+  LocalBridgeHostV1,
+  LocalBridgePairingBurnV1,
   NativeRenderCoreHost,
   NavigationHost,
   RendererHost,

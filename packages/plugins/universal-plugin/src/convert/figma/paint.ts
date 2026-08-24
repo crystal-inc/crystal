@@ -2,6 +2,7 @@
 import type { Paint as NeutralPaint } from '../../paint';
 import { Unavailable } from '../../errors';
 import { hexToFigmaRGB } from './color';
+import { FIGMA_PAINT_KINDS } from '../../vocabulary/figma';
 import { angleToGradientTransform, flatToFigmaTransform } from './gradientTransform';
 import {
   cropToFigmaTransform,
@@ -24,11 +25,11 @@ export function convertPaintToFigma(paint: NeutralPaint): Paint {
   switch (paint.type) {
     case 'solid': {
       const { color, opacity } = hexToFigmaRGB(paint.color);
-      return { type: 'SOLID', color, opacity: opacity * (paint.opacity ?? 1) };
+      return { type: FIGMA_PAINT_KINDS.solid.figma, color, opacity: opacity * (paint.opacity ?? 1) };
     }
     case 'linear-gradient': {
       return {
-        type: 'GRADIENT_LINEAR',
+        type: FIGMA_PAINT_KINDS['linear-gradient'].figma,
         gradientStops: paint.stops.map((s) => {
           const c = hexToFigmaRGB(s.color);
           return { position: s.position, color: { r: c.color.r, g: c.color.g, b: c.color.b, a: c.opacity } };
@@ -42,15 +43,23 @@ export function convertPaintToFigma(paint: NeutralPaint): Paint {
       };
     }
     case 'radial-gradient': {
+      // The refusal names the capability the SHARED TABLE gives for this paint
+      // kind, not a name invented here. That is the whole point of the column:
+      // until CRY-168 this threw under `node.radialGradientFill`, a method the
+      // registry had never heard of, while the registry called `node.gradientFill`
+      // `degrade` on figma — so a value the registry believed was degradable was
+      // in practice a hard refusal under a name nothing could look up, and that
+      // refusal poisoned a whole write frame (CRY-171). A test now asserts every
+      // capability this table names is a row the registry actually carries.
       throw new Unavailable(
-        'node.radialGradientFill',
+        FIGMA_PAINT_KINDS['radial-gradient'].capability,
         'figma',
         'radial gradient → Figma gradientTransform not yet mapped',
       );
     }
     case 'image':
       return {
-        type: 'IMAGE',
+        type: FIGMA_PAINT_KINDS.image.figma,
         imageHash: paint.imageHash,
         scaleMode: neutralScaleModeToFigma(paint.scaleMode),
         opacity: paint.opacity ?? 1,
@@ -60,7 +69,7 @@ export function convertPaintToFigma(paint: NeutralPaint): Paint {
       };
     default: {
       const _never: never = paint;
-      throw new Unavailable('node.fill', 'figma', `unsupported paint type: ${JSON.stringify(_never)}`);
+      throw new Unavailable('node.solidFill', 'figma', `unsupported paint type: ${JSON.stringify(_never)}`);
     }
   }
 }

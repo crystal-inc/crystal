@@ -1,4 +1,4 @@
-import type { HostBackend } from './HostBackend';
+import type { CreatedSink, HostBackend } from './HostBackend';
 import { type NodeId, type Operation } from '../ir/operation';
 import { validateOps } from '../ir/validate';
 import { routeSetOp } from '../ir/route';
@@ -63,6 +63,31 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
   };
 
   /**
+   * Record a node this stream just made, then apply the config it was born with.
+   *
+   * Every creating op carries its fully-resolved config so a host can
+   * materialize the node from that op alone, and each field routes through the
+   * SAME `routeSetOp` the set handlers use. Shared by all three creating ops:
+   * they differ only in which adapter call hands back the handle.
+   */
+  const born = (
+    ctx: Map<NodeId, H>,
+    variableSets: Map<VariableSetRef, S>,
+    variables: Map<VariableRef, V>,
+    ref: NodeId,
+    handle: H,
+    config: Record<string, unknown>,
+  ): DegradeWarning[] => {
+    ctx.set(ref, handle);
+    const warnings: DegradeWarning[] = [];
+    for (const [field, value] of Object.entries(config)) {
+      if (value === undefined) continue;
+      warnings.push(...applyOne(ctx, variableSets, variables, routeSetOp(field, ref, value)));
+    }
+    return warnings;
+  };
+
+  /**
    * Apply ONE neutral {@link Operation} through the adapter, mutating `ctx`
    * (refs → live handles created earlier in this same commit, or pre-hydrated),
    * and RETURN the soft degrade warnings the op landed (enriched with host + ref;
@@ -78,19 +103,24 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     op: Operation,
   ): DegradeWarning[] => {
     switch (op.kind) {
-      case 'create': {
-        const handle = adapter.createNode(op.nodeKind);
-        ctx.set(op.ref, handle);
-        const warnings: DegradeWarning[] = [];
-        for (const [field, value] of Object.entries(op.config)) {
-          if (value === undefined) continue;
-          warnings.push(...applyOne(ctx, variableSets, variables, routeSetOp(field, op.ref, value)));
-        }
-        return warnings;
-      }
+      case 'create':
+        return born(ctx, variableSets, variables, op.ref, adapter.createNode(op.nodeKind), op.config);
       case 'place-node':
         adapter.placeNode(resolve(ctx, op.ref), op.parent === null ? null : resolve(ctx, op.parent), op.index);
         return [];
+      case 'create-component':
+        return born(ctx, variableSets, variables, op.ref, adapter.createComponent(), op.config);
+      case 'create-component-set': {
+        const handle = adapter.createComponentSet(
+          op.variants.map((ref) => resolve(ctx, ref)),
+          op.parent === null ? null : resolve(ctx, op.parent),
+          op.index,
+        );
+        ctx.set(op.ref, handle);
+        return [];
+      }
+      case 'create-instance':
+        return born(ctx, variableSets, variables, op.ref, adapter.createInstance(resolve(ctx, op.component)), op.config);
       case 'group': {
         const handle = adapter.groupNodes(
           op.nodes.map((ref) => resolve(ctx, ref)),
@@ -154,6 +184,14 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     }
   };
 
+  /** The pre-flight twin of {@link born}'s config walk. */
+  const assertConfig = (ref: NodeId, config: Record<string, unknown>): void => {
+    for (const [field, value] of Object.entries(config)) {
+      if (value === undefined) continue;
+      assertOne(routeSetOp(field, ref, value));
+    }
+  };
+
   /**
    * PURE, READ-ONLY pre-flight: throw EXACTLY what {@link applyOne} would throw
    * for this op WITHOUT touching the host or `ctx`. Mirrors the apply dispatch
@@ -162,17 +200,21 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
    */
   const assertOne = (op: Operation): void => {
     switch (op.kind) {
-      case 'create': {
+      case 'create':
         adapter.assertNodeKind(op.nodeKind);
-        for (const [field, value] of Object.entries(op.config)) {
-          if (value === undefined) continue;
-          assertOne(routeSetOp(field, op.ref, value));
-        }
-        return;
-      }
+        return assertConfig(op.ref, op.config);
       case 'place-node':
         adapter.assertPlacement(op.index);
         return;
+      case 'create-component':
+        adapter.assertComponent();
+        return assertConfig(op.ref, op.config);
+      case 'create-component-set':
+        adapter.assertComponentSet(op.variants.length, op.index);
+        return;
+      case 'create-instance':
+        adapter.assertInstance();
+        return assertConfig(op.ref, op.config);
       case 'group':
         adapter.assertGroup(op.nodes.length, op.index);
         return;
@@ -244,6 +286,8 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     ...(adapter.findAll ? { findAll: (filter?: Parameters<NonNullable<HostAdapter<H, S, V>['findAll']>>[0]) => adapter.findAll!(filter) } : {}),
     ...(adapter.getSelectionRich ? { getSelectionRich: () => adapter.getSelectionRich!() } : {}),
     ...(adapter.getPageRoot ? { getPageRoot: () => adapter.getPageRoot!() } : {}),
+    ...(adapter.getPageSnapshot ? { getPageSnapshot: (pageId?: string) => adapter.getPageSnapshot!(pageId) } : {}),
+    ...(adapter.getPageNodes ? { getPageNodes: (ids: readonly NodeId[]) => adapter.getPageNodes!(ids) } : {}),
   };
 
   return {
@@ -253,7 +297,7 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
     newId: () => adapter.newId(),
     ...richReadPort,
 
-    commit: async (_label: string, ops: Operation[]) => {
+    commit: async (_label: string, ops: Operation[], onCreated?: CreatedSink) => {
       validateOps(ops);
       // Atomic pre-flight over the WHOLE stream BEFORE any mutation — a HANDLE-FREE
       // degrade (radial gradient, non-empty stroke, unmappable scalar) throws here,
@@ -269,8 +313,12 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
       const grouped = new Set<NodeId>();
       const createdVariableSets = new Set<VariableSetRef>();
       for (const op of ops) {
-        if (op.kind === 'create') created.add(op.ref);
-        if (op.kind === 'group') grouped.add(op.ref);
+        // A component and an instance are BORN by this stream, so a failure has
+        // to take them away again — same as an ordinary create. A component SET
+        // is made by combining nodes that already existed, which is `group`'s
+        // shape, so undoing it is undoing the combination and not a deletion.
+        if (op.kind === 'create' || op.kind === 'create-component' || op.kind === 'create-instance') created.add(op.ref);
+        if (op.kind === 'group' || op.kind === 'create-component-set') grouped.add(op.ref);
         if (op.kind === 'create-variable-set') createdVariableSets.add(op.ref);
       }
       const materialized = new Set<NodeId>([...created, ...grouped]);
@@ -279,13 +327,35 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         if (ref !== null && !materialized.has(ref)) external.add(ref);
       };
       for (const op of ops) {
-        if (op.kind !== 'create' && op.kind !== 'group' && op.kind !== 'create-variable-set' && op.kind !== 'create-variable') includeExternal(op.ref);
+        // Negated inline rather than through a predicate, because this is what
+        // narrows `op.ref` to a node ref: the producing kinds are the ones whose
+        // `ref` names a variable or a node THIS stream makes, never one to
+        // resolve against the host.
+        if (
+          op.kind !== 'create' &&
+          op.kind !== 'group' &&
+          op.kind !== 'create-component' &&
+          op.kind !== 'create-component-set' &&
+          op.kind !== 'create-instance' &&
+          op.kind !== 'create-variable-set' &&
+          op.kind !== 'create-variable'
+        ) {
+          includeExternal(op.ref);
+        }
         if (op.kind === 'place-node') includeExternal(op.parent);
         if (op.kind === 'set-flex-child') includeExternal(op.parent);
         if (op.kind === 'group') {
           for (const ref of op.nodes) includeExternal(ref);
           includeExternal(op.parent);
         }
+        // The nodes a set is combined FROM, and the component an instance is
+        // OF, may already exist — they are ordinary external targets and have
+        // to be resolved before the first mutation, like a group's members.
+        if (op.kind === 'create-component-set') {
+          for (const ref of op.variants) includeExternal(ref);
+          includeExternal(op.parent);
+        }
+        if (op.kind === 'create-instance') includeExternal(op.component);
       }
       for (const id of external) {
         const handle = await adapter.resolveExisting(id);
@@ -349,7 +419,10 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
           try {
             adapter.ungroup(handle);
           } catch {
-            // Best effort: the group may already have been ungrouped in the terminal pass.
+            // Best effort: the group may already have been ungrouped in the
+            // terminal pass, and a component set is not something every host
+            // can take apart again. Either way the original error is what
+            // matters and cleanup must not mask it.
           }
         }
         for (const ref of created) {
@@ -398,6 +471,20 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
           }
         }
         throw err;
+      }
+
+      // Only now — the commit landed, so every created ref names a node that
+      // really exists. A host that cannot answer synchronously (a deferred one,
+      // which has no id until flush) simply reports nothing rather than a
+      // placeholder that would read like an id.
+      if (onCreated !== undefined && adapter.identify !== undefined) {
+        const identify = adapter.identify;
+        const ids = new Map<NodeId, NodeId>();
+        for (const ref of [...created, ...grouped]) {
+          const handle = ctx.get(ref);
+          if (handle !== undefined) ids.set(ref, identify(handle));
+        }
+        onCreated(ids);
       }
 
       return dedupeLanded(warnings);

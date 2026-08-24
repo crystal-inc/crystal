@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-canvas-sync-architecture.md

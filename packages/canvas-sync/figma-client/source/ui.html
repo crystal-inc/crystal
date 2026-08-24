@@ -1,0 +1,322 @@
+<!--
+  The UI iframe: the network gateway, and the consent gate.
+
+  It holds the socket because the main thread cannot, and it holds nothing else.
+  Frames arrive as opaque strings and leave as opaque strings — every decision
+  about what one MEANS lives in the main thread, where the protocol module is.
+
+  Nothing is read from the file until the person here presses Connect. That is
+  the whole consent mechanism, and it is deliberately not skippable by a stored
+  token: reopening the plugin asks again.
+-->
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0;
+    padding: 16px;
+    font: 12px/1.5 Inter, -apple-system, system-ui, sans-serif;
+  }
+  h1 { font-size: 13px; margin: 0 0 8px; }
+  p { margin: 0 0 12px; color: color-mix(in srgb, currentColor 65%, transparent); }
+  label { display: block; margin-bottom: 6px; font-weight: 600; }
+  fieldset { margin: 0 0 14px; padding: 10px 12px; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); }
+  legend { font-weight: 600; padding: 0 4px; }
+  fieldset label { font-weight: 400; margin: 0 0 6px; display: flex; gap: 8px; align-items: flex-start; }
+  fieldset label:last-child { margin-bottom: 0; }
+  fieldset input { width: auto; margin: 2px 0 0; }
+  .hint { display: block; color: color-mix(in srgb, currentColor 60%, transparent); }
+  input {
+    width: 100%; box-sizing: border-box; padding: 8px;
+    font: inherit; font-variant-numeric: tabular-nums; letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+  input:disabled { opacity: 0.5; }
+  button { margin-top: 12px; padding: 8px 14px; font: inherit; cursor: pointer; }
+  button[disabled] { cursor: progress; opacity: 0.6; }
+  #status { margin-top: 14px; white-space: pre-wrap; }
+</style>
+
+<h1>Connect this file to Crystal</h1>
+<!--
+  What Crystal IS comes first, and it is not decoration.
+
+  Anyone installing this from Community is a stranger who has never heard of
+  Crystal, and every other sentence on this panel assumes they have. Without
+  this one, the first thing such a person learns about the dependency is a
+  connection that fails for reasons the panel cannot explain to them.
+
+  TODO(CRY-185): the listing owns the download link. Once Crystal has a public
+  URL, it belongs in the paragraph below — this panel is where somebody is
+  standing at the moment they discover they need it.
+-->
+<p>
+  <strong>Crystal is a separate design application that runs on this computer.</strong>
+  This plugin does nothing on its own: it pairs this Figma file with a document
+  open in Crystal, over a connection that never leaves the machine. If Crystal
+  is not installed and running here, there is nothing for this to connect to.
+</p>
+<p>
+  Sync works both ways: Crystal reads this file, and edits you make in Crystal
+  are applied to it. Every change it makes is one step of undo, and it touches
+  nothing outside this file.
+</p>
+<p>
+  Anything Crystal cannot represent is left out and named, never approximated.
+</p>
+<p id="how">
+  Open Crystal, start canvas sync, and type the code it shows.
+</p>
+
+<fieldset id="adopt">
+  <legend>How should the two files meet, this once?</legend>
+  <!--
+    Still a question, and now with a safe answer at the top of it.
+
+    The two files have no shared history the first time they meet, and every
+    automatic way of matching them up — by name, by position, by tree shape —
+    mis-pairs on a real file. Mis-pairing silently moves the wrong thing, so the
+    person decides, and from then on every correspondence is one the pairing
+    built rather than one it inferred. That is true of all three answers below.
+
+    What changed is which one is the DEFAULT. Rebuilding is right when one side
+    is empty, which is the common case, and destroys somebody's work when it is
+    not — and the person choosing it here is often not the person whose file is
+    rebuilt. So merging leads, and a rebuild that would remove anything from the
+    Crystal document is put to somebody there before it happens.
+  -->
+  <label>
+    <input type="radio" name="adopt" value="merge" checked />
+    <span
+      >Keep both<span class="hint"
+        >Nothing is deleted on either side. Each file's pages are added to the other, with
+        everything where it was drawn, and you merge them by hand.</span
+      ></span
+    >
+  </label>
+  <label>
+    <input type="radio" name="adopt" value="client" />
+    <span
+      >This Figma file wins<span class="hint"
+        >The Crystal document is rebuilt to match it. Anything only it holds is removed —
+        so somebody in Crystal has to confirm that first.</span
+      ></span
+    >
+  </label>
+  <label>
+    <input type="radio" name="adopt" value="document" />
+    <span
+      >The Crystal document wins<span class="hint"
+        >This file is rebuilt to match it. Anything only this file holds is removed. Undo
+        puts it back.</span
+      ></span
+    >
+  </label>
+</fieldset>
+
+<p class="hint">
+  Exact removal counts appear after you connect, because the plugin reads nothing from this
+  file until then.
+</p>
+
+<label for="code">Pairing code</label>
+<input id="code" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ABC123" />
+<button id="connect" type="button">Allow and connect</button>
+<div id="status"></div>
+
+<script>
+  // Kept in step with `src/protocol/transport.ts` — the port is fixed so the
+  // only thing a person carries between the two applications is the code. A
+  // test asserts this literal against the constant, because this file is copied
+  // verbatim into the artifact and cannot import it.
+  const BRIDGE_URL = (key) => 'ws://localhost:48151/?key=' + encodeURIComponent(key);
+
+  const codeInput = document.getElementById('code');
+  const codeLabel = document.querySelector('label[for="code"]');
+  const adoptFieldset = document.getElementById('adopt');
+  const howLine = document.getElementById('how');
+  const connectButton = document.getElementById('connect');
+  const statusLine = document.getElementById('status');
+
+  let socket = null;
+  /** The stored session token, while we still believe in it. */
+  let storedToken = null;
+
+  const toMain = (message) => parent.postMessage({ pluginMessage: message }, '*');
+  // The mode that deletes nothing is what a panel with nothing checked reports,
+  // which is the same rule the main thread applies to anything it does not
+  // recognise: a default that can destroy work is not a default.
+  const chosenAdoption = () => (document.querySelector('input[name="adopt"]:checked') || {}).value || 'merge';
+  const say = (text) => { statusLine.textContent = text; };
+
+  /**
+   * Ask how the two files should meet again.
+   *
+   * Returning to a pairing does not need the question — the frame that returns
+   * cannot rebuild anything — so it is hidden the moment there is a token to
+   * return with. Anything that puts the ordinary pairing route back has to put
+   * this back with it, or the person would bind a file with a default they were
+   * never shown.
+   */
+  function askHowTheyMeet() {
+    adoptFieldset.hidden = false;
+    // The button goes back to saying what it will now do. It does NOT bring the
+    // code field back: the socket is open on a token that works, and a field
+    // asking for six characters nobody needs is its own kind of wrong. Only
+    // `forgetStoredToken` — the one thing that means the token is dead — does
+    // that, and it says so in the line above the field.
+    connectButton.textContent = 'Allow and connect';
+    howLine.textContent = 'Choose how the two should meet, then press Allow and connect.';
+  }
+
+  /** Fall back to asking for a code, so a dead token is never a dead end. */
+  function forgetStoredToken() {
+    storedToken = null;
+    connectButton.textContent = 'Allow and connect';
+    codeInput.disabled = false;
+    codeInput.hidden = false;
+    codeLabel.hidden = false;
+    codeInput.placeholder = 'ABC123';
+    codeInput.value = '';
+    askHowTheyMeet();
+    howLine.textContent = 'Open Crystal, start canvas sync, and type the code it shows.';
+  }
+
+  function connect(key, usedStoredToken) {
+    // The OLD socket must be silenced, not merely closed. `close()` dispatches
+    // its `onclose` in a later task, by which time `socket` below names the NEW
+    // one — so the stale handler's `socket = null` would destroy the reference
+    // to a live connection, and `main.frame` (which sends only when `socket` is
+    // open) would drop every outbound frame in silence while the plugin sat on a
+    // socket nothing could reach.
+    //
+    // Not a race: the ordering is guaranteed, so this happened every time. It
+    // became reachable when a refused return started telling the person to press
+    // Connect again with the socket still open.
+    if (socket) {
+      const stale = socket;
+      stale.onclose = null;
+      stale.onmessage = null;
+      stale.onerror = null;
+      stale.close();
+    }
+    connectButton.disabled = true;
+    say('Connecting…');
+
+    let opened = false;
+    socket = new WebSocket(BRIDGE_URL(key));
+
+    socket.onopen = () => {
+      opened = true;
+      connectButton.disabled = false;
+      say('Connected to Crystal.');
+      // `chose` is whether the question was actually ON SCREEN, not what the
+      // radio happens to hold. The main thread may only send the frame that acts
+      // on `adopt` when the person was really asked — see `ui.connected` there.
+      toMain({ type: 'ui.connected', adopt: chosenAdoption(), chose: !adoptFieldset.hidden });
+    };
+
+    socket.onmessage = (event) => {
+      if (typeof event.data === 'string') toMain({ type: 'ui.frame', frame: event.data });
+    };
+
+    socket.onclose = () => {
+      connectButton.disabled = false;
+      socket = null;
+      if (opened) {
+        say('Disconnected from Crystal.');
+        toMain({ type: 'ui.disconnected', reason: 'closed' });
+        return;
+      }
+      // The handshake never completed, and what follows is everything that is
+      // knowable about why — which is less than this used to claim.
+      //
+      // A browser reports a refused upgrade and a port nobody is listening on
+      // IDENTICALLY: both arrive here as a close with code 1006 and no body.
+      // Crystal's bridge does answer a bad key with a 401 that names the
+      // refusal, and script cannot read it — the bridge's own source says so
+      // where it writes the response. So "refused" is not a thing this can know.
+      //
+      // This used to report a refusal by Crystal, and for the commonest case on
+      // a public listing — no Crystal on the machine at all — that named a
+      // decision taken by a program that was not running. What is said instead
+      // is the fact (nothing answered) and then both remedies, likelier first.
+      //
+      // Read before `forgetStoredToken`, which clears it.
+      const hadStoredToken = usedStoredToken;
+      // A stored token that gets this is dead either way: Crystal forgets every
+      // pairing when its bridge stops, so a token that goes unanswered has
+      // nothing left to be answered by. Stop believing in it.
+      if (hadStoredToken) forgetStoredToken();
+      say(
+        hadStoredToken
+          ? 'Nothing answered on this computer.\n\nCrystal has to be open here with canvas sync started. '
+            + 'Crystal forgets a pairing when it stops listening, so this file will need a fresh code.'
+          : 'Nothing answered on this computer.\n\nCrystal has to be open here with canvas sync started. '
+            + 'If it is, check the code against the one Crystal is showing.',
+      );
+      toMain({ type: 'ui.disconnected', reason: 'never-opened' });
+    };
+
+    // Says nothing to the person, deliberately.
+    //
+    // A failed handshake fires `error` and THEN `close`, always — so anything
+    // said here is overwritten a moment later by the handler above. Two
+    // sentences racing for one status line means the one somebody reads is
+    // decided by event order rather than by what happened, which is how the
+    // panel came to end on a sentence about a refusal nobody made. The console
+    // is where a note about the socket belongs.
+    socket.onerror = () => {
+      if (typeof console !== 'undefined' && console.warn) {
+        console.warn('[canvas sync] the bridge socket errored; the close that follows says what is knowable');
+      }
+    };
+  }
+
+  connectButton.onclick = () => {
+    const key = storedToken || codeInput.value.trim().toUpperCase();
+    if (!key) { say('Type the pairing code Crystal is showing.'); return; }
+    connect(key, storedToken !== null);
+  };
+
+  window.onmessage = (event) => {
+    const message = event.data && event.data.pluginMessage;
+    if (!message) return;
+    if (message.type === 'main.resume') {
+      if (message.sessionToken) {
+        // Coming back is one click. The code field goes rather than being
+        // disabled — a box nobody may type in is a box that still asks to be
+        // read — and the adoption question goes with it, because the frame a
+        // return sends has no adoption in it to answer.
+        storedToken = message.sessionToken;
+        connectButton.textContent = 'Reconnect';
+        codeInput.hidden = true;
+        codeLabel.hidden = true;
+        adoptFieldset.hidden = true;
+        howLine.textContent =
+          'You have paired this file with Crystal before. Press Reconnect — no code needed, but somebody in Crystal has to allow it.';
+        say('Already paired with Crystal. Reconnecting needs no code, and Crystal will ask before it lets this file back in.');
+      }
+      return;
+    }
+    if (message.type === 'main.choose') {
+      // Crystal turned the shortcut down. The ordinary route is live again, so
+      // the question that route needs comes back with it.
+      askHowTheyMeet();
+      return;
+    }
+    if (message.type === 'main.unpaired') {
+      // Crystal let this pairing go. The stored token is not wrong — there is
+      // nothing to reconnect TO — so the code field comes back rather than the
+      // button re-dialling a pairing that no longer exists.
+      forgetStoredToken();
+      return;
+    }
+    if (message.type === 'main.frame') {
+      if (socket && socket.readyState === WebSocket.OPEN) socket.send(message.frame);
+      return;
+    }
+    if (message.type === 'main.status') say(message.text);
+  };
+
+  toMain({ type: 'ui.ready' });
+</script>

@@ -13,11 +13,9 @@ export interface AiTask {
   readonly messages: ReadonlyArray<AiChatMessage>;
 }
 
-/**
- * What the work space shows. Tokens has no surface dimension here: the aside
- * always holds the single Tokens panel, not a second view mode of this region.
- */
+/** What the work-space slot shows when it is open. */
 export type WorkSpaceView =
+  | { readonly kind: 'sync' }
   | { readonly kind: 'tokens' }
   | { readonly kind: 'chat'; readonly taskId: string };
 
@@ -27,6 +25,15 @@ export interface WorkSpaceValue {
   readonly tasks: ReadonlyArray<AiTask>;
   createTask(): void;
   selectTask(taskId: string): void;
+  /**
+   * Open the canvas-sync surface in the same slot Tokens uses.
+   *
+   * The work space is where a workspace-wide surface lives, and pairing this
+   * page with a page in another tool is exactly that. It is here rather than in
+   * `SIDEBAR_VIEWS` because the shipped layout renders this slot and does not
+   * render that registry — see `sidebarViews.tsx`.
+   */
+  showSync(): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
   renameTask(taskId: string, title: string): void;
@@ -73,14 +80,28 @@ export function useWorkSpaceValue({
     [ensureOpen, tasks],
   );
 
-  const showTokens = useCallback(() => {
-    if (open && view.kind === 'tokens') {
-      toggle();
-      return;
-    }
-    setView({ kind: 'tokens' });
-    ensureOpen();
-  }, [ensureOpen, open, toggle, view.kind]);
+  /**
+   * Open a workspace-wide surface, or close the space if it is already showing
+   * it — the toggle a chrome button is.
+   *
+   * One implementation for every such surface: they differ only in which view
+   * they name, and two copies of this would be two places for the toggle rule
+   * to drift.
+   */
+  const showSurface = useCallback(
+    (kind: Exclude<WorkSpaceView, { kind: 'chat' }>['kind']) => {
+      if (open && view.kind === kind) {
+        toggle();
+        return;
+      }
+      setView({ kind });
+      ensureOpen();
+    },
+    [ensureOpen, open, toggle, view.kind],
+  );
+
+  const showTokens = useCallback(() => showSurface('tokens'), [showSurface]);
+  const showSync = useCallback(() => showSurface('sync'), [showSurface]);
 
   const renameTask = useCallback((taskId: string, title: string) => {
     const nextTitle = title.trim();
@@ -119,9 +140,7 @@ export function useWorkSpaceValue({
       if (view.kind !== 'chat' || view.taskId !== taskId) return;
       const fallback = remaining[Math.min(index, remaining.length - 1)];
       setView(
-        fallback
-          ? { kind: 'chat', taskId: fallback.id }
-          : { kind: 'tokens' },
+        fallback ? { kind: 'chat', taskId: fallback.id } : { kind: 'tokens' },
       );
     },
     [tasks, view],
@@ -161,6 +180,7 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showTokens,
+      showSync,
       renameTask,
       duplicateTask,
       removeTask,
@@ -173,6 +193,7 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showTokens,
+      showSync,
       renameTask,
       duplicateTask,
       removeTask,

@@ -7,20 +7,16 @@ const webLoaderPath = join(process.cwd(), 'src/host/loadRenderCore.web.ts');
 const webDeclarationPath = join(process.cwd(), 'src/host/render-core.d.ts');
 const productLoaderPath = join(
   root,
-  'packages/client/product/src/features/editor/core/engine/renderCore/loadRenderCore.ts',
+  'packages/client/product/src/features/editor/core/render-core/loadRenderCore.ts',
 );
 const productDeclarationPath = join(
   root,
-  'packages/client/product/src/features/editor/core/engine/renderCore/render-core.d.ts',
+  'packages/client/product/src/shared/render-core/render-core.d.ts',
 );
 
 interface SourceFile {
   readonly path: string;
   readonly source: string;
-}
-
-function readIfPresent(path: string): string {
-  return existsSync(path) ? readFileSync(path, 'utf8') : '';
 }
 
 function enumerateSourceFiles(directory: string): SourceFile[] {
@@ -29,7 +25,12 @@ function enumerateSourceFiles(directory: string): SourceFile[] {
       const path = join(directory, entry.name);
       return entry.isDirectory()
         ? enumerateSourceFiles(path)
-        : [{ path: relative(root, path).split(sep).join('/'), source: readFileSync(path, 'utf8') }];
+        : [
+            {
+              path: relative(root, path).split(sep).join('/'),
+              source: readFileSync(path, 'utf8'),
+            },
+          ];
     })
     .sort((left, right) => left.path.localeCompare(right.path));
 }
@@ -40,7 +41,9 @@ function matchingPaths(pattern: RegExp): string[] {
   );
 }
 
-const webLoader = readIfPresent(webLoaderPath);
+// Both source files are required inputs to this architecture check. Read them
+// eagerly so a future move is reported as the missing path itself.
+const webLoader = readFileSync(webLoaderPath, 'utf8');
 const productLoader = readFileSync(productLoaderPath, 'utf8');
 const sourceFiles = [
   ...enumerateSourceFiles(join(root, 'apps/web/src')),
@@ -76,9 +79,7 @@ describe('web host render-core loader ownership', () => {
       matchingPaths(
         /import\(\s*['"]@repo\/render-core\/dist\/render_core\.js['"]\s*\)/g,
       ),
-    ).toEqual([
-      'apps/web/src/host/loadRenderCore.web.ts',
-    ]);
+    ).toEqual(['apps/web/src/host/loadRenderCore.web.ts']);
 
     expect(webLoader).toContain(
       "import('@repo/render-core/dist/render_core.js')",
@@ -113,9 +114,12 @@ describe('web host render-core loader ownership', () => {
     expect(webPackage.scripts['prepare:wasm']).toContain(
       '@repo/render-core ensure:wasm',
     );
+    expect(webPackage.scripts['prepare:web']).toContain(
+      'scripts/ensure-links.sh',
+    );
+    expect(webPackage.scripts['prepare:web']).toContain('pnpm prepare:wasm');
     for (const hook of ['predev', 'prebuild', 'prebuild:e2e']) {
-      expect(webPackage.scripts[hook]).toContain('pnpm prepare:wasm');
-      expect(webPackage.scripts[hook]).toContain('scripts/ensure-links.sh');
+      expect(webPackage.scripts[hook]).toBe('pnpm prepare:web');
     }
   });
 

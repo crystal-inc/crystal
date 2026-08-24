@@ -1,7 +1,7 @@
 import type { HostId } from '../host';
 import type { Capabilities } from '../capabilities';
 import type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation } from '../ir/operation';
-import type { RichNodeSnapshot } from '../ir/read';
+import type { PageNodeRead, PageSnapshot, RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import type { Effect } from '../effect';
@@ -64,6 +64,32 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   /** Create AND parent the node into the host's page/root; return the live handle. */
   createNode(kind: NodeKind): Handle;
   placeNode(handle: Handle, parent: Handle | null, index?: number): void;
+  /**
+   * Create a MAIN COMPONENT and parent it into the host's page/root.
+   *
+   * Its own method rather than a {@link NodeKind}, because no host makes one by
+   * picking a primitive: figma → `figma.createComponent()`; crystal → a frame
+   * carrying the component-variant marker. A host without a component model
+   * throws `Unavailable`.
+   */
+  createComponent(): Handle;
+  /**
+   * Combine components that ALREADY EXIST into one component set.
+   *
+   * Shaped like {@link groupNodes} because that is what a set is on every host
+   * that has one — figma's `combineAsVariants` takes the components and returns
+   * the set. There is deliberately no "create an empty set": neither host can
+   * make one, and pretending otherwise would put a broken node on the canvas.
+   */
+  createComponentSet(variants: readonly Handle[], parent: Handle | null, index?: number): Handle;
+  /**
+   * Create an INSTANCE of `component` and parent it into the host's page/root.
+   *
+   * The component is an argument and not a later write, because an instance
+   * without it is not an instance — it is a detached copy, which is a different
+   * node with the same picture.
+   */
+  createInstance(component: Handle): Handle;
   groupNodes(handles: readonly Handle[], parent: Handle | null, index?: number): Handle;
   ungroup(handle: Handle): void;
   setScalar(handle: Handle, prop: string, value: number | string | boolean): DegradeDetail[];
@@ -80,7 +106,8 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   setEffects(handle: Handle, effects: Effect[]): DegradeDetail[];
   setText(handle: Handle, characters: string): DegradeDetail[];
   setImageProperties(handle: Handle, value: ImageNodePropertiesPatch): DegradeDetail[];
-  setFlexLayout(handle: Handle, value: FlexLayoutConfig): DegradeDetail[];
+  /** `null` REMOVES the container's auto layout — see the op's own doc. */
+  setFlexLayout(handle: Handle, value: FlexLayoutConfig | null): DegradeDetail[];
   setFlexChild(handle: Handle, parent: Handle, value: FlexChildLayoutConfig): DegradeDetail[];
   setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
   /**
@@ -111,6 +138,12 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   // --- pure validators (no handle; the engine's atomic pre-flight) ---
   assertNodeKind(kind: NodeKind): void;
   assertPlacement(index?: number): void;
+  /** Mirror {@link createComponent} — throw EXACTLY what it would, handle-free. */
+  assertComponent(): void;
+  /** Mirror {@link createComponentSet} — throw EXACTLY what it would, handle-free. */
+  assertComponentSet(count: number, index?: number): void;
+  /** Mirror {@link createInstance} — throw EXACTLY what it would, handle-free. */
+  assertInstance(): void;
   assertGroup(count: number, index?: number): void;
   assertUngroup(): void;
   /**
@@ -132,7 +165,7 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   assertEffects(effects: Effect[]): void;
   assertText(characters: string): void;
   assertImageProperties(value: ImageNodePropertiesPatch): void;
-  assertFlexLayout(value: FlexLayoutConfig): void;
+  assertFlexLayout(value: FlexLayoutConfig | null): void;
   assertFlexChild(value: FlexChildLayoutConfig): void;
   assertCorner(value: CornerRadius): void;
   /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
@@ -153,6 +186,19 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   // --- reads + identity ---
   /** Live handle for an already-existing node (external-ref pre-hydration); null when absent. */
   resolveExisting(id: NodeId): Promise<Handle | null>;
+  /**
+   * The INVERSE of {@link resolveExisting}: the host's real id for a live handle.
+   *
+   * Optional, and present only on an IMMEDIATE host — one whose `createNode`
+   * hands back a node that already exists. A deferred host buffers the create
+   * and has no id until `flush`, so it cannot answer this synchronously and
+   * omits it rather than inventing one.
+   *
+   * It exists because a caller that creates a node through a `ref` otherwise has
+   * no way to learn what the node is actually called, and matching the new node
+   * up afterwards by where it landed would be a guess.
+   */
+  identify?(handle: Handle): NodeId;
   hydrate(ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>>;
   selection(): Promise<readonly NodeId[]>;
   newId(): NodeId;
@@ -182,4 +228,27 @@ export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unkno
   getSelectionRich?(): Promise<RichNodeSnapshot[]>;
   /** The page root, rich (or `null` for an empty page). */
   getPageRoot?(): Promise<RichNodeSnapshot | null>;
+  /**
+   * One page's whole tree, by identity, placement and the values the neutral
+   * model can carry.
+   *
+   * Separate from the rich port because it answers a different question: not
+   * "what does this node look like" but "what is on this page, and where". A
+   * host that can answer the second without the first (the one-shot recorder
+   * adapters) implements this alone.
+   *
+   * `pageId` names a page other than the current one. A tool watching one page
+   * has to keep reading THAT page after the user navigates away; re-reading
+   * whatever happens to be open would silently start describing a different
+   * document.
+   */
+  getPageSnapshot?(pageId?: string): Promise<PageSnapshot>;
+  /**
+   * The SAME read, narrowed to an id list.
+   *
+   * For a tool that is told WHICH nodes changed and does not want to pay for a
+   * whole page to find out how. A node that is gone is simply absent, because an
+   * id list is a question and "it is gone" is an answer to it.
+   */
+  getPageNodes?(ids: readonly NodeId[]): Promise<PageNodeRead>;
 }

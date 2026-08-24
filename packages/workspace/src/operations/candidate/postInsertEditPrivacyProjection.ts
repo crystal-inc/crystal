@@ -64,6 +64,9 @@ const COMPONENT_COMPONENTS = new Set<keyof NodeComponents>([
   'componentSet',
   'componentVariant',
   'componentLayer',
+  'componentPropertyDefs',
+  'componentPropertyRefs',
+  'componentProperties',
   'instance',
   'instanceOverrides',
 ]);

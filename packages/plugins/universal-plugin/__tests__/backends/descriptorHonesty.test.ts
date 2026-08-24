@@ -13,7 +13,7 @@ import { effect } from '../../src/effect';
 import type { CrystalEffect } from '../../src/backends/crystal/surface';
 import type { DegradeWarning } from '../../src/degrade';
 import type { HostBackend } from '../../src/backends/HostBackend';
-import { createFakeFigma } from './figma/_fakeFigma';
+import { createFakeFigma } from '../../src/testing/fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
 import { createFakeCrystal, type RecordedNode } from './crystal/_fakeCrystal';
 

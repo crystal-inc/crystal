@@ -42,12 +42,22 @@ export type FigmaEventCallback = (event?: unknown) => void;
  * surface-stream backing in R2, so they are ABSENT here → the façade throws
  * `Unimplemented('figma.on:<type>')`. `run` / `close` are session-emitted and
  * are deferred to R3 (the session runner), not the events hub.
+ *
+ * A `Map`, and for the same reason `PENPOT_FIND_TYPE` next door is one: `type`
+ * is a word the HOSTED plugin chose, and the union it is declared as is a claim
+ * about a source this SDK does not compile. As a plain object the table answered
+ * `figma.on('constructor', cb)` with the `Object` function, `if (!neutral)`
+ * passed on a truthy `Function`, and the `Unimplemented` refusal below — the
+ * whole point of an absent row — was never reached. What ran instead was
+ * `hub.on(Object, …)`, which indexes the hub's own per-kind listener record and
+ * dies on `undefined.add`, so the plugin author sees a `TypeError` from our
+ * internals in place of the refusal naming the event they asked for.
  */
-const FIGMA_EVENT_KIND: Partial<Record<FigmaEventType, NeutralEventKind>> = {
+const FIGMA_EVENT_KIND: ReadonlyMap<string, NeutralEventKind> = new Map(Object.entries({
   selectionchange: 'selectionchange',
   currentpagechange: 'pagechange',
   documentchange: 'documentchange',
-};
+} satisfies Partial<Record<FigmaEventType, NeutralEventKind>>));
 
 /** The slice of the figma plugin root (`figma`) this thin façade re-shapes. */
 export interface FigmaPageLike {
@@ -94,7 +104,7 @@ function figmaEventBinding(
   const registry = new Map<FigmaEventType, Map<FigmaEventCallback, NeutralEventCallback<NeutralEventKind>>>();
 
   const neutralFor = (type: FigmaEventType): NeutralEventKind => {
-    const neutral = FIGMA_EVENT_KIND[type];
+    const neutral = FIGMA_EVENT_KIND.get(type);
     if (!neutral) throw new Unimplemented(`figma.on:${type}`, 'figma');
     return neutral;
   };

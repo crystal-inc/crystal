@@ -48,6 +48,12 @@ const PENPOT_TYPE: Record<ReadableNodeKind, string | null> = {
   // + report is Phase-4 Task 4.5; unavailable (null) until then, never silent.
   polygon: null,
   star: null,
+  // Penpot's plugin API exposes no component/variant model a neutral component,
+  // set or instance could be read back as, so a façade reaching for one refuses
+  // rather than handing back a board that merely looks like it.
+  component: null,
+  componentSet: null,
+  instance: null,
 };
 
 function penpotType(kind: ReadableNodeKind): string {

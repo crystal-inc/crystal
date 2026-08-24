@@ -1,25 +1,53 @@
 /// <reference types="@figma/plugin-typings" />
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type ReadableNodeKind, nodeId } from '../../ir/operation';
+import type {
+  ComponentPropertyType,
+  ComponentPropertyValue,
+  DroppedNode,
+  PageNodeSnapshot,
+  UnreadableValue,
+} from '../../ir/read';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import type { DegradeDetail } from '../../degrade';
-import { Unavailable } from '../../errors';
+import { Unavailable, Unimplemented } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
-import { figmaConverter } from '../../convert/figma';
+import { figmaConverter, neutralScaleModeToFigma } from '../../convert/figma';
+import {
+  FIGMA_FLEX_MODES,
+  FIGMA_IMAGE_SCALE_MODES,
+  FIGMA_STROKE_ALIGNS,
+  FIGMA_STROKE_CAPS,
+  figmaScaleModeForFit,
+  readFigmaFlexMode,
+} from '../../vocabulary/figma';
 import type { FigmaStroke, FigmaStrokeAlign } from '../../convert/figma';
-import { neutralBlendModeToFigma, neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
+import {
+  figmaBlendModeToNeutral,
+  figmaConstraintToNeutral,
+  figmaLayoutGridsToNeutral,
+  neutralBlendModeToFigma,
+  neutralConstraintToFigma,
+  neutralLayoutGridsToFigma,
+} from '../../convert/figma';
 import { assertScalarValue } from '../scalarValue';
 import type { HostAdapter } from '../HostAdapter';
 import type { ImageFit, ImageNodePropertiesPatch } from '../../image';
 import { cropToFigmaTransform, neutralAdjustmentsToFigma } from '../../convert/figma/image';
-import type {
-  FlexChildLayoutConfig,
-  FlexChildSizing,
-  FlexLayoutConfig,
-  FlexPrimaryAxisAlign,
-} from '../../flexLayout';
+import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
+import {
+  figmaFlexChildToNeutral,
+  figmaFlexLayoutToNeutral,
+  neutralFlexCrossAlignToFigma,
+  neutralFlexModeToFigma,
+  neutralFlexPositioningToFigma,
+  neutralFlexPrimaryAlignToFigma,
+  neutralFlexSizingToFigma,
+  type FigmaFlexChildProps,
+  type FigmaFlexContainerProps,
+} from '../../convert/figma/flexLayout';
 import { hexToFigmaRGB } from '../../convert/figma/color';
 import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@crystal/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
@@ -78,29 +106,15 @@ interface WritableTextNode extends WritableNode {
   getRangeAllFontNames(start: number, end: number): FontName[];
 }
 
-interface FigmaFlexContainer extends WritableNode {
-  layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL';
-  primaryAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
-  counterAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
-  paddingTop: number;
-  paddingRight: number;
-  paddingBottom: number;
-  paddingLeft: number;
-  itemSpacing: number;
-  itemReverseZIndex: boolean;
-  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
-  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
-}
+/**
+ * The auto-layout surfaces, taken from the converter that owns both directions
+ * of the mapping rather than restated here. Two copies of figma's own field list
+ * would be free to disagree about which fields an auto layout even HAS, and the
+ * read direction lives next to the write one for exactly that reason.
+ */
+interface FigmaFlexContainer extends WritableNode, FigmaFlexContainerProps {}
 
-interface FigmaFlexChild extends WritableNode {
-  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
-  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
-  layoutPositioning: 'AUTO' | 'ABSOLUTE';
-  minWidth: number | null;
-  maxWidth: number | null;
-  minHeight: number | null;
-  maxHeight: number | null;
-}
+interface FigmaFlexChild extends WritableNode, FigmaFlexChildProps {}
 
 /** The figma `Constraints` shape the adapter writes (its own 5-value enum per axis). */
 interface Constraints2D {
@@ -145,6 +159,12 @@ const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
   const values = new Map<string, unknown>();
   const record = handle as SceneNode & Record<string, unknown>;
   for (const key of FIGMA_MUTABLE_KEYS) {
+    // `in` deliberately, and this is the one place it is right: `record` is a
+    // LIVE FIGMA NODE, whose properties are accessors on its prototype rather
+    // than own properties, so `Object.hasOwn` would answer `false` for every one
+    // of them. The key is safe because it comes from `FIGMA_MUTABLE_KEYS`, a
+    // hand-written const array with no `Object.prototype` name in it.
+    // eslint-disable-next-line prototype-chain/restricted-syntax -- prototype lookup on a host node is the intent; see above
     if (key in record) {
       const value = record[key];
       values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
@@ -208,15 +228,21 @@ const writableText = (handle: SceneNode): WritableTextNode => {
   return handle as TextNode & WritableTextNode;
 };
 
+// Read out of the shared figma vocabulary, which carries the CSS `object-fit`
+// word beside figma's own spelling for the same row. This used to be a second
+// copy of that table — the same four cases, in the same direction, in a file the
+// CRY-168 duplicate guard was not yet reading. `undefined` means figma has no
+// scale mode producing that fit, which is true of exactly one value: CSS `fill`
+// is a STRETCH, and figma's four modes cannot express one.
 const imageFitToFigma = (fit: ImageFit): ImagePaint['scaleMode'] => {
-  switch (fit) {
-    case 'contain': return 'FIT';
-    case 'cover': return 'FILL';
-    case 'crop': return 'CROP';
-    case 'tile': return 'TILE';
-    case 'fill':
-      throw new Unavailable('node.imageFit', 'figma', 'Figma has no stretch image mode equivalent to image-node fit "fill"');
+  const mode = figmaScaleModeForFit(fit);
+  if (mode === undefined) {
+    // CSS `fill` has no scale-mode row of its own because Figma cannot express
+    // it. It is still the same image-properties decision as the neighbouring
+    // scale modes, so the refusal borrows their registry-backed capability.
+    throw new Unavailable(FIGMA_IMAGE_SCALE_MODES.fill.capability, 'figma', `Figma has no stretch image mode equivalent to image-node fit "${fit}"`);
   }
+  return neutralScaleModeToFigma(mode);
 };
 
 const figmaImagePaintIndex = (handle: SceneNode): number => {
@@ -257,20 +283,6 @@ const setFigmaImageProperties = (handle: SceneNode, value: ImageNodePropertiesPa
   node.fills = node.fills.map((paint, paintIndex) => (paintIndex === index ? next : paint));
 };
 
-const figmaPrimaryAlign = (
-  value: FlexPrimaryAxisAlign,
-): FigmaFlexContainer['primaryAxisAlignItems'] => {
-  switch (value) {
-    case 'min': return 'MIN';
-    case 'center': return 'CENTER';
-    case 'max': return 'MAX';
-    case 'space-between': return 'SPACE_BETWEEN';
-    case 'space-around':
-    case 'space-evenly':
-      throw new Unavailable('node.autoLayoutFlex', 'figma', `Figma cannot represent primary-axis alignment "${value}" exactly`);
-  }
-};
-
 const figmaFlexContainer = (handle: SceneNode): FigmaFlexContainer => {
   if (!('layoutMode' in handle) || handle.type === 'INSTANCE') {
     throw new Unavailable('node.autoLayoutFlex', 'figma', `flex layout requires an editable frame-like node; got "${handle.type}"`);
@@ -280,33 +292,50 @@ const figmaFlexContainer = (handle: SceneNode): FigmaFlexContainer => {
 
 const figmaFlexChild = (handle: SceneNode): FigmaFlexChild => handle as SceneNode & FigmaFlexChild;
 
-const figmaChildSizing = (value: FlexChildSizing): 'FIXED' | 'HUG' | 'FILL' => {
-  switch (value) {
-    case 'fixed': return 'FIXED';
-    case 'hug': return 'HUG';
-    case 'fill': return 'FILL';
-  }
+/**
+ * A container's own sizing, written WITHOUT destroying a fill the neutral value
+ * never spoke about.
+ *
+ * Figma spells three values on one field and the neutral container sizing has
+ * two, so `FILL` — this node filling its OWN parent — reads as `fixed`. Writing
+ * that reading straight back turns `FILL` into `FIXED`, which is a layout
+ * decision nobody made: an ordinary edit to a nested container's gap would have
+ * silently unfilled it, and the flex-child config that carries the fill is only
+ * sent when it CHANGED, so nothing put it back.
+ *
+ * So a neutral `fixed` means "not hugging", which a live `FILL` already
+ * satisfies, and only `hug` and a genuine `fixed` are asserted. A real change
+ * away from filling still crosses — as a flex-CHILD change, which is where the
+ * neutral model puts it and what `setFigmaFlexChild` writes.
+ */
+const containerSizingOver = (
+  current: FigmaFlexContainerProps['layoutSizingHorizontal'],
+  value: FlexLayoutConfig['widthSizing'],
+): FigmaFlexContainerProps['layoutSizingHorizontal'] => {
+  if (value === 'hug') return neutralFlexSizingToFigma('hug');
+  return current === neutralFlexSizingToFigma('fill') ? current : neutralFlexSizingToFigma('fixed');
 };
 
-const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig): void => {
+const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig | null): void => {
   const node = figmaFlexContainer(handle);
-  node.layoutMode = value.mode === 'horizontal' ? 'HORIZONTAL' : 'VERTICAL';
-  node.primaryAxisAlignItems = figmaPrimaryAlign(value.primaryAxisAlign);
-  node.counterAxisAlignItems = value.crossAxisAlign === 'min'
-    ? 'MIN'
-    : value.crossAxisAlign === 'center'
-      ? 'CENTER'
-      : value.crossAxisAlign === 'max'
-        ? 'MAX'
-        : 'BASELINE';
+  // Taking the layout away. Only the mode is written: figma keeps the paddings
+  // and the gap on a frame that is no longer a container, and clearing them
+  // would silently discard values the person set and may want back.
+  if (value === null) {
+    node.layoutMode = FIGMA_FLEX_MODES.none.figma;
+    return;
+  }
+  node.layoutMode = neutralFlexModeToFigma(value.mode);
+  node.primaryAxisAlignItems = neutralFlexPrimaryAlignToFigma(value.primaryAxisAlign);
+  node.counterAxisAlignItems = neutralFlexCrossAlignToFigma(value.crossAxisAlign);
   node.paddingTop = value.paddingTop;
   node.paddingRight = value.paddingRight;
   node.paddingBottom = value.paddingBottom;
   node.paddingLeft = value.paddingLeft;
   node.itemSpacing = value.gap;
   node.itemReverseZIndex = value.itemReverseZIndex;
-  node.layoutSizingHorizontal = value.widthSizing === 'fixed' ? 'FIXED' : 'HUG';
-  node.layoutSizingVertical = value.heightSizing === 'fixed' ? 'FIXED' : 'HUG';
+  node.layoutSizingHorizontal = containerSizingOver(node.layoutSizingHorizontal, value.widthSizing);
+  node.layoutSizingVertical = containerSizingOver(node.layoutSizingVertical, value.heightSizing);
 };
 
 const assertFigmaFlexChild = (value: FlexChildLayoutConfig): void => {
@@ -321,11 +350,13 @@ const setFigmaFlexChild = (handle: SceneNode, parent: SceneNode, value: FlexChil
   if (handle.parent !== parent) {
     throw new Unavailable('node.autoLayoutFlexChild', 'figma', `node "${handle.id}" is not a direct child of "${parent.id}"`);
   }
-  if (container.layoutMode === 'NONE') {
+  if (container.layoutMode === FIGMA_FLEX_MODES.none.figma) {
     throw new Unavailable('node.autoLayoutFlexChild', 'figma', `parent "${parent.id}" has no flex layout`);
   }
   const requestsHug = value.sizingAlongPrimary === 'hug' || value.sizingAlongCross === 'hug';
-  const canHug = handle.type === 'TEXT' || ('layoutMode' in handle && handle.layoutMode !== 'NONE');
+  const canHug =
+    handle.type === 'TEXT' ||
+    ('layoutMode' in handle && handle.layoutMode !== FIGMA_FLEX_MODES.none.figma);
   if (requestsHug && !canHug) {
     throw new Unavailable(
       'node.autoLayoutFlexChild',
@@ -334,16 +365,16 @@ const setFigmaFlexChild = (handle: SceneNode, parent: SceneNode, value: FlexChil
     );
   }
   const child = figmaFlexChild(handle);
-  const primary = figmaChildSizing(value.sizingAlongPrimary);
-  const cross = figmaChildSizing(value.sizingAlongCross);
-  if (container.layoutMode === 'HORIZONTAL') {
+  const primary = neutralFlexSizingToFigma(value.sizingAlongPrimary);
+  const cross = neutralFlexSizingToFigma(value.sizingAlongCross);
+  if (container.layoutMode === FIGMA_FLEX_MODES.horizontal.figma) {
     child.layoutSizingHorizontal = primary;
     child.layoutSizingVertical = cross;
   } else {
     child.layoutSizingHorizontal = cross;
     child.layoutSizingVertical = primary;
   }
-  child.layoutPositioning = value.isAbsolute ? 'ABSOLUTE' : 'AUTO';
+  child.layoutPositioning = neutralFlexPositioningToFigma(value.isAbsolute);
   child.minWidth = value.minWidth ?? null;
   child.maxWidth = value.maxWidth ?? null;
   child.minHeight = value.minHeight ?? null;
@@ -378,7 +409,7 @@ const NODE_FACTORIES: Record<NodeKind, (figma: PluginAPI) => SceneNode> = {
 };
 
 const assertKnownNodeKind = (kind: NodeKind): void => {
-  if (!(kind in NODE_FACTORIES)) {
+  if (!Object.hasOwn(NODE_FACTORIES, kind)) {
     throw new Unavailable('node.create', 'figma', `unknown node kind: ${JSON.stringify(kind)}`);
   }
 };
@@ -387,12 +418,21 @@ type ScalarValue = number | string | boolean;
 type ScalarSetter = (node: WritableNode, value: ScalarValue) => void;
 
 /**
- * Mappable scalar prop → its writer. The Record's keys are the SOLE source of
+ * Mappable scalar prop → its writer. The Map's keys are the SOLE source of
  * truth for "which scalars have a faithful figma mapping". `scalarSetter`
  * resolves a writer or throws, so the validate pass and the apply pass share the
  * exact same allowlist and error.
+ *
+ * A `Map` rather than the plain object it used to be, because `op.prop` is only
+ * type-checked by `validateOps` and never checked for MEMBERSHIP — unlike
+ * `create.nodeKind`, which is `Set`-gated. Indexing a plain object with an
+ * arbitrary string walks `Object.prototype`, so `"toString"` resolved to a
+ * `Function`, the `if (!setter)` guard passed, and that function was CALLED as
+ * the setter: the write vanished, which is exactly the "instead of writing
+ * garbage" outcome the throw below exists to prevent. A `Map` has no inherited
+ * members to resolve to.
  */
-const SCALAR_SETTERS: Record<string, ScalarSetter> = {
+const SCALAR_SETTERS: ReadonlyMap<string, ScalarSetter> = new Map(Object.entries({
   x: (n, v) => {
     n.x = v as number;
   },
@@ -426,7 +466,7 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
   blendMode: (n, v) => {
     n.blendMode = neutralBlendModeToFigma(v as string);
   },
-};
+} satisfies Record<string, ScalarSetter>));
 
 /**
  * Resolve the writer for a scalar prop, or throw the honest degrade.
@@ -436,11 +476,20 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
  * {@link setClipsContent} so its container guard fires at APPLY (not pre-flight).
  */
 const scalarSetter = (prop: string): ScalarSetter => {
-  const setter = SCALAR_SETTERS[prop];
-  if (!setter) {
+  const setter = SCALAR_SETTERS.get(prop);
+  if (setter === undefined) {
     // characters (async setter) — no faithful converter yet, so degrade honestly
     // instead of writing garbage.
-    throw new Unavailable('node.' + prop, 'figma', `scalar "${prop}" has no faithful figma mapping yet`);
+    if (prop === 'characters') {
+      throw new Unavailable('text.setCharacters', 'figma', 'characters have no faithful figma scalar mapping yet');
+    }
+    // Preserve the adapter's typed security refusal for hostile prototype keys.
+    // They enter through the generic set-scalar/node.transform route, but must
+    // never be allowed to resolve through a dispatch object's prototype.
+    if (Object.hasOwn(Object.prototype, prop)) {
+      throw new Unavailable('node.transform', 'figma', `unsafe figma scalar "${prop}"`);
+    }
+    throw new Error(`unknown figma scalar "${prop}"`);
   }
   return setter;
 };
@@ -492,7 +541,14 @@ interface ReadableNode {
   readonly locked: boolean;
 }
 
-const FIGMA_TYPE_TO_KIND: Record<string, ReadableNodeKind> = {
+// A `Map`: `type` is `node.type` read off a live host document, so it is wider
+// than this table's keys. Indexed on a plain object, `constructor` would resolve
+// to `Object` and defeat the `=== undefined` guards at both call sites — the
+// `Unavailable` would be skipped and the `Object` constructor returned AS a
+// `ReadableNodeKind`. Unreachable today only because Figma's type words are
+// upper case and collide with nothing, which is a fact about Figma rather than
+// about this code.
+const FIGMA_TYPE_TO_KIND: ReadonlyMap<string, ReadableNodeKind> = new Map(Object.entries({
   RECTANGLE: 'rect',
   ELLIPSE: 'ellipse',
   FRAME: 'frame',
@@ -505,12 +561,19 @@ const FIGMA_TYPE_TO_KIND: Record<string, ReadableNodeKind> = {
   // `NodeSnapshot` yet — that write/round-trip surface is deferred.
   POLYGON: 'polygon',
   STAR: 'star',
-};
+  // The component system. Read AND created, so unlike the parametric shapes
+  // above these are not read-only: `createComponent` / `combineAsVariants` /
+  // `createInstance` are the three calls that make one, and they are the
+  // adapter's three component members below.
+  COMPONENT: 'component',
+  COMPONENT_SET: 'componentSet',
+  INSTANCE: 'instance',
+}));
 
 const figmaTypeToKind = (type: string): ReadableNodeKind => {
-  const kind = FIGMA_TYPE_TO_KIND[type];
+  const kind = FIGMA_TYPE_TO_KIND.get(type);
   if (kind === undefined) {
-    throw new Unavailable('node.hydrate', 'figma', `figma node type "${type}" is not a mappable neutral kind`);
+    throw new Error(`figma node type "${type}" is not a mappable neutral kind`);
   }
   return kind;
 };
@@ -530,6 +593,435 @@ const toSnapshot = (id: NodeId, node: BaseNode): NodeSnapshot => {
     visible: n.visible,
     locked: n.locked,
   };
+};
+
+// ---------------------------------------------------------------------------
+// The PAGE read.
+//
+// Every field below comes off a read figma already performs elsewhere in this
+// file — the same getters `hydrate` uses, plus the host→neutral converters the
+// SDK already owns. Nothing here claims a capability the registry does not have.
+//
+// The never-silent rule governs the whole walk, and it has TWO granularities,
+// which is the whole of the design here:
+//
+// - A value with no faithful neutral reading is left OUT of the snapshot and
+//   NAMED in `unreadable`. The node still crosses, because a frame without its
+//   blend mode is still that frame. Naming it is what stops the absence being
+//   read as "this node has no fill" — the false statement the never-silent rule
+//   is actually about.
+// - A node that cannot be READ drops whole and is named in `dropped`, because
+//   there is no trustworthy half of the answer to carry.
+//
+// The first granularity is not a relaxation. It was forced by `PASS_THROUGH`,
+// figma's default blend mode on every frame and every group: a rule that dropped
+// the node for it dropped every container in every real document, and everything
+// inside it, and reported an empty page. That value is no longer refused at all
+// (CRY-168 — it reads as `normal`, matching the `.fig` importer), and the
+// granularity stands for the values that still are: a radial gradient fill, a
+// `LINEAR_BURN` blend, a gradient-painted stroke.
+// ---------------------------------------------------------------------------
+
+/** Figma's per-node style surface, as far as the page read touches it. */
+interface StyledNode {
+  fills?: readonly Paint[] | typeof figma.mixed;
+  strokes?: readonly Paint[];
+  strokeWeight?: number | typeof figma.mixed;
+  strokeAlign?: FigmaStrokeAlign;
+  dashPattern?: readonly number[];
+  effects?: readonly Effect[];
+  blendMode?: BlendMode;
+  cornerRadius?: number | typeof figma.mixed;
+  topLeftRadius?: number;
+  topRightRadius?: number;
+  bottomRightRadius?: number;
+  bottomLeftRadius?: number;
+  characters?: string;
+  isMask?: boolean;
+  children?: readonly SceneNode[];
+  /** Figma's own spelling of the clip toggle — a container-only property. */
+  clipsContent?: boolean;
+  constraints?: Constraints2D;
+  layoutGrids?: readonly LayoutGrid[];
+}
+
+const asStyled = (node: BaseNode): StyledNode => node as BaseNode & StyledNode;
+
+/**
+ * The children a page read descends into — every node's, EXCEPT an instance's.
+ *
+ * An instance's sublayers are not content of their own: they are the main
+ * component's content, rendered here. Reading them would report the same design
+ * once per instance, and a tool that carried them somewhere else would be
+ * copying a component's body into every place it is used — which is why figma
+ * itself does not even raise change events for a sublayer updated because its
+ * main component changed. The instance carries WHICH component it is of and the
+ * property values that describe it, and that is the whole of it.
+ *
+ * `childrenIds` on the snapshot follows the same rule, so a caller walking the
+ * ids it was given cannot reach a sublayer either.
+ */
+const childrenToRead = (node: BaseNode): readonly SceneNode[] | undefined =>
+  node.type === 'INSTANCE' ? undefined : asStyled(node).children;
+
+/**
+ * Figma's per-corner radii, or its one uniform value.
+ *
+ * `figma.mixed` on `cornerRadius` means the four corners disagree, which is what
+ * the neutral four-tuple is FOR — so it is read rather than refused.
+ */
+const readCornerRadius = (styled: StyledNode, mixed: typeof figma.mixed): CornerRadius | undefined => {
+  if (styled.cornerRadius === undefined) return undefined;
+  if (styled.cornerRadius !== mixed) return styled.cornerRadius;
+  return [
+    styled.topLeftRadius ?? 0,
+    styled.topRightRadius ?? 0,
+    styled.bottomRightRadius ?? 0,
+    styled.bottomLeftRadius ?? 0,
+  ];
+};
+
+/**
+ * Figma's node-level stroke scalars folded onto each of its stroke paints.
+ *
+ * Figma has no per-stroke object: a node carries `strokes: Paint[]` plus ONE
+ * shared weight / align / dash pattern. The neutral {@link Stroke} pairs a paint
+ * with those scalars, so the read fans the node-level values out — the exact
+ * inverse of the uniformity guard the write path enforces.
+ */
+const readStrokes = (styled: StyledNode, mixed: typeof figma.mixed): readonly Stroke[] | undefined => {
+  if (styled.strokes === undefined) return undefined;
+  const weight = styled.strokeWeight === undefined || styled.strokeWeight === mixed ? 1 : styled.strokeWeight;
+  const dashPattern =
+    styled.dashPattern !== undefined && styled.dashPattern.length > 0 ? [...styled.dashPattern] : undefined;
+  return styled.strokes.map((paint) =>
+    figmaConverter.strokeToNeutral({
+      paint,
+      weight,
+      // figma's own default alignment, spelled by the shared vocabulary rather
+      // than restated here.
+      align: styled.strokeAlign ?? FIGMA_STROKE_ALIGNS.center.figma,
+      ...(dashPattern === undefined ? {} : { dashPattern }),
+    } as FigmaStroke),
+  );
+};
+
+/**
+ * A figma component-property key, reduced to the name a designer typed.
+ *
+ * figma keys a non-variant property `"Label#12:3"` — the name, then its stable
+ * id. The id is meaningful only inside one figma file, so a reader handing it to
+ * anyone else would be handing over a key nobody but figma can resolve. The NAME
+ * is what both hosts can find the property by, and it is what the neutral read
+ * model is keyed on. A variant property carries no suffix and passes through.
+ */
+const componentPropertyName = (key: string): string => {
+  const hash = key.lastIndexOf('#');
+  return hash === -1 ? key : key.slice(0, hash);
+};
+
+// A `Map`, for the same reason as {@link FIGMA_TYPE_TO_KIND}: `property.type`
+// is read off a live host node.
+const FIGMA_COMPONENT_PROPERTY_TYPE: ReadonlyMap<string, ComponentPropertyType> = new Map(Object.entries({
+  BOOLEAN: 'boolean',
+  TEXT: 'text',
+  INSTANCE_SWAP: 'instanceSwap',
+  VARIANT: 'variant',
+}));
+
+/**
+ * What an instance OVERRIDES, keyed by name — never what it merely resolves to.
+ *
+ * This is the difference between a reader that carries a design system and one
+ * that fans a single component edit out across every instance of it. figma's
+ * `instance.componentProperties` reports the RESOLVED value of every property on
+ * every instance, so changing one default on the component changes what all N
+ * instances report — and a tool that carried that would write N edits nobody
+ * made, turning every inherited value into an explicit override on the way. So
+ * an entry equal to the component's own default is not reported: it is not
+ * something this instance says, it is something its component says.
+ *
+ * VARIANT properties are excluded outright. Which variant an instance is, is
+ * already carried by the main component it points at — that IS the specific
+ * variant — and reporting it twice would be two sources for one fact, free to
+ * disagree.
+ *
+ * A property whose type the neutral model has no word for is dropped rather than
+ * carried under a guess: `'slot'` is figma-only and has no neutral reading, and
+ * inventing one would put a value on the other host that means something else.
+ */
+const readComponentProperties = (
+  node: InstanceNode,
+  defaults: ComponentPropertyDefinitions | null,
+): Record<string, ComponentPropertyValue> | undefined => {
+  const raw = node.componentProperties;
+  if (raw === undefined || raw === null) return undefined;
+  // Collected as pairs and built in one call: the keys are figma's own property
+  // names off a live node, so a property named `__proto__` would set the
+  // accumulator's PROTOTYPE rather than becoming a member — the value would then
+  // be missing from what the plugin reads back, silently. `fromEntries` defines
+  // each member instead of assigning it.
+  const out: [string, ComponentPropertyValue][] = [];
+  for (const [key, property] of Object.entries(raw)) {
+    const type = FIGMA_COMPONENT_PROPERTY_TYPE.get(property.type);
+    if (type === undefined || type === 'variant') continue;
+    if (defaults?.[key]?.defaultValue === property.value) continue;
+    out.push([componentPropertyName(key), { type, value: property.value }]);
+  }
+  return Object.fromEntries(out);
+};
+
+/**
+ * The property definitions a main component carries.
+ *
+ * On a set they live on the SET and not on the variant, because a set's variants
+ * share one definition list — so a variant's own list is empty, and reading it
+ * there would make every inherited value look like an override.
+ */
+const definitionsOf = (component: ComponentNode | null): ComponentPropertyDefinitions | null => {
+  if (component === null) return null;
+  const parent = component.parent;
+  if (parent !== null && parent.type === 'COMPONENT_SET') return parent.componentPropertyDefinitions;
+  return component.componentPropertyDefinitions;
+};
+
+/**
+ * The neutral flex mode a node's own layout is in, or `null` when it has none.
+ *
+ * Used to read a CHILD's auto-layout config, which is stated along the primary
+ * and cross axes and is therefore unreadable without knowing which physical axis
+ * each of those is. A parent that cannot hold a layout at all answers `null`, so
+ * a child of an ordinary frame reports no flex-child config rather than a wrong
+ * one.
+ */
+const flexModeOf = (node: BaseNode | null): 'horizontal' | 'vertical' | null => {
+  if (node === null || !('layoutMode' in node)) return null;
+  const mode = readFigmaFlexMode(String(node.layoutMode));
+  return mode === 'horizontal' || mode === 'vertical' ? mode : null;
+};
+
+/**
+ * Is this the SDK saying a value has no neutral reading, or did the read fail?
+ *
+ * The distinction decides whether a refusal costs one property or one element,
+ * so it is drawn by TYPE rather than by where the throw came from. `Unavailable`
+ * and `Unimplemented` are the SDK's own typed statements about a capability —
+ * "figma blend mode LINEAR_BURN has no neutral reading", "cannot read figma paint
+ * type GRADIENT_ANGULAR". Each is a complete fact about ONE value, and everything
+ * else about the node is still true.
+ *
+ * Anything else — a host getter that threw, a promise that rejected — says
+ * nothing about which part of the read is trustworthy, so it is not treated as a
+ * property refusal and the node drops.
+ */
+const isCapabilityRefusal = (cause: unknown): cause is Unavailable | Unimplemented =>
+  cause instanceof Unavailable || cause instanceof Unimplemented;
+
+/** One node's page read, or the reason it cannot be one. */
+const toPageNode = async (
+  node: SceneNode,
+  parentId: NodeId | null,
+  index: number,
+  mixed: typeof figma.mixed,
+  parentFlexMode: 'horizontal' | 'vertical' | null,
+): Promise<{ readonly node: PageNodeSnapshot } | { readonly dropped: DroppedNode }> => {
+  const id = nodeId(node.id);
+  if (!FIGMA_TYPE_TO_KIND.has(node.type)) {
+    return {
+      dropped: {
+        id,
+        hostKind: node.type,
+        name: node.name,
+        reason: 'UnsupportedNodeKind',
+        detail: `figma node type "${node.type}" is not a mappable neutral kind`,
+      },
+    };
+  }
+
+  const styled = asStyled(node);
+  const unreadable: UnreadableValue[] = [];
+  /**
+   * Read one value, or record why the neutral model has no reading of it.
+   *
+   * ONE mechanism for every per-property converter — paints, strokes, effects,
+   * corner radius, blend mode — rather than a special case at whichever call
+   * happens to be refusing today. A converter that starts refusing tomorrow gets
+   * this behaviour by being read through here, which is the only way it is read.
+   */
+  const readable = <T>(property: keyof PageNodeSnapshot, read: () => T): T | undefined => {
+    try {
+      return read();
+    } catch (cause) {
+      // A read that failed for a reason nothing here understands is the NODE
+      // failing, and it must still reach the node-level catch below.
+      if (!isCapabilityRefusal(cause)) throw cause;
+      unreadable.push({ property, detail: cause.message });
+      return undefined;
+    }
+  };
+
+  try {
+    const fills = readable('fills', () => {
+      // Mixed fills mean the value varies across text ranges. There is no one
+      // neutral paint set for that, and picking one would be a guess.
+      if (styled.fills === mixed) {
+        throw new Unavailable('node.solidFill', 'figma', 'fills vary across this node');
+      }
+      return styled.fills?.map((paint) => figmaConverter.paintToNeutral(paint));
+    });
+    const strokes = readable('strokes', () => readStrokes(styled, mixed));
+    const cornerRadius = readable('cornerRadius', () => readCornerRadius(styled, mixed));
+    const effects = readable('effects', () => styled.effects?.map((effect) => figmaConverter.effectToNeutral(effect)));
+    const blendMode = readable('blendMode', () =>
+      styled.blendMode === undefined ? undefined : figmaBlendModeToNeutral(styled.blendMode),
+    );
+
+    // The five the registry has always declared available and no read carried.
+    // The FOUR that can refuse go through `readable`, so a value with no neutral
+    // reading costs that one value and is NAMED — never the element it is on. A
+    // clip toggle is a boolean figma either has or does not, with nothing to
+    // convert and so nothing to refuse.
+    const clipContent = styled.clipsContent;
+    const constraints = readable('constraints', () =>
+      styled.constraints === undefined
+        ? undefined
+        : {
+            horizontal: figmaConstraintToNeutral(styled.constraints.horizontal),
+            vertical: figmaConstraintToNeutral(styled.constraints.vertical),
+          },
+    );
+    const layoutGrids = readable('layoutGrids', () =>
+      styled.layoutGrids === undefined ? undefined : figmaLayoutGridsToNeutral(styled.layoutGrids),
+    );
+    // An INSTANCE reports no layout of its own: its auto layout is its main
+    // component's, restated here by figma, and the write side refuses an
+    // instance outright. Reporting it would carry the component's fact under the
+    // instance's name and then fail to write it back on every pass.
+    const flexLayout = readable('flexLayout', () =>
+      !('layoutMode' in node) || node.type === 'INSTANCE'
+        ? undefined
+        : figmaFlexLayoutToNeutral(node as SceneNode & FigmaFlexContainerProps),
+    );
+    const flexChild = readable('flexChild', () =>
+      parentFlexMode === null
+        ? undefined
+        : figmaFlexChildToNeutral(node as SceneNode & FigmaFlexChildProps, parentFlexMode),
+    );
+
+    // The component system, read only where it exists. `variantProperties` is
+    // figma's own name→value map, which is already the neutral keying; the
+    // typed properties need their `#id` suffix taken off (see above).
+    //
+    // The main component is asked for ASYNCHRONOUSLY on purpose: the
+    // synchronous `instance.mainComponent` getter is unavailable to a plugin
+    // with dynamic-page access, which is the access mode a reader that watches
+    // one page while the user looks at another has to run under.
+    const variantProperties =
+      node.type === 'COMPONENT' && node.variantProperties !== null ? node.variantProperties : undefined;
+    const mainComponent =
+      node.type === 'INSTANCE' ? ((await node.getMainComponentAsync()) ?? null) : undefined;
+    const componentProperties =
+      node.type === 'INSTANCE' ? readComponentProperties(node, definitionsOf(mainComponent ?? null)) : undefined;
+
+    return {
+      node: {
+        ...toSnapshot(id, node),
+        parentId,
+        index,
+        childrenIds: (childrenToRead(node) ?? []).map((child) => nodeId(child.id)),
+        ...(fills === undefined ? {} : { fills }),
+        ...(strokes === undefined ? {} : { strokes }),
+        ...(cornerRadius === undefined ? {} : { cornerRadius }),
+        ...(effects === undefined ? {} : { effects }),
+        ...(blendMode === undefined ? {} : { blendMode }),
+        ...(styled.characters === undefined ? {} : { characters: styled.characters }),
+        ...(clipContent === undefined ? {} : { clipContent }),
+        ...(constraints === undefined ? {} : { constraints }),
+        ...(layoutGrids === undefined ? {} : { layoutGrids }),
+        // `flexLayout` is `T | null`: `null` is the answer "this node CAN hold
+        // one and has none", which is the fact the far side needs in order to
+        // take a layout away again. Only `undefined` — the node has no such
+        // notion, or the read refused — leaves the field out.
+        ...(flexLayout === undefined ? {} : { flexLayout }),
+        // `flexChild` has no such `null`. A child whose parent has no layout has
+        // not LOST anything a person did to it, so there is nothing to carry and
+        // the field is simply absent.
+        ...(flexChild === undefined || flexChild === null ? {} : { flexChild }),
+        // Reported ALWAYS when the host has the notion, not only when true: a
+        // caller has to be able to tell "not a mask" from "this reader does not
+        // know about masks".
+        ...(styled.isMask === undefined ? {} : { isMask: styled.isMask }),
+        ...(variantProperties === undefined ? {} : { variantProperties }),
+        ...(componentProperties === undefined ? {} : { componentProperties }),
+        ...(mainComponent === undefined
+          ? {}
+          : { mainComponentId: mainComponent === null ? null : nodeId(mainComponent.id) }),
+        // Absent when nothing was refused, so the ordinary node carries no extra
+        // shape — and present, always, the moment one was.
+        ...(unreadable.length === 0 ? {} : { unreadable }),
+      },
+    };
+  } catch (cause) {
+    return {
+      dropped: {
+        id,
+        hostKind: node.type,
+        name: node.name,
+        reason: 'UnreadableProperty',
+        detail: cause instanceof Error ? cause.message : String(cause),
+      },
+    };
+  }
+};
+
+/**
+ * Every node beneath a dropped container, NAMED rather than forgotten.
+ *
+ * A dropped container's children cannot be carried — there is nothing on the
+ * other side to hold them — but they must not vanish either. A real page is
+ * full of groups, and a group has no neutral kind, so a walk that returned at
+ * the container would silently omit most of the document. Reporting them as
+ * dropped is the difference between "we cannot carry these" and a smaller page
+ * than the one in front of the user.
+ */
+const dropSubtree = (children: readonly SceneNode[], into: DroppedNode[], detail: string): void => {
+  for (const child of children) {
+    into.push({ id: nodeId(child.id), hostKind: child.type, name: child.name, reason: 'UnsupportedAncestor', detail });
+    const grandchildren = asStyled(child).children;
+    if (grandchildren !== undefined) dropSubtree(grandchildren, into, detail);
+  }
+};
+
+/**
+ * The page tree, parents before children.
+ *
+ * A dropped container takes its subtree with it — reporting a child parented to
+ * a node the caller never received would describe a document that does not
+ * exist — but the subtree is named on the way out.
+ */
+const walkPage = async (
+  children: readonly SceneNode[],
+  parentId: NodeId | null,
+  nodes: PageNodeSnapshot[],
+  dropped: DroppedNode[],
+  mixed: typeof figma.mixed,
+  parentFlexMode: 'horizontal' | 'vertical' | null,
+): Promise<void> => {
+  for (const [index, child] of children.entries()) {
+    const read = await toPageNode(child, parentId, index, mixed, parentFlexMode);
+    const grandchildren = childrenToRead(child);
+    if ('dropped' in read) {
+      dropped.push(read.dropped);
+      if (grandchildren !== undefined) {
+        dropSubtree(grandchildren, dropped, `its container "${child.name}" (${child.type}) could not be carried`);
+      }
+      continue;
+    }
+    nodes.push(read.node);
+    if (grandchildren !== undefined) {
+      await walkPage(grandchildren, nodeId(child.id), nodes, dropped, mixed, flexModeOf(child));
+    }
+  }
 };
 
 /**
@@ -632,6 +1124,41 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       return node;
     },
     placeNode: (handle, parent, index) => placeFigmaNode(handle, parent, index, figma),
+    createComponent: () => {
+      const node = figma.createComponent();
+      figma.currentPage.appendChild(node);
+      return node;
+    },
+    createComponentSet: (variants, parent, index) => {
+      // Every member has to BE a component. figma throws on anything else, and
+      // saying so here names the node the caller got wrong rather than leaving
+      // the host's message to explain a neutral operation.
+      const wrong = variants.find((variant) => variant.type !== 'COMPONENT');
+      if (wrong !== undefined) {
+        throw new Unavailable(
+          'node.create.componentSet',
+          'figma',
+          `a component set combines components; got "${wrong.type}"`,
+        );
+      }
+      return figma.combineAsVariants(
+        variants as readonly ComponentNode[],
+        asChildrenParent(parent, figma),
+        index,
+      );
+    },
+    createInstance: (component) => {
+      if (component.type !== 'COMPONENT') {
+        throw new Unavailable(
+          'node.create.instance',
+          'figma',
+          `an instance is made from a component; got "${component.type}"`,
+        );
+      }
+      const node = component.createInstance();
+      figma.currentPage.appendChild(node);
+      return node;
+    },
     groupNodes: (handles, parent, index) => figma.group(handles, asChildrenParent(parent, figma), index),
     ungroup: (handle) => {
       if (handle.type !== 'GROUP') {
@@ -680,7 +1207,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       // neutral replacement is solid or omits a cap; otherwise stale values from
       // the previous stroke set survive and reappear on later dashed writes.
       node.dashPattern = first.dashPattern ?? [];
-      node.strokeCap = first.cap ?? 'NONE';
+      // The shared vocabulary's spelling for the neutral `butt` cap, which is
+      // also figma's own reset value.
+      node.strokeCap = first.cap ?? FIGMA_STROKE_CAPS.butt.figma;
       return degrades;
     },
     setEffects: (handle, effects) => {
@@ -754,6 +1283,13 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
 
     assertNodeKind: assertKnownNodeKind,
     assertPlacement: (_index) => {},
+    // figma can make all three. Whether the nodes HANDED to a set are actually
+    // components, and whether the node an instance is made from is one, are
+    // live-handle facts — they are rejected at apply, with a typed Unavailable
+    // naming the type that arrived, exactly as `ungroup` does.
+    assertComponent: () => {},
+    assertComponentSet: (_count, _index) => {},
+    assertInstance: () => {},
     assertGroup: (_count, _index) => {},
     assertUngroup: () => {},
     assertScalar: (prop, value) => {
@@ -787,7 +1323,11 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       if (value.fit !== undefined) imageFitToFigma(value.fit);
     },
     assertFlexLayout: (value) => {
-      figmaPrimaryAlign(value.primaryAxisAlign);
+      // Removing a layout has nothing to reject: figma's own `NONE` is the
+      // target, and whether the HANDLE is a container is a live-node fact the
+      // apply pass answers.
+      if (value === null) return;
+      neutralFlexPrimaryAlignToFigma(value.primaryAxisAlign);
     },
     assertFlexChild: assertFigmaFlexChild,
     assertCorner: (_value) => {
@@ -814,7 +1354,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
         throw new Unavailable('node.clipContent', 'figma', `clipsContent requires a frame; got "${handle.type}"`);
       }
       if (op.kind === 'set-layout-grids' && !('layoutGrids' in handle)) {
-        throw new Unavailable('node.layoutGrids', 'figma', `layout grids require a frame; got "${handle.type}"`);
+        throw new Unavailable('node.autoLayoutGrid', 'figma', `layout grids require a frame; got "${handle.type}"`);
       }
       if (op.kind === 'set-component-property' && !('setProperties' in handle)) {
         throw new Unavailable('node.componentProperties', 'figma', `setProperties requires an instance node; got "${handle.type}"`);
@@ -827,6 +1367,13 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       if (op.kind === 'ungroup' && handle.type !== 'GROUP') {
         throw new Unavailable('node.ungroup', 'figma', `ungroup requires a group; got "${handle.type}"`);
       }
+      if (op.kind === 'create-instance' && handle.type !== 'COMPONENT') {
+        throw new Unavailable(
+          'node.create.instance',
+          'figma',
+          `an instance is made from a component; got "${handle.type}"`,
+        );
+      }
     },
     checkpoint: checkpointFigmaNode,
     restore: restoreFigmaNode,
@@ -835,6 +1382,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       const node = await figma.getNodeByIdAsync(String(id));
       return node ? (node as SceneNode) : null;
     },
+    // figma is an IMMEDIATE host: `createNode` hands back a node that already
+    // exists, so its id is available the moment the commit lands.
+    identify: (handle) => nodeId(handle.id),
     hydrate: async (ids) => {
       const out = new Map<NodeId, NodeSnapshot>();
       for (const id of ids) {
@@ -844,6 +1394,50 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       return out;
     },
     selection: async () => figma.currentPage.selection.map((n) => nodeId(n.id)),
+    getPageSnapshot: async (pageId) => {
+      // A named page rather than the current one when the caller asks: a tool
+      // watching one page has to keep reading THAT page after the user
+      // navigates away, and re-reading whatever happens to be open would
+      // silently start describing a different document.
+      const page = pageId === undefined ? figma.currentPage : await figma.getNodeByIdAsync(pageId);
+      if (page === null || page.type !== 'PAGE') {
+        throw new Unavailable('node.children', 'figma', `no page with id "${String(pageId)}"`);
+      }
+      if (pageId !== undefined) await page.loadAsync();
+      const nodes: PageNodeSnapshot[] = [];
+      const dropped: DroppedNode[] = [];
+      // A real page is full of node types the neutral model has no kind for, so
+      // an unmappable child is NAMED rather than throwing the whole page read
+      // away — the caller decides what to say about it.
+      // A PAGE holds no auto layout, so its direct children have no flex-child
+      // config to read. `flexModeOf` says the same thing about any node without
+      // a `layoutMode`; naming the page explicitly saves a cast.
+      await walkPage(page.children, null, nodes, dropped, figma.mixed, null);
+      return { pageId: page.id, name: page.name, nodes, dropped };
+    },
+    getPageNodes: async (ids) => {
+      const nodes: PageNodeSnapshot[] = [];
+      const dropped: DroppedNode[] = [];
+      for (const id of ids) {
+        const node = await figma.getNodeByIdAsync(String(id));
+        // Gone is an ANSWER to an id list, not an error — the caller asked
+        // whether these nodes are still there.
+        if (node === null || !('parent' in node)) continue;
+        const scene = node as SceneNode;
+        const parent = scene.parent;
+        const siblings = parent === null ? [] : parent.children;
+        const read = await toPageNode(
+          scene,
+          parent === null || parent.type === 'PAGE' ? null : nodeId(parent.id),
+          siblings.indexOf(scene),
+          figma.mixed,
+          flexModeOf(parent),
+        );
+        if ('dropped' in read) dropped.push(read.dropped);
+        else nodes.push(read.node);
+      }
+      return { nodes, dropped };
+    },
     newId: () => nodeId(`figma-tmp-${++tmp}`),
     flush: async () => {
       const writes = [...pendingText];
@@ -924,7 +1518,7 @@ function assertUniformFigmaStrokeScalars(figmaStrokes: readonly FigmaStroke[]): 
       !samePerSide(fs.perSideWeight, first.perSideWeight)
     ) {
       throw new Unavailable(
-        'node.stroke',
+        'node.solidStroke',
         'figma',
         'figma shares one node-level strokeWeight/strokeAlign/dashPattern/strokeCap/per-side weight set across all paints; the strokes disagree on a scalar',
       );

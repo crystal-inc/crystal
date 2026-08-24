@@ -23,12 +23,15 @@ const NEUTRAL_TO_PENPOT_ALIGN: Record<LayoutGridAlignment, NonNullable<GuideColu
   stretch: 'stretch',
 };
 
-const PENPOT_TO_NEUTRAL_ALIGN: Record<string, LayoutGridAlignment> = {
+// A `Map`, because the `?? 'stretch'` fallback at the read site NEVER FIRES on
+// a function: a guide `type` of `constructor` would be returned as the
+// alignment. Nothing but the shape of a real Penpot guide stops it.
+const PENPOT_TO_NEUTRAL_ALIGN: ReadonlyMap<string, LayoutGridAlignment> = new Map(Object.entries({
   left: 'min',
   right: 'max',
   center: 'center',
   stretch: 'stretch',
-};
+}));
 
 /** neutral hex → the penpot guide color `{ color, opacity }`. */
 function hexToPenpotGuideColor(hex: string): { color: string; opacity: number } {
@@ -69,7 +72,7 @@ function penpotGuideToNeutral(guide: Guide): NeutralLayoutGrid {
     };
   }
   if (guide.type !== 'column' && guide.type !== 'row') {
-    throw new Unavailable('node.layoutGrids', 'penpot', `unknown penpot guide type: ${JSON.stringify((guide as { type: string }).type)}`);
+    throw new Unavailable('node.autoLayoutGrid', 'penpot', `unknown penpot guide type: ${JSON.stringify((guide as { type: string }).type)}`);
   }
   const p = guide.params;
   const c = p.color;
@@ -83,7 +86,7 @@ function penpotGuideToNeutral(guide: Guide): NeutralLayoutGrid {
     margin: p.margin ?? 0,
     // Penpot's alignment is optional (undefined ⇒ its default, `stretch`); an
     // unrecognised enum also falls back to the neutral default rather than `undefined`.
-    alignment: p.type ? (PENPOT_TO_NEUTRAL_ALIGN[p.type] ?? 'stretch') : 'stretch',
+    alignment: p.type ? (PENPOT_TO_NEUTRAL_ALIGN.get(p.type) ?? 'stretch') : 'stretch',
   };
 }
 

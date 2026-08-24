@@ -7,6 +7,16 @@ applyTo: "**/*.test.{ts,tsx}, **/__tests__/**/_*.ts"
 
 # Testing conventions
 
+## Repository-wide text audits
+
+In agent shells, `grep` may resolve to a wrapper that passes `-I` and silently
+skips files it classifies as binary. A single NUL byte is enough to make a
+source file invisible to that kind of audit. Never use bare `grep` output as
+proof that a repository-wide search is complete: run
+`bash scripts/check-no-nul-source-files.sh` first, then use `rg` for the text
+audit. The NUL check deliberately uses Perl rather than the `grep` wrapper and
+runs automatically from the pre-commit hook.
+
 ## File-name suffixes
 
 | Suffix | Use | Tooling |

@@ -7,9 +7,11 @@ import { solid, linearGradient, radialGradient, imageFill } from '../../../src/p
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
-import { createFakeFigma, type FakeNode } from './_fakeFigma';
+import { createFakeFigma, type FakeNode } from '../../../src/testing/fakeFigma';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
 import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
+import type { ImageFit } from '../../../src/image';
+import { CAPABILITIES } from '../../../src/capabilities/descriptor';
 
 const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
 
@@ -254,6 +256,42 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     });
   });
 
+  it('lands every image fit figma has, and refuses the one it does not', async () => {
+    // `imageFitToFigma` reads the CSS `object-fit` column of the shared figma
+    // vocabulary rather than carrying its own `contain → FIT` list, which is what
+    // it did until CRY-168. A lexical duplicate guard cannot tell a re-added
+    // mapping apart from the auto-layout uses of the same words in this file, so
+    // the behaviour is pinned here where it can be.
+    const CASES: ReadonlyArray<readonly [ImageFit, string]> = [
+      ['cover', 'FILL'],
+      ['contain', 'FIT'],
+      ['crop', 'CROP'],
+      ['tile', 'TILE'],
+    ];
+    for (const [fit, landed] of CASES) {
+      const { figma, page } = createFakeFigma();
+      const backend = createFigmaBackend(figma);
+      await backend.commit('image fit', [
+        { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: { fills: [imageFill({ imageHash: 'hash', scaleMode: 'fit' })] } },
+        { kind: 'set-image-properties', ref: nodeId('image'), value: { fit } },
+      ]);
+      expect(rectsOf(page)[0]!.fills[0], fit).toMatchObject({ type: 'IMAGE', scaleMode: landed });
+    }
+
+    // CSS `fill` is a STRETCH and figma's four modes cannot express one, so it is
+    // refused rather than approximated to the nearest.
+    const { figma } = createFakeFigma();
+    const refusal = await createFigmaBackend(figma).commit('image fit', [
+        { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: { fills: [imageFill({ imageHash: 'hash', scaleMode: 'fit' })] } },
+        { kind: 'set-image-properties', ref: nodeId('image'), value: { fit: 'fill' } },
+      ]).then(
+        () => undefined,
+        (cause: unknown) => cause,
+      );
+    expect(refusal).toBeInstanceOf(Unavailable);
+    expect(CAPABILITIES.map((row) => row.method)).toContain((refusal as Unavailable).capability);
+  });
+
   it('rejects an ambiguous image-node patch when a Figma node has multiple image paints', async () => {
     const { figma, page } = createFakeFigma();
     const backend = createFigmaBackend(figma);
@@ -384,6 +422,45 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       visible: false,
       locked: true,
     });
+  });
+
+  it('does not mislabel an unsupported hydrated node kind as a registry capability', async () => {
+    const fake = createFakeFigma();
+    const unsupported = fake.makeNode('VECTOR');
+    const failure = await createFigmaBackend(fake.figma)
+      .hydrate([nodeId(unsupported.id)])
+      .then(() => undefined, (cause: unknown) => cause);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(Unavailable);
+    expect((failure as Error).message).toContain('VECTOR');
+  });
+
+  it('names a hand-crafted characters scalar refusal after its text capability', async () => {
+    const fake = createFakeFigma();
+    const node = fake.makeNode('RECTANGLE');
+    const failure = await createFigmaBackend(fake.figma)
+      .commit('invalid text scalar', [
+        { kind: 'set-scalar', ref: nodeId(node.id), prop: 'characters', value: 'hi' },
+      ])
+      .then(() => undefined, (cause: unknown) => cause);
+
+    expect(failure).toBeInstanceOf(Unavailable);
+    expect((failure as Unavailable).capability).toBe('text.setCharacters');
+  });
+
+  it('does not mislabel an unknown scalar as the characters capability', async () => {
+    const fake = createFakeFigma();
+    const node = fake.makeNode('RECTANGLE');
+    const failure = await createFigmaBackend(fake.figma)
+      .commit('invalid unknown scalar', [
+        { kind: 'set-scalar', ref: nodeId(node.id), prop: 'bogus', value: 'hi' },
+      ])
+      .then(() => undefined, (cause: unknown) => cause);
+
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(Unavailable);
+    expect((failure as Error).message).toContain('bogus');
   });
 
   it('exposes the figma host on the universal surface', async () => {
@@ -668,5 +745,159 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(loadFontAsync).toHaveBeenCalledTimes(2);
     expect(loadFontAsync).toHaveBeenNthCalledWith(1, { family: 'Inter', style: 'Regular' });
     expect(loadFontAsync).toHaveBeenNthCalledWith(2, { family: 'Inter', style: 'Bold' });
+  });
+});
+
+describe('the component system, written', () => {
+  it('builds a component set out of components made in the same commit', async () => {
+    const fake = createFakeFigma();
+    const set = nodeId('set');
+    const large = nodeId('large');
+    const small = nodeId('small');
+
+    await createFigmaBackend(fake.figma).commit('a design system', [
+      { kind: 'create-component', ref: large, config: { name: 'Size=Large' } },
+      { kind: 'create-component', ref: small, config: { name: 'Size=Small' } },
+      { kind: 'create-component-set', ref: set, variants: [large, small], parent: null },
+    ]);
+
+    const created = fake.page.children.find((child) => child.type === 'COMPONENT_SET');
+    expect(created).toBeDefined();
+    expect(created?.children?.map((child) => [child.type, child.name])).toEqual([
+      ['COMPONENT', 'Size=Large'],
+      ['COMPONENT', 'Size=Small'],
+    ]);
+  });
+
+  it('refuses to combine anything that is not a component, by name', async () => {
+    const fake = createFakeFigma();
+    const rect = nodeId('rect');
+    await expect(
+      createFigmaBackend(fake.figma).commit('a set of rectangles', [
+        { kind: 'create', ref: rect, nodeKind: 'rect', config: {} },
+        { kind: 'create-component-set', ref: nodeId('set'), variants: [rect], parent: null },
+      ]),
+    ).rejects.toThrow(/component set combines components; got "RECTANGLE"/);
+  });
+
+  it('makes an instance of the component it names, and of no other node', async () => {
+    const fake = createFakeFigma();
+    const component = fake.makeNode('COMPONENT');
+    component.name = 'Button';
+    fake.page.appendChild(component);
+
+    await createFigmaBackend(fake.figma).commit('place one', [
+      { kind: 'create-instance', ref: nodeId('use'), component: nodeId(component.id), config: { x: 40 } },
+    ]);
+
+    const instance = fake.page.children.find((child) => child.type === 'INSTANCE');
+    expect(instance?.mainComponent?.id).toBe(component.id);
+    expect(instance?.x).toBe(40);
+  });
+
+  it('refuses an instance of something that is not a component, before touching the document', async () => {
+    const fake = createFakeFigma();
+    const rect = fake.makeNode('RECTANGLE');
+    fake.page.appendChild(rect);
+    const before = fake.page.children.length;
+
+    await expect(
+      createFigmaBackend(fake.figma).commit('place one', [
+        { kind: 'create-instance', ref: nodeId('use'), component: nodeId(rect.id), config: {} },
+      ]),
+    ).rejects.toThrow(/an instance is made from a component; got "RECTANGLE"/);
+    expect(fake.page.children.length).toBe(before);
+  });
+});
+
+describe('taking an auto layout away', () => {
+  it("sets figma's own NONE, so a container that stops being one can say so", async () => {
+    // Without a `null` here a container that STOPS being an auto-layout
+    // container has no operation to say so, and a tool reading one document into
+    // another leaves the layout standing for ever. That is the SDK making the
+    // loss, not the host: every host it targets can remove a layout.
+    const fake = createFakeFigma();
+    const frame = fake.makeNode('FRAME');
+    fake.page.appendChild(frame);
+    await createFigmaBackend(fake.figma).commit('lay out', [
+      { kind: 'set-flex-layout', ref: nodeId(frame.id), value: flexLayout({ mode: 'horizontal', gap: 8 }) },
+    ]);
+    expect(frame.layoutMode).toBe('HORIZONTAL');
+
+    await createFigmaBackend(fake.figma).commit('un-lay out', [
+      { kind: 'set-flex-layout', ref: nodeId(frame.id), value: null },
+    ]);
+
+    expect(frame.layoutMode).toBe('NONE');
+    // This writer does not touch the paddings or the gap — which is what the
+    // assertion below actually proves, the fake being a plain object. The REASON
+    // is a claim about figma: it keeps them on a frame that is no longer a
+    // container, so clearing them would discard values the person set and may
+    // want back the moment they re-enable the layout.
+    expect(frame.itemSpacing).toBe(8);
+  });
+
+  it('still refuses a node that cannot hold a layout at all', async () => {
+    const fake = createFakeFigma();
+    const rect = fake.makeNode('RECTANGLE');
+    fake.page.appendChild(rect);
+
+    await expect(
+      createFigmaBackend(fake.figma).commit('un-lay out', [
+        { kind: 'set-flex-layout', ref: nodeId(rect.id), value: null },
+      ]),
+    ).rejects.toThrow(Unavailable);
+  });
+});
+
+describe("a container's own sizing, written back", () => {
+  it('does not unfill a nested container whose gap merely changed', async () => {
+    // The defect a spec review found with a live probe: figma spells a
+    // container's sizing and its children's on ONE field, so `FILL` reads as
+    // `fixed`, and writing that reading straight back turned FILL into FIXED —
+    // a layout decision nobody made. The reconciler only sends the properties
+    // that DIFFER, so an edit to the gap arrived with no flex-child config
+    // beside it and nothing put the fill back.
+    const fake = createFakeFigma();
+    const outer = fake.makeNode('FRAME');
+    outer.layoutMode = 'HORIZONTAL';
+    fake.page.appendChild(outer);
+    const inner = fake.makeNode('FRAME');
+    outer.appendChild!(inner);
+    inner.layoutMode = 'VERTICAL';
+    inner.layoutSizingHorizontal = 'FILL';
+
+    await createFigmaBackend(fake.figma).commit('nudge the gap', [
+      {
+        kind: 'set-flex-layout',
+        ref: nodeId(inner.id),
+        // What the read produces for a filled container: `fixed`, because a
+        // filled axis is certainly not hugging.
+        value: flexLayout({ mode: 'vertical', gap: 12, widthSizing: 'fixed', heightSizing: 'hug' }),
+      },
+    ]);
+
+    expect(inner.itemSpacing).toBe(12);
+    expect(inner.layoutSizingHorizontal).toBe('FILL');
+    // …and the axis the value DID speak about still lands.
+    expect(inner.layoutSizingVertical).toBe('HUG');
+  });
+
+  it('still writes a genuine fixed over a hug', async () => {
+    const fake = createFakeFigma();
+    const frame = fake.makeNode('FRAME');
+    fake.page.appendChild(frame);
+    frame.layoutMode = 'HORIZONTAL';
+    frame.layoutSizingHorizontal = 'HUG';
+
+    await createFigmaBackend(fake.figma).commit('fix the width', [
+      {
+        kind: 'set-flex-layout',
+        ref: nodeId(frame.id),
+        value: flexLayout({ mode: 'horizontal', widthSizing: 'fixed', heightSizing: 'hug' }),
+      },
+    ]);
+
+    expect(frame.layoutSizingHorizontal).toBe('FIXED');
   });
 });

@@ -82,7 +82,11 @@ const isFiniteNonNegative = (value: unknown): value is number =>
 function assertExactKeys(value: Record<string, unknown>, allowed: readonly string[], required: readonly string[]): void {
   const keys = Object.keys(value);
   if (keys.some((key) => !allowed.includes(key))) throw new InvalidFlexLayoutError('layout contains an unknown field');
-  if (required.some((key) => !(key in value))) throw new InvalidFlexLayoutError('layout is missing a required field');
+  // `Object.hasOwn` rather than `in`: `value` is a config object a plugin author
+  // supplied, and `in` would accept a config that is MISSING a required field
+  // whenever that field happens to name an `Object.prototype` member.
+  if (required.some((key) => !Object.hasOwn(value, key)))
+    throw new InvalidFlexLayoutError('layout is missing a required field');
 }
 
 export function assertValidFlexLayout(value: unknown): asserts value is FlexLayoutConfig {

@@ -516,3 +516,65 @@ describe('createCrystalBackend — canonical tree and text surfaces', () => {
     ]);
   });
 });
+
+describe('the component system on a host with no component outside a set', () => {
+  it('materializes a component as a node and combines it into the set that adopts it', async () => {
+    const fake = createFakeCrystal();
+    const large = nodeId('large');
+    const small = nodeId('small');
+
+    await createCrystalBackend(fake.surface).commit('a design system', [
+      { kind: 'create-component', ref: large, config: { name: 'Size=Large' } },
+      { kind: 'create-component', ref: small, config: { name: 'Size=Small' } },
+      { kind: 'create-component-set', ref: nodeId('set'), variants: [large, small], parent: null },
+    ]);
+
+    // The two components exist as ordinary nodes first, and ONE command turns
+    // them into a set's variants — which is crystal's own `createComponent`.
+    expect(fake.createComponentSetCalls).toHaveLength(1);
+    expect(fake.createComponentSetCalls[0]).toHaveLength(2);
+    expect(fake.nodes.filter((node) => node.type === 'componentSet')).toHaveLength(1);
+  });
+
+  it('refuses a component nothing combined, rather than leaving a frame that looks like one', async () => {
+    const fake = createFakeCrystal();
+
+    await expect(
+      createCrystalBackend(fake.surface).commit('a lonely component', [
+        { kind: 'create-component', ref: nodeId('lonely'), config: {} },
+      ]),
+    ).rejects.toThrow(/a component exists only inside a component set on this host/);
+  });
+
+  it('instances a variant against the set it belongs to', async () => {
+    const fake = createFakeCrystal();
+    const variant = nodeId('variant');
+
+    await createCrystalBackend(fake.surface).commit('place one', [
+      { kind: 'create-component', ref: variant, config: {} },
+      { kind: 'create-component-set', ref: nodeId('set'), variants: [variant], parent: null },
+      { kind: 'create-instance', ref: nodeId('use'), component: variant, config: { x: 40, y: 8 } },
+    ]);
+
+    expect(fake.createInstanceCalls).toHaveLength(1);
+    const call = fake.createInstanceCalls[0]!;
+    // An instance names BOTH: which set it belongs to and which variant of it
+    // is active. That is crystal's instance identity, not an implementation detail.
+    const set = fake.nodes.find((node) => node.type === 'componentSet');
+    expect(call.componentSetId).toBe(set?.id);
+    expect(call.variantId).toBe(set?.id === undefined ? undefined : fake.createComponentSetCalls[0]?.[0]);
+    expect(call.position).toEqual({ x: 40, y: 8 });
+  });
+
+  it('refuses an instance of a node that is not a component', async () => {
+    const fake = createFakeCrystal();
+    const rect = nodeId('rect');
+
+    await expect(
+      createCrystalBackend(fake.surface).commit('place one', [
+        { kind: 'create', ref: rect, nodeKind: 'rect', config: {} },
+        { kind: 'create-instance', ref: nodeId('use'), component: rect, config: {} },
+      ]),
+    ).rejects.toThrow(/an instance is made from a component; got "rect"/);
+  });
+});

@@ -38,13 +38,20 @@ describe('capability descriptor SSOT', () => {
     for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
   });
 
-  it('node.gradientFill reports conservative-accurate stances: figma degrades (radial → Unavailable), penpot/crystal map natively', () => {
-    // The neutral IR expresses only linear + radial gradients (no angular/diamond).
-    // Linear maps on all three hosts; radial degrades on figma but is native on
-    // penpot/crystal — so the single widened `fills` row is worst-case-accurate.
+  it('the two gradient rows split the answer figma gives differently for linear and radial', () => {
+    // The neutral IR expresses only linear + radial gradients (no angular/diamond),
+    // and figma answers differently for each: a linear gradient maps, a radial one
+    // is refused outright by `convert/figma/paint`. CRY-168 split them into two
+    // rows for exactly that reason — one widened `fills` row forced a single word
+    // to cover both, and `degrade` was the word, so the registry claimed a radial
+    // gradient crossed with a loss when it did not cross at all.
     expect(supportFor('node.gradientFill', 'figma')).toBe('degrade');
     expect(supportFor('node.gradientFill', 'penpot')).toBe('map');
     expect(supportFor('node.gradientFill', 'crystal')).toBe('map');
+
+    expect(supportFor('node.radialGradientFill', 'figma')).toBe('unavailable');
+    expect(supportFor('node.radialGradientFill', 'penpot')).toBe('map');
+    expect(supportFor('node.radialGradientFill', 'crystal')).toBe('map');
   });
 
   it('routes image fills through whole-fill replacement with honest host support', () => {
@@ -262,6 +269,31 @@ describe('compat facts (folded into the descriptor)', () => {
   it('records the corner-radius Core row (per-corner)', () => {
     const e = CAPABILITIES.find((x) => x.method === 'node.cornerRadius');
     expect(e?.tier).toBe('core');
+  });
+
+  it('never lets an UNAVAILABLE row claim a spelling an available one also owns', () => {
+    // The analyzer indexes `syntax` by spelling, so a row blocked on every host
+    // that claims `writes: ['fills']` makes `uplug check --strict` refuse every
+    // plugin that sets a fill. `node.paintVisible` did exactly that: the lost
+    // value is a field on a PAINT, which no neutral spelling reaches, so its
+    // honest entry is no syntax at all.
+    const available = new Map<string, string[]>();
+    const blocked = new Map<string, string[]>();
+    for (const descriptor of CAPABILITIES) {
+      const everywhereUnavailable = HOST_IDS.every((host) => descriptor.hosts[host] === 'unavailable');
+      const into = everywhereUnavailable ? blocked : available;
+      for (const channel of ['calls', 'qualifiedCalls', 'writes', 'reads', 'config'] as const) {
+        for (const spelling of descriptor.syntax?.[channel] ?? []) {
+          const key = `${channel}:${spelling}`;
+          const owners = into.get(key);
+          if (owners === undefined) into.set(key, [descriptor.method]);
+          else owners.push(descriptor.method);
+        }
+      }
+    }
+
+    const collisions = [...blocked.keys()].filter((spelling) => available.has(spelling));
+    expect(collisions).toEqual([]);
   });
 
   it('keeps deferred boolean ops unavailable on every host', () => {

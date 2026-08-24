@@ -12,6 +12,15 @@ import {
   type GradientTransform,
 } from '@repo/paint';
 import type { ImageFit, ImageCropTransform } from '@repo/engine/nodes';
+import {
+  FIGMA_IMAGE_SCALE_MODES,
+  figmaAffineToFlat6,
+  readFigmaPaintKind,
+  readFigmaScaleMode,
+  readFigmaStrokeAlign,
+  readFigmaStrokeCap,
+  type FigmaPaintKindReadingName,
+} from '@crystal/universal-plugin/vocabulary/figma';
 import { convertBlendMode } from './convertBlendMode';
 import type { PushWarning } from './importWarnings';
 import {
@@ -23,13 +32,22 @@ import {
 /**
  * Figma's `gradientTransform` is a 2×3 affine mapping the node's normalized
  * [0,1]² box space INTO the gradient's parametric unit space — EXACTLY the
- * engine's `GradientTransform` convention. So it rides through unchanged
- * (row-major `[m00, m01, m02, m10, m11, m12]`), carrying the FULL authored
- * rotation / shear that the derived `angle`/`center`/`radius` down-projection
- * can't hold. Absent transform → no field (axis-aligned), preserving old files.
+ * engine's `GradientTransform` convention. So it rides through unchanged,
+ * carrying the FULL authored rotation / shear that the derived
+ * `angle`/`center`/`radius` down-projection can't hold. Absent transform → no
+ * field (axis-aligned), preserving old files.
+ *
+ * The `.fig` file format spells the matrix as six named fields and the Plugin API
+ * spells it as two rows of three, so each side adapts its own input shape here —
+ * but the ORDER those six numbers flatten into is the same decision on both, and
+ * drift in it would be invisible, so the flattening itself comes from the shared
+ * table.
  */
 function toGradientTransform(t: FigmaMatrix): GradientTransform {
-  return [t.m00, t.m01, t.m02, t.m10, t.m11, t.m12];
+  return figmaAffineToFlat6([
+    [t.m00, t.m01, t.m02],
+    [t.m10, t.m11, t.m12],
+  ]);
 }
 
 function convertColor(color: { r: number; g: number; b: number; a: number }): RGBA {
@@ -49,11 +67,17 @@ function convertStops(stops: Array<{ color: { r: number; g: number; b: number; a
 // center / radius our engine model holds. When no transform is present (older
 // files / synthetic inputs) we fall back to the legacy `rotation` + centred
 // defaults so prior behaviour is preserved.
+//
+// WHICH Figma paint type is which comes from the shared table, so this file and
+// the sync SDK's figma converter cannot come to disagree about a paint kind — and
+// so that a kind only this side reads (angular, diamond, the `.fig`-only emoji
+// sticker) is NAMED there as such rather than being silently absent from one of
+// the two lists.
 function convertPaintType(paint: FigmaPaint): Paint | undefined {
-  const type = paint.type;
+  const kind = paint.type === undefined ? undefined : readFigmaPaintKind(paint.type);
   const t = paint.transform;
 
-  if (type === 'SOLID') {
+  if (kind === 'solid') {
     if (!paint.color) return undefined;
     return { type: 'solid', color: convertColor(paint.color) };
   }
@@ -64,7 +88,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
   // legacy fields the engine's non-render consumers read.
   const transform = t ? { transform: toGradientTransform(t) } : {};
 
-  if (type === 'GRADIENT_LINEAR') {
+  if (kind === 'linear-gradient') {
     if (!paint.stops?.length) return undefined;
     return {
       type: 'linear-gradient',
@@ -74,7 +98,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     };
   }
 
-  if (type === 'GRADIENT_RADIAL') {
+  if (kind === 'radial-gradient') {
     if (!paint.stops?.length) return undefined;
     const { center, radius } = t
       ? radialGeometryFromTransform(t)
@@ -82,7 +106,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     return { type: 'radial-gradient', stops: convertStops(paint.stops), center, radius, ...transform };
   }
 
-  if (type === 'GRADIENT_ANGULAR') {
+  if (kind === 'angular-gradient') {
     if (!paint.stops?.length) return undefined;
     const { center, angle } = t
       ? angularGeometryFromTransform(t)
@@ -90,7 +114,7 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
     return { type: 'angular-gradient', stops: convertStops(paint.stops), center, angle, ...transform };
   }
 
-  if (type === 'GRADIENT_DIAMOND') {
+  if (kind === 'diamond-gradient') {
     if (!paint.stops?.length) return undefined;
     const { center, radius } = t
       ? radialGeometryFromTransform(t)
@@ -101,6 +125,11 @@ function convertPaintType(paint: FigmaPaint): Paint | undefined {
   return undefined;
 }
 
+/** True when a `.fig` paint is the kind named — asked through the shared table. */
+function isPaintKind(paint: FigmaPaint, kind: FigmaPaintKindReadingName): boolean {
+  return paint.type !== undefined && readFigmaPaintKind(paint.type) === kind;
+}
+
 export function convertFills(paints: FigmaPaint[] | undefined, push?: PushWarning): Fill[] {
   if (!paints) return [];
 
@@ -108,9 +137,9 @@ export function convertFills(paints: FigmaPaint[] | undefined, push?: PushWarnin
   for (const p of paints) {
     // Image fills aren't dropped — the node is promoted to an engine `image`
     // node instead (see convertNode), so no warning here.
-    if (p.type === 'IMAGE') continue;
+    if (isPaintKind(p, 'image')) continue;
     // Emoji-sticker paints have no engine equivalent — surface the drop.
-    if (p.type === 'EMOJI') {
+    if (isPaintKind(p, 'emoji')) {
       push?.('Emoji fill', "An emoji sticker fill isn't supported and was dropped");
       continue;
     }
@@ -136,20 +165,15 @@ export function convertFills(paints: FigmaPaint[] | undefined, push?: PushWarnin
 }
 
 /**
- * Map Figma's node-level `strokeCap` to the engine's `dashCap`. Figma's three
- * line-cap values map 1:1 (`NONE` → butt); its connector-only arrow caps
- * (`ARROW_LINES`, `ARROW_EQUILATERAL`, …) have no dash-cap equivalent and
- * degrade to `butt`.
+ * Map Figma's node-level `strokeCap` to the engine's `dashCap` through the shared
+ * table: the three line caps map 1:1 (`NONE` → butt) and Figma's endpoint
+ * decorations (`ARROW_LINES`, `TRIANGLE_FILLED`, …) have no dash-cap equivalent
+ * and read as `butt`. A cap no row accounts for falls back to `butt` too, which is
+ * what the sync SDK's converter does with the same input — an endpoint decoration
+ * is not the stroke, so losing one is not worth refusing the stroke over.
  */
 function convertStrokeCap(cap: string | undefined): StrokeCap {
-  switch (cap) {
-    case 'ROUND':
-      return 'round';
-    case 'SQUARE':
-      return 'square';
-    default:
-      return 'butt';
-  }
+  return (cap === undefined ? undefined : readFigmaStrokeCap(cap)) ?? 'butt';
 }
 
 export function convertStrokes(
@@ -162,22 +186,19 @@ export function convertStrokes(
 ): Stroke[] {
   if (!paints) return [];
 
-  const positionMap: Record<string, 'inside' | 'outside' | 'center'> = {
-    INSIDE: 'inside',
-    OUTSIDE: 'outside',
-    CENTER: 'center',
-  };
-
-  // Node-level dash + cap apply to every stroke paint of the node.
+  // Node-level dash + cap apply to every stroke paint of the node. An alignment
+  // no row accounts for reads as `center`, which is Figma's own default and what
+  // the sync SDK's converter does with the same input.
   const dash = dashPattern && dashPattern.length > 0 ? [...dashPattern] : undefined;
   const cap = convertStrokeCap(strokeCap);
+  const position = (strokeAlign === undefined ? undefined : readFigmaStrokeAlign(strokeAlign)) ?? 'center';
 
   const strokes: Stroke[] = [];
   for (const p of paints) {
     // Unlike fills, an image/emoji STROKE isn't representable at all (no node
     // promotion applies to strokes) — surface it rather than dropping silently.
-    if (p.type === 'IMAGE' || p.type === 'EMOJI') {
-      push?.('Stroke', `A ${p.type === 'IMAGE' ? 'image' : 'emoji'} stroke isn't supported and was dropped`);
+    if (isPaintKind(p, 'image') || isPaintKind(p, 'emoji')) {
+      push?.('Stroke', `A ${isPaintKind(p, 'image') ? 'image' : 'emoji'} stroke isn't supported and was dropped`);
       continue;
     }
 
@@ -191,7 +212,7 @@ export function convertStrokes(
       paint,
       weight: uniformValue(strokeWeight ?? 1),
       opacity: p.opacity ?? 1,
-      position: positionMap[strokeAlign ?? 'CENTER'] ?? 'center',
+      position,
       visible: p.visible !== false,
       blendMode: convertBlendMode(p.blendMode, push),
       // Only attach dash fields when the node is actually dashed, so a plain
@@ -204,28 +225,20 @@ export function convertStrokes(
 }
 
 /**
- * Map Figma's `imageScaleMode` to the engine's `ImageComponent.fit`.
+ * Map Figma's `imageScaleMode` to the engine's `ImageComponent.fit` through the
+ * shared table, which carries BOTH readings of the same decision side by side —
+ * the sync SDK's neutral word and the CSS `object-fit` word the engine uses.
  *
- * Beware the terminology clash: Figma's `FILL` means "scale to fill the box,
- * cropping the overflow" — that is CSS `object-fit: cover`, NOT the engine's
- * `'fill'` (which STRETCHES and distorts). Figma's default scale mode is `FILL`,
- * so an absent value maps to `cover` too. `CROP` / `TILE` now map faithfully to
- * the engine's `'crop'` / `'tile'` (P3) instead of collapsing to `cover` — the
- * crop sub-rect and tile scale ride along via `convertImageCropTile`.
+ * That is the reason the table has two columns rather than the two sides each
+ * keeping their own: the terminology clashes. Figma's `FILL` means "scale to fill
+ * the box, cropping the overflow", which is CSS `object-fit: cover` and NOT the
+ * engine's `'fill'` (which STRETCHES and distorts). Figma's default scale mode is
+ * `FILL`, so an absent — or unrecognised — value reads as `cover` too. The crop
+ * sub-rect and tile scale ride along via `convertImageCropTile`.
  */
 export function convertImageFit(scaleMode: string | undefined): ImageFit {
-  switch (scaleMode) {
-    case 'FIT':
-      return 'contain';
-    case 'CROP':
-      return 'crop';
-    case 'TILE':
-      return 'tile';
-    case 'FILL':
-      return 'cover';
-    default:
-      return 'cover';
-  }
+  const mode = scaleMode === undefined ? undefined : readFigmaScaleMode(scaleMode);
+  return mode === undefined ? 'cover' : FIGMA_IMAGE_SCALE_MODES[mode].fit;
 }
 
 /**
@@ -268,5 +281,5 @@ export function convertImageCropTile(
 
 export function hasImageFill(paints: FigmaPaint[] | undefined): FigmaPaint | undefined {
   if (!paints) return undefined;
-  return paints.find((p) => p.type === 'IMAGE');
+  return paints.find((p) => isPaintKind(p, 'image'));
 }

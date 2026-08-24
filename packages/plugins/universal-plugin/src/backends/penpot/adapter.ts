@@ -98,17 +98,24 @@ type ScalarValue = number | string | boolean;
 type ScalarSetter = (shape: Shape, value: ScalarValue) => void;
 
 /**
- * Mappable scalar prop → its writer. The Record's keys are the SOLE source of
+ * Mappable scalar prop → its writer. The Map's keys are the SOLE source of
  * truth for "which scalars have a faithful penpot mapping". `scalarSetter`
  * resolves a writer or throws, so the validate pass and the apply pass share the
  * exact same allowlist and error.
+ *
+ * A `Map` rather than the plain object it used to be, and for the reason its
+ * figma sibling states: `op.prop` is type-checked by `validateOps` and never
+ * checked for MEMBERSHIP, so an arbitrary string indexed a plain object, walked
+ * `Object.prototype`, and resolved `"toString"` to a `Function` that passed the
+ * `if (!setter)` guard and was then called as the setter — dropping the write
+ * silently, which is the one outcome the throw below exists to prevent.
  *
  * Penpot stores visibility as `hidden` (INVERSE polarity of the neutral
  * `visible`) and lock as `blocked` — the setter inverts, and {@link toSnapshot}
  * inverts back, so the neutral `visible`/`locked` round-trips. (`ShapeBase` also
  * carries a `visible` prop, but `hidden` is the canonical stored property.)
  */
-const SCALAR_SETTERS: Record<string, ScalarSetter> = {
+const SCALAR_SETTERS: ReadonlyMap<string, ScalarSetter> = new Map(Object.entries({
   x: (n, v) => {
     n.x = v as number;
   },
@@ -143,7 +150,7 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
     assertNeutralBlendMode('penpot', v);
     n.blendMode = v;
   },
-};
+} satisfies Record<string, ScalarSetter>));
 
 /**
  * Resolve the writer for a scalar prop, or throw the honest degrade.
@@ -153,8 +160,8 @@ const SCALAR_SETTERS: Record<string, ScalarSetter> = {
  * guard fires at APPLY (not pre-flight).
  */
 const scalarSetter = (prop: string): ScalarSetter => {
-  const setter = SCALAR_SETTERS[prop];
-  if (!setter) {
+  const setter = SCALAR_SETTERS.get(prop);
+  if (setter === undefined) {
     // characters (async setter) — no faithful converter yet, so degrade honestly
     // instead of writing garbage.
     throw new Unavailable('node.' + prop, 'penpot', `scalar "${prop}" has no faithful penpot mapping yet`);
@@ -242,14 +249,21 @@ const penpotChildSizing = (value: FlexChildSizing): 'fix' | 'auto' | 'fill' => {
   }
 };
 
-const assertPenpotFlexLayout = (value: FlexLayoutConfig): void => {
+function assertPenpotFlexLayout(value: FlexLayoutConfig | null): asserts value is FlexLayoutConfig {
+  // Penpot is not a target for this SDK's canvas-sync work (CRY-157), so
+  // REMOVING a layout is declared unavailable rather than implemented. Penpot's
+  // board does expose `removeFlexLayout`, so this is a scope decision and not a
+  // platform one; it is stated here so a reader can see which.
+  if (value === null) {
+    throw new Unavailable('node.autoLayoutFlex', 'penpot', 'removing a flex layout is not implemented for penpot');
+  }
   if (value.crossAxisAlign === 'baseline') {
     throw new Unavailable('node.autoLayoutFlex', 'penpot', 'Penpot flex layout has no baseline cross-axis alignment');
   }
   if (value.itemReverseZIndex) {
     throw new Unavailable('node.autoLayoutFlex', 'penpot', 'Penpot flex layout has no item reverse-z setting');
   }
-};
+}
 
 const penpotCrossAlign = (value: FlexLayoutConfig['crossAxisAlign']): CurrentPenpotFlex['alignItems'] => {
   switch (value) {
@@ -267,7 +281,10 @@ const assertPenpotFlexChild = (value: FlexChildLayoutConfig): void => {
   }
 };
 
-const setPenpotFlexLayout = (handle: Shape, value: FlexLayoutConfig): void => {
+const setPenpotFlexLayout = (handle: Shape, value: FlexLayoutConfig | null): void => {
+  // An ASSERTION signature, so the `null` refusal is written once and the
+  // narrowing carries into the body — a second throw restating it here would be
+  // a second answer to the same question.
   assertPenpotFlexLayout(value);
   const board = currentPenpotBoard(handle);
   const flex = board.flex ?? board.addFlexLayout();
@@ -336,6 +353,11 @@ const checkpointPenpotShape = (handle: Shape): ImmediateCheckpoint => {
   const values = new Map<string, unknown>();
   const record = handle as Shape & Record<string, unknown>;
   for (const key of PENPOT_MUTABLE_KEYS) {
+    // `in` deliberately, for the reason its figma sibling states: `record` is a
+    // live host shape whose properties live on its prototype, so `Object.hasOwn`
+    // would answer `false` for all of them. The key comes from
+    // `PENPOT_MUTABLE_KEYS`, a hand-written const array.
+    // eslint-disable-next-line prototype-chain/restricted-syntax -- prototype lookup on a host shape is the intent; see above
     if (key in record) {
       const value = record[key];
       values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
@@ -449,15 +471,18 @@ function partitionPenpotEffects(effects: Effect[]): { shadows: Shadow[]; blur?: 
 // Reads + capability profile.
 // ---------------------------------------------------------------------------
 
-const PENPOT_TYPE_TO_KIND: Record<string, NodeKind> = {
+// A `Map`: `type` is read off a live host shape, so it is wider than this
+// table's keys and a plain-object read would resolve a prototype member past
+// the `=== undefined` guard below.
+const PENPOT_TYPE_TO_KIND: ReadonlyMap<string, NodeKind> = new Map(Object.entries({
   rectangle: 'rect',
   ellipse: 'ellipse',
   board: 'frame',
   text: 'text',
-};
+}));
 
 const penpotTypeToKind = (type: string): NodeKind => {
-  const kind = PENPOT_TYPE_TO_KIND[type];
+  const kind = PENPOT_TYPE_TO_KIND.get(type);
   if (kind === undefined) {
     throw new Unavailable('node.hydrate', 'penpot', `penpot shape type "${type}" is not a mappable neutral kind`);
   }
@@ -577,6 +602,18 @@ export function penpotAdapter(penpot: Penpot,
       if (target === null) throw new Unavailable('node.reparent', 'penpot', 'the current page has no root shape');
       placeInPenpotContainer(handle, target, index);
     },
+    // Penpot's plugin API exposes no component/variant model, so all three
+    // refuse — loudly, and with the capability the registry names, rather than
+    // making a board that would look like a component and behave like nothing.
+    createComponent: () => {
+      throw new Unavailable('node.create.component', 'penpot', 'penpot exposes no component model to a plugin');
+    },
+    createComponentSet: () => {
+      throw new Unavailable('node.create.componentSet', 'penpot', 'penpot exposes no variant model to a plugin');
+    },
+    createInstance: () => {
+      throw new Unavailable('node.create.instance', 'penpot', 'penpot exposes no component model to a plugin');
+    },
     groupNodes: (handles, parent, index) => {
       const group = penpot.group([...handles]);
       if (group === null) throw new Unavailable('node.group', 'penpot', 'penpot failed to create the group');
@@ -676,7 +713,7 @@ export function penpotAdapter(penpot: Penpot,
       // carries them — a non-board shape has no faithful surface, so degrade
       // honestly (mirrors the `line`-create gap) rather than dropping silently.
       if (handle.type !== 'board') {
-        throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+        throw new Unavailable('node.autoLayoutGrid', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
       }
       handle.guides = neutralLayoutGridsToPenpotGuides(value);
       return [];
@@ -699,6 +736,17 @@ export function penpotAdapter(penpot: Penpot,
     },
 
     assertNodeKind: assertKnownNodeKind,
+    // Handle-free, so the whole stream is refused before the first node is
+    // made — which is what the atomic pre-flight is for.
+    assertComponent: () => {
+      throw new Unavailable('node.create.component', 'penpot', 'penpot exposes no component model to a plugin');
+    },
+    assertComponentSet: () => {
+      throw new Unavailable('node.create.componentSet', 'penpot', 'penpot exposes no variant model to a plugin');
+    },
+    assertInstance: () => {
+      throw new Unavailable('node.create.instance', 'penpot', 'penpot exposes no component model to a plugin');
+    },
     assertPlacement: (_index) => {},
     assertGroup: (_count, _index) => {},
     assertUngroup: () => {},
@@ -764,7 +812,7 @@ export function penpotAdapter(penpot: Penpot,
         throw new Unavailable('node.clipContent', 'penpot', `clipContent requires a board; got shape type "${handle.type}"`);
       }
       if (op.kind === 'set-layout-grids' && handle.type !== 'board') {
-        throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+        throw new Unavailable('node.autoLayoutGrid', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
       }
       if (op.kind === 'set-text' && handle.type !== 'text') {
         throw new Unavailable('text.setCharacters', 'penpot', `characters require a text shape; got "${handle.type}"`);

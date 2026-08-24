@@ -120,4 +120,30 @@ describe('figma.on / once / off', () => {
     const figma = figmaFacade({ tx: rec.tx, hydrated: new Map(), selectionIds: [] });
     expect(() => (figma as unknown as { on: unknown }).on).toThrow(Unimplemented);
   });
+
+  /**
+   * An event type the union does not contain, from a plugin this SDK did not
+   * compile. `FigmaEventType` is a claim about a hosted plugin's source — which
+   * may be JavaScript, or TypeScript with a cast — so the type alone never
+   * constrained the word arriving here.
+   *
+   * `figma.on('constructor', cb)` used to resolve the `Object` function off the
+   * plain-object registry's prototype, walk straight through the `if (!neutral)`
+   * guard that exists to raise the `Unimplemented` below, and hand a FUNCTION to
+   * the hub as an event kind. The hub then indexes its own per-kind listener
+   * record with it and dies on `undefined.add`, so the author gets a `TypeError`
+   * about our internals instead of a refusal naming the event they asked for.
+   */
+  for (const type of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'nope']) {
+    it(`figma.on(${JSON.stringify(type)}) throws Unimplemented, naming the event`, () => {
+      const { events } = makeFakeEvents();
+      const hub = createEventsHub(events, new AbortController().signal);
+      const figma = figmaWithHub(hub);
+      const subscribe = (): void =>
+        (figma as unknown as { on(t: string, cb: () => void): void }).on(type, () => {});
+
+      expect(subscribe).toThrow(Unimplemented);
+      expect(subscribe).toThrow(`figma.on:${type}`);
+    });
+  }
 });

@@ -89,4 +89,27 @@ describe('penpot.on / off', () => {
     const penpot = penpotFacade({ tx: rec.tx, hydrated: new Map(), selectionIds: [] });
     expect(() => (penpot as unknown as { on: unknown }).on).toThrow(Unimplemented);
   });
+
+  /**
+   * The same defect the figma façade carried, in the same shape: `type` is a
+   * word the HOSTED plugin chose, and the registry it keys was a plain object,
+   * so `penpot.on('constructor', cb)` resolved the `Object` function, passed the
+   * falsy guard, and reached the hub as an event kind instead of producing the
+   * `Unimplemented` an absent row exists to produce.
+   */
+  for (const type of ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'nope']) {
+    it(`penpot.on(${JSON.stringify(type)}) throws Unimplemented, naming the event`, () => {
+      const { events } = makeFakeEvents();
+      const hub = createEventsHub(events, new AbortController().signal);
+      const penpot = penpotWithHub(hub);
+      const subscribe = (): void => {
+        // `penpot.on` returns a listener symbol; a call that reaches the return
+        // has already failed the test, so the value is deliberately discarded.
+        (penpot as unknown as { on(t: string, cb: () => void): symbol }).on(type, () => {});
+      };
+
+      expect(subscribe).toThrow(Unimplemented);
+      expect(subscribe).toThrow(`penpot.on:${type}`);
+    });
+  }
 });

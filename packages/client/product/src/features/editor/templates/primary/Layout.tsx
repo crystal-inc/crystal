@@ -46,6 +46,7 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
+import { CanvasSyncPanel } from '@/features/canvas-sync';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { liveDraftDependencies, useLiveDraft } from '@/features/live-draft';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
@@ -92,6 +93,22 @@ const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
 };
 
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
+
+/**
+ * Everything that follows from WHICH surface the work space is showing.
+ *
+ * One row per surface, so the region's accessible name, the control that closes
+ * it and the frame it wears cannot disagree — a region labelled "Tokens"
+ * over a canvas-sync panel is the failure this replaces.
+ */
+const WORK_SPACE_SURFACES = {
+  chat: { label: 'AI chat', variant: 'flush' },
+  sync: { label: 'Canvas sync', variant: 'framed' },
+  tokens: { label: 'Tokens', variant: 'flush' },
+} as const satisfies Record<
+  string,
+  { label: string; variant: 'flush' | 'framed' }
+>;
 
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
@@ -214,7 +231,18 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
-  const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
+  // WHICH surface the work space is showing, decided ONCE. Its name and its
+  // content are two questions about one answer, and asking the view twice is
+  // how a region ends up labelled "Tokens" over a canvas-sync panel.
+  //
+  // The chat is not a `kind` of its own here because it is a view of a TASK: it
+  // shows only while that task still exists, which is a fact about the task list
+  // rather than about the view.
+  const workSpaceSurface: keyof typeof WORK_SPACE_SURFACES =
+    activeTask !== null ? 'chat' : activeView.kind;
+  const { label: workSpaceLabel, variant: workSpaceVariant } =
+    WORK_SPACE_SURFACES[workSpaceSurface];
+  const closeWorkSpaceLabel = `Close ${workSpaceLabel}`;
 
   return (
     <Editor.Provider>
@@ -288,7 +316,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                 workSpace.removeTask(activeTask.id)
                               }
                             />
-                          ) : (
+                          ) : workSpaceSurface === 'tokens' ? (
                             /* The work-space titlebar names whichever surface
                                the space holds. Tokens has no task to rename, so
                                it is the name alone — same element, same
@@ -315,6 +343,10 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               />
                               <div className='flex-1' />
                             </>
+                          ) : (
+                            <h2 className='truncate text-title font-medium text-foreground'>
+                              {workSpaceLabel}
+                            </h2>
                           )}
                           <AppShell.PanelToggle
                             side='left'
@@ -348,7 +380,6 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           independent of what the cluster happens to contain. */}
                         <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
-
                             <TopBarPages />
                           </div>
                         </div>
@@ -377,10 +408,14 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     <div className='flex min-h-0 min-w-0 flex-1'>
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
-                          aria-label={activeTask ? 'AI chat' : 'Tokens'}
-                          variant='flush'
+                          aria-label={workSpaceLabel}
+                          variant={workSpaceVariant}
                         >
-                          {activeTask ? (
+                          {/* Branching on the TASK rather than on the surface
+                              because the chat needs the task itself, and only
+                              this test narrows it away from null. The surface is
+                              derived from exactly the same fact. */}
+                          {activeTask !== null ? (
                             <AiChatSpace
                               key={activeTask.id}
                               task={activeTask}
@@ -389,6 +424,13 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               }
                               draft={draft}
                             />
+                          ) : workSpaceSurface === 'sync' ? (
+                            // The ONE place canvas sync is mounted in the
+                            // shipped app. It is not in `SIDEBAR_VIEWS`: that
+                            // registry's only renderer is `Sidebar.tsx`, which
+                            // this layout does not use, so a view registered
+                            // there is a view nobody can reach.
+                            <CanvasSyncPanel />
                           ) : (
                             <WorkSpaceTokens />
                           )}

@@ -61,6 +61,9 @@ penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 | `.../figma` · `.../crystal` · `.../penpot` | the per-host write backends |
 | `.../facade/figma` · `.../facade/penpot` | the inbound façades (run a host plugin elsewhere) |
 | `.../session` | the long-lived plugin session (per-action commit) + runtime ports |
+| `.../testing/figma` | an in-memory fake figma host, for testing a tool BUILT on the SDK against the real adapter. Never imported from production — a test enforces it |
+| `.../convert/figma` | the figma converters themselves, both directions. Exposed so a consumer that reads figma values by another route — the `.fig` importer in Crystal — can assert its readings AGREE with these, rather than the two drifting until a real document goes through |
+| `.../vocabulary/figma` | the figma DECISION TABLES — which blend mode means which, how a scale mode becomes a fit, which capability carries which paint kind. Plain strings, no `@figma/plugin-typings` and no `@repo/*`, so the `.fig` importer in Crystal reads the same tables this SDK's converters do. Merge a table here, never a converter: the two converters have different inputs, outputs and failure modes, and only the mapping is shared |
 
 ## Tooling
 
@@ -74,6 +77,39 @@ fixture. It bundles one neutral source for Crystal, Figma, and Penpot, projects 
 manifest, and writes one structured capability/manifest projection report. Host identity
 or policy that cannot be proven is reported as unverified or unavailable, never promoted
 to a successful compatibility claim.
+
+**A generated host artifact must assume nothing about the runtime that loads it.** A plugin
+sandbox is neither a browser nor Node: Figma's is a minimal JavaScript environment with no
+`globalThis`, no `window`, no `self`, and no `TextEncoder`. The host is therefore named
+BARE in the generated entry — `createFigmaBackend(figma)`, never `globalThis.figma` — which
+is safe whether or not a global object exists and turns a genuinely missing host into a
+`ReferenceError` naming it instead of `undefined` handed to a backend factory.
+`__tests__/tooling/sandboxArtifact.test.ts` runs the built artifact in a bare V8 realm with
+`globalThis` and both text codecs deleted, so an assumption cannot creep back in at load.
+
+The same test pins the artifact's codec-construction budget at **zero**. Lazy construction
+alone was not enough to get there: a deferred codec still throws the first time a runtime
+without one reaches it, and the plugin-data write path — `validatePrivatePluginDataEntry`,
+called from the Figma adapter on Figma's main thread — was exactly such a path. Quotas are
+therefore COUNTED with `@crystal/plugin-runtime`'s `utf8ByteLength` rather than measured with
+a codec. Zero is the only budget that cannot hide a crash on a path a fixture never takes.
+
+The Figma target takes a **distribution profile** — `development` (loaded locally from its
+manifest) or `public-community` (submitted for release) — so one source yields either
+artifact. Only the development profile carries `devAllowedDomains`; withholding them from a
+release is reported as a loss rather than dropped quietly. `documentAccess` and the
+`networkAccess.reasoning` that Figma demands for `*` or local/development domains are
+supplied by the caller — the projection refuses to build a manifest Figma would reject
+rather than inventing a reason. Private-organization distribution is not a target.
+
+**Network access is two gates for two runtimes, and they are not derived from each other.**
+The canonical `network.allowedOrigins` is what the Crystal sandbox enforces at runtime, and it
+is deliberately narrow — canonical HTTPS origins, no `ws`, no IP literals. Figma's
+`allowedDomains` governs a different runtime with a different grammar and must express
+patterns that policy cannot, such as a local bridge on `ws://127.0.0.1`. Those are supplied
+to the Figma projection separately and unioned with the canonical origins. Widening the
+Crystal policy to cover Figma's manifest would weaken the sandbox boundary for every plugin,
+so it is not done.
 
 ## Current scope
 

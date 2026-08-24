@@ -26,6 +26,9 @@ const NODE_KINDS = new Set<ReadableNodeKind>([
   'path',
   'slice',
   'section',
+  'component',
+  'componentSet',
+  'instance',
 ]);
 const DEGRADE_FIELDS = new Set<DegradeWarning['field']>([
   'gradientShear',

@@ -14,11 +14,36 @@ export const nodeId = (s: string): NodeId => s as NodeId;
 export type NodeKind = 'rect' | 'ellipse' | 'frame' | 'text' | 'line';
 
 /**
+ * The component-system kinds.
+ *
+ * Separate from {@link NodeKind} because they are not shapes: nothing here is
+ * made by picking a primitive and giving it a size. A component is made from
+ * `createComponent`, a set is made BY COMBINING components that already exist,
+ * and an instance is made from the component it instantiates — three different
+ * calls with three different inputs, on every host that has them at all.
+ *
+ * They are their own union rather than three more `NodeKind` members for exactly
+ * that reason: `createNode(kind)` takes a kind and nothing else, and an instance
+ * cannot be created without naming what it is an instance OF.
+ */
+export type ComponentNodeKind = 'component' | 'componentSet' | 'instance';
+
+/**
  * Every node kind the neutral read model can carry. This is intentionally wider
  * than {@link NodeKind}: reading an existing host document must not pretend every
  * node is creatable. Additions fail the facade type maps exhaustively.
  */
-export type ReadableNodeKind = NodeKind | 'group' | 'arrow' | 'image' | 'path' | 'slice' | 'section' | 'polygon' | 'star';
+export type ReadableNodeKind =
+  | NodeKind
+  | ComponentNodeKind
+  | 'group'
+  | 'arrow'
+  | 'image'
+  | 'path'
+  | 'slice'
+  | 'section'
+  | 'polygon'
+  | 'star';
 
 /** Per-corner radius, or a single uniform value. */
 export type CornerRadius = number | [number, number, number, number];
@@ -48,6 +73,29 @@ export type Operation =
   | { kind: 'create'; ref: NodeId; nodeKind: NodeKind; config: Record<string, unknown>;
     }
   | { kind: 'place-node'; ref: NodeId; parent: NodeId | null; index?: number }
+  /**
+   * A main component — the thing instances are made from. Carries a resolved
+   * create-config like {@link Operation} `create` does, and for the same reason:
+   * the host can materialize it from this op alone.
+   */
+  | { kind: 'create-component'; ref: NodeId; config: Record<string, unknown> }
+  /**
+   * A component SET, made by combining components that already exist.
+   *
+   * Shaped like `group` rather than like `create`, because that is what it is on
+   * every host that has one: there is no "empty component set" to create and
+   * then fill. `variants` must name at least one component, and each of them
+   * must be a component — a host that is handed anything else refuses, loudly.
+   */
+  | { kind: 'create-component-set'; ref: NodeId; variants: readonly NodeId[]; parent: NodeId | null; index?: number;
+    }
+  /**
+   * An instance OF a component. `component` names the main component (on a host
+   * with variants, the specific variant), which is not optional: an instance
+   * without it is not an instance, it is a detached copy.
+   */
+  | { kind: 'create-instance'; ref: NodeId; component: NodeId; config: Record<string, unknown>;
+    }
   | { kind: 'group'; ref: NodeId; nodes: readonly NodeId[]; parent: NodeId | null; index?: number;
     }
   | { kind: 'ungroup'; ref: NodeId }
@@ -62,7 +110,17 @@ export type Operation =
   | { kind: 'set-text'; ref: NodeId; characters: string }
   | { kind: 'set-image-properties'; ref: NodeId; value: ImageNodePropertiesPatch;
     }
-  | { kind: 'set-flex-layout'; ref: NodeId; value: FlexLayoutConfig }
+  /**
+   * The container's auto layout, or `null` to take it away.
+   *
+   * `null` is not a convenience: without it a container that STOPS being an
+   * auto-layout container has no operation to say so, and a tool reading one
+   * document into another would leave the layout standing for ever. Every host
+   * this SDK targets can remove a layout — it is the inverse of an operation
+   * they already have — so refusing to model it would be the SDK, not the host,
+   * making the loss.
+   */
+  | { kind: 'set-flex-layout'; ref: NodeId; value: FlexLayoutConfig | null }
   | { kind: 'set-flex-child'; ref: NodeId; parent: NodeId; value: FlexChildLayoutConfig;
     }
   | { kind: 'create-variable-set'; ref: VariableSetRef; name: string }

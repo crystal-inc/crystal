@@ -1,3 +1,4 @@
+import { utf8ByteLength } from '@crystal/plugin-runtime';
 import type { PluginClientStorage } from '../session/types';
 
 /**
@@ -45,12 +46,17 @@ export interface CreateClientStorageOptions {
   maxValueBytes?: number;
 }
 
-const encoder = new TextEncoder();
-
-/** The serialized byte size of a value (JSON, UTF-8) — the surface the cap measures. */
+/**
+ * The serialized byte size of a value (JSON, UTF-8) — the surface the cap measures.
+ *
+ * Counted, never encoded: a plugin's main thread is not a browser and Figma's has
+ * no `TextEncoder`. {@link utf8ByteLength} lives in `@crystal/plugin-runtime`, which
+ * needs the same arithmetic for the plugin-data and RPC-id quotas; one
+ * implementation, pinned against the real `TextEncoder` where it is defined.
+ */
 function measureBytes(value: unknown): number {
   const json = JSON.stringify(value);
-  return json === undefined ? 0 : encoder.encode(json).length;
+  return json === undefined ? 0 : utf8ByteLength(json);
 }
 
 /** Build the neutral {@link PluginClientStorage} over a {@link KVPort}. */
