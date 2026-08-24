@@ -173,11 +173,14 @@ export async function adoptPreparedCandidateResourceBodyAsync(
     (options.verifyDigest ?? webCryptoDigest)(owned),
     options.signal,
   );
+  if (record.disposed) {
+    throw new Error('Prepared candidate resources are unavailable');
+  }
+  if (options.signal.aborted) throw new Error('Verification aborted');
   record.hashes += 1;
   if (actualDigest !== descriptor.digest) {
     throw new Error('Prepared body does not match its digest');
   }
-  if (options.signal.aborted) throw new Error('Verification aborted');
   if (record.bodies.has(descriptor.digest)) return false;
   record.bodies.set(descriptor.digest, owned);
   return true;

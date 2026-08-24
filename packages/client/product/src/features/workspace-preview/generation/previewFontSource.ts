@@ -21,7 +21,10 @@ import {
  */
 export interface PreviewFontSource {
   /** Best effort — a face that cannot be loaded falls back to a bundled one. */
-  ensureResident(page: Pick<WorkspacePage, 'sceneGraph'>): Promise<void>;
+  ensureResident(
+    page: Pick<WorkspacePage, 'sceneGraph'>,
+    options?: Readonly<{ signal: AbortSignal }>,
+  ): Promise<void>;
   /** Every resident physical face for one logical tuple. */
   findAll(
     family: string,
@@ -66,9 +69,30 @@ type EditorPreviewFontSource = PreviewFontSource & {
 };
 
 export const editorPreviewFontSource: EditorPreviewFontSource = {
-  async ensureResident(page) {
+  async ensureResident(page, options) {
+    const signal = options?.signal;
+    const aborted = () => new Error('Preview font residency was aborted');
+    const wait = <T>(work: Promise<T>): Promise<T> => {
+      if (signal === undefined) return work;
+      if (signal.aborted) return Promise.reject(aborted());
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (callback: () => void) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          callback();
+        };
+        const onAbort = () => finish(() => reject(aborted()));
+        signal.addEventListener('abort', onAbort, { once: true });
+        void work.then(
+          (value) => finish(() => resolve(value)),
+          (error: unknown) => finish(() => reject(error)),
+        );
+      });
+    };
     const loader = getSharedFontLoader();
-    await ensureDocumentFontsResident(page, loader);
+    await wait(ensureDocumentFontsResident(page, loader));
 
     // The canonical/eager face is not enough for scripts hosted in deferred
     // Fontsource subsets. Preview baking has no live editor observer of its
@@ -99,7 +123,7 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
         );
       }
     }
-    await Promise.all(loads);
+    await wait(Promise.all(loads));
   },
   findAll(family, weight, italic) {
     const key = fontTupleKey(family, weight, italic);

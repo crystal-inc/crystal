@@ -21,6 +21,7 @@ import { editorPreviewFontSource } from '@/features/workspace-preview/generation
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 describe('editorPreviewFontSource', () => {
@@ -58,6 +59,51 @@ describe('editorPreviewFontSource', () => {
       false,
       0x0627,
     );
+  });
+
+  it('settles cancellation before late residency can start subset loading', async () => {
+    let release!: () => void;
+    fontBootstrap.ensureDocumentFontsResident.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ scanned: [], failed: [] });
+        }),
+    );
+    const sceneGraph = createStandaloneSceneGraph();
+    sceneGraph.addNode(
+      createNode('text', {
+        transform: { x: 0, y: 0, width: 100, height: 20, rotation: 0 },
+        text: {
+          doc: buildTextDocFragment([
+            {
+              runs: [
+                {
+                  text: 'ا',
+                  marks: [
+                    {
+                      type: 'fontFamily',
+                      attrs: { value: 'Roboto', tokenRef: null },
+                    },
+                  ],
+                },
+              ],
+            },
+          ]),
+        },
+      } as never),
+    );
+    const controller = new AbortController();
+    const pending = editorPreviewFontSource.ensureResident(
+      { sceneGraph },
+      { signal: controller.signal },
+    );
+
+    controller.abort();
+    await expect(pending).rejects.toThrow(/aborted/);
+    release();
+    await Promise.resolve();
+
+    expect(fontBootstrap.ensureSubsetForCodepoint).not.toHaveBeenCalled();
   });
 
   it('reads and observes the active canonical registry face while ignoring subsets', async () => {

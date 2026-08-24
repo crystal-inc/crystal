@@ -94,4 +94,34 @@ describe('prepared candidate resource store lifecycle', () => {
       disposed: true,
     });
   });
+
+  it('does not publish or mutate metrics when disposal wins verification', async () => {
+    let release!: (value: typeof digest) => void;
+    const verification = new Promise<typeof digest>((resolve) => {
+      release = resolve;
+    });
+    const store = createPreparedCandidateResourceStore();
+    const pending = adoptPreparedCandidateResourceBodyAsync(
+      store,
+      descriptor,
+      { digest, buffer: bytes.buffer },
+      {
+        signal: new AbortController().signal,
+        verifyDigest: () => verification,
+      },
+    );
+
+    disposePreparedCandidateResourceStore(store);
+    release(digest);
+
+    await expect(pending).rejects.toThrow(/unavailable/);
+    expect(inspectPreparedCandidateResourceStore(store)).toEqual({
+      hashes: 0,
+      ownershipCopies: 1,
+      uniqueDigests: 0,
+      disposals: 1,
+      releasedBodies: 0,
+      disposed: true,
+    });
+  });
 });

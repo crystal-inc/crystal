@@ -288,22 +288,22 @@ export function createLocalSceneDraftProjection(
       } finally {
         safeProjectionCleanup(unsubscribe);
       }
-      if (currentRequest !== request) {
-        throw new Error('The draft projection request was superseded');
-      }
-      const currentTarget = dependencies.getTarget();
-      if (
-        sceneRebound ||
-        currentTarget?.doc !== doc ||
-        currentTarget?.localScene !== scene ||
-        currentTarget.sourcePage !== sourcePage ||
-        currentTarget.sourcePage.sceneGraph !== sourcePage.sceneGraph
-      ) {
-        throw new Error('The draft projection target changed');
-      }
-
       let handedOff = false;
       try {
+        if (currentRequest !== request) {
+          throw new Error('The draft projection request was superseded');
+        }
+        const currentTarget = dependencies.getTarget();
+        if (
+          sceneRebound ||
+          currentTarget?.doc !== doc ||
+          currentTarget?.localScene !== scene ||
+          currentTarget.sourcePage !== sourcePage ||
+          currentTarget.sourcePage.sceneGraph !== sourcePage.sceneGraph
+        ) {
+          throw new Error('The draft projection target changed');
+        }
+
         const capability = scene.forOwner(owner);
         const previous = installed;
         const stale = previous?.scene === scene ? previous.projectedIds : [];
