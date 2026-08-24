@@ -1059,6 +1059,92 @@ fn pre_session_closed_handoff_is_not_degradation_and_retained_record_drains_in_s
     assert_eq!(control.stop_watchdog(72), Ok(()));
 }
 
+#[test]
+fn active_session_stop_waits_for_an_ordinary_retained_partial_drain() {
+    let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+    let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink);
+    let control = runtime.control();
+    control.start_watchdog(73, 250).unwrap();
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            63,
+        ))
+        .is_some());
+
+    assert_eq!(
+        control.stop_watchdog(73),
+        Err(render_core::trace::WatchdogError::SinkUnavailable),
+    );
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(control.stop_watchdog(73), Ok(()));
+}
+
+#[test]
+fn sink_loss_totals_remain_batch_attempts_while_journal_counts_affected_records() {
+    let mut runtime =
+        NativeTraceRuntime::new(TraceRecorderConfig::default(), Arc::new(FullSink));
+    runtime.control().start_watchdog(75, 250).unwrap();
+    for scope_id in [65, 66] {
+        assert!(runtime
+            .record(TraceRecord::new(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_PERFORMANCE,
+                scope_id,
+            ))
+            .is_some());
+    }
+
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+    assert_eq!(runtime.sink_losses().full, 1);
+    assert_eq!(
+        runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 65),
+        1,
+    );
+    assert_eq!(
+        runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 66),
+        1,
+    );
+}
+
+#[test]
+fn retryable_watchdog_stop_rearms_native_generation_until_final_success() {
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Closed,
+    ]));
+    let mut runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink, clock.clone());
+    let control = runtime.control();
+    control.start_watchdog(74, 250).unwrap();
+    clock.0.store(1_000, Ordering::Relaxed);
+    assert!(matches!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Full),
+    ));
+    assert_eq!(
+        control.stop_watchdog(74),
+        Err(render_core::trace::WatchdogError::SinkUnavailable),
+    );
+
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            64,
+        ))
+        .is_some());
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
+    assert_eq!(
+        runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 64),
+        1,
+        "retryable watchdog stop must keep producer-2 loss accounting in-session",
+    );
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
 
