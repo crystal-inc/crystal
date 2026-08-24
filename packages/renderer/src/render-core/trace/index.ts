@@ -14,4 +14,6 @@ export {
   type TraceRefV2,
 } from './generated/profilerTraceV2';
 export * from './traceTypes';
+export * from './traceOverheadHarness';
+export * from './recorderCoreOverheadGate';
 export * from './analyzer';

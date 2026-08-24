@@ -69,7 +69,9 @@ those attribution gaps without materially changing the workload it measures.
 - Derive findings through deterministic, testable analyzer rules.
 - Express confidence and missing evidence instead of reporting false certainty.
 - Support compatible baseline comparisons and deterministic benchmark scenarios.
-- Keep LIGHT-mode measurement overhead below 2% on the reference canvas suite.
+- Keep the LIGHT recorder-core append/encode/admission path within 2% of a
+  60 Hz frame budget, and report the complete reference canvas workload as a
+  separate end-to-end diagnostic without overstating its statistical power.
 
 ## Non-goals
 
@@ -81,6 +83,8 @@ those attribution gaps without materially changing the workload it measures.
   outcomes only.
 - Do not replace the existing fixed frame summary with a variable event stream.
 - Do not ship profiler instrumentation in production builds in this iteration.
+- Do not claim that the recorder-core budget proves relative reference-scene or
+  end-to-end application overhead.
 
 ## Design principles
 
@@ -584,6 +588,48 @@ refresh, scene manifest, and scenario policy mismatches are shown before metrics
 
 ## Benchmark harness
 
+The foundation uses two intentionally different instruments.
+
+### Recorder-core gate
+
+The blocking foundation gate measures the actual `CanvasTraceRecorder`
+append/encode/admission path against an absolute budget. At 60 Hz the frame
+budget is `1000 / 60 ms`; the exact 2% recorder-core budget is therefore
+`1 / 3 ms` per synthetic frame containing one breadcrumb and one frame summary.
+This narrow timing scope is named `recorder-core-batch-mean-per-frame-v1`.
+Recorder construction, start/stop, identical pre-observation full GC, and
+long-session eviction are excluded and must be reported as such.
+
+Each mode observation executes 512 frames. OFF performs the same deterministic
+non-optimizable control operation without constructing a recorder. LIGHT keeps
+one real recorder session and runs the same control operation plus two real
+records per frame through the real JSON/TextEncoder path. A measured independent
+unit is one adjacent four-observation crossover superblock, oriented `ABBA` or
+`BAAB`; its value averages the two `(LIGHT - OFF) / 512` deltas to cancel linear
+temporal drift. Eight warm-up superblocks are excluded, followed by one fixed
+look at exactly 128 measured superblocks with a seeded balanced 64/64 orientation
+permutation.
+
+The estimand is `p95BatchMeanPerFrameDeltaMs`, not single-frame tail latency. Its
+two-sided 95% distribution-free order-statistic interval uses conservative
+one-based ranks `[116,127]` for `n=128`, `p=0.95`, and equal-tail alpha 0.05.
+The gate passes iff the interval upper bound is at most `1 / 3 ms`, fails iff the
+lower bound is greater than `1 / 3 ms`, and is otherwise inconclusive. Validity
+also requires zero drops, exactly 1024 admitted records per LIGHT batch, exact
+encoded-byte accounting, and maximum session occupancy strictly below the 8 MiB
+ring bound. The result explicitly excludes session lifecycle, long-session
+eviction/GC, relative reference-scene overhead, and end-to-end application
+overhead.
+
+### Canvas end-to-end diagnostic
+
+The complete existing 12-scene `BENCH_SCENES`/`buildBenchScene` workload remains
+an unchanged heavy diagnostic with timing scope `inner-scene-build-v1`. It runs
+one fixed eight-sweep pilot, preserves adjacent crossover pairs as four raw
+superblocks, reports `independentUnitCount`, exact bytes/drops, and labels its
+existing ratio as a marginal p95 regression from a paired crossover design. It
+emits no pass/fail status and does not block the recorder-core gate.
+
 The development canvas project owns a versioned manifest with at least these
 scene classes:
 
@@ -619,9 +665,12 @@ explains internal causes but is never presented as competitor telemetry.
 
 ## Performance and privacy constraints
 
-- LIGHT-mode p95 scenario duration and frame-cost regression must remain below 2%
-  relative to OFF on the reference suite; a statistically noisy comparison is
-  repeated until its confidence interval can distinguish the gate.
+- The LIGHT recorder-core p95 batch-mean-per-frame delta must remain at or below
+  `1 / 3 ms`, exactly 2% of a 60 Hz frame budget, with the fixed order-statistic
+  interval upper bound at or below the budget. This does not certify relative
+  reference-scene or end-to-end application overhead.
+- The complete canvas suite remains a raw fixed diagnostic; it is not repeated
+  until a desired verdict and does not publish pass/fail status.
 - LIGHT does not add clocks inside per-node paint or layout loops.
 - Detailed per-subject duration reads occur only in DEEP or for admitted top
   subjects through already-available pass clocks.
@@ -688,10 +737,14 @@ explains internal causes but is never presented as competitor telemetry.
 
 ### Overhead gate
 
-- Run every reference scenario with profiler OFF and LIGHT under the same build,
-  hardware, thermal state policy, and repetition count.
-- Fail when the measured LIGHT regression exceeds 2% with a confidence interval
-  excluding 2%.
+- Run the fixed 512-frame OFF/LIGHT recorder-core observations under identical
+  exposed-GC stabilization with 8 excluded warm-up and 128 measured balanced
+  crossover superblocks.
+- Use the exact distribution-free p95 order-statistic interval and block
+  foundation completion unless its upper bound is at or below `1 / 3 ms` with
+  zero-loss, exact-record, exact-byte, and ring-headroom validity.
+- Run the complete reference scenes separately as an adjacent-superblock
+  diagnostic without a verdict.
 - DEEP overhead is not required to stay below 2%, but is recorded and displayed
   as part of every incident.
 
@@ -722,5 +775,9 @@ evidence behavior.
 - The same profile can be analyzed live, offline, and in CI.
 - Compatible captures produce a deterministic performance scorecard.
 - The benchmark manifest identifies every scene and gesture in the profile.
-- LIGHT overhead passes the 2% gate and every loss is visible.
+- The narrow LIGHT recorder-core gate passes the exact `1 / 3 ms` budget and
+  every loss is visible; the result explicitly does not claim relative-scene or
+  end-to-end overhead coverage.
+- The complete canvas diagnostic emits all 12 scenes as raw adjacent crossover
+  superblocks with no pass/fail status.
 - Production builds contain no active profiler recording path.

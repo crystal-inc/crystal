@@ -416,21 +416,29 @@ profiler.interrupted-session
 - Modify: `packages/client/product/__tests__/platform/productionBundleTargets.architecture.test.ts`
 - Create: `packages/renderer/src/render-core/trace/traceOverheadHarness.ts`
 - Create: `packages/renderer/__tests__/render-core/trace/traceOverheadHarness.test.ts`
+- Create: `packages/renderer/src/render-core/trace/recorderCoreOverheadGate.ts`
+- Create: `packages/renderer/__tests__/render-core/trace/recorderCoreOverheadGate.test.ts`
+- Modify: `packages/renderer/src/render-core/trace/index.ts`
 - Create: `packages/client/product/__tests__/editor/bench/causalProfilerFoundation.bench.test.ts`
+- Create: `packages/client/product/__tests__/editor/bench/causalProfilerCanvasDiagnostic.bench.test.ts`
 - Modify: `package.json`
 
 - [ ] Add failing production-boundary assertions for `profiler-trace-v2`, `CanvasTraceRecorder`, `profile_trace_heartbeat`, repository source-site paths, and every profiler UI marker. Both web and native production bundles must remain clean.
-- [ ] Add a deterministic harness that runs the existing `DEV_CANVAS_BENCHMARK_WORKSPACES` workload function in paired `OFF` and `LIGHT` order, records warm-up separately, and reports median, p95, bootstrap 95% confidence interval, allocation count when available, and profiler bytes/drops. The harness takes the workload callback and clock; it does not launch UI or introduce a new scene builder.
+- [ ] Add a separate deterministic recorder-core gate. One mode observation executes 512 synthetic frames; OFF runs the identical deterministic control loop without constructing a recorder, while LIGHT runs that loop plus exactly one real breadcrumb and one real frame-summary admission per frame through one real `CanvasTraceRecorder` session. Recorder construction/start/stop and identical full-GC stabilization are outside the observation clock.
+- [ ] Use eight excluded warm-up superblocks and one fixed final look at 128 measured adjacent crossover superblocks. Generate an exactly balanced seeded permutation of 64 `ABBA` and 64 `BAAB` orientations. Each independent value is the average of the two within-superblock `(LIGHT - OFF) / 512` deltas, cancelling linear temporal drift.
+- [ ] Report `p95BatchMeanPerFrameDeltaMs` and its deterministic distribution-free two-sided 95% order-statistic interval. For `n=128` and `p=0.95`, derive and independently verify conservative one-based ranks `[116,127]`; reject sample sizes without a finite upper bound. Gate against the exact `1 / 3 ms` budget: pass iff `CI.upper <= 1/3`, fail iff `CI.lower > 1/3`, otherwise inconclusive.
+- [ ] Treat zero drops, exactly `1024` admitted records per LIGHT batch, exact measured encoded bytes, and maximum per-session encoded-byte occupancy strictly below the 8 MiB ring limit as validity requirements. Emit one strict machine result with timing scope `recorder-core-batch-mean-per-frame-v1`, exact 60 Hz arithmetic, counts/orientation balance, point/CI in milliseconds and frame-budget percent, health/headroom, and explicit exclusions for lifecycle, long-session eviction/GC, reference-scene relative overhead, and end-to-end application overhead.
+- [ ] Keep the complete 12-scene existing `BENCH_SCENES`/`buildBenchScene` workload as a separate fixed eight-sweep canvas diagnostic. It emits raw adjacent `(0,1)` through `(6,7)` crossover superblocks, `independentUnitCount`, exact bytes/drops, timing scope `inner-scene-build-v1`, and an accurately labelled marginal p95 ratio. It emits no pass/fail status, never blocks the recorder-core gate, and introduces no surrogate scene or hidden dependency on the untracked dashboard overlay.
 - [ ] Add root scripts:
 
 ```json
-"profiler:test:foundation": "pnpm gen:profiler-trace --check && pnpm --filter=@repo/renderer test -- trace && pnpm --filter=native test:macos -- profileRecording frameCommit && cargo test --manifest-path packages/render-core/Cargo.toml trace_ && cargo test --manifest-path apps/native/src-tauri/Cargo.toml -p crystal-native native_profile_trace",
-"profiler:bench:foundation": "pnpm --filter=@repo/product test -- causalProfilerFoundation.bench.test.ts"
+"profiler:test:foundation": "pnpm exec tsx scripts/generate-profiler-trace.ts --check && pnpm --filter=@repo/renderer test -- trace && pnpm --filter=native exec vitest run __tests__/host/profileRecording.test.ts __tests__/profileRecording.architecture.test.ts __tests__/host/frameCommitParity.test.ts __tests__/invariants/frameCommitCodec.invariants.test.ts && cargo test --manifest-path packages/render-core/Cargo.toml --features metal --test trace_schema_v2 --test trace_recorder --test trace_sink --test trace_frame_commit && cargo test --manifest-path apps/native/src-tauri/Cargo.toml -p crystal-native --test native_profile_trace",
+"profiler:bench:foundation": "NODE_OPTIONS=--expose-gc pnpm --filter=@repo/product exec node --expose-gc ./node_modules/vitest/vitest.mjs run __tests__/editor/bench/causalProfilerFoundation.bench.test.ts",
+"profiler:bench:canvas-diagnostic": "NODE_OPTIONS=--expose-gc pnpm --filter=@repo/product exec node --expose-gc ./node_modules/vitest/vitest.mjs run __tests__/editor/bench/causalProfilerCanvasDiagnostic.bench.test.ts"
 ```
 
-- [ ] Make the bench test emit a machine-readable result and fail only when the 95% confidence interval is entirely above `2%`; if the interval crosses `2%`, mark the run statistically inconclusive and rerun up to the fixed repetition ceiling from the test fixture. Store no hardware-specific threshold outside the recorded benchmark policy.
-- [ ] Run `pnpm --filter=@repo/product test -- productionBundleTargets.architecture.test.ts`, `pnpm --filter=@repo/product test:production-bundles`, `pnpm profiler:test:foundation`, and `pnpm profiler:bench:foundation`; retain the command output in the implementation handoff.
-- [ ] If the 2% gate fails, stop and optimize the recorder before declaring the foundation complete. Do not weaken the gate or remove evidence fields.
+- [ ] Run focused core/diagnostic/product tests, `pnpm --filter=@repo/product test -- productionBundleTargets.architecture.test.ts`, `pnpm --filter=@repo/product test:production-bundles`, `pnpm profiler:test:foundation`, and the fast `pnpm profiler:bench:foundation`; retain the exact machine output. Run the five-minute canvas diagnostic only after the focused core gate is green and retain it as diagnostic evidence.
+- [ ] If the fixed recorder-core gate fails or is inconclusive, stop and optimize the recorder before declaring the foundation complete. Do not weaken the gate, alter the fixed-N design, or relabel the diagnostic as gate evidence.
 - [ ] Commit only Task 9 files: `test(profiler): gate causal recorder overhead`.
 
 ### Task 10: Final integration verification and foundation handoff
@@ -453,6 +461,7 @@ cargo test --manifest-path apps/native/src-tauri/Cargo.toml -p tauri-plugin-crys
 cargo test --manifest-path apps/native/src-tauri/Cargo.toml -p crystal-native --lib --tests
 pnpm --filter=@repo/product test:production-bundles
 pnpm profiler:bench:foundation
+pnpm profiler:bench:canvas-diagnostic
 ```
 
 - [ ] Inspect one generated native-stall fixture and verify manually that it contains: session/context/capabilities, TS heartbeat ref, native commit ref, native frame ref, heartbeat incident, ring pre-window, profiler health, and either a normal stop or an explicitly interrupted session.
@@ -470,7 +479,7 @@ pnpm profiler:bench:foundation
 - OFF/LIGHT/DEEP bounds, priority loss accounting, sink degradation, and profiler self-health are deterministic and tested.
 - The analyzer reports only evidence-backed profiler-health findings and never treats missing capability as zero/clean.
 - Production bundles contain no active profiler path.
-- The paired foundation benchmark passes the approved `<2%` LIGHT overhead gate or the implementation remains unfinished.
+- The fixed recorder-core gate passes its exact `1 / 3 ms` p95 batch-mean-per-frame budget with valid zero-loss/headroom evidence, or the implementation remains unfinished. This certifies only the narrow append/encode/admission path; the separate complete canvas diagnostic carries no pass/fail claim and is not relative-scene or end-to-end gate proof.
 
 ## Follow-up Plans (not part of this implementation)
 
