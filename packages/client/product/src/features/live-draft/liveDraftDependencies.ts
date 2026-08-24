@@ -17,10 +17,7 @@ import { applyPreparedDraftCandidate } from './applyDraftCandidate';
 import { createCandidateResourcePreparer } from './candidateResourcePreparer';
 import { createDraftGateway } from './draftGateway';
 import { createLocalSceneDraftProjection } from './localSceneDraftProjection';
-import type {
-  LiveDraftDependenciesV1,
-  LiveDraftObserverV1,
-} from './liveDraftRun';
+import type { LiveDraftDependenciesV1 } from './liveDraftRun';
 import { resolveDraftPage } from './resolveDraftPage';
 import { slotColumnPlacement } from './slotPlacement';
 
@@ -59,9 +56,7 @@ function subscribeDraftTarget(listener: () => void): () => void {
  * and `focusBounds` each own their decision and are tested without a renderer; what happens here is
  * that they are handed to each other.
  */
-function buildLiveDraftDependencies(
-  observer?: LiveDraftObserverV1,
-): LiveDraftDependenciesV1 {
+function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
   const resourcePreparer = createCandidateResourcePreparer(
     editorPreviewFontSource,
   );
@@ -98,7 +93,6 @@ function buildLiveDraftDependencies(
     // `focusBounds` covers the projected slots, whose ids the committed graph has never seen.
     focus: focusNodes,
     focusBounds,
-    ...(observer === undefined ? {} : { observer }),
   };
 }
 
@@ -109,8 +103,6 @@ let shared: LiveDraftDependenciesV1 | null = null;
  * Everything else in the bag is a stable module reference, so one shared instance is also the
  * honest shape: two callers would be two views of one product wiring.
  */
-export function liveDraftDependencies(
-  observer?: LiveDraftObserverV1,
-): LiveDraftDependenciesV1 {
-  return (shared ??= buildLiveDraftDependencies(observer));
+export function liveDraftDependencies(): LiveDraftDependenciesV1 {
+  return (shared ??= buildLiveDraftDependencies());
 }

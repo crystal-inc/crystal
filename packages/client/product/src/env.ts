@@ -19,9 +19,6 @@
 import { createEnv } from '@t3-oss/env-core';
 import { z } from 'zod';
 
-export const LIVE_DRAFT_BUILD =
-  import.meta.env.DEV || import.meta.env.VITE_E2E === 'true';
-
 export const env = createEnv({
   clientPrefix: 'VITE_',
   client: {

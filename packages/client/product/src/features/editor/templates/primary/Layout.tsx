@@ -66,8 +66,6 @@ import {
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
-import { LIVE_DRAFT_BUILD } from '@/env';
-import { liveDraftE2EObserver } from '@/features/e2e-fixtures/liveDraftEvidence';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -97,8 +95,6 @@ const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
 };
 
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
-const E2E_LIVE_DRAFT_OBSERVER =
-  import.meta.env.VITE_E2E === 'true' ? liveDraftE2EObserver : undefined;
 
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
@@ -212,17 +208,19 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
    * `AiChatSpace` is keyed by task id and unmounts when the panel closes, and a
    * draft projects onto the CANVAS — a run owned by the panel would be disposed
    * mid-stream by switching tasks or collapsing the panel, abandoning a draft the
-   * user can still see. The hook owns that run under the task that started it, so switching tasks
-   * keeps the run alive without showing its terminal state in an unrelated conversation.
+   * user can still see. The hook owns that run under the task that started it, so
+   * switching tasks keeps the run alive without showing its terminal state in an
+   * unrelated conversation.
    *
-   * Development and the statically removable E2E build can reach the local draft
-   * route. Normal shipped builds cannot, so `AiChatSpace` renders chat alone there.
-  */
+   * DEV-only, like the editor devtools: the draft route answers 403 outside
+   * development by design, so offering generation in a shipped build would promise
+   * something that cannot happen. `AiChatSpace` renders chat alone without it.
+   */
   const liveDraft = useLiveDraft(
-    liveDraftDependencies(E2E_LIVE_DRAFT_OBSERVER),
+    liveDraftDependencies(),
     activeTask?.id ?? null,
   );
-  const draft = LIVE_DRAFT_BUILD ? liveDraft : undefined;
+  const draft = import.meta.env.DEV ? liveDraft : undefined;
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
