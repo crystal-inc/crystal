@@ -72,7 +72,7 @@ impl TraceBatch {
     }
 
     fn encode_iter(
-        records: impl Iterator<Item = TraceRecord>,
+        mut records: impl Iterator<Item = TraceRecord>,
         record_count: usize,
     ) -> Result<Self, TraceBatchError> {
         let count = u32::try_from(record_count).map_err(|_| TraceBatchError::InvalidCount)?;
@@ -91,10 +91,13 @@ impl TraceBatch {
         push_u16(&mut bytes, WIRE_RECORD_BYTES as u16);
         push_u32(&mut bytes, count);
         push_u32(&mut bytes, payload_len as u32);
-        for record in records {
+        for _ in 0..record_count {
+            let record = records.next().ok_or(TraceBatchError::InvalidCount)?;
             encode_record(&mut bytes, &record)?;
         }
-        debug_assert_eq!(bytes.len(), total);
+        if records.next().is_some() {
+            return Err(TraceBatchError::InvalidCount);
+        }
         Ok(Self { bytes })
     }
 
@@ -1186,7 +1189,6 @@ pub struct NativeTraceRuntime {
     control: NativeTraceControl,
     observed_trigger_generation: u32,
     sink_losses: SinkLosses,
-    retry_plan: Option<(usize, bool)>,
     #[cfg(test)]
     force_next_encode_error: bool,
 }
@@ -1225,7 +1227,6 @@ impl NativeTraceRuntime {
             control,
             observed_trigger_generation: 0,
             sink_losses: SinkLosses::default(),
-            retry_plan: None,
             #[cfg(test)]
             force_next_encode_error: false,
         }
@@ -1256,9 +1257,7 @@ impl NativeTraceRuntime {
         self.recorder.prepare_loss_report();
         let batch_limit = max_bytes.min(MAX_BATCH_BYTES);
         let wire_records = batch_limit.saturating_sub(TraceBatch::HEADER_BYTES) / WIRE_RECORD_BYTES;
-        let (normal_count, includes_pending) = self
-            .retry_plan
-            .unwrap_or_else(|| self.recorder.loss_drain_plan(wire_records));
+        let (normal_count, includes_pending) = self.recorder.loss_drain_plan(wire_records);
         let attempted_count = normal_count + usize::from(includes_pending);
         if attempted_count > wire_records {
             self.finish_session_mutation(session_generation);
@@ -1305,8 +1304,6 @@ impl NativeTraceRuntime {
         let batch = match encoded {
             Ok(batch) => batch,
             Err(_) => {
-                self.retry_plan
-                    .get_or_insert((normal_count, includes_pending));
                 if session_generation != 0 {
                     self.sink_losses.encode_error = self.sink_losses.encode_error.saturating_add(1);
                     self.recorder.count_runtime_attempt_loss(
@@ -1326,15 +1323,12 @@ impl NativeTraceRuntime {
                 if includes_pending {
                     self.recorder.acknowledge_loss_report();
                 }
-                self.retry_plan = None;
                 if let Some(trace_ref) = latest_frame_ref {
                     self.control
                         .publish_native_ref(session_generation, trace_ref);
                 }
             }
             TraceSinkStatus::Full => {
-                self.retry_plan
-                    .get_or_insert((normal_count, includes_pending));
                 if session_generation != 0 {
                     self.sink_losses.full = self.sink_losses.full.saturating_add(1);
                     self.recorder.count_runtime_attempt_loss(
@@ -1345,8 +1339,6 @@ impl NativeTraceRuntime {
                 }
             }
             TraceSinkStatus::Closed => {
-                self.retry_plan
-                    .get_or_insert((normal_count, includes_pending));
                 if session_generation != 0 {
                     self.sink_losses.closed = self.sink_losses.closed.saturating_add(1);
                     self.recorder.count_runtime_attempt_loss(
