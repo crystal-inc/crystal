@@ -1,0 +1,51 @@
+{
+  "productName": "Crystal CRY-205 5205",
+  "identifier": "com.crystal.design.cry205",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Crystal CRY-205 5205",
+        "width": 1200,
+        "height": 800,
+        "resizable": true,
+        "fullscreen": false,
+        "transparent": true,
+        "decorations": true,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 24,
+          "y": 24
+        }
+      }
+    ],
+    "withGlobalTauri": true,
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "e2e-main",
+          "description": "enables the E2E-only embedded WebDriver",
+          "windows": ["main"],
+          "permissions": [
+            "core:default",
+            "dialog:default",
+            "fs:allow-write-file",
+            "wdio:default",
+            "wdio-webdriver:default",
+            "crystal-e2e-runtime:allow-runtime-identity",
+            "crystal-e2e-runtime:allow-capabilities",
+            "crystal-e2e-runtime:allow-perform",
+            "crystal-e2e-runtime:allow-begin-held",
+            "crystal-e2e-runtime:allow-release-all"
+          ]
+        }
+      ]
+    }
+  },
+  "bundle": {
+    "macOS": {
+      "signingIdentity": null
+    }
+  }
+}

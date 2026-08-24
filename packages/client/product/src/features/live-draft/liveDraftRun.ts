@@ -23,6 +23,7 @@ import type {
 import {
   CandidateResourcePreparationError,
   type CandidateResourceDeadlineSchedulerV1,
+  type CandidateResourcePreparationMetricsV1,
   type PreparedCandidateResourcesV1,
 } from './candidateResourcePreparer';
 import type { PreparedDraftCandidateV1 } from './applyDraftCandidate';
@@ -60,6 +61,18 @@ export type LiveDraftProjectedRevisionV1 = Readonly<{
   revision: number;
   revisionDigest: string;
 }>;
+
+export interface LiveDraftObserverV1 {
+  revisionReceived(revision: LiveDraftProjectedRevisionV1): void;
+  revisionProjected(evidence: Readonly<{
+    projection: LiveDraftProjectedRevisionV1;
+    resources: CandidateResourcePreparationMetricsV1;
+  }>): void;
+  resourcesDisposed(evidence: Readonly<{
+    projection: LiveDraftProjectedRevisionV1;
+    resources: CandidateResourcePreparationMetricsV1;
+  }>): void;
+}
 
 /**
  * What the surface may say about a run.
@@ -122,6 +135,7 @@ export interface LiveDraftDependenciesV1 {
     timeoutMs: number;
     scheduler: CandidateResourceDeadlineSchedulerV1;
   }>;
+  readonly observer?: LiveDraftObserverV1;
 }
 
 export interface LiveDraftRunV1 {
@@ -339,6 +353,37 @@ export function createLiveDraftRun(
     }
   };
 
+  const safeObserve = (observe: () => void): void => {
+    try {
+      observe();
+    } catch {
+      console.warn('Live draft observer failed');
+    }
+  };
+
+  const reportResources = (
+    kind: 'revisionProjected' | 'resourcesDisposed',
+    revision: CandidateRevisionV1,
+    preparedResources: PreparedCandidateResourcesV1,
+  ): void => {
+    const observer = dependencies.observer;
+    if (observer === undefined) return;
+    safeObserve(() =>
+      observer[kind]({
+        projection: projectedRevisionFor(revision),
+        resources: preparedResources.metrics(),
+      }),
+    );
+  };
+
+  const disposeResources = (
+    revision: CandidateRevisionV1,
+    preparedResources: PreparedCandidateResourcesV1,
+  ): void => {
+    safeCleanup(() => preparedResources.dispose());
+    reportResources('resourcesDisposed', revision, preparedResources);
+  };
+
   const clearTerminalDeadline = (session: Session): void => {
     const cancel = session.cancelTerminalDeadline;
     session.cancelTerminalDeadline = null;
@@ -358,7 +403,7 @@ export function createLiveDraftRun(
     if (projection !== null) {
       safeCleanup(projection.unsubscribeInvalidation);
       if (options.disposeResources) {
-        safeCleanup(() => projection.preparedResources.dispose());
+        disposeResources(projection.revision, projection.preparedResources);
       }
     }
     safeCleanup(clearSlots);
@@ -477,7 +522,7 @@ export function createLiveDraftRun(
       fail(session);
       return;
     } finally {
-      safeCleanup(() => proof.preparedResources.dispose());
+      disposeResources(proof.revision, proof.preparedResources);
     }
     // Only a `dispose` can have replaced the session by now — `cancel` is refused while committing.
     if (active !== session) return;
@@ -544,6 +589,11 @@ export function createLiveDraftRun(
       }
     }
 
+    if (dependencies.observer !== undefined) {
+      safeObserve(() =>
+        dependencies.observer?.revisionReceived(projectedRevisionFor(event)),
+      );
+    }
     let owned: CandidateRevisionV1;
     try {
       const preparedPayload = prepareCandidateRevisionPayload(event);
@@ -592,16 +642,16 @@ export function createLiveDraftRun(
       return;
     }
     if (active !== session || session.controller.signal.aborted) {
-      safeCleanup(() => projected.preparedResources.dispose());
+      disposeResources(owned, projected.preparedResources);
       return;
     }
     if (session.latestReceivedRevision !== owned) {
-      safeCleanup(() => projected.preparedResources.dispose());
+      disposeResources(owned, projected.preparedResources);
       return;
     }
 
     if (!projected.lease.isValid() || !currentTargetMatches(projected.target)) {
-      safeCleanup(() => projected.preparedResources.dispose());
+      disposeResources(owned, projected.preparedResources);
       invalidateProjectionTarget(session);
       return;
     }
@@ -620,7 +670,7 @@ export function createLiveDraftRun(
         }
       });
     } catch {
-      safeCleanup(() => projected.preparedResources.dispose());
+      disposeResources(owned, projected.preparedResources);
       invalidateProjectionTarget(session);
       return;
     }
@@ -640,7 +690,7 @@ export function createLiveDraftRun(
       !hasProjectionAuthority(installed)
     ) {
       safeCleanup(unsubscribeInvalidation);
-      safeCleanup(() => projected.preparedResources.dispose());
+      disposeResources(owned, projected.preparedResources);
       invalidateProjectionTarget(session);
       return;
     }
@@ -650,9 +700,10 @@ export function createLiveDraftRun(
     if (previous !== null) {
       safeCleanup(previous.unsubscribeInvalidation);
       if (previous.preparedResources !== installed.preparedResources) {
-        safeCleanup(() => previous.preparedResources.dispose());
+        disposeResources(previous.revision, previous.preparedResources);
       }
     }
+    reportResources('revisionProjected', owned, installed.preparedResources);
     // The complete candidate is now the canvas preview. The speculative slot frames have served
     // their purpose and must not remain over the real design.
     clearSlots();
