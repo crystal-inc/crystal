@@ -685,7 +685,7 @@ describe('dashboard dependency graph helpers', () => {
 });
 
 describe('workspace dashboard feature-slice architecture', () => {
-  it('keeps static AI history independent from the workspace catalog', () => {
+  it('derives AI history grouping through the workspace catalog', () => {
     const aiHistoryDirectory = join(DASHBOARD_SRC, 'ai-history');
     const sources = typeScriptSources(aiHistoryDirectory).map((sourceFile) => ({
       sourceFile,
@@ -699,13 +699,14 @@ describe('workspace dashboard feature-slice architecture', () => {
         .map((specifier) => ({ sourceFile, specifier })),
     );
     const catalogHookReferences = sources.flatMap(({ sourceFile, source }) =>
-      [...source.matchAll(/\b(useCurrentTeam|useProjects)\b/g)].map(
-        ([hook]) => ({ sourceFile, hook }),
-      ),
+      [...source.matchAll(/\b(useWorkspaceCatalog)\b/g)].map(([hook]) => ({
+        sourceFile,
+        hook,
+      })),
     );
 
-    expect(catalogImports).toEqual([]);
-    expect(catalogHookReferences).toEqual([]);
+    expect(catalogImports.length).toBeGreaterThan(0);
+    expect(catalogHookReferences.length).toBeGreaterThan(0);
   });
 
   it('contains exactly the approved source and test feature directories', () => {
