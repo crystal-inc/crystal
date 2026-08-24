@@ -1,21 +1,21 @@
 import type { AgentRunNodeProjection } from '@/features/ai-agent/liveAgentRun';
 
 export interface ActiveAgentListProps {
-  readonly children: readonly AgentRunNodeProjection[];
+  readonly agents: readonly AgentRunNodeProjection[];
   onOpenNode(nodeId: string): void;
 }
 
 export function ActiveAgentList({
-  children,
+  agents,
   onOpenNode,
 }: ActiveAgentListProps) {
-  if (children.length === 0) return null;
+  if (agents.length === 0) return null;
   return (
     <ul
       aria-label='Active agents'
       className='mt-2 flex flex-wrap gap-1.5'
     >
-      {children.map((child) => (
+      {agents.map((child) => (
         <li key={child.id}>
           <button
             type='button'
