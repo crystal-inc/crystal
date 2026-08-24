@@ -174,9 +174,10 @@ export function createAgentRunProjector(): AgentRunProjector {
       return;
     }
     const itemKey = `${event.nodeId}\u0000${event.item.id}`;
-    if (event.phase === 'optimistic' && finalItems.has(itemKey)) return;
+    const alreadyFinal = finalItems.has(itemKey);
+    if (event.phase === 'optimistic' && alreadyFinal) return;
     if (event.phase === 'final') finalItems.add(itemKey);
-    currentTurnByNode.set(event.nodeId, event.turnId);
+    if (!alreadyFinal) currentTurnByNode.set(event.nodeId, event.turnId);
     const item =
       event.item.kind === 'delegation'
         ? {

@@ -273,6 +273,7 @@ describe('createLiveAgentRun', () => {
         status: 'running',
       },
       answer('turn-b', 'final'),
+      answer('turn-a', 'final'),
       answer('turn-a', 'optimistic'),
       { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
       terminal('turn-b'),
