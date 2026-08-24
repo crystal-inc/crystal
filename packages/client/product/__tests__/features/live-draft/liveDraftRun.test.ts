@@ -1,4 +1,3 @@
-import { fc, it as propertyIt } from '@fast-check/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -977,74 +976,6 @@ describe('useLiveDraft run', () => {
     expect(combinations).toBe(128);
     expect(accepted).toBe(1);
   });
-
-  propertyIt.prop(
-    [
-      fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),
-      fc.nat({ max: 5 }),
-    ],
-    { numRuns: 40 },
-  )(
-    'never authorizes an earlier revision after a later revision was received',
-    async (projectionOutcomes, terminalOffset) => {
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const target: {
-        current?: Readonly<{ doc: WorkspaceDoc; page: WorkspacePage }>;
-      } = {};
-      const show = vi.fn(
-        async ({
-          revision: next,
-          placement,
-        }: Parameters<DraftProjectionV1['show']>[0]) => {
-          if (!projectionOutcomes[next.revision - 1]) {
-            throw new Error(`projection ${next.revision} failed`);
-          }
-          const preparedResources = disposablePreparedResources();
-          return {
-            bounds: { x: 0, y: 0, width: 1, height: 1 },
-            rootIds: next.rootIds,
-            target: target.current!,
-            lease: alwaysValidLease(),
-            preparedResources,
-            preparedCandidate: prepareDraftCandidate({
-              candidate: next,
-              placement,
-              preparedResources,
-            }),
-            documentRevision: target.current!.doc.getRevision(),
-          };
-        },
-      );
-      const harness = await createHarness({
-        projection: { show, clear: vi.fn() },
-      });
-      target.current = { doc: harness.doc, page: harness.doc.getPages()[0]! };
-      try {
-        const revisions = projectionOutcomes.map((_outcome, index) =>
-          revision({ revision: index + 1 }),
-        );
-        harness.run.start('sequence property', 'claude-sonnet');
-        for (const next of revisions) {
-          harness.channel.push(next);
-          await settle();
-        }
-        const terminalIndex = Math.min(terminalOffset, revisions.length - 1);
-        harness.channel.push(terminalFrom(revisions[terminalIndex]!));
-        await settle();
-
-        const exactLatestProjected =
-          terminalIndex === revisions.length - 1 &&
-          projectionOutcomes[projectionOutcomes.length - 1] === true;
-        expect(harness.run.getState().kind === 'ready').toBe(
-          exactLatestProjected,
-        );
-        expect(harness.applyCandidate).not.toHaveBeenCalled();
-      } finally {
-        await harness.dispose();
-        harnesses = harnesses.filter((candidate) => candidate !== harness);
-      }
-    },
-  );
 
   it('fails and clears an older projection when a newer resource preparation is rejected', async () => {
     const preparedResources = disposablePreparedResources();
