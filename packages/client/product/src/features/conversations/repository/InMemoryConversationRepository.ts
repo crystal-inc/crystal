@@ -1,5 +1,6 @@
 import {
   cloneConversation,
+  compareConversationActivity,
   decodeConversation,
   type Conversation,
 } from '../domain/conversation';
@@ -30,12 +31,7 @@ export class InMemoryConversationRepository implements ConversationRepository {
 
   async list(): Promise<Conversation[]> {
     return [...this.#conversations.values()]
-      .sort(
-        (left, right) =>
-          right.lastActivityAt - left.lastActivityAt ||
-          right.createdAt - left.createdAt ||
-          left.id.localeCompare(right.id),
-      )
+      .sort(compareConversationActivity)
       .map(cloneConversation);
   }
 

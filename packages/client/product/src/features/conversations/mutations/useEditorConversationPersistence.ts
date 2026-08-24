@@ -3,8 +3,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { useConversationService } from '../context/ConversationContext';
 import { conversationQueryKeys } from '../queries/queryKeys';
-import { conversationToAiTask } from './conversationToAiTask';
+import { conversationToAiTask } from '../ui/conversationToAiTask';
 
+/** Conversation writes and initial projection owned by the editor chat shell. */
 export interface EditorConversationPersistence {
   initialTasks: readonly AiTask[];
   selectedConversationId?: string;

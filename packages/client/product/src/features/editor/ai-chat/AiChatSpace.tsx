@@ -22,6 +22,8 @@ export interface AiChatSpaceProps {
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
+    /** Pure availability preflight; it never starts provider work. */
+    canStart: boolean;
     start(prompt: string, model: string): boolean;
     finish(): void;
     cancel(): void;
@@ -37,9 +39,11 @@ export function AiChatSpace({
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const submissionDisabled =
     submitting ||
+    draft?.canStart === false ||
     draft?.state.kind === 'drafting' ||
     draft?.state.kind === 'ready';
   const modelSelectionDisabled =
@@ -48,15 +52,25 @@ export function AiChatSpace({
     submissionDisabled;
 
   const handleSubmit = async (content: string) => {
-    if (draft && !draft.start(content, task.selectedModel)) return;
     setSubmitting(true);
-    const accepted = await onRecordPrompt(content);
-    setSubmitting(false);
-    if (accepted === false) return;
-    setValue('');
-    requestAnimationFrame(() => {
-      bottomRef.current?.scrollIntoView?.({ block: 'end' });
-    });
+    setSubmissionError(null);
+    try {
+      const accepted = await onRecordPrompt(content);
+      if (accepted === false) return;
+      if (draft && !draft.start(content, task.selectedModel)) return;
+      setValue('');
+      requestAnimationFrame(() => {
+        bottomRef.current?.scrollIntoView?.({ block: 'end' });
+      });
+    } catch (error) {
+      setSubmissionError(
+        error instanceof Error
+          ? error.message
+          : 'Conversation could not be saved',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -75,6 +89,11 @@ export function AiChatSpace({
               onCancel={draft.cancel}
             />
           </div>
+        ) : null}
+        {submissionError ? (
+          <p role='alert' className='pb-2 text-section-label text-danger'>
+            {submissionError}
+          </p>
         ) : null}
         <div className='pb-2'>
           <Select

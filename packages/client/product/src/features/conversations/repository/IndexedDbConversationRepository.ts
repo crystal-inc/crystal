@@ -1,4 +1,8 @@
-import { decodeConversation, type Conversation } from '../domain/conversation';
+import {
+  compareConversationActivity,
+  decodeConversation,
+  type Conversation,
+} from '../domain/conversation';
 import type { ConversationRepository } from './ConversationRepository';
 
 export const CONVERSATION_DATABASE_NAME = 'crystal-conversations-v1';
@@ -60,14 +64,7 @@ export class IndexedDbConversationRepository implements ConversationRepository {
       transaction.objectStore(CONVERSATION_STORE).getAll(),
     );
     await transactionCompleted(transaction);
-    return values
-      .map(decodeConversation)
-      .sort(
-        (left, right) =>
-          right.lastActivityAt - left.lastActivityAt ||
-          right.createdAt - left.createdAt ||
-          left.id.localeCompare(right.id),
-      );
+    return values.map(decodeConversation).sort(compareConversationActivity);
   }
 
   async replace(conversation: Conversation): Promise<void> {

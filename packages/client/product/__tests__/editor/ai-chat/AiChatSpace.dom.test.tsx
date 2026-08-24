@@ -93,6 +93,7 @@ describe('AiChatSpace', () => {
         onRecordPrompt={onRecordPrompt}
         draft={{
           state: { kind: 'idle' },
+          canStart: true,
           start,
           finish: () => undefined,
           cancel: () => undefined,
@@ -110,9 +111,12 @@ describe('AiChatSpace', () => {
     expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page');
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith('A pricing page', 'claude-sonnet');
+    expect(onRecordPrompt.mock.invocationCallOrder[0]).toBeLessThan(
+      start.mock.invocationCallOrder[0]!,
+    );
   });
 
-  it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {
+  it('does not persist or start when the shared draft is unavailable', async () => {
     const user = userEvent.setup();
     const gatewayRun = vi.fn((_prompt: string) => undefined);
     gatewayRun('already running');
@@ -128,8 +132,9 @@ describe('AiChatSpace', () => {
         onSelectModel={vi.fn()}
         onRecordPrompt={onRecordPrompt}
         draft={{
-          // The run is authoritative even if React has not painted its latest state yet.
+          // Another task owns the shared run even though this task projects idle.
           state: { kind: 'idle' },
+          canStart: false,
           start: (prompt, model) => {
             const accepted = start(prompt, model);
             if (accepted) gatewayRun(prompt);
@@ -144,13 +149,17 @@ describe('AiChatSpace', () => {
       name: 'Ask AI',
     });
 
-    await user.type(input, 'A second request');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+    expect(send.disabled).toBe(true);
+    await user.click(send);
 
-    expect(start).toHaveBeenCalledOnce();
+    expect(start).not.toHaveBeenCalled();
     expect(gatewayRun).toHaveBeenCalledOnce();
     expect(onRecordPrompt).not.toHaveBeenCalled();
-    expect(input.value).toBe('A second request');
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(true);
     expect(requestFrame).not.toHaveBeenCalled();
   });
 
@@ -168,6 +177,7 @@ describe('AiChatSpace', () => {
       <Harness
         draft={{
           state: drafting,
+          canStart: false,
           start: vi.fn(() => false),
           finish: vi.fn(),
           cancel,
@@ -221,6 +231,7 @@ describe('AiChatSpace', () => {
         initialTask={{ ...INITIAL_TASK, selectedModel: 'claude-opus' }}
         draft={{
           state: { kind: 'failed' },
+          canStart: true,
           start: () => true,
           finish: vi.fn(),
           cancel: vi.fn(),
@@ -259,6 +270,7 @@ describe('AiChatSpace', () => {
       <Harness
         draft={{
           state: ready,
+          canStart: false,
           start: vi.fn(() => false),
           finish,
           cancel: vi.fn(),
@@ -290,6 +302,7 @@ describe('AiChatSpace', () => {
       <Harness
         draft={{
           state,
+          canStart: true,
           start: () => true,
           finish: vi.fn(),
           cancel: vi.fn(),
@@ -385,6 +398,41 @@ describe('AiChatSpace', () => {
         HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
       }
     }
+  });
+
+  it('keeps the prompt editable and surfaces a persistence failure', async () => {
+    const user = userEvent.setup();
+    const start = vi.fn(() => true);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={async () => {
+          throw new Error('Conversation storage is unavailable');
+        }}
+        draft={{
+          state: { kind: 'idle' },
+          canStart: true,
+          start,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+
+    await user.type(input, 'Keep this prompt');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Conversation storage is unavailable',
+    );
+    expect(input.value).toBe('Keep this prompt');
+    expect(input.disabled).toBe(false);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('renames the task through the actions menu', async () => {

@@ -699,7 +699,7 @@ describe('workspace dashboard feature-slice architecture', () => {
         .map((specifier) => ({ sourceFile, specifier })),
     );
     const catalogHookReferences = sources.flatMap(({ sourceFile, source }) =>
-      [...source.matchAll(/\b(useWorkspaceCatalog)\b/g)].map(([hook]) => ({
+      [...source.matchAll(/\b(useWorkspaceGroups)\b/g)].map(([hook]) => ({
         sourceFile,
         hook,
       })),

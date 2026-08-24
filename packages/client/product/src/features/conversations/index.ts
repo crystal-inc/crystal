@@ -3,6 +3,7 @@ export type {
   ConversationEntry,
   ConversationTurn,
 } from './domain/conversation';
+export type { ConversationService } from './service';
 export {
   createConversationApplication,
   type ConversationApplication,
@@ -22,4 +23,4 @@ export { conversationToAiTask } from './ui/conversationToAiTask';
 export {
   useEditorConversationPersistence,
   type EditorConversationPersistence,
-} from './ui/useEditorConversationPersistence';
+} from './mutations/useEditorConversationPersistence';

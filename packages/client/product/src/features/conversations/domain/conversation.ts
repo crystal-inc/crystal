@@ -2,7 +2,11 @@ import { z } from 'zod';
 
 export const CONVERSATION_RECORD_VERSION = 1 as const;
 
-const identifierSchema = z.string().trim().min(1);
+const identifierSchema = z
+  .string()
+  .min(1)
+  .refine((value) => value === value.trim());
+const visibleTextSchema = z.string().refine((value) => value.trim().length > 0);
 const timestampSchema = z.number().finite().nonnegative();
 
 const userMessageSchema = z
@@ -10,7 +14,7 @@ const userMessageSchema = z
     kind: z.literal('user-message'),
     id: identifierSchema,
     createdAt: timestampSchema,
-    text: z.string().min(1),
+    text: visibleTextSchema,
   })
   .strict();
 
@@ -18,7 +22,7 @@ const assistantTextPartSchema = z
   .object({
     kind: z.literal('text'),
     phase: z.enum(['commentary', 'final', 'unknown']),
-    text: z.string().min(1),
+    text: visibleTextSchema,
   })
   .strict();
 
@@ -42,7 +46,7 @@ const conversationTurnSchema = z
     status: z.enum(['pending', 'completed', 'failed', 'unknown']),
     createdAt: timestampSchema,
     entries: z.array(conversationEntrySchema),
-    error: z.string().min(1).optional(),
+    error: visibleTextSchema.optional(),
   })
   .strict();
 
@@ -51,12 +55,12 @@ export const conversationSchema = z
     version: z.literal(CONVERSATION_RECORD_VERSION),
     id: identifierSchema,
     workspaceId: identifierSchema,
-    title: z.string().min(1),
+    title: visibleTextSchema,
     selectedModel: identifierSchema,
     createdAt: timestampSchema,
     lastActivityAt: timestampSchema,
     lifecycle: z.enum(['active', 'unavailable']),
-    continuationReference: z.string().min(1).nullable(),
+    continuationReference: visibleTextSchema.nullable(),
     turns: z.array(conversationTurnSchema),
   })
   .strict();
@@ -77,4 +81,15 @@ export function decodeConversation(value: unknown): Conversation {
 
 export function cloneConversation(conversation: Conversation): Conversation {
   return structuredClone(conversation);
+}
+
+export function compareConversationActivity(
+  left: Conversation,
+  right: Conversation,
+): number {
+  return (
+    right.lastActivityAt - left.lastActivityAt ||
+    right.createdAt - left.createdAt ||
+    left.id.localeCompare(right.id)
+  );
 }
