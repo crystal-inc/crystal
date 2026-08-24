@@ -134,11 +134,18 @@ codex/cry-194-multi-provider-runtime
 
 ### CRY-204
 
-- status: running
+- status: complete
 - base: 679a116d7
-- tracker: In Progress (confirmed 2026-08-24)
-- dispatch: started
-- preflight audit: terminal identity must match the latest received and latest successfully projected revision; Keep additionally requires a projection-document revision CAS before staging resources.
+- tracker: Done (updated 2026-08-24 after independent verification)
+- dispatch: complete
+- server commits: 4756bfb98f280cc6b6cd4c28d8d346f3929540ad, 7ab2b4e36d3858871508d8f75f189e56c451670e
+- root commits: 407f8ddb5, 71985d90dd347de78de6ac61c40394e462e516d2
+- report: `.superpowers/ticket-driven/linear-parent-cry-200-manifest-7b545cb2-26f2-4ed-d6e7401059/reports/CRY-204.md`
+- implementer verification: Product 124/124; Server 79/79 focused; Engine digest 3/3; Workspace queued CAS 1/1; all typecheck/lint/build/boundary gates PASS; Standards PASS; Spec PASS.
+- independent verification: Product 124/124 in `NODE_ENV=development`; Engine digest 3/3; Workspace queued CAS 1/1 in `NODE_ENV=development`; non-Codex Server CRY-204 inventory 79/79. The two Codex composition tests reproduce the documented unrelated dirty fixture drift at `_sectionFixtures.ts` (`request.schema` undefined) and time out.
+- exact authority proof: 128 identity/lease combinations authorize exactly one; bounded 40-run event sequences never authorize an older revision; preview and Keep share the exact prepared candidate by reference; queued document revision CAS runs before staging.
+- exact Inter proof: three cumulative revisions Keep, reopen, and export only the terminal nodes/text with four logical Inter uses backed by two physical bodies; the obsolete header is absent.
+- preserved baseline: full Workspace has 7 existing failures; full Product has 2 WASM-fetch failures; full Server has 5 unrelated dirty-WIP failures; one heavy Engine performance test passes 5/5 in isolation after full-suite timeout.
 
 ### CRY-205
 
