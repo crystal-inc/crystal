@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import {
   createCandidateResourceManifest,
+  prepareCandidateRevisionPayload,
   type CandidateResourceDigestV1,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -197,7 +198,8 @@ function revision(
   operations: readonly ReturnType<typeof insertNode>[],
   overrides: Partial<CandidateRevisionV1> = {},
 ): CandidateRevisionV1 {
-  return {
+  const { revisionDigest: overrideDigest, ...eventOverrides } = overrides;
+  const draft = {
     kind: 'candidate-revision',
     runId: 'run-1',
     candidateId: 'candidate-1',
@@ -209,7 +211,13 @@ function revision(
     snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
     resources: EMPTY_BUNDLE,
     diagnostics: [],
-    ...overrides,
+    ...eventOverrides,
+  } satisfies Omit<CandidateRevisionV1, 'revisionDigest'>;
+  const prepared = prepareCandidateRevisionPayload(draft);
+  return {
+    ...draft,
+    ...prepared.payload,
+    revisionDigest: overrideDigest ?? prepared.revisionDigest,
   };
 }
 
@@ -368,12 +376,14 @@ describe('LocalScene draft projection', () => {
         resourcePreparer,
       });
       const versionBefore = graph.getVersion();
+      const invalidManifestRevision: CandidateRevisionV1 = {
+        ...revision(1, [insertNode('draft:root', null, 10)]),
+        resources: { ...EMPTY_BUNDLE, bytes: [0, 1, 2, 3] },
+      };
 
       await expect(
         projection.show({
-          revision: revision(1, [insertNode('draft:root', null, 10)], {
-            resources: { ...EMPTY_BUNDLE, bytes: [0, 1, 2, 3] },
-          }),
+          revision: invalidManifestRevision,
           placement,
           signal: new AbortController().signal,
         }),
@@ -512,6 +522,75 @@ describe('LocalScene draft projection', () => {
     } finally {
       await firstDoc.destroy();
       await secondDoc.destroy();
+    }
+  });
+
+  it('does not install after the same document changes while materializing', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-doc-race-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const blocked = deferredFontSource();
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
+        resourcePreparer: blocked.source,
+      });
+      const pending = projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)], {
+          resources: AUTHORITY_FONT_BUNDLE,
+        }),
+        placement,
+        signal: new AbortController().signal,
+      });
+      await blocked.entered.promise;
+
+      await doc.atomic('User edit during draft materialization', () => {
+        page.sceneGraph.addNode(insertNode('user:node', null, 0).node);
+      });
+      blocked.release.resolve(undefined);
+
+      await expect(pending).rejects.toThrow(/document changed/);
+      expect(localScene.size().ghosts).toBe(0);
+      expect(page.sceneGraph.getNode('user:node')).not.toBeNull();
+      expect(blocked.listenerCount()).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('invalidates an installed lease when the same document changes', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-projection-doc-lease-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
+        resourcePreparer,
+      });
+      const shown = await projection.show({
+        revision: revision(1, [insertNode('draft:root', null, 10)]),
+        placement,
+        signal: new AbortController().signal,
+      });
+      const invalidated = vi.fn();
+      shown.lease.subscribeInvalidated(invalidated);
+
+      await doc.atomic('User edit after draft projection', () => {
+        page.sceneGraph.addNode(insertNode('user:node', null, 0).node);
+      });
+
+      expect(shown.lease.isValid()).toBe(false);
+      expect(invalidated).toHaveBeenCalledOnce();
+      expect(localScene.size().ghosts).toBe(0);
+      expect(page.sceneGraph.getNode('user:node')).not.toBeNull();
+    } finally {
+      await doc.destroy();
     }
   });
 

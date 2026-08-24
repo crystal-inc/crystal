@@ -54,20 +54,20 @@ function toDraftViewEvent(
         revision: parsed.revision,
         baseRevision: parsed.baseRevision,
         sourceHash: parsed.sourceHash,
+        revisionDigest: parsed.revisionDigest,
         rootIds: parsed.rootIds,
         operations: parsed.operations,
         snapshot: parsed.snapshot,
         resources: parsed.resources,
         diagnostics: parsed.diagnostics,
       };
-    case 'candidate':
+    case 'candidate-ready':
       return {
-        kind: 'candidate',
+        kind: 'candidate-ready',
+        runId: parsed.runId,
         candidateId: parsed.candidateId,
-        rootIds: parsed.rootIds,
-        operations: parsed.operations,
-        snapshot: parsed.snapshot,
-        resources: parsed.resources,
+        revision: parsed.revision,
+        revisionDigest: parsed.revisionDigest,
       };
     case 'failed':
       return FAILED;

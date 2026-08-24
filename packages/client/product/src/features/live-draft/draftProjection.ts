@@ -3,6 +3,7 @@ import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import type { CandidateRevisionV1 } from './contract';
 import type { DraftSlotPlacementV1 } from './draftSlots';
 import type { PreparedCandidateResourcesV1 } from './candidateResourcePreparer';
+import type { PreparedDraftCandidateV1 } from './applyDraftCandidate';
 
 /** Exact persisted destination paired with the pixels installed by one successful projection. */
 export interface DraftCommitTargetV1 {
@@ -27,6 +28,8 @@ export interface DraftProjectionResultV1 {
   readonly target: DraftCommitTargetV1;
   readonly lease: DraftProjectionLeaseV1;
   readonly preparedResources: PreparedCandidateResourcesV1;
+  readonly preparedCandidate: PreparedDraftCandidateV1;
+  readonly documentRevision: string;
 }
 
 /** The engine-facing projection port. Its implementation remains a client detail. */

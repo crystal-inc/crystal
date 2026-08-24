@@ -31,13 +31,12 @@ const SECTION_COMPLETE_ON_THE_WIRE = {
   ordinal: 0,
 } as const;
 
-const CANDIDATE_ON_THE_WIRE = {
-  kind: 'candidate',
+const CANDIDATE_READY_ON_THE_WIRE = {
+  kind: 'candidate-ready',
+  runId: 'run-1',
   candidateId: 'candidate-1',
-  rootIds: ['root-1'],
-  operations: [{ kind: 'insertNode' }],
-  snapshot: { schemaVersion: 1 },
-  resources: { fonts: [] },
+  revision: 2,
+  revisionDigest: `sha256:${'b'.repeat(64)}`,
 } as const;
 
 const CANDIDATE_REVISION_ON_THE_WIRE = {
@@ -47,6 +46,7 @@ const CANDIDATE_REVISION_ON_THE_WIRE = {
   revision: 2,
   baseRevision: 1,
   sourceHash: `sha256:${'a'.repeat(64)}`,
+  revisionDigest: `sha256:${'b'.repeat(64)}`,
   rootIds: ['root-1'],
   operations: [{ kind: 'insertNode' }],
   snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -121,7 +121,7 @@ describe('draft gateway', () => {
     const { transport, record } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield SECTION_COMPLETE_ON_THE_WIRE;
-      yield CANDIDATE_ON_THE_WIRE;
+      yield CANDIDATE_READY_ON_THE_WIRE;
     });
     const gateway = createDraftGateway(transport);
 
@@ -142,14 +142,7 @@ describe('draft gateway', () => {
         ],
       },
       { kind: 'section-complete', sectionId: 's1' },
-      {
-        kind: 'candidate',
-        candidateId: 'candidate-1',
-        rootIds: ['root-1'],
-        operations: [{ kind: 'insertNode' }],
-        snapshot: { schemaVersion: 1 },
-        resources: { fonts: [] },
-      },
+      CANDIDATE_READY_ON_THE_WIRE,
     ]);
     expect(record.prompt).toBe('a pricing page');
     expect(record.model).toBe('claude-sonnet');
@@ -176,6 +169,7 @@ describe('draft gateway', () => {
         revision: 2,
         baseRevision: 1,
         sourceHash: `sha256:${'a'.repeat(64)}`,
+        revisionDigest: `sha256:${'b'.repeat(64)}`,
         rootIds: ['root-1'],
         operations: [{ kind: 'insertNode' }],
         snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -235,7 +229,7 @@ describe('draft gateway', () => {
     const { transport, record } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield SECTION_COMPLETE_ON_THE_WIRE;
-      yield CANDIDATE_ON_THE_WIRE;
+      yield CANDIDATE_READY_ON_THE_WIRE;
     });
 
     const received: DraftViewEventV1[] = [];
@@ -335,7 +329,7 @@ describe('draft gateway', () => {
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield { kind: 'section-complete' };
-      yield CANDIDATE_ON_THE_WIRE;
+      yield CANDIDATE_READY_ON_THE_WIRE;
     });
 
     const received = await collect(
@@ -359,7 +353,7 @@ describe('draft gateway', () => {
         revision: 2,
         baseRevision: 2,
       };
-      yield CANDIDATE_ON_THE_WIRE;
+      yield CANDIDATE_READY_ON_THE_WIRE;
     });
 
     const received = await collect(
@@ -375,9 +369,10 @@ describe('draft gateway', () => {
     expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(ZodError);
   });
 
-  it('ends with failed when a candidate arrives without a payload', async () => {
+  it('ends with failed when a candidate revision arrives without a payload', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { snapshot: _dropped, ...withoutSnapshot } = CANDIDATE_ON_THE_WIRE;
+    const { snapshot: _dropped, ...withoutSnapshot } =
+      CANDIDATE_REVISION_ON_THE_WIRE;
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield withoutSnapshot;
@@ -489,7 +484,7 @@ describe('draft gateway', () => {
       yield PLANNED_ON_THE_WIRE;
       yield CANDIDATE_REVISION_ON_THE_WIRE;
       yield { kind: 'section-started', sectionId: 's1', ordinal: 0 };
-      yield CANDIDATE_ON_THE_WIRE;
+      yield CANDIDATE_READY_ON_THE_WIRE;
     });
 
     const received = await collect(
@@ -503,7 +498,7 @@ describe('draft gateway', () => {
     expect(received.map((event) => event.kind)).toEqual([
       'planned',
       'candidate-revision',
-      'candidate',
+      'candidate-ready',
     ]);
   });
 });
@@ -519,8 +514,12 @@ describe('draft view event schema', () => {
   });
 
   it('accepts a candidate payload that is null but not one that is absent', () => {
-    const withNullSnapshot = { ...CANDIDATE_ON_THE_WIRE, snapshot: null };
-    const { snapshot: _dropped, ...withoutSnapshot } = CANDIDATE_ON_THE_WIRE;
+    const withNullSnapshot = {
+      ...CANDIDATE_REVISION_ON_THE_WIRE,
+      snapshot: null,
+    };
+    const { snapshot: _dropped, ...withoutSnapshot } =
+      CANDIDATE_REVISION_ON_THE_WIRE;
 
     expect(DraftViewEventSchema.safeParse(withNullSnapshot).success).toBe(true);
     expect(DraftViewEventSchema.safeParse(withoutSnapshot).success).toBe(false);
@@ -530,6 +529,20 @@ describe('draft view event schema', () => {
     const parsed = DraftViewEventSchema.parse(CANDIDATE_REVISION_ON_THE_WIRE);
 
     expect('serverOnlyTraceId' in parsed).toBe(false);
+  });
+
+  it('requires payload identity on revisions and terminal readiness', () => {
+    const { revisionDigest: _revisionDigest, ...revisionWithoutDigest } =
+      CANDIDATE_REVISION_ON_THE_WIRE;
+    const { revisionDigest: _readyDigest, ...readyWithoutDigest } =
+      CANDIDATE_READY_ON_THE_WIRE;
+
+    expect(DraftViewEventSchema.safeParse(revisionWithoutDigest).success).toBe(
+      false,
+    );
+    expect(DraftViewEventSchema.safeParse(readyWithoutDigest).success).toBe(
+      false,
+    );
   });
 
   it('accepts every positive revision with a smaller or null base revision', () => {

@@ -183,15 +183,33 @@ export async function applyDraftCandidate(input: {
   readonly candidate: DraftCandidatePayloadV1;
   readonly placement: DraftSlotPlacementV1;
   readonly preparedResources: PreparedCandidateResourcesV1;
+  readonly expectedRevision: string;
 }): Promise<readonly string[]> {
   // Parsing, resource materialization and placement all refuse before the first write. Resource-dependent
   // candidate validation has to see the binary entries on the document, so resource staging and
   // execution share one outer atomic below; its workspace-owned compensation restores the caches
   // if any later validation or target write fails.
   const prepared = prepareDraftCandidate(input);
+  return applyPreparedDraftCandidate({
+    doc: input.doc,
+    page: input.page,
+    preparedCandidate: prepared,
+    expectedRevision: input.expectedRevision,
+  });
+}
+
+/** Commit the exact placed resource context that produced the installed preview. */
+export async function applyPreparedDraftCandidate(input: {
+  readonly doc: WorkspaceDoc;
+  readonly page: WorkspacePage;
+  readonly preparedCandidate: PreparedDraftCandidateV1;
+  readonly expectedRevision: string;
+}): Promise<readonly string[]> {
+  const prepared = input.preparedCandidate;
   return atomicWithPreparedCandidateResources(
     input.doc,
     'Apply draft candidate',
+    input.expectedRevision,
     prepared.resources.resources,
     async () => {
       // The executor's WorkspaceActionRunner reenters the outer atomic. It therefore contributes

@@ -1,10 +1,20 @@
+import { fc, it as propertyIt } from '@fast-check/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Bounds } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createCandidateResourceManifest } from '@repo/engine/serialization';
-import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
+import {
+  createCandidateResourceManifest,
+  prepareCandidateRevisionPayload,
+} from '@repo/engine/serialization';
+import {
+  createPreparedCandidateImmutableResourceContext,
+  createPreparedCandidateResourceStore,
+  disposePreparedCandidateResourceStore,
+  type WorkspaceDoc,
+  type WorkspacePage,
+} from '@repo/workspace';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   buildSlotNodes,
@@ -12,11 +22,13 @@ import {
   createCandidateResourcePreparer,
   createLocalSceneDraftProjection,
   type CandidateRevisionV1,
+  type CandidateReadyV1,
   type PreparedCandidateResourcesV1,
   type DraftProjectionV1,
   type DraftSlotSpecV1,
   type DraftViewEventV1,
 } from '@/features/live-draft';
+import { prepareDraftCandidate } from '@/features/live-draft/applyDraftCandidate';
 import {
   createLiveDraftRun,
   type LiveDraftDependenciesV1,
@@ -55,11 +67,15 @@ const projectionResourcePreparer = createCandidateResourcePreparer({
 });
 
 function disposablePreparedResources(): PreparedCandidateResourcesV1 {
+  const store = createPreparedCandidateResourceStore();
   return {
     manifestHash: 'sha256:test',
-    materialize: () => {
-      throw new Error('The projection test double does not materialize');
-    },
+    materialize: (snapshot) =>
+      createPreparedCandidateImmutableResourceContext({
+        snapshot,
+        manifest: EMPTY_RESOURCE_BUNDLE,
+        store,
+      }),
     metrics: () => ({
       residencyLoads: 0,
       resolutions: 0,
@@ -71,7 +87,7 @@ function disposablePreparedResources(): PreparedCandidateResourcesV1 {
       disposed: false,
     }),
     subscribeInvalidated: () => () => {},
-    dispose: vi.fn(),
+    dispose: vi.fn(() => disposePreparedCandidateResourceStore(store)),
   };
 }
 
@@ -202,15 +218,6 @@ const sectionComplete = (sectionId: string): DraftViewEventV1 => ({
   sectionId,
 });
 
-const CANDIDATE: LiveDraftCandidateV1 = {
-  kind: 'candidate',
-  candidateId: 'cand-1',
-  rootIds: ['streamed-root'],
-  operations: [{ kind: 'insertNode' }],
-  snapshot: { schemaVersion: 4 },
-  resources: { schemaVersion: 1 },
-};
-
 const sourceHash = (digit: string) => `sha256:${digit.repeat(64)}`;
 
 const revision = ({
@@ -218,63 +225,94 @@ const revision = ({
   runId = 'run-1',
   candidateId = 'cand-1',
   source = sourceHash(String(number)),
+  digest,
 }: Readonly<{
   revision: number;
   runId?: string;
   candidateId?: string;
   source?: string;
-}>): CandidateRevisionV1 => ({
-  kind: 'candidate-revision',
-  runId,
-  candidateId,
-  revision: number,
-  baseRevision: number === 1 ? null : number - 1,
-  sourceHash: source,
-  rootIds: [`revision-${number}-root`],
-  operations: [{ kind: 'insertNode', revision: number }],
-  snapshot: { schemaVersion: 4, revision: number },
-  resources: { schemaVersion: 1 },
-  diagnostics: [],
-});
+  digest?: string;
+}>): CandidateRevisionV1 => {
+  const prepared = prepareCandidateRevisionPayload({
+    rootIds: [],
+    operations: [],
+    snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
+    resources: EMPTY_RESOURCE_BUNDLE,
+  });
+  return Object.freeze({
+    kind: 'candidate-revision',
+    runId,
+    candidateId,
+    revision: number,
+    baseRevision: number === 1 ? null : number - 1,
+    sourceHash: source,
+    revisionDigest: digest ?? prepared.revisionDigest,
+    ...prepared.payload,
+    diagnostics: [],
+  });
+};
 
-const projectableRevision = (): CandidateRevisionV1 => ({
-  kind: 'candidate-revision',
-  runId: 'run-1',
-  candidateId: 'cand-1',
-  revision: 1,
-  baseRevision: null,
-  sourceHash: sourceHash('1'),
-  rootIds: ['draft:root'],
-  operations: [
-    {
-      kind: 'insertNode',
-      node: {
-        id: 'draft:root',
-        type: 'frame',
-        name: 'Draft root',
-        parentId: null,
-        components: {
-          transform: {
-            x: 0,
-            y: 0,
-            width: 320,
-            height: 240,
-            rotation: 0,
-          },
-          appearance: {
-            opacity: 1,
-            visible: true,
-            locked: false,
-            blendMode: 'normal',
+const projectableRevision = (): CandidateRevisionV1 => {
+  const prepared = prepareCandidateRevisionPayload({
+    rootIds: ['draft:root'],
+    operations: [
+      {
+        kind: 'insertNode',
+        node: {
+          id: 'draft:root',
+          type: 'frame',
+          name: 'Draft root',
+          parentId: null,
+          components: {
+            transform: {
+              x: 0,
+              y: 0,
+              width: 320,
+              height: 240,
+              rotation: 0,
+            },
+            appearance: {
+              opacity: 1,
+              visible: true,
+              locked: false,
+              blendMode: 'normal',
+            },
           },
         },
       },
-    },
-  ],
-  snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
-  resources: EMPTY_RESOURCE_BUNDLE,
-  diagnostics: [],
+    ],
+    snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
+    resources: EMPTY_RESOURCE_BUNDLE,
+  });
+  return {
+    kind: 'candidate-revision',
+    runId: 'run-1',
+    candidateId: 'cand-1',
+    revision: 1,
+    baseRevision: null,
+    sourceHash: sourceHash('1'),
+    revisionDigest: prepared.revisionDigest,
+    ...prepared.payload,
+    diagnostics: [],
+  };
+};
+
+const terminalFrom = (revision: CandidateRevisionV1): CandidateReadyV1 => ({
+  kind: 'candidate-ready',
+  runId: revision.runId,
+  candidateId: revision.candidateId,
+  revision: revision.revision,
+  revisionDigest: revision.revisionDigest,
 });
+
+const projectionFrom = (revision: CandidateRevisionV1) => ({
+  runId: revision.runId,
+  candidateId: revision.candidateId,
+  revision: revision.revision,
+  revisionDigest: revision.revisionDigest,
+});
+
+const CANDIDATE = terminalFrom(revision({ revision: 1 }));
 
 const candidateFrom = (
   projected: CandidateRevisionV1,
@@ -355,14 +393,24 @@ async function createHarness(
   let projectedRevision: CandidateRevisionV1 | null = null;
   const projection = {
     show: vi.fn(
-      async ({ revision: next }: Parameters<DraftProjectionV1['show']>[0]) => {
+      async ({
+        revision: next,
+        placement,
+      }: Parameters<DraftProjectionV1['show']>[0]) => {
         projectedRevision = next;
+        const preparedResources = disposablePreparedResources();
         return {
           bounds: { x: 0, y: 0, width: 960, height: 640 },
           rootIds: next.rootIds,
           target: { doc, page: doc.getPages()[0]! },
           lease: alwaysValidLease(),
-          preparedResources: disposablePreparedResources(),
+          preparedResources,
+          preparedCandidate: prepareDraftCandidate({
+            candidate: next,
+            placement,
+            preparedResources,
+          }),
+          documentRevision: doc.getRevision(),
         };
       },
     ),
@@ -562,10 +610,10 @@ describe('useLiveDraft run', () => {
     );
   });
 
-  it('projects only newer revisions owned by the active server run', async () => {
+  it('projects only contiguous newer revisions and ignores stale ones', async () => {
     const harness = await createHarness();
     const first = revision({ revision: 1 });
-    const newest = revision({ revision: 3 });
+    const newest = revision({ revision: 2 });
 
     harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(planned(['s1', 'Hero']));
@@ -574,36 +622,144 @@ describe('useLiveDraft run', () => {
 
     harness.channel.push(first);
     await settle();
-    expect(harness.getProjectedRevision()).toBe(first);
+    expect(harness.getProjectedRevision()).toEqual(first);
     // The first complete canvas revision replaces the speculative slot frames.
     expect(harness.localScene.size().ghosts).toBe(0);
 
     harness.channel.push(newest);
     await settle();
-    expect(harness.getProjectedRevision()).toBe(newest);
+    expect(harness.getProjectedRevision()).toEqual(newest);
 
-    harness.channel.push(revision({ revision: 2 }));
-    harness.channel.push(revision({ revision: 4, runId: 'another-run' }));
+    harness.channel.push(first);
     await settle();
 
     expect(
       harness.projection.show.mock.calls.map(([input]) => input.revision),
     ).toEqual([first, newest]);
-    expect(harness.getProjectedRevision()).toBe(newest);
+    expect(harness.getProjectedRevision()).toEqual(newest);
   });
 
-  it('ignores a newer revision whose source was already projected', async () => {
+  it('fails closed on a revision gap', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = await createHarness();
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(revision({ revision: 1 }));
+    await settle();
+    harness.channel.push(revision({ revision: 3 }));
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.projection.show).toHaveBeenCalledOnce();
+    expect(harness.projection.clear).toHaveBeenCalledOnce();
+  });
+
+  it('fails closed when the same revision is claimed with a different digest', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const harness = await createHarness();
     const first = revision({ revision: 1 });
 
     harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(first);
     await settle();
-    harness.channel.push(revision({ revision: 2, source: first.sourceHash }));
+    harness.channel.push({
+      ...first,
+      revisionDigest: `sha256:${'e'.repeat(64)}`,
+    });
     await settle();
 
-    expect(harness.projection.show).toHaveBeenCalledTimes(1);
-    expect(harness.getProjectedRevision()).toBe(first);
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.projection.show).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a claimed digest that does not match the received payload before projection', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = await createHarness();
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(
+      revision({ revision: 1, digest: `sha256:${'e'.repeat(64)}` }),
+    );
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.projection.show).not.toHaveBeenCalled();
+  });
+
+  it('projects a newer revision even when sourceHash is unchanged', async () => {
+    const harness = await createHarness();
+    const first = revision({ revision: 1 });
+    const second = revision({ revision: 2, source: first.sourceHash });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(first);
+    await settle();
+    harness.channel.push(second);
+    await settle();
+
+    expect(harness.projection.show).toHaveBeenCalledTimes(2);
+    expect(harness.getProjectedRevision()).toEqual(second);
+  });
+
+  it('treats the same revision identity as idempotent without replacing its owned payload', async () => {
+    const harness = await createHarness();
+    const first = revision({ revision: 1 });
+    const conflictingTransportObject = {
+      ...first,
+      rootIds: ['caller-owned-mutation'],
+    };
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(first);
+    await settle();
+    harness.channel.push(conflictingTransportObject);
+    await settle();
+    harness.channel.push(terminalFrom(first));
+    await settle();
+
+    expect(harness.projection.show).toHaveBeenCalledOnce();
+    expect(harness.run.getState()).toEqual({
+      kind: 'ready',
+      candidate: candidateFrom(first),
+      projection: projectionFrom(first),
+      committing: false,
+    });
+  });
+
+  it('keeps an owned Ready proof when the caller mutates its payload after projection', async () => {
+    const harness = await createHarness();
+    const baseline = projectableRevision();
+    const callerOwnedRootIds = [...baseline.rootIds];
+    const prepared = prepareCandidateRevisionPayload({
+      rootIds: callerOwnedRootIds,
+      operations: baseline.operations,
+      snapshot: baseline.snapshot,
+      resources: baseline.resources,
+    });
+    const sourceEvent: CandidateRevisionV1 = {
+      ...baseline,
+      rootIds: callerOwnedRootIds,
+      revisionDigest: prepared.revisionDigest,
+    };
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(sourceEvent);
+    await settle();
+    callerOwnedRootIds[0] = 'caller:mutated';
+    harness.channel.push(terminalFrom(sourceEvent));
+    await settle();
+
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      candidate: { rootIds: ['draft:root'] },
+    });
+    harness.run.finish();
+    await settle();
+    const projectedResult =
+      await harness.projection.show.mock.results[0]!.value;
+    expect(harness.applyCandidate.mock.calls[0]![0].preparedCandidate).toBe(
+      projectedResult.preparedCandidate,
+    );
   });
 
   it('binds every accepted revision to the first candidate identity', async () => {
@@ -619,64 +775,276 @@ describe('useLiveDraft run', () => {
     await settle();
 
     expect(harness.projection.show).toHaveBeenCalledTimes(1);
-    expect(harness.getProjectedRevision()).toBe(first);
+    expect(harness.getProjectedRevision()).toBeNull();
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
   });
 
-  it('commits the last-known-good revision when a newer projection fails', async () => {
+  it.each(['latest', 'older'] as const)(
+    'rejects the %s terminal after the newest received projection fails',
+    async (terminal) => {
+      const failure = new Error('revision materialization failed');
+      const target: {
+        current?: Readonly<{ doc: WorkspaceDoc; page: WorkspacePage }>;
+      } = {};
+      const show = vi.fn(
+        async ({
+          revision: next,
+          placement,
+        }: Parameters<DraftProjectionV1['show']>[0]) => {
+          if (next.revision === 4) throw failure;
+          const preparedResources = disposablePreparedResources();
+          return {
+            bounds: { x: 0, y: 0, width: 960, height: 640 },
+            rootIds: next.rootIds,
+            target: target.current!,
+            lease: alwaysValidLease(),
+            preparedResources,
+            preparedCandidate: prepareDraftCandidate({
+              candidate: next,
+              placement,
+              preparedResources,
+            }),
+            documentRevision: target.current!.doc.getRevision(),
+          };
+        },
+      );
+      const clear = vi.fn();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const harness = await createHarness({ projection: { show, clear } });
+      target.current = { doc: harness.doc, page: harness.doc.getPages()[0]! };
+      const revisions = [1, 2, 3, 4].map((number) =>
+        revision({ revision: number }),
+      );
+
+      harness.run.start('a pricing page', 'claude-sonnet');
+      for (const next of revisions) {
+        harness.channel.push(next);
+        await settle();
+      }
+
+      expect(show).toHaveBeenCalledTimes(4);
+      expect(clear).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        'Draft revision could not be projected',
+        failure,
+      );
+
+      harness.channel.push(
+        terminalFrom(terminal === 'latest' ? revisions[3]! : revisions[2]!),
+      );
+      await settle();
+      expect(harness.run.getState()).toEqual({ kind: 'failed' });
+
+      harness.run.finish();
+      await settle();
+
+      expect(harness.applyCandidate).not.toHaveBeenCalled();
+      expect(harness.graph.getAllNodes().size).toBe(0);
+    },
+  );
+
+  it('recovers after a generic projection failure only when a later contiguous revision installs', async () => {
     const failure = new Error('revision materialization failed');
     const target: {
       current?: Readonly<{ doc: WorkspaceDoc; page: WorkspacePage }>;
     } = {};
     const show = vi.fn(
-      async ({ revision: next }: Parameters<DraftProjectionV1['show']>[0]) => {
+      async ({
+        revision: next,
+        placement,
+      }: Parameters<DraftProjectionV1['show']>[0]) => {
         if (next.revision === 4) throw failure;
+        const preparedResources = disposablePreparedResources();
         return {
           bounds: { x: 0, y: 0, width: 960, height: 640 },
           rootIds: next.rootIds,
           target: target.current!,
           lease: alwaysValidLease(),
-          preparedResources: disposablePreparedResources(),
+          preparedResources,
+          preparedCandidate: prepareDraftCandidate({
+            candidate: next,
+            placement,
+            preparedResources,
+          }),
+          documentRevision: target.current!.doc.getRevision(),
         };
       },
     );
-    const clear = vi.fn();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const harness = await createHarness({ projection: { show, clear } });
+    const harness = await createHarness({
+      projection: { show, clear: vi.fn() },
+    });
     target.current = { doc: harness.doc, page: harness.doc.getPages()[0]! };
-    const newest = revision({ revision: 3 });
+    const revisions = [1, 2, 3, 4, 5].map((number) =>
+      revision({ revision: number }),
+    );
 
     harness.run.start('a pricing page', 'claude-sonnet');
-    harness.channel.push(newest);
-    await settle();
-    harness.channel.push(revision({ revision: 4 }));
+    for (const next of revisions) {
+      harness.channel.push(next);
+      await settle();
+    }
+    harness.channel.push(terminalFrom(revisions[4]!));
     await settle();
 
-    expect(show).toHaveBeenCalledTimes(2);
-    expect(clear).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(
       'Draft revision could not be projected',
       failure,
     );
-
-    harness.channel.push(CANDIDATE);
-    await settle();
     expect(harness.run.getState()).toEqual({
       kind: 'ready',
-      candidate: candidateFrom(newest),
-      projection: {
-        runId: 'run-1',
-        revision: 3,
-        sourceHash: newest.sourceHash,
-      },
+      candidate: candidateFrom(revisions[4]!),
+      projection: projectionFrom(revisions[4]!),
       committing: false,
     });
-
-    harness.run.finish();
-    await settle();
-
-    expect(harness.applyCandidate).toHaveBeenCalledOnce();
-    expect(harness.applyCandidate.mock.calls[0]![0].candidate).toBe(newest);
   });
+
+  it('authorizes Ready for exactly one of 128 terminal and projection authority combinations', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = await createHarness();
+    const page = harness.doc.getPages()[0]!;
+    let combinations = 0;
+    let accepted = 0;
+
+    for (const runMatches of [false, true])
+      for (const candidateMatches of [false, true])
+        for (const revisionMatches of [false, true])
+          for (const digestMatches of [false, true])
+            for (const leaseValid of [false, true])
+              for (const targetMatches of [false, true])
+                for (const documentRevisionMatches of [false, true]) {
+                  combinations += 1;
+                  const channel = createEventChannel();
+                  const projected = revision({ revision: 1 });
+                  const run = createLiveDraftRun({
+                    gateway: {
+                      generate: (_prompt, _model, signal) =>
+                        channel.iterate(signal),
+                    },
+                    getLocalScene: () => harness.localScene,
+                    getCommitTarget: () =>
+                      targetMatches ? { doc: harness.doc, page } : null,
+                    getSlotPlacement: () => PLACEMENT,
+                    projection: {
+                      show: async ({ revision: next, placement }) => {
+                        const preparedResources = disposablePreparedResources();
+                        return {
+                          bounds: { x: 0, y: 0, width: 1, height: 1 },
+                          rootIds: next.rootIds,
+                          target: { doc: harness.doc, page },
+                          lease: {
+                            isValid: () => leaseValid,
+                            subscribeInvalidated: () => () => {},
+                          },
+                          preparedResources,
+                          preparedCandidate: prepareDraftCandidate({
+                            candidate: next,
+                            placement,
+                            preparedResources,
+                          }),
+                          documentRevision: documentRevisionMatches
+                            ? harness.doc.getRevision()
+                            : `yjs-state:${'0'.repeat(64)}`,
+                        };
+                      },
+                      clear: () => {},
+                    },
+                    applyCandidate: vi.fn(async () => []),
+                    select: () => {},
+                    focus: () => {},
+                    focusBounds: () => {},
+                  });
+                  run.start('authority matrix', 'claude-sonnet');
+                  channel.push(projected);
+                  await settle();
+                  channel.push({
+                    ...terminalFrom(projected),
+                    runId: runMatches ? projected.runId : 'other-run',
+                    candidateId: candidateMatches
+                      ? projected.candidateId
+                      : 'other-candidate',
+                    revision: revisionMatches ? projected.revision : 2,
+                    revisionDigest: digestMatches
+                      ? projected.revisionDigest
+                      : `sha256:${'f'.repeat(64)}`,
+                  });
+                  await settle();
+
+                  if (run.getState().kind === 'ready') accepted += 1;
+                  run.cancel();
+                }
+
+    expect(combinations).toBe(128);
+    expect(accepted).toBe(1);
+  });
+
+  propertyIt.prop(
+    [
+      fc.array(fc.boolean(), { minLength: 1, maxLength: 6 }),
+      fc.nat({ max: 5 }),
+    ],
+    { numRuns: 40 },
+  )(
+    'never authorizes an earlier revision after a later revision was received',
+    async (projectionOutcomes, terminalOffset) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const target: {
+        current?: Readonly<{ doc: WorkspaceDoc; page: WorkspacePage }>;
+      } = {};
+      const show = vi.fn(
+        async ({
+          revision: next,
+          placement,
+        }: Parameters<DraftProjectionV1['show']>[0]) => {
+          if (!projectionOutcomes[next.revision - 1]) {
+            throw new Error(`projection ${next.revision} failed`);
+          }
+          const preparedResources = disposablePreparedResources();
+          return {
+            bounds: { x: 0, y: 0, width: 1, height: 1 },
+            rootIds: next.rootIds,
+            target: target.current!,
+            lease: alwaysValidLease(),
+            preparedResources,
+            preparedCandidate: prepareDraftCandidate({
+              candidate: next,
+              placement,
+              preparedResources,
+            }),
+            documentRevision: target.current!.doc.getRevision(),
+          };
+        },
+      );
+      const harness = await createHarness({
+        projection: { show, clear: vi.fn() },
+      });
+      target.current = { doc: harness.doc, page: harness.doc.getPages()[0]! };
+      try {
+        const revisions = projectionOutcomes.map((_outcome, index) =>
+          revision({ revision: index + 1 }),
+        );
+        harness.run.start('sequence property', 'claude-sonnet');
+        for (const next of revisions) {
+          harness.channel.push(next);
+          await settle();
+        }
+        const terminalIndex = Math.min(terminalOffset, revisions.length - 1);
+        harness.channel.push(terminalFrom(revisions[terminalIndex]!));
+        await settle();
+
+        const exactLatestProjected =
+          terminalIndex === revisions.length - 1 &&
+          projectionOutcomes[projectionOutcomes.length - 1] === true;
+        expect(harness.run.getState().kind === 'ready').toBe(
+          exactLatestProjected,
+        );
+        expect(harness.applyCandidate).not.toHaveBeenCalled();
+      } finally {
+        await harness.dispose();
+        harnesses = harnesses.filter((candidate) => candidate !== harness);
+      }
+    },
+  );
 
   it('fails and clears an older projection when a newer resource preparation is rejected', async () => {
     const preparedResources = disposablePreparedResources();
@@ -684,7 +1052,10 @@ describe('useLiveDraft run', () => {
       current?: Readonly<{ doc: WorkspaceDoc; page: WorkspacePage }>;
     } = {};
     const show = vi.fn(
-      async ({ revision: next }: Parameters<DraftProjectionV1['show']>[0]) => {
+      async ({
+        revision: next,
+        placement,
+      }: Parameters<DraftProjectionV1['show']>[0]) => {
         if (next.revision === 2) {
           throw new CandidateResourcePreparationError('binary-digest-mismatch');
         }
@@ -694,6 +1065,12 @@ describe('useLiveDraft run', () => {
           target: target.current!,
           lease: alwaysValidLease(),
           preparedResources,
+          preparedCandidate: prepareDraftCandidate({
+            candidate: next,
+            placement,
+            preparedResources,
+          }),
+          documentRevision: target.current!.doc.getRevision(),
         };
       },
     );
@@ -728,12 +1105,19 @@ describe('useLiveDraft run', () => {
 
     expect(show).toHaveBeenCalledTimes(1);
     harness.run.cancel();
+    const preparedResources = disposablePreparedResources();
     pending.resolve({
       bounds: { x: 0, y: 0, width: 960, height: 640 },
       rootIds: first.rootIds,
       target: { doc: harness.doc, page: harness.doc.getPages()[0]! },
       lease: alwaysValidLease(),
-      preparedResources: disposablePreparedResources(),
+      preparedResources,
+      preparedCandidate: prepareDraftCandidate({
+        candidate: first,
+        placement: PLACEMENT,
+        preparedResources,
+      }),
+      documentRevision: harness.doc.getRevision(),
     });
     await settle();
 
@@ -756,15 +1140,28 @@ describe('useLiveDraft run', () => {
     expect(harness.run.getState()).toEqual({
       kind: 'ready',
       candidate: candidateFrom(projected),
-      projection: {
-        runId: 'run-1',
-        revision: 1,
-        sourceHash: projected.sourceHash,
-      },
+      projection: projectionFrom(projected),
       committing: false,
     });
     expect(harness.applyCandidate).not.toHaveBeenCalled();
-    expect(harness.getProjectedRevision()).toBe(projected);
+    expect(harness.getProjectedRevision()).toEqual(projected);
+  });
+
+  it('stops consuming deterministically after the terminal event', async () => {
+    const harness = await createHarness();
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(projected);
+    await settle();
+    harness.channel.push(terminalFrom(projected));
+    await settle();
+    harness.channel.push({ kind: 'failed' });
+    harness.channel.push(revision({ revision: 2 }));
+    await settle();
+
+    expect(harness.run.getState().kind).toBe('ready');
+    expect(harness.projection.show).toHaveBeenCalledOnce();
   });
 
   it('invalidates a projected page-A revision when the overlay rebinds before terminal completion', async () => {
@@ -791,11 +1188,12 @@ describe('useLiveDraft run', () => {
 
   it('removes ready and Keep authority when page A is rebound to page B', async () => {
     const harness = await createTargetLifecycleHarness();
+    const projected = projectableRevision();
 
     harness.run.start('a pricing page', 'claude-sonnet');
-    harness.channel.push(projectableRevision());
+    harness.channel.push(projected);
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
-    harness.channel.push(CANDIDATE);
+    harness.channel.push(terminalFrom(projected));
     await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
 
     harness.switchToPageB();
@@ -812,11 +1210,12 @@ describe('useLiveDraft run', () => {
 
   it('removes ready and Keep authority when the overlay generation is globally reset', async () => {
     const harness = await createTargetLifecycleHarness();
+    const projected = projectableRevision();
 
     harness.run.start('a pricing page', 'claude-sonnet');
-    harness.channel.push(projectableRevision());
+    harness.channel.push(projected);
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
-    harness.channel.push(CANDIDATE);
+    harness.channel.push(terminalFrom(projected));
     await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
 
     harness.localScene.clearAll();
@@ -837,11 +1236,12 @@ describe('useLiveDraft run', () => {
     const harness = await createTargetLifecycleHarness({
       onApply: (_input, switchToPageB) => switchToPageB(),
     });
+    const projected = projectableRevision();
 
     harness.run.start('a pricing page', 'claude-sonnet');
-    harness.channel.push(projectableRevision());
+    harness.channel.push(projected);
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
-    harness.channel.push(CANDIDATE);
+    harness.channel.push(terminalFrom(projected));
     await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
 
     harness.run.finish();
@@ -864,11 +1264,12 @@ describe('useLiveDraft run', () => {
 
   it('keeps applying to page A while its exact projection target remains valid', async () => {
     const harness = await createTargetLifecycleHarness();
+    const projected = projectableRevision();
 
     harness.run.start('a pricing page', 'claude-sonnet');
-    harness.channel.push(projectableRevision());
+    harness.channel.push(projected);
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
-    harness.channel.push(CANDIDATE);
+    harness.channel.push(terminalFrom(projected));
     await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
 
     harness.run.finish();
@@ -887,11 +1288,12 @@ describe('useLiveDraft run', () => {
 
   it('fails closed at finish when the current page changed without an invalidation notification', async () => {
     const harness = await createTargetLifecycleHarness();
+    const projected = projectableRevision();
 
     harness.run.start('a pricing page', 'claude-sonnet');
-    harness.channel.push(projectableRevision());
+    harness.channel.push(projected);
     await vi.waitFor(() => expect(harness.localScene.size().ghosts).toBe(1));
-    harness.channel.push(CANDIDATE);
+    harness.channel.push(terminalFrom(projected));
     await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
 
     harness.changeCommitTargetToPageBWithoutNotification();
@@ -947,12 +1349,12 @@ describe('useLiveDraft run', () => {
 
     harness.channel.push(projected);
     await settle();
-    expect(harness.getProjectedRevision()).toBe(projected);
+    expect(harness.getProjectedRevision()).toEqual(projected);
 
     harness.channel.push(CANDIDATE);
     await settle();
     expect(harness.trace).toEqual(['focusBounds', 'focusBounds']);
-    expect(harness.getProjectedRevision()).toBe(projected);
+    expect(harness.getProjectedRevision()).toEqual(projected);
 
     harness.run.finish();
     await settle();
@@ -984,14 +1386,13 @@ describe('useLiveDraft run', () => {
     await settle();
 
     expect(harness.applyCandidate).toHaveBeenCalledTimes(1);
+    const projectedResult =
+      await harness.projection.show.mock.results[0]!.value;
     expect(harness.applyCandidate.mock.calls[0]![0]).toEqual({
       doc: harness.doc,
       page: harness.doc.getPages()[0]!,
-      candidate: projected,
-      placement: PLACEMENT,
-      preparedResources: expect.objectContaining({
-        manifestHash: 'sha256:test',
-      }),
+      preparedCandidate: projectedResult.preparedCandidate,
+      expectedRevision: projectedResult.documentRevision,
     });
     // The kept roots are the APPLIER's answer, not the ids the stream announced: what landed in the
     // document is the only thing the surface may claim was kept.
@@ -1143,6 +1544,7 @@ describe('useLiveDraft run', () => {
         async ({
           revision: next,
           signal,
+          placement,
         }: Parameters<DraftProjectionV1['show']>[0]) => {
           signal.addEventListener(
             'abort',
@@ -1167,6 +1569,12 @@ describe('useLiveDraft run', () => {
               },
             },
             preparedResources,
+            preparedCandidate: prepareDraftCandidate({
+              candidate: next,
+              placement,
+              preparedResources,
+            }),
+            documentRevision: target.current!.doc.getRevision(),
           };
         },
       ),
@@ -1223,7 +1631,7 @@ describe('useLiveDraft run', () => {
     await settle();
     expect(scheduler.schedule).toHaveBeenCalledOnce();
 
-    harness.channel.push(candidateFrom(recovery));
+    harness.channel.push(terminalFrom(recovery));
     await settle();
     expect(harness.run.getState().kind).toBe('ready');
     expect(scheduler.pending()).toBe(0);
@@ -1300,7 +1708,7 @@ describe('useLiveDraft run', () => {
     harness.run.start('a pricing page', 'claude-sonnet');
     harness.channel.push(projected);
     await settle();
-    harness.channel.push(candidateFrom(projected));
+    harness.channel.push(terminalFrom(projected));
     await settle();
     expect(harness.run.getState().kind).toBe('ready');
     published.length = 0;
@@ -1332,11 +1740,7 @@ describe('useLiveDraft run', () => {
     expect(harness.run.getState()).toEqual({
       kind: 'ready',
       candidate: candidateFrom(projected),
-      projection: {
-        runId: 'run-1',
-        revision: 1,
-        sourceHash: projected.sourceHash,
-      },
+      projection: projectionFrom(projected),
       committing: false,
     });
 
@@ -1347,11 +1751,7 @@ describe('useLiveDraft run', () => {
     expect(harness.run.getState()).toEqual({
       kind: 'ready',
       candidate: candidateFrom(projected),
-      projection: {
-        runId: 'run-1',
-        revision: 1,
-        sourceHash: projected.sourceHash,
-      },
+      projection: projectionFrom(projected),
       committing: true,
     });
 
@@ -1359,11 +1759,7 @@ describe('useLiveDraft run', () => {
     expect(harness.run.getState()).toEqual({
       kind: 'ready',
       candidate: candidateFrom(projected),
-      projection: {
-        runId: 'run-1',
-        revision: 1,
-        sourceHash: projected.sourceHash,
-      },
+      projection: projectionFrom(projected),
       committing: true,
     });
 
@@ -1456,11 +1852,7 @@ describe('useLiveDraft run', () => {
       {
         kind: 'ready',
         candidate: candidateFrom(projected),
-        projection: {
-          runId: 'run-1',
-          revision: 1,
-          sourceHash: projected.sourceHash,
-        },
+        projection: projectionFrom(projected),
         committing: false,
       },
     ]);
@@ -1475,21 +1867,13 @@ describe('useLiveDraft run', () => {
       {
         kind: 'ready',
         candidate: candidateFrom(projected),
-        projection: {
-          runId: 'run-1',
-          revision: 1,
-          sourceHash: projected.sourceHash,
-        },
+        projection: projectionFrom(projected),
         committing: false,
       },
       {
         kind: 'ready',
         candidate: candidateFrom(projected),
-        projection: {
-          runId: 'run-1',
-          revision: 1,
-          sourceHash: projected.sourceHash,
-        },
+        projection: projectionFrom(projected),
         committing: true,
       },
       { kind: 'kept', rootIds: ['applied-root'] },
@@ -1519,11 +1903,16 @@ describe('useLiveDraft run', () => {
     await settle();
 
     expect(harness.getSlotPlacement).toHaveBeenCalledTimes(1);
-    expect(harness.applyCandidate.mock.calls[0]![0].placement).toEqual({
+    expect(harness.projection.show.mock.calls[0]![0].placement).toEqual({
       x: 100,
       y: 0,
       width: 960,
     });
+    const projectedResult =
+      await harness.projection.show.mock.results[0]!.value;
+    expect(harness.applyCandidate.mock.calls[0]![0].preparedCandidate).toBe(
+      projectedResult.preparedCandidate,
+    );
   });
 
   it('focuses the whole slot column when the plan arrives', async () => {

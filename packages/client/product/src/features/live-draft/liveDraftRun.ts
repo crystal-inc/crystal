@@ -1,4 +1,8 @@
 import type { BaseNode } from '@repo/engine/nodes';
+import {
+  CandidateResourceManifestError,
+  prepareCandidateRevisionPayload,
+} from '@repo/engine/serialization';
 import type { Bounds } from '@repo/engine/geometry';
 import type {
   LocalSceneView,
@@ -8,8 +12,8 @@ import type {
 import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import type {
   CandidateRevisionV1,
+  CandidateReadyV1,
   DraftGatewayV1,
-  DraftViewEventV1,
 } from './contract';
 import type {
   DraftCommitTargetV1,
@@ -21,6 +25,7 @@ import {
   type CandidateResourceDeadlineSchedulerV1,
   type PreparedCandidateResourcesV1,
 } from './candidateResourcePreparer';
+import type { PreparedDraftCandidateV1 } from './applyDraftCandidate';
 import {
   buildSlotNodes,
   type DraftSlotPlacementV1,
@@ -40,15 +45,20 @@ import {
  * plain unit test with no renderer and no server.
  */
 
-export type LiveDraftCandidateV1 = Extract<
-  DraftViewEventV1,
-  { kind: 'candidate' }
->;
+export type LiveDraftCandidateV1 = Readonly<{
+  kind: 'candidate';
+  candidateId: string;
+  rootIds: readonly string[];
+  operations: unknown;
+  snapshot: unknown;
+  resources: unknown;
+}>;
 
 export type LiveDraftProjectedRevisionV1 = Readonly<{
   runId: string;
+  candidateId: string;
   revision: number;
-  sourceHash: string;
+  revisionDigest: string;
 }>;
 
 /**
@@ -97,9 +107,8 @@ export interface LiveDraftDependenciesV1 {
   readonly applyCandidate: (input: {
     readonly doc: WorkspaceDoc;
     readonly page: WorkspacePage;
-    readonly candidate: CandidateRevisionV1;
-    readonly placement: DraftSlotPlacementV1;
-    readonly preparedResources: PreparedCandidateResourcesV1;
+    readonly preparedCandidate: PreparedDraftCandidateV1;
+    readonly expectedRevision: string;
   }) => Promise<readonly string[]>;
   readonly select: (rootIds: readonly string[]) => void;
   readonly focus: (rootIds: readonly string[]) => void;
@@ -141,6 +150,22 @@ export class LiveDraftTerminalWaitError extends Error {
   }
 }
 
+export type LiveDraftRevisionProtocolErrorCode =
+  | 'invalid-revision-lineage'
+  | 'revision-identity-conflict'
+  | 'revision-digest-mismatch'
+  | 'terminal-revision-mismatch';
+
+export class LiveDraftRevisionProtocolError extends Error {
+  readonly code: LiveDraftRevisionProtocolErrorCode;
+
+  constructor(code: LiveDraftRevisionProtocolErrorCode) {
+    super(`Live draft revision protocol failed: ${code}`);
+    this.name = 'LiveDraftRevisionProtocolError';
+    this.code = code;
+  }
+}
+
 const defaultDeadlineScheduler: CandidateResourceDeadlineSchedulerV1 = {
   schedule(milliseconds, listener) {
     const timeout = setTimeout(listener, milliseconds);
@@ -151,19 +176,34 @@ const defaultDeadlineScheduler: CandidateResourceDeadlineSchedulerV1 = {
 const IDLE: LiveDraftStateV1 = Object.freeze({ kind: 'idle' });
 const FAILED: LiveDraftStateV1 = Object.freeze({ kind: 'failed' });
 
+interface DraftInstalledProjection {
+  readonly revision: CandidateRevisionV1;
+  readonly placement: DraftSlotPlacementV1;
+  readonly lease: DraftProjectionLeaseV1;
+  readonly target: DraftCommitTargetV1;
+  readonly preparedResources: PreparedCandidateResourcesV1;
+  readonly preparedCandidate: PreparedDraftCandidateV1;
+  readonly documentRevision: string;
+  readonly unsubscribeInvalidation: () => void;
+}
+
+interface DraftReadyProof extends DraftInstalledProjection {
+  readonly identity: Readonly<{
+    runId: string;
+    candidateId: string;
+    revision: number;
+    revisionDigest: string;
+  }>;
+}
+
 interface Session {
   readonly controller: AbortController;
   runId: string | null;
   candidateId: string | null;
-  /** The full payload that most recently installed successfully on the canvas. */
-  lastProjectedRevision: CandidateRevisionV1 | null;
-  projectionLease: DraftProjectionLeaseV1 | null;
-  projectionTarget: DraftCommitTargetV1 | null;
-  preparedResources: PreparedCandidateResourcesV1 | null;
-  unsubscribeProjectionInvalidation: (() => void) | null;
+  latestReceivedRevision: CandidateRevisionV1 | null;
+  installedProjection: DraftInstalledProjection | null;
+  readyProof: DraftReadyProof | null;
   cancelTerminalDeadline: (() => void) | null;
-  /** Completion evidence only; its authoring payload is never passed to the applier. */
-  terminalCandidate: LiveDraftCandidateV1 | null;
   /**
    * Set once the candidate has started landing in the document. A cancel after that point is
    * refused rather than honoured: the write is already under way and cannot be un-asked for, so
@@ -229,8 +269,9 @@ export function createLiveDraftRun(
   ): LiveDraftProjectedRevisionV1 =>
     Object.freeze({
       runId: revision.runId,
+      candidateId: revision.candidateId,
       revision: revision.revision,
-      sourceHash: revision.sourceHash,
+      revisionDigest: revision.revisionDigest,
     });
 
   const candidateFromRevision = (
@@ -259,33 +300,24 @@ export function createLiveDraftRun(
     }
   };
 
-  const hasProjectionAuthority = (session: Session): boolean => {
-    const lease = session.projectionLease;
-    const target = session.projectionTarget;
+  const hasProjectionAuthority = (
+    projection: DraftInstalledProjection,
+  ): boolean => {
     return (
-      lease !== null &&
-      target !== null &&
-      lease.isValid() &&
-      currentTargetMatches(target)
+      projection.lease.isValid() &&
+      currentTargetMatches(projection.target) &&
+      projection.target.doc.getRevision() === projection.documentRevision
     );
   };
 
   const publishReady = (session: Session): void => {
-    const terminal = session.terminalCandidate;
-    const revision = session.lastProjectedRevision;
-    if (
-      terminal === null ||
-      revision === null ||
-      terminal.candidateId !== revision.candidateId ||
-      !hasProjectionAuthority(session)
-    ) {
-      return;
-    }
+    const proof = session.readyProof;
+    if (proof === null || !hasProjectionAuthority(proof)) return;
     setState(
       Object.freeze({
         kind: 'ready' as const,
-        candidate: candidateFromRevision(revision),
-        projection: projectedRevisionFor(revision),
+        candidate: candidateFromRevision(proof.revision),
+        projection: projectedRevisionFor(proof.revision),
         committing: session.committing,
       }),
     );
@@ -307,14 +339,6 @@ export function createLiveDraftRun(
     }
   };
 
-  const detachProjectionAuthority = (session: Session): void => {
-    const unsubscribe = session.unsubscribeProjectionInvalidation;
-    session.unsubscribeProjectionInvalidation = null;
-    session.projectionLease = null;
-    session.projectionTarget = null;
-    if (unsubscribe !== null) safeCleanup(unsubscribe);
-  };
-
   const clearTerminalDeadline = (session: Session): void => {
     const cancel = session.cancelTerminalDeadline;
     session.cancelTerminalDeadline = null;
@@ -328,13 +352,13 @@ export function createLiveDraftRun(
     },
   ): void => {
     clearTerminalDeadline(session);
-    detachProjectionAuthority(session);
-    session.lastProjectedRevision = null;
-    const preparedResources = session.preparedResources;
-    if (options.disposeResources) {
-      session.preparedResources = null;
-      if (preparedResources !== null) {
-        safeCleanup(() => preparedResources.dispose());
+    const projection = session.installedProjection;
+    session.installedProjection = null;
+    session.readyProof = null;
+    if (projection !== null) {
+      safeCleanup(projection.unsubscribeInvalidation);
+      if (options.disposeResources) {
+        safeCleanup(() => projection.preparedResources.dispose());
       }
     }
     safeCleanup(clearSlots);
@@ -342,7 +366,9 @@ export function createLiveDraftRun(
   };
 
   const placementFor = (session: Session): DraftSlotPlacementV1 =>
-    (session.placement ??= dependencies.getSlotPlacement());
+    (session.placement ??= Object.freeze({
+      ...dependencies.getSlotPlacement(),
+    }));
 
   const project = (
     session: Session,
@@ -388,7 +414,7 @@ export function createLiveDraftRun(
   ): void => {
     if (
       session.cancelTerminalDeadline !== null ||
-      session.lastProjectedRevision === null ||
+      session.installedProjection === null ||
       !planReceived ||
       slots.some((slot) => !slot.complete)
     ) {
@@ -414,16 +440,9 @@ export function createLiveDraftRun(
 
   const keep = async (
     session: Session,
-    candidate: CandidateRevisionV1,
+    proof: DraftReadyProof,
   ): Promise<void> => {
-    const target = session.projectionTarget;
-    const preparedResources = session.preparedResources;
-    if (
-      target === null ||
-      preparedResources === null ||
-      session.projectionLease === null ||
-      !hasProjectionAuthority(session)
-    ) {
+    if (session.readyProof !== proof || !hasProjectionAuthority(proof)) {
       invalidateProjectionTarget(session);
       return;
     }
@@ -431,7 +450,7 @@ export function createLiveDraftRun(
     publishReady(session);
     // Re-read both sides at the final synchronous boundary. Nothing may re-resolve a page after
     // this point: the exact page paired with the installed pixels is passed to the atomic applier.
-    if (active !== session || !hasProjectionAuthority(session)) {
+    if (active !== session || !hasProjectionAuthority(proof)) {
       invalidateProjectionTarget(session);
       return;
     }
@@ -442,11 +461,10 @@ export function createLiveDraftRun(
     let rootIds: readonly string[];
     try {
       rootIds = await dependencies.applyCandidate({
-        doc: target.doc,
-        page: target.page,
-        candidate,
-        placement: placementFor(session),
-        preparedResources,
+        doc: proof.target.doc,
+        page: proof.target.page,
+        preparedCandidate: proof.preparedCandidate,
+        expectedRevision: proof.documentRevision,
       });
     } catch (error) {
       // The applier refuses a candidate for reasons only it can name — an unplaceable instance
@@ -459,10 +477,7 @@ export function createLiveDraftRun(
       fail(session);
       return;
     } finally {
-      if (session.preparedResources === preparedResources) {
-        session.preparedResources = null;
-        safeCleanup(() => preparedResources.dispose());
-      }
+      safeCleanup(() => proof.preparedResources.dispose());
     }
     // Only a `dispose` can have replaced the session by now — `cancel` is refused while committing.
     if (active !== session) return;
@@ -482,16 +497,87 @@ export function createLiveDraftRun(
   ): Promise<void> => {
     if (session.runId === null) session.runId = event.runId;
     if (session.candidateId === null) session.candidateId = event.candidateId;
-    if (event.runId !== session.runId) return;
-    if (event.candidateId !== session.candidateId) return;
-    const latest = session.lastProjectedRevision;
-    if (latest !== null && event.revision <= latest.revision) return;
-    if (latest !== null && event.sourceHash === latest.sourceHash) return;
+    if (
+      event.runId !== session.runId ||
+      event.candidateId !== session.candidateId
+    ) {
+      console.warn(
+        'Live draft received conflicting revision identity',
+        new LiveDraftRevisionProtocolError('revision-identity-conflict'),
+      );
+      fail(session);
+      return;
+    }
+    const latest = session.latestReceivedRevision;
+    if (latest === null) {
+      if (event.revision !== 1 || event.baseRevision !== null) {
+        console.warn(
+          'Live draft received invalid revision lineage',
+          new LiveDraftRevisionProtocolError('invalid-revision-lineage'),
+        );
+        fail(session);
+        return;
+      }
+    } else {
+      if (event.revision < latest.revision) return;
+      if (event.revision === latest.revision) {
+        // Revision identity is the idempotency key. A repeated claim cannot replace the owned,
+        // validated payload retained from the first event, even if the transport object differs.
+        if (event.revisionDigest === latest.revisionDigest) return;
+        console.warn(
+          'Live draft received conflicting revision identity',
+          new LiveDraftRevisionProtocolError('revision-identity-conflict'),
+        );
+        fail(session);
+        return;
+      }
+      if (
+        event.revision !== latest.revision + 1 ||
+        event.baseRevision !== latest.revision
+      ) {
+        console.warn(
+          'Live draft received invalid revision lineage',
+          new LiveDraftRevisionProtocolError('invalid-revision-lineage'),
+        );
+        fail(session);
+        return;
+      }
+    }
+
+    let owned: CandidateRevisionV1;
+    try {
+      const preparedPayload = prepareCandidateRevisionPayload(event);
+      if (preparedPayload.revisionDigest !== event.revisionDigest) {
+        throw new LiveDraftRevisionProtocolError('revision-digest-mismatch');
+      }
+      owned = Object.freeze({
+        ...event,
+        ...preparedPayload.payload,
+      });
+    } catch (error) {
+      if (error instanceof CandidateResourceManifestError) {
+        console.warn(
+          'Draft revision resources could not be prepared',
+          new CandidateResourcePreparationError(error.code),
+        );
+      } else {
+        console.warn(
+          'Live draft received an invalid revision payload',
+          error instanceof LiveDraftRevisionProtocolError
+            ? error
+            : new LiveDraftRevisionProtocolError('revision-digest-mismatch'),
+        );
+      }
+      fail(session);
+      return;
+    }
+    session.latestReceivedRevision = owned;
+    session.readyProof = null;
 
     let projected: Awaited<ReturnType<DraftProjectionV1['show']>>;
     try {
       projected = await dependencies.projection.show({
-        revision: event,
+        revision: owned,
         placement: placementFor(session),
         signal: session.controller.signal,
       });
@@ -509,8 +595,7 @@ export function createLiveDraftRun(
       safeCleanup(() => projected.preparedResources.dispose());
       return;
     }
-    const installed = session.lastProjectedRevision;
-    if (installed !== null && event.revision <= installed.revision) {
+    if (session.latestReceivedRevision !== owned) {
       safeCleanup(() => projected.preparedResources.dispose());
       return;
     }
@@ -520,10 +605,17 @@ export function createLiveDraftRun(
       invalidateProjectionTarget(session);
       return;
     }
+    let installed: DraftInstalledProjection | null = null;
+    let invalidatedDuringSubscribe = false;
     let unsubscribeInvalidation: () => void;
     try {
       unsubscribeInvalidation = projected.lease.subscribeInvalidated(() => {
-        if (active === session && session.projectionLease === projected.lease) {
+        if (installed === null) {
+          invalidatedDuringSubscribe = true;
+        } else if (
+          active === session &&
+          session.installedProjection === installed
+        ) {
           invalidateProjectionTarget(session);
         }
       });
@@ -532,28 +624,49 @@ export function createLiveDraftRun(
       invalidateProjectionTarget(session);
       return;
     }
-    detachProjectionAuthority(session);
-    session.projectionLease = projected.lease;
-    session.projectionTarget = projected.target;
-    session.unsubscribeProjectionInvalidation = unsubscribeInvalidation;
-    if (active !== session || !hasProjectionAuthority(session)) {
-      detachProjectionAuthority(session);
+    installed = Object.freeze({
+      revision: owned,
+      placement: placementFor(session),
+      lease: projected.lease,
+      target: projected.target,
+      preparedResources: projected.preparedResources,
+      preparedCandidate: projected.preparedCandidate,
+      documentRevision: projected.documentRevision,
+      unsubscribeInvalidation,
+    });
+    if (
+      invalidatedDuringSubscribe ||
+      active !== session ||
+      !hasProjectionAuthority(installed)
+    ) {
+      safeCleanup(unsubscribeInvalidation);
       safeCleanup(() => projected.preparedResources.dispose());
       invalidateProjectionTarget(session);
       return;
     }
 
-    const previousResources = session.preparedResources;
-    session.preparedResources = projected.preparedResources;
-    session.lastProjectedRevision = event;
-    if (previousResources !== null) {
-      safeCleanup(() => previousResources.dispose());
+    const previous = session.installedProjection;
+    session.installedProjection = installed;
+    if (previous !== null) {
+      safeCleanup(previous.unsubscribeInvalidation);
+      if (previous.preparedResources !== installed.preparedResources) {
+        safeCleanup(() => previous.preparedResources.dispose());
+      }
     }
     // The complete candidate is now the canvas preview. The speculative slot frames have served
     // their purpose and must not remain over the real design.
     clearSlots();
     dependencies.focusBounds(projected.bounds);
   };
+
+  const terminalMatchesRevision = (
+    terminal: CandidateReadyV1,
+    revision: CandidateRevisionV1,
+  ): boolean =>
+    terminal.runId === revision.runId &&
+    terminal.candidateId === revision.candidateId &&
+    terminal.revision === revision.revision &&
+    terminal.revisionDigest === revision.revisionDigest;
 
   const consume = async (
     session: Session,
@@ -606,17 +719,41 @@ export function createLiveDraftRun(
             if (active !== session) return;
             armTerminalDeadline(session, slots, planReceived);
             break;
-          case 'candidate':
+          case 'candidate-ready':
             clearTerminalDeadline(session);
-            if (
-              session.lastProjectedRevision === null ||
-              event.candidateId !== session.candidateId ||
-              !hasProjectionAuthority(session)
-            ) {
+            {
+              const latest = session.latestReceivedRevision;
+              const installed = session.installedProjection;
+              if (
+                latest === null ||
+                installed === null ||
+                installed.revision !== latest ||
+                !terminalMatchesRevision(event, latest) ||
+                !hasProjectionAuthority(installed)
+              ) {
+                console.warn(
+                  'Live draft terminal did not match the latest installed revision',
+                  new LiveDraftRevisionProtocolError(
+                    'terminal-revision-mismatch',
+                  ),
+                );
+                fail(session);
+                return;
+              }
+              session.readyProof = Object.freeze({
+                ...installed,
+                identity: Object.freeze({
+                  runId: latest.runId,
+                  candidateId: latest.candidateId,
+                  revision: latest.revision,
+                  revisionDigest: latest.revisionDigest,
+                }),
+              });
+            }
+            if (session.readyProof === null) {
               fail(session);
               return;
             }
-            session.terminalCandidate = event;
             publishReady(session);
             return;
           case 'failed':
@@ -633,7 +770,7 @@ export function createLiveDraftRun(
         console.warn('Live draft stream threw past its gateway', error);
       }
     }
-    // The stream ended without a candidate and without saying why. Nothing was produced, so the
+    // The stream ended without terminal readiness and without saying why. Nothing was produced, so the
     // only honest report is that the draft failed.
     fail(session);
   };
@@ -652,13 +789,10 @@ export function createLiveDraftRun(
         controller: new AbortController(),
         runId: null,
         candidateId: null,
-        lastProjectedRevision: null,
-        projectionLease: null,
-        projectionTarget: null,
-        preparedResources: null,
-        unsubscribeProjectionInvalidation: null,
+        latestReceivedRevision: null,
+        installedProjection: null,
+        readyProof: null,
         cancelTerminalDeadline: null,
-        terminalCandidate: null,
         committing: false,
         placement: null,
       };
@@ -669,21 +803,14 @@ export function createLiveDraftRun(
     },
     finish: () => {
       const session = active;
-      if (
-        session === null ||
-        session.terminalCandidate === null ||
-        session.lastProjectedRevision === null ||
-        session.terminalCandidate.candidateId !==
-          session.lastProjectedRevision.candidateId ||
-        session.committing
-      ) {
+      if (session === null || session.readyProof === null || session.committing)
         return;
-      }
-      if (!hasProjectionAuthority(session)) {
+      const proof = session.readyProof;
+      if (!hasProjectionAuthority(proof)) {
         invalidateProjectionTarget(session);
         return;
       }
-      void keep(session, session.lastProjectedRevision);
+      void keep(session, proof);
     },
     cancel: () => {
       const session = active;

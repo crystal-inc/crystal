@@ -15,7 +15,10 @@ import {
   type WorkspaceDoc,
   type WorkspacePage,
 } from '@repo/workspace';
-import { prepareDraftCandidate } from './applyDraftCandidate';
+import {
+  prepareDraftCandidate,
+  type PreparedDraftCandidateV1,
+} from './applyDraftCandidate';
 import type {
   CandidateResourcePreparerV1,
   PreparedCandidateResourcesV1,
@@ -38,6 +41,7 @@ interface MaterializedRevision {
   readonly rootIds: readonly string[];
   readonly ghosts: readonly ProjectedGhost[];
   readonly preparedResources: PreparedCandidateResourcesV1;
+  readonly preparedCandidate: PreparedDraftCandidateV1;
 }
 
 export interface LocalSceneDraftProjectionDependenciesV1 {
@@ -62,9 +66,11 @@ interface InstalledProjection {
   readonly page: WorkspacePage;
   readonly projectedIds: readonly string[];
   readonly lease: LeaseController;
+  readonly documentRevision: string;
   unsubscribeScene: () => void;
   unsubscribeTarget: () => void;
   unsubscribeResources: () => void;
+  unsubscribeDocument: () => void;
 }
 
 function safeProjectionCleanup(cleanup: () => void): void {
@@ -205,6 +211,7 @@ async function materializeRevision(input: {
         rootIds,
         ghosts,
         preparedResources,
+        preparedCandidate: prepared,
       });
     } finally {
       safeProjectionCleanup(() => detached.destroy());
@@ -247,13 +254,16 @@ export function createLocalSceneDraftProjection(
     const unsubscribeScene = candidate.unsubscribeScene;
     const unsubscribeTarget = candidate.unsubscribeTarget;
     const unsubscribeResources = candidate.unsubscribeResources;
+    const unsubscribeDocument = candidate.unsubscribeDocument;
     candidate.unsubscribeScene = () => {};
     candidate.unsubscribeTarget = () => {};
     candidate.unsubscribeResources = () => {};
+    candidate.unsubscribeDocument = () => {};
     candidate.lease.retire(options.notify);
     safeProjectionCleanup(unsubscribeScene);
     safeProjectionCleanup(unsubscribeTarget);
     safeProjectionCleanup(unsubscribeResources);
+    safeProjectionCleanup(unsubscribeDocument);
     if (options.clear) {
       safeProjectionCleanup(() => candidate.capability.clear());
     }
@@ -272,6 +282,7 @@ export function createLocalSceneDraftProjection(
         throw new Error('The draft projection target is not available');
       }
       const { doc, localScene: scene, sourcePage } = target;
+      const documentRevision = doc.getRevision();
       let sceneRebound = false;
       const unsubscribe = scene.subscribe((change) => {
         if (change.kind === 'rebind') sceneRebound = true;
@@ -292,6 +303,9 @@ export function createLocalSceneDraftProjection(
       try {
         if (currentRequest !== request) {
           throw new Error('The draft projection request was superseded');
+        }
+        if (doc.getRevision() !== documentRevision) {
+          throw new Error('The draft projection document changed');
         }
         const currentTarget = dependencies.getTarget();
         if (
@@ -328,9 +342,11 @@ export function createLocalSceneDraftProjection(
           page: sourcePage,
           projectedIds: materialized.ghosts.map(({ node }) => node.id),
           lease,
+          documentRevision,
           unsubscribeScene: () => {},
           unsubscribeTarget: () => {},
           unsubscribeResources: () => {},
+          unsubscribeDocument: () => {},
         };
         installed = next;
         try {
@@ -350,11 +366,20 @@ export function createLocalSceneDraftProjection(
                 retire(next, { notify: true, clear: true });
               }
             });
+          next.unsubscribeDocument = doc.subscribeRevision((revision) => {
+            if (revision !== documentRevision && installed === next) {
+              retire(next, { notify: true, clear: true });
+            }
+          });
         } catch {
           retire(next, { notify: true, clear: true });
           throw new Error('The draft projection could not be observed');
         }
 
+        if (doc.getRevision() !== documentRevision) {
+          retire(next, { notify: true, clear: true });
+          throw new Error('The draft projection document changed');
+        }
         if (installed !== next || !matchesCurrentTarget(next)) {
           retire(next, { notify: true, clear: true });
           throw new Error('The draft projection target changed');
@@ -366,6 +391,8 @@ export function createLocalSceneDraftProjection(
           target: Object.freeze({ doc, page: sourcePage }),
           lease: lease.lease,
           preparedResources: materialized.preparedResources,
+          preparedCandidate: materialized.preparedCandidate,
+          documentRevision,
         });
         handedOff = true;
         return result;

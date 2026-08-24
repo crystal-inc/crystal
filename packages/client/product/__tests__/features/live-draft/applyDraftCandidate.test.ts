@@ -307,7 +307,11 @@ async function applyDraftCandidate(input: {
     input.fonts,
   );
   try {
-    return await applyPreparedDraftCandidate({ ...input, preparedResources });
+    return await applyPreparedDraftCandidate({
+      ...input,
+      preparedResources,
+      expectedRevision: input.doc.getRevision(),
+    });
   } finally {
     preparedResources.dispose();
   }
@@ -749,6 +753,7 @@ describe('applyDraftCandidate', () => {
           }),
           placement: placementAt(0),
           preparedResources,
+          expectedRevision: doc.getRevision(),
         }),
       ).rejects.toThrow('Duplicate node id "draft:root"');
       expect(fontBodies.get(digest)).toBe(sameLengthCorruption);
@@ -759,6 +764,7 @@ describe('applyDraftCandidate', () => {
         candidate: candidate({ resources: descriptorManifest }),
         placement: placementAt(0),
         preparedResources,
+        expectedRevision: doc.getRevision(),
       });
 
       expect(findByDigest).toHaveBeenCalledOnce();
@@ -817,6 +823,7 @@ describe('applyDraftCandidate', () => {
         candidate: candidate({ resources: descriptorManifest }),
         placement: placementAt(0),
         preparedResources,
+        expectedRevision: doc.getRevision(),
       });
       expect(doc.getFont('draft-inter-400-normal')?.bytes).toEqual(exact);
       preparedResources.dispose();
