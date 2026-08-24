@@ -149,5 +149,10 @@ codex/cry-194-multi-provider-runtime
 
 ### CRY-205
 
-- status: pending
-- dispatch: not-started
+- status: running
+- base: 61caa32cb
+- tracker: In Progress (confirmed 2026-08-24)
+- dispatch: started
+- isolated application identity: product `Crystal CRY-205 5205`, bundle ID `com.crystal.design.cry205`, API 5205, E2E side-channel 5206, Appium 5207; packaged frontend has no Vite port.
+- screenshot rule: capture the exact application window element from the dedicated automation session, never the desktop/currently visible screen.
+- preflight gaps to prove/fix minimally: packaged E2E must admit the existing AI chat without enabling it in normal production; measurements must be exposed through an E2E-only observer; model discovery must inherit the user's existing local CLI auth and executable path without collecting credentials.
