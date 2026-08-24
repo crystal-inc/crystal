@@ -1,6 +1,5 @@
 import {
   usePanelController,
-  type PanelContextValue,
   type PanelPersistence,
 } from '@/shared/panel';
 import {
@@ -29,7 +28,7 @@ interface AppShellWorkSpaceControllerOptions {
  */
 export function useAppShellWorkSpaceController({
   persistence,
-}: AppShellWorkSpaceControllerOptions = {}): PanelContextValue {
+}: AppShellWorkSpaceControllerOptions = {}) {
   return usePanelController({
     side: 'left',
     defaultSize: WORK_SPACE_DEFAULT_WIDTH,

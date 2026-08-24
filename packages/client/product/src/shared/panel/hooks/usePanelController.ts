@@ -23,6 +23,13 @@ export interface PanelControllerOptions {
   persistence?: PanelPersistence;
 }
 
+export interface PanelControllerValue extends Omit<
+  PanelContextValue,
+  'actions'
+> {
+  actions: PanelContextValue['actions'] & { reset(): void };
+}
+
 const DEFAULT_MIN_SIZE = 200;
 const DEFAULT_MAX_SIZE = 600;
 const DEFAULT_OFFSET = 8;
@@ -35,7 +42,8 @@ interface PanelState {
 
 type PanelAction =
   | { type: 'setCollapsed'; collapsed: boolean }
-  | { type: 'resize'; size: number };
+  | { type: 'resize'; size: number }
+  | { type: 'reset'; collapsed: boolean; size: number };
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
@@ -46,6 +54,8 @@ function panelReducer(state: PanelState, action: PanelAction): PanelState {
       return { ...state, collapsed: action.collapsed };
     case 'resize':
       return { ...state, size: action.size };
+    case 'reset':
+      return { collapsed: action.collapsed, size: action.size };
     default:
       console.warn(
         `usePanelController: unknown action type "${(action as { type: string }).type}"`,
@@ -75,7 +85,7 @@ export function usePanelController({
   offset = DEFAULT_OFFSET,
   topOffset = offset,
   persistence,
-}: PanelControllerOptions): PanelContextValue {
+}: PanelControllerOptions): PanelControllerValue {
   const storage = persistence?.storage;
   const sizeKey = persistence?.sizeKey;
   const collapsedKey = persistence?.collapsedKey;
@@ -94,7 +104,7 @@ export function usePanelController({
     storage.set(sizeKey, sizeRef.current);
   }, PERSIST_DELAY_MS);
 
-  return useMemo<PanelContextValue>(
+  return useMemo<PanelControllerValue>(
     () => ({
       state: { ...state, side, offset, topOffset },
       actions: {
@@ -112,6 +122,16 @@ export function usePanelController({
           dispatch({ type: 'resize', size: nextSize });
           schedulePersist();
         },
+        reset: () => {
+          const size = clamp(defaultSize, minSize, maxSize);
+          collapsedRef.current = defaultCollapsed;
+          sizeRef.current = size;
+          dispatch({ type: 'reset', collapsed: defaultCollapsed, size });
+          if (storage && collapsedKey) {
+            storage.set(collapsedKey, defaultCollapsed);
+          }
+          if (storage && sizeKey) storage.set(sizeKey, size);
+        },
         // Pointer-up is the semantic end of a resize. Persist there so closing
         // the panel before the debounce elapses cannot discard the final size.
         endResize: flushPersist,
@@ -126,7 +146,10 @@ export function usePanelController({
       minSize,
       maxSize,
       storage,
+      sizeKey,
       collapsedKey,
+      defaultCollapsed,
+      defaultSize,
       schedulePersist,
       flushPersist,
     ],

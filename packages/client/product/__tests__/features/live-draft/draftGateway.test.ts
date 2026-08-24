@@ -6,9 +6,7 @@ import {
   type DraftTransportV1,
   type DraftViewEventV1,
 } from '@/features/live-draft';
-// Not from the barrel: the schema is internal to the feature, and this file is the one caller with a
-// reason to see it — the strip it performs is a layer the gateway's own tests cannot isolate.
-import { DraftViewEventSchema } from '@/features/live-draft/contract';
+import { FrontierDraftProjectionEventSchema } from '@repo/api-contracts';
 import { createRpcDraftTransport } from '@/features/live-draft/draftGateway';
 
 /**
@@ -427,10 +425,8 @@ describe('draft gateway', () => {
   });
 
   it('warns with the parse error when a known event kind arrives misshapen', async () => {
-    // `contract.ts` is a hand-maintained second opinion about the server's wire format, and this
-    // branch is the only place a drift between them shows up. The `ZodError` is the whole
-    // description of what moved; without it the duplication breaks silently rather than merely at
-    // runtime.
+    // The `ZodError` is the whole description of which field violated the shared projection
+    // contract. Without it the protocol failure would surface only as an unexplained failed draft.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { transport } = stubTransport(async function* () {
       yield { kind: 'section-complete' };
@@ -503,11 +499,12 @@ describe('draft gateway', () => {
   });
 });
 
-describe('draft view event schema', () => {
+describe('frontier draft projection consumer contract', () => {
   it('strips a server field the client view does not carry', () => {
     // The gateway rebuilds each event member by member, which would drop `screenName` even if the
     // schema kept it — so the strip needs a test of its own or it is only ever tested by proxy.
-    const parsed = DraftViewEventSchema.parse(PLANNED_ON_THE_WIRE);
+    const parsed =
+      FrontierDraftProjectionEventSchema.parse(PLANNED_ON_THE_WIRE);
 
     expect(Object.keys(parsed).sort()).toEqual(['kind', 'sections']);
     expect('screenName' in parsed).toBe(false);
@@ -521,12 +518,18 @@ describe('draft view event schema', () => {
     const { snapshot: _dropped, ...withoutSnapshot } =
       CANDIDATE_REVISION_ON_THE_WIRE;
 
-    expect(DraftViewEventSchema.safeParse(withNullSnapshot).success).toBe(true);
-    expect(DraftViewEventSchema.safeParse(withoutSnapshot).success).toBe(false);
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(withNullSnapshot).success,
+    ).toBe(true);
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(withoutSnapshot).success,
+    ).toBe(false);
   });
 
   it('strips a server-only field from a candidate revision', () => {
-    const parsed = DraftViewEventSchema.parse(CANDIDATE_REVISION_ON_THE_WIRE);
+    const parsed = FrontierDraftProjectionEventSchema.parse(
+      CANDIDATE_REVISION_ON_THE_WIRE,
+    );
 
     expect('serverOnlyTraceId' in parsed).toBe(false);
   });
@@ -537,12 +540,13 @@ describe('draft view event schema', () => {
     const { revisionDigest: _readyDigest, ...readyWithoutDigest } =
       CANDIDATE_READY_ON_THE_WIRE;
 
-    expect(DraftViewEventSchema.safeParse(revisionWithoutDigest).success).toBe(
-      false,
-    );
-    expect(DraftViewEventSchema.safeParse(readyWithoutDigest).success).toBe(
-      false,
-    );
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(revisionWithoutDigest)
+        .success,
+    ).toBe(false);
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(readyWithoutDigest).success,
+    ).toBe(false);
   });
 
   it('accepts every positive revision with a smaller or null base revision', () => {
@@ -556,7 +560,7 @@ describe('draft view event schema', () => {
 
     fc.assert(
       fc.property(validLineage, ({ revision, baseRevision }) => {
-        const parsed = DraftViewEventSchema.parse({
+        const parsed = FrontierDraftProjectionEventSchema.parse({
           ...CANDIDATE_REVISION_ON_THE_WIRE,
           revision,
           baseRevision,
@@ -579,7 +583,7 @@ describe('draft view event schema', () => {
     fc.assert(
       fc.property(invalidLineage, ({ revision, baseRevision }) => {
         expect(
-          DraftViewEventSchema.safeParse({
+          FrontierDraftProjectionEventSchema.safeParse({
             ...CANDIDATE_REVISION_ON_THE_WIRE,
             revision,
             baseRevision,

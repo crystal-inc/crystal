@@ -1,9 +1,9 @@
 import { createORPCClient } from '@orpc/client';
 import type { ContractRouterClient } from '@orpc/contract';
+import { FrontierDraftProjectionEventSchema } from '@repo/api-contracts';
 import type { z } from 'zod';
 import { rpcLink } from '@/shared/api/rpcLink';
 import {
-  DraftViewEventSchema,
   liveDraftContract,
   type DraftGatewayV1,
   type DraftTransportV1,
@@ -33,7 +33,7 @@ function unknownEventKind(error: z.ZodError): boolean {
  * unknown-key policy, which would drop them just as effectively and just as invisibly.
  */
 function toDraftViewEvent(
-  parsed: z.infer<typeof DraftViewEventSchema>,
+  parsed: z.infer<typeof FrontierDraftProjectionEventSchema>,
 ): DraftViewEventV1 {
   switch (parsed.kind) {
     case 'planned':
@@ -104,7 +104,7 @@ async function* streamDraft(
     while (!signal.aborted) {
       const next = await iterator.next();
       if (next.done === true) return;
-      const parsed = DraftViewEventSchema.safeParse(next.value);
+      const parsed = FrontierDraftProjectionEventSchema.safeParse(next.value);
       if (!parsed.success) {
         // Two different facts, and zod tells them apart for free. A kind this client has never heard
         // of is an ADDITIVE server change: client and server ship independently — the server lives in
@@ -115,10 +115,9 @@ async function* streamDraft(
         // continuing would leave the surface waiting for a candidate it would no longer recognise if
         // it arrived.
         if (unknownEventKind(parsed.error)) continue;
-        // The `ZodError` is the ONLY description of what moved. `contract.ts` is a hand-maintained
-        // second opinion about the server's wire format, so this branch is exactly how that
-        // duplication is meant to be discovered — dropping the error would make it break silently
-        // instead of merely at runtime.
+        // The `ZodError` is the ONLY description of which field violated the shared projection
+        // contract. Dropping it would turn a precise protocol failure into an unexplained draft
+        // failure.
         console.warn(
           'Live draft received a known event whose shape it no longer recognises',
           parsed.error,
