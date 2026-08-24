@@ -291,6 +291,56 @@ describe('createLiveAgentRun', () => {
     });
   });
 
+  it('does not let an optimistic repeat from an interrupted turn reclaim a newer turn', async () => {
+    const answer = (turnId: string): AgentRunEvent => ({
+      kind: 'transcript.upserted',
+      runId: 'run-1',
+      nodeId: 'root',
+      turnId,
+      phase: 'optimistic',
+      item: { kind: 'message', id: turnId, role: 'assistant', content: turnId },
+    });
+    const events: readonly AgentRunEvent[] = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
+      node('root', null),
+      answer('turn-a'),
+      {
+        kind: 'turn.terminal',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-a',
+        outcome: 'interrupted',
+      },
+      {
+        kind: 'node.status.changed',
+        runId: 'run-1',
+        nodeId: 'root',
+        status: 'running',
+      },
+      answer('turn-b'),
+      answer('turn-a'),
+      { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
+      {
+        kind: 'turn.terminal',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-b',
+        outcome: 'completed',
+      },
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Keep the newer turn current', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'terminal',
+      projection: { nodes: { root: { status: 'completed' } } },
+    });
+  });
+
   it('preserves the projection when run.opened is delivered repeatedly', async () => {
     const opened: AgentRunEvent = {
       kind: 'run.opened',
