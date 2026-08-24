@@ -202,6 +202,9 @@ function revision(
   const draft = {
     kind: 'candidate-revision',
     runId: 'run-1',
+    seq: 1,
+    itemId: 'run-1:artifact:candidate-1',
+    provenance: 'model',
     candidateId: 'candidate-1',
     revision: revisionNumber,
     baseRevision: revisionNumber === 1 ? null : revisionNumber - 1,

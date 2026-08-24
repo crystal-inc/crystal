@@ -162,6 +162,7 @@ describe('AiChatSpace', () => {
         { sectionId: 's1', intent: 'Hero', complete: true },
         { sectionId: 's2', intent: 'Pricing table', complete: false },
       ],
+      timeline: [],
     };
     render(
       <Harness
@@ -252,6 +253,7 @@ describe('AiChatSpace', () => {
         revisionDigest: `sha256:${'1'.repeat(64)}`,
       },
       committing: false,
+      timeline: [],
     };
 
     render(

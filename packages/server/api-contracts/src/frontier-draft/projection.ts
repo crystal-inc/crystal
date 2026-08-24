@@ -9,19 +9,59 @@ const ArtifactDigestSchema = z
   .string()
   .regex(/^sha256:[a-f0-9]{64}$/, 'expected a sha256 digest')
 
+export const FrontierDraftRunEventEnvelopeSchema = z.object({
+  runId: z.string().min(1),
+  seq: z.number().int().positive().safe(),
+  itemId: z.string().min(1),
+  provenance: z.enum(['model', 'host']),
+})
+
+const hostEnvelope = {
+  ...FrontierDraftRunEventEnvelopeSchema.shape,
+  provenance: z.literal('host'),
+}
+
+const modelEnvelope = {
+  ...FrontierDraftRunEventEnvelopeSchema.shape,
+  provenance: z.literal('model'),
+}
+
 export const FrontierDraftPlannedProjectionSchema = z.object({
+  ...hostEnvelope,
   kind: z.literal('planned'),
   sections: z.array(z.object({ id: z.string(), intent: z.string() })),
 })
 
 export const FrontierDraftSectionCompleteProjectionSchema = z.object({
+  ...hostEnvelope,
   kind: z.literal('section-complete'),
   sectionId: z.string(),
 })
 
+export const FrontierDraftModelMessageProjectionSchema = z.object({
+  ...modelEnvelope,
+  kind: z.literal('model-message'),
+  contentKind: z.literal('assistant-text'),
+  messageId: z.string().min(1),
+  phase: z.enum(['delta', 'complete']),
+  text: z.string(),
+  sectionId: z.string().min(1).optional(),
+  attemptId: z.string().min(1).optional(),
+})
+
+export const FrontierDraftActivityProjectionSchema = z.object({
+  ...hostEnvelope,
+  kind: z.literal('activity'),
+  activityId: z.string().min(1),
+  phase: z.enum(['started', 'completed']),
+  label: z.string().min(1),
+  sectionId: z.string().min(1).optional(),
+  attemptId: z.string().min(1).optional(),
+})
+
 export const FrontierDraftCandidateRevisionProjectionSchema = z.object({
+  ...modelEnvelope,
   kind: z.literal('candidate-revision'),
-  runId: z.string(),
   candidateId: z.string(),
   revision: z.number().int().positive().safe(),
   baseRevision: z.number().int().nonnegative().safe().nullable(),
@@ -35,23 +75,39 @@ export const FrontierDraftCandidateRevisionProjectionSchema = z.object({
 })
 
 export const FrontierDraftCandidateReadyProjectionSchema = z.object({
+  ...hostEnvelope,
   kind: z.literal('candidate-ready'),
-  runId: z.string(),
   candidateId: z.string(),
   revision: z.number().int().positive().safe(),
   revisionDigest: ArtifactDigestSchema,
 })
 
 export const FrontierDraftFailedProjectionSchema = z.object({
+  ...hostEnvelope,
   kind: z.literal('failed'),
+})
+
+export const FrontierDraftCancelledProjectionSchema = z.object({
+  ...hostEnvelope,
+  kind: z.literal('cancelled'),
+})
+
+export const FrontierDraftPartialProjectionSchema = z.object({
+  ...hostEnvelope,
+  kind: z.literal('partial'),
+  droppedSectionIds: z.array(z.string().min(1)).min(1),
 })
 
 const FrontierDraftProjectionEventBaseSchema = z.discriminatedUnion('kind', [
   FrontierDraftPlannedProjectionSchema,
   FrontierDraftSectionCompleteProjectionSchema,
+  FrontierDraftModelMessageProjectionSchema,
+  FrontierDraftActivityProjectionSchema,
   FrontierDraftCandidateRevisionProjectionSchema,
   FrontierDraftCandidateReadyProjectionSchema,
   FrontierDraftFailedProjectionSchema,
+  FrontierDraftCancelledProjectionSchema,
+  FrontierDraftPartialProjectionSchema,
 ])
 
 export const FrontierDraftProjectionEventSchema =

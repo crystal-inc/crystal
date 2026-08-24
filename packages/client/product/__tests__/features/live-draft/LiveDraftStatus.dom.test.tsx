@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiveDraftStatus } from '@/features/live-draft';
@@ -26,11 +26,57 @@ const ready = (committing: boolean): LiveDraftStateV1 => ({
     revisionDigest: `sha256:${'3'.repeat(64)}`,
   },
   committing,
+  timeline: [],
 });
 
 afterEach(cleanup);
 
 describe('LiveDraftStatus', () => {
+  it('renders model prose and host activity as distinct timeline records', () => {
+    render(
+      <LiveDraftStatus
+        state={{
+          kind: 'drafting',
+          slots: [],
+          timeline: [
+            {
+              itemId: 'message-1',
+              seq: 1,
+              kind: 'message',
+              provenance: 'model',
+              status: 'active',
+              text: 'Building your pricing page',
+            },
+            {
+              itemId: 'activity-1',
+              seq: 2,
+              kind: 'activity',
+              provenance: 'host',
+              status: 'active',
+              text: 'Validating the draft',
+            },
+          ],
+        }}
+        onFinish={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    const timeline = screen.getByRole('list', {
+      name: 'Generation timeline',
+    });
+    expect(
+      within(timeline)
+        .getByText('Building your pricing page')
+        .getAttribute('data-provenance'),
+    ).toBe('model');
+    expect(
+      within(timeline)
+        .getByText(/Validating the draft/)
+        .getAttribute('data-provenance'),
+    ).toBe('host');
+  });
+
   it('offers explicit Keep and Cancel actions for a ready draft', async () => {
     const user = userEvent.setup();
     const onFinish = vi.fn();

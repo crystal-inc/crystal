@@ -63,6 +63,7 @@ function disposablePreparedResources(): PreparedCandidateResourcesV1 {
 
 function createEventChannel() {
   const queue: DraftViewEventV1[] = [];
+  let seq = 0;
   let closed = false;
   let wake: (() => void) | null = null;
   const nudge = () => {
@@ -71,6 +72,9 @@ function createEventChannel() {
   };
   return {
     push(event: DraftViewEventV1) {
+      if ('runId' in event) {
+        Object.assign(event, { seq: (seq += 1) });
+      }
       queue.push(event);
       nudge();
     },
@@ -111,6 +115,9 @@ function revision(number: number): CandidateRevisionV1 {
   return {
     kind: 'candidate-revision',
     runId: 'run-1',
+    seq: 0,
+    itemId: 'run-1:artifact:candidate-1',
+    provenance: 'model',
     candidateId: 'candidate-1',
     revision: number,
     baseRevision: number === 1 ? null : number - 1,
@@ -125,6 +132,9 @@ function terminalFrom(revision: CandidateRevisionV1): CandidateReadyV1 {
   return {
     kind: 'candidate-ready',
     runId: revision.runId,
+    seq: 0,
+    itemId: `${revision.runId}:terminal`,
+    provenance: 'host',
     candidateId: revision.candidateId,
     revision: revision.revision,
     revisionDigest: revision.revisionDigest,

@@ -5,6 +5,9 @@ import { z } from 'zod';
 export type CandidateRevisionV1 = Readonly<{
   kind: 'candidate-revision';
   runId: string;
+  seq: number;
+  itemId: string;
+  provenance: 'model';
   candidateId: string;
   revision: number;
   baseRevision: number | null;
@@ -20,6 +23,9 @@ export type CandidateRevisionV1 = Readonly<{
 export type CandidateReadyV1 = Readonly<{
   kind: 'candidate-ready';
   runId: string;
+  seq: number;
+  itemId: string;
+  provenance: 'host';
   candidateId: string;
   revision: number;
   revisionDigest: string;
@@ -36,11 +42,69 @@ export type CandidateReadyV1 = Readonly<{
 export type DraftViewEventV1 =
   | Readonly<{
       kind: 'planned';
+      runId: string;
+      seq: number;
+      itemId: string;
+      provenance: 'host';
       sections: readonly Readonly<{ id: string; intent: string }>[];
     }>
-  | Readonly<{ kind: 'section-complete'; sectionId: string }>
+  | Readonly<{
+      kind: 'section-complete';
+      runId: string;
+      seq: number;
+      itemId: string;
+      provenance: 'host';
+      sectionId: string;
+    }>
+  | Readonly<{
+      kind: 'model-message';
+      contentKind: 'assistant-text';
+      runId: string;
+      seq: number;
+      itemId: string;
+      provenance: 'model';
+      messageId: string;
+      phase: 'delta' | 'complete';
+      text: string;
+      sectionId?: string;
+      attemptId?: string;
+    }>
+  | Readonly<{
+      kind: 'activity';
+      runId: string;
+      seq: number;
+      itemId: string;
+      provenance: 'host';
+      activityId: string;
+      phase: 'started' | 'completed';
+      label: string;
+      sectionId?: string;
+      attemptId?: string;
+    }>
   | CandidateRevisionV1
   | CandidateReadyV1
+  | Readonly<{
+      kind: 'failed' | 'cancelled';
+      runId: string;
+      seq: number;
+      itemId: string;
+      provenance: 'host';
+    }>
+  | Readonly<{
+      kind: 'partial';
+      runId: string;
+      seq: number;
+      itemId: string;
+      provenance: 'host';
+      droppedSectionIds: readonly string[];
+    }>
+  | Readonly<{
+      kind: 'unsupported';
+      runId: string;
+      seq: number;
+      itemId: string;
+      provenance: 'model' | 'host';
+    }>
   | Readonly<{ kind: 'failed' }>;
 
 /**
