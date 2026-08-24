@@ -83,6 +83,21 @@ function reconcileDelegations(
   return changed ? nextNodes : nodes;
 }
 
+function areDelegatedChildrenTerminal(
+  nodes: AgentRunProjection['nodes'],
+): boolean {
+  return Object.values(nodes).every((node) =>
+    node.transcript.every(
+      (item) =>
+        item.kind !== 'delegation' ||
+        item.childNodeIds.every((childNodeId) => {
+          const child = nodes[childNodeId];
+          return child !== undefined && isAgentNodeTerminal(child.status);
+        }),
+    ),
+  );
+}
+
 export interface AgentRunProjector {
   apply(event: AgentRunEvent): AgentRunProjection | null;
   getProjection(): AgentRunProjection | null;
@@ -193,7 +208,8 @@ export function createAgentRunProjector(): AgentRunProjector {
         orphanEvents.size === 0 &&
         Object.values(projection.nodes).every((node) =>
           isAgentNodeTerminal(node.status),
-        )
+        ) &&
+        areDelegatedChildrenTerminal(projection.nodes)
       );
     },
   };

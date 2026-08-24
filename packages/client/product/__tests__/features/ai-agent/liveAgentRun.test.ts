@@ -190,6 +190,62 @@ describe('createLiveAgentRun', () => {
     });
   });
 
+  it('waits for a delegated child that is discovered after run.terminal', async () => {
+    const events: readonly AgentRunEvent[] = [
+      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' },
+      node('root', null),
+      {
+        kind: 'transcript.upserted',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-root',
+        phase: 'final',
+        item: {
+          kind: 'delegation',
+          id: 'delegation-child',
+          childNodeIds: ['child'],
+          label: 'Inspect with child',
+          status: 'in-progress',
+        },
+      },
+      {
+        kind: 'turn.terminal',
+        runId: 'run-1',
+        nodeId: 'root',
+        turnId: 'turn-root',
+        outcome: 'completed',
+      },
+      { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
+      node('child', 'root'),
+      {
+        kind: 'node.status.changed',
+        runId: 'run-1',
+        nodeId: 'child',
+        status: 'completed',
+      },
+    ];
+    const run = createLiveAgentRun({
+      transport: { openRun: async () => streamEvents(events) },
+    });
+
+    run.start('Wait for delegated child', 'claude-sonnet');
+    await settle();
+
+    expect(run.getState()).toMatchObject({
+      kind: 'terminal',
+      outcome: 'completed',
+      projection: {
+        nodes: {
+          root: {
+            status: 'completed',
+            transcript: [{ id: 'delegation-child', status: 'completed' }],
+          },
+          child: { parentId: 'root', status: 'completed' },
+        },
+      },
+    });
+  });
+
   it('keeps the terminal state when a provider sends a later additive diagnostic', async () => {
     const openRun = vi.fn(async () => ({
       async *[Symbol.asyncIterator]() {
