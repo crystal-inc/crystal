@@ -2,12 +2,22 @@ import { eventIterator, oc } from '@orpc/contract';
 import { FrontierDraftProjectionEventSchema } from '@repo/api-contracts';
 import { z } from 'zod';
 
-export type CandidateRevisionV1 = Readonly<{
-  kind: 'candidate-revision';
+export type DraftRunEventEnvelopeV1<
+  Provenance extends 'model' | 'host' = 'model' | 'host',
+> = Readonly<{
   runId: string;
   seq: number;
   itemId: string;
-  provenance: 'model';
+  provenance: Provenance;
+}>;
+
+type DraftRunEventV1<
+  Provenance extends 'model' | 'host',
+  Payload extends object,
+> = DraftRunEventEnvelopeV1<Provenance> & Readonly<Payload>;
+
+export type CandidateRevisionV1 = DraftRunEventV1<'model', {
+  kind: 'candidate-revision';
   candidateId: string;
   revision: number;
   baseRevision: number | null;
@@ -20,12 +30,8 @@ export type CandidateRevisionV1 = Readonly<{
   diagnostics: unknown;
 }>;
 
-export type CandidateReadyV1 = Readonly<{
+export type CandidateReadyV1 = DraftRunEventV1<'host', {
   kind: 'candidate-ready';
-  runId: string;
-  seq: number;
-  itemId: string;
-  provenance: 'host';
   candidateId: string;
   revision: number;
   revisionDigest: string;
@@ -40,41 +46,25 @@ export type CandidateReadyV1 = Readonly<{
  * gives for its stageless `unavailable`.
  */
 export type DraftViewEventV1 =
-  | Readonly<{
+  | DraftRunEventV1<'host', {
       kind: 'planned';
-      runId: string;
-      seq: number;
-      itemId: string;
-      provenance: 'host';
       sections: readonly Readonly<{ id: string; intent: string }>[];
     }>
-  | Readonly<{
+  | DraftRunEventV1<'host', {
       kind: 'section-complete';
-      runId: string;
-      seq: number;
-      itemId: string;
-      provenance: 'host';
       sectionId: string;
     }>
-  | Readonly<{
+  | DraftRunEventV1<'model', {
       kind: 'model-message';
       contentKind: 'assistant-text';
-      runId: string;
-      seq: number;
-      itemId: string;
-      provenance: 'model';
       messageId: string;
       phase: 'delta' | 'complete';
       text: string;
       sectionId?: string;
       attemptId?: string;
     }>
-  | Readonly<{
+  | DraftRunEventV1<'host', {
       kind: 'activity';
-      runId: string;
-      seq: number;
-      itemId: string;
-      provenance: 'host';
       activityId: string;
       phase: 'started' | 'completed';
       label: string;
@@ -83,27 +73,15 @@ export type DraftViewEventV1 =
     }>
   | CandidateRevisionV1
   | CandidateReadyV1
-  | Readonly<{
+  | DraftRunEventV1<'host', {
       kind: 'failed' | 'cancelled';
-      runId: string;
-      seq: number;
-      itemId: string;
-      provenance: 'host';
     }>
-  | Readonly<{
+  | DraftRunEventV1<'host', {
       kind: 'partial';
-      runId: string;
-      seq: number;
-      itemId: string;
-      provenance: 'host';
       droppedSectionIds: readonly string[];
     }>
-  | Readonly<{
+  | DraftRunEventV1<'model' | 'host', {
       kind: 'unsupported';
-      runId: string;
-      seq: number;
-      itemId: string;
-      provenance: 'model' | 'host';
     }>
   | Readonly<{ kind: 'failed' }>;
 
