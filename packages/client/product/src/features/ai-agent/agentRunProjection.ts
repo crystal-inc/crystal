@@ -133,6 +133,10 @@ export function createAgentRunProjector(): AgentRunProjector {
   const orphanEvents = new Map<string, NodeEvent[]>();
   const finalItems = new Set<string>();
   const currentTurnByNode = new Map<string, string>();
+  const terminalTurns = new Set<string>();
+
+  const turnKey = (nodeId: string, turnId: string): string =>
+    `${nodeId}\u0000${turnId}`;
 
   const buffer = (nodeId: string, event: NodeEvent): void => {
     const events = orphanEvents.get(nodeId) ?? [];
@@ -166,6 +170,7 @@ export function createAgentRunProjector(): AgentRunProjector {
       return;
     }
     if (event.kind === 'turn.terminal') {
+      terminalTurns.add(turnKey(event.nodeId, event.turnId));
       const currentTurnId = currentTurnByNode.get(event.nodeId);
       if (currentTurnId !== undefined && currentTurnId !== event.turnId) return;
       currentTurnByNode.set(event.nodeId, event.turnId);
@@ -177,7 +182,14 @@ export function createAgentRunProjector(): AgentRunProjector {
     const alreadyFinal = finalItems.has(itemKey);
     if (event.phase === 'optimistic' && alreadyFinal) return;
     if (event.phase === 'final') finalItems.add(itemKey);
-    if (!alreadyFinal) currentTurnByNode.set(event.nodeId, event.turnId);
+    const currentTurnId = currentTurnByNode.get(event.nodeId);
+    const supersededTerminalTurn =
+      currentTurnId !== undefined &&
+      currentTurnId !== event.turnId &&
+      terminalTurns.has(turnKey(event.nodeId, event.turnId));
+    if (!alreadyFinal && !supersededTerminalTurn) {
+      currentTurnByNode.set(event.nodeId, event.turnId);
+    }
     const item =
       event.item.kind === 'delegation'
         ? {
@@ -209,6 +221,7 @@ export function createAgentRunProjector(): AgentRunProjector {
         orphanEvents.clear();
         finalItems.clear();
         currentTurnByNode.clear();
+        terminalTurns.clear();
         return projection;
       }
       if (projection === null || event.runId !== projection.runId) return projection;
