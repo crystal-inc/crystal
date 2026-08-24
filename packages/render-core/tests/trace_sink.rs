@@ -1029,6 +1029,36 @@ fn watchdog_stop_waits_for_runtime_evidence_and_its_degradation_report() {
     assert_eq!(control.stop_watchdog(71), Ok(()));
 }
 
+#[test]
+fn pre_session_closed_handoff_is_not_degradation_and_retained_record_drains_in_session() {
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ControllableSink::new(TraceSinkStatus::Closed));
+    let mut runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock);
+    let control = runtime.control();
+    assert!(runtime
+        .record(TraceRecord::new(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            62,
+        ))
+        .is_some());
+
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
+    assert_eq!(
+        runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 62),
+        0,
+        "a closed adapter is the expected OFF/pre-window state",
+    );
+    assert_eq!(control.prepare_watchdog_start(None), Ok(()));
+    assert_eq!(control.start_watchdog(72, 250), Ok(()));
+
+    sink.set(TraceSinkStatus::Accepted);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert!(runtime.snapshot().records.is_empty());
+    assert_eq!(control.stop_watchdog(72), Ok(()));
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 32, ..ProptestConfig::default() })]
 
