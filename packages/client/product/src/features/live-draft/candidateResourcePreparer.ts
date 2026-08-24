@@ -242,13 +242,13 @@ export function createCandidateResourcePreparer(
     safeCleanup(() => run.controller.abort());
     try {
       const storage = inspectPreparedCandidateResourceStore(run.store);
-      run.finalStoreMetrics = Object.freeze({
+      run.finalStoreMetrics = {
         ...storage,
         uniqueDigests: 0,
         disposals: storage.disposals + 1,
         releasedBodies: storage.releasedBodies + storage.uniqueDigests,
         disposed: true,
-      });
+      };
     } catch {
       console.warn('[candidateResourcePreparer] resource cleanup failed');
     }
@@ -457,7 +457,7 @@ export function createCandidateResourcePreparer(
     return work;
   };
 
-  return Object.freeze({
+  return {
     async prepare(
       manifestValue: unknown,
       {
@@ -549,11 +549,11 @@ export function createCandidateResourcePreparer(
           const storage =
             run.finalStoreMetrics ??
             inspectPreparedCandidateResourceStore(run.store);
-          return Object.freeze({
+          return {
             residencyLoads: run.residencyLoads,
             resolutions: run.resolutions,
             ...storage,
-          });
+          };
         },
         subscribeInvalidated(listener: () => void) {
           if (identity.invalidated) {
@@ -573,5 +573,5 @@ export function createCandidateResourcePreparer(
         },
       }) satisfies PreparedCandidateResourcesV1;
     },
-  });
+  };
 }

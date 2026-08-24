@@ -108,7 +108,7 @@ function revision(number: number): CandidateRevisionV1 {
     snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
     resources: EMPTY_RESOURCE_BUNDLE,
   });
-  return Object.freeze({
+  return {
     kind: 'candidate-revision',
     runId: 'run-1',
     candidateId: 'candidate-1',
@@ -118,7 +118,7 @@ function revision(number: number): CandidateRevisionV1 {
     revisionDigest: prepared.revisionDigest,
     ...prepared.payload,
     diagnostics: [],
-  });
+  };
 }
 
 function terminalFrom(revision: CandidateRevisionV1): CandidateReadyV1 {

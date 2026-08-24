@@ -15,7 +15,7 @@ import type { NativeSceneReadonly } from './nativeSceneSnapshotTypes';
 import { validateToken } from './nativeSceneTokenValidation';
 import { assertNativeSceneLimit } from './nativeSceneLimitValidation';
 
-export const NATIVE_SCENE_RESOURCE_LIMITS = Object.freeze({
+export const NATIVE_SCENE_RESOURCE_LIMITS = {
   maxFonts: 128,
   maxImages: 512,
   maxTokenSets: 256,
@@ -28,7 +28,7 @@ export const NATIVE_SCENE_RESOURCE_LIMITS = Object.freeze({
   maxImageDimension: 32_768,
   maxImagePixels: 100_000_000,
   maxCanonicalJsonBytes: 256 * 1024 * 1024,
-});
+} as const;
 
 export interface NativeSceneResourceDecodeOptions {
   readonly maxBinaryResourceCount?: number;

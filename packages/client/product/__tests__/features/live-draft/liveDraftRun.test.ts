@@ -238,7 +238,7 @@ const revision = ({
     snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
     resources: EMPTY_RESOURCE_BUNDLE,
   });
-  return Object.freeze({
+  return {
     kind: 'candidate-revision',
     runId,
     candidateId,
@@ -248,7 +248,7 @@ const revision = ({
     revisionDigest: digest ?? prepared.revisionDigest,
     ...prepared.payload,
     diagnostics: [],
-  });
+  };
 };
 
 const projectableRevision = (): CandidateRevisionV1 => {
