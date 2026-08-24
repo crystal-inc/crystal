@@ -12,7 +12,7 @@ import {
   type NativeSceneTokenThemeResourceV2,
 } from './nativeSceneResources';
 
-export const CANDIDATE_RESOURCE_MANIFEST_LIMITS = Object.freeze({
+export const CANDIDATE_RESOURCE_MANIFEST_LIMITS = {
   maxBlobs: 512,
   maxLogicalResources: 512,
   maxLogicalMetadataBytes: 4 * 1024 * 1024,
@@ -24,7 +24,7 @@ export const CANDIDATE_RESOURCE_MANIFEST_LIMITS = Object.freeze({
   maxIdLength: 256,
   maxMediaTypeLength: 128,
   maxAxisCount: 1,
-});
+} as const;
 
 export type CandidateResourceManifestErrorCode =
   | 'invalid-manifest'

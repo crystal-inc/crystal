@@ -189,7 +189,7 @@ function rawDigest(bytes: Uint8Array): CandidateResourceDigestV1 {
 }
 
 /**
- * Keeps the pre-CRY-201 behavioral inventory while adapting its canonical resource fixtures to
+ * Keeps the existing behavioral inventory while adapting its canonical resource fixtures to
  * the descriptor-only production seam. This is deliberately test-only: the application has no
  * native-bundle reader or tuple fallback on its active path.
  */

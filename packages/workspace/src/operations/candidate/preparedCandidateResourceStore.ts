@@ -66,7 +66,7 @@ function requireBundle(
 }
 
 export function createPreparedCandidateResourceStore(): PreparedCandidateResourceStoreV1 {
-  const store = Object.freeze({}) as PreparedCandidateResourceStoreV1;
+  const store = {} as PreparedCandidateResourceStoreV1;
   stores.set(store, {
     bodies: new Map(),
     hashes: 0,
@@ -234,14 +234,14 @@ export function inspectPreparedCandidateResourceStore(
   if (record === undefined) {
     throw new Error('Prepared candidate resources are unavailable');
   }
-  return Object.freeze({
+  return {
     hashes: record.hashes,
     ownershipCopies: record.ownershipCopies,
     uniqueDigests: record.bodies.size,
     disposals: record.disposals,
     releasedBodies: record.releasedBodies,
     disposed: record.disposed,
-  });
+  };
 }
 
 export function isPreparedCandidateResourceBundle(
