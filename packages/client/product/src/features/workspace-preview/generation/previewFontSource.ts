@@ -143,9 +143,7 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
     const font = getAllRegistered().find(
       (candidate) => `sha256:${candidate.hash}` === digest,
     );
-    return font === undefined
-      ? null
-      : Object.freeze({ digest, buffer: font.buffer });
+    return font === undefined ? null : { digest, buffer: font.buffer };
   },
   findCanonicalDigest(family, weight, italic) {
     const key = fontTupleKey(family, weight, italic);

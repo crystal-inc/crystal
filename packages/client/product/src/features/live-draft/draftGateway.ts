@@ -10,7 +10,7 @@ import {
   type DraftViewEventV1,
 } from './contract';
 
-const FAILED: DraftViewEventV1 = Object.freeze({ kind: 'failed' });
+const FAILED: DraftViewEventV1 = { kind: 'failed' };
 
 /**
  * Did this event fail to parse because its `kind` is one we do not have, rather than because a kind

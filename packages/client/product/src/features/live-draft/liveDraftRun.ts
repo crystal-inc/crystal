@@ -173,8 +173,8 @@ const defaultDeadlineScheduler: CandidateResourceDeadlineSchedulerV1 = {
   },
 };
 
-const IDLE: LiveDraftStateV1 = Object.freeze({ kind: 'idle' });
-const FAILED: LiveDraftStateV1 = Object.freeze({ kind: 'failed' });
+const IDLE: LiveDraftStateV1 = { kind: 'idle' };
+const FAILED: LiveDraftStateV1 = { kind: 'failed' };
 
 interface DraftInstalledProjection {
   readonly revision: CandidateRevisionV1;
