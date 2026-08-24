@@ -1,11 +1,11 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LiveDraftStatus } from '@/features/live-draft';
 import type {
   LiveDraftCandidateV1,
   LiveDraftStateV1,
 } from '@/features/live-draft/liveDraftRun';
+import { renderWithDoc } from '../../_test-utils';
 
 const CANDIDATE: LiveDraftCandidateV1 = {
   kind: 'candidate',
@@ -32,8 +32,8 @@ const ready = (committing: boolean): LiveDraftStateV1 => ({
 afterEach(cleanup);
 
 describe('LiveDraftStatus', () => {
-  it('renders model prose and host activity as distinct timeline records', () => {
-    render(
+  it('renders model prose and host activity as distinct timeline records', async () => {
+    await renderWithDoc(
       <LiveDraftStatus
         state={{
           kind: 'drafting',
@@ -78,11 +78,10 @@ describe('LiveDraftStatus', () => {
   });
 
   it('offers explicit Keep and Cancel actions for a ready draft', async () => {
-    const user = userEvent.setup();
     const onFinish = vi.fn();
     const onCancel = vi.fn();
 
-    render(
+    const { user } = await renderWithDoc(
       <LiveDraftStatus
         state={ready(false)}
         onFinish={onFinish}
@@ -100,8 +99,8 @@ describe('LiveDraftStatus', () => {
     expect(onCancel).toHaveBeenCalledOnce();
   });
 
-  it('disables both ready actions while the draft is being committed', () => {
-    render(
+  it('disables both ready actions while the draft is being committed', async () => {
+    await renderWithDoc(
       <LiveDraftStatus
         state={ready(true)}
         onFinish={vi.fn()}
