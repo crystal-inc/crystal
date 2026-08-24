@@ -31,6 +31,13 @@ import {
   type DraftSlotPlacementV1,
   type DraftSlotSpecV1,
 } from './draftSlots';
+import {
+  createDraftRunIngress,
+  DraftRunIngressError,
+  reduceDraftTimeline,
+  type DraftRunIngressV1,
+  type DraftTimelineItemV1,
+} from './draftRunTimeline';
 
 /**
  * ONE draft run: project while the model works, commit only after explicit acceptance.
@@ -76,6 +83,7 @@ export type LiveDraftStateV1 =
   | Readonly<{
       kind: 'drafting';
       slots: readonly DraftSlotSpecV1[];
+      timeline: readonly DraftTimelineItemV1[];
     }>
   | Readonly<{
       kind: 'ready';
@@ -83,6 +91,7 @@ export type LiveDraftStateV1 =
       candidate: LiveDraftCandidateV1;
       projection: LiveDraftProjectedRevisionV1;
       committing: boolean;
+      timeline: readonly DraftTimelineItemV1[];
     }>
   | Readonly<{ kind: 'kept'; rootIds: readonly string[] }>
   | Readonly<{ kind: 'failed' }>;
@@ -200,6 +209,7 @@ interface DraftReadyProof extends DraftInstalledProjection {
 
 interface Session {
   readonly controller: AbortController;
+  readonly ingress: DraftRunIngressV1;
   runId: string | null;
   candidateId: string | null;
   latestReceivedRevision: CandidateRevisionV1 | null;
@@ -213,6 +223,8 @@ interface Session {
    */
   committing: boolean;
   placement: DraftSlotPlacementV1 | null;
+  timeline: readonly DraftTimelineItemV1[];
+  canvasLane: Promise<void>;
 }
 
 /** The union of the projected slot frames, which are the only top-level nodes `buildSlotNodes` emits. */
@@ -274,11 +286,15 @@ export function createLiveDraftRun(
     });
   };
 
-  const publishDrafting = (slots: readonly DraftSlotSpecV1[]): void => {
+  const publishDrafting = (
+    session: Session,
+    slots: readonly DraftSlotSpecV1[],
+  ): void => {
     setState(
       Object.freeze({
         kind: 'drafting' as const,
         slots,
+        timeline: session.timeline,
       }),
     );
   };
@@ -338,6 +354,7 @@ export function createLiveDraftRun(
         candidate: candidateFromRevision(proof.revision),
         projection: projectedRevisionFor(proof.revision),
         committing: session.committing,
+        timeline: session.timeline,
       }),
     );
   };
@@ -699,6 +716,21 @@ export function createLiveDraftRun(
     terminal.revision === revision.revision &&
     terminal.revisionDigest === revision.revisionDigest;
 
+  const enqueueRevision = (
+    session: Session,
+    event: CandidateRevisionV1,
+    slots: readonly DraftSlotSpecV1[],
+    planReceived: boolean,
+  ): void => {
+    session.canvasLane = session.canvasLane.then(async () => {
+      if (active !== session || session.controller.signal.aborted) return;
+      await projectRevision(session, event);
+      if (active === session) {
+        armTerminalDeadline(session, slots, planReceived);
+      }
+    });
+  };
+
   const consume = async (
     session: Session,
     prompt: string,
@@ -713,6 +745,23 @@ export function createLiveDraftRun(
         session.controller.signal,
       )) {
         if (active !== session) return;
+        if (!('runId' in event)) {
+          fail(session);
+          return;
+        }
+        try {
+          if (session.ingress.accept(event) === 'rejected') continue;
+        } catch (error) {
+          console.warn(
+            'Live draft received an invalid run event sequence',
+            error instanceof DraftRunIngressError ? error : undefined,
+          );
+          fail(session);
+          return;
+        }
+        if (event.kind !== 'candidate-ready') {
+          session.timeline = reduceDraftTimeline(session.timeline, event);
+        }
         switch (event.kind) {
           case 'planned': {
             planReceived = true;
@@ -722,7 +771,7 @@ export function createLiveDraftRun(
               complete: false,
             }));
             const nodes = project(session, slots);
-            publishDrafting(slots);
+            publishDrafting(session, slots);
             // The column sits clear of everything already on the page, so a panned user would
             // otherwise watch a draft they cannot see.
             const bounds = slotColumnBounds(nodes);
@@ -741,17 +790,17 @@ export function createLiveDraftRun(
             if (next.every((slot, index) => slot === slots[index])) break;
             slots = next;
             project(session, slots);
-            publishDrafting(slots);
+            publishDrafting(session, slots);
             armTerminalDeadline(session, slots, planReceived);
             break;
           }
           case 'candidate-revision':
-            await projectRevision(session, event);
-            if (active !== session) return;
-            armTerminalDeadline(session, slots, planReceived);
+            enqueueRevision(session, event, slots, planReceived);
             break;
           case 'candidate-ready':
             clearTerminalDeadline(session);
+            await session.canvasLane;
+            if (active !== session) return;
             {
               const latest = session.latestReceivedRevision;
               const installed = session.installedProjection;
@@ -785,7 +834,17 @@ export function createLiveDraftRun(
               fail(session);
               return;
             }
+            session.timeline = reduceDraftTimeline(session.timeline, event);
             publishReady(session);
+            return;
+          case 'model-message':
+          case 'activity':
+          case 'partial':
+          case 'unsupported':
+            publishDrafting(session, slots);
+            break;
+          case 'cancelled':
+            cancelSession(session);
             return;
           case 'failed':
             fail(session);
@@ -818,6 +877,7 @@ export function createLiveDraftRun(
       if (active !== null) return false;
       const session: Session = {
         controller: new AbortController(),
+        ingress: createDraftRunIngress(),
         runId: null,
         candidateId: null,
         latestReceivedRevision: null,
@@ -826,9 +886,11 @@ export function createLiveDraftRun(
         cancelTerminalDeadline: null,
         committing: false,
         placement: null,
+        timeline: Object.freeze([]),
+        canvasLane: Promise.resolve(),
       };
       active = session;
-      publishDrafting([]);
+      publishDrafting(session, []);
       void consume(session, prompt, model);
       return true;
     },

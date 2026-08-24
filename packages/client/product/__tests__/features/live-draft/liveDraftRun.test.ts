@@ -135,6 +135,7 @@ function spyOnGraphMutations(graph: SceneGraph) {
  */
 function createEventChannel() {
   const queue: DraftViewEventV1[] = [];
+  let seq = 0;
   let closed = false;
   let wake: (() => void) | null = null;
   const nudge = () => {
@@ -143,6 +144,13 @@ function createEventChannel() {
   };
   return {
     push(event: DraftViewEventV1) {
+      if ('runId' in event) {
+        Object.assign(event, { seq: (seq += 1) });
+      }
+      queue.push(event);
+      nudge();
+    },
+    pushExact(event: DraftViewEventV1) {
       queue.push(event);
       nudge();
     },
@@ -209,11 +217,19 @@ const planned = (
   ...sections: readonly (readonly [string, string])[]
 ): DraftViewEventV1 => ({
   kind: 'planned',
+  runId: 'run-1',
+  seq: 0,
+  itemId: 'run-1:activity:planning',
+  provenance: 'host',
   sections: sections.map(([id, intent]) => ({ id, intent })),
 });
 
 const sectionComplete = (sectionId: string): DraftViewEventV1 => ({
   kind: 'section-complete',
+  runId: 'run-1',
+  seq: 0,
+  itemId: `run-1:section:${sectionId}`,
+  provenance: 'host',
   sectionId,
 });
 
@@ -241,6 +257,9 @@ const revision = ({
   return {
     kind: 'candidate-revision',
     runId,
+    seq: 0,
+    itemId: `${runId}:artifact:${candidateId}`,
+    provenance: 'model',
     candidateId,
     revision: number,
     baseRevision: number === 1 ? null : number - 1,
@@ -286,6 +305,9 @@ const projectableRevision = (): CandidateRevisionV1 => {
   return {
     kind: 'candidate-revision',
     runId: 'run-1',
+    seq: 0,
+    itemId: 'run-1:artifact:cand-1',
+    provenance: 'model',
     candidateId: 'cand-1',
     revision: 1,
     baseRevision: null,
@@ -299,6 +321,9 @@ const projectableRevision = (): CandidateRevisionV1 => {
 const terminalFrom = (revision: CandidateRevisionV1): CandidateReadyV1 => ({
   kind: 'candidate-ready',
   runId: revision.runId,
+  seq: 0,
+  itemId: `${revision.runId}:terminal`,
+  provenance: 'host',
   candidateId: revision.candidateId,
   revision: revision.revision,
   revisionDigest: revision.revisionDigest,
@@ -324,10 +349,8 @@ const candidateFrom = (
   resources: projected.resources,
 });
 
-const drafting = (slots: readonly DraftSlotSpecV1[]): LiveDraftStateV1 => ({
-  kind: 'drafting',
-  slots,
-});
+const drafting = (slots: readonly DraftSlotSpecV1[]) =>
+  expect.objectContaining({ kind: 'drafting', slots });
 
 const slot = (
   sectionId: string,
@@ -564,6 +587,117 @@ afterEach(async () => {
 });
 
 describe('useLiveDraft run', () => {
+  it('accepts duplicates idempotently, rejects stale events, and keeps one run timeline', async () => {
+    const harness = await createHarness();
+    const plan = { ...planned(['s1', 'Hero']), seq: 1 } as DraftViewEventV1;
+    const activity = {
+      kind: 'activity',
+      runId: 'run-1',
+      seq: 2,
+      itemId: 'run-1:activity:validation',
+      provenance: 'host',
+      activityId: 'run-1:activity:validation',
+      phase: 'started',
+      label: 'Validating the draft',
+    } as const satisfies DraftViewEventV1;
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact(plan);
+    harness.channel.pushExact(plan);
+    harness.channel.pushExact(activity);
+    harness.channel.pushExact({
+      ...activity,
+      seq: 1,
+      itemId: 'stale-activity',
+      activityId: 'stale-activity',
+      label: 'This stale activity must stay invisible',
+    });
+    await settle();
+
+    const state = harness.run.getState();
+    expect(state.kind).toBe('drafting');
+    if (state.kind !== 'drafting') return;
+    expect(state.timeline.map(({ itemId }) => itemId)).toEqual([
+      'run-1:activity:planning',
+      'run-1:activity:validation',
+    ]);
+  });
+
+  it.each([
+    ['a sequence gap', { ...planned(['s1', 'Hero']), seq: 2 }],
+    [
+      'a cross-run event',
+      {
+        ...planned(['s1', 'Hero']),
+        runId: 'run-2',
+        seq: 2,
+      },
+    ],
+  ] as const)('fails closed on %s', async (_label, invalid) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = await createHarness();
+    harness.run.start('a pricing page', 'claude-sonnet');
+    if ('runId' in invalid && invalid.runId === 'run-2') {
+      harness.channel.pushExact({
+        ...planned(['s1', 'Hero']),
+        seq: 1,
+      } as DraftViewEventV1);
+    }
+    harness.channel.pushExact(invalid as DraftViewEventV1);
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+  });
+
+  it('continues presenting model text while ordered canvas projection is pending', async () => {
+    const harness = await createHarness();
+    const projected = projectableRevision();
+    const showImplementation = harness.projection.show.getMockImplementation();
+    if (showImplementation === undefined)
+      throw new Error('missing projection double');
+    const pendingProjection =
+      deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
+    harness.projection.show.mockImplementationOnce(
+      () => pendingProjection.promise,
+    );
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact({ ...projected, seq: 1 });
+    await settle();
+    expect(harness.projection.show).toHaveBeenCalledOnce();
+
+    harness.channel.pushExact({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 2,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'delta',
+      text: 'Building your pricing page',
+    });
+    await settle();
+
+    const whileCanvasPending = harness.run.getState();
+    expect(whileCanvasPending.kind).toBe('drafting');
+    if (whileCanvasPending.kind !== 'drafting') return;
+    expect(
+      whileCanvasPending.timeline.find(({ itemId }) => itemId === 'message-1'),
+    ).toMatchObject({
+      kind: 'message',
+      provenance: 'model',
+      text: 'Building your pricing page',
+    });
+
+    const [showInput] = harness.projection.show.mock.calls[0]!;
+    pendingProjection.resolve(await showImplementation(showInput));
+    harness.channel.pushExact({ ...terminalFrom(projected), seq: 3 });
+    await settle();
+
+    expect(harness.run.getState()).toMatchObject({ kind: 'ready' });
+  });
+
   it('never writes to the committed scene graph while drafting', async () => {
     const harness = await createHarness();
     const mutations = spyOnGraphMutations(harness.graph);
@@ -633,8 +767,10 @@ describe('useLiveDraft run', () => {
     await settle();
 
     expect(
-      harness.projection.show.mock.calls.map(([input]) => input.revision),
-    ).toEqual([first, newest]);
+      harness.projection.show.mock.calls.map(
+        ([input]) => input.revision.revision,
+      ),
+    ).toEqual([1, 2]);
     expect(harness.getProjectedRevision()).toEqual(newest);
   });
 
@@ -717,7 +853,7 @@ describe('useLiveDraft run', () => {
     await settle();
 
     expect(harness.projection.show).toHaveBeenCalledOnce();
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(first),
       projection: projectionFrom(first),
@@ -890,7 +1026,7 @@ describe('useLiveDraft run', () => {
       'Draft revision could not be projected',
       failure,
     );
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(revisions[4]!),
       projection: projectionFrom(revisions[4]!),
@@ -1068,7 +1204,7 @@ describe('useLiveDraft run', () => {
     harness.channel.push(CANDIDATE);
     await settle();
 
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(projected),
       projection: projectionFrom(projected),
@@ -1668,7 +1804,7 @@ describe('useLiveDraft run', () => {
     harness.channel.push(CANDIDATE);
     await settle();
 
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(projected),
       projection: projectionFrom(projected),
@@ -1679,7 +1815,7 @@ describe('useLiveDraft run', () => {
     await settle();
 
     // The surface needs this to disable both acceptance affordances: the write is already under way.
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(projected),
       projection: projectionFrom(projected),
@@ -1687,7 +1823,7 @@ describe('useLiveDraft run', () => {
     });
 
     harness.run.cancel();
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(projected),
       projection: projectionFrom(projected),
@@ -1788,12 +1924,12 @@ describe('useLiveDraft run', () => {
       drafting([]),
       drafting([slot('s1', 'Hero')]),
       drafting([slot('s1', 'Hero', true)]),
-      {
+      expect.objectContaining({
         kind: 'ready',
         candidate: candidateFrom(projected),
         projection: projectionFrom(projected),
         committing: false,
-      },
+      }),
     ]);
 
     harness.run.finish();
@@ -1803,18 +1939,18 @@ describe('useLiveDraft run', () => {
       drafting([]),
       drafting([slot('s1', 'Hero')]),
       drafting([slot('s1', 'Hero', true)]),
-      {
+      expect.objectContaining({
         kind: 'ready',
         candidate: candidateFrom(projected),
         projection: projectionFrom(projected),
         committing: false,
-      },
-      {
+      }),
+      expect.objectContaining({
         kind: 'ready',
         candidate: candidateFrom(projected),
         projection: projectionFrom(projected),
         committing: true,
-      },
+      }),
       { kind: 'kept', rootIds: ['applied-root'] },
     ]);
   });
