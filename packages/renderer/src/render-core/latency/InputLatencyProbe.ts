@@ -20,7 +20,7 @@ export interface LatencyFrameInput {
   readonly tilesRerastered: number;
   readonly nowMs: number;
   /** Identity committed into this exact rendered frame. */
-  readonly visualIdentity?: InputVisualIdentity;
+  readonly visualIdentity: InputVisualIdentity | null;
 }
 
 export interface InputLatencyProbeOptions {
@@ -310,8 +310,9 @@ export class InputLatencyProbe {
     const surface = sampler ? this.readSurface() : null;
     if (!sampler || !surface) return expired;
 
-    const identity = frame.visualIdentity ?? this.latestPendingIdentity();
-    const mark = identity ? this.findExact(identity) : undefined;
+    const mark = frame.visualIdentity
+      ? this.findExact(frame.visualIdentity)
+      : undefined;
     if (this.baseline && this.baselinePoints.length > 0) {
       const probeStarted = this.now();
       const next = samplePixelSignature(this.baselinePoints, sampler);

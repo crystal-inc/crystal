@@ -32,6 +32,7 @@ import {
   installInputLatencyProbe,
   NO_LATENCY_SAMPLES,
   type InputLatencySample,
+  type InputVisualIdentity,
 } from './latency';
 
 /** The empty GPU drain — shared so a host without a probe allocates nothing. */
@@ -201,6 +202,11 @@ export class RenderCoreCanvasEngine {
   private readonly latencyProbe = new InputLatencyProbe();
   /** Uninstalls {@link latencyProbe} from the module seam on destroy. */
   private uninstallLatencyProbe: (() => void) | null = null;
+  /** Exact identity retained while one in-process pixel frame is timesliced. */
+  private pixelFrameIdentity: InputVisualIdentity | null = null;
+  private pixelFrameInProgress = false;
+  /** A full frame cannot donate the same still-pending identity to a later frame. */
+  private lastCompletedPixelInputSeq: number | null = null;
   /**
    * Registered consumer for {@link ReloadRequiredInfo} (render-core-audit P0
    * #19's deployment-skew signal). `null` ⇒ the ladder still detects + logs +
@@ -245,8 +251,8 @@ export class RenderCoreCanvasEngine {
     frameMetricsCapabilities: () =>
       this.core?.frameMetrics ?? IN_PROCESS_FRAME_METRICS,
     noteGpuLoopEntry: () => this.core?.gpuTiming?.noteLoopEntry?.(),
-    takeLatencySamples: (rendered, tilesRerastered) =>
-      this.takeLatencySamples(rendered, tilesRerastered),
+    takeLatencySamples: (rendered, tilesRerastered, visualIdentity) =>
+      this.takeLatencySamples(rendered, tilesRerastered, visualIdentity),
     takeGpuTimings: () => {
       const probe = this.core?.gpuTiming;
       if (!probe) return NO_GPU_TIMINGS;
@@ -483,14 +489,14 @@ export class RenderCoreCanvasEngine {
    */
   private renderCoreFrame(): RenderCoreFrameResult {
     if (!this.dirtyTracker || !this.context || !this.core || !this.graphBinding.isReady()) {
-      return { rendered: false, partial: false };
+      return { rendered: false, partial: false, visualIdentity: null };
     }
     const core = this.core;
 
     // While the WebGL context is lost, render() is a silent no-op — skip the
     // whole frame so the loop doesn't spin no-ops (mirrors the spike).
     if (core.isContextLost()) {
-      return { rendered: false, partial: false };
+      return { rendered: false, partial: false, visualIdentity: null };
     }
 
     // DEV-tools profiler: read the clock only while a sink is registered. The
@@ -524,7 +530,8 @@ export class RenderCoreCanvasEngine {
     const tFlushed = mark();
 
     const shouldRun = this.frameDriver.shouldRun(dirty.isEmpty, this.dirtyTracker.hasPending());
-    if (!shouldRun) return { rendered: false, partial: false };
+    if (!shouldRun)
+      return { rendered: false, partial: false, visualIdentity: null };
 
     const systems: StageTiming[] = [];
     if (!dirty.isEmpty) {
@@ -572,13 +579,45 @@ export class RenderCoreCanvasEngine {
           geometryStages: counters.geometryStages,
         }
       : undefined;
+    const visualIdentity = this.claimPixelFrameIdentity();
     const result = this.pushAndRender(performance.now(), changedNodeIds, dirty, prelude);
+    const partial = result.code === RENDER_PARTIAL;
+    if (partial) {
+      this.pixelFrameInProgress = true;
+      this.pixelFrameIdentity = visualIdentity;
+    } else {
+      this.pixelFrameInProgress = false;
+      this.pixelFrameIdentity = null;
+      if (visualIdentity) {
+        this.lastCompletedPixelInputSeq = visualIdentity.inputSeq;
+      }
+    }
     return {
       rendered: true,
-      partial: result.code === RENDER_PARTIAL,
+      partial,
+      visualIdentity,
       tsEngine: result.tsEngine,
       tsCounters: counters.counters,
     };
+  }
+
+  /** Claim once at the synchronous pixel render boundary, never on native IPC. */
+  private claimPixelFrameIdentity(): InputVisualIdentity | null {
+    if (this.pixelFrameInProgress) return this.pixelFrameIdentity;
+    if (
+      !this.latencyProbe.isEnabled() ||
+      !this.latencyProbe.hasPixelSampler()
+    ) {
+      return null;
+    }
+    const latest = this.latencyProbe.latestPendingIdentity();
+    if (
+      !latest ||
+      latest.inputSeq === this.lastCompletedPixelInputSeq
+    ) {
+      return null;
+    }
+    return this.latencyProbe.claimLatestPendingIdentity();
   }
 
   /** The registered geometry system, when the composition root registered one. */
@@ -797,12 +836,14 @@ export class RenderCoreCanvasEngine {
   private takeLatencySamples(
     rendered: boolean,
     tilesRerastered: number,
+    visualIdentity: InputVisualIdentity | null,
   ): readonly InputLatencySample[] {
     if (!this.latencyProbe.isEnabled()) return NO_LATENCY_SAMPLES;
     return this.latencyProbe.onFrame({
       rendered,
       tilesRerastered,
       nowMs: performance.now(),
+      visualIdentity,
     });
   }
 
