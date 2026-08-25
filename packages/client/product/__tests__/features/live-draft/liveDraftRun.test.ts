@@ -698,6 +698,59 @@ describe('useLiveDraft run', () => {
     expect(harness.run.getState()).toMatchObject({ kind: 'ready' });
   });
 
+  it('treats provider message completion as non-terminal until exact canvas readiness', async () => {
+    const harness = await createHarness();
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 1,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'delta',
+      text: 'Building your pricing page',
+    });
+    harness.channel.pushExact({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 2,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'complete',
+      text: '',
+    });
+    await settle();
+
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'drafting',
+      timeline: [
+        expect.objectContaining({
+          itemId: 'message-1',
+          status: 'complete',
+          text: 'Building your pricing page',
+        }),
+      ],
+    });
+
+    harness.channel.pushExact({ ...projected, seq: 3 });
+    await settle();
+    harness.channel.pushExact({ ...terminalFrom(projected), seq: 4 });
+    await settle();
+
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      timeline: expect.arrayContaining([
+        expect.objectContaining({ itemId: 'message-1', status: 'complete' }),
+      ]),
+    });
+  });
+
   it('never writes to the committed scene graph while drafting', async () => {
     const harness = await createHarness();
     const mutations = spyOnGraphMutations(harness.graph);
@@ -1376,6 +1429,49 @@ describe('useLiveDraft run', () => {
     expect(clear).toHaveBeenCalledOnce();
     expect(harness.focusBounds).not.toHaveBeenCalled();
     expect(harness.run.getState()).toEqual({ kind: 'idle' });
+  });
+
+  it('ignores a queued projection that resolves after terminal failure', async () => {
+    const pending = deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
+    const show = vi.fn(() => pending.promise);
+    const clear = vi.fn();
+    const harness = await createHarness({ projection: { show, clear } });
+    const first = revision({ revision: 1 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact({ ...first, seq: 1 });
+    await settle();
+    expect(show).toHaveBeenCalledOnce();
+    harness.channel.pushExact({
+      kind: 'failed',
+      runId: first.runId,
+      seq: 2,
+      itemId: `${first.runId}:terminal`,
+      provenance: 'host',
+    });
+    await settle();
+
+    const preparedResources = disposablePreparedResources();
+    pending.resolve({
+      bounds: { x: 0, y: 0, width: 960, height: 640 },
+      rootIds: first.rootIds,
+      target: { doc: harness.doc, page: harness.doc.getPages()[0]! },
+      lease: alwaysValidLease(),
+      preparedResources,
+      preparedCandidate: prepareDraftCandidate({
+        candidate: first,
+        placement: PLACEMENT,
+        preparedResources,
+      }),
+      documentRevision: harness.doc.getRevision(),
+    });
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(show).toHaveBeenCalledOnce();
+    expect(clear).toHaveBeenCalledOnce();
+    expect(preparedResources.dispose).toHaveBeenCalledOnce();
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
   });
 
   it('becomes ready with the final candidate without applying it', async () => {
