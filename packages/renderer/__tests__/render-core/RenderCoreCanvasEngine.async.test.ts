@@ -196,6 +196,152 @@ afterEach(() => {
 });
 
 describe('applyDeltas — async host tolerance (Task F2-2)', () => {
+  it('binds one pixel-changing production frame to the latest input and never reuses its identity', () => {
+    const { core } = asyncRecordingCore([0, 0, 0, 0]);
+    let red = 0;
+    core.samplePixel = () => ({ r: red, g: 0, b: 0, a: 1 });
+    core.readFrameMetrics = () =>
+      parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES));
+    const graph = seedGraph();
+    const ownedCanvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, ownedCanvas);
+    engine.systems.register(new SpatialIndexSystem());
+    const container = document.createElement('div');
+    Object.defineProperties(container, {
+      clientWidth: { value: 800 },
+      clientHeight: { value: 600 },
+    });
+    engine.init(
+      container,
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
+    const latencies: unknown[] = [];
+    engine.setFrameMetricsSink((sample) => latencies.push(...sample.latency));
+    const probe = getInputLatencyProbe(ownedCanvas)!;
+    probe.markInput(
+      null,
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    flushFrames(1); // Build the pre-input pixel baseline.
+    latencies.length = 0;
+
+    probe.markInput(
+      { inputSeq: 7, sceneRevision: 11, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    probe.markInput(
+      { inputSeq: 8, sceneRevision: 12, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    red = 1;
+    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 20 });
+    engine.markDirty();
+    flushFrames(1);
+
+    expect(latencies).toEqual([
+      expect.objectContaining({ kind: 'superseded', inputSeq: 7 }),
+      expect.objectContaining({
+        kind: 'confirmed',
+        confirmation: 'pixel',
+        inputSeq: 8,
+      }),
+    ]);
+
+    probe.markInput(
+      { inputSeq: 9, sceneRevision: 13, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 30 });
+    engine.markDirty();
+    flushFrames(1); // Claims input 9, but unchanged pixels do not confirm it.
+
+    red = 0;
+    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 40 });
+    engine.markDirty();
+    flushFrames(1); // Unrelated later pixels must not inherit input 9.
+
+    expect(latencies).toHaveLength(2);
+    expect(probe.latestPendingIdentity()).toEqual({
+      inputSeq: 9,
+      sceneRevision: 13,
+      viewportRevision: 1,
+    });
+    engine.destroy();
+  });
+
+  it('retains the claimed pixel identity across a partial render continuation', () => {
+    const { core } = asyncRecordingCore([0, 0]);
+    const renderCodes = [0, 1, 0];
+    let red = 0;
+    core.render = () => renderCodes.shift() ?? 0;
+    core.samplePixel = () => ({ r: red, g: 0, b: 0, a: 1 });
+    core.readFrameMetrics = () =>
+      parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES));
+    const graph = seedGraph();
+    const ownedCanvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, ownedCanvas);
+    engine.systems.register(new SpatialIndexSystem());
+    const container = document.createElement('div');
+    Object.defineProperties(container, {
+      clientWidth: { value: 800 },
+      clientHeight: { value: 600 },
+    });
+    engine.init(container, makeStateProvider(graph).provider, makePresence());
+    const latencies: unknown[] = [];
+    engine.setFrameMetricsSink((sample) => latencies.push(...sample.latency));
+    const probe = getInputLatencyProbe(ownedCanvas)!;
+    probe.markInput(null, performance.now(), 0, 0, ownedCanvas);
+    flushFrames(1); // Full baseline frame.
+
+    probe.markInput(
+      { inputSeq: 7, sceneRevision: 11, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 20 });
+    engine.markDirty();
+    flushFrames(1); // Partial; input 7 owns this timesliced frame.
+
+    probe.markInput(
+      { inputSeq: 8, sceneRevision: 12, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    red = 1;
+    flushFrames(1); // Full continuation must still carry input 7.
+
+    expect(latencies).toEqual([
+      expect.objectContaining({
+        kind: 'confirmed',
+        confirmation: 'pixel',
+        inputSeq: 7,
+      }),
+    ]);
+    expect(probe.latestPendingIdentity()).toEqual({
+      inputSeq: 8,
+      sceneRevision: 12,
+      viewportRevision: 1,
+    });
+    engine.destroy();
+  });
+
   it('wakes its own metrics path and publishes an async terminal result exactly once', () => {
     const { core } = asyncRecordingCore([0]);
     core.readFrameMetrics = () =>

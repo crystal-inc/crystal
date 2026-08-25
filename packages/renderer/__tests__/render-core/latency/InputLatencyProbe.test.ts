@@ -319,7 +319,12 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     probe.markInput(input(7), 100, 0, 0, canvas());
 
     expect(
-      probe.onFrame({ rendered: false, tilesRerastered: 0, nowMs: 111 }),
+      probe.onFrame({
+        rendered: false,
+        tilesRerastered: 0,
+        nowMs: 111,
+        visualIdentity: null,
+      }),
     ).toEqual([
       {
         kind: 'timed-out',

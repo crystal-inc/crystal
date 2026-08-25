@@ -1,7 +1,7 @@
 import { RenderScheduler } from '../../core/RenderScheduler';
 import type { FrameMetricsSnapshot } from '../readback/FrameMetricsSnapshot';
 import type { GpuFrameTiming } from '../gpu';
-import type { InputLatencySample } from '../latency';
+import type { InputLatencySample, InputVisualIdentity } from '../latency';
 import { drainInteractionEventCosts } from '../../interactions/interactionCost';
 import {
   ZERO_TS_ENGINE_COUNTERS,
@@ -20,6 +20,8 @@ import {
 export interface RenderCoreFrameResult {
   rendered: boolean;
   partial: boolean;
+  /** Exact input identity claimed by this concrete pixel frame, if any. */
+  visualIdentity: InputVisualIdentity | null;
   tsEngine?: TsEngineTiming;
   tsCounters?: TsEngineCounters;
 }
@@ -43,7 +45,11 @@ export interface RenderCoreFrameDriverHost {
    * Must run inside the turn that rendered — the drawing buffer is not
    * preserved, so a read one task later reads black.
    */
-  takeLatencySamples(rendered: boolean, tilesRerastered: number): readonly InputLatencySample[];
+  takeLatencySamples(
+    rendered: boolean,
+    tilesRerastered: number,
+    visualIdentity: InputVisualIdentity | null,
+  ): readonly InputLatencySample[];
   /** What the backing host's metrics measure — see `FrameMetricsCapabilities`. */
   frameMetricsCapabilities(): FrameMetricsCapabilities;
 }
@@ -248,7 +254,11 @@ export class RenderCoreFrameDriver {
       frameMetrics: this.host.frameMetricsCapabilities(),
       wake,
       gpu: this.host.takeGpuTimings(),
-      latency: this.host.takeLatencySamples(result.rendered, snapshot.tilesRerastered),
+      latency: this.host.takeLatencySamples(
+        result.rendered,
+        snapshot.tilesRerastered,
+        result.visualIdentity,
+      ),
       interactions: drainInteractionEventCosts(),
     });
   }
