@@ -452,23 +452,6 @@ export function createLiveDraftRun(
     return nodes;
   };
 
-  const hideMaterializedSlots = (session: Session): void => {
-    const capability = owned;
-    if (capability === null) return;
-    const hidden = new Set(
-      [...session.materializedSectionIds].flatMap((sectionId) => {
-        const { frameId, labelId } = draftSlotNodeIds(sectionId);
-        return [frameId, labelId];
-      }),
-    );
-    const stale = projectedIds.filter((id) => hidden.has(id));
-    if (stale.length === 0) return;
-    capability.batch(() => {
-      for (const id of stale) capability.remove(id);
-    });
-    projectedIds = projectedIds.filter((id) => !hidden.has(id));
-  };
-
   const recordPlannedSectionAnchors = (
     session: Session,
     slots: readonly DraftSlotSpecV1[],
@@ -829,7 +812,9 @@ export function createLiveDraftRun(
       session.materializedSectionIds = new Set(
         owned.sectionPreviews.map(({ sectionId }) => sectionId),
       );
-      hideMaterializedSlots(session);
+      // Rebuild from the canonical plan on every accepted preview. Besides hiding materialized
+      // slots in one batch, this reacquires the overlay after a late mount or LocalScene rebind.
+      project(session, slots);
       publishDrafting(session, slots);
     }
   };

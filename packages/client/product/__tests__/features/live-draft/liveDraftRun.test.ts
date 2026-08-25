@@ -729,28 +729,54 @@ describe('useLiveDraft run', () => {
     expect(harness.graph.getVersion()).toBe(versionBefore);
   });
 
-  it('keeps a planned run drafting when the local scene mounts after the plan', async () => {
+  it('restores pending slots when the local scene mounts before a later preview', async () => {
     let currentScene: LocalScene | null = null;
     const harness = await createHarness({
       getLocalScene: () => currentScene,
     });
 
     harness.run.start('a pricing page', 'claude-sonnet');
-    harness.channel.push(planned(['s1', 'Hero']));
+    harness.channel.push(
+      planned(['s1', 'Hero'], ['s2', 'Plans'], ['s3', 'Footer']),
+    );
     await settle();
 
     expect(harness.run.getState()).toEqual(
-      drafting([slot('s1', 'Hero')]),
+      drafting([
+        slot('s1', 'Hero'),
+        slot('s2', 'Plans'),
+        slot('s3', 'Footer'),
+      ]),
     );
     expect(harness.localScene.size().ghosts).toBe(0);
 
     currentScene = harness.localScene;
-    harness.channel.push(sectionComplete('s1'));
+    harness.channel.push({
+      ...revision({ revision: 1 }),
+      plannedSectionCount: 3,
+      sectionPreviews: [
+        {
+          sectionId: 's3',
+          ordinal: 2,
+          attemptId: 'attempt-3',
+          fragmentHash: sourceHash('3'),
+          rootNodeId: 'draft:s3',
+          sectionComplete: false,
+        },
+      ],
+    } as CandidateRevisionV1);
     await settle();
 
-    expect(harness.localScene.size().ghosts).toBe(2);
-    expect(harness.run.getState()).toEqual(
-      drafting([slot('s1', 'Hero', true)]),
+    expect([...harness.localScene.ghostIds()]).toEqual(
+      expect.arrayContaining([
+        'draft-slot:s1',
+        'draft-slot-label:s1',
+        'draft-slot:s2',
+        'draft-slot-label:s2',
+      ]),
+    );
+    expect([...harness.localScene.ghostIds()]).not.toEqual(
+      expect.arrayContaining(['draft-slot:s3', 'draft-slot-label:s3']),
     );
   });
 
