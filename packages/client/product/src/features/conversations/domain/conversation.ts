@@ -89,6 +89,24 @@ export function cloneConversation(conversation: Conversation): Conversation {
   return structuredClone(conversation);
 }
 
+export function conversationHasNonterminalTurn(
+  conversation: Conversation,
+): boolean {
+  return conversation.turns.some(
+    (turn) => turn.status === 'pending' || turn.status === 'unknown',
+  );
+}
+
+export function canSubmitConversationTurn(
+  conversation: Conversation,
+): boolean {
+  return (
+    conversation.lifecycle === 'active' &&
+    conversation.continuationReference !== null &&
+    !conversationHasNonterminalTurn(conversation)
+  );
+}
+
 export function compareConversationActivity(
   left: Conversation,
   right: Conversation,

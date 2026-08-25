@@ -180,6 +180,16 @@ function PersistedHarness({
       <output aria-label='Persisted latest message'>
         {activeTask?.messages.at(-1)?.content ?? ''}
       </output>
+      <output aria-label='Persisted submission states'>
+        {value.tasks
+          .map((task) => String(task.conversationCanSubmit))
+          .join(',')}
+      </output>
+      <output aria-label='Persisted notice counts'>
+        {value.tasks
+          .map((task) => String(task.conversationNotices?.length ?? 0))
+          .join(',')}
+      </output>
       <button type='button' onClick={value.createTask}>
         New persisted task
       </button>
@@ -211,6 +221,14 @@ function PersistedHarness({
         }}
       >
         Rename persisted task
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (activeTask) value.duplicateTask(activeTask.id);
+        }}
+      >
+        Duplicate persisted task
       </button>
     </>
   );
@@ -339,6 +357,59 @@ describe('useWorkSpaceValue', () => {
     });
     expect(screen.getByLabelText('Persisted task title').textContent).toBe(
       'Persisted rename',
+    );
+  });
+
+  it('does not carry persisted lifecycle state into an unpersisted duplicate', async () => {
+    const user = userEvent.setup();
+    const conversation = {
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'Unavailable conversation',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'unavailable',
+      continuationReference: 'missing-reference',
+      turns: [
+        {
+          id: 'turn-1',
+          status: 'failed',
+          createdAt: 2,
+          entries: [
+            {
+              kind: 'user-message',
+              id: 'message-1',
+              createdAt: 2,
+              text: 'Persisted prompt',
+            },
+          ],
+          error: 'The native conversation is unavailable',
+        },
+      ],
+    } as const;
+    const application = createConversationApplication(
+      new InMemoryConversationRepository([conversation]),
+    );
+
+    render(
+      <PersistedHarness
+        application={application}
+        initialTasks={[conversationToAiTask(conversation)]}
+        selectedConversationId={conversation.id}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Duplicate persisted task' }),
+    );
+
+    expect(
+      screen.getByLabelText('Persisted submission states').textContent,
+    ).toBe('false,undefined');
+    expect(screen.getByLabelText('Persisted notice counts').textContent).toBe(
+      '1,0',
     );
   });
 

@@ -81,8 +81,9 @@ export function useAiChatTasks({
       const source = tasks[index];
       if (index === -1 || !source) return;
       const copy: AiTask = {
-        ...source,
         id: `task-${generateId()}`,
+        title: source.title,
+        selectedModel: source.selectedModel,
         messages: source.messages.map((message) => ({
           ...message,
           id: `message-${generateId()}`,

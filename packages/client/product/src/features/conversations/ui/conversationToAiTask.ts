@@ -1,42 +1,49 @@
-import type { AiChatMessage, AiTask } from '@/features/ai-agent/domain/aiTask';
-import type { Conversation } from '../domain/conversation';
+import type {
+  AiChatMessage,
+  AiConversationNotice,
+  AiTask,
+} from '@/features/ai-agent/domain/aiTask';
+import {
+  canSubmitConversationTurn,
+  type Conversation,
+} from '../domain/conversation';
 
 export function conversationToAiTask(conversation: Conversation): AiTask {
-  const messages: AiChatMessage[] = conversation.turns.flatMap((turn) =>
-    turn.entries.map((entry) => {
+  const messages: AiChatMessage[] = [];
+  const conversationNotices: AiConversationNotice[] = [];
+  for (const turn of conversation.turns) {
+    for (const entry of turn.entries) {
       if (entry.kind === 'user-message') {
-        return { id: entry.id, role: 'user' as const, content: entry.text };
+        messages.push({ id: entry.id, role: 'user', content: entry.text });
+      } else {
+        messages.push({
+          id: entry.id,
+          role: 'assistant',
+          content: entry.parts.map((part) => part.text).join('\n'),
+        });
       }
-      return {
-        id: entry.id,
-        role: 'assistant' as const,
-        content: entry.parts.map((part) => part.text).join('\n'),
-      };
-    }),
-  );
-  const latestTurn = conversation.turns.at(-1);
-  const conversationState =
-    latestTurn && latestTurn.status !== 'completed'
-      ? {
-          kind: latestTurn.status,
-          message:
-            latestTurn.error ??
-            (latestTurn.status === 'pending'
-              ? 'The agent is working on this turn'
-              : 'This turn did not complete'),
-          canSubmit:
-            conversation.lifecycle === 'active' &&
-            latestTurn.status !== 'pending' &&
-            latestTurn.status !== 'unknown' &&
-            conversation.continuationReference !== null,
-        }
-      : undefined;
+    }
+    const lastEntry = turn.entries.at(-1);
+    if (turn.status !== 'completed' && lastEntry) {
+      conversationNotices.push({
+        id: `${turn.id}-status`,
+        afterMessageId: lastEntry.id,
+        kind: turn.status,
+        message:
+          turn.error ??
+          (turn.status === 'pending'
+            ? 'The agent is working on this turn'
+            : 'This turn did not complete'),
+      });
+    }
+  }
 
   return {
     id: conversation.id,
     title: conversation.title,
     selectedModel: conversation.selectedModel,
     messages,
-    ...(conversationState ? { conversationState } : {}),
+    conversationNotices,
+    conversationCanSubmit: canSubmitConversationTurn(conversation),
   };
 }

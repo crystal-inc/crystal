@@ -1,5 +1,7 @@
 import {
+  canSubmitConversationTurn,
   CONVERSATION_RECORD_VERSION,
+  conversationHasNonterminalTurn,
   type Conversation,
 } from '../domain/conversation';
 import type { ConversationRepository } from '../repository/ConversationRepository';
@@ -83,12 +85,6 @@ export function createConversationApplication(
   };
   const submittingConversationIds = new Set<string>();
 
-  function nonterminalTurn(conversation: Conversation) {
-    return conversation.turns.find(
-      (turn) => turn.status === 'pending' || turn.status === 'unknown',
-    );
-  }
-
   async function persistAcceptedPrompt(
     input: FirstPromptInput,
   ): Promise<Conversation> {
@@ -104,13 +100,10 @@ export function createConversationApplication(
     ) {
       throw new Error('Conversation workspace and model cannot be changed');
     }
-    if (nonterminalTurn(existing)) {
+    if (conversationHasNonterminalTurn(existing)) {
       throw new Error('Conversation already has a nonterminal turn');
     }
-    if (
-      existing.lifecycle === 'unavailable' ||
-      existing.continuationReference === null
-    ) {
+    if (!canSubmitConversationTurn(existing)) {
       throw new Error('Conversation continuation is unavailable');
     }
     const text = acceptedPromptText(input.text);

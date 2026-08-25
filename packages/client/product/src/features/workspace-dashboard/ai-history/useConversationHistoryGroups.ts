@@ -23,7 +23,7 @@ export function useConversationHistoryGroups(teamId: TeamId) {
           id,
           workspaceId,
           title,
-          available: true,
+          workspaceAvailable: true,
         }));
       return chats.length > 0
         ? [{ id: group.id, name: group.name, chats }]
@@ -38,7 +38,7 @@ export function useConversationHistoryGroups(teamId: TeamId) {
         id,
         workspaceId,
         title,
-        available: false,
+        workspaceAvailable: false,
       }));
     return unavailableChats.length === 0
       ? availableGroups
