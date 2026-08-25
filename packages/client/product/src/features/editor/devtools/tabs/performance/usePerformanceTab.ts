@@ -13,14 +13,12 @@ import {
   summariseInputLatency,
   type InputLatencyReadout,
 } from '@repo/renderer';
-import type {
-  TraceClockId,
-  TraceProbeId,
-} from '@repo/renderer/render-core/trace';
 import {
   TRACE_CLOCKS,
   TRACE_PROBES,
-} from '../../../../../../../../renderer/src/render-core/trace/generated/profilerTraceV2';
+  type TraceClockId,
+  type TraceProbeId,
+} from '@repo/renderer/render-core/trace';
 import {
   FRAME_BUDGET_MS,
   computeFrameTimeStats,
@@ -70,6 +68,7 @@ import {
   subscribeFrameMetrics,
   subscribeProfilerBackend,
   getProfilerBackend,
+  readProfilerCanvasViewport,
   setDebugTilesOverlay,
   getDebugTilesOverlay,
   setPhantomCheckOverlay,
@@ -124,7 +123,11 @@ function recordingQualification(
   backend: ProfilerBackend,
   frames: readonly ProfilerFrame[],
 ): ProfileRecordingQualification {
-  const dpr = typeof window === 'undefined' ? 0 : window.devicePixelRatio || 1;
+  const viewport = readProfilerCanvasViewport();
+  const positiveOrUnknown = (value: number | undefined): number | 'unknown' =>
+    value !== undefined && Number.isFinite(value) && value > 0
+      ? value
+      : 'unknown';
   const buildIdentity = import.meta.env.VITE_COMMIT ?? 'unknown';
   const tsRouting = TRACE_PROBES['ts-routing'] as TraceProbeId;
   const inputToPresent = TRACE_PROBES['input-to-present'] as TraceProbeId;
@@ -135,13 +138,9 @@ function recordingQualification(
     buildIdentity,
     gitIdentity: import.meta.env.VITE_COMMIT ?? 'unknown',
     viewport: Object.freeze({
-      deviceWidth:
-        typeof window === 'undefined' ? 0 : Math.round(window.innerWidth * dpr),
-      deviceHeight:
-        typeof window === 'undefined'
-          ? 0
-          : Math.round(window.innerHeight * dpr),
-      devicePixelRatio: dpr,
+      deviceWidth: positiveOrUnknown(viewport?.deviceWidth),
+      deviceHeight: positiveOrUnknown(viewport?.deviceHeight),
+      devicePixelRatio: positiveOrUnknown(viewport?.devicePixelRatio),
       observedRefreshIntervalMs: observedRefreshInterval(frames),
     }),
     profilerMode: 'light',

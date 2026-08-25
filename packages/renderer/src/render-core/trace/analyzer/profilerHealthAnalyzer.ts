@@ -396,12 +396,31 @@ function heartbeatFindings(
     sessionId: string | undefined,
   ): boolean => {
     const declarations: Record<string, unknown>[] = [];
+    const enabledInventories: readonly unknown[][] = result.analysisRecords
+      .filter(
+        (record) =>
+          record.sessionId === sessionId &&
+          record.value.kind === 'session-start' &&
+          isObject(record.value.qualification) &&
+          Array.isArray(record.value.qualification.enabledProbes),
+      )
+      .map(
+        (record) =>
+          (record.value.qualification as Record<string, unknown>)
+            .enabledProbes as unknown[],
+      );
     for (const record of result.analysisRecords) {
       if (record.sessionId !== sessionId) continue;
-      const qualification = isObject(record.value.qualification)
-        ? record.value.qualification
-        : undefined;
-      for (const value of [record.value.probes, qualification?.probes]) {
+      const values: unknown[] = [];
+      if (record.value.kind === 'trace-capabilities') {
+        values.push(record.value.probes);
+      } else if (
+        record.value.kind === 'session-start' &&
+        isObject(record.value.qualification)
+      ) {
+        values.push(record.value.qualification.probes);
+      }
+      for (const value of values) {
         if (!Array.isArray(value)) continue;
         declarations.push(
           ...value.filter(
@@ -412,6 +431,8 @@ function heartbeatFindings(
       }
     }
     return (
+      enabledInventories.length > 0 &&
+      enabledInventories.every((enabled) => enabled.includes(probeId)) &&
       declarations.length > 0 &&
       declarations.every(
         (declaration) =>

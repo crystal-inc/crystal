@@ -46,6 +46,7 @@ import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
 import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
 import {
   publishFrameMetrics,
+  registerProfilerCanvasViewport,
   setProfilerBackend,
   registerDebugTilesHandler,
   registerPhantomCheckHandler,
@@ -133,6 +134,16 @@ export function useCanvasEngine(
     // native path uses it only for input sizing / geometry — no GL). Removed on
     // unmount / fatal.
     let glCanvas: HTMLCanvasElement | null = null;
+    let profilerViewportRelease: (() => void) | null = null;
+
+    function publishProfilerViewport(canvas: HTMLCanvasElement): void {
+      profilerViewportRelease?.();
+      profilerViewportRelease = registerProfilerCanvasViewport(() => ({
+        deviceWidth: canvas.width,
+        deviceHeight: canvas.height,
+        devicePixelRatio: window.devicePixelRatio || 1,
+      }));
+    }
 
     function publishExportChannel(live: LiveEngine): void {
       exportCapabilityRelease?.();
@@ -190,6 +201,8 @@ export function useCanvasEngine(
       // global profiler opened on the dashboard cannot present the last editor
       // canvas as still live.
       if (import.meta.env.DEV) setProfilerBackend('loading');
+      profilerViewportRelease?.();
+      profilerViewportRelease = null;
       if (resetPort) {
         publishCurrentCanvasEngine(null);
         resetPort = null;
@@ -293,6 +306,7 @@ export function useCanvasEngine(
                 () => renderEngine.settleToFull(),
               );
               setProfilerBackend('render-core');
+              publishProfilerViewport(canvas);
               renderEngine.setFrameMetricsSink((sample) =>
                 publishFrameMetrics(profilerFrameFromSample(sample)),
               );
@@ -364,6 +378,7 @@ export function useCanvasEngine(
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
+          publishProfilerViewport(canvas);
           renderEngine.setFrameMetricsSink((sample) =>
             publishFrameMetrics(profilerFrameFromSample(sample)),
           );

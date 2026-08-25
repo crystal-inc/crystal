@@ -79,9 +79,9 @@ export interface ProfileRecordingQualification {
   readonly buildIdentity: string;
   readonly gitIdentity: string;
   readonly viewport: {
-    readonly deviceWidth: number;
-    readonly deviceHeight: number;
-    readonly devicePixelRatio: number;
+    readonly deviceWidth: number | 'unknown';
+    readonly deviceHeight: number | 'unknown';
+    readonly devicePixelRatio: number | 'unknown';
     readonly observedRefreshIntervalMs: number | 'unknown';
   };
   readonly profilerMode: 'light' | 'deep';

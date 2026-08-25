@@ -109,6 +109,14 @@ const TRACE_CORRUPTION_ISSUES = new Set([
   'unknown-site-id',
   'capability-conflict',
 ]);
+const TRACE_INCOMPLETE_ISSUES = new Set([
+  'unsupported-json-version',
+  'unsupported-binary-version',
+  'sequence-gap',
+  'sequence-duplicate',
+  'sequence-regression',
+  'broken-cause-ref',
+]);
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -487,10 +495,7 @@ function qualifiedLosses(
   sessionId: string | undefined,
 ): readonly QualifiedLossSource[] {
   const bySource = new Map<TraceLossSource, QualifiedLossSource>();
-  for (const source of Object.keys(TRACE_LOSS_SOURCES) as TraceLossSource[]) {
-    bySource.set(source, { source, count: 0, reported: 0, unreported: 0 });
-  }
-  let sawTerminalInventory = false;
+  let terminalInventoryCount = 0;
   for (const record of result.analysisRecords) {
     if (
       record.sessionId !== sessionId ||
@@ -498,7 +503,16 @@ function qualifiedLosses(
       !Array.isArray(record.value.losses)
     )
       continue;
-    sawTerminalInventory = true;
+    terminalInventoryCount += 1;
+    if (terminalInventoryCount > 1) {
+      addReason(
+        reasons,
+        'loss.corrupt',
+        'disqualified',
+        'The capture contains duplicate terminal loss inventories.',
+        record.lineNumber,
+      );
+    }
     for (const raw of record.value.losses) {
       if (
         !isObject(raw) ||
@@ -527,25 +541,22 @@ function qualifiedLosses(
         continue;
       }
       const source = raw.source as TraceLossSource;
+      if (bySource.has(source)) {
+        addReason(
+          reasons,
+          'loss.corrupt',
+          'disqualified',
+          'A terminal loss source was reported more than once.',
+          record.lineNumber,
+        );
+        continue;
+      }
       const next = Object.freeze({
         source,
         count,
         reported,
         unreported: count - reported,
       });
-      const previous = bySource.get(source)!;
-      if (
-        previous.count !== 0 &&
-        (previous.count !== count || previous.reported !== reported)
-      ) {
-        addReason(
-          reasons,
-          'loss.corrupt',
-          'disqualified',
-          'Terminal loss totals conflict for one source.',
-          record.lineNumber,
-        );
-      }
       bySource.set(source, next);
       if (count > 0) {
         addReason(
@@ -567,16 +578,31 @@ function qualifiedLosses(
       }
     }
   }
-  if (!sawTerminalInventory) {
+  if (terminalInventoryCount === 0) {
     addReason(
       reasons,
       'loss.inventory-missing',
       'incomplete',
       'No terminal per-source loss inventory was captured.',
     );
+  } else {
+    const missingSources = (
+      Object.keys(TRACE_LOSS_SOURCES) as TraceLossSource[]
+    ).filter((source) => !bySource.has(source));
+    if (missingSources.length > 0) {
+      addReason(
+        reasons,
+        'loss.source-missing',
+        'incomplete',
+        `Terminal loss inventory omitted ${missingSources.join(', ')}.`,
+      );
+    }
   }
   return Object.freeze(
-    [...bySource.values()].map((loss) => Object.freeze(loss)),
+    (Object.keys(TRACE_LOSS_SOURCES) as TraceLossSource[]).flatMap((source) => {
+      const loss = bySource.get(source);
+      return loss === undefined ? [] : [Object.freeze(loss)];
+    }),
   );
 }
 
@@ -584,7 +610,19 @@ export function qualifyCapture(
   result: ProfileTraceParseResult,
 ): CaptureQualification {
   const reasons = new Map<string, MutableReason>();
+  const starts = result.analysisRecords.filter(
+    (record) =>
+      record.category === 'v2-session' && record.value.kind === 'session-start',
+  );
+  const start = starts[0];
   for (const issue of result.issues) {
+    if (
+      start !== undefined &&
+      issue.sessionId !== undefined &&
+      issue.sessionId !== start.sessionId
+    ) {
+      continue;
+    }
     if (TRACE_CORRUPTION_ISSUES.has(issue.kind)) {
       addReason(
         reasons,
@@ -593,12 +631,7 @@ export function qualifyCapture(
         'The trace contains malformed, conflicting, or interrupted evidence.',
         issue.lineNumber,
       );
-    } else if (
-      issue.kind === 'sequence-gap' ||
-      issue.kind === 'sequence-duplicate' ||
-      issue.kind === 'sequence-regression' ||
-      issue.kind === 'broken-cause-ref'
-    ) {
+    } else if (TRACE_INCOMPLETE_ISSUES.has(issue.kind)) {
       addReason(
         reasons,
         'trace.incomplete',
@@ -608,10 +641,6 @@ export function qualifyCapture(
       );
     }
   }
-  const starts = result.analysisRecords.filter(
-    (record) =>
-      record.category === 'v2-session' && record.value.kind === 'session-start',
-  );
   if (starts.length !== 1) {
     addReason(
       reasons,
@@ -622,7 +651,6 @@ export function qualifyCapture(
         : 'Multiple v2 session-start qualification records conflict.',
     );
   }
-  const start = starts[0];
   const rawQualification = isObject(start?.value.qualification)
     ? start.value.qualification
     : undefined;

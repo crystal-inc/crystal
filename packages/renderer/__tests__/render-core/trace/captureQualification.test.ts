@@ -27,6 +27,12 @@ const clockInventory = Object.values(TRACE_CLOCKS).map((clockId) => ({
   synchronized: true,
 }));
 
+const zeroLossInventory = Object.keys(TRACE_LOSS_SOURCES).map((source) => ({
+  source,
+  count: 0,
+  reported: 0,
+}));
+
 const completeQualification = {
   buildMode: 'production',
   buildIdentity: 'crystal-2026.08.25',
@@ -57,7 +63,7 @@ const {
 
 function session(
   qualification: Readonly<Record<string, unknown>> = completeQualification,
-  losses: readonly Readonly<Record<string, unknown>>[] = [],
+  losses: readonly Readonly<Record<string, unknown>>[] = zeroLossInventory,
   capabilityInventory: Readonly<Record<string, unknown>> = {},
 ): string {
   return [
@@ -269,10 +275,14 @@ describe('qualifyCapture', () => {
   it('consumes explicit probe and clock inventory from capability records', () => {
     const qualification = qualifyCapture(
       parseProfileTrace(
-        session({ ...completeQualification, probes: [], clocks: [] }, [], {
-          probes: probeInventory,
-          clocks: clockInventory,
-        }),
+        session(
+          { ...completeQualification, probes: [], clocks: [] },
+          zeroLossInventory,
+          {
+            probes: probeInventory,
+            clocks: clockInventory,
+          },
+        ),
       ),
     );
 
@@ -424,9 +434,77 @@ describe('qualifyCapture', () => {
     });
   });
 
+  it('does not fabricate omitted loss sources as exact zero', () => {
+    const qualification = qualifyCapture(
+      parseProfileTrace(
+        session(completeQualification, [
+          { source: 'native-runtime', count: 0, reported: 0 },
+        ]),
+      ),
+    );
+
+    expect(qualification.status).toBe('incomplete');
+    expect(qualification.losses).toEqual([
+      {
+        source: 'native-runtime',
+        count: 0,
+        reported: 0,
+        unreported: 0,
+      },
+    ]);
+    expect(qualification.reasons).toContainEqual(
+      expect.objectContaining({ code: 'loss.source-missing' }),
+    );
+  });
+
+  it('disqualifies a duplicate loss source even when the first total is zero', () => {
+    const qualification = qualifyCapture(
+      parseProfileTrace(
+        session(completeQualification, [
+          { source: 'native-runtime', count: 0, reported: 0 },
+          { source: 'native-runtime', count: 1, reported: 1 },
+          ...zeroLossInventory.filter(
+            (loss) => loss.source !== 'native-runtime',
+          ),
+        ]),
+      ),
+    );
+
+    expect(qualification.status).toBe('disqualified');
+    expect(qualification.reasons).toContainEqual(
+      expect.objectContaining({ code: 'loss.corrupt' }),
+    );
+  });
+
+  it('disqualifies duplicate terminal loss inventories', () => {
+    const qualification = qualifyCapture(
+      parseProfileTrace(
+        `${session()}${line({
+          v: 2,
+          kind: 'session-stop',
+          sessionId: 'qualified-session',
+          seq: 2,
+          producerId: 4,
+          producerSeq: 4,
+          finishedAtUnixMs: 1_700_000_002_000,
+          reactCommitCount: 1,
+          renderFrameCount: 1,
+          droppedCount: 0,
+          persistenceHealth: { degraded: false },
+          losses: zeroLossInventory,
+        })}`,
+      ),
+    );
+
+    expect(qualification.status).toBe('disqualified');
+    expect(qualification.reasons).toContainEqual(
+      expect.objectContaining({ code: 'loss.corrupt' }),
+    );
+  });
+
   it('treats an absent terminal loss inventory as incomplete rather than assuming zero loss', () => {
     const qualification = qualifyCapture(
-      parseProfileTrace(session().replace(',"losses":[]', '')),
+      parseProfileTrace(session().replace(/,"losses":\[[^\]]*\]/, '')),
     );
 
     expect(qualification.status).toBe('incomplete');
@@ -434,6 +512,84 @@ describe('qualifyCapture', () => {
     expect(qualification.reasons).toContainEqual(
       expect.objectContaining({ code: 'loss.inventory-missing' }),
     );
+  });
+
+  it.each([
+    [
+      'unsupported JSON record version',
+      line({
+        v: 99,
+        kind: 'future-record',
+        sessionId: 'qualified-session',
+      }),
+      'unsupported-json-version',
+    ],
+    [
+      'unsupported binary payload version',
+      line({
+        v: 2,
+        kind: 'canvas-event',
+        priority: 'performance',
+        mode: 'light',
+        sessionId: 'qualified-session',
+        producerId: 2,
+        producerSeq: 1,
+        monotonicMs: 10,
+        scopeId: 1,
+        action: 'present',
+        subject: 'present',
+        binaryVersion: 99,
+        payload: { kind: 'none' },
+      }),
+      'unsupported-binary-version',
+    ],
+  ])('blocks absolute latency for an %s', (_, record, issueKind) => {
+    const parsed = parseProfileTrace(`${session()}${record}`);
+    const qualification = qualifyCapture(parsed);
+
+    expect(parsed.issues).toContainEqual(
+      expect.objectContaining({ kind: issueKind }),
+    );
+    expect(qualification.status).toBe('incomplete');
+    expect(qualification.absoluteLatencyEligible).toBe(false);
+    expect(qualification.reasons).toContainEqual(
+      expect.objectContaining({ code: 'trace.incomplete' }),
+    );
+  });
+
+  it('ignores session-bearing parse issues from another session', () => {
+    const parsed = parseProfileTrace(
+      `${session()}${line({
+        v: 2,
+        kind: 'canvas-event',
+        sessionId: 'other-session',
+        producerId: 2,
+        producerSeq: 1,
+      })}`,
+    );
+    const qualification = qualifyCapture(parsed);
+
+    expect(parsed.issues).toContainEqual(
+      expect.objectContaining({
+        kind: 'invalid-record-shape',
+        sessionId: 'other-session',
+      }),
+    );
+    expect(qualification.status).toBe('qualified');
+    expect(qualification.absoluteLatencyEligible).toBe(true);
+  });
+
+  it('retains capture-global parse issues as qualification blockers', () => {
+    const parsed = parseProfileTrace(`${session()}not-json\n`);
+    const qualification = qualifyCapture(parsed);
+
+    const issue = parsed.issues.find(
+      (candidate) => candidate.kind === 'malformed-line',
+    );
+    expect(issue).toBeDefined();
+    expect(issue).not.toHaveProperty('sessionId');
+    expect(qualification.status).toBe('disqualified');
+    expect(qualification.absoluteLatencyEligible).toBe(false);
   });
 
   it('marks malformed qualification records disqualified while preserving valid records', () => {
