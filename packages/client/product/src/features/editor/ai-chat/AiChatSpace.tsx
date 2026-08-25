@@ -36,26 +36,34 @@ export interface AiChatSpaceProps {
   }>;
 }
 
-function mergeMissingLocalMessages(
+function overlayNativeTranscript(
   localItems: readonly AgentTranscriptItem[],
   streamedItems: readonly AgentTranscriptItem[],
+  durableMessages: AiTask['messages'],
+  streamedTurnIdByItemId: Readonly<Record<string, string>>,
 ): readonly AgentTranscriptItem[] {
-  const streamedMessageCounts = new Map<string, number>();
-  for (const streamedItem of streamedItems) {
-    if (streamedItem.kind !== 'message') continue;
-    const key = JSON.stringify([streamedItem.role, streamedItem.content]);
-    streamedMessageCounts.set(key, (streamedMessageCounts.get(key) ?? 0) + 1);
+  const durableRolesByTurnId = new Map<
+    string,
+    Set<'user' | 'assistant'>
+  >();
+  for (const message of durableMessages) {
+    const roles =
+      durableRolesByTurnId.get(message.turnId) ??
+      new Set<'user' | 'assistant'>();
+    roles.add(message.role);
+    durableRolesByTurnId.set(message.turnId, roles);
   }
-  const missing = localItems.filter((localItem) => {
-    if (localItem.kind !== 'message') return false;
-    const key = JSON.stringify([localItem.role, localItem.content]);
-    const available = streamedMessageCounts.get(key) ?? 0;
-    if (available === 0) return true;
-    if (available === 1) streamedMessageCounts.delete(key);
-    else streamedMessageCounts.set(key, available - 1);
-    return false;
-  });
-  return [...missing, ...streamedItems];
+  return [
+    ...localItems,
+    ...streamedItems.filter((item) => {
+      if (item.kind !== 'message') return true;
+      const turnId = streamedTurnIdByItemId[item.id];
+      return (
+        turnId === undefined ||
+        !durableRolesByTurnId.get(turnId)?.has(item.role)
+      );
+    }),
+  ];
 }
 
 export function AiChatSpace({
@@ -108,7 +116,12 @@ export function AiChatSpace({
   );
   const transcriptItems =
     selectedNode && selectedNode.id === projection?.rootNodeId
-      ? mergeMissingLocalMessages(localMessageItems, selectedNode.transcript)
+      ? overlayNativeTranscript(
+          localMessageItems,
+          selectedNode.transcript,
+          task.messages,
+          selectedNode.transcriptTurnIdByItemId,
+        )
       : (selectedNode?.transcript ?? localMessageItems);
 
   const handleSubmit = async (content: string) => {

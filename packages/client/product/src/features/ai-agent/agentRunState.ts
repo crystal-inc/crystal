@@ -5,6 +5,7 @@ import type {
 
 export interface AgentRunNodeProjection extends AgentNode {
   readonly transcript: readonly AgentTranscriptItem[];
+  readonly transcriptTurnIdByItemId: Readonly<Record<string, string>>;
 }
 
 export interface AgentRunProjection {

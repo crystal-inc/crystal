@@ -17,10 +17,16 @@ export function conversationToAiTask(
   for (const turn of conversation.turns) {
     for (const entry of turn.entries) {
       if (entry.kind === 'user-message') {
-        messages.push({ id: entry.id, role: 'user', content: entry.text });
+        messages.push({
+          id: entry.id,
+          turnId: turn.id,
+          role: 'user',
+          content: entry.text,
+        });
       } else {
         messages.push({
           id: entry.id,
+          turnId: turn.id,
           role: 'assistant',
           content: entry.parts.map((part) => part.text).join('\n'),
         });

@@ -213,7 +213,14 @@ export function createAgentRunProjector(): AgentRunProjector {
             status: delegationStatus(event.item, projection.nodes),
           }
         : event.item;
-    replaceNode({ ...node, transcript: upsertItem(node.transcript, item) });
+    replaceNode({
+      ...node,
+      transcript: upsertItem(node.transcript, item),
+      transcriptTurnIdByItemId: {
+        ...node.transcriptTurnIdByItemId,
+        [event.item.id]: event.turnId,
+      },
+    });
   };
 
   return {
@@ -247,6 +254,8 @@ export function createAgentRunProjector(): AgentRunProjector {
           ...event.node,
           status: current?.status ?? event.node.status,
           transcript: current?.transcript ?? [],
+          transcriptTurnIdByItemId:
+            current?.transcriptTurnIdByItemId ?? {},
         });
         const pending = orphanEvents.get(event.node.id) ?? [];
         orphanEvents.delete(event.node.id);

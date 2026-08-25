@@ -66,3 +66,36 @@ it('keeps a root nonterminal until every nested descendant is authoritative term
   });
   expect(projector.isRecursivelyTerminal()).toBe(true);
 });
+
+it('retains the owning turn identity for projected transcript items', () => {
+  const projector = createAgentRunProjector();
+  projector.apply({ kind: 'run.opened', runId: 'run-1', rootNodeId: 'root' });
+  projector.apply({
+    kind: 'agent.discovered',
+    runId: 'run-1',
+    node: {
+      id: 'root',
+      parentId: null,
+      label: 'Root',
+      status: 'running',
+      capabilities: { directInput: false, targetedStop: false },
+    },
+  });
+  projector.apply({
+    kind: 'transcript.upserted',
+    runId: 'run-1',
+    nodeId: 'root',
+    turnId: 'turn-2',
+    phase: 'final',
+    item: {
+      kind: 'message',
+      id: 'assistant-message',
+      role: 'assistant',
+      content: 'Done',
+    },
+  });
+
+  expect(
+    projector.getProjection()?.nodes.root?.transcriptTurnIdByItemId,
+  ).toEqual({ 'assistant-message': 'turn-2' });
+});
