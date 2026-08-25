@@ -13,6 +13,14 @@ import {
   summariseInputLatency,
   type InputLatencyReadout,
 } from '@repo/renderer';
+import type {
+  TraceClockId,
+  TraceProbeId,
+} from '@repo/renderer/render-core/trace';
+import {
+  TRACE_CLOCKS,
+  TRACE_PROBES,
+} from '../../../../../../../../renderer/src/render-core/trace/generated/profilerTraceV2';
 import {
   FRAME_BUDGET_MS,
   computeFrameTimeStats,
@@ -70,9 +78,17 @@ import {
 } from './frameMetricsBus';
 import { subscribeReactProfiler } from './reactProfilerBus';
 import { ContinuousProfileRecorder } from './ContinuousProfileRecorder';
-import { getClientHost, type ProfileRecordingHost } from '@/platform';
+import {
+  getClientHost,
+  type ProfileRecordingHost,
+  type ProfileRecordingStart,
+} from '@/platform';
 import { saveFile } from '@/platform/saveFile';
 import { paintSparkline } from './paintSparkline';
+
+type ProfileRecordingQualification = NonNullable<
+  ProfileRecordingStart['qualification']
+>;
 
 /** Rolling sparkline window (frames) — ~2.5s at 60fps. */
 const WINDOW_FRAMES = 150;
@@ -93,12 +109,60 @@ const LOAF_CAP = 12;
  */
 const DEFAULT_LATENCY_TRIGGER_MS = 100;
 
-function profilePlatformIdentifier(): string {
-  if (typeof navigator === 'undefined') return 'unknown';
-  const userAgentData = (
-    navigator as Navigator & { userAgentData?: { platform?: string } }
-  ).userAgentData;
-  return userAgentData?.platform || navigator.platform || 'unknown';
+function observedRefreshInterval(
+  frames: readonly ProfilerFrame[],
+): number | 'unknown' {
+  const intervals = frames
+    .map((frame) => frame.deltaMs)
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .sort((left, right) => left - right);
+  if (intervals.length === 0) return 'unknown';
+  return intervals[Math.floor(intervals.length / 2)]!;
+}
+
+function recordingQualification(
+  backend: ProfilerBackend,
+  frames: readonly ProfilerFrame[],
+): ProfileRecordingQualification {
+  const dpr = typeof window === 'undefined' ? 0 : window.devicePixelRatio || 1;
+  const buildIdentity = import.meta.env.VITE_COMMIT ?? 'unknown';
+  const tsRouting = TRACE_PROBES['ts-routing'] as TraceProbeId;
+  const inputToPresent = TRACE_PROBES['input-to-present'] as TraceProbeId;
+  const enabledProbes =
+    backend === 'render-core' ? [tsRouting, inputToPresent] : [tsRouting];
+  return Object.freeze({
+    buildMode: import.meta.env.PROD ? 'production' : 'development',
+    buildIdentity,
+    gitIdentity: import.meta.env.VITE_COMMIT ?? 'unknown',
+    viewport: Object.freeze({
+      deviceWidth:
+        typeof window === 'undefined' ? 0 : Math.round(window.innerWidth * dpr),
+      deviceHeight:
+        typeof window === 'undefined'
+          ? 0
+          : Math.round(window.innerHeight * dpr),
+      devicePixelRatio: dpr,
+      observedRefreshIntervalMs: observedRefreshInterval(frames),
+    }),
+    profilerMode: 'light',
+    enabledProbes: Object.freeze(enabledProbes),
+    probes: Object.freeze([
+      Object.freeze({ probeId: tsRouting, state: 'supported', trusted: true }),
+      Object.freeze({
+        probeId: inputToPresent,
+        state: backend === 'render-core' ? 'supported' : 'unknown',
+        trusted: backend === 'render-core',
+      }),
+    ]),
+    clocks: Object.freeze([
+      Object.freeze({
+        clockId: TRACE_CLOCKS['performance-now'] as TraceClockId,
+        state: 'supported',
+        trusted: true,
+        synchronized: false,
+      }),
+    ]),
+  });
 }
 
 /** Why a recording started, when input latency is what started it. */
@@ -311,13 +375,15 @@ export function usePerformanceTab(
       recordDroppedRef.current = 0;
       setRecordCount(0);
       setLatencyTrigger(trigger);
+      const qualification = recordingQualification(backend, windowRef.current);
       void profileRecorder.start({
         startedAtUnixMs: Date.now(),
-        platform: profilePlatformIdentifier(),
-        build: 'development',
+        platform: 'webcontent',
+        build: qualification.buildIdentity,
+        qualification,
       });
     },
-    [profileRecorder],
+    [backend, profileRecorder],
   );
 
   // LoAF observer — captures recent long-animation-frame entries (the browser's

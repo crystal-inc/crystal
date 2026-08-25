@@ -3,6 +3,10 @@ import type {
   RenderCoreHost,
   SceneRasterizerHostFactoryV1,
 } from '@repo/renderer';
+import type {
+  TraceClockId,
+  TraceProbeId,
+} from '@repo/renderer/render-core/trace';
 
 export type SaveResult = 'saved' | 'cancelled' | 'failed';
 
@@ -46,8 +50,44 @@ export interface ProfileRecordingStart {
   startedAtUnixMs: number;
   platform: string;
   build: string;
+  /** Facts owned by WebContent. Native hosts add their own facts before persistence. */
+  qualification?: ProfileRecordingQualification;
   /** Present only for the causal development trace session. */
   version?: 2;
+}
+
+export type ProfileQualificationCapabilityState =
+  | 'supported'
+  | 'unsupported'
+  | 'unknown';
+
+export interface ProfileProbeQualificationFact {
+  readonly probeId: TraceProbeId;
+  readonly state: ProfileQualificationCapabilityState;
+  readonly trusted: boolean;
+}
+
+export interface ProfileClockQualificationFact {
+  readonly clockId: TraceClockId;
+  readonly state: ProfileQualificationCapabilityState;
+  readonly trusted: boolean;
+  readonly synchronized: boolean;
+}
+
+export interface ProfileRecordingQualification {
+  readonly buildMode: 'development' | 'production' | 'test' | 'unknown';
+  readonly buildIdentity: string;
+  readonly gitIdentity: string;
+  readonly viewport: {
+    readonly deviceWidth: number;
+    readonly deviceHeight: number;
+    readonly devicePixelRatio: number;
+    readonly observedRefreshIntervalMs: number | 'unknown';
+  };
+  readonly profilerMode: 'light' | 'deep';
+  readonly enabledProbes: readonly TraceProbeId[];
+  readonly probes: readonly ProfileProbeQualificationFact[];
+  readonly clocks: readonly ProfileClockQualificationFact[];
 }
 
 export interface ProfileRecordingStop {

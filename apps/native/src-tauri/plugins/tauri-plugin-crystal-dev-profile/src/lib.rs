@@ -17,8 +17,11 @@ use tauri::{
     AppHandle, Manager, Runtime, State,
 };
 
+#[path = "../../../../../../packages/render-core/src/trace/generated_schema_v2.rs"]
+mod generated_trace_v2;
+
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
-const SESSION_WRITER_PRODUCER_ID: u16 = 4;
+const SESSION_WRITER_PRODUCER_ID: u16 = generated_trace_v2::TRACE_PRODUCER_SESSION_WRITER;
 const MAX_NATIVE_BATCH_BYTES: usize = 32 * 1024 * 1024;
 const WORKER_QUEUE_CAPACITY: usize = 16;
 const MAX_JSON_SAFE_COUNTER: u64 = 9_007_199_254_740_991;
@@ -87,7 +90,232 @@ struct ProfileRecordingStart {
     platform: String,
     build: String,
     #[serde(default)]
+    qualification: Option<ProfileRecordingQualification>,
+    #[serde(default)]
     version: Option<u8>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ProfileRecordingQualification {
+    build_mode: String,
+    build_identity: String,
+    git_identity: String,
+    viewport: QualificationViewport,
+    profiler_mode: String,
+    enabled_probes: Vec<u16>,
+    probes: Vec<QualificationProbe>,
+    clocks: Vec<QualificationClock>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QualificationViewport {
+    device_width: serde_json::Value,
+    device_height: serde_json::Value,
+    device_pixel_ratio: serde_json::Value,
+    observed_refresh_interval_ms: serde_json::Value,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QualificationProbe {
+    probe_id: u16,
+    state: String,
+    trusted: bool,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct QualificationClock {
+    clock_id: u16,
+    state: String,
+    trusted: bool,
+    synchronized: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QualificationHost {
+    os: &'static str,
+    cpu_class: &'static str,
+    gpu_adapter: &'static str,
+    renderer_backend: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistedProfileRecordingQualification {
+    build_mode: String,
+    build_identity: String,
+    git_identity: String,
+    viewport: QualificationViewport,
+    profiler_mode: String,
+    enabled_probes: Vec<u16>,
+    host: QualificationHost,
+    probes: Vec<QualificationProbe>,
+    clocks: Vec<QualificationClock>,
+    synchronization_supported: bool,
+}
+
+const QUALIFICATION_PROBE_IDS: [u16; 7] = [
+    generated_trace_v2::TRACE_PROBE_TS_ROUTING,
+    generated_trace_v2::TRACE_PROBE_NATIVE_CPU,
+    generated_trace_v2::TRACE_PROBE_GPU_TIMESTAMPS,
+    generated_trace_v2::TRACE_PROBE_QUEUE,
+    generated_trace_v2::TRACE_PROBE_PRESENT,
+    generated_trace_v2::TRACE_PROBE_PIXEL_VERIFICATION,
+    generated_trace_v2::TRACE_PROBE_INPUT_TO_PRESENT,
+];
+const QUALIFICATION_CLOCK_IDS: [u16; 4] = [
+    generated_trace_v2::TRACE_CLOCK_PERFORMANCE_NOW,
+    generated_trace_v2::TRACE_CLOCK_RUST_INSTANT,
+    generated_trace_v2::TRACE_CLOCK_METAL_GPU,
+    generated_trace_v2::TRACE_CLOCK_DISPLAY_PRESENT,
+];
+
+fn normalized_capability_state(state: &str) -> String {
+    match state {
+        "supported" | "unsupported" | "unknown" => state.to_owned(),
+        _ => "corrupt".to_owned(),
+    }
+}
+
+fn unknown_viewport() -> QualificationViewport {
+    QualificationViewport {
+        device_width: serde_json::json!("unknown"),
+        device_height: serde_json::json!("unknown"),
+        device_pixel_ratio: serde_json::json!("unknown"),
+        observed_refresh_interval_ms: serde_json::json!("unknown"),
+    }
+}
+
+fn frontend_probe(
+    qualification: Option<&ProfileRecordingQualification>,
+    probe_id: u16,
+) -> Option<QualificationProbe> {
+    qualification?
+        .probes
+        .iter()
+        .find(|probe| probe.probe_id == probe_id)
+        .map(|probe| QualificationProbe {
+            probe_id,
+            state: normalized_capability_state(&probe.state),
+            trusted: probe.trusted,
+        })
+}
+
+fn frontend_clock(
+    qualification: Option<&ProfileRecordingQualification>,
+    clock_id: u16,
+) -> Option<QualificationClock> {
+    qualification?
+        .clocks
+        .iter()
+        .find(|clock| clock.clock_id == clock_id)
+        .map(|clock| QualificationClock {
+            clock_id,
+            state: normalized_capability_state(&clock.state),
+            trusted: clock.trusted,
+            synchronized: clock.synchronized,
+        })
+}
+
+fn unknown_probe(probe_id: u16) -> QualificationProbe {
+    QualificationProbe {
+        probe_id,
+        state: "unknown".to_owned(),
+        trusted: false,
+    }
+}
+
+fn unknown_clock(clock_id: u16) -> QualificationClock {
+    QualificationClock {
+        clock_id,
+        state: "unknown".to_owned(),
+        trusted: false,
+        synchronized: false,
+    }
+}
+
+fn complete_native_qualification(
+    frontend: Option<&ProfileRecordingQualification>,
+) -> PersistedProfileRecordingQualification {
+    let probes = QUALIFICATION_PROBE_IDS
+        .into_iter()
+        .map(|probe_id| {
+            if matches!(
+                probe_id,
+                generated_trace_v2::TRACE_PROBE_NATIVE_CPU
+                    | generated_trace_v2::TRACE_PROBE_GPU_TIMESTAMPS
+                    | generated_trace_v2::TRACE_PROBE_PRESENT
+            ) {
+                return unknown_probe(probe_id);
+            }
+            frontend_probe(frontend, probe_id).unwrap_or_else(|| unknown_probe(probe_id))
+        })
+        .collect();
+    let clocks = QUALIFICATION_CLOCK_IDS
+        .into_iter()
+        .map(|clock_id| {
+            if clock_id == generated_trace_v2::TRACE_CLOCK_RUST_INSTANT {
+                return QualificationClock {
+                    clock_id,
+                    state: "supported".to_owned(),
+                    trusted: true,
+                    synchronized: false,
+                };
+            }
+            if clock_id == generated_trace_v2::TRACE_CLOCK_DISPLAY_PRESENT {
+                return QualificationClock {
+                    clock_id,
+                    state: "unsupported".to_owned(),
+                    trusted: false,
+                    synchronized: false,
+                };
+            }
+            if clock_id == generated_trace_v2::TRACE_CLOCK_METAL_GPU {
+                return unknown_clock(clock_id);
+            }
+            frontend_clock(frontend, clock_id).unwrap_or_else(|| unknown_clock(clock_id))
+        })
+        .collect();
+    PersistedProfileRecordingQualification {
+        build_mode: frontend
+            .map(|qualification| qualification.build_mode.clone())
+            .unwrap_or_else(|| "unknown".to_owned()),
+        build_identity: frontend
+            .map(|qualification| qualification.build_identity.clone())
+            .unwrap_or_else(|| "unknown".to_owned()),
+        git_identity: frontend
+            .map(|qualification| qualification.git_identity.clone())
+            .unwrap_or_else(|| "unknown".to_owned()),
+        viewport: frontend
+            .map(|qualification| qualification.viewport.clone())
+            .unwrap_or_else(unknown_viewport),
+        profiler_mode: frontend
+            .map(|qualification| qualification.profiler_mode.clone())
+            .unwrap_or_else(|| "unknown".to_owned()),
+        enabled_probes: frontend
+            .map(|qualification| {
+                qualification
+                    .enabled_probes
+                    .iter()
+                    .copied()
+                    .filter(|probe_id| QUALIFICATION_PROBE_IDS.contains(probe_id))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        host: QualificationHost {
+            os: std::env::consts::OS,
+            cpu_class: std::env::consts::ARCH,
+            gpu_adapter: "unknown",
+            renderer_backend: "unknown",
+        },
+        probes,
+        clocks,
+        synchronization_supported: false,
+    }
 }
 
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -340,6 +568,7 @@ struct SessionStartRecordV2<'a> {
     started_at_unix_ms: u64,
     platform: &'a str,
     build: &'a str,
+    qualification: &'a PersistedProfileRecordingQualification,
 }
 
 #[derive(Serialize)]
@@ -360,6 +589,8 @@ struct TraceCapabilitiesRecordV2<'a> {
     actions: &'static [&'static str],
     subjects: &'static [&'static str],
     reasons: &'static [&'static str],
+    probes: &'a [QualificationProbe],
+    clocks: &'a [QualificationClock],
 }
 
 #[derive(Serialize)]
@@ -506,6 +737,7 @@ impl ProfileWriter {
         let counter = SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
         let session_id = format!("profile-{filename_unix_ms}-{counter}");
         let mut writer = ProfileOutput::File(BufWriter::new(file));
+        let qualification = complete_native_qualification(start.qualification.as_ref());
         if version == 1 {
             write_json_line(
                 &mut writer,
@@ -538,6 +770,8 @@ impl ProfileWriter {
                     actions: TRACE_ACTIONS,
                     subjects: TRACE_SUBJECTS,
                     reasons: TRACE_REASONS,
+                    probes: &qualification.probes,
+                    clocks: &qualification.clocks,
                 },
             )?;
             write_json_line(
@@ -552,6 +786,7 @@ impl ProfileWriter {
                     started_at_unix_ms: start.started_at_unix_ms,
                     platform: &start.platform,
                     build: &start.build,
+                    qualification: &qualification,
                 },
             )?;
         }
@@ -1450,6 +1685,7 @@ mod tests {
             started_at_unix_ms: 1_700_000_000_000,
             platform: "macos".to_owned(),
             build: "dev".to_owned(),
+            qualification: None,
             version: None,
         }
     }
@@ -1855,6 +2091,84 @@ mod tests {
         assert_eq!(final_record["persistenceHealth"]["degraded"], false);
         assert_eq!(final_record["persistenceHealth"]["acceptedBatches"], 1,);
         assert_eq!(final_record["persistenceHealth"]["acceptedBytes"], 3);
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn v2_session_start_persists_complete_frontend_and_native_qualification() {
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let input: ProfileRecordingStart = serde_json::from_value(serde_json::json!({
+            "startedAtUnixMs": 1_700_000_000_000_u64,
+            "platform": "webcontent",
+            "build": "test-build",
+            "version": 2,
+            "qualification": {
+                "buildMode": "development",
+                "buildIdentity": "test-build",
+                "gitIdentity": "0123456789abcdef0123456789abcdef01234567",
+                "viewport": {
+                    "deviceWidth": 2880,
+                    "deviceHeight": 1800,
+                    "devicePixelRatio": 2.0,
+                    "observedRefreshIntervalMs": 16.667
+                },
+                "profilerMode": "light",
+                "enabledProbes": [1, 4, 7],
+                "probes": [
+                    { "probeId": 1, "state": "supported", "trusted": true },
+                    { "probeId": 7, "state": "supported", "trusted": true }
+                ],
+                "clocks": [{
+                    "clockId": 1,
+                    "state": "supported",
+                    "trusted": true,
+                    "synchronized": false
+                }]
+            }
+        }))
+        .unwrap();
+        let session = coordinator.begin_in_directory(&directory, input).unwrap();
+
+        let records = lines(&session.path);
+        let qualification = &records[1]["qualification"];
+        assert_eq!(qualification["buildMode"], "development");
+        assert_eq!(qualification["buildIdentity"], "test-build");
+        assert_eq!(
+            qualification["gitIdentity"],
+            "0123456789abcdef0123456789abcdef01234567"
+        );
+        assert_eq!(qualification["viewport"]["deviceWidth"], 2880);
+        assert_eq!(qualification["profilerMode"], "light");
+        assert_eq!(qualification["enabledProbes"], serde_json::json!([1, 4, 7]));
+        assert_eq!(qualification["host"]["os"], std::env::consts::OS);
+        assert_eq!(qualification["host"]["cpuClass"], std::env::consts::ARCH);
+        assert_eq!(qualification["host"]["gpuAdapter"], "unknown");
+        assert_eq!(qualification["host"]["rendererBackend"], "unknown");
+        assert_eq!(qualification["synchronizationSupported"], false);
+        assert_eq!(
+            qualification["probes"],
+            serde_json::json!([
+                { "probeId": 1, "state": "supported", "trusted": true },
+                { "probeId": 2, "state": "unknown", "trusted": false },
+                { "probeId": 3, "state": "unknown", "trusted": false },
+                { "probeId": 4, "state": "unknown", "trusted": false },
+                { "probeId": 5, "state": "unknown", "trusted": false },
+                { "probeId": 6, "state": "unknown", "trusted": false },
+                { "probeId": 7, "state": "supported", "trusted": true }
+            ]),
+        );
+        assert_eq!(
+            qualification["clocks"],
+            serde_json::json!([
+                { "clockId": 1, "state": "supported", "trusted": true, "synchronized": false },
+                { "clockId": 2, "state": "supported", "trusted": true, "synchronized": false },
+                { "clockId": 3, "state": "unknown", "trusted": false, "synchronized": false },
+                { "clockId": 4, "state": "unsupported", "trusted": false, "synchronized": false }
+            ]),
+        );
 
         drop(coordinator);
         fs::remove_dir_all(directory).unwrap();
