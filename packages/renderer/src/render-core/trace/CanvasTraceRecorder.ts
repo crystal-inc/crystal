@@ -12,12 +12,14 @@ import {
   decodeTraceIncidentId,
   decodeTraceMetricId,
   decodeTraceProducerId,
+  decodeTraceProducerSeq,
   decodeTraceRef,
   decodeTraceScopeId,
   decodeTraceSiteId,
   decodeTraceSubjectSampleId,
   makeTraceRef,
   validateCausalInteger,
+  LossLedger,
   type BoundedNodeSampleV2,
   type ProfilerHealthV2,
   type TraceAction,
@@ -26,6 +28,7 @@ import {
   type TraceMode,
   type TracePriority,
   type TraceProducerId,
+  type TraceProducerSeq,
   type TraceReason,
   type TraceRecordKind,
   type TraceRecordPayloadV2,
@@ -36,6 +39,7 @@ import {
   type TraceSubject,
   type TraceSubjectSampleId,
   type TraceSubjectSampleV2,
+  type TraceSessionStopV2,
 } from './traceTypes';
 
 const DEFAULT_LIGHT_MAX_AGE_MS = 2_000;
@@ -100,11 +104,20 @@ const COMMIT_INPUT_KEYS = new Set([
 const TRIGGER_INPUT_KEYS = new Set(['source', 'reason', 'scopeId']);
 const SUBJECT_INPUT_KEYS = new Set(['subjectId', 'score', 'nodeIds']);
 const METRIC_FACT_KEYS = new Set(['kind', 'metricId', 'value']);
+const CAPABILITY_RECORD_KINDS = Object.keys(
+  TRACE_RECORD_KINDS,
+) as readonly TraceRecordKind[];
+const CAPABILITY_ACTIONS = Object.keys(TRACE_ACTIONS) as readonly TraceAction[];
+const CAPABILITY_SUBJECTS = Object.keys(
+  TRACE_SUBJECTS,
+) as readonly TraceSubject[];
+const CAPABILITY_REASONS = Object.keys(TRACE_REASONS) as readonly TraceReason[];
 
 export interface CanvasTraceRecorderOptions {
   readonly producerId: TraceProducerId;
   readonly nowMonotonicMs: () => number;
   readonly encodeRecord: (record: TraceRecordV2) => Uint8Array;
+  readonly initialProducerSeq?: TraceProducerSeq;
   readonly lightMaxAgeMs?: number;
   readonly lightMaxBytes?: number;
 }
@@ -165,6 +178,7 @@ export interface TraceTriggerInput {
 export interface TraceRecorderDrain {
   readonly records: readonly TraceRecordV2[];
   readonly health: ProfilerHealthV2;
+  readonly sessionStop: TraceSessionStopV2 | null;
 }
 
 export interface TraceRecorderCausalView {
@@ -207,6 +221,12 @@ interface PreparedTraceRecordInput {
   readonly subjects?: readonly TraceSubjectSampleV2[];
   readonly nodeSample?: BoundedNodeSampleV2;
   readonly payload: TraceRecordPayloadV2;
+  readonly sequenceBase?: TraceProducerSeq;
+  readonly recordKinds?: readonly TraceRecordKind[];
+  readonly actions?: readonly TraceAction[];
+  readonly capabilitySubjects?: readonly TraceSubject[];
+  readonly reasons?: readonly TraceReason[];
+  readonly losses?: TraceSessionStopV2['losses'];
 }
 
 type RecorderState = 'off' | 'light' | 'deep';
@@ -606,6 +626,7 @@ function scopeKey(
 
 export class CanvasTraceRecorder {
   readonly #producerId: TraceProducerId;
+  readonly #initialProducerSeq: TraceProducerSeq;
   readonly #nowMonotonicMs: () => number;
   readonly #encodeRecord: (record: TraceRecordV2) => Uint8Array;
   readonly #lightMaxAgeMs: number;
@@ -614,6 +635,8 @@ export class CanvasTraceRecorder {
   #state: RecorderState = 'off';
   #sessionContext: TraceSessionContext | null = null;
   #nextProducerSeq = 1;
+  #capabilityRecord: TraceRecordV2 | null = null;
+  #capabilityEncodedBytes = 0;
   #nextIncidentId = 1;
   #lightRing: BoundedTraceRing<StoredTraceRecord>;
   #incidentRing: BoundedTraceRing<StoredTraceRecord> | null = null;
@@ -630,9 +653,13 @@ export class CanvasTraceRecorder {
   readonly #dropTotals: Partial<Record<TracePriority, number>> = {};
   readonly #dropTotalsByScope = new Map<string, TraceRingDroppedScope>();
   readonly #pendingDrops = new Map<string, TraceRingDroppedScope>();
+  readonly #lossLedger = new LossLedger();
 
   constructor(options: CanvasTraceRecorderOptions) {
     this.#producerId = decodeTraceProducerId(options.producerId);
+    this.#initialProducerSeq = decodeTraceProducerSeq(
+      options.initialProducerSeq ?? 1,
+    );
     this.#nowMonotonicMs = options.nowMonotonicMs;
     this.#encodeRecord = options.encodeRecord;
     this.#lightMaxAgeMs = requireFiniteNonNegative(
@@ -658,12 +685,19 @@ export class CanvasTraceRecorder {
     this.#resetSessionState();
     this.#sessionContext = normalized;
     this.#state = 'light';
+    this.#reserveCapability();
   }
 
   record(input: TraceRecordInput): TraceRef | null {
     this.#refreshMode();
     if (this.#state === 'off') return null;
     const normalized = normalizeRecordInput(input);
+    if (normalized.kind === 'trace-capabilities') {
+      const capability = this.#capabilityRecord;
+      return capability === null
+        ? null
+        : makeTraceRef(capability.producerId, capability.producerSeq);
+    }
     this.#flushPendingDrops();
     return this.#admitPrepared(normalized);
   }
@@ -757,9 +791,9 @@ export class CanvasTraceRecorder {
   stop(): TraceRecorderDrain {
     this.#refreshMode();
     if (this.#state === 'off')
-      return { records: [], health: this.snapshotHealth() };
+      return { records: [], health: this.snapshotHealth(), sessionStop: null };
     this.#flushPendingDrops();
-    const records =
+    const retainedRecords =
       this.#state === 'deep'
         ? this.#records(this.#incidentRing)
         : [
@@ -767,12 +801,20 @@ export class CanvasTraceRecorder {
             ...this.#records(this.#lightRing),
           ];
     const health = this.snapshotHealth();
+    const sessionStop = this.#makeSessionStop();
+    const records = [
+      ...(this.#capabilityRecord === null ? [] : [this.#capabilityRecord]),
+      ...retainedRecords,
+      sessionStop,
+    ];
     this.#state = 'off';
     this.#sessionContext = null;
     this.#lightRing.clear();
     this.#incidentRing?.clear();
     this.#incidentRing = null;
-    return { records, health };
+    this.#capabilityRecord = null;
+    this.#capabilityEncodedBytes = 0;
+    return { records, health, sessionStop };
   }
 
   snapshotHealth(): ProfilerHealthV2 {
@@ -793,8 +835,11 @@ export class CanvasTraceRecorder {
           priority: drop.priority,
           count: drop.count,
         })),
-      lightRetainedRecords: this.#lightRing.snapshot().records.length,
-      lightRetainedBytes: this.#lightRing.retainedBytes(),
+      lightRetainedRecords:
+        this.#lightRing.snapshot().records.length +
+        Number(this.#capabilityRecord !== null),
+      lightRetainedBytes:
+        this.#lightRing.retainedBytes() + this.#capabilityEncodedBytes,
       incidentBytes:
         this.#incidentRing?.retainedBytes() ?? this.#completedIncidentBytes,
     };
@@ -840,17 +885,40 @@ export class CanvasTraceRecorder {
   #admitPrepared(input: PreparedTraceRecordInput): TraceRef | null {
     const session = this.#sessionContext;
     if (session === null || this.#state === 'off') return null;
-    const now = this.#readNow();
     const ref = makeTraceRef(this.#producerId, this.#nextProducerSeq);
+    const record = this.#buildRecord(input, ref);
+    const encodedBytes = this.#encodeRecord(record).byteLength;
+    const ring = this.#activeRing();
+    const admitted = ring.push({
+      record: { record, encodedBytes, dropScope: input.scopeId },
+      priority: input.priority,
+      encodedBytes,
+      dropScope: input.scopeId,
+    });
+    this.#syncDrops(ring);
+    if (!admitted) return null;
+    this.#nextProducerSeq += 1;
+    this.#lastAdmittedRecord = record;
+    return ref;
+  }
+
+  #buildRecord(
+    input: PreparedTraceRecordInput,
+    ref: TraceRef,
+  ): TraceRecordV2 {
+    const session = this.#sessionContext;
+    if (session === null || this.#state === 'off') {
+      throw new Error('trace recorder is not active');
+    }
     const mode: TraceMode = this.#state === 'deep' ? 'deep' : 'light';
-    const record: TraceRecordV2 = {
+    return {
       v: 2,
       kind: input.kind,
       priority: input.priority,
       mode,
       producerId: ref.producerId,
       producerSeq: ref.producerSeq,
-      monotonicMs: now,
+      monotonicMs: this.#readNow(),
       sessionId: session.sessionId,
       scopeId: input.scopeId,
       ...(session.sceneId === undefined ? {} : { sceneId: session.sceneId }),
@@ -865,24 +933,67 @@ export class CanvasTraceRecorder {
       ...(input.causeRef === undefined ? {} : { causeRef: input.causeRef }),
       ...this.#causalFields(session, input),
       ...(input.subjects === undefined ? {} : { subjects: input.subjects }),
+      ...(input.capabilitySubjects === undefined
+        ? {}
+        : { subjects: input.capabilitySubjects }),
       ...(input.nodeSample === undefined
         ? {}
         : { nodeSample: input.nodeSample }),
+      ...(input.sequenceBase === undefined
+        ? {}
+        : { sequenceBase: input.sequenceBase }),
+      ...(input.recordKinds === undefined
+        ? {}
+        : { recordKinds: input.recordKinds }),
+      ...(input.actions === undefined ? {} : { actions: input.actions }),
+      ...(input.reasons === undefined ? {} : { reasons: input.reasons }),
+      ...(input.losses === undefined ? {} : { losses: input.losses }),
       payload: input.payload,
-    };
-    const encodedBytes = this.#encodeRecord(record).byteLength;
-    const ring = this.#activeRing();
-    const admitted = ring.push({
-      record: { record, encodedBytes, dropScope: input.scopeId },
-      priority: input.priority,
-      encodedBytes,
-      dropScope: input.scopeId,
-    });
-    this.#syncDrops(ring);
-    if (!admitted) return null;
+    } as unknown as TraceRecordV2;
+  }
+
+  #reserveCapability(): void {
+    const ref = makeTraceRef(this.#producerId, this.#nextProducerSeq);
+    const record = this.#buildRecord(
+      {
+        kind: 'trace-capabilities',
+        priority: 'health',
+        scopeId: RECORDER_HEALTH_SCOPE_ID,
+        action: 'signal',
+        subject: 'session',
+        reason: 'manual',
+        payload: { kind: 'none' },
+        sequenceBase: ref.producerSeq,
+        recordKinds: CAPABILITY_RECORD_KINDS,
+        actions: CAPABILITY_ACTIONS,
+        capabilitySubjects: CAPABILITY_SUBJECTS,
+        reasons: CAPABILITY_REASONS,
+      },
+      ref,
+    );
+    this.#capabilityEncodedBytes = 0;
+    this.#capabilityRecord = record;
     this.#nextProducerSeq += 1;
     this.#lastAdmittedRecord = record;
-    return ref;
+  }
+
+  #makeSessionStop(): TraceSessionStopV2 {
+    const ref = makeTraceRef(this.#producerId, this.#nextProducerSeq);
+    const record = this.#buildRecord(
+      {
+        kind: 'session-stop',
+        priority: 'health',
+        scopeId: RECORDER_HEALTH_SCOPE_ID,
+        action: 'submit',
+        subject: 'session',
+        reason: 'manual',
+        payload: { kind: 'none' },
+        losses: this.#lossLedger.lossesForStop(),
+      },
+      ref,
+    ) as TraceSessionStopV2;
+    this.#nextProducerSeq += 1;
+    return record;
   }
 
   #activeRing(): BoundedTraceRing<StoredTraceRecord> {
@@ -919,6 +1030,10 @@ export class CanvasTraceRecorder {
       payload: { kind: 'records-dropped', drops },
     });
     if (admitted === null) return;
+    this.#lossLedger.report(
+      'ts-pending-queue',
+      drops.reduce((total, drop) => total + drop.count, 0),
+    );
     for (const [key, drop] of consumed) {
       const current = this.#pendingDrops.get(key);
       if (current === undefined) continue;
@@ -937,6 +1052,7 @@ export class CanvasTraceRecorder {
       if (delta <= 0) continue;
       this.#dropTotals[drop.priority] =
         (this.#dropTotals[drop.priority] ?? 0) + delta;
+      this.#lossLedger.record('ts-pending-queue', delta);
       this.#incrementScopedDrop(this.#dropTotalsByScope, drop, delta);
       this.#incrementScopedDrop(this.#pendingDrops, drop, delta);
     }
@@ -971,9 +1087,17 @@ export class CanvasTraceRecorder {
   }
 
   #readableRecords(): readonly TraceRecordV2[] {
-    return this.#state === 'deep'
-      ? this.#records(this.#incidentRing)
-      : [...this.#completedIncidentRecords, ...this.#records(this.#lightRing)];
+    const retained =
+      this.#state === 'deep'
+        ? this.#records(this.#incidentRing)
+        : [
+            ...this.#completedIncidentRecords,
+            ...this.#records(this.#lightRing),
+          ];
+    return [
+      ...(this.#capabilityRecord === null ? [] : [this.#capabilityRecord]),
+      ...retained,
+    ];
   }
 
   #readNow(): number {
@@ -989,7 +1113,9 @@ export class CanvasTraceRecorder {
   }
 
   #resetSessionState(): void {
-    this.#nextProducerSeq = 1;
+    this.#nextProducerSeq = this.#initialProducerSeq;
+    this.#capabilityRecord = null;
+    this.#capabilityEncodedBytes = 0;
     this.#nextIncidentId = 1;
     this.#lastAdmittedRecord = null;
     this.#lightRing = this.#newLightRing();
@@ -1000,6 +1126,7 @@ export class CanvasTraceRecorder {
     for (const priority of PRIORITIES) delete this.#dropTotals[priority];
     this.#dropTotalsByScope.clear();
     this.#pendingDrops.clear();
+    this.#lossLedger.clear();
   }
 
   #causalFields(

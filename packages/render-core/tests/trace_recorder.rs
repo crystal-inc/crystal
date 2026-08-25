@@ -3,9 +3,10 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use render_core::trace::generated_schema_v2::{
-    TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
-    TRACE_REASON_DEADLINE_MISS, TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY,
-    TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_V2_MAX_JSON_SAFE_INTEGER,
+    TRACE_LOSS_SOURCE_NATIVE_RECORDER, TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH,
+    TRACE_PRIORITY_PERFORMANCE, TRACE_REASON_DEADLINE_MISS, TRACE_RECORD_KIND_CANVAS_EVENT,
+    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_PROFILER_HEALTH,
+    TRACE_RECORD_KIND_TRACE_CAPABILITIES, TRACE_V2_MAX_JSON_SAFE_INTEGER,
 };
 use render_core::trace::{
     NativeTraceRecorder, TraceClock, TraceMode, TraceRecord, TraceRecorderConfig,
@@ -39,6 +40,63 @@ fn harness(config: TraceRecorderConfig) -> (NativeTraceRecorder, Arc<TestClock>)
 }
 
 #[test]
+fn restored_native_recorder_advertises_its_exact_non_one_sequence_base_first() {
+    // This catches hard-coding sequenceBase=1 or admitting a data record before
+    // the producer-2 capability after restoring recorder state.
+    let (mut recorder, _) = harness(TraceRecorderConfig {
+        initial_producer_seq: 41,
+        ..TraceRecorderConfig::default()
+    });
+
+    let initial = recorder.snapshot();
+    assert_eq!(initial.records.len(), 1);
+    assert_eq!(
+        initial.records[0].record_kind_id,
+        TRACE_RECORD_KIND_TRACE_CAPABILITIES
+    );
+    assert_eq!(initial.records[0].producer_seq, 41);
+    assert_eq!(
+        recorder
+            .record(record(
+                TRACE_RECORD_KIND_FRAME_SUMMARY,
+                TRACE_PRIORITY_PERFORMANCE,
+                7,
+            ))
+            .unwrap()
+            .producer_seq,
+        42,
+    );
+}
+
+#[test]
+fn recorder_rejection_is_carried_to_stop_without_claiming_a_health_report() {
+    // This catches replacing recorder loss with an aggregate or advancing its
+    // reported total before the retryable records-dropped fact is accepted.
+    let bytes = TraceRecord::native_bytes();
+    let (mut recorder, _) = harness(TraceRecorderConfig {
+        light_max_bytes: bytes,
+        ..TraceRecorderConfig::default()
+    });
+    recorder.record(record(
+        TRACE_RECORD_KIND_PROFILER_HEALTH,
+        TRACE_PRIORITY_HEALTH,
+        1,
+    ));
+    assert!(recorder
+        .record(record(
+            TRACE_RECORD_KIND_FRAME_SUMMARY,
+            TRACE_PRIORITY_PERFORMANCE,
+            71,
+        ))
+        .is_none());
+
+    assert_eq!(
+        recorder.losses_for_stop(),
+        vec![(TRACE_LOSS_SOURCE_NATIVE_RECORDER, 1, 0)],
+    );
+}
+
+#[test]
 fn native_defaults_are_two_seconds_and_sixteen_mibibytes() {
     let config = TraceRecorderConfig::default();
     assert_eq!(config.light_max_age_ms, 2_000);
@@ -60,13 +118,13 @@ fn age_equality_is_retained_and_normal_expiry_is_not_a_drop() {
             ))
             .unwrap()
             .producer_seq,
-        1
+        2
     );
 
     clock.set(2_000);
-    assert_eq!(recorder.snapshot().records.len(), 1);
+    assert_eq!(recorder.snapshot().records.len(), 2);
     clock.set(2_001);
-    assert!(recorder.snapshot().records.is_empty());
+    assert_eq!(recorder.snapshot().records.len(), 1);
     assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 7), 0);
 }
 
@@ -93,12 +151,13 @@ fn byte_pressure_preserves_priority_and_accounts_exact_scope_loss() {
         TRACE_PRIORITY_CORRECTNESS,
         3,
     ));
-    assert_eq!(admitted.unwrap().producer_seq, 3);
+    assert_eq!(admitted.unwrap().producer_seq, 4);
     let snapshot = recorder.snapshot();
     assert_eq!(
         snapshot
             .records
             .iter()
+            .filter(|r| r.record_kind_id != TRACE_RECORD_KIND_TRACE_CAPABILITIES)
             .map(|r| r.scope_id)
             .collect::<Vec<_>>(),
         vec![1, 3]
@@ -126,13 +185,13 @@ fn full_ring_rejects_equal_priority_in_every_lane_without_consuming_sequence() {
                 .record(record(TRACE_RECORD_KIND_CANVAS_EVENT, priority, 10))
                 .unwrap()
                 .producer_seq,
-            1
+            2
         );
 
         assert!(recorder
             .record(record(TRACE_RECORD_KIND_CANVAS_EVENT, priority, 11))
             .is_none());
-        assert_eq!(recorder.next_producer_seq(), 2);
+        assert_eq!(recorder.next_producer_seq(), 3);
         assert_eq!(recorder.loss_count(priority, 10), 0);
         assert_eq!(recorder.loss_count(priority, 11), 1);
         assert_eq!(
@@ -140,6 +199,7 @@ fn full_ring_rejects_equal_priority_in_every_lane_without_consuming_sequence() {
                 .snapshot()
                 .records
                 .iter()
+                .filter(|record| record.record_kind_id != TRACE_RECORD_KIND_TRACE_CAPABILITIES)
                 .map(|record| record.scope_id)
                 .collect::<Vec<_>>(),
             vec![10]
@@ -163,7 +223,7 @@ fn rejected_or_oversized_records_do_not_consume_sequence_numbers() {
             ))
             .unwrap()
             .producer_seq,
-        1
+        2
     );
     assert!(recorder
         .record(record(
@@ -174,8 +234,8 @@ fn rejected_or_oversized_records_do_not_consume_sequence_numbers() {
         .is_none());
     assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 2), 1);
 
-    let drained = recorder.take_prefix(bytes);
-    assert_eq!(drained.len(), 1);
+    let drained = recorder.take_prefix(bytes * 2);
+    assert_eq!(drained.len(), 2);
     assert_eq!(
         recorder
             .record(record(
@@ -185,7 +245,7 @@ fn rejected_or_oversized_records_do_not_consume_sequence_numbers() {
             ))
             .unwrap()
             .producer_seq,
-        2
+        3
     );
 
     let (mut oversized, _) = harness(TraceRecorderConfig {
@@ -199,7 +259,7 @@ fn rejected_or_oversized_records_do_not_consume_sequence_numbers() {
             9
         ))
         .is_none());
-    assert_eq!(oversized.next_producer_seq(), 1);
+    assert_eq!(oversized.next_producer_seq(), 2);
     assert_eq!(oversized.loss_count(TRACE_PRIORITY_PERFORMANCE, 9), 1);
 }
 
@@ -267,7 +327,12 @@ fn warmed_light_summary_path_does_not_grow_backing_storage() {
         ..TraceRecorderConfig::default()
     });
     recorder.record_frame_summary(1, 1, 101, 16_000, 4, 2);
-    let first = recorder.snapshot().records[0];
+    let first = recorder
+        .snapshot()
+        .records
+        .into_iter()
+        .find(|record| record.record_kind_id == TRACE_RECORD_KIND_FRAME_SUMMARY)
+        .unwrap();
     assert_eq!(first.native_frame_id, 1);
     assert_eq!(first.scene_revision, 101);
     let warm = recorder.allocation_seam();
@@ -296,14 +361,14 @@ fn frame_summary_rejects_unsafe_native_frame_id_without_clamping_or_sequence_adv
             .record_frame_summary(50, TRACE_V2_MAX_JSON_SAFE_INTEGER, 1, 16_000, 4, 2,)
             .unwrap()
             .producer_seq,
-        1
+        2
     );
     let retained = recorder.snapshot().records;
 
     assert!(recorder
         .record_frame_summary(51, TRACE_V2_MAX_JSON_SAFE_INTEGER + 1, 2, 16_000, 4, 2,)
         .is_none());
-    assert_eq!(recorder.next_producer_seq(), 2);
+    assert_eq!(recorder.next_producer_seq(), 3);
     assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 51), 1);
     assert_eq!(recorder.snapshot().records, retained);
 }
@@ -321,14 +386,14 @@ fn frame_summary_rejects_unsafe_scene_revision_without_clamping_or_sequence_adva
             .record_frame_summary(52, 1, TRACE_V2_MAX_JSON_SAFE_INTEGER, 16_000, 4, 2,)
             .unwrap()
             .producer_seq,
-        1
+        2
     );
     let retained = recorder.snapshot().records;
 
     assert!(recorder
         .record_frame_summary(53, 2, TRACE_V2_MAX_JSON_SAFE_INTEGER + 1, 16_000, 4, 2,)
         .is_none());
-    assert_eq!(recorder.next_producer_seq(), 2);
+    assert_eq!(recorder.next_producer_seq(), 3);
     assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 53), 1);
     assert_eq!(recorder.snapshot().records, retained);
 }
@@ -416,7 +481,7 @@ fn completed_incident_and_new_light_segment_use_preallocated_sum_capacity() {
     );
     assert_eq!(after.growth_count, completed.growth_count);
     assert_eq!(after.element_shift_count, 0);
-    assert_eq!(recorder.snapshot().records.len(), 5);
+    assert_eq!(recorder.snapshot().records.len(), 6);
 }
 
 #[test]
@@ -436,7 +501,9 @@ fn a_second_incident_reuses_the_arena_after_completed_evidence_drains() {
     clock.set(1_000);
     assert_eq!(recorder.mode(), TraceMode::Light);
     let drained = recorder.take_prefix(usize::MAX);
-    assert!(drained.iter().all(|record| record.incident_id == first));
+    assert!(drained.iter().all(|record| {
+        record.record_kind_id == TRACE_RECORD_KIND_TRACE_CAPABILITIES || record.incident_id == first
+    }));
 
     recorder.record(record(
         TRACE_RECORD_KIND_FRAME_SUMMARY,
@@ -469,7 +536,7 @@ fn producer_sequence_exhaustion_rejects_and_counts_the_incoming_scope() {
     let (mut recorder, _) = harness(TraceRecorderConfig {
         light_max_bytes: bytes * 2,
         incident_max_bytes: bytes * 2,
-        initial_producer_seq: TRACE_V2_MAX_JSON_SAFE_INTEGER,
+        initial_producer_seq: TRACE_V2_MAX_JSON_SAFE_INTEGER - 1,
         ..TraceRecorderConfig::default()
     });
     assert_eq!(
@@ -509,9 +576,9 @@ fn invalid_fixed_record_is_rejected_before_sequence_assignment() {
     invalid.action_id = u16::MAX;
 
     assert!(recorder.record(invalid).is_none());
-    assert_eq!(recorder.next_producer_seq(), 1);
+    assert_eq!(recorder.next_producer_seq(), 2);
     assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 42), 1);
-    assert!(recorder.snapshot().records.is_empty());
+    assert_eq!(recorder.snapshot().records.len(), 1);
 }
 
 #[test]
@@ -531,7 +598,7 @@ fn unsafe_assigned_clock_value_is_rejected_before_admission() {
             43,
         ))
         .is_none());
-    assert_eq!(recorder.next_producer_seq(), 1);
+    assert_eq!(recorder.next_producer_seq(), 2);
     assert_eq!(recorder.loss_count(TRACE_PRIORITY_PERFORMANCE, 43), 1);
 }
 
@@ -579,7 +646,7 @@ impl RecorderModel {
         Self {
             completed: Vec::new(),
             active: Vec::new(),
-            next_seq: 1,
+            next_seq: 2,
             next_incident: 1,
             incident: None,
             deep: false,
@@ -718,10 +785,11 @@ proptest! {
             let snapshot = recorder.snapshot();
             let expected = model.snapshot(now);
             prop_assert!(snapshot.retained_bytes <= snapshot.active_max_bytes);
-            prop_assert!(snapshot.records.iter().filter(|record| record.incident_id == 0).count() * bytes <= config.light_max_bytes);
+            prop_assert!(snapshot.records.iter().filter(|record| record.record_kind_id != TRACE_RECORD_KIND_TRACE_CAPABILITIES && record.incident_id == 0).count() * bytes <= config.light_max_bytes);
             prop_assert!(snapshot.records.windows(2).all(|pair| pair[0].producer_seq < pair[1].producer_seq));
-            prop_assert!(snapshot.records.iter().filter(|record| record.incident_id == 0).all(|record| now.saturating_sub(record.monotonic_ms) <= 2_000));
+            prop_assert!(snapshot.records.iter().filter(|record| record.record_kind_id != TRACE_RECORD_KIND_TRACE_CAPABILITIES && record.incident_id == 0).all(|record| now.saturating_sub(record.monotonic_ms) <= 2_000));
             let actual = snapshot.records.iter()
+                .filter(|record| record.record_kind_id != TRACE_RECORD_KIND_TRACE_CAPABILITIES)
                 .map(|record| ModelRecord { seq: record.producer_seq, priority: record.priority_id,
                     scope: record.scope_id, time: record.monotonic_ms, incident: record.incident_id })
                 .collect::<Vec<_>>();

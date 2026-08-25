@@ -22,6 +22,63 @@ const SESSION_WRITER_PRODUCER_ID: u16 = 4;
 const MAX_NATIVE_BATCH_BYTES: usize = 32 * 1024 * 1024;
 const WORKER_QUEUE_CAPACITY: usize = 16;
 const MAX_JSON_SAFE_COUNTER: u64 = 9_007_199_254_740_991;
+const TRACE_RECORD_KINDS: &[&str] = &[
+    "trace-capabilities",
+    "trace-context",
+    "scenario-marker",
+    "gesture-marker",
+    "frame-summary",
+    "canvas-event",
+    "incident-start",
+    "incident-stop",
+    "profiler-health",
+    "records-dropped",
+    "session-stop",
+];
+const TRACE_ACTIONS: &[&str] = &[
+    "signal",
+    "invalidate",
+    "schedule",
+    "lookup",
+    "allocate",
+    "process",
+    "reuse",
+    "drop",
+    "submit",
+    "present",
+    "verify",
+];
+const TRACE_SUBJECTS: &[&str] = &[
+    "session",
+    "input",
+    "gesture",
+    "scene",
+    "viewport",
+    "commit",
+    "queue",
+    "frame",
+    "tile",
+    "node",
+    "text",
+    "chrome",
+    "geometry",
+    "interaction",
+    "memory",
+    "transport",
+    "gpu",
+    "present",
+    "profiler",
+];
+const TRACE_REASONS: &[&str] = &[
+    "manual",
+    "deadline-miss",
+    "queue-coalesced",
+    "heartbeat-missing",
+    "broken-causal-lineage",
+    "records-dropped",
+    "sink-degraded",
+    "unsupported-capability",
+];
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -41,6 +98,105 @@ struct ProfileRecordingStop {
     react_commit_count: u64,
     render_frame_count: u64,
     dropped_count: u64,
+    #[serde(default)]
+    losses: Vec<TraceLossSummary>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TraceLossSource {
+    TsPendingQueue,
+    NativeRecorder,
+    NativeRuntime,
+    CausalOverflow,
+    SessionWriter,
+}
+
+impl TraceLossSource {
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct TraceLossSummary {
+    pub source: TraceLossSource,
+    pub count: u64,
+    pub reported: u64,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct LossLedgerEntry {
+    occurred: u64,
+    reported: u64,
+    carried_to_stop: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct LossLedger {
+    entries: [LossLedgerEntry; 5],
+}
+
+impl LossLedger {
+    fn record(&mut self, source: TraceLossSource, count: u64) {
+        let entry = &mut self.entries[source.index()];
+        increment_safe_counter(&mut entry.occurred, count);
+    }
+
+    fn report(&mut self, source: TraceLossSource, count: u64) {
+        let entry = &mut self.entries[source.index()];
+        increment_safe_counter(&mut entry.reported, count);
+        entry.reported = entry.reported.min(entry.occurred);
+    }
+
+    fn merge_terminal(&mut self, loss: &TraceLossSummary) {
+        let entry = &mut self.entries[loss.source.index()];
+        entry.occurred = entry.occurred.max(loss.count.min(MAX_JSON_SAFE_COUNTER));
+        entry.reported = entry
+            .reported
+            .max(loss.reported.min(entry.occurred).min(MAX_JSON_SAFE_COUNTER));
+    }
+
+    fn losses_for_stop(&mut self) -> Vec<TraceLossSummary> {
+        self.entries
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, entry)| {
+                if entry.occurred == 0 {
+                    return None;
+                }
+                entry.carried_to_stop = entry.occurred;
+                Some(TraceLossSummary {
+                    source: loss_source(index),
+                    count: entry.carried_to_stop,
+                    reported: entry.reported.min(entry.carried_to_stop),
+                })
+            })
+            .collect()
+    }
+
+    fn terminal_health(&self) -> Vec<TraceLossSummary> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| entry.occurred != 0)
+            .map(|(index, entry)| TraceLossSummary {
+                source: loss_source(index),
+                count: entry.occurred,
+                reported: entry.reported.min(entry.occurred),
+            })
+            .collect()
+    }
+}
+
+fn loss_source(index: usize) -> TraceLossSource {
+    match index {
+        0 => TraceLossSource::TsPendingQueue,
+        1 => TraceLossSource::NativeRecorder,
+        2 => TraceLossSource::NativeRuntime,
+        3 => TraceLossSource::CausalOverflow,
+        _ => TraceLossSource::SessionWriter,
+    }
 }
 
 #[derive(Serialize)]
@@ -67,6 +223,7 @@ pub struct ProfilePersistenceHealth {
     pub rejected_bytes: u64,
     pub write_failure_batches: u64,
     pub write_failure_bytes: u64,
+    pub losses: Vec<TraceLossSummary>,
 }
 
 impl ProfilePersistenceHealth {
@@ -172,6 +329,26 @@ struct SessionStartRecordV2<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct TraceCapabilitiesRecordV2<'a> {
+    v: u8,
+    kind: &'static str,
+    priority: &'static str,
+    mode: &'static str,
+    session_id: &'a str,
+    producer_id: u16,
+    producer_seq: u64,
+    monotonic_ms: u64,
+    scope_id: u16,
+    payload: serde_json::Value,
+    sequence_base: u64,
+    record_kinds: &'static [&'static str],
+    actions: &'static [&'static str],
+    subjects: &'static [&'static str],
+    reasons: &'static [&'static str],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct SessionStopRecord<'a> {
     v: u8,
     kind: &'static str,
@@ -197,6 +374,7 @@ struct SessionStopRecordV2<'a> {
     render_frame_count: u64,
     dropped_count: u64,
     persistence_health: &'a ProfilePersistenceHealth,
+    losses: &'a [TraceLossSummary],
 }
 
 struct ActiveSession {
@@ -329,13 +507,33 @@ impl ProfileWriter {
         } else {
             write_json_line(
                 &mut writer,
+                &TraceCapabilitiesRecordV2 {
+                    v: 2,
+                    kind: "trace-capabilities",
+                    priority: "health",
+                    mode: "light",
+                    session_id: &session_id,
+                    producer_id: SESSION_WRITER_PRODUCER_ID,
+                    producer_seq: 1,
+                    monotonic_ms: 0,
+                    scope_id: 1,
+                    payload: serde_json::json!({ "kind": "none" }),
+                    sequence_base: 1,
+                    record_kinds: TRACE_RECORD_KINDS,
+                    actions: TRACE_ACTIONS,
+                    subjects: TRACE_SUBJECTS,
+                    reasons: TRACE_REASONS,
+                },
+            )?;
+            write_json_line(
+                &mut writer,
                 &SessionStartRecordV2 {
                     v: 2,
                     kind: "session-start",
                     session_id: &session_id,
                     seq: 0,
                     producer_id: SESSION_WRITER_PRODUCER_ID,
-                    producer_seq: 1,
+                    producer_seq: 2,
                     started_at_unix_ms: start.started_at_unix_ms,
                     platform: &start.platform,
                     build: &start.build,
@@ -352,7 +550,7 @@ impl ProfileWriter {
             session_id,
             path,
             version,
-            writer_sequence: u64::from(version == 2),
+            writer_sequence: 2 * u64::from(version == 2),
             writer,
         });
         Ok(session)
@@ -406,7 +604,7 @@ impl ProfileWriter {
 
     #[cfg(test)]
     fn finish(&mut self, session_id: &str, stop: ProfileRecordingStop) -> io::Result<String> {
-        self.finish_with_health(session_id, stop, &ProfilePersistenceHealth::default())
+        self.finish_with_health(session_id, stop, &ProfilePersistenceHealth::default(), &[])
     }
 
     fn finish_with_health(
@@ -414,6 +612,7 @@ impl ProfileWriter {
         session_id: &str,
         stop: ProfileRecordingStop,
         health: &ProfilePersistenceHealth,
+        losses: &[TraceLossSummary],
     ) -> io::Result<String> {
         self.active_mut(session_id)?;
         if self.pending_append.is_some() {
@@ -457,6 +656,7 @@ impl ProfileWriter {
                     render_frame_count: stop.render_frame_count,
                     dropped_count: stop.dropped_count,
                     persistence_health: health,
+                    losses,
                 })
                 .map_err(io::Error::other)?
             };
@@ -546,6 +746,7 @@ fn write_pending_append(
 struct CoordinatorSnapshot {
     active_session_id: Option<String>,
     health: ProfilePersistenceHealth,
+    loss_ledger: LossLedger,
 }
 
 enum WorkerCommand {
@@ -605,6 +806,7 @@ impl ProfileSessionCoordinator {
                 .as_ref()
                 .map(|active| active.session_id.clone()),
             health: ProfilePersistenceHealth::default(),
+            loss_ledger: LossLedger::default(),
         }));
         let worker_snapshot = Arc::clone(&snapshot);
         let worker = thread::Builder::new()
@@ -633,7 +835,13 @@ impl ProfileSessionCoordinator {
         ndjson: Vec<u8>,
     ) -> Result<(), ProfileWriterError> {
         if let Err(error) = self.validate_native_append(session_id, &ndjson) {
-            self.with_snapshot_mut(|snapshot| snapshot.health.record_rejected(ndjson.len()));
+            self.with_snapshot_mut(|snapshot| {
+                snapshot.health.record_rejected(ndjson.len());
+                snapshot
+                    .loss_ledger
+                    .record(TraceLossSource::SessionWriter, 1);
+                snapshot.health.losses = snapshot.loss_ledger.terminal_health();
+            });
             return Err(error);
         }
         self.submit_append(session_id.to_owned(), ndjson, AppendSource::Native)
@@ -829,6 +1037,40 @@ impl ProfileSessionCoordinator {
     }
 }
 
+fn observe_native_losses(ledger: &mut LossLedger, ndjson: &[u8]) {
+    let Ok(text) = std::str::from_utf8(ndjson) else {
+        return;
+    };
+    for line in text.lines() {
+        let Ok(record) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        let site_id = record.get("siteId").and_then(serde_json::Value::as_u64);
+        let observed = match site_id {
+            Some(14) => record
+                .get("count")
+                .and_then(serde_json::Value::as_u64)
+                .map(|count| (TraceLossSource::NativeRecorder, count)),
+            Some(15 | 16 | 17) => record
+                .get("count")
+                .and_then(serde_json::Value::as_u64)
+                .map(|count| (TraceLossSource::NativeRuntime, count)),
+            Some(12) => record
+                .get("samples")
+                .and_then(serde_json::Value::as_array)
+                .and_then(|samples| samples.first())
+                .and_then(|sample| sample.get("score"))
+                .and_then(serde_json::Value::as_u64)
+                .map(|count| (TraceLossSource::CausalOverflow, count)),
+            _ => None,
+        };
+        if let Some((source, count)) = observed {
+            ledger.record(source, count);
+            ledger.report(source, count);
+        }
+    }
+}
+
 fn worker_loop(
     receiver: Receiver<WorkerCommand>,
     mut writer: ProfileWriter,
@@ -860,6 +1102,7 @@ fn worker_loop(
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     state.active_session_id = Some(session.session_id.clone());
                     state.health = ProfilePersistenceHealth::default();
+                    state.loss_ledger = LossLedger::default();
                 }
                 let _ = reply.send(result);
             }
@@ -878,12 +1121,22 @@ fn worker_loop(
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     match &result {
-                        Ok(()) => state.health.record_accepted(byte_count),
+                        Ok(()) => {
+                            state.health.record_accepted(byte_count);
+                            if source == AppendSource::Native {
+                                observe_native_losses(&mut state.loss_ledger, &bytes);
+                            }
+                        }
                         Err(error) if error.code == "profile-io" => {
                             state.health.record_write_failure(byte_count);
+                            state.loss_ledger.record(TraceLossSource::SessionWriter, 1);
                         }
-                        Err(_) => state.health.record_rejected(byte_count),
+                        Err(_) => {
+                            state.health.record_rejected(byte_count);
+                            state.loss_ledger.record(TraceLossSource::SessionWriter, 1);
+                        }
                     }
+                    state.health.losses = state.loss_ledger.terminal_health();
                 }
                 let _ = reply.send(result);
             }
@@ -892,19 +1145,31 @@ fn worker_loop(
                 stop,
                 reply,
             } => {
-                let health = snapshot
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .health
-                    .clone();
-                let result = writer
-                    .finish_with_health(&session_id, stop, &health)
-                    .map_err(map_finish_error);
-                if result.is_ok() {
-                    snapshot
+                let (health, losses) = {
+                    let mut state = snapshot
                         .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .active_session_id = None;
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    for loss in &stop.losses {
+                        state.loss_ledger.merge_terminal(loss);
+                    }
+                    let losses = state.loss_ledger.losses_for_stop();
+                    state.health.losses = state.loss_ledger.terminal_health();
+                    (state.health.clone(), losses)
+                };
+                let result = writer
+                    .finish_with_health(&session_id, stop, &health, &losses)
+                    .map_err(map_finish_error);
+                let final_writer_rejected =
+                    result.is_err() && writer.pending_finalization.is_some();
+                let mut state = snapshot
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if result.is_ok() {
+                    state.active_session_id = None;
+                } else if final_writer_rejected {
+                    state.health.record_write_failure(0);
+                    state.loss_ledger.record(TraceLossSource::SessionWriter, 1);
+                    state.health.losses = state.loss_ledger.terminal_health();
                 }
                 let _ = reply.send(result);
             }
@@ -1181,6 +1446,7 @@ mod tests {
             react_commit_count: 1,
             render_frame_count: 1,
             dropped_count: 0,
+            losses: Vec::new(),
         }
     }
 
@@ -1190,6 +1456,22 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
+    }
+
+    fn stop_with_losses(count: u64, reported: u64) -> ProfileRecordingStop {
+        serde_json::from_value(serde_json::json!({
+            "finishedAtUnixMs": 1_700_000_000_500_u64,
+            "seq": 0,
+            "reactCommitCount": 1,
+            "renderFrameCount": 1,
+            "droppedCount": count,
+            "losses": [{
+                "source": "ts-pending-queue",
+                "count": count,
+                "reported": reported,
+            }],
+        }))
+        .expect("v2 stop with terminal loss ledger")
     }
 
     #[test]
@@ -1554,13 +1836,106 @@ mod tests {
         let final_record = records.last().unwrap();
         assert_eq!(final_record["v"], 2);
         assert_eq!(final_record["producerId"], 4);
-        assert_eq!(final_record["producerSeq"], 2);
+        assert_eq!(final_record["producerSeq"], 3);
         assert_eq!(final_record["persistenceHealth"]["degraded"], false);
         assert_eq!(final_record["persistenceHealth"]["acceptedBatches"], 1,);
         assert_eq!(final_record["persistenceHealth"]["acceptedBytes"], 3);
 
         drop(coordinator);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn v2_writer_advertises_its_base_first_and_persists_json_safe_terminal_losses() {
+        // This catches producer-4 starting with an unadvertised session record,
+        // dropping the final per-source ledger, or narrowing counts to u32.
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let mut input = start();
+        input.version = Some(2);
+        let session = coordinator.begin_in_directory(&directory, input).unwrap();
+        let count = u64::from(u32::MAX) + 17;
+
+        coordinator
+            .finish_internal(&session.session_id, stop_with_losses(count, count - 1))
+            .unwrap();
+
+        let records = lines(&session.path);
+        assert_eq!(records[0]["kind"], "trace-capabilities");
+        assert_eq!(records[0]["producerId"], SESSION_WRITER_PRODUCER_ID);
+        assert_eq!(records[0]["producerSeq"], 1);
+        assert_eq!(records[0]["sequenceBase"], 1);
+        assert_eq!(records[1]["kind"], "session-start");
+        assert_eq!(records[1]["producerSeq"], 2);
+        assert_eq!(
+            records.last().unwrap()["losses"],
+            serde_json::json!([{
+                "source": "ts-pending-queue",
+                "count": count,
+                "reported": count - 1,
+            }]),
+        );
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn native_loss_evidence_is_repeated_exactly_by_source_at_writer_stop() {
+        // This catches merging recorder/runtime/causal loss or deriving causal
+        // overflow from the bounded cause list instead of its exact sample.
+        let directory = unique_test_directory();
+        let coordinator = ProfileSessionCoordinator::new_for_tests();
+        let mut input = start();
+        input.version = Some(2);
+        let session = coordinator.begin_in_directory(&directory, input).unwrap();
+        let causal = u64::from(u32::MAX) + 9;
+        let native = format!(
+            "{{\"v\":2,\"kind\":\"records-dropped\",\"producerId\":2,\"producerSeq\":41,\"siteId\":14,\"count\":2}}\n{{\"v\":2,\"kind\":\"profiler-health\",\"producerId\":2,\"producerSeq\":42,\"siteId\":16,\"count\":3}}\n{{\"v\":2,\"kind\":\"records-dropped\",\"producerId\":2,\"producerSeq\":43,\"siteId\":12,\"count\":4294967295,\"samples\":[{{\"subjectId\":6,\"score\":{causal}}}]}}\n"
+        );
+        coordinator
+            .append_native_ndjson(&session.session_id, native.into_bytes())
+            .unwrap();
+        coordinator
+            .finish_internal(&session.session_id, stop_with_losses(1, 1))
+            .unwrap();
+
+        let final_record = lines(&session.path).pop().unwrap();
+        assert_eq!(
+            final_record["losses"],
+            serde_json::json!([
+                { "source": "ts-pending-queue", "count": 1, "reported": 1 },
+                { "source": "native-recorder", "count": 2, "reported": 2 },
+                { "source": "native-runtime", "count": 3, "reported": 3 },
+                { "source": "causal-overflow", "count": causal, "reported": causal },
+            ]),
+        );
+
+        drop(coordinator);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn final_writer_rejection_survives_in_terminal_persistence_health() {
+        // This catches closing over the pre-write snapshot and losing a final
+        // session-writer rejection that cannot be appended to the same line.
+        let (coordinator, output, session_id) = controlled_coordinator(2);
+        output.fail_write_after(0);
+
+        coordinator
+            .finish_internal(&session_id, stop_with_losses(0, 0))
+            .unwrap_err();
+
+        let health = serde_json::to_value(coordinator.persistence_health()).unwrap();
+        assert_eq!(health["degraded"], true);
+        assert_eq!(
+            health["losses"],
+            serde_json::json!([{
+                "source": "session-writer",
+                "count": 1,
+                "reported": 0,
+            }]),
+        );
     }
 
     #[test]

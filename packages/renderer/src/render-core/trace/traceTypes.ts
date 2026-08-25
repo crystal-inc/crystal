@@ -1,8 +1,8 @@
+import { TRACE_LOSS_SOURCES } from './generated/profilerTraceV2';
 import type {
   TRACE_ACTIONS,
   TRACE_CLOCKS,
   TRACE_CONFIDENCE,
-  TRACE_LOSS_SOURCES,
   TRACE_PROBES,
   TRACE_RECORD_KINDS,
   TRACE_REASONS,
@@ -138,6 +138,11 @@ export interface TraceRecordV2 extends CausalEnvelope {
   readonly subjects?: readonly TraceSubjectSampleV2[];
   readonly nodeSample?: BoundedNodeSampleV2;
   readonly payload: TraceRecordPayloadV2;
+  readonly sequenceBase?: TraceProducerSeq;
+  readonly recordKinds?: readonly TraceRecordKind[];
+  readonly actions?: readonly TraceAction[];
+  readonly reasons?: readonly TraceReason[];
+  readonly losses?: readonly TraceLossSummaryV2[];
 }
 
 export interface TraceCapabilitiesV2 {
@@ -154,6 +159,80 @@ export interface TraceDroppedScopeV2 {
   readonly scopeId: TraceScopeId;
   readonly priority: TracePriority;
   readonly count: number;
+}
+
+export interface TraceLossSummaryV2 {
+  readonly source: TraceLossSource;
+  readonly count: number;
+  readonly reported: number;
+}
+
+export interface TraceSessionStopV2 extends TraceRecordV2 {
+  readonly kind: 'session-stop';
+  readonly losses: readonly TraceLossSummaryV2[];
+}
+
+interface MutableLossLedgerEntry {
+  occurred: number;
+  reported: number;
+  carriedToStop: number;
+}
+
+const TRACE_LOSS_SOURCE_KEYS = Object.keys(
+  TRACE_LOSS_SOURCES,
+) as readonly TraceLossSource[];
+
+function addJsonSafeCounter(current: number, delta: number): number {
+  const validated = decodeSafeNonNegativeInteger(delta, 'loss count');
+  return Math.min(Number.MAX_SAFE_INTEGER, current + validated);
+}
+
+export class LossLedger {
+  readonly #entries = new Map<TraceLossSource, MutableLossLedgerEntry>();
+
+  record(source: TraceLossSource, count: number): void {
+    const entry = this.#entry(source);
+    entry.occurred = addJsonSafeCounter(entry.occurred, count);
+  }
+
+  report(source: TraceLossSource, count: number): void {
+    const entry = this.#entry(source);
+    entry.reported = Math.min(
+      entry.occurred,
+      addJsonSafeCounter(entry.reported, count),
+    );
+  }
+
+  lossesForStop(): readonly TraceLossSummaryV2[] {
+    const losses: TraceLossSummaryV2[] = [];
+    for (const source of TRACE_LOSS_SOURCE_KEYS) {
+      const entry = this.#entries.get(source);
+      if (entry === undefined || entry.occurred === 0) continue;
+      entry.carriedToStop = entry.occurred;
+      losses.push({
+        source,
+        count: entry.carriedToStop,
+        reported: Math.min(entry.reported, entry.carriedToStop),
+      });
+    }
+    return losses;
+  }
+
+  clear(): void {
+    this.#entries.clear();
+  }
+
+  #entry(source: TraceLossSource): MutableLossLedgerEntry {
+    if (!Object.hasOwn(TRACE_LOSS_SOURCES, source)) {
+      throw new TypeError('loss source must be a generated trace enum value');
+    }
+    let entry = this.#entries.get(source);
+    if (entry === undefined) {
+      entry = { occurred: 0, reported: 0, carriedToStop: 0 };
+      this.#entries.set(source, entry);
+    }
+    return entry;
+  }
 }
 
 export interface ProfilerHealthV2 {

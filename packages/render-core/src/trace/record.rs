@@ -1,5 +1,61 @@
 use super::generated_schema_v2::*;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LossLedgerEntry {
+    pub occurred: u64,
+    pub reported: u64,
+    pub carried_to_stop: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LossLedger {
+    entries: [LossLedgerEntry; 5],
+}
+
+impl LossLedger {
+    pub fn record(&mut self, source_id: u16, count: u64) {
+        let Some(entry) = self.entry_mut(source_id) else {
+            return;
+        };
+        entry.occurred = entry
+            .occurred
+            .saturating_add(count)
+            .min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
+    }
+
+    pub fn report(&mut self, source_id: u16, count: u64) {
+        let Some(entry) = self.entry_mut(source_id) else {
+            return;
+        };
+        entry.reported = entry
+            .reported
+            .saturating_add(count)
+            .min(entry.occurred)
+            .min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
+    }
+
+    pub fn losses_for_stop(&mut self) -> Vec<(u16, u64, u64)> {
+        let mut losses = Vec::with_capacity(self.entries.len());
+        for (index, entry) in self.entries.iter_mut().enumerate() {
+            if entry.occurred == 0 {
+                continue;
+            }
+            entry.carried_to_stop = entry.occurred;
+            losses.push((
+                index as u16 + TRACE_LOSS_SOURCE_TS_PENDING_QUEUE,
+                entry.carried_to_stop,
+                entry.reported.min(entry.carried_to_stop),
+            ));
+        }
+        losses
+    }
+
+    fn entry_mut(&mut self, source_id: u16) -> Option<&mut LossLedgerEntry> {
+        let index = source_id.checked_sub(TRACE_LOSS_SOURCE_TS_PENDING_QUEUE)? as usize;
+        self.entries.get_mut(index)
+    }
+}
+
 /// Producer-local causal identity. Zero is reserved for the absence of a ref.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TraceRef {

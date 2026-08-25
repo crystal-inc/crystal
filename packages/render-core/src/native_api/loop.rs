@@ -320,6 +320,7 @@ impl RenderTraceState {
         if let Some(context) = context {
             copy_scalar_context(&mut loss, context);
         }
+        self.runtime.count_causal_overflow(omitted);
         let _ = self.runtime.record(loss);
     }
 
@@ -1142,7 +1143,9 @@ fn wait_explicit_until_full(
 #[cfg(all(test, debug_assertions))]
 mod trace_tests {
     use super::*;
-    use crate::trace::generated_schema_v2::{TraceRefV2, TRACE_RECORD_KIND_RECORDS_DROPPED};
+    use crate::trace::generated_schema_v2::{
+        TraceRefV2, TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, TRACE_RECORD_KIND_RECORDS_DROPPED,
+    };
     use crate::trace::{DrainTraceSink, TraceRecorderConfig};
 
     fn context(producer_seq: u64, viewport_revision: u64) -> CompactFrameContextV2 {
@@ -1356,6 +1359,14 @@ mod trace_tests {
         assert_eq!(summary.sample_total, u32::MAX);
         assert_eq!(summary.sample_digest, 123_456);
         assert_eq!(summary.reason_id, TRACE_REASON_BROKEN_CAUSAL_LINEAGE);
+        assert_eq!(
+            state.runtime.losses_for_stop(),
+            vec![(
+                TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW,
+                known_omitted as u64,
+                known_omitted as u64,
+            )],
+        );
     }
 
     #[test]

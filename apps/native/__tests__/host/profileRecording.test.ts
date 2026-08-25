@@ -7,6 +7,13 @@ import {
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from '../../src/host/profileRecording';
 
+function parseNdjson(ndjson: string): Array<Record<string, unknown>> {
+  return ndjson
+    .trimEnd()
+    .split('\n')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
 describe('createNativeProfileRecordingHost', () => {
   it('persists ordered TS v2 records and enriches native heartbeats from the shared recorder', async () => {
     const invoke = vi.fn(async () => undefined);
@@ -166,15 +173,27 @@ describe('createNativeProfileRecordingHost', () => {
       droppedCount: 0,
     });
 
-    expect(appendBytes).toHaveLength(2);
+    expect(appendBytes).toHaveLength(3);
     expect(appendBytes[1]).toBe(appendBytes[0]);
-    expect(events).toEqual(['append-1', 'append-2', 'finish']);
+    expect(parseNdjson(appendBytes[0]!)[0]).toMatchObject({
+      kind: 'trace-capabilities',
+      producerSeq: 1,
+      sequenceBase: 1,
+    });
+    expect(parseNdjson(appendBytes[2]!).at(-1)).toMatchObject({
+      kind: 'session-stop',
+      producerSeq: 3,
+      losses: [],
+    });
+    expect(events).toEqual(['append-1', 'append-2', 'append-3', 'finish']);
   });
 
   it('treats a rejected native-start transport invoke as cleanup-required', async () => {
     const events: string[] = [];
-    const invoke = vi.fn(async (command: string) => {
+    const appendBytes: string[] = [];
+    const invoke = vi.fn(async (command: string, args?: unknown) => {
       if (command === 'plugin:crystal-dev-profile|append') {
+        appendBytes.push((args as { ndjson: string }).ndjson);
         events.push('append');
       }
       if (command === 'profile_trace_start') {
@@ -210,7 +229,24 @@ describe('createNativeProfileRecordingHost', () => {
       droppedCount: 0,
     });
 
-    expect(events).toEqual(['append', 'native-start', 'native-stop', 'finish']);
+    expect(appendBytes).toHaveLength(2);
+    expect(parseNdjson(appendBytes[0]!)[0]).toMatchObject({
+      kind: 'trace-capabilities',
+      producerSeq: 1,
+      sequenceBase: 1,
+    });
+    expect(parseNdjson(appendBytes[1]!).at(-1)).toMatchObject({
+      kind: 'session-stop',
+      producerSeq: 3,
+      losses: [],
+    });
+    expect(events).toEqual([
+      'append',
+      'native-start',
+      'append',
+      'native-stop',
+      'finish',
+    ]);
   });
 
   it('reconciles a failed periodic v2 head before accepting later v1 bytes', async () => {

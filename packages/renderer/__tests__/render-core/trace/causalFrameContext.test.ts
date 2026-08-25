@@ -88,20 +88,24 @@ describe('CausalContextStore', () => {
     });
     contexts.leave(token);
     const drain = recorder.stop();
+    const evidence = drain.records.filter(
+      (record) =>
+        record.kind !== 'trace-capabilities' && record.kind !== 'session-stop',
+    );
 
     expect(frame).toEqual({
-      commitRef: makeTraceRef(1, 1),
+      commitRef: makeTraceRef(1, 2),
       causeRef,
       sceneRevision: 11,
       viewportRevision: 12,
       inputSeq: 13,
       gestureSeq: 14,
     });
-    expect(drain.records).toHaveLength(1);
-    expect(drain.records[0]).toMatchObject({
+    expect(evidence).toHaveLength(1);
+    expect(evidence[0]).toMatchObject({
       kind: 'trace-context',
       priority: 'correctness',
-      producerSeq: 1,
+      producerSeq: 2,
       causeRef,
       sceneRevision: 11,
       viewportRevision: 12,
@@ -131,15 +135,17 @@ describe('CausalContextStore', () => {
       facts: [encodedBytesFact(5)],
     });
     const drain = recorder.stop();
+    const evidence = drain.records.filter(
+      (record) =>
+        record.kind !== 'trace-capabilities' && record.kind !== 'session-stop',
+    );
 
-    expect(next?.producerSeq).toBe(3);
-    expect(
-      drain.records.map((record) => [record.kind, record.producerSeq]),
-    ).toEqual([
-      ['records-dropped', 2],
-      ['profiler-health', 3],
+    expect(next?.producerSeq).toBe(4);
+    expect(evidence.map((record) => [record.kind, record.producerSeq])).toEqual([
+      ['records-dropped', 3],
+      ['profiler-health', 4],
     ]);
-    expect(drain.records[0]?.payload).toMatchObject({
+    expect(evidence[0]?.payload).toMatchObject({
       kind: 'records-dropped',
       drops: [
         {
