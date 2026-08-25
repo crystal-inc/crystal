@@ -1401,6 +1401,17 @@ describe('useLiveDraft run', () => {
       );
       await settle();
       expect(harness.run.getState()).toEqual({ kind: 'failed' });
+      expect(harness.run.getMetrics()).toMatchObject(
+        terminal === 'latest'
+          ? {
+              terminalReconcileMismatch: false,
+              terminalProjectionFailures: 1,
+            }
+          : {
+              terminalReconcileMismatch: true,
+              terminalProjectionFailures: 0,
+            },
+      );
 
       harness.run.finish();
       await settle();
