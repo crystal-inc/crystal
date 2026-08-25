@@ -60,6 +60,10 @@ impl LossLedger {
         (entry.occurred, entry.reported.min(entry.occurred))
     }
 
+    pub fn clear(&mut self) {
+        self.entries = [LossLedgerEntry::default(); 5];
+    }
+
     fn entry_mut(&mut self, source_id: u16) -> Option<&mut LossLedgerEntry> {
         let index = source_id.checked_sub(TRACE_LOSS_SOURCE_TS_PENDING_QUEUE)? as usize;
         self.entries.get_mut(index)

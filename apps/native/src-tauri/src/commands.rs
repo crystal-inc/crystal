@@ -296,7 +296,9 @@ fn stop_profile_trace_transaction(
 ) -> Result<Vec<(u16, u64, u64)>, NativeProfileTraceError> {
     adapter.reconcile_persistence(session_id)?;
     match adapter.session_generation(session_id)? {
-        Some(generation) => control.stop_watchdog(generation).map_err(watchdog_error)?,
+        Some(generation) => control
+            .stop_watchdog_with_terminal_loss_fallback(generation)
+            .map_err(watchdog_error)?,
         None => control
             .prepare_watchdog_start(None)
             .map_err(watchdog_cleanup_pending)?,
@@ -1336,6 +1338,97 @@ mod tests {
                 "losses": [{
                     "source": "native-recorder",
                     "count": 1,
+                    "reported": 1,
+                }],
+            }),
+        );
+    }
+
+    #[test]
+    fn stop_transaction_carries_unreported_runtime_loss_when_final_health_is_unavailable() {
+        use std::collections::VecDeque;
+
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{
+            NativeTraceRuntime, TraceBatch, TraceRecord, TraceRecorderConfig, TraceSink,
+            TraceSinkStatus,
+        };
+
+        struct NoopAppender;
+
+        impl NativeBatchAppender for NoopAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-unreported-terminal-ledger".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                Ok(())
+            }
+        }
+
+        struct ScriptedSink(Mutex<VecDeque<TraceSinkStatus>>);
+
+        impl TraceSink for ScriptedSink {
+            fn try_emit(&self, _batch: TraceBatch) -> TraceSinkStatus {
+                self.0.lock().unwrap().pop_front().unwrap()
+            }
+        }
+
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(NoopAppender)).unwrap();
+        adapter
+            .start(
+                "profile-unreported-terminal-ledger",
+                TraceSessionContextV2 {
+                    advertised_heartbeat_interval_ms: 250,
+                },
+            )
+            .unwrap();
+        let generation = adapter
+            .session_generation("profile-unreported-terminal-ledger")
+            .unwrap()
+            .unwrap();
+        let sink = Arc::new(ScriptedSink(Mutex::new(VecDeque::from([
+            TraceSinkStatus::Full,
+            TraceSinkStatus::Accepted,
+            TraceSinkStatus::Closed,
+        ]))));
+        let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink);
+        let control = runtime.control();
+        control.start_watchdog(generation, 250).unwrap();
+        runtime.record(TraceRecord::new(
+            render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+            render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+            73,
+        ));
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
+
+        let losses = stop_profile_trace_transaction(
+            &adapter,
+            &control,
+            "profile-unreported-terminal-ledger",
+        )
+        .unwrap();
+
+        assert_eq!(
+            losses,
+            vec![(
+                render_core::trace::generated_schema_v2::TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+                3,
+                1,
+            )],
+        );
+        assert_eq!(
+            serde_json::to_value(trace_stop_result(losses)).unwrap(),
+            serde_json::json!({
+                "losses": [{
+                    "source": "native-runtime",
+                    "count": 3,
                     "reported": 1,
                 }],
             }),
