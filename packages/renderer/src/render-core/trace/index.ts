@@ -6,6 +6,7 @@ export {
   encodeCompactFrameContextV2,
   TRACE_ACTIONS,
   TRACE_CLOCKS,
+  TRACE_LOSS_SOURCES,
   TRACE_PRODUCERS,
   TRACE_PROBES,
   TRACE_REASONS,

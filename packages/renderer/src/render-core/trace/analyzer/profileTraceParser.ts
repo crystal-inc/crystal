@@ -84,6 +84,7 @@ export interface ProfileTraceParseIssue {
   readonly startProducerSeq?: number;
   readonly endProducerSeq?: number;
   readonly missingCount?: number;
+  readonly sequenceGapKind?: 'proven-prefix' | 'interior';
   readonly observedVersion?: number;
   readonly siteId?: number;
 }
@@ -924,6 +925,7 @@ function validateProducerSequences(
           sessionId: evidence.sessionId,
           producerId: evidence.producerRef!.producerId,
           producerRef: evidence.producerRef,
+          sequenceGapKind: index === 0 ? 'proven-prefix' : 'interior',
           startProducerSeq: previous + 1,
           endProducerSeq: current - 1,
           missingCount: current - previous - 1,
