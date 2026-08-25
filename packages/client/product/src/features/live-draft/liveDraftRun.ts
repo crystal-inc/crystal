@@ -420,8 +420,11 @@ export function createLiveDraftRun(
     session: Session,
     slots: readonly DraftSlotSpecV1[],
   ): readonly BaseNode[] => {
+    // Slot geometry is also the planned-anchor registry for section previews. Build it even before
+    // the LocalScene mounts so an early plan stays valid and later revisions retain their ordinals.
+    const nodes = buildSlotNodes(slots, placementFor(session));
     const scene = dependencies.getLocalScene();
-    if (scene === null) return [];
+    if (scene === null) return nodes;
     // A different overlay instance means the old one still holds this projection; release it there
     // before building a new one.
     if (ownedScene !== null && ownedScene !== scene) clearSlots();
@@ -433,9 +436,6 @@ export function createLiveDraftRun(
     const capability = scene.forOwner(LIVE_DRAFT_OVERLAY_OWNER);
     owned = capability;
     ownedScene = scene;
-    // `buildSlotNodes` allocates per label, so it is called here — once per plan or state change —
-    // and never on a render or a frame.
-    const nodes = buildSlotNodes(slots, placementFor(session));
     const hiddenNodeIds = new Set(
       [...session.materializedSectionIds].flatMap((sectionId) => {
         const { frameId, labelId } = draftSlotNodeIds(sectionId);
