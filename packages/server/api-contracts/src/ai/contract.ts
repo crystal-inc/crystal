@@ -158,6 +158,7 @@ export const AssistantTextPartSchema = z
 export const CompleteConversationTurnInputSchema = z
   .object({
     workspaceId: z.string().trim().min(1).max(512),
+    turnId: CrystalIdentitySchema,
     selectedModel: z.string().trim().min(1).max(128),
     continuationReference: OpaqueContinuationReferenceSchema.nullable(),
     text: z.string().trim().min(1).max(1_000_000),

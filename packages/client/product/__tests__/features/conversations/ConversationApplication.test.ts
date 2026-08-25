@@ -1,7 +1,9 @@
 import { IDBFactory } from 'fake-indexeddb';
+import type { CompleteConversationTurnInput } from '@repo/api-contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConversationApplication } from '@/features/conversations/application/createConversationApplication';
 import type { ConversationRuntime } from '@/features/conversations/runtime/ConversationRuntime';
+import { createApiConversationRuntime } from '@/features/conversations/runtime/ApiConversationRuntime';
 import { InMemoryConversationRepository } from '@/features/conversations/repository/InMemoryConversationRepository';
 import { IndexedDbConversationRepository } from '@/features/conversations/repository/IndexedDbConversationRepository';
 import type { ConversationRepository } from '@/features/conversations/repository/ConversationRepository';
@@ -24,6 +26,55 @@ function deterministicApplication(
 }
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
+
+it('carries the accepted durable turn identity through the API runtime stream', async () => {
+  const inputs: unknown[] = [];
+  const complete = vi.fn(async (input: CompleteConversationTurnInput) => {
+    inputs.push(input);
+    return (async function* () {
+      yield {
+        kind: 'transcript.upserted' as const,
+        runId: 'run-1',
+        nodeId: 'root-1',
+        turnId: input.turnId,
+        phase: 'final' as const,
+        item: {
+          kind: 'message' as const,
+          id: 'assistant-stream-1',
+          role: 'assistant' as const,
+          content: 'The durable answer',
+        },
+      };
+      yield {
+        kind: 'completed' as const,
+        continuationReference: 'opaque-reference',
+        parts: [{ kind: 'text' as const, phase: 'final' as const, text: 'The durable answer' }],
+      };
+    })();
+  });
+  const projected = vi.fn();
+  const ids = ['durable-turn-1', 'user-message-1', 'assistant-message-1'];
+  const application = createConversationApplication(
+    new InMemoryConversationRepository(),
+    {
+      runtime: createApiConversationRuntime(complete, vi.fn()),
+      generateId: () => ids.shift() ?? 'unexpected-id',
+      now: () => 100,
+    },
+  );
+
+  const conversation = await application.submitPrompt(FIRST_PROMPT, {
+    onAgentRunEvent: projected,
+  });
+
+  expect(inputs).toEqual([
+    expect.objectContaining({ turnId: 'durable-turn-1' }),
+  ]);
+  expect(projected).toHaveBeenCalledWith(
+    expect.objectContaining({ turnId: 'durable-turn-1' }),
+  );
+  expect(conversation.turns[0]?.id).toBe('durable-turn-1');
+});
 
 describe.each([
   ['in-memory', () => new InMemoryConversationRepository()],
@@ -469,6 +520,7 @@ describe('durable conversation runtime lifecycle', () => {
 
     expect(calls[0]).toEqual({
       workspaceId: 'workspace-1',
+      turnId: 'turn-1',
       selectedModel: 'model-1',
       continuationReference: null,
       text: 'Design a calm onboarding flow with a concise first step.',
@@ -520,6 +572,7 @@ describe('durable conversation runtime lifecycle', () => {
 
     expect(calls[1]).toEqual({
       workspaceId: 'workspace-1',
+      turnId: 'turn-2',
       selectedModel: 'model-1',
       continuationReference: 'opaque-session-reference',
       text: 'Make the final step even shorter.',
