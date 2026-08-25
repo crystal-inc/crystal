@@ -2,9 +2,21 @@ use std::{env, path::PathBuf, process::Command};
 
 fn main() {
     watch_frontend_dist();
+    let app_bundle_id = app_bundle_id();
+    let plugin_host_bundle_id = format!("{app_bundle_id}.plugin-host");
+    println!("cargo:rerun-if-env-changed=CRYSTAL_E2E_BUNDLE_ID");
+    println!("cargo:rustc-env=CRYSTAL_APP_BUNDLE_ID={app_bundle_id}");
+    println!("cargo:rustc-env=CRYSTAL_PLUGIN_HOST_BUNDLE_ID={plugin_host_bundle_id}");
+    println!(
+        "cargo:rustc-env=CRYSTAL_PLUGIN_HOST_SIGNING_REQUIREMENT=identifier \"{plugin_host_bundle_id}\""
+    );
     #[cfg(target_os = "macos")]
-    build_macos_plugin_host();
+    build_macos_plugin_host(&plugin_host_bundle_id);
     tauri_build::build()
+}
+
+fn app_bundle_id() -> String {
+    env::var("CRYSTAL_E2E_BUNDLE_ID").unwrap_or_else(|_| "com.crystal.design".to_owned())
 }
 
 fn manifest_dir() -> PathBuf {
@@ -28,7 +40,7 @@ fn watch_frontend_dist() {
 /// (`tauri.conf.json` maps `macos/plugin-host-build/CrystalPluginHost.xpc` into
 /// `Contents/XPCServices/`). A second desktop app would do the same with its own id.
 #[cfg(target_os = "macos")]
-fn build_macos_plugin_host() {
+fn build_macos_plugin_host(plugin_host_bundle_id: &str) {
     let manifest_dir = manifest_dir();
     let crate_dir = manifest_dir.join("../../../packages/plugins/plugin-runtime-native");
     let script = crate_dir.join("scripts/build-macos-host.sh");
@@ -46,7 +58,7 @@ fn build_macos_plugin_host() {
     let status = Command::new("sh")
         .arg(&script)
         .arg("--bundle-id")
-        .arg("com.crystal.design.plugin-host")
+        .arg(plugin_host_bundle_id)
         .arg("--out-dir")
         .arg(&out_dir)
         .status()

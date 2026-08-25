@@ -15,8 +15,9 @@ const MAX_EXECUTION_REQUEST_BYTES: usize = 20 * 1024 * 1024;
 
 /// The bundled XPC service's identity — this app's values, derived from its bundle id
 /// and passed to the crate's `build-macos-host.sh` in `build.rs`.
-const PLUGIN_HOST_SERVICE_NAME: &str = "com.crystal.design.plugin-host";
-const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str = "identifier \"com.crystal.design.plugin-host\"";
+const PLUGIN_HOST_SERVICE_NAME: &str = env!("CRYSTAL_PLUGIN_HOST_BUNDLE_ID");
+const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str =
+    env!("CRYSTAL_PLUGIN_HOST_SIGNING_REQUIREMENT");
 
 pub(crate) struct PlatformSandboxState {
     launcher: Result<PluginSandboxLauncher<MacOsIsolationAdapter, OsSecretSource>, String>,

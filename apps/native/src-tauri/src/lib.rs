@@ -16,6 +16,8 @@ mod plugin_artifact_store;
 mod plugin_network;
 
 use std::collections::HashMap;
+#[cfg(feature = "e2e-runtime")]
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
@@ -159,13 +161,18 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(feature = "e2e-runtime")]
-    for window in &mut context.config_mut().app.windows {
-        // A packaged E2E build changes frequently while keeping the production
-        // bundle identifier. A non-persistent store makes each launched test
-        // process read the assets embedded in that exact binary instead of a
-        // prior WKWebView network cache. Product builds retain their normal
-        // persistent store and application data.
-        window.incognito = true;
+    {
+        assert_ne!(
+            context.config_mut().identifier,
+            "com.crystal.design",
+            "E2E runtime refuses to launch with the normal Crystal bundle identity"
+        );
+        for window in &mut context.config_mut().app.windows {
+            // A non-persistent store makes each launched test process read the
+            // assets embedded in that exact private binary instead of a prior
+            // WKWebView network cache. Product builds retain their normal store.
+            window.incognito = true;
+        }
     }
 
     let builder = tauri::Builder::default();
@@ -189,6 +196,9 @@ pub fn run() {
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
         })
         .setup(|app| {
+            #[cfg(feature = "e2e-runtime")]
+            let plugin_artifact_store_root = e2e_app_data_dir()?.join("plugins");
+            #[cfg(not(feature = "e2e-runtime"))]
             let plugin_artifact_store_root = app.path().app_data_dir()?.join("plugins");
             let plugin_artifact_store =
                 plugin_artifact_store::FileSystemPluginArtifactStore::open_or_create(
@@ -378,6 +388,40 @@ pub fn run() {
                     .clear();
             }
         });
+}
+
+#[cfg(feature = "e2e-runtime")]
+fn e2e_app_data_dir() -> Result<PathBuf, std::io::Error> {
+    let from_environment = std::env::var_os("CRYSTAL_E2E_APP_DATA_DIR").map(PathBuf::from);
+    let mut arguments = std::env::args_os();
+    let mut from_arguments = None;
+    while let Some(argument) = arguments.next() {
+        if argument == "--crystal-e2e-app-data-dir" {
+            from_arguments = arguments.next().map(PathBuf::from);
+            break;
+        }
+    }
+    let path = from_environment.or(from_arguments).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "E2E runtime requires an isolated Crystal application-data path",
+        )
+    })?;
+    let private_root = std::env::temp_dir().join("crystal-e2e-app-data");
+    let contains_parent = path
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir));
+    if !path.is_absolute()
+        || contains_parent
+        || !path.starts_with(&private_root)
+        || path == private_root
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "E2E runtime application-data path must be private and temporary",
+        ));
+    }
+    Ok(path)
 }
 
 #[cfg(test)]
