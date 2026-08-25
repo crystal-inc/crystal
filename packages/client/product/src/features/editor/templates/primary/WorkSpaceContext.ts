@@ -11,6 +11,9 @@ import {
   type AiTask,
 } from '@/features/ai-agent/domain/aiTask';
 
+const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] =
+  Object.freeze([]);
+
 /**
  * What the work space shows. Tokens has no surface dimension here: the aside
  * always holds the single Tokens panel, not a second view mode of this region.
@@ -50,7 +53,7 @@ export function useWorkSpaceValue({
   open,
   toggle,
   availableModels,
-  agentAvailabilityDiagnostics = [],
+  agentAvailabilityDiagnostics = EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
   const [view, setView] = useState<WorkSpaceView>({ kind: 'tokens' });
