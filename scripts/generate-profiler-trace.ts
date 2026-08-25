@@ -25,6 +25,12 @@ interface Schema {
   maxSitePathBytes: number;
   producers: string[];
   producerIds: IdMap;
+  probes: string[];
+  probeIds: IdMap;
+  clocks: string[];
+  clockIds: IdMap;
+  lossSources: string[];
+  lossSourceIds: IdMap;
   recordKinds: string[];
   recordKindIds: IdMap;
   actions: string[];
@@ -99,6 +105,9 @@ function validateSchema(): void {
   );
   for (const [name, values, ids] of [
     ['producer', schema.producers, schema.producerIds],
+    ['probe', schema.probes, schema.probeIds],
+    ['clock', schema.clocks, schema.clockIds],
+    ['loss source', schema.lossSources, schema.lossSourceIds],
     ['record kind', schema.recordKinds, schema.recordKindIds],
     ['action', schema.actions, schema.actionIds],
     ['subject', schema.subjects, schema.subjectIds],
@@ -198,6 +207,9 @@ function validateSchema(): void {
 function compatibilityIds(): Record<string, IdMap> {
   return {
     producers: schema.producerIds,
+    probes: schema.probeIds,
+    clocks: schema.clockIds,
+    lossSources: schema.lossSourceIds,
     recordKinds: schema.recordKindIds,
     actions: schema.actionIds,
     subjects: schema.subjectIds,
@@ -460,10 +472,19 @@ function emitTs(
   bytes: readonly number[],
   compatibility: Record<string, IdMap>,
 ): string {
-  return emitTsBase(records, bytes, compatibility).replace(
-    '\nexport const TRACE_V2_LIMITS = {',
-    `\n${tsCompactFrameCodec()}\nexport const TRACE_V2_LIMITS = {`,
-  );
+  return emitTsBase(records, bytes, compatibility)
+    .replace(
+      '\nexport const TRACE_RECORD_KINDS =',
+      `\n${tsConst('TRACE_PROBES', schema.probeIds)}\n${tsConst('TRACE_CLOCKS', schema.clockIds)}\n${tsConst('TRACE_LOSS_SOURCES', schema.lossSourceIds)}\nexport const TRACE_RECORD_KINDS =`,
+    )
+    .replace(
+      '\nexport type TraceRecordKindId =',
+      '\nexport type TraceProbeId = (typeof TRACE_PROBES)[keyof typeof TRACE_PROBES];\nexport type TraceClockId = (typeof TRACE_CLOCKS)[keyof typeof TRACE_CLOCKS];\nexport type TraceLossSourceId = (typeof TRACE_LOSS_SOURCES)[keyof typeof TRACE_LOSS_SOURCES];\nexport type TraceRecordKindId =',
+    )
+    .replace(
+      '\nexport const TRACE_V2_LIMITS = {',
+      `\n${tsCompactFrameCodec()}\nexport const TRACE_V2_LIMITS = {`,
+    );
 }
 
 function emitRustBase(
@@ -479,10 +500,15 @@ function emitRust(
   bytes: readonly number[],
   compatibility: Record<string, IdMap>,
 ): string {
-  return emitRustBase(records, bytes, compatibility).replace(
-    '\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2',
-    `\n${rustCompactFrameCodec()}\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2`,
-  );
+  return emitRustBase(records, bytes, compatibility)
+    .replace(
+      '\n' + rustConsts('TRACE_RECORD_KIND', schema.recordKindIds),
+      `\n${rustConsts('TRACE_PROBE', schema.probeIds)}\n${rustConsts('TRACE_CLOCK', schema.clockIds)}\n${rustConsts('TRACE_LOSS_SOURCE', schema.lossSourceIds)}\n${rustConsts('TRACE_RECORD_KIND', schema.recordKindIds)}`,
+    )
+    .replace(
+      '\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2',
+      `\n${rustCompactFrameCodec()}\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2`,
+    );
 }
 
 function write(path: string, contents: string): void {

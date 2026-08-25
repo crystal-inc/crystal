@@ -7,10 +7,18 @@ import {
   decodeCompactFrameContextV2,
   decodeTraceFixture,
   encodeCompactFrameContextV2,
+  TRACE_CLOCKS,
+  TRACE_LOSS_SOURCES,
+  TRACE_PROBES,
+  TRACE_PRODUCERS,
   TRACE_SITE_CATALOG,
   TRACE_V2_ROUND_TRIP_EXPECTED,
   TRACE_V2_ROUND_TRIP_FIXTURE,
 } from '../../../src/render-core/trace/generated/profilerTraceV2';
+import type {
+  TraceCapabilitiesV2,
+  TraceLossSource,
+} from '../../../src/render-core/trace/traceTypes';
 
 const repoRoot = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -90,6 +98,65 @@ function expectSchemaFailure(
 }
 
 describe('profiler trace v2 schema', () => {
+  it('preserves existing IDs and exposes sequence and qualification evidence', () => {
+    const capabilities: TraceCapabilitiesV2 = {
+      v: 2,
+      producerId: 1,
+      sequenceBase: 41,
+      recordKinds: ['trace-capabilities'],
+      actions: ['signal'],
+      subjects: ['session'],
+      reasons: ['manual'],
+    };
+    const lossSources: readonly TraceLossSource[] = [
+      'ts-pending-queue',
+      'native-recorder',
+      'native-runtime',
+      'causal-overflow',
+      'session-writer',
+    ];
+
+    expect(capabilities).toEqual({
+      v: 2,
+      producerId: 1,
+      sequenceBase: 41,
+      recordKinds: ['trace-capabilities'],
+      actions: ['signal'],
+      subjects: ['session'],
+      reasons: ['manual'],
+    });
+    expect(TRACE_PRODUCERS).toEqual({
+      ts: 1,
+      'native-render': 2,
+      'native-watchdog': 3,
+      'session-writer': 4,
+      'wasm-render': 5,
+    });
+    expect(TRACE_PROBES).toEqual({
+      'ts-routing': 1,
+      'native-cpu': 2,
+      'gpu-timestamps': 3,
+      queue: 4,
+      present: 5,
+      'pixel-verification': 6,
+      'input-to-present': 7,
+    });
+    expect(TRACE_CLOCKS).toEqual({
+      'performance-now': 1,
+      'rust-instant': 2,
+      'metal-gpu': 3,
+      'display-present': 4,
+    });
+    expect(TRACE_LOSS_SOURCES).toEqual({
+      'ts-pending-queue': 1,
+      'native-recorder': 2,
+      'native-runtime': 3,
+      'causal-overflow': 4,
+      'session-writer': 5,
+    });
+    expect(lossSources).toEqual(Object.keys(TRACE_LOSS_SOURCES));
+  });
+
   it('matches the fixed all-fields compact-context golden', () => {
     const golden = Uint8Array.from([
       0x3f, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 2, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0,
@@ -308,6 +375,19 @@ describe('profiler trace v2 schema', () => {
       },
     );
   });
+
+  it.each([
+    ['probeIds', 'probes', 'ts-routing'],
+    ['clockIds', 'clocks', 'performance-now'],
+    ['lossSourceIds', 'lossSources', 'native-runtime'],
+  ])(
+    'rejects renumbered durable %s entries',
+    (idMapName, vocabularyName, key) => {
+      expectSchemaFailure((schema) => {
+        (schema[idMapName] as Record<string, number>)[key] = 99;
+      }, `durable compatibility entry ${vocabularyName}.${key} was removed or renumbered`);
+    },
+  );
 
   it.each([
     ['POSIX traversal', '../secret.ts'],

@@ -1,12 +1,18 @@
 import type {
   TRACE_ACTIONS,
+  TRACE_CLOCKS,
   TRACE_CONFIDENCE,
+  TRACE_LOSS_SOURCES,
+  TRACE_PROBES,
   TRACE_RECORD_KINDS,
   TRACE_REASONS,
   TRACE_SUBJECTS,
 } from './generated/profilerTraceV2';
 
 declare const traceProducerIdBrand: unique symbol;
+declare const traceProbeIdBrand: unique symbol;
+declare const traceClockIdBrand: unique symbol;
+declare const traceLossSourceIdBrand: unique symbol;
 declare const traceProducerSeqBrand: unique symbol;
 declare const traceSiteIdBrand: unique symbol;
 declare const traceIncidentIdBrand: unique symbol;
@@ -16,6 +22,11 @@ declare const traceSubjectSampleIdBrand: unique symbol;
 
 export type TraceProducerId = number & {
   readonly [traceProducerIdBrand]: true;
+};
+export type TraceProbeId = number & { readonly [traceProbeIdBrand]: true };
+export type TraceClockId = number & { readonly [traceClockIdBrand]: true };
+export type TraceLossSourceId = number & {
+  readonly [traceLossSourceIdBrand]: true;
 };
 export type TraceProducerSeq = number & {
   readonly [traceProducerSeqBrand]: true;
@@ -37,6 +48,9 @@ export type TraceAction = keyof typeof TRACE_ACTIONS;
 export type TraceSubject = keyof typeof TRACE_SUBJECTS;
 export type TraceReason = keyof typeof TRACE_REASONS;
 export type TraceConfidence = keyof typeof TRACE_CONFIDENCE;
+export type TraceLossSource = keyof typeof TRACE_LOSS_SOURCES;
+export type TraceProbe = keyof typeof TRACE_PROBES;
+export type TraceClock = keyof typeof TRACE_CLOCKS;
 
 export interface TraceRef {
   readonly producerId: TraceProducerId;
@@ -129,6 +143,7 @@ export interface TraceRecordV2 extends CausalEnvelope {
 export interface TraceCapabilitiesV2 {
   readonly v: 2;
   readonly producerId: TraceProducerId;
+  readonly sequenceBase: TraceProducerSeq;
   readonly recordKinds: readonly TraceRecordKind[];
   readonly actions: readonly TraceAction[];
   readonly subjects: readonly TraceSubject[];
