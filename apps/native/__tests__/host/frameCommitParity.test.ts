@@ -36,6 +36,21 @@ const rustSource = readFileSync(
   ),
   'utf8',
 );
+const rustPackedReplyFixture = JSON.parse(
+  readFileSync(
+    resolve(
+      process.cwd(),
+      'fixtures/frame-commit-reply-rust-pack.json',
+    ),
+    'utf8',
+  ),
+) as { cases: Array<{ name: string; hex: string }> };
+
+function bytesFromHex(hex: string): Uint8Array {
+  return Uint8Array.from(hex.match(/../g) ?? [], (byte) =>
+    Number.parseInt(byte, 16),
+  );
+}
 
 /** `APPLY_DELTAS: 1,` → `{ APPLY_DELTAS: 1 }` from the TS `FRAME_RECORD` object. */
 function tsTags(): Record<string, number> {
@@ -88,6 +103,35 @@ function rustErrors(): Record<string, number> {
 }
 
 describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
+  it('decodes Rust-packed replies for every outcome and rejects unsafe identities', () => {
+    const decoded = Object.fromEntries(
+      rustPackedReplyFixture.cases.map(({ name, hex }) => [
+        name,
+        decodeFrameCommitReply(bytesFromHex(hex)),
+      ]),
+    );
+
+    expect(decoded['status-only']).toEqual({
+      status: -20,
+      outcome: 'status-only',
+    });
+    expect(decoded['presented-safe-max']).toEqual({
+      status: 0,
+      outcome: 'presented',
+      presented: {
+        frameId: Number.MAX_SAFE_INTEGER,
+        inputSeq: 7,
+        sceneRevision: 12,
+        viewportRevision: 3,
+        presentedAtMs: 118,
+      },
+    });
+    expect(decoded.superseded).toEqual({ status: 0, outcome: 'superseded' });
+    expect(decoded.unpainted).toEqual({ status: 0, outcome: 'unpainted' });
+    expect(decoded.unsupported).toEqual({ status: 0, outcome: 'unsupported' });
+    expect(decoded['presented-unsafe-frame-id']).toBeNull();
+  });
+
   it('decodes the exact post-present visual identity independently of timestamps', () => {
     const reply = new Uint8Array(52);
     const view = new DataView(reply.buffer);

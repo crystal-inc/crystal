@@ -344,7 +344,14 @@ export class RenderCoreCanvasEngine {
     // than an engine reference, because every handler reaches it. One engine
     // owns the seam at a time; `destroy` gives it back.
     this.uninstallLatencyProbe?.();
-    this.uninstallLatencyProbe = installInputLatencyProbe(this.latencyProbe);
+    this.latencyProbe.setResolutionNotifier(() =>
+      this.frameDriver.wake('request-render'),
+    );
+    this.uninstallLatencyProbe = installInputLatencyProbe(
+      canvas,
+      this.latencyProbe,
+      core,
+    );
 
     // The push-path signal behind `ctx.requestRender` AND every wake-source
     // subscription: signal a state change so the next frame re-diffs (7f.2).
@@ -1015,6 +1022,10 @@ export class RenderCoreCanvasEngine {
     // Hand the latency seam back before anything else tears down: a pointer
     // event arriving mid-teardown must not reach a probe whose canvas is gone.
     this.latencyProbe.setEnabled(false);
+    this.frameDriver.publishLatencySamples(
+      this.latencyProbe.takeResolvedSamples(),
+    );
+    this.latencyProbe.setResolutionNotifier(null);
     this.latencyProbe.setPixelSampler(null);
     this.uninstallLatencyProbe?.();
     this.uninstallLatencyProbe = null;

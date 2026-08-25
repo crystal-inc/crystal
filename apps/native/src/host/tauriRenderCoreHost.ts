@@ -146,9 +146,9 @@
 import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
 import {
-  getInputLatencyProbe,
+  getInputLatencyProbeForHost,
+  setInputLatencyHostPresentedFrameSupport,
   type InputLatencyProbe,
-  type InputLatencySample,
 } from '@repo/renderer/render-core/latency';
 import {
   decodeTraceMetricId,
@@ -196,8 +196,6 @@ export interface TauriHostOptions {
   causalContexts?: CausalContextStore;
   /** Exact input lifecycle resolved by native post-present acknowledgements. */
   inputLatencyProbe?: InputLatencyProbe;
-  /** Receives terminal samples that resolve outside the shell's frame tick. */
-  onInputLatencySamples?: (samples: readonly InputLatencySample[]) => void;
 }
 
 function toWireRef(ref: TraceRef): TraceRefV2 {
@@ -269,7 +267,6 @@ export function createTauriRenderCoreHost(
     traceRecorder,
     causalContexts,
     inputLatencyProbe,
-    onInputLatencySamples,
   } = opts;
   const activeTrace =
     import.meta.env.DEV &&
@@ -277,13 +274,11 @@ export function createTauriRenderCoreHost(
     causalContexts !== undefined
       ? { recorder: traceRecorder, contexts: causalContexts }
       : null;
+  let host: NativeRenderCoreHost | null = null;
   inputLatencyProbe?.setPresentedFrameSupported(activeTrace !== null);
   const activeLatencyProbe = (): InputLatencyProbe | null =>
-    inputLatencyProbe ?? getInputLatencyProbe();
-
-  const publishLatency = (samples: readonly InputLatencySample[]): void => {
-    if (samples.length > 0) onInputLatencySamples?.(samples);
-  };
+    inputLatencyProbe ??
+    (host === null ? null : getInputLatencyProbeForHost(host));
 
   let dead = false;
   let disposed = false;
@@ -348,6 +343,8 @@ export function createTauriRenderCoreHost(
     dead = true;
     invokeQueue.close(hostClosed);
     exportTransport.dispose();
+    activeLatencyProbe()?.cancelPending('unsupported');
+    if (host) setInputLatencyHostPresentedFrameSupport(host, false);
     // A frame buffered but never shipped must not strand the engine's delta
     // promises. `0` matches the dead-path contract (a no-op success, never a
     // negative that would re-arm a BULK against a dead transport).
@@ -395,12 +392,12 @@ export function createTauriRenderCoreHost(
   function flushFrame(): void {
     const probe = activeLatencyProbe();
     probe?.setPresentedFrameSupported(activeTrace !== null);
-    const visualIdentity = probe?.latestPendingIdentity() ?? null;
+    const visualIdentity = probe?.claimLatestPendingIdentity() ?? null;
     if (dead || frameRecords.length === 0) {
       // Nothing to send, but any buffered delta promise must still settle.
       if (pendingFrameDeltas.length > 0) abandonFrame(0);
       if (visualIdentity) {
-        publishLatency(probe?.onCommit(visualIdentity, false) ?? []);
+        probe?.onCommit(visualIdentity, false);
       }
       return;
     }
@@ -456,6 +453,7 @@ export function createTauriRenderCoreHost(
       encoded.commitRef ?? undefined,
     ).then(
       (r) => {
+        const receiptAtMs = performance.now();
         if (!isHostAlive()) {
           for (const resolve of resolvers) resolve(0);
           return;
@@ -482,15 +480,20 @@ export function createTauriRenderCoreHost(
               reply.presented.sceneRevision !== visualIdentity.sceneRevision ||
               reply.presented.viewportRevision !== visualIdentity.viewportRevision
             ) {
-              publishLatency(probe?.onSuperseded(visualIdentity) ?? []);
+              if (probe?.hasPendingIdentity(visualIdentity)) {
+                probe.onProtocolMismatch(visualIdentity);
+              }
+            } else {
+              probe?.onPresentedFrame(reply.presented, receiptAtMs);
             }
-            publishLatency(probe?.onPresentedFrame(reply.presented) ?? []);
           } else if (reply?.outcome === 'superseded') {
-            publishLatency(probe?.onSuperseded(visualIdentity) ?? []);
+            probe?.onSuperseded(visualIdentity);
           } else if (reply?.outcome === 'unpainted') {
-            publishLatency(probe?.onCommit(visualIdentity, false) ?? []);
+            probe?.onCommit(visualIdentity, false);
           } else if (reply?.outcome === 'unsupported') {
-            publishLatency(probe?.onUnsupported(visualIdentity) ?? []);
+            probe?.onUnsupported(visualIdentity);
+          } else if (reply?.outcome === 'status-only') {
+            probe?.onUnsupported(visualIdentity);
           }
         }
         // Otherwise the reply is the frame's delta status: the FIRST rejecting
@@ -513,7 +516,7 @@ export function createTauriRenderCoreHost(
     );
   }
 
-  return {
+  host = {
     // ── what this host's frame metrics mean ─────────────────────────────────
     // `render` here posts a frame and returns (see the header): the render
     // thread paints on its own schedule. So `readFrameMetrics` answers from a
@@ -679,8 +682,12 @@ export function createTauriRenderCoreHost(
       dead = true;
       invokeQueue.close(hostClosed);
       exportTransport.dispose();
+      activeLatencyProbe()?.cancelPending('unsupported');
+      setInputLatencyHostPresentedFrameSupport(host!, false);
       abandonFrame(0);
       readCache.dispose();
     },
   };
+  setInputLatencyHostPresentedFrameSupport(host, activeTrace !== null);
+  return host;
 }

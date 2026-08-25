@@ -2,9 +2,9 @@
 
 use proptest::prelude::*;
 use render_core::native_api::{
-    decode_frame_commit, decode_frame_commit_reply, FrameCommitOutcome, HostConfig,
-    OffscreenTarget, RenderDrivePolicy, RenderHost, FRAME_ERR_CONTEXT,
-    FRAME_ERR_TRUNCATED, FRAME_MAGIC,
+    decode_frame_commit, decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply,
+    HostConfig, OffscreenTarget, PresentedVisualIdentity, RenderDrivePolicy, RenderHost,
+    FRAME_ERR_CONTEXT, FRAME_ERR_TRUNCATED, FRAME_MAGIC,
 };
 use render_core::render::Viewport;
 use render_core::trace::generated_schema_v2::{
@@ -17,6 +17,83 @@ use render_core::trace::{
     DrainTraceSink, NativeTraceRuntime, TraceBatch, TraceRecord, TraceRecorderConfig,
 };
 use std::sync::Arc;
+
+#[derive(serde::Deserialize)]
+struct ReplyFixtureCase {
+    name: String,
+    hex: String,
+}
+
+#[derive(serde::Deserialize)]
+struct ReplyFixture {
+    cases: Vec<ReplyFixtureCase>,
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[test]
+fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
+    let safe = 9_007_199_254_740_991;
+    let replies = [
+        (
+            "status-only",
+            FrameCommitReply::terminal(-20, FrameCommitOutcome::StatusOnly),
+        ),
+        (
+            "presented-safe-max",
+            FrameCommitReply {
+                status: 0,
+                outcome: FrameCommitOutcome::Presented,
+                presented: Some(PresentedVisualIdentity {
+                    frame_id: safe,
+                    input_seq: 7,
+                    scene_revision: 12,
+                    viewport_revision: 3,
+                    presented_at_ms: 118.0,
+                }),
+            },
+        ),
+        (
+            "superseded",
+            FrameCommitReply::terminal(0, FrameCommitOutcome::Superseded),
+        ),
+        (
+            "unpainted",
+            FrameCommitReply::terminal(0, FrameCommitOutcome::Unpainted),
+        ),
+        (
+            "unsupported",
+            FrameCommitReply::terminal(0, FrameCommitOutcome::Unsupported),
+        ),
+        (
+            "presented-unsafe-frame-id",
+            FrameCommitReply {
+                status: 0,
+                outcome: FrameCommitOutcome::Presented,
+                presented: Some(PresentedVisualIdentity {
+                    frame_id: safe + 1,
+                    input_seq: 7,
+                    scene_revision: 12,
+                    viewport_revision: 3,
+                    presented_at_ms: 118.0,
+                }),
+            },
+        ),
+    ];
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../apps/native/fixtures/frame-commit-reply-rust-pack.json");
+    let fixture: ReplyFixture =
+        serde_json::from_slice(&std::fs::read(path).expect("read Rust-packed reply fixture"))
+            .expect("parse Rust-packed reply fixture");
+
+    assert_eq!(fixture.cases.len(), replies.len());
+    for ((expected_name, reply), actual) in replies.into_iter().zip(fixture.cases) {
+        assert_eq!(actual.name, expected_name);
+        assert_eq!(actual.hex, hex(&reply.pack()));
+    }
+}
 
 const HEADER_BYTES: usize = 12;
 const VERSION_V1: u16 = 1;
@@ -297,6 +374,25 @@ fn frame_commit_presented_reply_carries_the_exact_identity_after_present() {
         context.viewport_revision.unwrap()
     );
     assert_ne!(presented.frame_id, 0);
+
+    let no_op_context = context_with(102, context.viewport_revision.unwrap());
+    let no_op = host
+        .frame_commit_presented(background_frame(&no_op_context))
+        .expect("no-op commit reply");
+    let no_op = decode_frame_commit_reply(&no_op).expect("no-op reply wire");
+    assert_eq!(no_op.status, 0);
+    assert_eq!(no_op.outcome, FrameCommitOutcome::Unpainted);
+    assert!(no_op.presented.is_none());
+
+    let rejected_context = context_with(103, context.viewport_revision.unwrap());
+    let compact = encode_compact_frame_context_v2(&rejected_context).unwrap();
+    let rejected = host
+        .frame_commit_presented(frame_with_record(VERSION_V2, &compact, 1, &[0; 12]))
+        .expect("rejected delta reply");
+    let rejected = decode_frame_commit_reply(&rejected).expect("rejected reply wire");
+    assert!(rejected.status < 0);
+    assert_eq!(rejected.outcome, FrameCommitOutcome::StatusOnly);
+    assert!(rejected.presented.is_none());
     host.shutdown();
 }
 

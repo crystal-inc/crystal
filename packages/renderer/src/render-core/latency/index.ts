@@ -38,8 +38,10 @@ export {
 } from './InputLatencyProbe';
 export {
   getInputLatencyProbe,
+  getInputLatencyProbeForHost,
   inputTimestamp,
   installInputLatencyProbe,
   markInputLatency,
+  setInputLatencyHostPresentedFrameSupport,
   type InputVisualState,
 } from './activeInputLatencyProbe';

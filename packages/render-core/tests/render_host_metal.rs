@@ -4,7 +4,8 @@
 //! green. Grown further in Task 7 (the on-screen present loop).
 
 use render_core::native_api::{
-    BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy, RenderHost,
+    BuiltTarget, FramePresentOutcome, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy,
+    RenderHost,
 };
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
@@ -157,8 +158,9 @@ impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
         self.attempts.fetch_add(1, Ordering::SeqCst) > 0
     }
 
-    fn end_frame(&mut self, ctx: &mut skia_safe::gpu::DirectContext) {
+    fn end_frame(&mut self, ctx: &mut skia_safe::gpu::DirectContext) -> FramePresentOutcome {
         ctx.flush_and_submit();
+        FramePresentOutcome::Presented
     }
 }
 

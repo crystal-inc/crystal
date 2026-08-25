@@ -17,7 +17,15 @@ const SLOW_MS = 100;
  * mostly of those is not a clean result, and the count is what says so.
  */
 export function InputLatencyPanel({ readout }: { readout: InputLatencyReadout }) {
-  const { gestures, confirmedTotal, unconfirmedTotal, worstMs, boundedTotal } = readout;
+  const {
+    gestures,
+    confirmedTotal,
+    absoluteConfirmedTotal,
+    receiptUpperBoundTotal,
+    unconfirmedTotal,
+    worstMs,
+    boundedTotal,
+  } = readout;
   if (confirmedTotal === 0 && unconfirmedTotal === 0) {
     return (
       <div className="text-caption text-foreground-muted">
@@ -54,7 +62,13 @@ export function InputLatencyPanel({ readout }: { readout: InputLatencyReadout })
         })}
       </ul>
       <div className="mt-1 text-foreground-muted">
-        worst {worstMs.toFixed(0)}ms · {confirmedTotal} confirmed
+        {absoluteConfirmedTotal > 0
+          ? `worst ${worstMs.toFixed(0)}ms · ${absoluteConfirmedTotal} absolute`
+          : 'no absolute latency'}
+        {` · ${confirmedTotal} identity confirmed`}
+        {receiptUpperBoundTotal > 0
+          ? ` · ${receiptUpperBoundTotal} receipt upper bound`
+          : ''}
         {unconfirmedTotal > 0 ? ` · ${unconfirmedTotal} unconfirmed` : ''}
         {/* A bounded sample's reference read landed AFTER the input, so it can
             only be an upper bound. A window made of them is not a measurement. */}

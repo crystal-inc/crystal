@@ -2,21 +2,16 @@
 //
 // The seam between the input path and the probe.
 //
-// A module-level installed instance, the same shape as the text-layout source
-// and `devTrace`'s store: the interaction layer marks input through a function
-// that costs one null test when nothing is installed, and the profiler installs
-// (and uninstalls) the instance. The alternative — threading a probe through
-// `SharedEngineContext` — would put a profiler field on the contract every
-// system and handler is typed against, to be read by one of them.
-//
-// Installation is last-one-wins with a disposer, because more than one engine
-// can exist at a time (a spike screen beside the editor) while there is exactly
-// one profiler overlay asking the question.
+// Ownership is keyed by both the DOM canvas and the concrete render-core host.
+// More than one editor/spike canvas may coexist; neither its interaction path
+// nor its native host may discover a different engine's pending identity.
 
 import type { InputGesture } from './inputLatency';
 import type { InputLatencyProbe } from './InputLatencyProbe';
 
-let active: InputLatencyProbe | null = null;
+const activeByCanvas = new WeakMap<HTMLCanvasElement, InputLatencyProbe>();
+const activeByHost = new WeakMap<object, InputLatencyProbe>();
+const presentedFrameSupportByHost = new WeakMap<object, boolean>();
 const identityState = new WeakMap<
   InputLatencyProbe,
   {
@@ -63,16 +58,44 @@ function nextVisualIdentity(
  * Install the probe every input path reports to. Returns a disposer that
  * uninstalls it — and only it, so a stale disposer cannot detach a newer probe.
  */
-export function installInputLatencyProbe(probe: InputLatencyProbe): () => void {
-  active = probe;
+export function installInputLatencyProbe(
+  canvas: HTMLCanvasElement,
+  probe: InputLatencyProbe,
+  host?: object,
+): () => void {
+  activeByCanvas.set(canvas, probe);
+  if (host) {
+    activeByHost.set(host, probe);
+    const supported = presentedFrameSupportByHost.get(host);
+    if (supported !== undefined) probe.setPresentedFrameSupported(supported);
+  }
   return () => {
-    if (active === probe) active = null;
+    if (activeByCanvas.get(canvas) === probe) activeByCanvas.delete(canvas);
+    if (host && activeByHost.get(host) === probe) activeByHost.delete(host);
   };
 }
 
-/** The installed probe, or `null`. */
-export function getInputLatencyProbe(): InputLatencyProbe | null {
-  return active;
+/** Record the presentation capability of one concrete host object. */
+export function setInputLatencyHostPresentedFrameSupport(
+  host: object,
+  supportsPresentedFrames: boolean,
+): void {
+  presentedFrameSupportByHost.set(host, supportsPresentedFrames);
+  activeByHost.get(host)?.setPresentedFrameSupported(supportsPresentedFrames);
+}
+
+/** The probe owned by this exact canvas, or `null`. */
+export function getInputLatencyProbe(
+  canvas: HTMLCanvasElement,
+): InputLatencyProbe | null {
+  return activeByCanvas.get(canvas) ?? null;
+}
+
+/** The probe installed by the engine that owns this exact host object. */
+export function getInputLatencyProbeForHost(
+  host: object,
+): InputLatencyProbe | null {
+  return activeByHost.get(host) ?? null;
 }
 
 /**
@@ -93,7 +116,7 @@ export function markInputLatency(
   canvas: HTMLCanvasElement,
   visual: InputVisualState,
 ): void {
-  const probe = active;
+  const probe = activeByCanvas.get(canvas);
   if (!probe || !probe.isEnabled()) return;
   probe.markInput(
     gesture === null ? null : nextVisualIdentity(probe, visual),

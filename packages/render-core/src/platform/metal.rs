@@ -115,16 +115,17 @@ pub fn wrap_drawable(
 pub fn present_drawable(
     queue: &ProtocolObject<dyn MTLCommandQueue>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-) {
+) -> bool {
     // Under device pressure `commandBuffer()` can return nil. Skip this present
     // (drop the drawable unpresented) rather than `.expect`-panicking — one
     // skipped present beats a dead render thread.
     let Some(command_buffer) = queue.commandBuffer() else {
-        return;
+        return false;
     };
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
     command_buffer.presentDrawable(&drawable);
     command_buffer.commit();
+    true
 }
 
 // ─────────────────────────── GPU-side frame timing ───────────────────────────
@@ -264,6 +265,13 @@ impl MetalGpuTimer {
         });
     }
 
+    /// Abandon a frame whose backend present was not queued. It is not an ended
+    /// presented frame, so neither the timer ordinal nor its published metrics
+    /// advance. The already-committed open marker is harmless once released.
+    pub fn abort_frame(&mut self) {
+        self.open = None;
+    }
+
     /// Poll the brackets in flight, oldest first, and report the NEWEST that has
     /// completed. Anything still executing stays queued; anything unusable is
     /// counted as a drop.
@@ -342,9 +350,13 @@ impl crate::native_api::FrameTarget for TimedOffscreenTarget {
         true
     }
 
-    fn end_frame(&mut self, ctx: &mut gpu::DirectContext) {
+    fn end_frame(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+    ) -> crate::native_api::FramePresentOutcome {
         ctx.flush_and_submit();
         self.timer.close_frame(&self.queue);
+        crate::native_api::FramePresentOutcome::Presented
     }
 
     fn supports_gpu_timing(&self) -> bool {
@@ -566,15 +578,26 @@ impl crate::native_api::FrameTarget for LayerTarget {
         })
     }
 
-    fn end_frame(&mut self, ctx: &mut gpu::DirectContext) {
+    fn end_frame(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+    ) -> crate::native_api::FramePresentOutcome {
         ctx.flush_and_submit();
-        if let Some(drawable) = self.pending.take() {
+        let presented = if let Some(drawable) = self.pending.take() {
             // The present's command buffer is autoreleased — drain it here.
-            autoreleasepool(|_| present_drawable(&self.queue, drawable));
+            autoreleasepool(|_| present_drawable(&self.queue, drawable))
+        } else {
+            false
+        };
+        if presented {
+            // After the present, so the bracket's closing marker is committed
+            // behind every command buffer this frame produced.
+            self.timer.close_frame(&self.queue);
+            crate::native_api::FramePresentOutcome::Presented
+        } else {
+            self.timer.abort_frame();
+            crate::native_api::FramePresentOutcome::Failed
         }
-        // After the present, so the bracket's closing marker is committed behind
-        // every command buffer this frame produced.
-        self.timer.close_frame(&self.queue);
     }
 
     fn supports_gpu_timing(&self) -> bool {

@@ -177,7 +177,6 @@ pub(crate) enum Msg {
     FrameCommitPresented {
         buf: Vec<u8>,
         context: Option<CompactFrameContextV2>,
-        has_visual_work: bool,
         reply: Reply<FrameCommitReply>,
     },
     #[cfg(all(debug_assertions, feature = "test-seams"))]
