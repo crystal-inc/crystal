@@ -124,10 +124,12 @@ function PersistedHarness({
   application,
   initialTasks,
   selectedConversationId,
+  onLocalDeleted,
 }: {
   application: ConversationApplication;
   initialTasks: ReturnType<typeof conversationToAiTask>[];
   selectedConversationId?: string;
+  onLocalDeleted?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const changed = vi.fn(async () => undefined);
@@ -240,7 +242,7 @@ function PersistedHarness({
       <button
         type='button'
         onClick={() => {
-          if (activeTask) value.removeTask(activeTask.id);
+          if (activeTask) value.removeTask(activeTask.id, onLocalDeleted);
         }}
       >
         Delete persisted task
@@ -442,11 +444,13 @@ describe('useWorkSpaceValue', () => {
         throw new Error('local persistence failed');
       },
     });
+    const onLocalDeleted = vi.fn();
     render(
       <PersistedHarness
         application={application}
         initialTasks={[conversationToAiTask(conversation)]}
         selectedConversationId={conversation.id}
+        onLocalDeleted={onLocalDeleted}
       />,
     );
 
@@ -462,6 +466,58 @@ describe('useWorkSpaceValue', () => {
     await expect(application.read(conversation.id)).resolves.toEqual(
       conversation,
     );
+    expect(onLocalDeleted).not.toHaveBeenCalled();
+  });
+
+  it('notifies confirmed local deletion before slow native cleanup completes', async () => {
+    const user = userEvent.setup();
+    const conversation: Conversation = {
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'Delete locally first',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'active',
+      continuationReference: 'opaque-reference',
+      turns: [],
+    };
+    let releaseCleanup!: () => void;
+    const cleanupPending = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    const application = createConversationApplication(
+      new InMemoryConversationRepository([conversation]),
+      {
+        runtime: {
+          async completeTurn() {
+            return { kind: 'failed', continuationReference: null };
+          },
+          async deleteSession() {
+            await cleanupPending;
+            return { kind: 'deleted' };
+          },
+        },
+      },
+    );
+    const onLocalDeleted = vi.fn();
+    render(
+      <PersistedHarness
+        application={application}
+        initialTasks={[conversationToAiTask(conversation)]}
+        selectedConversationId={conversation.id}
+        onLocalDeleted={onLocalDeleted}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Delete persisted task' }),
+    );
+
+    await waitFor(() => expect(onLocalDeleted).toHaveBeenCalledOnce());
+    expect(screen.getByLabelText('Persisted view').textContent).toBe('tokens');
+    releaseCleanup();
   });
 
   it('does not overwrite a task created while persisted deletion is pending', async () => {
@@ -624,6 +680,50 @@ describe('useWorkSpaceValue', () => {
         }),
       );
     });
+  });
+
+  it('orders deletion after pending first-prompt persistence so the chat cannot resurface', async () => {
+    const user = userEvent.setup();
+    const stored = new InMemoryConversationRepository();
+    let persistenceStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      persistenceStarted = resolve;
+    });
+    let releasePersistence!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      releasePersistence = resolve;
+    });
+    const application = createConversationApplication({
+      async create(conversation) {
+        persistenceStarted();
+        await pending;
+        await stored.create(conversation);
+      },
+      read: (id) => stored.read(id),
+      list: () => stored.list(),
+      replace: (conversation) => stored.replace(conversation),
+      delete: (id) => stored.delete(id),
+    });
+    render(<PersistedHarness application={application} initialTasks={[]} />);
+    await user.click(
+      screen.getByRole('button', { name: 'New persisted task' }),
+    );
+    const conversationId =
+      screen.getByLabelText('Persisted task id').textContent!;
+
+    await user.click(
+      screen.getByRole('button', { name: 'Send persisted prompt' }),
+    );
+    await started;
+    await user.click(
+      screen.getByRole('button', { name: 'Delete persisted task' }),
+    );
+
+    releasePersistence();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Persisted view').textContent).toBe('tokens');
+    });
+    await expect(application.read(conversationId)).resolves.toBeNull();
   });
 
   it('completes text chat once and restores the assistant message after remount', async () => {

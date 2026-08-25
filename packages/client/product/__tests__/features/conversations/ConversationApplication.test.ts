@@ -925,6 +925,55 @@ describe('durable conversation runtime lifecycle', () => {
     await first;
   });
 
+  it('orders deletion after an active turn and cleans the resulting exact continuation', async () => {
+    let releaseRuntime!: () => void;
+    const runtimePending = new Promise<void>((resolve) => {
+      releaseRuntime = resolve;
+    });
+    const deleteSession = vi.fn<
+      NonNullable<ConversationRuntime['deleteSession']>
+    >(async () => ({ kind: 'deleted' }));
+    const application = createConversationApplication(
+      new InMemoryConversationRepository(),
+      {
+        now: () => 100,
+        generateId: () => `id-${crypto.randomUUID()}`,
+        runtime: {
+          async completeTurn() {
+            await runtimePending;
+            return {
+              kind: 'completed',
+              continuationReference: 'new-provider-reference',
+              parts: [{ kind: 'text', phase: 'final', text: 'Answer' }],
+            };
+          },
+          deleteSession,
+        },
+      },
+    );
+    const submission = application.submitPrompt(FIRST_PROMPT);
+    await vi.waitFor(async () => {
+      expect((await application.read(FIRST_PROMPT.conversationId))?.turns[0])
+        .toEqual(expect.objectContaining({ status: 'pending' }));
+    });
+
+    const deletion = application.delete(FIRST_PROMPT.conversationId);
+    await Promise.resolve();
+    expect(deleteSession).not.toHaveBeenCalled();
+
+    releaseRuntime();
+    await expect(submission).resolves.toEqual(expect.objectContaining({
+      continuationReference: 'new-provider-reference',
+    }));
+    await expect(deletion).resolves.toEqual({ kind: 'deleted' });
+    expect(deleteSession).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: FIRST_PROMPT.workspaceId,
+      selectedModel: FIRST_PROMPT.selectedModel,
+      continuationReference: 'new-provider-reference',
+    });
+    await expect(application.read(FIRST_PROMPT.conversationId)).resolves.toBeNull();
+  });
+
   it('publishes the durably accepted prompt before the provider completes', async () => {
     const repository = new InMemoryConversationRepository([
       {

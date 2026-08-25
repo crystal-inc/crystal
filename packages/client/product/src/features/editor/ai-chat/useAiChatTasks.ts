@@ -54,6 +54,21 @@ export function useAiChatTasks({
   const [persistedTaskIds, setPersistedTaskIds] = useState<ReadonlySet<string>>(
     () => new Set(conversationPersistence?.initialTasks.map((task) => task.id)),
   );
+  const pendingPersistenceByTaskId = useRef(
+    new Map<string, Promise<boolean>>(),
+  );
+  const trackPersistence = useCallback(
+    (taskId: string, operation: Promise<boolean>): Promise<boolean> => {
+      const tracked = operation.finally(() => {
+        if (pendingPersistenceByTaskId.current.get(taskId) === tracked) {
+          pendingPersistenceByTaskId.current.delete(taskId);
+        }
+      });
+      pendingPersistenceByTaskId.current.set(taskId, tracked);
+      return tracked;
+    },
+    [],
+  );
   const selectedConversationId =
     conversationPersistence?.selectedConversationId;
   const initialSelectedTaskId =
@@ -138,6 +153,8 @@ export function useAiChatTasks({
     ) => {
       const index = tasksRef.current.findIndex((task) => task.id === taskId);
       if (index === -1) return false;
+      const pendingPersistence = pendingPersistenceByTaskId.current.get(taskId);
+      if (pendingPersistence) await pendingPersistence;
       const removeProjection = () => {
         const current = tasksRef.current;
         const currentIndex = current.findIndex((task) => task.id === taskId);
@@ -153,7 +170,10 @@ export function useAiChatTasks({
           remaining[Math.min(currentIndex, remaining.length - 1)]?.id ?? null,
         );
       };
-      if (conversationPersistence && persistedTaskIds.has(taskId)) {
+      if (
+        conversationPersistence &&
+        (persistedTaskIds.has(taskId) || pendingPersistence !== undefined)
+      ) {
         await conversationPersistence.delete(taskId, removeProjection);
         return true;
       }
@@ -183,17 +203,23 @@ export function useAiChatTasks({
       if (!nextContent || !task) return false;
 
       if (conversationPersistence && !persistedTaskIds.has(taskId)) {
-        const acceptedTask = await conversationPersistence.acceptFirstPrompt(
-          task,
-          nextContent,
+        return trackPersistence(
+          taskId,
+          (async () => {
+            const acceptedTask =
+              await conversationPersistence.acceptFirstPrompt(
+                task,
+                nextContent,
+              );
+            setTasks((current) =>
+              current.map((candidate) =>
+                candidate.id === taskId ? acceptedTask : candidate,
+              ),
+            );
+            setPersistedTaskIds((current) => new Set(current).add(taskId));
+            return true;
+          })(),
         );
-        setTasks((current) =>
-          current.map((candidate) =>
-            candidate.id === taskId ? acceptedTask : candidate,
-          ),
-        );
-        setPersistedTaskIds((current) => new Set(current).add(taskId));
-        return true;
       }
 
       if (conversationPersistence) return false;
@@ -210,6 +236,7 @@ export function useAiChatTasks({
       conversationPersistence,
       persistedTaskIds,
       setTasks,
+      trackPersistence,
     ],
   );
 
@@ -218,27 +245,34 @@ export function useAiChatTasks({
       const nextContent = content.trim();
       const task = tasks.find((candidate) => candidate.id === taskId);
       if (!nextContent || !task || !conversationPersistence) return false;
-      const completedTask = await conversationPersistence.completePrompt(
-        task,
-        nextContent,
-        (acceptedTask) => {
+      return trackPersistence(
+        taskId,
+        (async () => {
+          const completedTask = await conversationPersistence.completePrompt(
+            task,
+            nextContent,
+            (acceptedTask) => {
+              setTasks((current) =>
+                current.map((candidate) =>
+                  candidate.id === taskId ? acceptedTask : candidate,
+                ),
+              );
+              setPersistedTaskIds((current) =>
+                new Set(current).add(taskId),
+              );
+            },
+          );
           setTasks((current) =>
             current.map((candidate) =>
-              candidate.id === taskId ? acceptedTask : candidate,
+              candidate.id === taskId ? completedTask : candidate,
             ),
           );
           setPersistedTaskIds((current) => new Set(current).add(taskId));
-        },
+          return true;
+        })(),
       );
-      setTasks((current) =>
-        current.map((candidate) =>
-          candidate.id === taskId ? completedTask : candidate,
-        ),
-      );
-      setPersistedTaskIds((current) => new Set(current).add(taskId));
-      return true;
     },
-    [conversationPersistence, setTasks, tasks],
+    [conversationPersistence, setTasks, tasks, trackPersistence],
   );
 
   const reset = useCallback(() => {
