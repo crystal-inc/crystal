@@ -268,6 +268,61 @@ fn runtime_full_and_closed_health_failure_keep_exact_source_totals_for_stop() {
     );
 }
 
+#[test]
+fn terminal_stop_carries_only_unreported_loss_and_starts_the_next_session_clean() {
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Closed,
+    ]));
+    let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink);
+    let control = runtime.control();
+    control.start_watchdog(78, 250).unwrap();
+    runtime.record(TraceRecord::new(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        70,
+    ));
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
+
+    assert_eq!(
+        control.stop_watchdog_with_terminal_loss_fallback(78),
+        Ok(()),
+    );
+    assert_eq!(
+        control.losses_for_stop(),
+        vec![(TRACE_LOSS_SOURCE_NATIVE_RUNTIME, 3, 1)],
+    );
+
+    control.start_watchdog(79, 250).unwrap();
+    runtime.record(TraceRecord::new(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        71,
+    ));
+    assert!(control.losses_for_stop().is_empty());
+}
+
+#[test]
+fn terminal_loss_fallback_does_not_discard_ordinary_retained_evidence() {
+    let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+    let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink);
+    let control = runtime.control();
+    control.start_watchdog(80, 250).unwrap();
+    runtime.record(TraceRecord::new(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        72,
+    ));
+
+    assert_eq!(
+        control.stop_watchdog_with_terminal_loss_fallback(80),
+        Err(WatchdogError::SinkUnavailable),
+    );
+}
+
 impl ScriptedSink {
     fn new(statuses: impl IntoIterator<Item = TraceSinkStatus>) -> Self {
         Self {

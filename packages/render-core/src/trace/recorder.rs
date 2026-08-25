@@ -313,6 +313,18 @@ impl NativeLossJournal {
         })
     }
 
+    fn clear_terminal_losses(&mut self) {
+        self.cumulative.fill(0);
+        self.unreported.fill(0);
+        self.dirty_fifo.fill(NONE);
+        self.membership.fill(false);
+        self.dirty_head = 0;
+        self.dirty_len = 0;
+        self.pending = None;
+        self.last_update_touches = 0;
+        self.ledger.clear();
+    }
+
     fn record_causal_overflow(&mut self, count: u64) {
         self.ledger.record(TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, count);
     }
@@ -788,6 +800,9 @@ impl NativeTraceRecorder {
     }
     pub(crate) fn terminal_losses(&self) -> [(u16, u64, u64); 3] {
         self.loss_journal.terminal_losses()
+    }
+    pub(crate) fn clear_terminal_losses(&mut self) {
+        self.loss_journal.clear_terminal_losses();
     }
     pub fn allocation_seam(&self) -> RecorderAllocationSeam {
         RecorderAllocationSeam {

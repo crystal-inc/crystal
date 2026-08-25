@@ -302,6 +302,8 @@ struct WatchdogShared {
     active_session_generation: AtomicU64,
     unresolved_native_evidence: AtomicU64,
     terminal_native_losses: [AtomicU64; 6],
+    terminal_native_has_retained_records: AtomicBool,
+    terminal_native_carried_generation: AtomicU64,
     state: Mutex<WatchdogState>,
 }
 
@@ -315,6 +317,8 @@ impl Default for WatchdogShared {
             active_session_generation: AtomicU64::new(0),
             unresolved_native_evidence: AtomicU64::new(0),
             terminal_native_losses: std::array::from_fn(|_| AtomicU64::new(0)),
+            terminal_native_has_retained_records: AtomicBool::new(false),
+            terminal_native_carried_generation: AtomicU64::new(0),
             state: Mutex::new(WatchdogState::default()),
         }
     }
@@ -347,6 +351,8 @@ impl NativeTraceControl {
                 active_session_generation: AtomicU64::new(0),
                 unresolved_native_evidence: AtomicU64::new(0),
                 terminal_native_losses: std::array::from_fn(|_| AtomicU64::new(0)),
+                terminal_native_has_retained_records: AtomicBool::new(false),
+                terminal_native_carried_generation: AtomicU64::new(0),
                 state: Mutex::new(WatchdogState::default()),
             }),
         }
@@ -407,6 +413,9 @@ impl NativeTraceControl {
             counter.store(0, Ordering::Release);
         }
         self.watchdog
+            .terminal_native_has_retained_records
+            .store(false, Ordering::Release);
+        self.watchdog
             .latest_native_generation
             .store(0, Ordering::Release);
         self.watchdog.latest_native_seq.store(0, Ordering::Release);
@@ -464,7 +473,7 @@ impl NativeTraceControl {
         if watchdog_has_unresolved_evidence(&state) {
             return Err(WatchdogError::SinkUnavailable);
         }
-        self.stop_watchdog_locked(&mut state, session_generation)?;
+        self.stop_watchdog_locked(&mut state, session_generation, false)?;
         if state.session.is_some() {
             return Err(WatchdogError::SinkUnavailable);
         }
@@ -592,7 +601,19 @@ impl NativeTraceControl {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.stop_watchdog_locked(&mut state, session_generation)
+        self.stop_watchdog_locked(&mut state, session_generation, false)
+    }
+
+    pub fn stop_watchdog_with_terminal_loss_fallback(
+        &self,
+        session_generation: u64,
+    ) -> Result<(), WatchdogError> {
+        let mut state = self
+            .watchdog
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.stop_watchdog_locked(&mut state, session_generation, true)
     }
 
     pub fn losses_for_stop(&self) -> Vec<(u16, u64, u64)> {
@@ -619,6 +640,7 @@ impl NativeTraceControl {
         &self,
         state: &mut WatchdogState,
         session_generation: u64,
+        allow_terminal_loss_fallback: bool,
     ) -> Result<(), WatchdogError> {
         let Some(session) = state.session.as_ref() else {
             return Ok(());
@@ -635,17 +657,31 @@ impl NativeTraceControl {
             Ok(_) | Err(0) => {}
             Err(_) => return Err(WatchdogError::InvalidSession),
         }
-        if native_evidence_has_pending(
-            self.watchdog
-                .unresolved_native_evidence
-                .load(Ordering::Acquire),
-            session_generation,
-        ) {
+        let native_evidence = self
+            .watchdog
+            .unresolved_native_evidence
+            .load(Ordering::Acquire);
+        let native_evidence_pending =
+            native_evidence_has_pending(native_evidence, session_generation);
+        let carrying_terminal_loss = native_evidence_pending
+            && allow_terminal_loss_fallback
+            && native_evidence & NATIVE_EVIDENCE_DRAINING == 0
+            && !self
+                .watchdog
+                .terminal_native_has_retained_records
+                .load(Ordering::Acquire)
+            && self
+                .losses_for_stop()
+                .iter()
+                .any(|(_, count, reported)| reported < count);
+        if native_evidence_pending && !carrying_terminal_loss {
             return self.retry_native_stop(session_generation);
         }
-        self.watchdog
-            .unresolved_native_evidence
-            .store(0, Ordering::Release);
+        if !carrying_terminal_loss {
+            self.watchdog
+                .unresolved_native_evidence
+                .store(0, Ordering::Release);
+        }
         let pending_was_loss_report = state
             .pending
             .as_ref()
@@ -696,6 +732,14 @@ impl NativeTraceControl {
             if status != TraceSinkStatus::Accepted {
                 return self.retry_native_stop(session_generation);
             }
+        }
+        if carrying_terminal_loss {
+            self.watchdog
+                .unresolved_native_evidence
+                .store(0, Ordering::Release);
+            self.watchdog
+                .terminal_native_carried_generation
+                .store(session_generation, Ordering::Release);
         }
         state.session = None;
         self.watchdog
@@ -1452,6 +1496,15 @@ impl NativeTraceRuntime {
     }
 
     fn begin_session_mutation(&mut self) -> u64 {
+        if self
+            .control
+            .watchdog
+            .terminal_native_carried_generation
+            .swap(0, Ordering::AcqRel)
+            != 0
+        {
+            self.recorder.clear_terminal_losses();
+        }
         let generation = self
             .control
             .watchdog
@@ -1515,6 +1568,10 @@ impl NativeTraceRuntime {
             self.control.watchdog.terminal_native_losses[index * 2 + 1]
                 .store(reported.min(count), Ordering::Release);
         }
+        self.control
+            .watchdog
+            .terminal_native_has_retained_records
+            .store(self.recorder.retained_len() != 0, Ordering::Release);
         let unresolved = if self.recorder.retained_len() != 0 || self.recorder.has_unresolved_loss()
         {
             NATIVE_EVIDENCE_UNRESOLVED
