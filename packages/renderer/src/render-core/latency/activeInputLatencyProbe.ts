@@ -12,6 +12,12 @@ import type { InputLatencyProbe } from './InputLatencyProbe';
 const activeByCanvas = new WeakMap<HTMLCanvasElement, InputLatencyProbe>();
 const activeByHost = new WeakMap<object, InputLatencyProbe>();
 const presentedFrameSupportByHost = new WeakMap<object, boolean>();
+const pixelReadbackCapabilityByHost = new WeakMap<
+  object,
+  {
+    readonly capability: InputLatencyHostPixelReadbackCapability;
+  }
+>();
 const identityState = new WeakMap<
   InputLatencyProbe,
   {
@@ -25,6 +31,8 @@ export interface InputVisualState {
   readonly sceneRevision: number;
   readonly viewport: { readonly x: number; readonly y: number; readonly scale: number };
 }
+
+export type InputLatencyHostPixelReadbackCapability = 'sync' | 'async';
 
 function nextVisualIdentity(
   probe: InputLatencyProbe,
@@ -82,6 +90,33 @@ export function setInputLatencyHostPresentedFrameSupport(
 ): void {
   presentedFrameSupportByHost.set(host, supportsPresentedFrames);
   activeByHost.get(host)?.setPresentedFrameSupported(supportsPresentedFrames);
+}
+
+/**
+ * Register whether one exact host can sample a pixel inside the current render
+ * turn. Hosts without a registration are in-process and synchronous.
+ *
+ * The returned disposer removes only this registration. This keeps a stale
+ * host teardown from erasing a newer owner that reused the same host object.
+ */
+export function registerInputLatencyHostPixelReadbackCapability(
+  host: object,
+  capability: InputLatencyHostPixelReadbackCapability,
+): () => void {
+  const registration = { capability };
+  pixelReadbackCapabilityByHost.set(host, registration);
+  return () => {
+    if (pixelReadbackCapabilityByHost.get(host) === registration) {
+      pixelReadbackCapabilityByHost.delete(host);
+    }
+  };
+}
+
+/** Whether this exact host can synchronously sample pixels for latency. */
+export function getInputLatencyHostPixelReadbackCapability(
+  host: object,
+): InputLatencyHostPixelReadbackCapability {
+  return pixelReadbackCapabilityByHost.get(host)?.capability ?? 'sync';
 }
 
 /** The probe owned by this exact canvas, or `null`. */

@@ -28,6 +28,7 @@ import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
 import type { GpuFrameTiming } from './gpu';
 import { setInteractionCostRecording } from '../interactions/interactionCost';
 import {
+  getInputLatencyHostPixelReadbackCapability,
   InputLatencyProbe,
   installInputLatencyProbe,
   NO_LATENCY_SAMPLES,
@@ -668,6 +669,12 @@ export class RenderCoreCanvasEngine {
     // real work, so it runs while somebody is watching and not otherwise.
     const core = this.core;
     if (sink && core) {
+      if (getInputLatencyHostPixelReadbackCapability(core) !== 'sync') {
+        this.latencyProbe.setPixelSampler(null);
+        this.latencyProbe.setEnabled(true);
+        setInteractionCostRecording(true);
+        return;
+      }
       // `samplePixel` may be async on an IPC host; the probe needs the answer
       // inside the turn that rendered, because the drawing buffer is not
       // preserved. A promise is therefore not a sample — it is discarded, and

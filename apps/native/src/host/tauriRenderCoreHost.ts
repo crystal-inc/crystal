@@ -147,6 +147,7 @@ import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
 import {
   getInputLatencyProbeForHost,
+  registerInputLatencyHostPixelReadbackCapability,
   setInputLatencyHostPresentedFrameSupport,
   type InputLatencyProbe,
 } from '@repo/renderer/render-core/latency';
@@ -275,6 +276,7 @@ export function createTauriRenderCoreHost(
       ? { recorder: traceRecorder, contexts: causalContexts }
       : null;
   let host: NativeRenderCoreHost | null = null;
+  let unregisterPixelReadbackCapability: (() => void) | null = null;
   inputLatencyProbe?.setPresentedFrameSupported(activeTrace !== null);
   const activeLatencyProbe = (): InputLatencyProbe | null =>
     inputLatencyProbe ??
@@ -684,10 +686,14 @@ export function createTauriRenderCoreHost(
       exportTransport.dispose();
       activeLatencyProbe()?.cancelPending('unsupported');
       setInputLatencyHostPresentedFrameSupport(host!, false);
+      unregisterPixelReadbackCapability?.();
+      unregisterPixelReadbackCapability = null;
       abandonFrame(0);
       readCache.dispose();
     },
   };
+  unregisterPixelReadbackCapability =
+    registerInputLatencyHostPixelReadbackCapability(host, 'async');
   setInputLatencyHostPresentedFrameSupport(host, activeTrace !== null);
   return host;
 }
