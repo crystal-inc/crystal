@@ -70,6 +70,7 @@ export type ProfileTraceIssueKind =
   | 'sequence-gap'
   | 'sequence-duplicate'
   | 'sequence-regression'
+  | 'capability-conflict'
   | 'broken-cause-ref';
 
 export interface ProfileTraceParseIssue {
@@ -875,6 +876,32 @@ function validateProducerSequences(
     else group.push(record);
   }
   for (const group of groups.values()) {
+    const advertisements = group.filter(
+      (record) =>
+        record.value.kind === 'trace-capabilities' &&
+        isPositiveSafeInteger(record.value.sequenceBase),
+    );
+    const advertisedBases = new Set(
+      advertisements.map((record) => record.value.sequenceBase as number),
+    );
+    if (advertisedBases.size > 1) {
+      const firstBase = advertisements[0]!.value.sequenceBase;
+      for (const conflict of advertisements.slice(1)) {
+        if (conflict.value.sequenceBase === firstBase) continue;
+        issues.push(
+          freezeIssue({
+            kind: 'capability-conflict',
+            lineNumber: conflict.lineNumber,
+            message: `conflicting producer sequence bases ${String(firstBase)} and ${String(conflict.value.sequenceBase)}`,
+            sessionId: conflict.sessionId,
+            producerId: conflict.producerRef!.producerId,
+            producerRef: conflict.producerRef,
+          }),
+        );
+      }
+    }
+    const advertisedBase =
+      advertisedBases.size === 1 ? [...advertisedBases][0] : undefined;
     const firstBySequence = new Map<number, ParsedProfileTraceRecord>();
     for (const record of group) {
       const sequence = record.producerRef!.producerSeq;
@@ -884,8 +911,9 @@ function validateProducerSequences(
       (left, right) => left - right,
     );
     for (let index = 0; index < sorted.length; index += 1) {
-      const previous = index === 0 ? 0 : sorted[index - 1]!;
       const current = sorted[index]!;
+      const previous =
+        index === 0 ? (advertisedBase ?? current) - 1 : sorted[index - 1]!;
       if (current <= previous + 1) continue;
       const evidence = firstBySequence.get(current)!;
       issues.push(

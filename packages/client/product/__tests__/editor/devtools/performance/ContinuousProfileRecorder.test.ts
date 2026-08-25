@@ -2,6 +2,10 @@ import {
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
 } from '@repo/renderer';
+import type {
+  TraceClockId,
+  TraceProbeId,
+} from '@repo/renderer/render-core/trace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProfileRecordingHost, ProfileRecordingStart } from '@/platform';
 import { ContinuousProfileRecorder } from '@/features/editor/devtools/tabs/performance/ContinuousProfileRecorder';
@@ -86,8 +90,33 @@ function snapshot(): FrameMetricsSnapshot {
 
 const START: ProfileRecordingStart = {
   startedAtUnixMs: 1_700_000_000_000,
-  platform: 'macos',
-  build: 'dev',
+  platform: 'webcontent',
+  build: 'test-build',
+  qualification: {
+    buildMode: 'development',
+    buildIdentity: 'test-build',
+    gitIdentity: '0123456789abcdef0123456789abcdef01234567',
+    viewport: {
+      deviceWidth: 2880,
+      deviceHeight: 1800,
+      devicePixelRatio: 2,
+      observedRefreshIntervalMs: 16.667,
+    },
+    profilerMode: 'light',
+    enabledProbes: [1, 4, 7] as TraceProbeId[],
+    probes: [
+      { probeId: 1 as TraceProbeId, state: 'supported', trusted: true },
+      { probeId: 7 as TraceProbeId, state: 'supported', trusted: true },
+    ],
+    clocks: [
+      {
+        clockId: 1 as TraceClockId,
+        state: 'supported',
+        trusted: true,
+        synchronized: false,
+      },
+    ],
+  },
 };
 
 function commit(timestampMs: number): ReactCommitSample {
@@ -165,6 +194,7 @@ describe('ContinuousProfileRecorder', () => {
 
     await subject.start(START);
     expect(events).toEqual(['begin-v2', 'trace-start']);
+    expect(host.begin).toHaveBeenCalledWith({ ...START, version: 2 });
     expect(subject.getSnapshot().status).toBe('recording');
     await vi.advanceTimersByTimeAsync(249);
     expect(host.heartbeat).not.toHaveBeenCalled();

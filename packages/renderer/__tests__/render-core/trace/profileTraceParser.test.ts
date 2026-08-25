@@ -445,6 +445,77 @@ describe('ProfileTraceStreamParser', () => {
     expect(sequenceIssues.some((issue) => issue.producerId === 2)).toBe(false);
   });
 
+  it('proves prefix gaps only from a unique advertised producer sequence base', () => {
+    const capability = (
+      producerSeq: number,
+      sequenceBase: number,
+    ): Readonly<Record<string, unknown>> =>
+      v2(2, producerSeq, {
+        kind: 'trace-capabilities',
+        priority: 'health',
+        subject: 'session',
+        sequenceBase,
+      });
+    const sequenceIssues = (input: string) =>
+      parseProfileTrace(input).issues.filter((issue) =>
+        issue.kind.startsWith('sequence-'),
+      );
+
+    expect(sequenceIssues(line(v2(2, 81)))).toEqual([]);
+    expect(sequenceIssues(line(capability(81, 81)))).toEqual([]);
+    expect(sequenceIssues(line(capability(81, 80)))).toMatchObject([
+      {
+        kind: 'sequence-gap',
+        producerId: 2,
+        startProducerSeq: 80,
+        endProducerSeq: 80,
+        missingCount: 1,
+      },
+    ]);
+    expect(
+      sequenceIssues(`${line(capability(81, 81))}${line(v2(2, 83))}`),
+    ).toMatchObject([
+      {
+        kind: 'sequence-gap',
+        producerId: 2,
+        startProducerSeq: 82,
+        endProducerSeq: 82,
+        missingCount: 1,
+      },
+    ]);
+  });
+
+  it('reports conflicting sequence-base advertisements without fabricating a prefix gap', () => {
+    const result = parseProfileTrace(
+      [
+        v2(2, 81, {
+          kind: 'trace-capabilities',
+          priority: 'health',
+          subject: 'session',
+          sequenceBase: 81,
+        }),
+        v2(2, 82, {
+          kind: 'trace-capabilities',
+          priority: 'health',
+          subject: 'session',
+          sequenceBase: 80,
+        }),
+      ]
+        .map(line)
+        .join(''),
+    );
+
+    expect(result.issues).toContainEqual(
+      expect.objectContaining({
+        kind: 'capability-conflict',
+        producerId: 2,
+      }),
+    );
+    expect(result.issues).not.toContainEqual(
+      expect.objectContaining({ kind: 'sequence-gap' }),
+    );
+  });
+
   it('builds a full graph with forward refs and deduplicated additive causes', () => {
     const result = parseProfileTrace(
       [
@@ -769,14 +840,6 @@ function independentGaps(producerId: number, values: readonly number[]) {
     endProducerSeq: number;
     missingCount: number;
   }> = [];
-  if (values[0] !== undefined && values[0] > 1) {
-    gaps.push({
-      producerId,
-      startProducerSeq: 1,
-      endProducerSeq: values[0] - 1,
-      missingCount: values[0] - 1,
-    });
-  }
   for (let index = 1; index < values.length; index += 1) {
     const previous = values[index - 1]!;
     const current = values[index]!;

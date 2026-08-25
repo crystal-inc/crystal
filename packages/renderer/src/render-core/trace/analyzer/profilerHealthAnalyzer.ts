@@ -1,4 +1,7 @@
-import type { TraceSiteCatalogEntryV2 } from '../generated/profilerTraceV2';
+import {
+  TRACE_PROBES,
+  type TraceSiteCatalogEntryV2,
+} from '../generated/profilerTraceV2';
 import type { TraceConfidence } from '../traceTypes';
 import type {
   ParsedProfileTraceRecord,
@@ -89,9 +92,9 @@ const FINDING_COPY: Readonly<
   'profiler.heartbeat-missing': {
     severity: 'error',
     description:
-      'The native watchdog explicitly reported a missing WebContent heartbeat.',
+      'event-loop-heartbeat-missed: the native watchdog observed a missed WebContent event-loop heartbeat window.',
     nextAction:
-      'Inspect the accepted native pre-window and the watchdog health records for this incident.',
+      'Inspect queue, transport, render, and present probe evidence independently for this incident.',
   },
   'profiler.unsupported-capability': {
     severity: 'warning',
@@ -388,6 +391,40 @@ function sinkFindings(
 function heartbeatFindings(
   result: ProfileTraceParseResult,
 ): readonly ProfilerHealthFinding[] {
+  const declaredProbe = (
+    probeId: number,
+    sessionId: string | undefined,
+  ): boolean => {
+    const declarations: Record<string, unknown>[] = [];
+    for (const record of result.analysisRecords) {
+      if (record.sessionId !== sessionId) continue;
+      const qualification = isObject(record.value.qualification)
+        ? record.value.qualification
+        : undefined;
+      for (const value of [record.value.probes, qualification?.probes]) {
+        if (!Array.isArray(value)) continue;
+        declarations.push(
+          ...value.filter(
+            (candidate): candidate is Record<string, unknown> =>
+              isObject(candidate) && candidate.probeId === probeId,
+          ),
+        );
+      }
+    }
+    return (
+      declarations.length > 0 &&
+      declarations.every(
+        (declaration) =>
+          declaration.state === 'supported' && declaration.trusted === true,
+      )
+    );
+  };
+  const probeEvidence = [
+    [TRACE_PROBES.queue, 'queue-probe'],
+    [TRACE_PROBES['ts-routing'], 'transport-probe'],
+    [TRACE_PROBES['native-cpu'], 'render-probe'],
+    [TRACE_PROBES.present, 'present-probe'],
+  ] as const;
   const starts = result.analysisRecords.filter(
     (record) =>
       record.producerRef?.producerId === 3 &&
@@ -435,6 +472,9 @@ function heartbeatFindings(
       ...(incidentId === undefined ? ['incident-identity'] : []),
       ...(nativePreWindow === undefined ? ['native-render-pre-window'] : []),
       ...(watchdogHealth.length === 0 ? ['watchdog-profiler-health'] : []),
+      ...probeEvidence.flatMap(([probeId, label]) =>
+        declaredProbe(probeId, start.sessionId) ? [] : [label],
+      ),
     ];
     const confidence: TraceConfidence =
       incidentId === undefined

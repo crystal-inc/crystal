@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { TRACE_PROBES } from '../../../src/render-core/trace/generated/profilerTraceV2';
 import { parseProfileTrace } from '../../../src/render-core/trace/analyzer/profileTraceParser';
 import {
   analyzeProfilerHealth,
@@ -286,25 +287,143 @@ describe('analyzeProfilerHealth', () => {
     ]);
 
     expect(finding(high, 'profiler.heartbeat-missing')).toMatchObject({
-      confidence: 'high-confidence',
+      confidence: 'unverifiable',
       incidentId: 10,
-      missingEvidence: [],
+      missingEvidence: [
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ],
       rootSite: { id: 8, key: 'rust.watchdog.heartbeat-missing' },
     });
     expect(
       high.filter((candidate) => candidate.id === 'profiler.heartbeat-missing'),
     ).toHaveLength(1);
     expect(finding(suspected, 'profiler.heartbeat-missing')).toMatchObject({
-      confidence: 'suspected',
-      missingEvidence: ['native-render-pre-window'],
+      confidence: 'unverifiable',
+      missingEvidence: [
+        'native-render-pre-window',
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ],
     });
     expect(finding(unverifiable, 'profiler.heartbeat-missing')).toMatchObject({
       confidence: 'unverifiable',
-      missingEvidence: ['native-render-pre-window', 'watchdog-profiler-health'],
+      missingEvidence: [
+        'native-render-pre-window',
+        'watchdog-profiler-health',
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ],
     });
     expect(
       finding(timestampsOnly, 'profiler.heartbeat-missing'),
     ).toBeUndefined();
+  });
+
+  it('names a missed event-loop heartbeat without concluding freeze and scopes every missing probe independently', () => {
+    const withoutProbeInventory = findings([
+      v2(3, 1, {
+        kind: 'incident-start',
+        incidentId: 13,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+    ]);
+    const withProbeInventory = findings([
+      v2(4, 1, {
+        kind: 'trace-capabilities',
+        subject: 'session',
+        siteId: 10,
+        sequenceBase: 1,
+        probes: [
+          TRACE_PROBES.queue,
+          TRACE_PROBES['ts-routing'],
+          TRACE_PROBES['native-cpu'],
+          TRACE_PROBES.present,
+        ].map((probeId) => ({
+          probeId,
+          state: 'supported',
+          trusted: true,
+        })),
+      }),
+      v2(3, 1, {
+        kind: 'incident-start',
+        incidentId: 14,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+    ]);
+    const missing = finding(
+      withoutProbeInventory,
+      'profiler.heartbeat-missing',
+    );
+    const declared = finding(withProbeInventory, 'profiler.heartbeat-missing');
+
+    expect(missing?.description).toContain('event-loop-heartbeat-missed');
+    expect(
+      `${missing?.description} ${missing?.nextAction}`.toLowerCase(),
+    ).not.toContain('freeze');
+    expect(missing?.missingEvidence).toEqual(
+      expect.arrayContaining([
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ]),
+    );
+    expect(declared?.missingEvidence).not.toEqual(
+      expect.arrayContaining([
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ]),
+    );
+  });
+
+  it('does not borrow heartbeat probe declarations from another session', () => {
+    const result = findings([
+      v2(4, 1, {
+        kind: 'trace-capabilities',
+        sessionId: 'other-session',
+        subject: 'session',
+        siteId: 10,
+        sequenceBase: 1,
+        probes: [
+          TRACE_PROBES.queue,
+          TRACE_PROBES['ts-routing'],
+          TRACE_PROBES['native-cpu'],
+          TRACE_PROBES.present,
+        ].map((probeId) => ({
+          probeId,
+          state: 'supported',
+          trusted: true,
+        })),
+      }),
+      v2(3, 1, {
+        kind: 'incident-start',
+        incidentId: 15,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+    ]);
+
+    expect(
+      finding(result, 'profiler.heartbeat-missing')?.missingEvidence,
+    ).toEqual(
+      expect.arrayContaining([
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ]),
+    );
   });
 
   it('requires a positive matching incident identity for watchdog health corroboration', () => {
@@ -342,7 +461,14 @@ describe('analyzeProfilerHealth', () => {
     ).toMatchObject({
       confidence: 'unverifiable',
       incidentId: null,
-      missingEvidence: ['incident-identity', 'watchdog-profiler-health'],
+      missingEvidence: [
+        'incident-identity',
+        'watchdog-profiler-health',
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ],
       evidenceRefs: [
         { producerId: 3, producerSeq: 1 },
         { producerId: 2, producerSeq: 1 },
@@ -351,9 +477,15 @@ describe('analyzeProfilerHealth', () => {
     expect(
       finding(mismatchedIdentity, 'profiler.heartbeat-missing'),
     ).toMatchObject({
-      confidence: 'suspected',
+      confidence: 'unverifiable',
       incidentId: 20,
-      missingEvidence: ['watchdog-profiler-health'],
+      missingEvidence: [
+        'watchdog-profiler-health',
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ],
       evidenceRefs: [
         { producerId: 3, producerSeq: 1 },
         { producerId: 2, producerSeq: 1 },
@@ -395,9 +527,14 @@ describe('analyzeProfilerHealth', () => {
 
     expect(heartbeat).toHaveLength(1);
     expect(heartbeat[0]).toMatchObject({
-      confidence: 'high-confidence',
+      confidence: 'unverifiable',
       incidentId: 30,
-      missingEvidence: [],
+      missingEvidence: [
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ],
       evidenceRefs: [
         { producerId: 3, producerSeq: 1 },
         { producerId: 3, producerSeq: 2 },
@@ -525,7 +662,7 @@ describe('analyzeProfilerHealth', () => {
     expect(summary(heartbeatFindings)).toEqual([
       {
         id: 'profiler.heartbeat-missing',
-        confidence: 'high-confidence',
+        confidence: 'unverifiable',
         incidentId: 77,
         evidenceRefs: [
           { producerId: 3, producerSeq: 1 },
