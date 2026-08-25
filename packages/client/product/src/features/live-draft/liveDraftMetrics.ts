@@ -1,3 +1,10 @@
+import {
+  accumulateMetricDuration,
+  finiteMetricValue,
+  metricHighWaterMark,
+  metricRatePerSecond,
+  type MetricDurationAggregate,
+} from '@repo/shared';
 import type { DraftWorkLaneStateV1 } from './draftWorkLane';
 
 export type LiveDraftMetricLane = 'textActivity' | 'canvas';
@@ -14,16 +21,6 @@ type LaneAggregate = {
   maxOldestQueuedAgeMs: number;
 };
 
-type PhaseAggregate = {
-  count: number;
-  totalDurationMs: number;
-  maxDurationMs: number;
-};
-
-function duration(value: number): number {
-  return Number.isFinite(value) ? Math.max(0, value) : 0;
-}
-
 /** Privacy-safe run metrics: its API accepts identities, counters, and timings, never content. */
 export function createLiveDraftMetrics(input: {
   readonly now?: () => number;
@@ -37,7 +34,7 @@ export function createLiveDraftMetrics(input: {
   const attemptIds = new Set<string>();
   const artifactIds = new Set<string>();
   const lanes = new Map<LiveDraftMetricLane, LaneAggregate>();
-  const phases = new Map<LiveDraftMetricPhase, PhaseAggregate>();
+  const phases = new Map<LiveDraftMetricPhase, MetricDurationAggregate>();
   let runId: string | null = null;
   let identityOverflow = 0;
   let firstTextVisibleAt: number | null = null;
@@ -46,6 +43,7 @@ export function createLiveDraftMetrics(input: {
   let finalCanvasVisibleAt: number | null = null;
   let previewCount = 0;
   let terminalReconcileMismatch = false;
+  let terminalProjectionFailures = 0;
 
   const addBounded = (set: Set<string>, value: string | undefined): void => {
     if (value === undefined || set.has(value)) return;
@@ -57,7 +55,7 @@ export function createLiveDraftMetrics(input: {
   };
 
   const snapshot = (): LiveDraftMetricsSnapshotV1 => {
-    const elapsedMs = duration(now() - startedAt);
+    const elapsedMs = finiteMetricValue(now() - startedAt);
     return Object.freeze({
       runId,
       sectionIds: Object.freeze([...sectionIds]),
@@ -67,15 +65,15 @@ export function createLiveDraftMetrics(input: {
       timeToFirstTextVisibleMs:
         firstTextVisibleAt === null
           ? null
-          : duration(firstTextVisibleAt - startedAt),
+          : finiteMetricValue(firstTextVisibleAt - startedAt),
       timeToFirstCanvasVisibleMs:
         firstCanvasVisibleAt === null
           ? null
-          : duration(firstCanvasVisibleAt - startedAt),
+          : finiteMetricValue(firstCanvasVisibleAt - startedAt),
       modelEndedToFinalVisibleMs:
         modelEndedAt === null || finalCanvasVisibleAt === null
           ? null
-          : duration(finalCanvasVisibleAt - modelEndedAt),
+          : finiteMetricValue(finalCanvasVisibleAt - modelEndedAt),
       lanes: Object.freeze(
         Object.fromEntries(
           [...lanes].map(([lane, aggregate]) => [
@@ -95,9 +93,10 @@ export function createLiveDraftMetrics(input: {
       previewFrequency: Object.freeze({
         count: previewCount,
         elapsedMs,
-        perSecond: elapsedMs === 0 ? 0 : (previewCount * 1_000) / elapsedMs,
+        perSecond: metricRatePerSecond(previewCount, elapsedMs),
       }),
       terminalReconcileMismatch,
+      terminalProjectionFailures,
     });
   };
 
@@ -143,11 +142,17 @@ export function createLiveDraftMetrics(input: {
       );
       aggregate.discarded = Math.max(aggregate.discarded, state.discarded);
       aggregate.rejected = Math.max(aggregate.rejected, state.rejected);
-      aggregate.maxDepth = Math.max(aggregate.maxDepth, state.queued);
-      aggregate.maxRetained = Math.max(aggregate.maxRetained, state.retained);
-      aggregate.maxOldestQueuedAgeMs = Math.max(
+      aggregate.maxDepth = metricHighWaterMark(
+        aggregate.maxDepth,
+        state.queued,
+      );
+      aggregate.maxRetained = metricHighWaterMark(
+        aggregate.maxRetained,
+        state.retained,
+      );
+      aggregate.maxOldestQueuedAgeMs = metricHighWaterMark(
         aggregate.maxOldestQueuedAgeMs,
-        duration(state.oldestQueuedAgeMs),
+        state.oldestQueuedAgeMs,
       );
       lanes.set(lane, aggregate);
       publish();
@@ -171,20 +176,18 @@ export function createLiveDraftMetrics(input: {
       publish();
     },
     recordPhase(phase: LiveDraftMetricPhase, durationMs: number): void {
-      const value = duration(durationMs);
-      const aggregate = phases.get(phase) ?? {
-        count: 0,
-        totalDurationMs: 0,
-        maxDurationMs: 0,
-      };
-      aggregate.count += 1;
-      aggregate.totalDurationMs += value;
-      aggregate.maxDurationMs = Math.max(aggregate.maxDurationMs, value);
-      phases.set(phase, aggregate);
+      phases.set(
+        phase,
+        accumulateMetricDuration(phases.get(phase), durationMs),
+      );
       publish();
     },
     recordTerminalReconcileMismatch(): void {
       terminalReconcileMismatch = true;
+      publish();
+    },
+    recordTerminalProjectionFailure(): void {
+      terminalProjectionFailures += 1;
       publish();
     },
     snapshot,
@@ -204,7 +207,7 @@ export type LiveDraftMetricsSnapshotV1 = Readonly<{
     Partial<Record<LiveDraftMetricLane, Readonly<LaneAggregate>>>
   >;
   phases: Readonly<
-    Partial<Record<LiveDraftMetricPhase, Readonly<PhaseAggregate>>>
+    Partial<Record<LiveDraftMetricPhase, Readonly<MetricDurationAggregate>>>
   >;
   previewFrequency: Readonly<{
     count: number;
@@ -212,4 +215,5 @@ export type LiveDraftMetricsSnapshotV1 = Readonly<{
     perSecond: number;
   }>;
   terminalReconcileMismatch: boolean;
+  terminalProjectionFailures: number;
 }>;

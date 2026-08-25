@@ -59,6 +59,11 @@ export const FrontierDraftActivityProjectionSchema = z.object({
   attemptId: z.string().min(1).optional(),
 })
 
+export const FrontierDraftModelOutputEndedProjectionSchema = z.object({
+  ...hostEnvelope,
+  kind: z.literal('model-output-ended'),
+})
+
 export const FrontierDraftSectionPreviewProjectionSchema = z.object({
   sectionId: z.string().min(1),
   ordinal: z.number().int().nonnegative().safe(),
@@ -117,6 +122,7 @@ const FrontierDraftProjectionEventBaseSchema = z.discriminatedUnion('kind', [
   FrontierDraftSectionCompleteProjectionSchema,
   FrontierDraftModelMessageProjectionSchema,
   FrontierDraftActivityProjectionSchema,
+  FrontierDraftModelOutputEndedProjectionSchema,
   FrontierDraftCandidateRevisionProjectionSchema,
   FrontierDraftCandidateReadyProjectionSchema,
   FrontierDraftFailedProjectionSchema,

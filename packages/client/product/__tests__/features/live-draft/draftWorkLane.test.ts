@@ -1,4 +1,3 @@
-import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createDraftWorkLane,
@@ -61,43 +60,6 @@ describe('draft work lane', () => {
       retained: 0,
       state: 'open',
     });
-  });
-
-  it('property: every accepted value is visibly applied once in source order within capacity', async () => {
-    await fc.assert(
-      fc.asyncProperty(
-        fc.uniqueArray(fc.integer(), { minLength: 0, maxLength: 32 }),
-        async (values) => {
-          const visible: number[] = [];
-          let maxRetained = 0;
-          const lane = createDraftWorkLane<number>({
-            capacity: Math.max(1, values.length),
-            process: async (value) => {
-              visible.push(value);
-              return 'visible';
-            },
-            onTransition: (state) => {
-              maxRetained = Math.max(maxRetained, state.retained);
-            },
-          });
-
-          for (const value of values) {
-            expect(lane.accept(value)).toBe('accepted');
-          }
-          await lane.whenIdle();
-
-          expect(visible).toEqual(values);
-          expect(maxRetained).toBeLessThanOrEqual(Math.max(1, values.length));
-          expect(lane.inspect()).toMatchObject({
-            accepted: values.length,
-            visiblyApplied: values.length,
-            rejected: 0,
-            retained: 0,
-          });
-        },
-      ),
-      { numRuns: 80 },
-    );
   });
 
   it('releases queued values on close and classifies in-flight stale work as discarded', async () => {

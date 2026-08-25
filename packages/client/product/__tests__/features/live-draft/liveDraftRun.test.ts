@@ -329,6 +329,14 @@ const terminalFrom = (revision: CandidateRevisionV1): CandidateReadyV1 => ({
   revisionDigest: revision.revisionDigest,
 });
 
+const modelOutputEnded = (): DraftViewEventV1 => ({
+  kind: 'model-output-ended',
+  runId: 'run-1',
+  seq: 0,
+  itemId: 'run-1:activity:model-output-ended',
+  provenance: 'host',
+});
+
 const projectionFrom = (revision: CandidateRevisionV1) => ({
   runId: revision.runId,
   candidateId: revision.candidateId,
@@ -763,6 +771,13 @@ describe('useLiveDraft run', () => {
         expect.objectContaining({ itemId: 'activity-1', text: 'Validating' }),
       ]),
     });
+    const whileBlocked = harness.run.getState();
+    if (whileBlocked.kind !== 'drafting') return;
+    expect(whileBlocked.timeline.map(({ kind }) => kind)).toEqual([
+      'artifact',
+      'message',
+      'activity',
+    ]);
 
     const [firstInput] = harness.projection.show.mock.calls[0]!;
     pendingProjection.resolve(await showImplementation(firstInput));
@@ -848,6 +863,53 @@ describe('useLiveDraft run', () => {
       timeline: expect.arrayContaining([
         expect.objectContaining({ itemId: 'message-1', status: 'complete' }),
       ]),
+    });
+  });
+
+  it('measures final canvas lag from run output end, not the first parallel section completion', async () => {
+    let now = 0;
+    const harness = await createHarness({ now: () => now });
+    const showImplementation = harness.projection.show.getMockImplementation();
+    if (showImplementation === undefined)
+      throw new Error('missing projection double');
+    const pendingProjection =
+      deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
+    harness.projection.show.mockImplementationOnce(
+      () => pendingProjection.promise,
+    );
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(projected);
+    now = 10;
+    harness.channel.push({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 0,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'complete',
+      text: '',
+      sectionId: 'section-1',
+      attemptId: 'attempt-1',
+    });
+    await settle();
+    now = 50;
+    harness.channel.push(modelOutputEnded());
+    await settle();
+    harness.channel.push(terminalFrom(projected));
+    await settle();
+
+    expect(harness.run.getState().kind).toBe('drafting');
+    now = 90;
+    const [showInput] = harness.projection.show.mock.calls[0]!;
+    pendingProjection.resolve(await showImplementation(showInput));
+    await expect.poll(() => harness.run.getState().kind).toBe('ready');
+
+    expect(harness.run.getMetrics()).toMatchObject({
+      modelEndedToFinalVisibleMs: 40,
     });
   });
 
@@ -1104,6 +1166,43 @@ describe('useLiveDraft run', () => {
       kind: 'ready',
       candidate: candidateFrom(partialStrict),
       projection: projectionFrom(partialStrict),
+    });
+  });
+
+  it('records an authoritative terminal projection failure distinctly from reconcile mismatch', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = await createHarness();
+    const partialStrict = {
+      ...revision({ revision: 1 }),
+      plannedSectionCount: 2,
+      sectionPreviews: [
+        {
+          sectionId: 's2',
+          ordinal: 1,
+          attemptId: 'attempt-2',
+          fragmentHash: sourceHash('2'),
+          rootNodeId: 'draft:s2',
+          sectionComplete: true,
+        },
+      ],
+    } as CandidateRevisionV1;
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(planned(['s1', 'Hero'], ['s2', 'Plans']));
+    harness.channel.push(partialStrict);
+    await settle();
+    harness.projection.show.mockRejectedValueOnce(
+      new Error('terminal projection failed'),
+    );
+
+    harness.channel.push(modelOutputEnded());
+    harness.channel.push(terminalFrom(partialStrict));
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.run.getMetrics()).toMatchObject({
+      terminalReconcileMismatch: false,
+      terminalProjectionFailures: 1,
     });
   });
 

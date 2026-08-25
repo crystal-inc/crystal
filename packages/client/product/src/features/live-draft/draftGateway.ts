@@ -92,6 +92,12 @@ function toDraftViewEvent(
           ? {}
           : { attemptId: parsed.attemptId }),
       };
+    case 'model-output-ended':
+      return {
+        ...identity,
+        kind: 'model-output-ended',
+        provenance: 'host',
+      };
     case 'candidate-revision':
       return {
         ...identity,

@@ -180,4 +180,16 @@ describe('frontier draft projection contract', () => {
       }).success,
     ).toBe(false)
   })
+
+  it('carries one provider-neutral run output completion milestone', () => {
+    expect(
+      FrontierDraftProjectionEventSchema.parse({
+        kind: 'model-output-ended',
+        runId: 'run-1',
+        seq: 3,
+        itemId: 'run-1:activity:model-output-ended',
+        provenance: 'host',
+      }),
+    ).toMatchObject({ kind: 'model-output-ended', provenance: 'host' })
+  })
 })
