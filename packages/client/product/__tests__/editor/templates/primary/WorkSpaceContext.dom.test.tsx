@@ -8,6 +8,7 @@ import {
   conversationToAiTask,
   createConversationApplication,
   InMemoryConversationRepository,
+  type Conversation,
   type ConversationApplication,
   type EditorConversationPersistence,
 } from '@/features/conversations';
@@ -362,7 +363,7 @@ describe('useWorkSpaceValue', () => {
 
   it('does not carry persisted lifecycle state into an unpersisted duplicate', async () => {
     const user = userEvent.setup();
-    const conversation = {
+    const conversation: Conversation = {
       version: 1,
       id: 'conversation-1',
       workspaceId: 'workspace-1',
@@ -388,7 +389,7 @@ describe('useWorkSpaceValue', () => {
           error: 'The native conversation is unavailable',
         },
       ],
-    } as const;
+    };
     const application = createConversationApplication(
       new InMemoryConversationRepository([conversation]),
     );
