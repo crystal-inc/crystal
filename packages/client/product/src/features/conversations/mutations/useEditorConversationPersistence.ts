@@ -20,6 +20,7 @@ export interface EditorConversationPersistence {
     onAccepted?: (task: AiTask) => void,
   ): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
+  delete(conversationId: string, onDeleted: () => void): Promise<void>;
 }
 
 export function useEditorConversationPersistence({
@@ -90,6 +91,23 @@ export function useEditorConversationPersistence({
     },
     [application, publishHistory],
   );
+  const remove = useCallback(
+    async (conversationId: string, onDeleted: () => void) => {
+      await application.delete(conversationId, {
+        onDeleted: () => {
+          queryClient.setQueryData<Conversation[]>(
+            conversationQueryKeys.all,
+            (current) =>
+              current?.filter(
+                (conversation) => conversation.id !== conversationId,
+              ),
+          );
+          onDeleted();
+        },
+      });
+    },
+    [application, queryClient],
+  );
 
   return useMemo(
     () => ({
@@ -98,6 +116,7 @@ export function useEditorConversationPersistence({
       acceptFirstPrompt,
       completePrompt,
       rename,
+      delete: remove,
     }),
     [
       initialTasks,
@@ -105,6 +124,7 @@ export function useEditorConversationPersistence({
       acceptFirstPrompt,
       completePrompt,
       rename,
+      remove,
     ],
   );
 }

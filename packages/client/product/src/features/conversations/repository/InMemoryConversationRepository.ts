@@ -42,4 +42,8 @@ export class InMemoryConversationRepository implements ConversationRepository {
     }
     this.#conversations.set(decoded.id, cloneConversation(decoded));
   }
+
+  async delete(conversationId: string): Promise<void> {
+    this.#conversations.delete(conversationId);
+  }
 }

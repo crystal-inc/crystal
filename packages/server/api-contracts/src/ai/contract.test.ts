@@ -3,6 +3,8 @@ import {
   AgentModelSummarySchema,
   CompleteConversationTurnInputSchema,
   CompleteConversationTurnResultSchema,
+  DeleteConversationSessionInputSchema,
+  DeleteConversationSessionResultSchema,
 } from './contract'
 
 describe('public agent model summary', () => {
@@ -82,4 +84,38 @@ describe('provider-neutral conversation turn contract', () => {
       continuationReference: 'opaque-reference',
     })
   })
+})
+
+describe('provider-neutral conversation deletion contract', () => {
+  it('routes only the persisted model, workspace, and opaque continuation', () => {
+    expect(DeleteConversationSessionInputSchema.parse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+    })
+    expect(DeleteConversationSessionInputSchema.safeParse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      provider: 'openai',
+      threadId: 'provider-thread',
+    }).success).toBe(false)
+  })
+
+  it.each(['deleted', 'unsupported', 'temporarily-unavailable'] as const)(
+    'returns the sanitized %s outcome without provider metadata',
+    (kind) => {
+      expect(DeleteConversationSessionResultSchema.parse({ kind })).toEqual({
+        kind,
+      })
+      expect(DeleteConversationSessionResultSchema.safeParse({
+        kind,
+        provider: 'openai',
+      }).success).toBe(false)
+    },
+  )
 })

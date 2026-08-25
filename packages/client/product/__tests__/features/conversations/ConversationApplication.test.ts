@@ -202,6 +202,177 @@ describe.each([
 );
 
 describe('durable conversation runtime lifecycle', () => {
+  it('removes the local projection before routing exact provider-neutral cleanup data', async () => {
+    const databaseName = `crystal-conversation-delete-${crypto.randomUUID()}`;
+    const repository = new IndexedDbConversationRepository({ databaseName });
+    await repository.create({
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'Delete me',
+      selectedModel: 'model-1',
+      createdAt: 10,
+      lastActivityAt: 20,
+      lifecycle: 'active',
+      continuationReference: 'opaque-reference',
+      turns: [],
+    });
+    let releaseCleanup!: () => void;
+    const cleanupPending = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    const deleteSession = vi.fn<NonNullable<ConversationRuntime['deleteSession']>>(
+      async () => {
+        await cleanupPending;
+        return { kind: 'deleted' };
+      },
+    );
+    const onDeleted = vi.fn();
+    const application = createConversationApplication(repository, {
+      runtime: {
+        completeTurn: async () => ({
+          kind: 'failed',
+          continuationReference: null,
+        }),
+        deleteSession,
+      },
+    });
+
+    const deletion = application.delete('conversation-1', { onDeleted });
+
+    await vi.waitFor(() => expect(deleteSession).toHaveBeenCalledOnce());
+    await expect(
+      new IndexedDbConversationRepository({ databaseName }).read(
+        'conversation-1',
+      ),
+    ).resolves.toBeNull();
+    expect(onDeleted).toHaveBeenCalledOnce();
+    expect(deleteSession).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+    });
+
+    releaseCleanup();
+    await expect(deletion).resolves.toEqual({ kind: 'deleted' });
+  });
+
+  it('keeps local deletion successful when scoped native cleanup is unavailable', async () => {
+    const repository = new InMemoryConversationRepository([
+      {
+        version: 1,
+        id: 'conversation-1',
+        workspaceId: 'workspace-1',
+        title: 'Delete me',
+        selectedModel: 'model-1',
+        createdAt: 10,
+        lastActivityAt: 20,
+        lifecycle: 'active',
+        continuationReference: 'opaque-reference',
+        turns: [],
+      },
+    ]);
+    const application = createConversationApplication(repository, {
+      runtime: {
+        completeTurn: async () => ({
+          kind: 'failed',
+          continuationReference: null,
+        }),
+        async deleteSession() {
+          throw new Error('private auth detail');
+        },
+      },
+    });
+
+    await expect(application.delete('conversation-1')).resolves.toEqual({
+      kind: 'temporarily-unavailable',
+    });
+    await expect(application.read('conversation-1')).resolves.toBeNull();
+  });
+
+  it('never invents a native deletion target when no continuation was persisted', async () => {
+    const repository = new InMemoryConversationRepository([
+      {
+        version: 1,
+        id: 'conversation-1',
+        workspaceId: 'workspace-1',
+        title: 'Pending chat',
+        selectedModel: 'model-1',
+        createdAt: 10,
+        lastActivityAt: 20,
+        lifecycle: 'active',
+        continuationReference: null,
+        turns: [],
+      },
+    ]);
+    const deleteSession = vi.fn<
+      NonNullable<ConversationRuntime['deleteSession']>
+    >();
+    const application = createConversationApplication(repository, {
+      runtime: {
+        completeTurn: async () => ({
+          kind: 'failed',
+          continuationReference: null,
+        }),
+        deleteSession,
+      },
+    });
+
+    await expect(application.delete('conversation-1')).resolves.toEqual({
+      kind: 'deleted',
+    });
+    expect(deleteSession).not.toHaveBeenCalled();
+  });
+
+  it('does not invoke native cleanup or remove UI projection when local deletion fails', async () => {
+    const conversation = {
+      version: 1 as const,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'Keep me',
+      selectedModel: 'model-1',
+      createdAt: 10,
+      lastActivityAt: 20,
+      lifecycle: 'active' as const,
+      continuationReference: 'opaque-reference',
+      turns: [],
+    };
+    const stored = new InMemoryConversationRepository([conversation]);
+    const deleteSession = vi.fn<
+      NonNullable<ConversationRuntime['deleteSession']>
+    >();
+    const onDeleted = vi.fn();
+    const application = createConversationApplication(
+      {
+        create: (value) => stored.create(value),
+        read: (id) => stored.read(id),
+        list: () => stored.list(),
+        replace: (value) => stored.replace(value),
+        delete: async () => {
+          throw new Error('local persistence failed');
+        },
+      },
+      {
+        runtime: {
+          completeTurn: async () => ({
+            kind: 'failed',
+            continuationReference: null,
+          }),
+          deleteSession,
+        },
+      },
+    );
+
+    await expect(
+      application.delete(conversation.id, { onDeleted }),
+    ).rejects.toThrow('local persistence failed');
+    expect(deleteSession).not.toHaveBeenCalled();
+    expect(onDeleted).not.toHaveBeenCalled();
+    await expect(application.read(conversation.id)).resolves.toEqual(
+      conversation,
+    );
+  });
+
   it('persists before the first call and resumes with the same opaque reference and only new input', async () => {
     const databaseName = `crystal-conversation-runtime-${crypto.randomUUID()}`;
     const repository = new IndexedDbConversationRepository({ databaseName });
@@ -359,6 +530,7 @@ describe('durable conversation runtime lifecycle', () => {
         terminalWriteAttempts += 1;
         throw new Error('terminal storage failure');
       },
+      delete: (conversationId) => stored.delete(conversationId),
     };
     let runtimeCalls = 0;
     const application = createConversationApplication(repository, {
@@ -446,6 +618,9 @@ describe('durable conversation runtime lifecycle', () => {
         },
         async replace() {
           throw new Error('unexpected replace');
+        },
+        async delete() {
+          throw new Error('unexpected delete');
         },
       },
       {

@@ -1,4 +1,9 @@
-import { useCallback, useState } from 'react';
+import {
+  useCallback,
+  useRef,
+  useState,
+  type SetStateAction,
+} from 'react';
 import { generateId } from '@repo/shared';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import {
@@ -16,7 +21,10 @@ interface AiChatTaskCollection {
   rename(taskId: string, title: string): void;
   duplicate(taskId: string): void;
   selectModel(taskId: string, model: string): void;
-  remove(taskId: string): string | null | undefined;
+  remove(
+    taskId: string,
+    onRemoved: (fallbackTaskId: string | null) => void,
+  ): Promise<boolean>;
   persistDraftPrompt(taskId: string, content: string): Promise<boolean>;
   submitConversationPrompt(taskId: string, content: string): Promise<boolean>;
   reset(): void;
@@ -30,8 +38,18 @@ export function useAiChatTasks({
   availableModels: readonly AgentModelSummary[];
   conversationPersistence?: EditorConversationPersistence;
 }): AiChatTaskCollection {
-  const [tasks, setTasks] = useState<readonly AiTask[]>(
+  const [tasks, setTasksState] = useState<readonly AiTask[]>(
     () => conversationPersistence?.initialTasks ?? [],
+  );
+  const tasksRef = useRef(tasks);
+  const setTasks = useCallback(
+    (action: SetStateAction<readonly AiTask[]>) => {
+      const next =
+        typeof action === 'function' ? action(tasksRef.current) : action;
+      tasksRef.current = next;
+      setTasksState(next);
+    },
+    [],
   );
   const [persistedTaskIds, setPersistedTaskIds] = useState<ReadonlySet<string>>(
     () => new Set(conversationPersistence?.initialTasks.map((task) => task.id)),
@@ -54,7 +72,7 @@ export function useAiChatTasks({
     if (task === null) return null;
     setTasks((current) => [task, ...current]);
     return task.id;
-  }, [availableModels]);
+  }, [availableModels, setTasks]);
 
   const rename = useCallback(
     (taskId: string, title: string) => {
@@ -72,26 +90,32 @@ export function useAiChatTasks({
       };
       void persistRename();
     },
-    [conversationPersistence, persistedTaskIds],
+    [conversationPersistence, persistedTaskIds, setTasks],
   );
 
   const duplicate = useCallback(
     (taskId: string) => {
-      const index = tasks.findIndex((task) => task.id === taskId);
-      const source = tasks[index];
-      if (index === -1 || !source) return;
-      const copy: AiTask = {
-        id: `task-${generateId()}`,
-        title: source.title,
-        selectedModel: source.selectedModel,
-        messages: source.messages.map((message) => ({
-          ...message,
-          id: `message-${generateId()}`,
-        })),
-      };
-      setTasks([...tasks.slice(0, index + 1), copy, ...tasks.slice(index + 1)]);
+      setTasks((current) => {
+        const index = current.findIndex((task) => task.id === taskId);
+        const source = current[index];
+        if (index === -1 || !source) return current;
+        const copy: AiTask = {
+          id: `task-${generateId()}`,
+          title: source.title,
+          selectedModel: source.selectedModel,
+          messages: source.messages.map((message) => ({
+            ...message,
+            id: `message-${generateId()}`,
+          })),
+        };
+        return [
+          ...current.slice(0, index + 1),
+          copy,
+          ...current.slice(index + 1),
+        ];
+      });
     },
-    [tasks],
+    [setTasks],
   );
 
   const selectModel = useCallback(
@@ -104,18 +128,39 @@ export function useAiChatTasks({
         ),
       );
     },
-    [availableModels],
+    [availableModels, setTasks],
   );
 
   const remove = useCallback(
-    (taskId: string) => {
-      const index = tasks.findIndex((task) => task.id === taskId);
-      if (index === -1) return undefined;
-      const remaining = tasks.filter((task) => task.id !== taskId);
-      setTasks(remaining);
-      return remaining[Math.min(index, remaining.length - 1)]?.id ?? null;
+    async (
+      taskId: string,
+      onRemoved: (fallbackTaskId: string | null) => void,
+    ) => {
+      const index = tasksRef.current.findIndex((task) => task.id === taskId);
+      if (index === -1) return false;
+      const removeProjection = () => {
+        const current = tasksRef.current;
+        const currentIndex = current.findIndex((task) => task.id === taskId);
+        if (currentIndex === -1) return;
+        const remaining = current.filter((task) => task.id !== taskId);
+        setTasks(remaining);
+        setPersistedTaskIds((current) => {
+          const next = new Set(current);
+          next.delete(taskId);
+          return next;
+        });
+        onRemoved(
+          remaining[Math.min(currentIndex, remaining.length - 1)]?.id ?? null,
+        );
+      };
+      if (conversationPersistence && persistedTaskIds.has(taskId)) {
+        await conversationPersistence.delete(taskId, removeProjection);
+        return true;
+      }
+      removeProjection();
+      return true;
     },
-    [tasks],
+    [conversationPersistence, persistedTaskIds, setTasks],
   );
 
   const appendMessage = useCallback(
@@ -128,7 +173,7 @@ export function useAiChatTasks({
         ),
       );
     },
-    [],
+    [setTasks],
   );
 
   const persistDraftPrompt = useCallback(
@@ -159,7 +204,13 @@ export function useAiChatTasks({
       });
       return true;
     },
-    [tasks, appendMessage, conversationPersistence, persistedTaskIds],
+    [
+      tasks,
+      appendMessage,
+      conversationPersistence,
+      persistedTaskIds,
+      setTasks,
+    ],
   );
 
   const submitConversationPrompt = useCallback(
@@ -187,13 +238,13 @@ export function useAiChatTasks({
       setPersistedTaskIds((current) => new Set(current).add(taskId));
       return true;
     },
-    [conversationPersistence, tasks],
+    [conversationPersistence, setTasks, tasks],
   );
 
   const reset = useCallback(() => {
     setTasks([]);
     setPersistedTaskIds(new Set());
-  }, []);
+  }, [setTasks]);
 
   return {
     tasks,

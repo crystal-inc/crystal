@@ -81,6 +81,13 @@ export class IndexedDbConversationRepository implements ConversationRepository {
     await transactionCompleted(transaction);
   }
 
+  async delete(conversationId: string): Promise<void> {
+    const database = await this.#database();
+    const transaction = database.transaction(CONVERSATION_STORE, 'readwrite');
+    transaction.objectStore(CONVERSATION_STORE).delete(conversationId);
+    await transactionCompleted(transaction);
+  }
+
   #database(): Promise<IDBDatabase> {
     this.#databasePromise ??= new Promise((resolve, reject) => {
       const request = indexedDB.open(this.#databaseName, DATABASE_VERSION);

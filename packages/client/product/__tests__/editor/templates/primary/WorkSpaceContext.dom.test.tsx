@@ -158,6 +158,9 @@ function PersistedHarness({
       await application.rename(conversationId, title);
       await changed();
     },
+    delete: async (conversationId, onDeleted) => {
+      await application.delete(conversationId, { onDeleted });
+    },
   };
   const value = useWorkSpaceValue({
     open,
@@ -190,6 +193,9 @@ function PersistedHarness({
         {value.tasks
           .map((task) => String(task.conversationNotices?.length ?? 0))
           .join(',')}
+      </output>
+      <output aria-label='Persisted task ids'>
+        {value.tasks.map((task) => task.id).join(',')}
       </output>
       <button type='button' onClick={value.createTask}>
         New persisted task
@@ -230,6 +236,14 @@ function PersistedHarness({
         }}
       >
         Duplicate persisted task
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (activeTask) value.removeTask(activeTask.id);
+        }}
+      >
+        Delete persisted task
       </button>
     </>
   );
@@ -358,6 +372,164 @@ describe('useWorkSpaceValue', () => {
     });
     expect(screen.getByLabelText('Persisted task title').textContent).toBe(
       'Persisted rename',
+    );
+  });
+
+  it('deletes a selected persisted conversation and selects the deterministic sibling fallback', async () => {
+    const user = userEvent.setup();
+    const first: Conversation = {
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'First',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'active',
+      continuationReference: 'first-reference',
+      turns: [],
+    };
+    const second: Conversation = {
+      ...first,
+      id: 'conversation-2',
+      title: 'Second',
+      continuationReference: 'second-reference',
+    };
+    const application = createConversationApplication(
+      new InMemoryConversationRepository([first, second]),
+    );
+    render(
+      <PersistedHarness
+        application={application}
+        initialTasks={[conversationToAiTask(first), conversationToAiTask(second)]}
+        selectedConversationId={first.id}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Delete persisted task' }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Persisted task id').textContent).toBe(
+        second.id,
+      );
+    });
+    await expect(application.read(first.id)).resolves.toBeNull();
+  });
+
+  it('keeps the persisted task selected when local deletion fails', async () => {
+    const user = userEvent.setup();
+    const conversation: Conversation = {
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'Keep me',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'active',
+      continuationReference: 'opaque-reference',
+      turns: [],
+    };
+    const stored = new InMemoryConversationRepository([conversation]);
+    const application = createConversationApplication({
+      create: (value) => stored.create(value),
+      read: (id) => stored.read(id),
+      list: () => stored.list(),
+      replace: (value) => stored.replace(value),
+      delete: async () => {
+        throw new Error('local persistence failed');
+      },
+    });
+    render(
+      <PersistedHarness
+        application={application}
+        initialTasks={[conversationToAiTask(conversation)]}
+        selectedConversationId={conversation.id}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Delete persisted task' }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Persisted task id').textContent).toBe(
+        conversation.id,
+      );
+    });
+    await expect(application.read(conversation.id)).resolves.toEqual(
+      conversation,
+    );
+  });
+
+  it('does not overwrite a task created while persisted deletion is pending', async () => {
+    const user = userEvent.setup();
+    const first: Conversation = {
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'First',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'active',
+      continuationReference: 'first-reference',
+      turns: [],
+    };
+    const second: Conversation = {
+      ...first,
+      id: 'conversation-2',
+      title: 'Second',
+      continuationReference: 'second-reference',
+    };
+    const stored = new InMemoryConversationRepository([first, second]);
+    let deletionStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      deletionStarted = resolve;
+    });
+    let releaseDeletion!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      releaseDeletion = resolve;
+    });
+    const application = createConversationApplication({
+      create: (value) => stored.create(value),
+      read: (id) => stored.read(id),
+      list: () => stored.list(),
+      replace: (value) => stored.replace(value),
+      async delete(id) {
+        deletionStarted();
+        await pending;
+        await stored.delete(id);
+      },
+    });
+    render(
+      <PersistedHarness
+        application={application}
+        initialTasks={[conversationToAiTask(first), conversationToAiTask(second)]}
+        selectedConversationId={first.id}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Delete persisted task' }),
+    );
+    await started;
+    await user.click(
+      screen.getByRole('button', { name: 'New persisted task' }),
+    );
+    const createdTaskId = screen.getByLabelText('Persisted task id').textContent!;
+
+    releaseDeletion();
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Persisted task ids').textContent).toBe(
+        `${createdTaskId},${second.id}`,
+      );
+    });
+    expect(screen.getByLabelText('Persisted task id').textContent).toBe(
+      createdTaskId,
     );
   });
 
