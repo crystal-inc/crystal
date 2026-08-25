@@ -23,11 +23,13 @@ const INITIAL_TASK: AiTask = {
   messages: [
     {
       id: 'message-user',
+      turnId: 'turn-initial',
       role: 'user',
       content: 'Make the toolbar tighter',
     },
     {
       id: 'message-assistant',
+      turnId: 'turn-initial',
       role: 'assistant',
       content: 'I adjusted the spacing.',
     },
@@ -89,6 +91,7 @@ function Harness({
         ...current.messages,
         {
           id: `message-${current.messages.length + 1}`,
+          turnId: `turn-${current.messages.length + 1}`,
           role: 'user',
           content,
         },
@@ -604,6 +607,9 @@ describe('AiChatSpace', () => {
                       content: 'I am working on the next turn.',
                     },
                   ],
+                  transcriptTurnIdByItemId: {
+                    'streamed-answer': 'turn-next',
+                  },
                 },
               },
             },
@@ -619,6 +625,147 @@ describe('AiChatSpace', () => {
     expect(
       within(transcript).getByText('I am working on the next turn.'),
     ).toBeTruthy();
+  });
+
+  it('keeps repeated equal durable messages by identity when a native echo arrives', async () => {
+    const repeatedTask: AiTask = {
+      ...INITIAL_TASK,
+      messages: [
+        {
+          id: 'durable-first',
+          turnId: 'turn-first',
+          role: 'user',
+          content: 'Repeat this',
+        },
+        {
+          id: 'durable-second',
+          turnId: 'turn-second',
+          role: 'user',
+          content: 'Repeat this',
+        },
+      ],
+    };
+    await renderWithDoc(
+      <AiChatSpace
+        task={repeatedTask}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSubmitConversationPrompt={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-repeat',
+              rootNodeId: 'root-repeat',
+              diagnostics: [],
+              nodes: {
+                'root-repeat': {
+                  id: 'root-repeat',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [
+                    {
+                      kind: 'message',
+                      id: 'streamed-second',
+                      role: 'user',
+                      content: 'Repeat this',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'streamed-second': 'turn-second',
+                  },
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      within(screen.getByRole('log', { name: 'Conversation' }))
+        .getAllByText('Repeat this')
+        .map((message) => message.getAttribute('data-transcript-item-id')),
+    ).toEqual(['durable-first', 'durable-second']);
+  });
+
+  it('keeps one canonical durable assistant message over native multipart output', async () => {
+    const completedTask: AiTask = {
+      ...INITIAL_TASK,
+      messages: [
+        {
+          id: 'durable-user',
+          turnId: 'turn-complete',
+          role: 'user',
+          content: 'Finish it',
+        },
+        {
+          id: 'durable-assistant',
+          turnId: 'turn-complete',
+          role: 'assistant',
+          content: 'First part\nSecond part',
+        },
+      ],
+    };
+    await renderWithDoc(
+      <AiChatSpace
+        task={completedTask}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSubmitConversationPrompt={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'terminal',
+            outcome: 'completed',
+            projection: {
+              runId: 'run-complete',
+              rootNodeId: 'root-complete',
+              diagnostics: [],
+              nodes: {
+                'root-complete': {
+                  id: 'root-complete',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'completed',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [
+                    {
+                      kind: 'message',
+                      id: 'streamed-part-one',
+                      role: 'assistant',
+                      content: 'First part',
+                    },
+                    {
+                      kind: 'message',
+                      id: 'streamed-part-two',
+                      role: 'assistant',
+                      content: 'Second part',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'streamed-part-one': 'turn-complete',
+                    'streamed-part-two': 'turn-complete',
+                  },
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
+      />,
+    );
+
+    const assistantMessages = screen
+      .getByRole('log', { name: 'Conversation' })
+      .querySelectorAll('[data-message-role="assistant"]');
+    expect(assistantMessages).toHaveLength(1);
+    expect(assistantMessages[0]?.getAttribute('data-transcript-item-id')).toBe(
+      'durable-assistant',
+    );
+    expect(assistantMessages[0]?.textContent).toBe('First part\nSecond part');
   });
 
   it('appends a submitted user message and clears the shared composer', async () => {

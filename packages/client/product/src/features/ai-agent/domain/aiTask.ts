@@ -2,6 +2,7 @@ import type { AgentModelSummary } from '@repo/api-contracts';
 
 export interface AiChatMessage {
   readonly id: string;
+  readonly turnId: string;
   readonly role: 'user' | 'assistant';
   readonly content: string;
 }

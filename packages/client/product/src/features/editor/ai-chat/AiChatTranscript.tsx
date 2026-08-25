@@ -38,6 +38,7 @@ export function AiChatTranscript({
               <Fragment key={item.id}>
                 <div
                 data-transcript-item-kind='message'
+                data-transcript-item-id={item.id}
                 data-message-role={item.role}
                 className={
                   item.role === 'user'
