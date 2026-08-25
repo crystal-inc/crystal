@@ -438,6 +438,7 @@ describe('durable conversation runtime lifecycle', () => {
       selectedModel: 'model-1',
       continuationReference: null,
       text: 'Design a calm onboarding flow with a concise first step.',
+      signal: expect.any(AbortSignal),
     });
     expect(first.continuationReference).toBe('opaque-session-reference');
     expect(first.turns[0]).toEqual(
@@ -488,6 +489,7 @@ describe('durable conversation runtime lifecycle', () => {
       selectedModel: 'model-1',
       continuationReference: 'opaque-session-reference',
       text: 'Make the final step even shorter.',
+      signal: expect.any(AbortSignal),
     });
     expect(calls[1]).not.toHaveProperty('messages');
     expect(resumed.turns).toHaveLength(2);
@@ -925,52 +927,163 @@ describe('durable conversation runtime lifecycle', () => {
     await first;
   });
 
-  it('orders deletion after an active turn and cleans the resulting exact continuation', async () => {
-    let releaseRuntime!: () => void;
-    const runtimePending = new Promise<void>((resolve) => {
-      releaseRuntime = resolve;
+  it('deletes immediately, aborts active work, and cleans an exact continuation observed during interruption', async () => {
+    const databaseName = `crystal-active-delete-${crypto.randomUUID()}`;
+    const repository = new IndexedDbConversationRepository({ databaseName });
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
+    });
+    let observedSignal: AbortSignal | undefined;
+    let releaseCleanup!: () => void;
+    const cleanupPending = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
     });
     const deleteSession = vi.fn<
       NonNullable<ConversationRuntime['deleteSession']>
-    >(async () => ({ kind: 'deleted' }));
+    >(async () => {
+      await cleanupPending;
+      return { kind: 'deleted' };
+    });
+    const onDeleted = vi.fn();
     const application = createConversationApplication(
-      new InMemoryConversationRepository(),
+      repository,
       {
         now: () => 100,
         generateId: () => `id-${crypto.randomUUID()}`,
         runtime: {
-          async completeTurn() {
-            await runtimePending;
-            return {
-              kind: 'completed',
-              continuationReference: 'new-provider-reference',
-              parts: [{ kind: 'text', phase: 'final', text: 'Answer' }],
-            };
+          async completeTurn(input) {
+            observedSignal = input.signal;
+            runtimeStarted();
+            return new Promise((resolve) => {
+              input.signal?.addEventListener(
+                'abort',
+                () => resolve({
+                  kind: 'interrupted',
+                  continuationReference: 'new-provider-reference',
+                }),
+                { once: true },
+              );
+            });
           },
           deleteSession,
         },
       },
     );
     const submission = application.submitPrompt(FIRST_PROMPT);
-    await vi.waitFor(async () => {
-      expect((await application.read(FIRST_PROMPT.conversationId))?.turns[0])
-        .toEqual(expect.objectContaining({ status: 'pending' }));
+    await started;
+
+    const deletion = application.delete(FIRST_PROMPT.conversationId, {
+      onDeleted,
     });
 
-    const deletion = application.delete(FIRST_PROMPT.conversationId);
-    await Promise.resolve();
-    expect(deleteSession).not.toHaveBeenCalled();
-
-    releaseRuntime();
+    await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+    expect(observedSignal?.aborted).toBe(true);
+    await expect(
+      new IndexedDbConversationRepository({ databaseName }).read(
+        FIRST_PROMPT.conversationId,
+      ),
+    ).resolves.toBeNull();
+    await vi.waitFor(() => expect(deleteSession).toHaveBeenCalledOnce());
     await expect(submission).resolves.toEqual(expect.objectContaining({
       continuationReference: 'new-provider-reference',
     }));
-    await expect(deletion).resolves.toEqual({ kind: 'deleted' });
     expect(deleteSession).toHaveBeenCalledExactlyOnceWith({
       workspaceId: FIRST_PROMPT.workspaceId,
       selectedModel: FIRST_PROMPT.selectedModel,
       continuationReference: 'new-provider-reference',
     });
+    releaseCleanup();
+    await expect(deletion).resolves.toEqual({ kind: 'deleted' });
+  });
+
+  it('never invents a first-session cleanup target when transport abort hides the native reference', async () => {
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
+    });
+    const deleteSession = vi.fn<
+      NonNullable<ConversationRuntime['deleteSession']>
+    >();
+    const application = createConversationApplication(
+      new InMemoryConversationRepository(),
+      {
+        now: () => 100,
+        generateId: () => `id-${crypto.randomUUID()}`,
+        runtime: {
+          async completeTurn(input) {
+            runtimeStarted();
+            return new Promise((_resolve, reject) => {
+              input.signal?.addEventListener(
+                'abort',
+                () => reject(new DOMException('Aborted', 'AbortError')),
+                { once: true },
+              );
+            });
+          },
+          deleteSession,
+        },
+      },
+    );
+    const submission = application.submitPrompt(FIRST_PROMPT);
+    await started;
+
+    await expect(
+      application.delete(FIRST_PROMPT.conversationId),
+    ).resolves.toEqual({ kind: 'deleted' });
+    await expect(submission).resolves.toEqual(expect.objectContaining({
+      continuationReference: null,
+    }));
+    expect(deleteSession).not.toHaveBeenCalled();
+    await expect(application.read(FIRST_PROMPT.conversationId)).resolves.toBeNull();
+  });
+
+  it('waits only for first durable acceptance when delete wins the create race', async () => {
+    const stored = new InMemoryConversationRepository();
+    let createStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      createStarted = resolve;
+    });
+    let releaseCreate!: () => void;
+    const createPending = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
+    });
+    const repository: ConversationRepository = {
+      async create(conversation) {
+        createStarted();
+        await createPending;
+        await stored.create(conversation);
+      },
+      read: (id) => stored.read(id),
+      list: () => stored.list(),
+      replace: (conversation) => stored.replace(conversation),
+      delete: (id) => stored.delete(id),
+    };
+    const application = createConversationApplication(repository, {
+      now: () => 100,
+      generateId: () => `id-${crypto.randomUUID()}`,
+      runtime: {
+        async completeTurn(input) {
+          return new Promise((_resolve, reject) => {
+            input.signal?.addEventListener(
+              'abort',
+              () => reject(new DOMException('Aborted', 'AbortError')),
+              { once: true },
+            );
+          });
+        },
+      },
+    });
+    const submission = application.submitPrompt(FIRST_PROMPT);
+    await started;
+
+    const deletion = application.delete(FIRST_PROMPT.conversationId);
+    releaseCreate();
+
+    await expect(deletion).resolves.toEqual({ kind: 'deleted' });
+    await expect(submission).resolves.toEqual(expect.objectContaining({
+      continuationReference: null,
+    }));
     await expect(application.read(FIRST_PROMPT.conversationId)).resolves.toBeNull();
   });
 

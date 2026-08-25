@@ -147,6 +147,36 @@ function DeleteHistoryHarness({ task }: { task: AiTask }) {
   );
 }
 
+function ActiveDeleteHistoryHarness({ task }: { task: AiTask }) {
+  const conversations = useConversations();
+  const persistence = useEditorConversationPersistence({
+    workspaceId: 'workspace-1',
+    initialTasks: [task, conversationToAiTask(CURRENT)],
+    selectedConversationId: task.id,
+  });
+  return (
+    <>
+      <ol aria-label='Conversation activity order'>
+        {conversations.data?.map((conversation) => (
+          <li key={conversation.id}>{conversation.title}</li>
+        ))}
+      </ol>
+      <button
+        type='button'
+        onClick={() => void persistence.completePrompt(task, 'Active prompt')}
+      >
+        Start active chat
+      </button>
+      <button
+        type='button'
+        onClick={() => void persistence.delete(task.id, () => undefined)}
+      >
+        Delete active chat
+      </button>
+    </>
+  );
+}
+
 afterEach(cleanup);
 
 describe('conversation activity UI cache', () => {
@@ -201,6 +231,80 @@ describe('conversation activity UI cache', () => {
     });
     await expect(application.read(OLDER.id)).resolves.toBeNull();
     releaseCleanup();
+  });
+
+  it('keeps active deleted history absent after the interrupted turn settles', async () => {
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
+    });
+    let releaseCleanup!: () => void;
+    const cleanupPending = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    const repository = new InMemoryConversationRepository([OLDER, CURRENT]);
+    const application = createConversationApplication(repository, {
+      now: () => 30,
+      generateId: () => crypto.randomUUID(),
+      runtime: {
+        async completeTurn(input) {
+          runtimeStarted();
+          return new Promise((resolve) => {
+            input.signal?.addEventListener(
+              'abort',
+              () => resolve({
+                kind: 'interrupted',
+                continuationReference: 'older-reference',
+              }),
+              { once: true },
+            );
+          });
+        },
+        async deleteSession() {
+          await cleanupPending;
+          return { kind: 'deleted' };
+        },
+      },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConversationProvider
+          service={{
+            application,
+            queryOptions: {
+              networkMode: 'always',
+              staleTime: Infinity,
+              refetchOnWindowFocus: false,
+              retry: false,
+            },
+          }}
+        >
+          <ActiveDeleteHistoryHarness task={conversationToAiTask(OLDER)} />
+        </ConversationProvider>
+      </QueryClientProvider>,
+    );
+    const order = await screen.findByRole('list', {
+      name: 'Conversation activity order',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Start active chat' }));
+    await started;
+    await user.click(screen.getByRole('button', { name: 'Delete active chat' }));
+
+    await waitFor(() => {
+      expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
+        .toEqual(['Current chat']);
+    });
+    await expect(application.read(OLDER.id)).resolves.toBeNull();
+    releaseCleanup();
+    await waitFor(() => {
+      expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
+        .toEqual(['Current chat']);
+    });
   });
 
   it('moves a chat on durable user acceptance before its assistant completes', async () => {

@@ -146,13 +146,19 @@ function PersistedHarness({
       await changed();
       return conversationToAiTask(accepted);
     },
-    completePrompt: async (task, text) => {
-      const completed = await application.submitPrompt({
-        conversationId: task.id,
-        workspaceId: 'workspace-1',
-        selectedModel: task.selectedModel,
-        text,
-      });
+    completePrompt: async (task, text, onAccepted) => {
+      const completed = await application.submitPrompt(
+        {
+          conversationId: task.id,
+          workspaceId: 'workspace-1',
+          selectedModel: task.selectedModel,
+          text,
+        },
+        {
+          onAccepted: (accepted) =>
+            onAccepted?.(conversationToAiTask(accepted)),
+        },
+      );
       await changed();
       return conversationToAiTask(completed);
     },
@@ -724,6 +730,78 @@ describe('useWorkSpaceValue', () => {
       expect(screen.getByLabelText('Persisted view').textContent).toBe('tokens');
     });
     await expect(application.read(conversationId)).resolves.toBeNull();
+  });
+
+  it('removes an active text chat immediately and never resurfaces it after abort', async () => {
+    const user = userEvent.setup();
+    const conversation: Conversation = {
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'Active chat',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'active',
+      continuationReference: 'exact-existing-reference',
+      turns: [],
+    };
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
+    });
+    let releaseCleanup!: () => void;
+    const cleanupPending = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    const repository = new InMemoryConversationRepository([conversation]);
+    const application = createConversationApplication(repository, {
+      now: () => 100,
+      generateId: () => crypto.randomUUID(),
+      runtime: {
+        async completeTurn(input) {
+          runtimeStarted();
+          return new Promise((resolve) => {
+            input.signal?.addEventListener(
+              'abort',
+              () => resolve({
+                kind: 'interrupted',
+                continuationReference: 'exact-existing-reference',
+              }),
+              { once: true },
+            );
+          });
+        },
+        async deleteSession() {
+          await cleanupPending;
+          return { kind: 'deleted' };
+        },
+      },
+    });
+    render(
+      <PersistedHarness
+        application={application}
+        initialTasks={[conversationToAiTask(conversation)]}
+        selectedConversationId={conversation.id}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Complete text prompt' }),
+    );
+    await started;
+    await user.click(
+      screen.getByRole('button', { name: 'Delete persisted task' }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Persisted view').textContent).toBe('tokens');
+    });
+    await expect(application.read(conversation.id)).resolves.toBeNull();
+    expect(screen.getByLabelText('Persisted task ids').textContent).toBe('');
+    releaseCleanup();
+    await Promise.resolve();
+    expect(screen.getByLabelText('Persisted task ids').textContent).toBe('');
   });
 
   it('completes text chat once and restores the assistant message after remount', async () => {

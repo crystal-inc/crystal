@@ -80,7 +80,7 @@ export function useEditorConversationPersistence({
           },
         },
       );
-      publishHistory(completed);
+      if (await application.read(completed.id)) publishHistory(completed);
       return conversationToAiTask(completed);
     },
     [application, publishHistory, workspaceId],
