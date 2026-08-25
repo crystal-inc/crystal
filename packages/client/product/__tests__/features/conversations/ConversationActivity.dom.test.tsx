@@ -123,9 +123,86 @@ function PreloadWriteHarness({ olderTask }: { olderTask: AiTask }) {
   );
 }
 
+function DeleteHistoryHarness({ task }: { task: AiTask }) {
+  const conversations = useConversations();
+  const persistence = useEditorConversationPersistence({
+    workspaceId: 'workspace-1',
+    initialTasks: [task, conversationToAiTask(CURRENT)],
+    selectedConversationId: task.id,
+  });
+  return (
+    <>
+      <ol aria-label='Conversation activity order'>
+        {conversations.data?.map((conversation) => (
+          <li key={conversation.id}>{conversation.title}</li>
+        ))}
+      </ol>
+      <button
+        type='button'
+        onClick={() => void persistence.delete(task.id, () => undefined)}
+      >
+        Delete older chat
+      </button>
+    </>
+  );
+}
+
 afterEach(cleanup);
 
 describe('conversation activity UI cache', () => {
+  it('removes deleted history after local persistence without waiting for native cleanup', async () => {
+    let releaseCleanup!: () => void;
+    const cleanupPending = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    const repository = new InMemoryConversationRepository([OLDER, CURRENT]);
+    const application = createConversationApplication(repository, {
+      runtime: {
+        completeTurn: async () => ({
+          kind: 'failed',
+          continuationReference: null,
+        }),
+        async deleteSession() {
+          await cleanupPending;
+          return { kind: 'deleted' };
+        },
+      },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ConversationProvider
+          service={{
+            application,
+            queryOptions: {
+              networkMode: 'always',
+              staleTime: Infinity,
+              refetchOnWindowFocus: false,
+              retry: false,
+            },
+          }}
+        >
+          <DeleteHistoryHarness task={conversationToAiTask(OLDER)} />
+        </ConversationProvider>
+      </QueryClientProvider>,
+    );
+    const order = await screen.findByRole('list', {
+      name: 'Conversation activity order',
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Delete older chat' }));
+
+    await waitFor(() => {
+      expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
+        .toEqual(['Current chat']);
+    });
+    await expect(application.read(OLDER.id)).resolves.toBeNull();
+    releaseCleanup();
+  });
+
   it('moves a chat on durable user acceptance before its assistant completes', async () => {
     let finishRuntime!: () => void;
     const runtimePending = new Promise<void>((resolve) => {

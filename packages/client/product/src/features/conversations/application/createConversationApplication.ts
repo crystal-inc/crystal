@@ -1,3 +1,4 @@
+import type { DeleteConversationSessionResult } from '@repo/api-contracts';
 import {
   canSubmitConversationTurn,
   CONVERSATION_RECORD_VERSION,
@@ -21,6 +22,10 @@ export interface SubmitPromptOptions {
   readonly onAccepted?: (conversation: Conversation) => void;
 }
 
+export interface DeleteConversationOptions {
+  readonly onDeleted?: () => void;
+}
+
 export interface ConversationApplication {
   acceptFirstPrompt(input: FirstPromptInput): Promise<Conversation>;
   submitPrompt(
@@ -30,6 +35,10 @@ export interface ConversationApplication {
   read(conversationId: string): Promise<Conversation | null>;
   list(): Promise<Conversation[]>;
   rename(conversationId: string, title: string): Promise<Conversation>;
+  delete(
+    conversationId: string,
+    options?: DeleteConversationOptions,
+  ): Promise<DeleteConversationSessionResult>;
 }
 
 interface ConversationApplicationDependencies {
@@ -72,6 +81,14 @@ function notifyAccepted(
     observer?.(conversation);
   } catch {
     // A UI/cache observer cannot own the already-persisted provider lifecycle.
+  }
+}
+
+function notifyDeleted(observer: DeleteConversationOptions['onDeleted']): void {
+  try {
+    observer?.();
+  } catch {
+    // UI/cache projection cannot restore a conversation already deleted locally.
   }
 }
 
@@ -312,6 +329,28 @@ export function createConversationApplication(
       };
       await repository.replace(renamed);
       return renamed;
+    },
+
+    async delete(conversationId, options) {
+      const conversation = await repository.read(conversationId);
+      if (!conversation) {
+        throw new Error(`Conversation not found: ${conversationId}`);
+      }
+      await repository.delete(conversation.id);
+      notifyDeleted(options?.onDeleted);
+      if (conversation.continuationReference === null) {
+        return { kind: 'deleted' };
+      }
+      if (!runtime?.deleteSession) return { kind: 'temporarily-unavailable' };
+      try {
+        return await runtime.deleteSession({
+          workspaceId: conversation.workspaceId,
+          selectedModel: conversation.selectedModel,
+          continuationReference: conversation.continuationReference,
+        });
+      } catch {
+        return { kind: 'temporarily-unavailable' };
+      }
     },
   };
   return application;

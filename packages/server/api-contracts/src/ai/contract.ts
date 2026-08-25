@@ -67,9 +67,33 @@ export type CompleteConversationTurnResult = z.infer<
   typeof CompleteConversationTurnResultSchema
 >
 
+export const DeleteConversationSessionInputSchema = z
+  .object({
+    workspaceId: z.string().trim().min(1).max(512),
+    selectedModel: z.string().trim().min(1).max(128),
+    continuationReference: OpaqueContinuationReferenceSchema,
+  })
+  .strict()
+
+export const DeleteConversationSessionResultSchema = z
+  .object({
+    kind: z.enum(['deleted', 'unsupported', 'temporarily-unavailable']),
+  })
+  .strict()
+
+export type DeleteConversationSessionInput = z.infer<
+  typeof DeleteConversationSessionInputSchema
+>
+export type DeleteConversationSessionResult = z.infer<
+  typeof DeleteConversationSessionResultSchema
+>
+
 export const aiContract = {
   listModels: oc.output(z.array(AgentModelSummarySchema)),
   completeConversationTurn: oc
     .input(CompleteConversationTurnInputSchema)
     .output(CompleteConversationTurnResultSchema),
+  deleteConversationSession: oc
+    .input(DeleteConversationSessionInputSchema)
+    .output(DeleteConversationSessionResultSchema),
 }

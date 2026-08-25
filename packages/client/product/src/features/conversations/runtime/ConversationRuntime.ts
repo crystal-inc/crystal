@@ -1,6 +1,8 @@
 import type {
   CompleteConversationTurnInput as RuntimeTurnInput,
   CompleteConversationTurnResult,
+  DeleteConversationSessionInput,
+  DeleteConversationSessionResult,
 } from '@repo/api-contracts';
 
 export interface CompleteConversationTurnInput extends RuntimeTurnInput {
@@ -12,4 +14,7 @@ export interface ConversationRuntime {
   completeTurn(
     input: CompleteConversationTurnInput,
   ): Promise<CompleteConversationTurnResult>;
+  deleteSession?(
+    input: DeleteConversationSessionInput,
+  ): Promise<DeleteConversationSessionResult>;
 }

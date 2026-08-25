@@ -15,6 +15,29 @@ describe('IndexedDbConversationRepository', () => {
     );
   });
 
+  it('keeps an explicitly deleted conversation absent from a fresh repository instance', async () => {
+    const databaseName = `crystal-conversation-delete-${crypto.randomUUID()}`;
+    const repository = new IndexedDbConversationRepository({ databaseName });
+    await repository.create({
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'Delete this chat',
+      selectedModel: 'model-1',
+      createdAt: 10,
+      lastActivityAt: 10,
+      lifecycle: 'active',
+      continuationReference: 'opaque-reference',
+      turns: [],
+    });
+
+    await repository.delete('conversation-1');
+
+    const reopened = new IndexedDbConversationRepository({ databaseName });
+    await expect(reopened.read('conversation-1')).resolves.toBeNull();
+    await expect(reopened.list()).resolves.toEqual([]);
+  });
+
   it('fails safely when a persisted record is malformed', async () => {
     const databaseName = `crystal-conversation-malformed-${crypto.randomUUID()}`;
     const repository = new IndexedDbConversationRepository({ databaseName });

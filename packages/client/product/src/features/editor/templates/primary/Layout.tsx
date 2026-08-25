@@ -290,9 +290,12 @@ function PrimaryEditorBody({
     resetWorkspace: workSpace.reset,
     resetPanel: workSpacePanel.actions.reset,
   });
-  const removeTask = (taskId: string) => {
-    liveDraft.cancelOwnedBy(taskId);
-    workSpace.removeTask(taskId);
+  const removeTask = async (taskId: string) => {
+    const removed = await workSpace.removeTask(taskId);
+    if (removed) {
+      liveDraft.cancelOwnedBy(taskId);
+    }
+    return removed;
   };
   const ownedWorkSpace = { ...workSpace, removeTask };
   const draft = import.meta.env.DEV ? liveDraft : undefined;

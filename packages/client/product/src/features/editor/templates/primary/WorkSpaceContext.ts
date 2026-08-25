@@ -24,7 +24,7 @@ export interface WorkSpaceValue {
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   selectTaskModel(taskId: string, model: string): void;
-  removeTask(taskId: string): void;
+  removeTask(taskId: string): Promise<boolean>;
   persistDraftPrompt(taskId: string, content: string): Promise<boolean> | boolean;
   submitConversationPrompt(
     taskId: string,
@@ -88,17 +88,17 @@ export function useWorkSpaceValue({
   }, [ensureOpen, open, toggle, view.kind]);
 
   const removeTask = useCallback(
-    (taskId: string) => {
-      const fallbackTaskId = chatTasks.remove(taskId);
-      if (fallbackTaskId === undefined) return;
-      if (view.kind !== 'chat' || view.taskId !== taskId) return;
-      setView(
-        fallbackTaskId
-          ? { kind: 'chat', taskId: fallbackTaskId }
-          : { kind: 'tokens' },
-      );
-    },
-    [chatTasks, view],
+    (taskId: string) =>
+      chatTasks.remove(taskId, (fallbackTaskId) => {
+        setView((current) =>
+          current.kind !== 'chat' || current.taskId !== taskId
+            ? current
+            : fallbackTaskId
+              ? { kind: 'chat', taskId: fallbackTaskId }
+              : { kind: 'tokens' },
+        );
+      }).catch(() => false),
+    [chatTasks],
   );
 
   const reset = useCallback(() => {

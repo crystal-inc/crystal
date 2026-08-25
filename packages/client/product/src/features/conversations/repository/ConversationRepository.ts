@@ -5,4 +5,5 @@ export interface ConversationRepository {
   read(conversationId: string): Promise<Conversation | null>;
   list(): Promise<Conversation[]>;
   replace(conversation: Conversation): Promise<void>;
+  delete(conversationId: string): Promise<void>;
 }
