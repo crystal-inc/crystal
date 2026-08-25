@@ -301,6 +301,7 @@ struct WatchdogShared {
     latest_native_generation: AtomicU64,
     active_session_generation: AtomicU64,
     unresolved_native_evidence: AtomicU64,
+    terminal_native_losses: [AtomicU64; 6],
     state: Mutex<WatchdogState>,
 }
 
@@ -313,6 +314,7 @@ impl Default for WatchdogShared {
             latest_native_generation: AtomicU64::new(0),
             active_session_generation: AtomicU64::new(0),
             unresolved_native_evidence: AtomicU64::new(0),
+            terminal_native_losses: std::array::from_fn(|_| AtomicU64::new(0)),
             state: Mutex::new(WatchdogState::default()),
         }
     }
@@ -344,6 +346,7 @@ impl NativeTraceControl {
                 latest_native_generation: AtomicU64::new(0),
                 active_session_generation: AtomicU64::new(0),
                 unresolved_native_evidence: AtomicU64::new(0),
+                terminal_native_losses: std::array::from_fn(|_| AtomicU64::new(0)),
                 state: Mutex::new(WatchdogState::default()),
             }),
         }
@@ -400,6 +403,9 @@ impl NativeTraceControl {
             None => {}
         }
         state.loss_exhaustion_reported = false;
+        for counter in &self.watchdog.terminal_native_losses {
+            counter.store(0, Ordering::Release);
+        }
         self.watchdog
             .latest_native_generation
             .store(0, Ordering::Release);
@@ -587,6 +593,26 @@ impl NativeTraceControl {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.stop_watchdog_locked(&mut state, session_generation)
+    }
+
+    pub fn losses_for_stop(&self) -> Vec<(u16, u64, u64)> {
+        [
+            TRACE_LOSS_SOURCE_NATIVE_RECORDER,
+            TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+            TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW,
+        ]
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, source_id)| {
+            let count = self.watchdog.terminal_native_losses[index * 2].load(Ordering::Acquire);
+            (count != 0).then(|| {
+                let reported = self.watchdog.terminal_native_losses[index * 2 + 1]
+                    .load(Ordering::Acquire)
+                    .min(count);
+                (source_id, count, reported)
+            })
+        })
+        .collect()
     }
 
     fn stop_watchdog_locked(
@@ -1400,7 +1426,9 @@ impl NativeTraceRuntime {
         self.recorder.losses_for_stop()
     }
     pub fn count_causal_overflow(&mut self, count: u64) {
+        let session_generation = self.begin_session_mutation();
         self.recorder.record_causal_overflow(count);
+        self.finish_session_mutation(session_generation);
     }
     pub fn loss_journal_allocation_seam(&self) -> NativeLossJournalAllocationSeam {
         self.recorder.loss_journal_allocation_seam()
@@ -1423,7 +1451,7 @@ impl NativeTraceRuntime {
         self.force_next_encode_error = true;
     }
 
-    fn begin_session_mutation(&self) -> u64 {
+    fn begin_session_mutation(&mut self) -> u64 {
         let generation = self
             .control
             .watchdog
@@ -1469,7 +1497,7 @@ impl NativeTraceRuntime {
         0
     }
 
-    fn finish_session_mutation(&self, generation: u64) {
+    fn finish_session_mutation(&mut self, generation: u64) {
         if generation == 0 {
             return;
         }
@@ -1480,6 +1508,12 @@ impl NativeTraceRuntime {
             .load(Ordering::Acquire);
         if observed & NATIVE_EVIDENCE_GENERATION_MASK != generation {
             return;
+        }
+        for (index, (_, count, reported)) in self.recorder.terminal_losses().into_iter().enumerate()
+        {
+            self.control.watchdog.terminal_native_losses[index * 2].store(count, Ordering::Release);
+            self.control.watchdog.terminal_native_losses[index * 2 + 1]
+                .store(reported.min(count), Ordering::Release);
         }
         let unresolved = if self.recorder.retained_len() != 0 || self.recorder.has_unresolved_loss()
         {

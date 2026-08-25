@@ -10,12 +10,26 @@ import {
   decodeTraceSiteId,
   type CanvasTraceRecorder,
   type CausalContextStore,
+  type TraceLossSummaryV2,
   type TraceRecordInput,
 } from '@repo/renderer/render-core/trace';
 
-interface NativeProfileRecordingError {
+interface NativeProfileRecordingErrorPayload {
   code?: unknown;
   message?: unknown;
+  persistenceHealth?: unknown;
+}
+
+class NativeProfileRecordingError extends Error {
+  override readonly name = 'NativeProfileRecordingError';
+
+  constructor(
+    readonly code: unknown,
+    message: string,
+    readonly persistenceHealth: unknown,
+  ) {
+    super(message);
+  }
 }
 
 function isTerminalErrorCode(
@@ -24,15 +38,17 @@ function isTerminalErrorCode(
   return code === 'stale-session' || code === 'no-active-session';
 }
 
-function errorPayload(error: unknown): NativeProfileRecordingError | null {
+function errorPayload(
+  error: unknown,
+): NativeProfileRecordingErrorPayload | null {
   if (typeof error === 'object' && error !== null) {
-    return error as NativeProfileRecordingError;
+    return error as NativeProfileRecordingErrorPayload;
   }
   if (typeof error !== 'string') return null;
   try {
     const parsed: unknown = JSON.parse(error);
     return typeof parsed === 'object' && parsed !== null
-      ? (parsed as NativeProfileRecordingError)
+      ? (parsed as NativeProfileRecordingErrorPayload)
       : null;
   } catch {
     return null;
@@ -48,7 +64,11 @@ function mappedInvokeError(error: unknown): unknown {
     );
   }
   if (typeof payload?.message === 'string') {
-    return new Error(payload.message);
+    return new NativeProfileRecordingError(
+      payload.code,
+      payload.message,
+      payload.persistenceHealth,
+    );
   }
   return error;
 }
@@ -89,6 +109,10 @@ interface AppendHead {
   readonly sessionId: string;
   readonly ndjson: string;
   readonly acknowledge: () => void;
+}
+
+interface NativeTraceStopResult {
+  readonly losses: readonly TraceLossSummaryV2[];
 }
 
 type TraceNumericContext = Readonly<{
@@ -166,6 +190,7 @@ export function createNativeProfileRecordingHost(
   let finalTraceRetry: TraceRetryChunk | null = null;
   let traceFrozen = false;
   let nativeStartAttemptedSessionId: string | null = null;
+  let nativeStopLosses: readonly TraceLossSummaryV2[] = [];
 
   const sameAppend = (left: AppendHead, right: AppendHead): boolean =>
     left.sessionId === right.sessionId && left.ndjson === right.ndjson;
@@ -319,11 +344,25 @@ export function createNativeProfileRecordingHost(
     async append(sessionId, ndjson) {
       await serializedAppend(sessionId, ndjson);
     },
-    finish(sessionId, stop) {
-      return serializedFinish<string>(sessionId, stop);
+    async finish(sessionId, stop) {
+      const terminalStop =
+        nativeStopLosses.length === 0
+          ? stop
+          : {
+              ...stop,
+              losses: [
+                ...((stop as { losses?: readonly TraceLossSummaryV2[] })
+                  .losses ?? []),
+                ...nativeStopLosses,
+              ],
+            };
+      const path = await serializedFinish<string>(sessionId, terminalStop);
+      nativeStopLosses = [];
+      return path;
     },
     async startTrace(sessionId, context) {
       nativeStartAttemptedSessionId = null;
+      nativeStopLosses = [];
       try {
         if (trace) {
           trace.recorder.startLight({ sessionId });
@@ -397,9 +436,13 @@ export function createNativeProfileRecordingHost(
         await flushTrace(sessionId);
       }
       if (nativeStartAttemptedSessionId === sessionId) {
-        await invokeProfileCommand<void>(invokeFn, 'profile_trace_stop', {
-          sessionId,
-        });
+        const stopped =
+          await invokeProfileCommand<NativeTraceStopResult | void>(
+            invokeFn,
+            'profile_trace_stop',
+            { sessionId },
+          );
+        nativeStopLosses = stopped?.losses ?? [];
       }
       if (trace && traceSessionId === sessionId) {
         traceSessionId = null;

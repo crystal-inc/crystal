@@ -301,6 +301,18 @@ impl NativeLossJournal {
         self.ledger.losses_for_stop()
     }
 
+    fn terminal_losses(&self) -> [(u16, u64, u64); 3] {
+        [
+            TRACE_LOSS_SOURCE_NATIVE_RECORDER,
+            TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+            TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW,
+        ]
+        .map(|source_id| {
+            let (count, reported) = self.ledger.totals(source_id);
+            (source_id, count, reported)
+        })
+    }
+
     fn record_causal_overflow(&mut self, count: u64) {
         self.ledger.record(TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, count);
     }
@@ -773,6 +785,9 @@ impl NativeTraceRecorder {
     }
     pub fn losses_for_stop(&mut self) -> Vec<(u16, u64, u64)> {
         self.loss_journal.losses_for_stop()
+    }
+    pub(crate) fn terminal_losses(&self) -> [(u16, u64, u64); 3] {
+        self.loss_journal.terminal_losses()
     }
     pub fn allocation_seam(&self) -> RecorderAllocationSeam {
         RecorderAllocationSeam {
