@@ -146,6 +146,11 @@
 import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
 import {
+  getInputLatencyProbe,
+  type InputLatencyProbe,
+  type InputLatencySample,
+} from '@repo/renderer/render-core/latency';
+import {
   decodeTraceMetricId,
   decodeTraceScopeId,
   decodeTraceSiteId,
@@ -165,6 +170,7 @@ import {
 } from './render-core/NativeReadCache';
 import {
   decodeNativeBytes,
+  decodeFrameCommitReply,
   encodeFrame,
   f32Body,
   FRAME_ERROR_STATUSES,
@@ -188,6 +194,10 @@ export interface TauriHostOptions {
   traceRecorder?: CanvasTraceRecorder;
   /** Development-only synchronous causal envelope stack. */
   causalContexts?: CausalContextStore;
+  /** Exact input lifecycle resolved by native post-present acknowledgements. */
+  inputLatencyProbe?: InputLatencyProbe;
+  /** Receives terminal samples that resolve outside the shell's frame tick. */
+  onInputLatencySamples?: (samples: readonly InputLatencySample[]) => void;
 }
 
 function toWireRef(ref: TraceRef): TraceRefV2 {
@@ -252,13 +262,28 @@ function coalesceKey(cmd: string): string | null {
 export function createTauriRenderCoreHost(
   opts: TauriHostOptions,
 ): NativeRenderCoreHost {
-  const { invoke, onReady, onHostDead, traceRecorder, causalContexts } = opts;
+  const {
+    invoke,
+    onReady,
+    onHostDead,
+    traceRecorder,
+    causalContexts,
+    inputLatencyProbe,
+    onInputLatencySamples,
+  } = opts;
   const activeTrace =
     import.meta.env.DEV &&
     traceRecorder !== undefined &&
     causalContexts !== undefined
       ? { recorder: traceRecorder, contexts: causalContexts }
       : null;
+  inputLatencyProbe?.setPresentedFrameSupported(activeTrace !== null);
+  const activeLatencyProbe = (): InputLatencyProbe | null =>
+    inputLatencyProbe ?? getInputLatencyProbe();
+
+  const publishLatency = (samples: readonly InputLatencySample[]): void => {
+    if (samples.length > 0) onInputLatencySamples?.(samples);
+  };
 
   let dead = false;
   let disposed = false;
@@ -368,16 +393,27 @@ export function createTauriRenderCoreHost(
    * canvas) sends nothing rather than an empty round-trip.
    */
   function flushFrame(): void {
+    const probe = activeLatencyProbe();
+    probe?.setPresentedFrameSupported(activeTrace !== null);
+    const visualIdentity = probe?.latestPendingIdentity() ?? null;
     if (dead || frameRecords.length === 0) {
       // Nothing to send, but any buffered delta promise must still settle.
       if (pendingFrameDeltas.length > 0) abandonFrame(0);
+      if (visualIdentity) {
+        publishLatency(probe?.onCommit(visualIdentity, false) ?? []);
+      }
       return;
     }
     const frameKey = frameRecords.every((record) => record.tag === FRAME_RECORD.SET_VIEWPORT)
       ? 'frame_commit:viewport'
       : null;
     const committed = activeTrace !== null
-      ? activeTrace.contexts.commit(activeTrace.recorder)
+      ? visualIdentity === null
+        ? activeTrace.contexts.commit(activeTrace.recorder)
+        : activeTrace.contexts.commitVisual(
+            activeTrace.recorder,
+            visualIdentity,
+          )
       : null;
     const encoded = encodeFrame(
       frameRecords,
@@ -427,7 +463,8 @@ export function createTauriRenderCoreHost(
         // Frame-decoder failures are terminal protocol skew/corruption, not delta
         // rejections. Resolving them as a delta status would make the engine
         // retry BULK forever against a decoder that cannot read the envelope.
-        const status = frameReplyStatus(r);
+        const reply = decodeFrameCommitReply(r);
+        const status = reply?.status ?? frameReplyStatus(r);
         if (status === null) {
           latchDead(`frame_commit: invalid frame reply ${String(r)}`);
           for (const resolve of resolvers) resolve(0);
@@ -437,6 +474,24 @@ export function createTauriRenderCoreHost(
           latchDead(`frame_commit: frame protocol status ${status}`);
           for (const resolve of resolvers) resolve(0);
           return;
+        }
+        if (visualIdentity !== null) {
+          if (reply?.outcome === 'presented' && reply.presented) {
+            if (
+              reply.presented.inputSeq !== visualIdentity.inputSeq ||
+              reply.presented.sceneRevision !== visualIdentity.sceneRevision ||
+              reply.presented.viewportRevision !== visualIdentity.viewportRevision
+            ) {
+              publishLatency(probe?.onSuperseded(visualIdentity) ?? []);
+            }
+            publishLatency(probe?.onPresentedFrame(reply.presented) ?? []);
+          } else if (reply?.outcome === 'superseded') {
+            publishLatency(probe?.onSuperseded(visualIdentity) ?? []);
+          } else if (reply?.outcome === 'unpainted') {
+            publishLatency(probe?.onCommit(visualIdentity, false) ?? []);
+          } else if (reply?.outcome === 'unsupported') {
+            publishLatency(probe?.onUnsupported(visualIdentity) ?? []);
+          }
         }
         // Otherwise the reply is the frame's delta status: the FIRST rejecting
         // code, else 0 (the Rust decoder's contract). Every delta buffered into

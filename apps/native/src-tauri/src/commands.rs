@@ -439,12 +439,15 @@ fn with_host<T>(
 /// else 0), so the blocking round-trip runs on the blocking pool rather than
 /// stalling Tauri's main thread.
 #[tauri::command]
-pub async fn frame_commit(state: State<'_, AppState>, request: Request<'_>) -> Result<i32, String> {
+pub async fn frame_commit(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<Vec<u8>, String> {
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
     let host = clone_host(state.inner())?;
     tauri::async_runtime::spawn_blocking(move || {
-        host.frame_commit(bytes)
+        host.frame_commit_presented(bytes)
             .map_err(|_| "host dead".to_string())
     })
     .await

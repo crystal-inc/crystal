@@ -17,6 +17,47 @@ import type { InputGesture } from './inputLatency';
 import type { InputLatencyProbe } from './InputLatencyProbe';
 
 let active: InputLatencyProbe | null = null;
+const identityState = new WeakMap<
+  InputLatencyProbe,
+  {
+    inputSeq: number;
+    viewportRevision: number;
+    viewport: { x: number; y: number; scale: number } | null;
+  }
+>();
+
+export interface InputVisualState {
+  readonly sceneRevision: number;
+  readonly viewport: { readonly x: number; readonly y: number; readonly scale: number };
+}
+
+function nextVisualIdentity(
+  probe: InputLatencyProbe,
+  visual: InputVisualState,
+) {
+  const state = identityState.get(probe) ?? {
+    inputSeq: 0,
+    viewportRevision: 0,
+    viewport: null,
+  };
+  state.inputSeq += 1;
+  const viewport = visual.viewport;
+  if (
+    state.viewport === null ||
+    state.viewport.x !== viewport.x ||
+    state.viewport.y !== viewport.y ||
+    state.viewport.scale !== viewport.scale
+  ) {
+    state.viewportRevision += 1;
+    state.viewport = { ...viewport };
+  }
+  identityState.set(probe, state);
+  return {
+    inputSeq: state.inputSeq,
+    sceneRevision: visual.sceneRevision,
+    viewportRevision: state.viewportRevision,
+  };
+}
 
 /**
  * Install the probe every input path reports to. Returns a disposer that
@@ -50,15 +91,17 @@ export function markInputLatency(
   gesture: InputGesture | null,
   event: { timeStamp: number; clientX: number; clientY: number },
   canvas: HTMLCanvasElement,
+  visual: InputVisualState,
 ): void {
   const probe = active;
   if (!probe || !probe.isEnabled()) return;
   probe.markInput(
-    gesture,
+    gesture === null ? null : nextVisualIdentity(probe, visual),
     inputTimestamp(event.timeStamp),
     event.clientX,
     event.clientY,
     canvas,
+    gesture ?? undefined,
   );
 }
 

@@ -6,9 +6,10 @@ use skia_safe::gpu::DirectContext;
 
 use crate::export::pdf::{PdfExportError, PdfExportFailure};
 use crate::render::{Clock, FrameType, InstantClock, RenderState};
+use crate::trace::generated_schema_v2::CompactFrameContextV2;
 #[cfg(debug_assertions)]
 use crate::trace::generated_schema_v2::{
-    CompactFrameContextV2, TRACE_ACTION_DROP, TRACE_ACTION_PRESENT, TRACE_ACTION_PROCESS,
+    TRACE_ACTION_DROP, TRACE_ACTION_PRESENT, TRACE_ACTION_PROCESS,
     TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
     TRACE_REASON_BROKEN_CAUSAL_LINEAGE, TRACE_REASON_MANUAL, TRACE_REASON_RECORDS_DROPPED,
     TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY,
@@ -18,6 +19,9 @@ use crate::trace::generated_schema_v2::{
 };
 #[cfg(debug_assertions)]
 use crate::trace::{NativeTraceRuntime, NumericSample, TraceBatch, TraceRecord, TraceRef};
+use crate::trace::{
+    FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity,
+};
 
 use super::export_replies::ExportReplies;
 use super::frame_commit;
@@ -27,11 +31,110 @@ use super::host::{
     RenderSettleEvidence, RenderSettleStatus, ResizeFn,
 };
 use super::gpu_metrics::{GpuRecorder, NATIVE_GPU_METRICS_BYTES};
-use super::messages::{Msg, PdfExportOutcome};
+use super::messages::{Msg, PdfExportOutcome, Reply};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
+const MAX_SAFE_FRAME_ID: u64 = 9_007_199_254_740_991;
+
+struct PendingPresentation {
+    reply: Reply<FrameCommitReply>,
+    status: i32,
+    input_seq: u64,
+    scene_revision: u64,
+    viewport_revision: u64,
+}
+
+struct PendingPresentations {
+    pending: Option<PendingPresentation>,
+    next_frame_id: u64,
+}
+
+impl Default for PendingPresentations {
+    fn default() -> Self {
+        Self {
+            pending: None,
+            next_frame_id: 1,
+        }
+    }
+}
+
+impl PendingPresentations {
+    fn accept(
+        &mut self,
+        reply: Reply<FrameCommitReply>,
+        status: i32,
+        context: Option<&CompactFrameContextV2>,
+        has_visual_work: bool,
+    ) {
+        if !has_visual_work {
+            let _ = reply.send(FrameCommitReply::terminal(
+                status,
+                FrameCommitOutcome::Unpainted,
+            ));
+            return;
+        }
+        let Some(context) = context else {
+            let _ = reply.send(FrameCommitReply::terminal(
+                status,
+                FrameCommitOutcome::Unsupported,
+            ));
+            return;
+        };
+        let (Some(input_seq), Some(scene_revision), Some(viewport_revision)) = (
+            context.input_seq,
+            context.scene_revision,
+            context.viewport_revision,
+        ) else {
+            let _ = reply.send(FrameCommitReply::terminal(
+                status,
+                FrameCommitOutcome::Unsupported,
+            ));
+            return;
+        };
+        if let Some(previous) = self.pending.replace(PendingPresentation {
+            reply,
+            status,
+            input_seq,
+            scene_revision,
+            viewport_revision,
+        }) {
+            let _ = previous.reply.send(FrameCommitReply::terminal(
+                previous.status,
+                FrameCommitOutcome::Superseded,
+            ));
+        }
+    }
+
+    fn presented(&mut self, presented_at_ms: f64) {
+        let frame_id = self.next_frame_id;
+        if frame_id <= MAX_SAFE_FRAME_ID {
+            self.next_frame_id += 1;
+        }
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        if frame_id > MAX_SAFE_FRAME_ID {
+            let _ = pending.reply.send(FrameCommitReply::terminal(
+                pending.status,
+                FrameCommitOutcome::Unsupported,
+            ));
+            return;
+        }
+        let _ = pending.reply.send(FrameCommitReply {
+            status: pending.status,
+            outcome: FrameCommitOutcome::Presented,
+            presented: Some(PresentedVisualIdentity {
+                frame_id,
+                input_seq: pending.input_seq,
+                scene_revision: pending.scene_revision,
+                viewport_revision: pending.viewport_revision,
+                presented_at_ms,
+            }),
+        });
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReceiveStrategy {
@@ -223,11 +326,15 @@ impl RenderTraceState {
     }
 
     fn presented(&mut self, duration_us: u32, frame_type: FrameType) {
+        let native_frame_id = self.next_native_frame_id;
+        if native_frame_id <= TRACE_V2_MAX_JSON_SAFE_INTEGER {
+            self.next_native_frame_id += 1;
+        }
         if !self.contributors.has_pending() {
             return;
         }
         let context = self.context.clone();
-        if self.next_native_frame_id > TRACE_V2_MAX_JSON_SAFE_INTEGER {
+        if native_frame_id > TRACE_V2_MAX_JSON_SAFE_INTEGER {
             if self.contributors.unknown > 0 {
                 self.record_broken_lineage(0, self.contributors.unknown);
             }
@@ -238,8 +345,6 @@ impl RenderTraceState {
             }
             return;
         }
-        let native_frame_id = self.next_native_frame_id;
-        self.next_native_frame_id += 1;
 
         let mut summary = TraceRecord::new(
             TRACE_RECORD_KIND_FRAME_SUMMARY,
@@ -449,6 +554,7 @@ fn present_one_frame(
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
+    presentations: Option<&mut PendingPresentations>,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> Option<FrameType> {
     let started_ms = clock.now_ms();
@@ -469,6 +575,9 @@ fn present_one_frame(
     target.end_frame(ctx);
     let presented_ms = clock.now_ms();
     recorder.presented(presented_ms);
+    if let Some(presentations) = presentations {
+        presentations.presented(presented_ms);
+    }
     gpu.record(target.drain_gpu_timing(), recorder.snapshot().presented_frames);
     #[cfg(debug_assertions)]
     if let Some(trace) = trace {
@@ -497,6 +606,7 @@ pub(crate) fn run_thread(
     let mut dirty = false;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
+    let mut presentations = PendingPresentations::default();
     #[cfg(debug_assertions)]
     let mut trace = trace.map(RenderTraceState::new);
 
@@ -545,6 +655,7 @@ pub(crate) fn run_thread(
                     &clock,
                     &mut present,
                     &mut gpu,
+                    Some(&mut presentations),
                     &control,
                     render_drive,
                     #[cfg(debug_assertions)]
@@ -577,6 +688,7 @@ pub(crate) fn run_thread(
                         &clock,
                         &mut present,
                         &mut gpu,
+                        Some(&mut presentations),
                         #[cfg(debug_assertions)]
                         trace.as_mut(),
                     )
@@ -592,6 +704,7 @@ pub(crate) fn run_thread(
                     &clock,
                     &present,
                     &mut gpu,
+                    &mut presentations,
                     #[cfg(debug_assertions)]
                     trace.as_mut(),
                 ) {
@@ -610,6 +723,7 @@ pub(crate) fn run_thread(
                         &clock,
                         &mut present,
                         &mut gpu,
+                        Some(&mut presentations),
                         #[cfg(debug_assertions)]
                         trace.as_mut(),
                     ) {
@@ -690,6 +804,7 @@ pub(crate) fn render_until_full(
         clock,
         recorder,
         gpu,
+        None,
         #[cfg(debug_assertions)]
         None,
     )
@@ -704,6 +819,7 @@ fn render_until_full_internal(
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
+    mut presentations: Option<&mut PendingPresentations>,
     #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
 ) -> bool {
     loop {
@@ -715,6 +831,7 @@ fn render_until_full_internal(
             clock,
             recorder,
             gpu,
+            presentations.as_deref_mut(),
             #[cfg(debug_assertions)]
             trace.as_deref_mut(),
         ) else {
@@ -736,6 +853,7 @@ fn handle(
     clock: &InstantClock,
     present: &PresentRecorder,
     gpu: &mut GpuRecorder,
+    presentations: &mut PendingPresentations,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
 ) -> bool {
     match message {
@@ -754,6 +872,29 @@ fn handle(
             }
             let _ = reply.send(status);
             true
+        }
+        Msg::FrameCommitPresented {
+            buf,
+            context,
+            has_visual_work,
+            reply,
+        } => {
+            let status = frame_commit::apply_validated_frame(state, &buf);
+            #[cfg(debug_assertions)]
+            if status > frame_commit::FRAME_ERR_MAGIC {
+                if let Some(trace) = trace {
+                    trace.observe_commit(context.clone());
+                }
+            }
+            if status <= frame_commit::FRAME_ERR_MAGIC {
+                let _ = reply.send(FrameCommitReply::terminal(
+                    status,
+                    FrameCommitOutcome::StatusOnly,
+                ));
+                return false;
+            }
+            presentations.accept(reply, status, context.as_ref(), has_visual_work);
+            has_visual_work
         }
         #[cfg(all(debug_assertions, feature = "test-seams"))]
         Msg::FrameCommitBurst { frames, reply } => {
@@ -1067,6 +1208,7 @@ fn wait_explicit_until_full(
     clock: &InstantClock,
     recorder: &mut PresentRecorder,
     gpu: &mut GpuRecorder,
+    mut presentations: Option<&mut PendingPresentations>,
     control: &RenderHostControl,
     render_drive: RenderDrivePolicy,
     #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
@@ -1118,6 +1260,7 @@ fn wait_explicit_until_full(
             clock,
             recorder,
             gpu,
+            presentations.as_deref_mut(),
             #[cfg(debug_assertions)]
             trace.as_deref_mut(),
         ) else {
@@ -1174,6 +1317,22 @@ mod trace_tests {
             .into_iter()
             .flat_map(|batch| batch.decode().expect("valid trace batch"))
             .collect()
+    }
+
+    #[test]
+    fn presented_reply_uses_the_actual_successful_present_sequence() {
+        let mut presentations = PendingPresentations::default();
+        presentations.presented(10.0);
+
+        let mut visual_context = context(1, 12);
+        visual_context.input_seq = Some(7);
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        presentations.accept(reply_tx, 3, Some(&visual_context), true);
+        presentations.presented(20.0);
+
+        let reply = reply_rx.recv().expect("present reply");
+        assert_eq!(reply.outcome, FrameCommitOutcome::Presented);
+        assert_eq!(reply.presented.expect("visual identity").frame_id, 2);
     }
 
     #[test]

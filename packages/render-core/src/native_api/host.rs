@@ -417,6 +417,32 @@ impl RenderHost {
         })
     }
 
+    pub fn frame_commit_presented(&self, buf: Vec<u8>) -> Result<Vec<u8>, HostDead> {
+        let decoded = match frame_commit::decode_frame(&buf) {
+            Ok(decoded) => decoded,
+            Err(code) => {
+                return Ok(crate::trace::FrameCommitReply::terminal(
+                    code,
+                    crate::trace::FrameCommitOutcome::StatusOnly,
+                )
+                .pack()
+                .to_vec())
+            }
+        };
+        #[cfg(debug_assertions)]
+        let context = decoded.context;
+        #[cfg(not(debug_assertions))]
+        let context = None;
+        let has_visual_work = decoded.records.count() > 0;
+        let reply = self.request(|reply| Msg::FrameCommitPresented {
+            buf,
+            context,
+            has_visual_work,
+            reply,
+        })?;
+        Ok(reply.pack().to_vec())
+    }
+
     #[cfg(all(debug_assertions, feature = "test-seams"))]
     pub fn frame_commit_burst_for_test(&self, frames: Vec<Vec<u8>>) -> Result<Vec<i32>, HostDead> {
         const MAX_BURST: usize = 16;

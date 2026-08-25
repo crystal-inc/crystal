@@ -32,6 +32,42 @@ import {
  */
 export type InputGesture = 'drag' | 'camera' | 'selection';
 
+/** Identity of the visual state produced by one input. */
+export interface InputVisualIdentity {
+  readonly inputSeq: number;
+  readonly sceneRevision: number;
+  readonly viewportRevision: number;
+}
+
+/** Exact visual identity acknowledged after the backend present call returns. */
+export interface PresentedVisualIdentity extends InputVisualIdentity {
+  readonly frameId: number;
+  readonly presentedAtMs: number;
+}
+
+export type InputLatencyConfirmation = 'pixel' | 'presented-frame';
+
+export interface ConfirmedInputLatency extends InputVisualIdentity {
+  readonly kind: 'confirmed';
+  readonly confirmation: InputLatencyConfirmation;
+  readonly latencyMs: number;
+  readonly frameId?: number;
+  readonly changedPoints?: number;
+  readonly sampledPoints?: number;
+  readonly gesture?: InputGesture;
+}
+
+export type UnresolvedInputLatencyKind =
+  | 'superseded'
+  | 'unpainted'
+  | 'timed-out'
+  | 'unsupported';
+
+export interface UnresolvedInputLatency extends InputVisualIdentity {
+  readonly kind: UnresolvedInputLatencyKind;
+  readonly gesture?: InputGesture;
+}
+
 /** Every {@link InputGesture}, in the order the overlay lists them. */
 export const INPUT_GESTURES: readonly InputGesture[] = Object.freeze([
   'drag',
@@ -328,7 +364,11 @@ export interface UnconfirmedLatency extends InputLatencyMark {
  * one: a reader cannot take the number without seeing what kind of number it
  * is. There is no arm of this type that carries a latency nothing confirmed.
  */
-export type InputLatencySample = PixelConfirmedLatency | UnconfirmedLatency;
+export type InputLatencySample =
+  | ConfirmedInputLatency
+  | UnresolvedInputLatency
+  | PixelConfirmedLatency
+  | UnconfirmedLatency;
 
 /** Empty, shared — a frame that resolved nothing allocates nothing. */
 export const NO_LATENCY_SAMPLES: readonly InputLatencySample[] = Object.freeze(
@@ -403,19 +443,40 @@ export function summariseInputLatency(
   let boundedTotal = 0;
 
   for (const sample of samples) {
-    probeMs += sample.probeMs;
-    if (sample.kind === 'pixel-confirmed') {
-      const bucket = confirmedByGesture.get(sample.gesture) ?? [];
+    probeMs += 'probeMs' in sample ? sample.probeMs : 0;
+    if (sample.kind === 'pixel-confirmed' || sample.kind === 'confirmed') {
+      const gesture = sample.gesture;
+      if (gesture === undefined) {
+        confirmedTotal++;
+        if (sample.latencyMs > worstMs) worstMs = sample.latencyMs;
+        continue;
+      }
+      const bucket = confirmedByGesture.get(gesture) ?? [];
       bucket.push(sample.latencyMs);
-      confirmedByGesture.set(sample.gesture, bucket);
+      confirmedByGesture.set(gesture, bucket);
       confirmedTotal++;
-      if (!sample.baselinePrecededInput) boundedTotal++;
+      if (
+        sample.kind === 'pixel-confirmed' &&
+        !sample.baselinePrecededInput
+      )
+        boundedTotal++;
       if (sample.latencyMs > worstMs) worstMs = sample.latencyMs;
       continue;
     }
-    const reasons = unconfirmedByGesture.get(sample.gesture) ?? {};
-    reasons[sample.reason] = (reasons[sample.reason] ?? 0) + 1;
-    unconfirmedByGesture.set(sample.gesture, reasons);
+    const gesture = sample.gesture;
+    if (gesture !== undefined) {
+      const reasons = unconfirmedByGesture.get(gesture) ?? {};
+      const reason: UnconfirmedReason =
+        sample.kind === 'unconfirmed'
+          ? sample.reason
+          : sample.kind === 'timed-out'
+            ? 'timeout'
+            : sample.kind === 'unsupported'
+              ? 'no-sampler'
+              : 'abandoned';
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+      unconfirmedByGesture.set(gesture, reasons);
+    }
     unconfirmedTotal++;
   }
 

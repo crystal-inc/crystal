@@ -1,5 +1,104 @@
 use super::generated_schema_v2::*;
 
+pub const FRAME_COMMIT_REPLY_MAGIC: u32 = u32::from_le_bytes(*b"NFP1");
+pub const FRAME_COMMIT_REPLY_BYTES: usize = 52;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FrameCommitOutcome {
+    StatusOnly = 0,
+    Presented = 1,
+    Superseded = 2,
+    Unpainted = 3,
+    Unsupported = 4,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PresentedVisualIdentity {
+    pub frame_id: u64,
+    pub input_seq: u64,
+    pub scene_revision: u64,
+    pub viewport_revision: u64,
+    pub presented_at_ms: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameCommitReply {
+    pub status: i32,
+    pub outcome: FrameCommitOutcome,
+    pub presented: Option<PresentedVisualIdentity>,
+}
+
+impl FrameCommitReply {
+    pub fn terminal(status: i32, outcome: FrameCommitOutcome) -> Self {
+        Self {
+            status,
+            outcome,
+            presented: None,
+        }
+    }
+
+    pub fn pack(self) -> [u8; FRAME_COMMIT_REPLY_BYTES] {
+        let mut out = [0; FRAME_COMMIT_REPLY_BYTES];
+        out[0..4].copy_from_slice(&FRAME_COMMIT_REPLY_MAGIC.to_le_bytes());
+        out[4..6].copy_from_slice(&1u16.to_le_bytes());
+        out[6] = self.outcome as u8;
+        out[8..12].copy_from_slice(&self.status.to_le_bytes());
+        if let Some(value) = self.presented {
+            out[12..20].copy_from_slice(&value.frame_id.to_le_bytes());
+            out[20..28].copy_from_slice(&value.input_seq.to_le_bytes());
+            out[28..36].copy_from_slice(&value.scene_revision.to_le_bytes());
+            out[36..44].copy_from_slice(&value.viewport_revision.to_le_bytes());
+            out[44..52].copy_from_slice(&value.presented_at_ms.to_le_bytes());
+        }
+        out
+    }
+}
+
+pub fn decode_frame_commit_reply(bytes: &[u8]) -> Option<FrameCommitReply> {
+    if bytes.len() != FRAME_COMMIT_REPLY_BYTES
+        || u32::from_le_bytes(bytes[0..4].try_into().ok()?) != FRAME_COMMIT_REPLY_MAGIC
+        || u16::from_le_bytes(bytes[4..6].try_into().ok()?) != 1
+    {
+        return None;
+    }
+    let outcome = match bytes[6] {
+        0 => FrameCommitOutcome::StatusOnly,
+        1 => FrameCommitOutcome::Presented,
+        2 => FrameCommitOutcome::Superseded,
+        3 => FrameCommitOutcome::Unpainted,
+        4 => FrameCommitOutcome::Unsupported,
+        _ => return None,
+    };
+    let status = i32::from_le_bytes(bytes[8..12].try_into().ok()?);
+    let presented = if outcome == FrameCommitOutcome::Presented {
+        let value = PresentedVisualIdentity {
+            frame_id: u64::from_le_bytes(bytes[12..20].try_into().ok()?),
+            input_seq: u64::from_le_bytes(bytes[20..28].try_into().ok()?),
+            scene_revision: u64::from_le_bytes(bytes[28..36].try_into().ok()?),
+            viewport_revision: u64::from_le_bytes(bytes[36..44].try_into().ok()?),
+            presented_at_ms: f64::from_le_bytes(bytes[44..52].try_into().ok()?),
+        };
+        if value.frame_id == 0
+            || value.input_seq == 0
+            || value.scene_revision == 0
+            || value.viewport_revision == 0
+            || !value.presented_at_ms.is_finite()
+            || value.presented_at_ms < 0.0
+        {
+            return None;
+        }
+        Some(value)
+    } else {
+        None
+    };
+    Some(FrameCommitReply {
+        status,
+        outcome,
+        presented,
+    })
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LossLedgerEntry {
     pub occurred: u64,
@@ -163,6 +262,26 @@ impl TraceRecord {
 
     pub const fn native_bytes() -> usize {
         std::mem::size_of::<Self>()
+    }
+
+    /** Exact post-present identity; incomplete or non-present records yield none. */
+    pub fn presented_visual_identity(&self) -> Option<PresentedVisualIdentity> {
+        if self.action_id != TRACE_ACTION_PRESENT
+            || self.native_frame_id == 0
+            || self.context_flags & 0x07 != 0x07
+            || self.input_seq == 0
+            || self.scene_revision == 0
+            || self.viewport_revision == 0
+        {
+            return None;
+        }
+        Some(PresentedVisualIdentity {
+            frame_id: self.native_frame_id,
+            input_seq: self.input_seq,
+            scene_revision: self.scene_revision,
+            viewport_revision: self.viewport_revision,
+            presented_at_ms: self.monotonic_ms as f64,
+        })
     }
 
     /// Validates the fixed-width representation. Recorder input may have an

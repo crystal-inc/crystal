@@ -48,8 +48,8 @@
 use std::sync::mpsc::SyncSender;
 
 use crate::export::pdf::PdfExportFailure;
-#[cfg(debug_assertions)]
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
+use crate::trace::FrameCommitReply;
 use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
 };
@@ -172,6 +172,13 @@ pub(crate) enum Msg {
         #[cfg(debug_assertions)]
         context: Option<CompactFrameContextV2>,
         reply: Reply<i32>,
+    },
+    /// Native profiler path: reply only after the corresponding present boundary.
+    FrameCommitPresented {
+        buf: Vec<u8>,
+        context: Option<CompactFrameContextV2>,
+        has_visual_work: bool,
+        reply: Reply<FrameCommitReply>,
     },
     #[cfg(all(debug_assertions, feature = "test-seams"))]
     FrameCommitBurst {

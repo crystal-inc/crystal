@@ -3,6 +3,7 @@ import {
   type TraceCommitContextInput,
 } from './CanvasTraceRecorder';
 import type { TraceRef } from './traceTypes';
+import type { InputVisualIdentity } from '../latency';
 
 declare const causalContextTokenBrand: unique symbol;
 
@@ -90,5 +91,14 @@ export class CausalContextStore {
     });
     if (commitRef === null) return null;
     return { commitRef, ...context };
+  }
+
+  /** Commit an indivisible input/scene/viewport identity into the frame wire. */
+  commitVisual(
+    recorder: CanvasTraceRecorder,
+    identity: InputVisualIdentity,
+    input: TraceCommitContextInput = {},
+  ): CommittedFrameContext | null {
+    return this.commit(recorder, { ...input, ...identity });
   }
 }
