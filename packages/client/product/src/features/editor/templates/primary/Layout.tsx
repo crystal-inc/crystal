@@ -451,12 +451,6 @@ function PrimaryEditorBody({
                               onSelectModel={(model) =>
                                 workSpace.selectTaskModel(activeTask.id, model)
                               }
-                              onPersistDraftPrompt={(content) =>
-                                workSpace.persistDraftPrompt(
-                                  activeTask.id,
-                                  content,
-                                )
-                              }
                               onSubmitConversationPrompt={(content) =>
                                 workSpace.submitConversationPrompt(
                                   activeTask.id,
@@ -464,7 +458,15 @@ function PrimaryEditorBody({
                                 )
                               }
                               agentRun={workSpace.agentRun(activeTask.id)}
-                              draft={draft}
+                              draft={
+                                draft
+                                  ? {
+                                      state: draft.state,
+                                      finish: draft.finish,
+                                      cancel: draft.cancel,
+                                    }
+                                  : undefined
+                              }
                             />
                           ) : (
                             <WorkSpaceTokens />

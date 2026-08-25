@@ -14,7 +14,6 @@ export interface AiChatSpaceProps {
   task: AiTask;
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
-  onPersistDraftPrompt(content: string): Promise<boolean> | boolean;
   onSubmitConversationPrompt(content: string): Promise<boolean> | boolean;
   readonly agentRun?: Readonly<{
     state: LiveAgentRunState;
@@ -32,9 +31,6 @@ export interface AiChatSpaceProps {
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
-    /** Pure availability preflight; it never starts provider work. */
-    canStart: boolean;
-    start(prompt: string, model: string): boolean;
     finish(): void;
     cancel(): void;
   }>;
@@ -66,7 +62,6 @@ export function AiChatSpace({
   task,
   availableModels,
   onSelectModel,
-  onPersistDraftPrompt,
   onSubmitConversationPrompt,
   agentRun,
   draft,
@@ -76,12 +71,6 @@ export function AiChatSpace({
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const draftSubmissionDisabled =
-    submitting ||
-    task.conversationCanSubmit === false ||
-    draft?.canStart === false ||
-    draft?.state.kind === 'drafting' ||
-    draft?.state.kind === 'ready';
   const projection =
     agentRun?.state.kind === 'running' ||
     agentRun?.state.kind === 'terminal' ||
@@ -103,11 +92,12 @@ export function AiChatSpace({
       )
     : [];
   const runStarted = agentRun?.state.kind === 'running';
+  const submissionDisabled =
+    submitting || task.conversationCanSubmit === false || runStarted;
   const modelSelectionDisabled =
     availableModels.length === 0 ||
     task.messages.length > 0 ||
-    draftSubmissionDisabled ||
-    runStarted;
+    submissionDisabled;
   const localMessageItems: readonly AgentTranscriptItem[] = task.messages.map(
     (message) => ({
       kind: 'message',
@@ -117,9 +107,7 @@ export function AiChatSpace({
     }),
   );
   const transcriptItems =
-    selectedNode &&
-    agentRun?.state.kind === 'failed' &&
-    selectedNode.id === projection?.rootNodeId
+    selectedNode && selectedNode.id === projection?.rootNodeId
       ? mergeMissingLocalMessages(localMessageItems, selectedNode.transcript)
       : (selectedNode?.transcript ?? localMessageItems);
 
@@ -127,11 +115,8 @@ export function AiChatSpace({
     setSubmitting(true);
     setSubmissionError(null);
     try {
-      const accepted = draft
-        ? await onPersistDraftPrompt(content)
-        : await onSubmitConversationPrompt(content);
+      const accepted = await onSubmitConversationPrompt(content);
       if (accepted === false) return;
-      if (draft && !draft.start(content, task.selectedModel)) return;
       setValue('');
       requestAnimationFrame(() => {
         bottomRef.current?.scrollIntoView?.({ block: 'end' });
@@ -256,7 +241,7 @@ export function AiChatSpace({
           value={value}
           onValueChange={setValue}
           onSubmit={handleSubmit}
-          disabled={draftSubmissionDisabled || childSelected}
+          disabled={submissionDisabled || childSelected}
           sendDisabled={runStarted}
           autoFocus
         />

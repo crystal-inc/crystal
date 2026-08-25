@@ -2,7 +2,6 @@ import {
   useCallback,
   useReducer,
   useRef,
-  useState,
   type SetStateAction,
 } from 'react';
 import { generateId } from '@repo/shared';
@@ -10,26 +9,13 @@ import type { AgentModelSummary } from '@repo/api-contracts';
 import {
   createAiTask,
   selectAiTaskModel,
-  type AiChatMessage,
   type AiTask,
 } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
-import type { AgentRunEvent } from '@repo/api-contracts';
 import {
-  createAgentRunProjector,
-  isAgentNodeTerminal,
-} from '@/features/ai-agent/agentRunProjection';
-import type {
-  AgentRunProjection,
-  LiveAgentRunState,
-} from '@/features/ai-agent/agentRunState';
-import { apiClient } from '@/shared/api/client';
-
-export interface ConversationAgentRun {
-  readonly state: LiveAgentRunState;
-  stop(nodeId: string): Promise<boolean>;
-  reset(): void;
-}
+  useConversationAgentRuns,
+  type ConversationAgentRun,
+} from './useConversationAgentRuns';
 
 interface AiChatTaskCollection {
   readonly tasks: readonly AiTask[];
@@ -42,7 +28,6 @@ interface AiChatTaskCollection {
     taskId: string,
     onRemoved: (fallbackTaskId: string | null) => void,
   ): Promise<boolean>;
-  persistDraftPrompt(taskId: string, content: string): Promise<boolean>;
   submitConversationPrompt(taskId: string, content: string): Promise<boolean>;
   agentRun(taskId: string): ConversationAgentRun;
   reset(): void;
@@ -54,13 +39,6 @@ interface PendingTaskPersistence {
 }
 
 const EMPTY_PERSISTED_TASKS: readonly AiTask[] = [];
-const IDLE_AGENT_RUN = { kind: 'idle' } as const;
-
-interface AgentRunAccumulator {
-  readonly projector: ReturnType<typeof createAgentRunProjector>;
-  settledOutcome: 'completed' | 'failed' | 'interrupted' | null;
-}
-
 interface AiChatTasksState {
   readonly tasks: readonly AiTask[];
   readonly persistedTaskIds: ReadonlySet<string>;
@@ -178,56 +156,7 @@ export function useAiChatTasks({
   const pendingPersistenceByTaskId = useRef(
     new Map<string, PendingTaskPersistence>(),
   );
-  const [agentRunStates, setAgentRunStates] = useState<
-    Readonly<Record<string, LiveAgentRunState>>
-  >({});
-  const agentRunAccumulators = useRef(new Map<string, AgentRunAccumulator>());
-
-  const beginAgentRun = useCallback((taskId: string) => {
-    agentRunAccumulators.current.delete(taskId);
-    setAgentRunStates((current) => ({
-      ...current,
-      [taskId]: { kind: 'running', projection: null },
-    }));
-  }, []);
-
-  const observeAgentRun = useCallback((taskId: string, event: AgentRunEvent) => {
-    let accumulator = agentRunAccumulators.current.get(taskId);
-    if (!accumulator) {
-      accumulator = {
-        projector: createAgentRunProjector(),
-        settledOutcome: null,
-      };
-      agentRunAccumulators.current.set(taskId, accumulator);
-    }
-    const projection = accumulator.projector.apply(event);
-    if (event.kind === 'run.terminal') {
-      accumulator.settledOutcome = event.outcome;
-    }
-    const next: LiveAgentRunState =
-      accumulator.settledOutcome !== null &&
-      projection !== null &&
-      accumulator.projector.isRecursivelyTerminal()
-        ? {
-            kind: 'terminal',
-            outcome: accumulator.settledOutcome,
-            projection,
-          }
-        : { kind: 'running', projection };
-    setAgentRunStates((current) => ({ ...current, [taskId]: next }));
-  }, []);
-
-  const failAgentRun = useCallback((taskId: string, message: string) => {
-    setAgentRunStates((current) => {
-      const state = current[taskId];
-      const projection: AgentRunProjection | null =
-        state && state.kind !== 'idle' ? state.projection : null;
-      return {
-        ...current,
-        [taskId]: { kind: 'failed', projection, message },
-      };
-    });
-  }, []);
+  const agentRuns = useConversationAgentRuns();
 
   if (taskState.observedPersistedTasks !== observedPersistedTasks) {
     dispatchTasks({ type: 'observe-persisted', tasks: observedPersistedTasks });
@@ -343,13 +272,7 @@ export function useAiChatTasks({
       const pendingPersistence = pendingPersistenceByTaskId.current.get(taskId);
       if (pendingPersistence) await pendingPersistence.local;
       const removeProjection = () => {
-        agentRunAccumulators.current.delete(taskId);
-        setAgentRunStates((current) => {
-          if (!(taskId in current)) return current;
-          const next = { ...current };
-          delete next[taskId];
-          return next;
-        });
+        agentRuns.remove(taskId);
         dispatchTasks({ type: 'remove-task', taskId });
         onRemoved(fallbackTaskId);
       };
@@ -363,66 +286,7 @@ export function useAiChatTasks({
       removeProjection();
       return true;
     },
-    [conversationPersistence, persistedTaskIds, tasks],
-  );
-
-  const appendMessage = useCallback(
-    (taskId: string, message: AiChatMessage) => {
-      setTasks((current) =>
-        current.map((task) =>
-          task.id === taskId
-            ? { ...task, messages: [...task.messages, message] }
-            : task,
-        ),
-      );
-    },
-    [setTasks],
-  );
-
-  const persistDraftPrompt = useCallback(
-    async (taskId: string, content: string) => {
-      const nextContent = content.trim();
-      const task = tasks.find((candidate) => candidate.id === taskId);
-      if (!nextContent || !task) return false;
-
-      if (conversationPersistence && !persistedTaskIds.has(taskId)) {
-        const operation = (async () => {
-          const acceptedTask =
-            await conversationPersistence.acceptFirstPrompt(
-              task,
-              nextContent,
-            );
-          setTasks((current) =>
-            current.map((candidate) =>
-              candidate.id === taskId ? acceptedTask : candidate,
-            ),
-          );
-          dispatchTasks({ type: 'mark-persisted', taskId });
-          return true;
-        })();
-        return trackPersistence(
-          taskId,
-          operation.then(() => undefined),
-          operation,
-        );
-      }
-
-      if (conversationPersistence) return false;
-      appendMessage(taskId, {
-        id: `message-${generateId()}`,
-        role: 'user',
-        content: nextContent,
-      });
-      return true;
-    },
-    [
-      tasks,
-      appendMessage,
-      conversationPersistence,
-      persistedTaskIds,
-      setTasks,
-      trackPersistence,
-    ],
+    [agentRuns, conversationPersistence, persistedTaskIds, tasks],
   );
 
   const submitConversationPrompt = useCallback(
@@ -436,7 +300,7 @@ export function useAiChatTasks({
       });
       const operation = (async () => {
         let sawTerminalEvent = false;
-        beginAgentRun(taskId);
+        agentRuns.begin(taskId);
         try {
           const completedTask = await conversationPersistence.completePrompt(
             task,
@@ -452,7 +316,7 @@ export function useAiChatTasks({
             },
             (event) => {
               if (event.kind === 'run.terminal') sawTerminalEvent = true;
-              observeAgentRun(taskId, event);
+              agentRuns.observe(taskId, event);
             },
           );
           setTasks((current) =>
@@ -461,7 +325,7 @@ export function useAiChatTasks({
             ),
           );
           if (!sawTerminalEvent) {
-            failAgentRun(
+            agentRuns.fail(
               taskId,
               'Agent run ended without a terminal lifecycle event.',
             );
@@ -470,7 +334,7 @@ export function useAiChatTasks({
           return true;
         } catch (error) {
           resolveLocal();
-          failAgentRun(
+          agentRuns.fail(
             taskId,
             error instanceof Error
               ? error.message
@@ -486,62 +350,18 @@ export function useAiChatTasks({
       );
     },
     [
-      beginAgentRun,
+      agentRuns,
       conversationPersistence,
-      failAgentRun,
-      observeAgentRun,
       setTasks,
       tasks,
       trackPersistence,
     ],
   );
 
-  const stopAgentNode = useCallback(
-    async (taskId: string, nodeId: string) => {
-      const state = agentRunStates[taskId];
-      if (state?.kind !== 'running' || state.projection === null) return false;
-      const node = state.projection.nodes[nodeId];
-      if (
-        !node ||
-        isAgentNodeTerminal(node.status) ||
-        !node.capabilities.targetedStop
-      ) {
-        return false;
-      }
-      try {
-        return await apiClient.ai.stopNode({
-          runId: state.projection.runId,
-          nodeId,
-        });
-      } catch {
-        return false;
-      }
-    },
-    [agentRunStates],
-  );
-
-  const resetAgentRun = useCallback((taskId: string) => {
-    agentRunAccumulators.current.delete(taskId);
-    setAgentRunStates((current) => {
-      const { [taskId]: _removed, ...remaining } = current;
-      return remaining;
-    });
-  }, []);
-
-  const agentRun = useCallback(
-    (taskId: string): ConversationAgentRun => ({
-      state: agentRunStates[taskId] ?? IDLE_AGENT_RUN,
-      stop: (nodeId) => stopAgentNode(taskId, nodeId),
-      reset: () => resetAgentRun(taskId),
-    }),
-    [agentRunStates, resetAgentRun, stopAgentNode],
-  );
-
   const reset = useCallback(() => {
     dispatchTasks({ type: 'reset' });
-    agentRunAccumulators.current.clear();
-    setAgentRunStates({});
-  }, []);
+    agentRuns.resetAll();
+  }, [agentRuns]);
 
   return {
     tasks,
@@ -551,9 +371,8 @@ export function useAiChatTasks({
     duplicate,
     selectModel,
     remove,
-    persistDraftPrompt,
     submitConversationPrompt,
-    agentRun,
+    agentRun: agentRuns.get,
     reset,
   };
 }

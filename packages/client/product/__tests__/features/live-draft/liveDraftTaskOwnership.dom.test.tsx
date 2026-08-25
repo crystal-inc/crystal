@@ -4,7 +4,6 @@ import {
   render,
   screen,
   waitFor,
-  within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -103,20 +102,30 @@ function Harness({
         </div>
       ))}
       {activeTask ? (
-        <AiChatSpace
-          key={activeTask.id}
-          agentRun={undefined}
-          task={activeTask}
-          availableModels={MODELS}
-          onSelectModel={(model) =>
-            workSpace.selectTaskModel(activeTask.id, model)
-          }
-          onPersistDraftPrompt={(content) =>
-            workSpace.persistDraftPrompt(activeTask.id, content)
-          }
-          onSubmitConversationPrompt={() => false}
-          draft={draft}
-        />
+        <>
+          <button
+            type='button'
+            disabled={!draft.canStart}
+            onClick={() => draft.start('Canvas request', activeTask.selectedModel)}
+          >
+            Start draft
+          </button>
+          <AiChatSpace
+            key={activeTask.id}
+            agentRun={undefined}
+            task={activeTask}
+            availableModels={MODELS}
+            onSelectModel={(model) =>
+              workSpace.selectTaskModel(activeTask.id, model)
+            }
+            onSubmitConversationPrompt={() => false}
+            draft={{
+              state: draft.state,
+              finish: draft.finish,
+              cancel: draft.cancel,
+            }}
+          />
+        </>
       ) : null}
     </>
   );
@@ -131,8 +140,7 @@ describe('live draft task ownership', () => {
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
     const taskAButton = screen.getByRole('button', { name: /^Open task-/ });
-    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Netflix');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Start draft' }));
     await waitFor(() =>
       expect(
         screen.getByRole('region', { name: 'Draft progress' }),
@@ -142,20 +150,9 @@ describe('live draft task ownership', () => {
     await user.click(screen.getByRole('button', { name: 'New task' }));
 
     expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull();
-    expect(
-      within(screen.getByRole('log', { name: 'Conversation' })).queryByText(
-        'Netflix',
-      ),
-    ).toBeNull();
-
     await user.click(taskAButton);
 
     expect(screen.getByRole('region', { name: 'Draft progress' })).toBeTruthy();
-    expect(
-      within(screen.getByRole('log', { name: 'Conversation' })).getByText(
-        'Netflix',
-      ),
-    ).toBeTruthy();
   });
 
   it('blocks another task until deleting the owner releases the shared run', async () => {
@@ -180,29 +177,25 @@ describe('live draft task ownership', () => {
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
     const deleteOwner = screen.getByRole('button', { name: /^Delete task-/ });
-    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Netflix');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Start draft' }));
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
     expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Start draft' })
+        .disabled,
     ).toBe(true);
 
     await user.click(deleteOwner);
     await waitFor(() => expect(projectionClear).toHaveBeenCalled());
     await waitFor(() =>
       expect(
-        screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Start draft' })
           .disabled,
       ).toBe(false),
     );
 
-    await user.type(
-      screen.getByRole('textbox', { name: 'Ask AI' }),
-      'Dashboard',
-    );
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Start draft' }));
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
   });
 
@@ -230,8 +223,7 @@ describe('live draft task ownership', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
-    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), 'Netflix');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await user.click(screen.getByRole('button', { name: 'Start draft' }));
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
 
     await user.click(

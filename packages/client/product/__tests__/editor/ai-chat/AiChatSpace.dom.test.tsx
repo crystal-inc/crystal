@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   cleanup,
-  render,
   screen,
   waitFor,
   within,
@@ -15,6 +14,7 @@ import {
 } from '@/features/conversations';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import type { LiveDraftStateV1 } from '@/features/live-draft';
+import { renderWithDoc } from '../../_test-utils';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -105,7 +105,6 @@ function Harness({
       onSelectModel={(selectedModel) =>
         setTask((current) => ({ ...current, selectedModel }))
       }
-      onPersistDraftPrompt={recordPrompt}
       onSubmitConversationPrompt={recordPrompt}
     />
   );
@@ -127,22 +126,17 @@ function HeaderHarness() {
 afterEach(cleanup);
 
 describe('AiChatSpace', () => {
-  it('records the prompt and starts exactly one Frontier draft', async () => {
+  it('submits through the durable conversation owner when draft UI is present', async () => {
     const user = userEvent.setup();
-    const start = vi.fn(() => true);
-    const onPersistDraftPrompt = vi.fn();
-    const onSubmitConversationPrompt = vi.fn();
-    render(
+    const onSubmitConversationPrompt = vi.fn(() => true);
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onPersistDraftPrompt={onPersistDraftPrompt}
         onSubmitConversationPrompt={onSubmitConversationPrompt}
         draft={{
           state: { kind: 'idle' },
-          canStart: true,
-          start,
           finish: () => undefined,
           cancel: () => undefined,
         }}
@@ -155,26 +149,18 @@ describe('AiChatSpace', () => {
     );
     await user.click(screen.getByRole('button', { name: /send/i }));
 
-    expect(onPersistDraftPrompt).toHaveBeenCalledOnce();
-    expect(onPersistDraftPrompt).toHaveBeenCalledWith('A pricing page');
-    expect(onSubmitConversationPrompt).not.toHaveBeenCalled();
-    expect(start).toHaveBeenCalledOnce();
-    expect(start).toHaveBeenCalledWith('A pricing page', 'claude-sonnet');
-    expect(onPersistDraftPrompt.mock.invocationCallOrder[0]).toBeLessThan(
-      start.mock.invocationCallOrder[0]!,
-    );
+    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
+    expect(onSubmitConversationPrompt).toHaveBeenCalledWith('A pricing page');
   });
 
-  it('submits a text-chat prompt without starting or persisting a Frontier draft', async () => {
+  it('submits a text-chat prompt through the same durable owner', async () => {
     const user = userEvent.setup();
-    const onPersistDraftPrompt = vi.fn();
     const onSubmitConversationPrompt = vi.fn(() => true);
-    render(
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onPersistDraftPrompt={onPersistDraftPrompt}
         onSubmitConversationPrompt={onSubmitConversationPrompt}
       />,
     );
@@ -189,7 +175,6 @@ describe('AiChatSpace', () => {
     expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
       'Continue the discussion',
     );
-    expect(onPersistDraftPrompt).not.toHaveBeenCalled();
   });
 
   it('disables a second send while the accepted turn is nonterminal', async () => {
@@ -199,12 +184,11 @@ describe('AiChatSpace', () => {
       finishSubmission = () => resolve(true);
     });
     const onSubmitConversationPrompt = vi.fn(() => submissionPending);
-    render(
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onPersistDraftPrompt={vi.fn()}
         onSubmitConversationPrompt={onSubmitConversationPrompt}
       />,
     );
@@ -228,31 +212,17 @@ describe('AiChatSpace', () => {
     await waitFor(() => expect(input.disabled).toBe(false));
   });
 
-  it('does not persist or start when the shared draft is unavailable', async () => {
+  it('still records the durable prompt while another draft is active', async () => {
     const user = userEvent.setup();
-    const gatewayRun = vi.fn((_prompt: string) => undefined);
-    gatewayRun('already running');
-    const start = vi.fn((_prompt: string, _model: string) => false);
-    const onPersistDraftPrompt = vi.fn();
-    const requestFrame = vi
-      .spyOn(window, 'requestAnimationFrame')
-      .mockImplementation(() => 1);
-    render(
+    const onSubmitConversationPrompt = vi.fn(() => true);
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onPersistDraftPrompt={onPersistDraftPrompt}
-        onSubmitConversationPrompt={vi.fn()}
+        onSubmitConversationPrompt={onSubmitConversationPrompt}
         draft={{
-          // Another task owns the shared run even though this task projects idle.
-          state: { kind: 'idle' },
-          canStart: false,
-          start: (prompt, model) => {
-            const accepted = start(prompt, model);
-            if (accepted) gatewayRun(prompt);
-            return accepted;
-          },
+          state: { kind: 'drafting', slots: [] },
           finish: () => undefined,
           cancel: () => undefined,
         }}
@@ -265,15 +235,15 @@ describe('AiChatSpace', () => {
     const send = screen.getByRole<HTMLButtonElement>('button', {
       name: 'Send',
     });
-    expect(send.disabled).toBe(true);
+    await user.type(input, 'Record this request');
+    expect(send.disabled).toBe(false);
     await user.click(send);
 
-    expect(start).not.toHaveBeenCalled();
-    expect(gatewayRun).toHaveBeenCalledOnce();
-    expect(onPersistDraftPrompt).not.toHaveBeenCalled();
+    expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
+      'Record this request',
+    );
     expect(input.value).toBe('');
-    expect(input.disabled).toBe(true);
-    expect(requestFrame).not.toHaveBeenCalled();
+    expect(input.disabled).toBe(false);
   });
 
   it('reports the planned sections and lets a running draft be cancelled', async () => {
@@ -286,12 +256,10 @@ describe('AiChatSpace', () => {
         { sectionId: 's2', intent: 'Pricing table', complete: false },
       ],
     };
-    render(
+    await renderWithDoc(
       <Harness
         draft={{
           state: drafting,
-          canStart: false,
-          start: vi.fn(() => false),
           finish: vi.fn(),
           cancel,
         }}
@@ -304,10 +272,10 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .disabled,
-    ).toBe(true);
+    ).toBe(false);
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
-    ).toBe(true);
+    ).toBe(false);
 
     await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -315,7 +283,9 @@ describe('AiChatSpace', () => {
 
   it('offers only available models and changes the selection before work begins', async () => {
     const user = userEvent.setup();
-    render(<Harness initialTask={{ ...INITIAL_TASK, messages: [] }} />);
+    await renderWithDoc(
+      <Harness initialTask={{ ...INITIAL_TASK, messages: [] }} />,
+    );
 
     const modelSelect = screen.getByRole('combobox', { name: 'AI model' });
     expect(modelSelect.textContent).toContain('Claude Sonnet');
@@ -328,8 +298,8 @@ describe('AiChatSpace', () => {
     expect(modelSelect.textContent).toContain('GPT-5.6 Terra');
   });
 
-  it('locks model selection after a message exists', () => {
-    render(<Harness />);
+  it('locks model selection after a message exists', async () => {
+    await renderWithDoc(<Harness />);
 
     expect(
       screen
@@ -338,8 +308,10 @@ describe('AiChatSpace', () => {
     ).toBe('true');
   });
 
-  it('keeps a reopened nonterminal turn uncertain and disables another send', () => {
-    render(<Harness initialTask={reopenedTask({ status: 'pending' })} />);
+  it('keeps a reopened nonterminal turn uncertain and disables another send', async () => {
+    await renderWithDoc(
+      <Harness initialTask={reopenedTask({ status: 'pending' })} />,
+    );
 
     expect(screen.getByRole('status').textContent).toBe(
       'Crystal could not confirm how this turn ended',
@@ -393,8 +365,8 @@ describe('AiChatSpace', () => {
     },
   ])(
     'restores a $name turn without changing its retry truth',
-    ({ task, message, disabled }) => {
-      render(<Harness initialTask={task} />);
+    async ({ task, message, disabled }) => {
+      await renderWithDoc(<Harness initialTask={task} />);
 
       expect(screen.getByRole('alert').textContent).toBe(message);
       expect(
@@ -415,7 +387,7 @@ describe('AiChatSpace', () => {
     },
   ])(
     'keeps an earlier $status turn visible after a later successful turn',
-    ({ status, message }) => {
+    async ({ status, message }) => {
       const task = conversationToAiTask({
         version: 1,
         id: 'reopened-chat',
@@ -465,7 +437,7 @@ describe('AiChatSpace', () => {
         ],
       });
 
-      render(<Harness initialTask={task} />);
+      await renderWithDoc(<Harness initialTask={task} />);
 
       const transcript = screen.getByRole('log', { name: 'Conversation' });
       const notice = within(transcript).getByRole('alert');
@@ -482,14 +454,12 @@ describe('AiChatSpace', () => {
     },
   );
 
-  it('retains the selected model when the draft reports a provider failure', () => {
-    render(
+  it('retains the selected model when the draft reports a provider failure', async () => {
+    await renderWithDoc(
       <Harness
         initialTask={{ ...INITIAL_TASK, selectedModel: 'claude-opus' }}
         draft={{
           state: { kind: 'failed' },
-          canStart: true,
-          start: () => true,
           finish: vi.fn(),
           cancel: vi.fn(),
         }}
@@ -523,12 +493,10 @@ describe('AiChatSpace', () => {
       committing: false,
     };
 
-    render(
+    await renderWithDoc(
       <Harness
         draft={{
           state: ready,
-          canStart: false,
-          start: vi.fn(() => false),
           finish,
           cancel: vi.fn(),
         }}
@@ -538,13 +506,13 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .disabled,
-    ).toBe(true);
+    ).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Keep draft' }));
     expect(finish).toHaveBeenCalledOnce();
   });
 
-  it('is chat only when the build cannot run a draft', () => {
-    render(<Harness />);
+  it('is chat only when the build cannot run a draft', async () => {
+    await renderWithDoc(<Harness />);
 
     expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
@@ -554,13 +522,11 @@ describe('AiChatSpace', () => {
     { kind: 'idle' } as const,
     { kind: 'failed' } as const,
     { kind: 'kept', rootIds: ['root-1'] } as const,
-  ])('keeps submission enabled in $kind state', (state) => {
-    render(
+  ])('keeps submission enabled in $kind state', async (state) => {
+    await renderWithDoc(
       <Harness
         draft={{
           state,
-          canStart: true,
-          start: () => true,
           finish: vi.fn(),
           cancel: vi.fn(),
         }}
@@ -576,8 +542,8 @@ describe('AiChatSpace', () => {
     ).toBe(false);
   });
 
-  it('presents the transcript without repeating titlebar task controls', () => {
-    render(<Harness />);
+  it('presents the transcript without repeating titlebar task controls', async () => {
+    await renderWithDoc(<Harness />);
 
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
     expect(screen.queryByRole('button', { name: /Actions for/ })).toBeNull();
@@ -609,9 +575,55 @@ describe('AiChatSpace', () => {
     ).toBe(false);
   });
 
+  it('overlays the native root transcript without hiding durable conversation messages', async () => {
+    await renderWithDoc(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSubmitConversationPrompt={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-1',
+              rootNodeId: 'root-1',
+              diagnostics: [],
+              nodes: {
+                'root-1': {
+                  id: 'root-1',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [
+                    {
+                      kind: 'message',
+                      id: 'streamed-answer',
+                      role: 'assistant',
+                      content: 'I am working on the next turn.',
+                    },
+                  ],
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
+      />,
+    );
+
+    const transcript = screen.getByRole('log', { name: 'Conversation' });
+    expect(within(transcript).getByText('Make the toolbar tighter')).toBeTruthy();
+    expect(within(transcript).getByText('I adjusted the spacing.')).toBeTruthy();
+    expect(
+      within(transcript).getByText('I am working on the next turn.'),
+    ).toBeTruthy();
+  });
+
   it('appends a submitted user message and clears the shared composer', async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    await renderWithDoc(<Harness />);
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
       name: 'Ask AI',
     });
@@ -636,7 +648,7 @@ describe('AiChatSpace', () => {
     });
 
     try {
-      render(<Harness />);
+      await renderWithDoc(<Harness />);
       const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
         name: 'Ask AI',
       });
@@ -659,20 +671,16 @@ describe('AiChatSpace', () => {
 
   it('keeps the prompt editable and surfaces a persistence failure', async () => {
     const user = userEvent.setup();
-    const start = vi.fn(() => true);
-    render(
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onPersistDraftPrompt={async () => {
+        onSubmitConversationPrompt={async () => {
           throw new Error('Conversation storage is unavailable');
         }}
-        onSubmitConversationPrompt={vi.fn()}
         draft={{
           state: { kind: 'idle' },
-          canStart: true,
-          start,
           finish: vi.fn(),
           cancel: vi.fn(),
         }}
@@ -690,12 +698,11 @@ describe('AiChatSpace', () => {
     );
     expect(input.value).toBe('Keep this prompt');
     expect(input.disabled).toBe(false);
-    expect(start).not.toHaveBeenCalled();
   });
 
   it('renames the task through the actions menu', async () => {
     const user = userEvent.setup();
-    render(<HeaderHarness />);
+    await renderWithDoc(<HeaderHarness />);
 
     await user.click(
       screen.getByRole('button', { name: 'Actions for Untitled task' }),
