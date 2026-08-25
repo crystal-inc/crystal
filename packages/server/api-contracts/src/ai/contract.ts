@@ -10,6 +10,29 @@ export const AgentModelSummarySchema = z
 
 export type AgentModelSummary = z.infer<typeof AgentModelSummarySchema>
 
+export const AgentAvailabilityDiagnosticSchema = z
+  .object({
+    code: z.enum([
+      'agent.executable-missing',
+      'agent.provider-not-authenticated',
+      'agent.process-startup-failed',
+    ]),
+    message: z.string().min(1),
+  })
+  .strict()
+
+export const AgentModelDiscoverySchema = z
+  .object({
+    models: z.array(AgentModelSummarySchema).readonly(),
+    diagnostics: z.array(AgentAvailabilityDiagnosticSchema).readonly(),
+  })
+  .strict()
+
+export type AgentAvailabilityDiagnostic = z.infer<
+  typeof AgentAvailabilityDiagnosticSchema
+>
+export type AgentModelDiscovery = z.infer<typeof AgentModelDiscoverySchema>
+
 const CrystalIdentitySchema = z.string().min(1)
 
 export const AgentNodeStatusSchema = z.enum([
@@ -155,7 +178,7 @@ export const StopAgentNodeInputSchema = z
 export type StopAgentNodeInput = z.infer<typeof StopAgentNodeInputSchema>
 
 export const aiContract = {
-  listModels: oc.output(z.array(AgentModelSummarySchema)),
+  listModels: oc.output(AgentModelDiscoverySchema),
   openRun: oc
     .input(OpenAgentRunInputSchema)
     .output(eventIterator(AgentRunEventSchema)),

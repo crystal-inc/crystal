@@ -52,7 +52,10 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
 
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({
-    data: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+    data: {
+      models: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+      diagnostics: [],
+    },
   }),
 }));
 

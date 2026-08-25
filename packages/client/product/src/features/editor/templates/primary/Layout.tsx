@@ -86,7 +86,10 @@ const EDITOR_CHROME_SURFACE_STYLE = {
   backgroundColor: 'transparent',
 } satisfies CSSProperties;
 
-const EMPTY_AGENT_MODELS = [] as const;
+const EMPTY_AGENT_MODEL_DISCOVERY = {
+  models: [],
+  diagnostics: [],
+} as const;
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
   '--app-shell-bg': string;
@@ -163,8 +166,9 @@ function PrimaryEditor({ back, forward }: NavigationActions) {
 
 /** The editor shell + canvas + chrome. */
 function PrimaryEditorBody({ back, forward }: NavigationActions) {
-  const { data: availableModels = EMPTY_AGENT_MODELS } =
+  const { data: agentModelDiscovery = EMPTY_AGENT_MODEL_DISCOVERY } =
     useAvailableAgentModels();
+  const availableModels = agentModelDiscovery.models;
   const { background } = useCanvasPreferences();
   const { pages, activePageId } = usePages();
   const rootIds = useSceneRootIds();
@@ -199,6 +203,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
     availableModels,
+    agentAvailabilityDiagnostics: agentModelDiscovery.diagnostics,
   });
   const activeView = workSpace.view;
   const activeTask =
