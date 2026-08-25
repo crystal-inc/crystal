@@ -173,6 +173,22 @@ describe.each([
       await expect(application.list()).resolves.toEqual([]);
     });
 
+    it.each([
+      ['workspace identifier', { workspaceId: 'w'.repeat(513) }],
+      ['model identifier', { selectedModel: 'm'.repeat(129) }],
+      ['prompt text', { text: 'p'.repeat(1_000_001) }],
+    ])(
+      'rejects an oversized %s before creating history',
+      async (_label, override) => {
+        const application = deterministicApplication(createRepository());
+
+        await expect(
+          application.acceptFirstPrompt({ ...FIRST_PROMPT, ...override }),
+        ).rejects.toThrow();
+        await expect(application.list()).resolves.toEqual([]);
+      },
+    );
+
     it('derives a bounded deterministic title from normalized prompt text', async () => {
       const application = deterministicApplication(createRepository());
       const accepted = await application.acceptFirstPrompt({
@@ -202,6 +218,24 @@ describe.each([
 );
 
 describe('durable conversation runtime lifecycle', () => {
+  it('rejects transport-invalid text before durable acceptance or runtime work', async () => {
+    const repository = new InMemoryConversationRepository();
+    const completeTurn = vi.fn<ConversationRuntime['completeTurn']>();
+    const application = createConversationApplication(repository, {
+      runtime: { completeTurn },
+    });
+
+    await expect(
+      application.submitPrompt({
+        ...FIRST_PROMPT,
+        text: 'p'.repeat(1_000_001),
+      }),
+    ).rejects.toThrow();
+
+    expect(completeTurn).not.toHaveBeenCalled();
+    await expect(application.list()).resolves.toEqual([]);
+  });
+
   it('removes the local projection before routing exact provider-neutral cleanup data', async () => {
     const databaseName = `crystal-conversation-delete-${crypto.randomUUID()}`;
     const repository = new IndexedDbConversationRepository({ databaseName });

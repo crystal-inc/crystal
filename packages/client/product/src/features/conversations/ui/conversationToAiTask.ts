@@ -8,7 +8,10 @@ import {
   type Conversation,
 } from '../domain/conversation';
 
-export function conversationToAiTask(conversation: Conversation): AiTask {
+export function conversationToAiTask(
+  conversation: Conversation,
+  options: { readonly pendingIsLive?: boolean } = {},
+): AiTask {
   const messages: AiChatMessage[] = [];
   const conversationNotices: AiConversationNotice[] = [];
   for (const turn of conversation.turns) {
@@ -32,7 +35,9 @@ export function conversationToAiTask(conversation: Conversation): AiTask {
         message:
           turn.error ??
           (turn.status === 'pending'
-            ? 'The agent is working on this turn'
+            ? options.pendingIsLive
+              ? 'The agent is working on this turn'
+              : 'Crystal could not confirm how this turn ended'
             : 'This turn did not complete'),
       });
     }

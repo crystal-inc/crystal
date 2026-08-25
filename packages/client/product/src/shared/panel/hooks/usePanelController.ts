@@ -16,6 +16,7 @@ export interface PanelControllerOptions {
   side: PanelSide;
   defaultSize: number;
   defaultCollapsed?: boolean;
+  initialCollapsed?: boolean;
   minSize?: number;
   maxSize?: number;
   offset?: number;
@@ -80,6 +81,7 @@ export function usePanelController({
   side,
   defaultSize,
   defaultCollapsed = false,
+  initialCollapsed,
   minSize = DEFAULT_MIN_SIZE,
   maxSize = DEFAULT_MAX_SIZE,
   offset = DEFAULT_OFFSET,
@@ -91,9 +93,9 @@ export function usePanelController({
   const collapsedKey = persistence?.collapsedKey;
   const [state, dispatch] = useReducer(panelReducer, undefined, () => ({
     collapsed:
-      storage && collapsedKey
+      initialCollapsed ?? (storage && collapsedKey
         ? storage.get(collapsedKey, defaultCollapsed)
-        : defaultCollapsed,
+        : defaultCollapsed),
     size: initialSize(storage, sizeKey, defaultSize, minSize, maxSize),
   }));
   const collapsedRef = useRef(state.collapsed);

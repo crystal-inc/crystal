@@ -18,8 +18,8 @@ const persistence = editorPanelPersistence({
   collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
 });
 
-function Harness() {
-  const panel = useAppShellWorkSpaceController({ persistence });
+function Harness({ openInitially = false }: { openInitially?: boolean }) {
+  const panel = useAppShellWorkSpaceController({ persistence, openInitially });
   return (
     <>
       <span data-width={panel.state.size}>{String(panel.state.collapsed)}</span>
@@ -64,6 +64,14 @@ describe('useAppShellWorkSpaceController', () => {
     expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBe(
       'false',
     );
+  });
+
+  it('starts open for a route-selected conversation despite collapsed persistence', () => {
+    localStorage.setItem('editor:panel:workSpace:collapsed', 'true');
+
+    render(<Harness openInitially />);
+
+    expect(screen.getByText('false')).toBeTruthy();
   });
 
   it('clamps a resize to the maximum width', async () => {

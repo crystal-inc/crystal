@@ -23,6 +23,10 @@ export { conversationQueryKeys } from './queries/queryKeys';
 export { useConversations } from './queries/useConversations';
 export { conversationToAiTask } from './ui/conversationToAiTask';
 export {
+  WorkspaceConversationBoundary,
+  type WorkspaceConversationSeed,
+} from './ui/WorkspaceConversationBoundary';
+export {
   useEditorConversationPersistence,
   type EditorConversationPersistence,
 } from './mutations/useEditorConversationPersistence';

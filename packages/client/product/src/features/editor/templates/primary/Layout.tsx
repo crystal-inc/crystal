@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react';
-import { useMountEffect } from '@repo/shared/react';
 import { ArrowRight } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Editor } from '@/features/editor/ui/editor';
@@ -69,9 +68,9 @@ import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/Ren
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 import { useEditorTransientStateReset } from '@/features/editor/lifecycle/useEditorTransientStateReset';
 import {
-  conversationToAiTask,
-  useConversations,
   useEditorConversationPersistence,
+  WorkspaceConversationBoundary,
+  type WorkspaceConversationSeed,
 } from '@/features/conversations';
 
 interface PrimaryLayoutProps {
@@ -173,31 +172,20 @@ function PrimaryEditor({
   back,
   forward,
 }: NavigationActions & { workspaceId: string; conversationId?: string }) {
-  const conversations = useConversations();
-
-  if (conversations.isPending) {
-    return <p role='status'>Loading conversations…</p>;
-  }
-
-  if (conversations.isError) {
-    return <p role='alert'>{conversations.error.message}</p>;
-  }
-
-  const initialTasks = conversations.data
-    .filter((conversation) => conversation.workspaceId === workspaceId)
-    .map(conversationToAiTask);
-
   return (
     <PrimaryNavProvider>
-      <PrimaryEditorBody
-        back={back}
-        forward={forward}
-        conversationPersistence={{
-          workspaceId,
-          initialTasks,
-          selectedConversationId: conversationId,
-        }}
-      />
+      <WorkspaceConversationBoundary
+        workspaceId={workspaceId}
+        selectedConversationId={conversationId}
+      >
+        {(conversationPersistence) => (
+          <PrimaryEditorBody
+            back={back}
+            forward={forward}
+            conversationPersistence={conversationPersistence}
+          />
+        )}
+      </WorkspaceConversationBoundary>
     </PrimaryNavProvider>
   );
 }
@@ -208,11 +196,7 @@ function PrimaryEditorBody({
   forward,
   conversationPersistence,
 }: NavigationActions & {
-  conversationPersistence: {
-    workspaceId: string;
-    initialTasks: readonly import('@/features/ai-agent/domain/aiTask').AiTask[];
-    selectedConversationId?: string;
-  };
+  conversationPersistence: WorkspaceConversationSeed;
 }) {
   const persistedConversations = useEditorConversationPersistence(
     conversationPersistence,
@@ -239,14 +223,8 @@ function PrimaryEditorBody({
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
     }),
-  });
-  useMountEffect(() => {
-    if (
-      conversationPersistence.selectedConversationId !== undefined &&
-      workSpacePanel.state.collapsed
-    ) {
-      workSpacePanel.actions.toggle();
-    }
+    openInitially:
+      conversationPersistence.selectedConversationId !== undefined,
   });
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
