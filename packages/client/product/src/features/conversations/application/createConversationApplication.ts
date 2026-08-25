@@ -13,6 +13,9 @@ import type { ConversationRepository } from '../repository/ConversationRepositor
 import type { ConversationRuntime } from '../runtime/ConversationRuntime';
 
 const TITLE_LIMIT = 72;
+const ConversationPromptInputSchema = CompleteConversationTurnInputSchema.omit({
+  turnId: true,
+});
 
 export interface FirstPromptInput {
   conversationId: string;
@@ -25,7 +28,7 @@ function validatedPromptInput(
   input: FirstPromptInput,
   continuationReference: string | null,
 ): FirstPromptInput {
-  const parsed = CompleteConversationTurnInputSchema.parse({
+  const parsed = ConversationPromptInputSchema.parse({
     workspaceId: input.workspaceId,
     selectedModel: input.selectedModel,
     continuationReference,
@@ -380,6 +383,7 @@ export function createConversationApplication(
         try {
           result = await runtime.completeTurn({
             workspaceId: accepted.workspaceId,
+            turnId: turn.id,
             selectedModel: accepted.selectedModel,
             continuationReference: accepted.continuationReference,
             text: userEntry.text,

@@ -66,20 +66,23 @@ describe('provider-neutral conversation turn contract', () => {
     })).toMatchObject({ kind: 'completed', continuationReference: 'opaque-reference' })
   })
 
-  it('accepts only the selected model, Crystal workspace, new input, and opaque continuation', () => {
+  it('accepts the durable Crystal turn identity with the new input and opaque continuation', () => {
     expect(CompleteConversationTurnInputSchema.parse({
       workspaceId: 'workspace-1',
+      turnId: 'durable-turn-1',
       selectedModel: 'model-1',
       continuationReference: 'opaque-reference',
       text: 'Only this new prompt',
     })).toEqual({
       workspaceId: 'workspace-1',
+      turnId: 'durable-turn-1',
       selectedModel: 'model-1',
       continuationReference: 'opaque-reference',
       text: 'Only this new prompt',
     })
     expect(CompleteConversationTurnInputSchema.safeParse({
       workspaceId: 'workspace-1',
+      turnId: 'durable-turn-1',
       selectedModel: 'model-1',
       continuationReference: null,
       text: 'New prompt',

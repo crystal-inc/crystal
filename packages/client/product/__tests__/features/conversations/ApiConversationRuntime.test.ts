@@ -35,6 +35,7 @@ describe('API conversation runtime', () => {
     await expect(
       runtime.completeTurn({
         workspaceId: 'workspace-1',
+        turnId: 'durable-turn-1',
         selectedModel: 'model-1',
         continuationReference: null,
         text: 'Persist me once',
@@ -51,6 +52,7 @@ describe('API conversation runtime', () => {
     ]);
     expect(complete).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
+      turnId: 'durable-turn-1',
       selectedModel: 'model-1',
       continuationReference: null,
       text: 'Persist me once',
@@ -67,6 +69,7 @@ describe('API conversation runtime', () => {
 
     await expect(runtime.completeTurn({
       workspaceId: 'workspace-1',
+      turnId: 'durable-turn-1',
       selectedModel: 'model-1',
       continuationReference: null,
       text: 'Prompt',
