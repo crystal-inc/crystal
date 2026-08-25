@@ -119,9 +119,8 @@ export type TraceRecordPayloadV2 =
       readonly drops: readonly TraceDroppedScopeV2[];
     };
 
-export interface TraceRecordV2 extends CausalEnvelope {
+export interface TraceRecordEnvelopeV2 extends CausalEnvelope {
   readonly v: 2;
-  readonly kind: TraceRecordKind;
   readonly priority: TracePriority;
   readonly mode: TraceMode;
   readonly siteId?: TraceSiteId;
@@ -135,14 +134,25 @@ export interface TraceRecordV2 extends CausalEnvelope {
   readonly inputSeq?: number;
   readonly gestureSeq?: number;
   readonly scenarioStepSeq?: number;
+  readonly payload: TraceRecordPayloadV2;
+}
+
+export interface TraceCapabilitiesRecordV2 extends TraceRecordEnvelopeV2 {
+  readonly kind: 'trace-capabilities';
+  readonly sequenceBase: TraceProducerSeq;
+  readonly recordKinds: readonly TraceRecordKind[];
+  readonly actions: readonly TraceAction[];
+  readonly subjects: readonly TraceSubject[];
+  readonly reasons: readonly TraceReason[];
+}
+
+export interface TraceCausalRecordV2 extends TraceRecordEnvelopeV2 {
+  readonly kind: Exclude<
+    TraceRecordKind,
+    'trace-capabilities' | 'session-stop'
+  >;
   readonly subjects?: readonly TraceSubjectSampleV2[];
   readonly nodeSample?: BoundedNodeSampleV2;
-  readonly payload: TraceRecordPayloadV2;
-  readonly sequenceBase?: TraceProducerSeq;
-  readonly recordKinds?: readonly TraceRecordKind[];
-  readonly actions?: readonly TraceAction[];
-  readonly reasons?: readonly TraceReason[];
-  readonly losses?: readonly TraceLossSummaryV2[];
 }
 
 export interface TraceCapabilitiesV2 {
@@ -167,10 +177,15 @@ export interface TraceLossSummaryV2 {
   readonly reported: number;
 }
 
-export interface TraceSessionStopV2 extends TraceRecordV2 {
+export interface TraceSessionStopV2 extends TraceRecordEnvelopeV2 {
   readonly kind: 'session-stop';
   readonly losses: readonly TraceLossSummaryV2[];
 }
+
+export type TraceRecordV2 =
+  | TraceCapabilitiesRecordV2
+  | TraceCausalRecordV2
+  | TraceSessionStopV2;
 
 interface MutableLossLedgerEntry {
   occurred: number;

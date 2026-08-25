@@ -5,6 +5,10 @@ import {
   decodeCompactFrameContextV2,
   decodeTraceProducerId,
   makeTraceRef,
+  TRACE_ACTIONS,
+  TRACE_REASONS,
+  TRACE_RECORD_KINDS,
+  TRACE_SUBJECTS,
   type TraceRecordV2,
 } from '@repo/renderer/render-core/trace';
 import {
@@ -64,8 +68,57 @@ function presentedReply(
   return reply;
 }
 
+function terminalReply(outcome: 2 | 3 | 4): Uint8Array {
+  const reply = new Uint8Array(52);
+  const view = new DataView(reply.buffer);
+  view.setUint32(0, FRAME_REPLY_MAGIC, true);
+  view.setUint16(4, 1, true);
+  view.setUint8(6, outcome);
+  view.setInt32(8, 0, true);
+  return reply;
+}
+
 function ownedCanvas(): HTMLCanvasElement {
   return {} as HTMLCanvasElement;
+}
+
+function expectMandatoryTraceEnvelope(records: readonly TraceRecordV2[]): void {
+  expect(
+    records.map(({ kind, producerSeq, action, subject, reason }) => ({
+      kind,
+      producerSeq,
+      action,
+      subject,
+      reason,
+    })),
+  ).toEqual([
+    {
+      kind: 'trace-capabilities',
+      producerSeq: 1,
+      action: 'signal',
+      subject: 'session',
+      reason: 'manual',
+    },
+    {
+      kind: 'session-stop',
+      producerSeq: 2,
+      action: 'submit',
+      subject: 'session',
+      reason: 'manual',
+    },
+  ]);
+  const capability = records[0];
+  expect(capability?.kind).toBe('trace-capabilities');
+  if (capability?.kind === 'trace-capabilities') {
+    expect(capability.sequenceBase).toBe(1);
+    expect(capability.recordKinds).toEqual(Object.keys(TRACE_RECORD_KINDS));
+    expect(capability.actions).toEqual(Object.keys(TRACE_ACTIONS));
+    expect(capability.subjects).toEqual(Object.keys(TRACE_SUBJECTS));
+    expect(capability.reasons).toEqual(Object.keys(TRACE_REASONS));
+  }
+  const terminal = records[1];
+  expect(terminal?.kind).toBe('session-stop');
+  if (terminal?.kind === 'session-stop') expect(terminal.losses).toEqual([]);
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -81,7 +134,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     expect(getInputLatencyHostPixelReadbackCapability(host)).toBe('sync');
   });
 
-  it('carries input identity through frame_commit and resolves the decoded native present', async () => {
+  it('binds a settled input identity through frame_commit and resolves the exact native present', async () => {
     vi.spyOn(performance, 'now').mockReturnValue(118);
     const reply = presentedReply(7, 12, 3);
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
@@ -94,13 +147,22 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
       inputLatencyProbe: probe,
     });
     probe.setEnabled(true);
-    probe.markInput(
-      { inputSeq: 7, sceneRevision: 12, viewportRevision: 3 },
+    const reservation = probe.reserveInput(
+      7,
       100,
       0,
       0,
       {} as HTMLCanvasElement,
     );
+    expect(reservation).not.toBeNull();
+    expect(probe.latestPendingIdentity()).toBeNull();
+    expect(
+      probe.bindInput(reservation!, {
+        inputSeq: 7,
+        sceneRevision: 12,
+        viewportRevision: 3,
+      }),
+    ).toBe(true);
 
     host.setViewport(1, 2, 3, 400, 300, 2);
     host.render(0, 16);
@@ -141,6 +203,42 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
       sceneRevision: 13,
       viewportRevision: 4,
     });
+    host.teardown();
+  });
+
+  it('terminalizes an exact native commit with no visual work as unpainted', async () => {
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const { recorder, contexts } = traceHarness();
+    const host = createTauriRenderCoreHost({
+      invoke: vi.fn<TauriInvoke>().mockResolvedValue(terminalReply(3)),
+      traceRecorder: recorder,
+      causalContexts: contexts,
+      inputLatencyProbe: probe,
+    });
+    const reservation = probe.reserveInput(7, 100, 0, 0, ownedCanvas());
+    expect(reservation).not.toBeNull();
+    expect(
+      probe.bindInput(reservation!, {
+        inputSeq: 7,
+        sceneRevision: 12,
+        viewportRevision: 3,
+      }),
+    ).toBe(true);
+
+    host.setViewport(1, 2, 3, 400, 300, 2);
+    host.render(0, 16);
+    await flush();
+
+    expect(probe.takeResolvedSamples()).toEqual([
+      {
+        kind: 'unpainted',
+        inputSeq: 7,
+        sceneRevision: 12,
+        viewportRevision: 3,
+      },
+    ]);
+    expect(probe.latestPendingIdentity()).toBeNull();
     host.teardown();
   });
 
@@ -359,12 +457,51 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     });
     const records = recorder.stop().records;
     expect(
-      records.map(({ kind, action, siteId }) => ({ kind, action, siteId })),
+      records.map(({ kind, producerSeq, action, siteId }) => ({
+        kind,
+        producerSeq,
+        action,
+        siteId,
+      })),
     ).toEqual([
-      { kind: 'trace-context', action: 'submit', siteId: 3 },
-      { kind: 'canvas-event', action: 'schedule', siteId: 11 },
+      {
+        kind: 'trace-capabilities',
+        producerSeq: 1,
+        action: 'signal',
+        siteId: undefined,
+      },
+      {
+        kind: 'trace-context',
+        producerSeq: 2,
+        action: 'submit',
+        siteId: 3,
+      },
+      {
+        kind: 'canvas-event',
+        producerSeq: 3,
+        action: 'schedule',
+        siteId: 11,
+      },
+      {
+        kind: 'session-stop',
+        producerSeq: 4,
+        action: 'submit',
+        siteId: undefined,
+      },
     ]);
-    expect(records[1]!.causeRef).toEqual(decoded.context.commitRef);
+    const capability = records[0];
+    expect(capability?.kind).toBe('trace-capabilities');
+    if (capability?.kind === 'trace-capabilities') {
+      expect(capability.sequenceBase).toBe(1);
+      expect(capability.recordKinds).toEqual(Object.keys(TRACE_RECORD_KINDS));
+      expect(capability.actions).toEqual(Object.keys(TRACE_ACTIONS));
+      expect(capability.subjects).toEqual(Object.keys(TRACE_SUBJECTS));
+      expect(capability.reasons).toEqual(Object.keys(TRACE_REASONS));
+    }
+    expect(records[2]!.causeRef).toEqual(decoded.context.commitRef);
+    const terminal = records[3];
+    expect(terminal?.kind).toBe('session-stop');
+    if (terminal?.kind === 'session-stop') expect(terminal.losses).toEqual([]);
     host.teardown();
   });
 
@@ -379,7 +516,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
 
     host.render(0, 16);
 
-    expect(recorder.stop().records).toEqual([]);
+    expectMandatoryTraceEnvelope(recorder.stop().records);
     expect(invoke).not.toHaveBeenCalledWith('frame_commit', expect.anything());
     host.teardown();
   });
@@ -467,7 +604,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
         true,
       ),
     ).toBe(1);
-    expect(recorder.stop().records).toEqual([]);
+    expectMandatoryTraceEnvelope(recorder.stop().records);
     host.teardown();
   });
 });

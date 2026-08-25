@@ -2138,15 +2138,24 @@ mod tests {
             .into_iter()
             .flat_map(|batch| batch.decode().unwrap())
             .collect::<Vec<_>>();
-        assert_eq!(records.len(), 2);
+        assert_eq!(records.len(), 3);
         assert_eq!(
             records
                 .iter()
-                .map(|record| (record.producer_seq, record.count))
+                .map(|record| (record.producer_seq, record.record_kind_id, record.count))
                 .collect::<Vec<_>>(),
-            vec![(1, u32::MAX), (2, 2)],
+            vec![
+                (1, TRACE_RECORD_KIND_TRACE_CAPABILITIES, 0),
+                (2, TRACE_RECORD_KIND_RECORDS_DROPPED, u32::MAX),
+                (3, TRACE_RECORD_KIND_RECORDS_DROPPED, 2),
+            ],
         );
-        assert!(records.iter().all(|record| {
+        assert_eq!(records[0].priority_id, TRACE_PRIORITY_HEALTH);
+        assert_eq!(records[0].scope_id, 1);
+        assert_eq!(records[0].action_id, TRACE_ACTION_SIGNAL);
+        assert_eq!(records[0].subject_id, TRACE_SUBJECT_SESSION);
+        assert_eq!(records[0].reason_id, TRACE_REASON_MANUAL);
+        assert!(records[1..].iter().all(|record| {
             record.record_kind_id == TRACE_RECORD_KIND_RECORDS_DROPPED
                 && record.priority_id == TRACE_PRIORITY_HEALTH
                 && record.site_id == 14
@@ -2170,7 +2179,7 @@ mod tests {
         runtime.force_next_encode_error_for_test();
 
         assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
-        assert_eq!(runtime.snapshot().records.len(), 1);
+        assert_eq!(runtime.snapshot().records.len(), 2);
         assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
         assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
         let records = sink
@@ -2178,16 +2187,50 @@ mod tests {
             .into_iter()
             .flat_map(|batch| batch.decode().unwrap())
             .collect::<Vec<_>>();
-        assert_eq!(records.len(), 2);
-        assert_eq!(records[0].producer_seq, 1);
-        assert_eq!(records[1].producer_seq, 2);
-        assert_eq!(records[1].record_kind_id, TRACE_RECORD_KIND_PROFILER_HEALTH);
-        assert_eq!(records[1].reason_id, TRACE_REASON_SINK_DEGRADED);
-        assert_eq!(records[1].site_id, 15);
-        assert_eq!(records[1].scope_id, 92);
-        assert_eq!(records[1].count, 1);
+        assert_eq!(records.len(), 4);
         assert_eq!(
-            records[1].samples[0].score,
+            records
+                .iter()
+                .map(|record| (record.producer_seq, record.record_kind_id))
+                .collect::<Vec<_>>(),
+            vec![
+                (1, TRACE_RECORD_KIND_TRACE_CAPABILITIES),
+                (2, TRACE_RECORD_KIND_FRAME_SUMMARY),
+                (3, TRACE_RECORD_KIND_PROFILER_HEALTH),
+                (4, TRACE_RECORD_KIND_PROFILER_HEALTH),
+            ],
+        );
+        assert_eq!(records[0].producer_seq, 1);
+        assert_eq!(
+            records[0].record_kind_id,
+            TRACE_RECORD_KIND_TRACE_CAPABILITIES
+        );
+        assert_eq!(records[0].priority_id, TRACE_PRIORITY_HEALTH);
+        assert_eq!(records[0].scope_id, 1);
+        assert_eq!(records[0].action_id, TRACE_ACTION_SIGNAL);
+        assert_eq!(records[0].subject_id, TRACE_SUBJECT_SESSION);
+        assert_eq!(records[0].reason_id, TRACE_REASON_MANUAL);
+        assert_eq!(records[1].producer_seq, 2);
+        assert_eq!(records[1].record_kind_id, TRACE_RECORD_KIND_FRAME_SUMMARY);
+        assert_eq!(records[1].priority_id, TRACE_PRIORITY_PERFORMANCE);
+        assert_eq!(records[1].scope_id, 92);
+        assert_eq!(records[2].priority_id, TRACE_PRIORITY_HEALTH);
+        assert_eq!(records[2].reason_id, TRACE_REASON_SINK_DEGRADED);
+        assert_eq!(records[2].site_id, 15);
+        assert_eq!(records[2].scope_id, 1);
+        assert_eq!(records[2].count, 1);
+        assert_eq!(
+            records[2].samples[0].score,
+            i64::from(TRACE_PRIORITY_HEALTH),
+        );
+        assert_eq!(records[3].producer_seq, 4);
+        assert_eq!(records[3].record_kind_id, TRACE_RECORD_KIND_PROFILER_HEALTH);
+        assert_eq!(records[3].reason_id, TRACE_REASON_SINK_DEGRADED);
+        assert_eq!(records[3].site_id, 15);
+        assert_eq!(records[3].scope_id, 92);
+        assert_eq!(records[3].count, 1);
+        assert_eq!(
+            records[3].samples[0].score,
             i64::from(TRACE_PRIORITY_PERFORMANCE),
         );
     }

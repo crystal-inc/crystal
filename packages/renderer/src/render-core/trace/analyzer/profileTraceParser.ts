@@ -1119,7 +1119,7 @@ function deduplicateNativeFrames(
       record.nativeFrameId !== undefined &&
       record.nativeFrameId > 0;
     if (knownFrame) {
-      const key = `${record.producerRef!.producerId}\u0000${record.nativeFrameId}`;
+      const key = `${record.sessionId}\u0000${record.producerRef!.producerId}\u0000${record.nativeFrameId}`;
       if (frames.has(key)) continue;
       frames.add(key);
     }

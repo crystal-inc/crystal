@@ -340,6 +340,16 @@ function rustConsts(prefix: string, map: IdMap, type = 'u16'): string {
   if (prefix !== 'TRACE_PRIORITY') return constants;
   return `${constants}\n\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceSiteV2 { pub id: u16, pub key: &'static str, pub path: &'static str, pub symbol: &'static str, pub subsystem: &'static str, pub action: u16, pub semantic_description: &'static str, pub allowed_reasons: &'static [u16], pub allowed_subjects: &'static [u16] }\npub const TRACE_SITE_CATALOG: &[TraceSiteV2] = &[\n${rustSites()}\n];`;
 }
+function rustStringArray(name: string, map: IdMap): string {
+  return `pub const ${name}: &[&str] = &[${Object.keys(map)
+    .map((value) => JSON.stringify(value))
+    .join(', ')}];`;
+}
+function rustIdArray(name: string, prefix: string, map: IdMap): string {
+  return `pub const ${name}: &[u16] = &[${Object.keys(map)
+    .map((value) => `${prefix}_${rustName(value)}`)
+    .join(', ')}];`;
+}
 function tsFixtureExpected(records: readonly FixtureRecord[]): string {
   const named = records.map((record) => ({
     producerId: record.producerId,
@@ -507,7 +517,7 @@ function emitRust(
     )
     .replace(
       '\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2',
-      `\n${rustCompactFrameCodec()}\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2`,
+      `\n${rustStringArray('TRACE_RECORD_KINDS', schema.recordKindIds)}\n${rustStringArray('TRACE_ACTIONS', schema.actionIds)}\n${rustStringArray('TRACE_SUBJECTS', schema.subjectIds)}\n${rustStringArray('TRACE_REASONS', schema.reasonIds)}\n${rustIdArray('TRACE_PROBE_IDS', 'TRACE_PROBE', schema.probeIds)}\n${rustIdArray('TRACE_CLOCK_IDS', 'TRACE_CLOCK', schema.clockIds)}\n${rustCompactFrameCodec()}\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2`,
     );
 }
 

@@ -25,63 +25,6 @@ const SESSION_WRITER_PRODUCER_ID: u16 = generated_trace_v2::TRACE_PRODUCER_SESSI
 const MAX_NATIVE_BATCH_BYTES: usize = 32 * 1024 * 1024;
 const WORKER_QUEUE_CAPACITY: usize = 16;
 const MAX_JSON_SAFE_COUNTER: u64 = 9_007_199_254_740_991;
-const TRACE_RECORD_KINDS: &[&str] = &[
-    "trace-capabilities",
-    "trace-context",
-    "scenario-marker",
-    "gesture-marker",
-    "frame-summary",
-    "canvas-event",
-    "incident-start",
-    "incident-stop",
-    "profiler-health",
-    "records-dropped",
-    "session-stop",
-];
-const TRACE_ACTIONS: &[&str] = &[
-    "signal",
-    "invalidate",
-    "schedule",
-    "lookup",
-    "allocate",
-    "process",
-    "reuse",
-    "drop",
-    "submit",
-    "present",
-    "verify",
-];
-const TRACE_SUBJECTS: &[&str] = &[
-    "session",
-    "input",
-    "gesture",
-    "scene",
-    "viewport",
-    "commit",
-    "queue",
-    "frame",
-    "tile",
-    "node",
-    "text",
-    "chrome",
-    "geometry",
-    "interaction",
-    "memory",
-    "transport",
-    "gpu",
-    "present",
-    "profiler",
-];
-const TRACE_REASONS: &[&str] = &[
-    "manual",
-    "deadline-miss",
-    "queue-coalesced",
-    "heartbeat-missing",
-    "broken-causal-lineage",
-    "records-dropped",
-    "sink-degraded",
-    "unsupported-capability",
-];
 
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -158,22 +101,6 @@ struct PersistedProfileRecordingQualification {
     synchronization_supported: bool,
 }
 
-const QUALIFICATION_PROBE_IDS: [u16; 7] = [
-    generated_trace_v2::TRACE_PROBE_TS_ROUTING,
-    generated_trace_v2::TRACE_PROBE_NATIVE_CPU,
-    generated_trace_v2::TRACE_PROBE_GPU_TIMESTAMPS,
-    generated_trace_v2::TRACE_PROBE_QUEUE,
-    generated_trace_v2::TRACE_PROBE_PRESENT,
-    generated_trace_v2::TRACE_PROBE_PIXEL_VERIFICATION,
-    generated_trace_v2::TRACE_PROBE_INPUT_TO_PRESENT,
-];
-const QUALIFICATION_CLOCK_IDS: [u16; 4] = [
-    generated_trace_v2::TRACE_CLOCK_PERFORMANCE_NOW,
-    generated_trace_v2::TRACE_CLOCK_RUST_INSTANT,
-    generated_trace_v2::TRACE_CLOCK_METAL_GPU,
-    generated_trace_v2::TRACE_CLOCK_DISPLAY_PRESENT,
-];
-
 fn normalized_capability_state(state: &str) -> String {
     match state {
         "supported" | "unsupported" | "unknown" => state.to_owned(),
@@ -241,8 +168,9 @@ fn unknown_clock(clock_id: u16) -> QualificationClock {
 fn complete_native_qualification(
     frontend: Option<&ProfileRecordingQualification>,
 ) -> PersistedProfileRecordingQualification {
-    let probes = QUALIFICATION_PROBE_IDS
-        .into_iter()
+    let probes = generated_trace_v2::TRACE_PROBE_IDS
+        .iter()
+        .copied()
         .map(|probe_id| {
             if matches!(
                 probe_id,
@@ -255,8 +183,9 @@ fn complete_native_qualification(
             frontend_probe(frontend, probe_id).unwrap_or_else(|| unknown_probe(probe_id))
         })
         .collect();
-    let clocks = QUALIFICATION_CLOCK_IDS
-        .into_iter()
+    let clocks = generated_trace_v2::TRACE_CLOCK_IDS
+        .iter()
+        .copied()
         .map(|clock_id| {
             if clock_id == generated_trace_v2::TRACE_CLOCK_RUST_INSTANT {
                 return QualificationClock {
@@ -302,7 +231,7 @@ fn complete_native_qualification(
                     .enabled_probes
                     .iter()
                     .copied()
-                    .filter(|probe_id| QUALIFICATION_PROBE_IDS.contains(probe_id))
+                    .filter(|probe_id| generated_trace_v2::TRACE_PROBE_IDS.contains(probe_id))
                     .collect()
             })
             .unwrap_or_default(),
@@ -763,10 +692,10 @@ impl ProfileWriter {
                     scope_id: 1,
                     payload: serde_json::json!({ "kind": "none" }),
                     sequence_base: 1,
-                    record_kinds: TRACE_RECORD_KINDS,
-                    actions: TRACE_ACTIONS,
-                    subjects: TRACE_SUBJECTS,
-                    reasons: TRACE_REASONS,
+                    record_kinds: generated_trace_v2::TRACE_RECORD_KINDS,
+                    actions: generated_trace_v2::TRACE_ACTIONS,
+                    subjects: generated_trace_v2::TRACE_SUBJECTS,
+                    reasons: generated_trace_v2::TRACE_REASONS,
                     probes: &qualification.probes,
                     clocks: &qualification.clocks,
                 },

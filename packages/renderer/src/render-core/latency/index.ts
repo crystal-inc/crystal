@@ -43,8 +43,12 @@ export {
   inputTimestamp,
   installInputLatencyProbe,
   markInputLatency,
+  observeInputLatencyPointer,
   registerInputLatencyHostPixelReadbackCapability,
+  reserveInputLatency,
+  cancelInputLatency,
   setInputLatencyHostPresentedFrameSupport,
+  type InputLatencyEventReservation,
   type InputLatencyHostPixelReadbackCapability,
   type InputVisualState,
 } from './activeInputLatencyProbe';

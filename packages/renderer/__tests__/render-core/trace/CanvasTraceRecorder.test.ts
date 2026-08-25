@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
   CanvasTraceRecorder,
@@ -12,6 +12,10 @@ import {
   decodeTraceScopeId,
   decodeTraceSubjectSampleId,
   makeTraceRef,
+  type TraceSubject,
+  type TraceSubjectSampleV2,
+  type TraceProducerSeq,
+  type TraceLossSummaryV2,
   type TraceRecordV2,
 } from '../../../src/render-core/trace/traceTypes';
 
@@ -70,6 +74,36 @@ function evidenceRecords(records: readonly TraceRecordV2[]) {
 }
 
 describe('CanvasTraceRecorder', () => {
+  it('exposes capability and terminal records as a discriminated envelope union', () => {
+    const assertDiscriminated = (record: TraceRecordV2): void => {
+      if (record.kind === 'trace-capabilities') {
+        const subjects: readonly TraceSubject[] = record.subjects;
+        const sequenceBase: TraceProducerSeq = record.sequenceBase;
+        void subjects;
+        void sequenceBase;
+        expectTypeOf(record.subjects).toEqualTypeOf<readonly TraceSubject[]>();
+        expectTypeOf(record.sequenceBase).toEqualTypeOf<TraceProducerSeq>();
+        return;
+      }
+      if (record.kind === 'session-stop') {
+        const losses: readonly TraceLossSummaryV2[] = record.losses;
+        void losses;
+        expectTypeOf(record.losses).toEqualTypeOf<
+          readonly TraceLossSummaryV2[]
+        >();
+        return;
+      }
+      expectTypeOf(record.subjects).toEqualTypeOf<
+        readonly TraceSubjectSampleV2[] | undefined
+      >();
+    };
+
+    const { recorder } = createHarness();
+    recorder.startLight({ sessionId: 'discriminated-envelope' });
+    recorder.record(input('frame-summary', 'performance'));
+    for (const record of recorder.stop().records) assertDiscriminated(record);
+  });
+
   it('includes the mandatory capability encoding in retained byte health', () => {
     const capabilityBytes = 73;
     const recorder = new CanvasTraceRecorder({

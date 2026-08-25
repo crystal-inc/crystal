@@ -773,6 +773,69 @@ describe('ProfileTraceStreamParser', () => {
     ]);
   });
 
+  it('partitions native-frame deduplication by session before producer and frame identity', () => {
+    const result = parseProfileTrace(
+      [
+        v2(2, 1, {
+          sessionId: 'session-a',
+          kind: 'frame-summary',
+          nativeFrameId: 42,
+          siteId: 6,
+        }),
+        v2(2, 1, {
+          sessionId: 'session-b',
+          kind: 'frame-summary',
+          nativeFrameId: 42,
+          siteId: 6,
+        }),
+      ]
+        .map(line)
+        .join(''),
+    );
+
+    expect(result.records.map((record) => record.sessionId)).toEqual([
+      'session-a',
+      'session-b',
+    ]);
+    expect(result.analysisRecords.map((record) => record.sessionId)).toEqual([
+      'session-a',
+      'session-b',
+    ]);
+  });
+
+  it('property: equal native producer/frame IDs remain independent across sessions', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+        (nativeFrameId) => {
+          const result = parseProfileTrace(
+            [
+              v2(2, 1, {
+                sessionId: 'session-property-a',
+                kind: 'frame-summary',
+                nativeFrameId,
+                siteId: 6,
+              }),
+              v2(2, 1, {
+                sessionId: 'session-property-b',
+                kind: 'frame-summary',
+                nativeFrameId,
+                siteId: 6,
+              }),
+            ]
+              .map(line)
+              .join(''),
+          );
+
+          expect(result.analysisRecords.map((record) => record.sessionId)).toEqual([
+            'session-property-a',
+            'session-property-b',
+          ]);
+        },
+      ),
+    );
+  });
+
   it('keeps all six capability states distinct with deterministic precedence', () => {
     const result = parseProfileTrace(
       [
