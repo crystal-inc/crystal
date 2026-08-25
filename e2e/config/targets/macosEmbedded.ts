@@ -21,6 +21,7 @@ import {
 import { CrystalNativeRuntimeService } from "../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
 import { parseProfileScope } from "../profileScope.ts";
 import {
+  assertPackagedNativeBundleIsolation,
   assertNativeAppIsolation,
   NATIVE_E2E_ISOLATION,
 } from "../nativeAppIsolation.ts";
@@ -88,6 +89,10 @@ export const config: WebdriverIO.Config = {
   ],
   capabilities: [capabilities],
   onPrepare(): void {
-    requirePackagedApp(target, { mode: "debug" });
+    const appBundle = requirePackagedApp(target, { mode: "debug" });
+    assertPackagedNativeBundleIsolation(
+      appBundle,
+      NATIVE_E2E_ISOLATION,
+    );
   },
 };

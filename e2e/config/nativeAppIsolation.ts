@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
-
-import { repoRoot } from './paths.ts';
+import { fileURLToPath } from 'node:url';
 
 export const NORMAL_CRYSTAL_BUNDLE_ID = 'com.crystal.design';
 const PRIVATE_APP_DATA_ROOT = resolve(tmpdir(), 'crystal-e2e-app-data');
@@ -80,7 +80,43 @@ export function nativeAppIsolation(workspaceRoot: string): NativeAppIsolation {
   return isolation;
 }
 
-export const NATIVE_E2E_ISOLATION = nativeAppIsolation(repoRoot);
+interface PackagedBundleIsolationDeps {
+  readonly readFile?: (path: string) => string;
+}
+
+export function assertPackagedNativeBundleIsolation(
+  appBundlePath: string,
+  isolation: Readonly<NativeAppIsolation>,
+  deps: Readonly<PackagedBundleIsolationDeps> = {},
+): void {
+  assertNativeAppIsolation(isolation);
+  const infoPlistPath = join(appBundlePath, 'Contents', 'Info.plist');
+  let plist: string;
+  try {
+    plist = (deps.readFile ?? ((path) => readFileSync(path, 'utf8')))(
+      infoPlistPath,
+    );
+  } catch {
+    throw new Error(
+      `Native E2E bundle identity cannot be verified; rebuild with pnpm e2e:build:macos (${infoPlistPath})`,
+    );
+  }
+  const bundleIdentifier =
+    /<key>\s*CFBundleIdentifier\s*<\/key>\s*<string>\s*([^<]+?)\s*<\/string>/u.exec(
+      plist,
+    )?.[1];
+  if (bundleIdentifier !== isolation.bundleId) {
+    throw new Error(
+      `Native E2E bundle is stale or belongs to another worktree; rebuild with pnpm e2e:build:macos (${infoPlistPath})`,
+    );
+  }
+}
+
+const currentRepoRoot = resolve(
+  fileURLToPath(new URL('../..', import.meta.url)),
+);
+
+export const NATIVE_E2E_ISOLATION = nativeAppIsolation(currentRepoRoot);
 
 export function nativeE2ETauriConfig(
   baseConfig: Readonly<Record<string, unknown>>,

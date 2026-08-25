@@ -32,6 +32,7 @@ import {
   mac2NativeRuntimeBaseUrl,
 } from "../../services/nativeRuntime/directEval.ts";
 import {
+  assertPackagedNativeBundleIsolation,
   assertNativeAppIsolation,
   NATIVE_E2E_ISOLATION,
 } from "../nativeAppIsolation.ts";
@@ -101,7 +102,11 @@ export const session = composeSessionConfig({
   capabilities,
   localServices: [["appium", appiumServiceConfig]],
   localOnPrepare: () => {
-    requirePackagedApp(target, { mode: APP_BUILD_MODE });
+    const appBundle = requirePackagedApp(target, { mode: APP_BUILD_MODE });
+    assertPackagedNativeBundleIsolation(
+      appBundle,
+      NATIVE_E2E_ISOLATION,
+    );
   },
   appCapability: "appium:appPath",
 });
