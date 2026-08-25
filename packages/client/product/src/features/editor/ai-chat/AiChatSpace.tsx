@@ -99,7 +99,7 @@ export function AiChatSpace({
     task.messages.length > 0 ||
     draftSubmissionDisabled ||
     runStarted;
-  const legacyItems: readonly AgentTranscriptItem[] = task.messages.map(
+  const localMessageItems: readonly AgentTranscriptItem[] = task.messages.map(
     (message) => ({
       kind: 'message',
       id: message.id,
@@ -111,8 +111,8 @@ export function AiChatSpace({
     selectedNode &&
     agentRun?.state.kind === 'failed' &&
     selectedNode.id === projection?.rootNodeId
-      ? mergeMissingLocalMessages(legacyItems, selectedNode.transcript)
-      : (selectedNode?.transcript ?? legacyItems);
+      ? mergeMissingLocalMessages(localMessageItems, selectedNode.transcript)
+      : (selectedNode?.transcript ?? localMessageItems);
 
   const handleSubmit = (content: string) => {
     const accepted = draft
