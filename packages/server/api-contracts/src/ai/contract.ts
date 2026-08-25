@@ -45,6 +45,18 @@ export const CompleteConversationTurnResultSchema = z.discriminatedUnion(
         continuationReference: OpaqueContinuationReferenceSchema.nullable(),
       })
       .strict(),
+    z
+      .object({
+        kind: z.literal('unavailable'),
+        continuationReference: OpaqueContinuationReferenceSchema.nullable(),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('continuation-unavailable'),
+        continuationReference: OpaqueContinuationReferenceSchema,
+      })
+      .strict(),
   ],
 )
 

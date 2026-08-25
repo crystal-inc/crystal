@@ -2,6 +2,7 @@ export interface AiHistoryChat {
   id: string;
   workspaceId: string;
   title: string;
+  available: boolean;
 }
 
 export interface AiHistoryProjectGroup {

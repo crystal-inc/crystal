@@ -10,17 +10,46 @@ export function useConversationHistoryGroups(teamId: TeamId) {
 
   const data = useMemo((): AiHistoryProjectGroup[] | undefined => {
     if (!conversations.data || !catalogueGroups.data) return undefined;
-    return catalogueGroups.data.flatMap((group) => {
+    const knownWorkspaceIds = new Set<WorkspaceId>(
+      catalogueGroups.data.flatMap((group) => group.workspaceIds),
+    );
+    const availableGroups = catalogueGroups.data.flatMap((group) => {
       const workspaceIds = new Set<WorkspaceId>(group.workspaceIds);
       const chats = conversations.data
         .filter((conversation) =>
           workspaceIds.has(conversation.workspaceId as WorkspaceId),
         )
-        .map(({ id, workspaceId, title }) => ({ id, workspaceId, title }));
+        .map(({ id, workspaceId, title }) => ({
+          id,
+          workspaceId,
+          title,
+          available: true,
+        }));
       return chats.length > 0
         ? [{ id: group.id, name: group.name, chats }]
         : [];
     });
+    const unavailableChats = conversations.data
+      .filter(
+        (conversation) =>
+          !knownWorkspaceIds.has(conversation.workspaceId as WorkspaceId),
+      )
+      .map(({ id, workspaceId, title }) => ({
+        id,
+        workspaceId,
+        title,
+        available: false,
+      }));
+    return unavailableChats.length === 0
+      ? availableGroups
+      : [
+          ...availableGroups,
+          {
+            id: 'workspace-unavailable',
+            name: 'Workspace unavailable',
+            chats: unavailableChats,
+          },
+        ];
   }, [catalogueGroups.data, conversations.data]);
 
   return { data };

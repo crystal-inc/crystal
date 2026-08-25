@@ -66,5 +66,20 @@ describe('provider-neutral conversation turn contract', () => {
       kind: 'failed',
       continuationReference: null,
     })).toEqual({ kind: 'failed', continuationReference: null })
+
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'unavailable',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      kind: 'unavailable',
+      continuationReference: 'opaque-reference',
+    })
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'continuation-unavailable',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      kind: 'continuation-unavailable',
+      continuationReference: 'opaque-reference',
+    })
   })
 })

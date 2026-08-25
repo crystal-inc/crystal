@@ -84,7 +84,7 @@ function draftWorkspace(id: string): WorkspaceSummary {
   };
 }
 
-async function renderDashboard(path = '/') {
+async function renderDashboard(path = '/', includeMissingWorkspace = false) {
   window.history.replaceState(null, '', path);
   const { catalog } = createFakeWorkspaceCatalog();
   const workspaces = [
@@ -146,6 +146,14 @@ async function renderDashboard(path = '/') {
     selectedModel: 'model-1',
     text: 'Explore a checkout flow',
   });
+  if (includeMissingWorkspace) {
+    await application.acceptFirstPrompt({
+      conversationId: 'missing-workspace-chat',
+      workspaceId: 'missing-workspace',
+      selectedModel: 'model-1',
+      text: 'Keep unavailable workspace history',
+    });
+  }
   const localServices = createLocalProductServices();
 
   return {
@@ -282,5 +290,27 @@ describe('AiHistoryPanel', () => {
     expect(
       within(history).getByRole('list', { name: 'Trace Core chats' }),
     ).toBeTruthy();
+  });
+
+  it('keeps a missing-workspace conversation visible without offering execution', async () => {
+    await renderDashboard('/', true);
+    const history = await screen.findByRole('navigation', {
+      name: 'AI history navigation',
+    });
+
+    expect(
+      await within(history).findByRole('heading', {
+        level: 4,
+        name: 'Workspace unavailable',
+      }),
+    ).toBeTruthy();
+    const unavailableChat = within(history).getByText(
+      'Keep unavailable workspace history',
+    );
+    expect(unavailableChat.closest('[aria-disabled="true"]')).toBeTruthy();
+    expect(editorScreen).not.toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'missing-workspace-chat' }),
+      undefined,
+    );
   });
 });

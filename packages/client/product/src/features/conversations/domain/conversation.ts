@@ -43,7 +43,13 @@ const conversationEntrySchema = z.discriminatedUnion('kind', [
 const conversationTurnSchema = z
   .object({
     id: identifierSchema,
-    status: z.enum(['pending', 'completed', 'failed', 'unknown']),
+    status: z.enum([
+      'pending',
+      'completed',
+      'failed',
+      'interrupted',
+      'unknown',
+    ]),
     createdAt: timestampSchema,
     entries: z.array(conversationEntrySchema),
     error: visibleTextSchema.optional(),

@@ -1,8 +1,18 @@
 import { useState } from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import {
+  conversationToAiTask,
+  type Conversation,
+} from '@/features/conversations';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import type { LiveDraftStateV1 } from '@/features/live-draft';
 
@@ -29,6 +39,40 @@ const AVAILABLE_MODELS = [
   { id: 'claude-opus', displayName: 'Claude Opus' },
   { id: 'gpt-5.6-terra', displayName: 'GPT-5.6 Terra' },
 ] as const;
+
+function reopenedTask(input: {
+  status: 'pending' | 'failed' | 'interrupted' | 'unknown';
+  error?: string;
+  lifecycle?: Conversation['lifecycle'];
+}): AiTask {
+  return conversationToAiTask({
+    version: 1,
+    id: 'reopened-chat',
+    workspaceId: 'workspace-1',
+    title: 'Reopened chat',
+    selectedModel: 'claude-sonnet',
+    createdAt: 1,
+    lastActivityAt: 2,
+    lifecycle: input.lifecycle ?? 'active',
+    continuationReference: 'opaque-reference',
+    turns: [
+      {
+        id: 'turn-1',
+        status: input.status,
+        createdAt: 2,
+        entries: [
+          {
+            kind: 'user-message',
+            id: 'message-1',
+            createdAt: 2,
+            text: 'Persisted prompt',
+          },
+        ],
+        ...(input.error ? { error: input.error } : {}),
+      },
+    ],
+  });
+}
 
 function Harness({
   draft,
@@ -148,6 +192,42 @@ describe('AiChatSpace', () => {
     expect(onPersistDraftPrompt).not.toHaveBeenCalled();
   });
 
+  it('disables a second send while the accepted turn is nonterminal', async () => {
+    const user = userEvent.setup();
+    let finishSubmission!: () => void;
+    const submissionPending = new Promise<boolean>((resolve) => {
+      finishSubmission = () => resolve(true);
+    });
+    const onSubmitConversationPrompt = vi.fn(() => submissionPending);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onPersistDraftPrompt={vi.fn()}
+        onSubmitConversationPrompt={onSubmitConversationPrompt}
+      />,
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+
+    await user.type(input, 'Only one active turn');
+    await user.click(send);
+
+    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
+    expect(input.disabled).toBe(true);
+    expect(send.disabled).toBe(true);
+    await user.click(send);
+    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
+
+    finishSubmission();
+    await waitFor(() => expect(input.disabled).toBe(false));
+  });
+
   it('does not persist or start when the shared draft is unavailable', async () => {
     const user = userEvent.setup();
     const gatewayRun = vi.fn((_prompt: string) => undefined);
@@ -257,6 +337,85 @@ describe('AiChatSpace', () => {
         .getAttribute('aria-disabled'),
     ).toBe('true');
   });
+
+  it('keeps a reopened nonterminal turn visible and disables another send', () => {
+    render(
+      <Harness
+        initialTask={
+          {
+            ...INITIAL_TASK,
+            conversationState: {
+              kind: 'pending',
+              message: 'The agent is working on this turn',
+              canSubmit: false,
+            },
+          } as AiTask
+        }
+      />,
+    );
+
+    expect(screen.getByRole('status').textContent).toBe(
+      'The agent is working on this turn',
+    );
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'failed',
+      task: reopenedTask({
+        status: 'failed',
+        error: 'The agent could not complete this turn',
+      }),
+      message: 'The agent could not complete this turn',
+      disabled: false,
+    },
+    {
+      name: 'interrupted',
+      task: reopenedTask({
+        status: 'interrupted',
+        error: 'The agent turn was interrupted',
+      }),
+      message: 'The agent turn was interrupted',
+      disabled: false,
+    },
+    {
+      name: 'unknown',
+      task: reopenedTask({
+        status: 'unknown',
+        error: 'Crystal could not confirm how this turn ended',
+      }),
+      message: 'Crystal could not confirm how this turn ended',
+      disabled: true,
+    },
+    {
+      name: 'continuation unavailable',
+      task: reopenedTask({
+        status: 'failed',
+        lifecycle: 'unavailable',
+        error: 'The native conversation is unavailable',
+      }),
+      message: 'The native conversation is unavailable',
+      disabled: true,
+    },
+  ])(
+    'restores a $name turn without changing its retry truth',
+    ({ task, message, disabled }) => {
+      render(<Harness initialTask={task} />);
+
+      expect(screen.getByRole('alert').textContent).toBe(message);
+      expect(
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+          .disabled,
+      ).toBe(disabled);
+    },
+  );
 
   it('retains the selected model when the draft reports a provider failure', () => {
     render(

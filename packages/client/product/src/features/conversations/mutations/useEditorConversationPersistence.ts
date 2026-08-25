@@ -2,6 +2,10 @@ import { useCallback, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { useConversationService } from '../context/ConversationContext';
+import {
+  compareConversationActivity,
+  type Conversation,
+} from '../domain/conversation';
 import { conversationQueryKeys } from '../queries/queryKeys';
 import { conversationToAiTask } from '../ui/conversationToAiTask';
 
@@ -10,7 +14,11 @@ export interface EditorConversationPersistence {
   initialTasks: readonly AiTask[];
   selectedConversationId?: string;
   acceptFirstPrompt(task: AiTask, text: string): Promise<AiTask>;
-  completePrompt(task: AiTask, text: string): Promise<AiTask>;
+  completePrompt(
+    task: AiTask,
+    text: string,
+    onAccepted?: (task: AiTask) => void,
+  ): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
 }
 
@@ -25,9 +33,21 @@ export function useEditorConversationPersistence({
 }): EditorConversationPersistence {
   const { application } = useConversationService();
   const queryClient = useQueryClient();
-  const invalidateHistory = useCallback(
-    () =>
-      queryClient.invalidateQueries({ queryKey: conversationQueryKeys.all }),
+  const publishHistory = useCallback(
+    (conversation: Conversation) => {
+      queryClient.setQueryData<Conversation[]>(
+        conversationQueryKeys.all,
+        (current) =>
+          current === undefined
+            ? undefined
+            : [
+                ...current.filter(
+                  (candidate) => candidate.id !== conversation.id,
+                ),
+                conversation,
+              ].sort(compareConversationActivity),
+      );
+    },
     [queryClient],
   );
   const acceptFirstPrompt = useCallback(
@@ -38,30 +58,37 @@ export function useEditorConversationPersistence({
         selectedModel: task.selectedModel,
         text,
       });
-      await invalidateHistory();
+      publishHistory(accepted);
       return conversationToAiTask(accepted);
     },
-    [application, invalidateHistory, workspaceId],
+    [application, publishHistory, workspaceId],
   );
   const completePrompt = useCallback(
-    async (task: AiTask, text: string) => {
-      const completed = await application.submitPrompt({
-        conversationId: task.id,
-        workspaceId,
-        selectedModel: task.selectedModel,
-        text,
-      });
-      await invalidateHistory();
+    async (task: AiTask, text: string, onAccepted?: (task: AiTask) => void) => {
+      const completed = await application.submitPrompt(
+        {
+          conversationId: task.id,
+          workspaceId,
+          selectedModel: task.selectedModel,
+          text,
+        },
+        {
+          onAccepted: (accepted) => {
+            publishHistory(accepted);
+            onAccepted?.(conversationToAiTask(accepted));
+          },
+        },
+      );
+      publishHistory(completed);
       return conversationToAiTask(completed);
     },
-    [application, invalidateHistory, workspaceId],
+    [application, publishHistory, workspaceId],
   );
   const rename = useCallback(
     async (conversationId: string, title: string) => {
-      await application.rename(conversationId, title);
-      await invalidateHistory();
+      publishHistory(await application.rename(conversationId, title));
     },
-    [application, invalidateHistory],
+    [application, publishHistory],
   );
 
   return useMemo(

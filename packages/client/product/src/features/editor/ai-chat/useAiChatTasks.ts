@@ -169,6 +169,14 @@ export function useAiChatTasks({
       const completedTask = await conversationPersistence.completePrompt(
         task,
         nextContent,
+        (acceptedTask) => {
+          setTasks((current) =>
+            current.map((candidate) =>
+              candidate.id === taskId ? acceptedTask : candidate,
+            ),
+          );
+          setPersistedTaskIds((current) => new Set(current).add(taskId));
+        },
       );
       setTasks((current) =>
         current.map((candidate) =>

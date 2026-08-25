@@ -109,6 +109,61 @@ describe.each([
       );
     });
 
+    it('keeps deterministic activity order across reads and title changes', async () => {
+      const repository = createRepository();
+      await repository.create({
+        version: 1,
+        id: 'older',
+        workspaceId: 'workspace-1',
+        title: 'Older',
+        selectedModel: 'model-1',
+        createdAt: 10,
+        lastActivityAt: 20,
+        lifecycle: 'active',
+        continuationReference: 'older-reference',
+        turns: [],
+      });
+      await repository.create({
+        version: 1,
+        id: 'newer-b',
+        workspaceId: 'workspace-1',
+        title: 'Newer B',
+        selectedModel: 'model-1',
+        createdAt: 30,
+        lastActivityAt: 40,
+        lifecycle: 'active',
+        continuationReference: 'newer-b-reference',
+        turns: [],
+      });
+      await repository.create({
+        version: 1,
+        id: 'newer-a',
+        workspaceId: 'workspace-1',
+        title: 'Newer A',
+        selectedModel: 'model-1',
+        createdAt: 30,
+        lastActivityAt: 40,
+        lifecycle: 'active',
+        continuationReference: 'newer-a-reference',
+        turns: [],
+      });
+      const application = createConversationApplication(repository);
+
+      expect((await application.list()).map(({ id }) => id)).toEqual([
+        'newer-a',
+        'newer-b',
+        'older',
+      ]);
+      await application.read('older');
+      await application.rename('older', 'Cosmetic rename');
+      expect((await application.list()).map(({ id }) => id)).toEqual([
+        'newer-a',
+        'newer-b',
+        'older',
+      ]);
+      expect((await application.read('older'))?.lastActivityAt).toBe(20);
+    });
+
     it('rejects an empty prompt without creating history', async () => {
       const application = deterministicApplication(createRepository());
 
@@ -165,15 +220,27 @@ describe('durable conversation runtime lifecycle', () => {
               kind: 'completed',
               continuationReference: 'opaque-session-reference',
               parts: [
-                { kind: 'text', phase: 'commentary', text: 'I will keep it calm.' },
-                { kind: 'text', phase: 'final', text: 'The onboarding flow is ready.' },
+                {
+                  kind: 'text',
+                  phase: 'commentary',
+                  text: 'I will keep it calm.',
+                },
+                {
+                  kind: 'text',
+                  phase: 'final',
+                  text: 'The onboarding flow is ready.',
+                },
               ],
             }
           : {
               kind: 'completed',
               continuationReference: 'opaque-session-reference',
               parts: [
-                { kind: 'text', phase: 'final', text: 'The follow-up is complete.' },
+                {
+                  kind: 'text',
+                  phase: 'final',
+                  text: 'The follow-up is complete.',
+                },
               ],
             };
       },
@@ -212,8 +279,16 @@ describe('durable conversation runtime lifecycle', () => {
             id: 'assistant-1',
             createdAt: 200,
             parts: [
-              { kind: 'text', phase: 'commentary', text: 'I will keep it calm.' },
-              { kind: 'text', phase: 'final', text: 'The onboarding flow is ready.' },
+              {
+                kind: 'text',
+                phase: 'commentary',
+                text: 'I will keep it calm.',
+              },
+              {
+                kind: 'text',
+                phase: 'final',
+                text: 'The onboarding flow is ready.',
+              },
             ],
           },
         ],
@@ -228,7 +303,9 @@ describe('durable conversation runtime lifecycle', () => {
         now: () => times.shift() ?? 500,
       },
     );
-    await expect(freshApplication.read('conversation-1')).resolves.toEqual(first);
+    await expect(freshApplication.read('conversation-1')).resolves.toEqual(
+      first,
+    );
 
     const resumed = await freshApplication.submitPrompt({
       ...FIRST_PROMPT,
@@ -254,14 +331,20 @@ describe('durable conversation runtime lifecycle', () => {
           expect.objectContaining({
             kind: 'assistant-message',
             parts: [
-              { kind: 'text', phase: 'final', text: 'The follow-up is complete.' },
+              {
+                kind: 'text',
+                phase: 'final',
+                text: 'The follow-up is complete.',
+              },
             ],
           }),
         ],
       }),
     );
     await expect(
-      new IndexedDbConversationRepository({ databaseName }).read('conversation-1'),
+      new IndexedDbConversationRepository({ databaseName }).read(
+        'conversation-1',
+      ),
     ).resolves.toEqual(resumed);
   });
 
@@ -411,6 +494,195 @@ describe('durable conversation runtime lifecycle', () => {
     expect(runtimeCalls).toBe(1);
   });
 
+  it('records an interrupted provider turn as an honest terminal state', async () => {
+    const application = createConversationApplication(
+      new InMemoryConversationRepository(),
+      {
+        now: () => 100,
+        generateId: () => `id-${crypto.randomUUID()}`,
+        runtime: {
+          async completeTurn() {
+            return {
+              kind: 'interrupted',
+              continuationReference: 'opaque-reference',
+            };
+          },
+        },
+      },
+    );
+
+    const interrupted = await application.submitPrompt(FIRST_PROMPT);
+
+    expect(interrupted.turns[0]).toEqual(
+      expect.objectContaining({
+        status: 'interrupted',
+        error: 'The agent turn was interrupted',
+      }),
+    );
+    expect(interrupted.lastActivityAt).toBe(100);
+  });
+
+  it('keeps transient runtime unavailability retryable when native continuity still exists', async () => {
+    const repository = new InMemoryConversationRepository([
+      {
+        version: 1,
+        id: 'conversation-1',
+        workspaceId: 'workspace-1',
+        title: 'Existing chat',
+        selectedModel: 'model-1',
+        createdAt: 10,
+        lastActivityAt: 20,
+        lifecycle: 'active',
+        continuationReference: 'opaque-reference',
+        turns: [],
+      },
+    ]);
+    let runtimeCalls = 0;
+    const application = createConversationApplication(repository, {
+      now: (() => {
+        const times = [30, 40, 50, 60];
+        return () => times.shift() ?? 70;
+      })(),
+      generateId: () => `id-${crypto.randomUUID()}`,
+      runtime: {
+        async completeTurn() {
+          runtimeCalls += 1;
+          return runtimeCalls === 1
+            ? {
+                kind: 'unavailable',
+                continuationReference: 'opaque-reference',
+              }
+            : {
+                kind: 'completed',
+                continuationReference: 'opaque-reference',
+                parts: [
+                  { kind: 'text', phase: 'final', text: 'Available again' },
+                ],
+              };
+        },
+      },
+    });
+
+    const unavailable = await application.submitPrompt({
+      ...FIRST_PROMPT,
+      text: 'Try while logged out',
+    });
+    expect(unavailable.lifecycle).toBe('active');
+    expect(unavailable.lastActivityAt).toBe(30);
+    expect(unavailable.turns.at(-1)).toEqual(
+      expect.objectContaining({
+        status: 'failed',
+        error: 'The agent is currently unavailable',
+      }),
+    );
+
+    await expect(
+      application.submitPrompt({ ...FIRST_PROMPT, text: 'Try after login' }),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        lifecycle: 'active',
+        turns: expect.arrayContaining([
+          expect.objectContaining({ status: 'completed' }),
+        ]),
+      }),
+    );
+    expect(runtimeCalls).toBe(2);
+  });
+
+  it('keeps a first-turn unavailable result readable without inventing later continuity', async () => {
+    let runtimeCalls = 0;
+    const application = createConversationApplication(
+      new InMemoryConversationRepository(),
+      {
+        now: () => 100,
+        generateId: () => `id-${crypto.randomUUID()}`,
+        runtime: {
+          async completeTurn() {
+            runtimeCalls += 1;
+            return { kind: 'unavailable', continuationReference: null };
+          },
+        },
+      },
+    );
+
+    const unavailable = await application.submitPrompt(FIRST_PROMPT);
+
+    expect(unavailable).toEqual(
+      expect.objectContaining({
+        lifecycle: 'unavailable',
+        continuationReference: null,
+        turns: [
+          expect.objectContaining({
+            status: 'failed',
+            error: 'The agent is currently unavailable',
+          }),
+        ],
+      }),
+    );
+    await expect(application.read('conversation-1')).resolves.toEqual(
+      unavailable,
+    );
+    await expect(
+      application.submitPrompt({ ...FIRST_PROMPT, text: 'Do not recreate it' }),
+    ).rejects.toThrow('Conversation continuation is unavailable');
+    expect(runtimeCalls).toBe(1);
+  });
+
+  it('keeps a missing native continuation readable and permanently blocks recreation', async () => {
+    const repository = new InMemoryConversationRepository([
+      {
+        version: 1,
+        id: 'conversation-1',
+        workspaceId: 'workspace-1',
+        title: 'Existing chat',
+        selectedModel: 'model-1',
+        createdAt: 10,
+        lastActivityAt: 20,
+        lifecycle: 'active',
+        continuationReference: 'missing-reference',
+        turns: [],
+      },
+    ]);
+    let runtimeCalls = 0;
+    const application = createConversationApplication(repository, {
+      now: () => 30,
+      generateId: () => `id-${crypto.randomUUID()}`,
+      runtime: {
+        async completeTurn() {
+          runtimeCalls += 1;
+          return {
+            kind: 'continuation-unavailable',
+            continuationReference: 'missing-reference',
+          };
+        },
+      },
+    });
+
+    const unavailable = await application.submitPrompt({
+      ...FIRST_PROMPT,
+      text: 'Do not replay this',
+    });
+    expect(unavailable).toEqual(
+      expect.objectContaining({
+        lifecycle: 'unavailable',
+        continuationReference: 'missing-reference',
+        turns: [
+          expect.objectContaining({
+            status: 'failed',
+            error: 'The native conversation is unavailable',
+          }),
+        ],
+      }),
+    );
+    await expect(application.read('conversation-1')).resolves.toEqual(
+      unavailable,
+    );
+    await expect(
+      application.submitPrompt({ ...FIRST_PROMPT, text: 'Never recreate it' }),
+    ).rejects.toThrow('Conversation continuation is unavailable');
+    expect(runtimeCalls).toBe(1);
+  });
+
   it('records an uncertain runtime boundary once and never replays it automatically', async () => {
     const repository = new InMemoryConversationRepository();
     let runtimeCalls = 0;
@@ -476,5 +748,126 @@ describe('durable conversation runtime lifecycle', () => {
 
     releaseRuntime();
     await first;
+  });
+
+  it('publishes the durably accepted prompt before the provider completes', async () => {
+    const repository = new InMemoryConversationRepository([
+      {
+        version: 1,
+        id: 'conversation-1',
+        workspaceId: 'workspace-1',
+        title: 'Older chat',
+        selectedModel: 'model-1',
+        createdAt: 1,
+        lastActivityAt: 10,
+        lifecycle: 'active',
+        continuationReference: 'reference-1',
+        turns: [],
+      },
+      {
+        version: 1,
+        id: 'conversation-2',
+        workspaceId: 'workspace-1',
+        title: 'Current chat',
+        selectedModel: 'model-1',
+        createdAt: 2,
+        lastActivityAt: 20,
+        lifecycle: 'active',
+        continuationReference: 'reference-2',
+        turns: [],
+      },
+    ]);
+    let finishRuntime!: () => void;
+    const runtimePending = new Promise<void>((resolve) => {
+      finishRuntime = resolve;
+    });
+    const acceptedConversationIds: string[] = [];
+    const application = createConversationApplication(repository, {
+      now: (() => {
+        const times = [30, 40];
+        return () => times.shift() ?? 50;
+      })(),
+      generateId: () => `id-${crypto.randomUUID()}`,
+      runtime: {
+        async completeTurn() {
+          await runtimePending;
+          return {
+            kind: 'completed',
+            continuationReference: 'reference-1',
+            parts: [{ kind: 'text', phase: 'final', text: 'Finished later' }],
+          };
+        },
+      },
+    });
+
+    const submission = application.submitPrompt(
+      { ...FIRST_PROMPT, text: 'Move this chat now' },
+      {
+        onAccepted: (accepted) => {
+          acceptedConversationIds.push(accepted.id);
+        },
+      },
+    );
+    await vi.waitFor(() =>
+      expect(acceptedConversationIds).toEqual(['conversation-1']),
+    );
+
+    await expect(application.list()).resolves.toEqual([
+      expect.objectContaining({ id: 'conversation-1' }),
+      expect.objectContaining({ id: 'conversation-2' }),
+    ]);
+    await expect(application.read('conversation-1')).resolves.toEqual(
+      expect.objectContaining({
+        lastActivityAt: 30,
+        turns: [expect.objectContaining({ status: 'pending' })],
+      }),
+    );
+
+    finishRuntime();
+    await submission;
+    await expect(application.list()).resolves.toEqual([
+      expect.objectContaining({ id: 'conversation-1', lastActivityAt: 40 }),
+      expect.objectContaining({ id: 'conversation-2', lastActivityAt: 20 }),
+    ]);
+  });
+
+  it('does not let an accepted-turn observer control the provider lifecycle', async () => {
+    let runtimeCalls = 0;
+    const application = createConversationApplication(
+      new InMemoryConversationRepository(),
+      {
+        now: (() => {
+          const times = [100, 200];
+          return () => times.shift() ?? 300;
+        })(),
+        generateId: () => `id-${crypto.randomUUID()}`,
+        runtime: {
+          async completeTurn() {
+            runtimeCalls += 1;
+            return {
+              kind: 'completed',
+              continuationReference: 'opaque-reference',
+              parts: [
+                { kind: 'text', phase: 'final', text: 'Still completed' },
+              ],
+            };
+          },
+        },
+      },
+    );
+
+    await expect(
+      application.submitPrompt(FIRST_PROMPT, {
+        onAccepted: () => {
+          throw new Error('UI cache observer failed');
+        },
+      }),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        lastActivityAt: 200,
+        turns: [expect.objectContaining({ status: 'completed' })],
+      }),
+    );
+    expect(runtimeCalls).toBe(1);
   });
 });
