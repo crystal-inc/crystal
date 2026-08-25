@@ -92,4 +92,31 @@ describe('draft work lane', () => {
       state: 'closed',
     });
   });
+
+  it('observes the full wait of a lone dequeued item', async () => {
+    const first = deferred<'visible'>();
+    const transitions: unknown[] = [];
+    let now = 0;
+    const lane = createDraftWorkLane<number>({
+      capacity: 2,
+      now: () => now,
+      process: (value) =>
+        value === 1 ? first.promise : Promise.resolve('visible'),
+      onTransition: (state) => transitions.push(state),
+    });
+
+    lane.accept(1);
+    lane.accept(2);
+    now = 10_000;
+    first.resolve('visible');
+    await lane.whenIdle();
+
+    expect(transitions).toContainEqual(
+      expect.objectContaining({
+        queued: 1,
+        processing: 0,
+        oldestQueuedAgeMs: 10_000,
+      }),
+    );
+  });
 });
