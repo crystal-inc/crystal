@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useWorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
@@ -41,9 +41,6 @@ function Harness({
       <output aria-label='Panel open'>{String(value.open)}</output>
       <output aria-label='Workspace view'>{value.view.kind}</output>
       <output aria-label='Task title'>{activeTask?.title ?? ''}</output>
-      <output aria-label='Message count'>
-        {String(activeTask?.messages.length ?? 0)}
-      </output>
       <output aria-label='Selected model'>
         {activeTask?.selectedModel ?? ''}
       </output>
@@ -66,15 +63,6 @@ function Harness({
         }}
       >
         Rename active
-      </button>
-      <button
-        type='button'
-        onClick={() => {
-          if (activeTask)
-            value.persistDraftPrompt(activeTask.id, 'Tighten spacing');
-        }}
-      >
-        Send
       </button>
       <button
         type='button'
@@ -220,15 +208,6 @@ function PersistedHarness({
         type='button'
         onClick={() => {
           if (activeTask)
-            void value.persistDraftPrompt(activeTask.id, 'Durable prompt');
-        }}
-      >
-        Send persisted prompt
-      </button>
-      <button
-        type='button'
-        onClick={() => {
-          if (activeTask)
             void value.submitConversationPrompt(
               activeTask.id,
               'Text chat prompt',
@@ -302,9 +281,9 @@ function RemountingPersistedHarness({
 afterEach(cleanup);
 
 describe('useWorkSpaceValue', () => {
-  it('creates and opens a task, stores its message, then returns to Tokens', async () => {
+  it('creates, renames, and removes a task, then returns to Tokens', async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    await renderWithDoc(<Harness />);
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
@@ -316,10 +295,6 @@ describe('useWorkSpaceValue', () => {
     await user.click(screen.getByRole('button', { name: 'Rename active' }));
     expect(screen.getByLabelText('Task title').textContent).toBe('Hero polish');
 
-    // Recording a prompt only appends the user's request; Frontier owns the AI run.
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(screen.getByLabelText('Message count').textContent).toBe('1');
-
     await user.click(screen.getByRole('button', { name: 'Delete active' }));
     expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
@@ -328,9 +303,9 @@ describe('useWorkSpaceValue', () => {
     expect(screen.getByLabelText('Panel open').textContent).toBe('false');
   });
 
-  it('defaults to the first available model, permits only an available pre-message change, and duplicates it', async () => {
+  it('defaults to the first available model, permits only available changes, and duplicates it', async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    await renderWithDoc(<Harness />);
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
     expect(screen.getByLabelText('Selected model').textContent).toBe(
@@ -353,16 +328,15 @@ describe('useWorkSpaceValue', () => {
       'claude-opus,claude-opus',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Send' }));
     await user.click(screen.getByRole('button', { name: 'Select Sonnet' }));
     expect(screen.getByLabelText('Selected model').textContent).toBe(
-      'claude-opus',
+      'claude-sonnet',
     );
   });
 
   it('does not create a task when no model is available', async () => {
     const user = userEvent.setup();
-    render(<Harness models={[]} />);
+    await renderWithDoc(<Harness models={[]} />);
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
 
@@ -372,15 +346,13 @@ describe('useWorkSpaceValue', () => {
 
   it('clears mounted task history and returns to Tokens', async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    await renderWithDoc(<Harness />);
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
-    await user.click(screen.getByRole('button', { name: 'Send' }));
     await user.click(screen.getByRole('button', { name: 'Reset' }));
 
     expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
     expect(screen.getByLabelText('Task models').textContent).toBe('');
-    expect(screen.getByLabelText('Message count').textContent).toBe('0');
   });
 
   it('restores a selected conversation and persists its manual rename', async () => {
@@ -400,7 +372,7 @@ describe('useWorkSpaceValue', () => {
       text: 'Restore this text',
     });
 
-    render(
+    await renderWithDoc(
       <PersistedHarness
         application={application}
         initialTasks={[conversationToAiTask(conversation)]}
@@ -448,7 +420,7 @@ describe('useWorkSpaceValue', () => {
     const application = createConversationApplication(
       new InMemoryConversationRepository([first, second]),
     );
-    render(
+    await renderWithDoc(
       <PersistedHarness
         application={application}
         initialTasks={[conversationToAiTask(first), conversationToAiTask(second)]}
@@ -493,7 +465,7 @@ describe('useWorkSpaceValue', () => {
       },
     });
     const onLocalDeleted = vi.fn();
-    render(
+    await renderWithDoc(
       <PersistedHarness
         application={application}
         initialTasks={[conversationToAiTask(conversation)]}
@@ -550,7 +522,7 @@ describe('useWorkSpaceValue', () => {
       },
     );
     const onLocalDeleted = vi.fn();
-    render(
+    await renderWithDoc(
       <PersistedHarness
         application={application}
         initialTasks={[conversationToAiTask(conversation)]}
@@ -608,7 +580,7 @@ describe('useWorkSpaceValue', () => {
         await stored.delete(id);
       },
     });
-    render(
+    await renderWithDoc(
       <PersistedHarness
         application={application}
         initialTasks={[conversationToAiTask(first), conversationToAiTask(second)]}
@@ -670,7 +642,7 @@ describe('useWorkSpaceValue', () => {
       new InMemoryConversationRepository([conversation]),
     );
 
-    render(
+    await renderWithDoc(
       <PersistedHarness
         application={application}
         initialTasks={[conversationToAiTask(conversation)]}
@@ -690,13 +662,33 @@ describe('useWorkSpaceValue', () => {
     );
   });
 
-  it('persists a new task before showing its first accepted prompt', async () => {
+  it('persists a new task before completing its first durable prompt', async () => {
     const user = userEvent.setup();
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
+    });
+    let releaseRuntime!: () => void;
+    const runtimePending = new Promise<void>((resolve) => {
+      releaseRuntime = resolve;
+    });
     const application = createConversationApplication(
       new InMemoryConversationRepository(),
-      { now: () => 200, generateId: () => crypto.randomUUID() },
+      {
+        now: () => 200,
+        generateId: () => crypto.randomUUID(),
+        runtime: {
+          async completeTurn() {
+            runtimeStarted();
+            await runtimePending;
+            return { kind: 'interrupted', continuationReference: null };
+          },
+        },
+      },
     );
-    render(<PersistedHarness application={application} initialTasks={[]} />);
+    await renderWithDoc(
+      <PersistedHarness application={application} initialTasks={[]} />,
+    );
 
     await user.click(
       screen.getByRole('button', { name: 'New persisted task' }),
@@ -704,15 +696,16 @@ describe('useWorkSpaceValue', () => {
     const conversationId =
       screen.getByLabelText('Persisted task id').textContent!;
     await user.click(
-      screen.getByRole('button', { name: 'Send persisted prompt' }),
+      screen.getByRole('button', { name: 'Complete text prompt' }),
     );
+    await started;
 
     await waitFor(async () => {
       expect(await application.read(conversationId)).toEqual(
         expect.objectContaining({
           id: conversationId,
           workspaceId: 'workspace-1',
-          title: 'Durable prompt',
+          title: 'Text chat prompt',
           selectedModel: 'claude-sonnet',
           turns: [
             expect.objectContaining({
@@ -720,7 +713,7 @@ describe('useWorkSpaceValue', () => {
               entries: [
                 expect.objectContaining({
                   kind: 'user-message',
-                  text: 'Durable prompt',
+                  text: 'Text chat prompt',
                 }),
               ],
             }),
@@ -728,6 +721,7 @@ describe('useWorkSpaceValue', () => {
         }),
       );
     });
+    releaseRuntime();
   });
 
   it('orders deletion after pending first-prompt persistence so the chat cannot resurface', async () => {
@@ -741,18 +735,29 @@ describe('useWorkSpaceValue', () => {
     const pending = new Promise<void>((resolve) => {
       releasePersistence = resolve;
     });
-    const application = createConversationApplication({
-      async create(conversation) {
-        persistenceStarted();
-        await pending;
-        await stored.create(conversation);
+    const application = createConversationApplication(
+      {
+        async create(conversation) {
+          persistenceStarted();
+          await pending;
+          await stored.create(conversation);
+        },
+        read: (id) => stored.read(id),
+        list: () => stored.list(),
+        replace: (conversation) => stored.replace(conversation),
+        delete: (id) => stored.delete(id),
       },
-      read: (id) => stored.read(id),
-      list: () => stored.list(),
-      replace: (conversation) => stored.replace(conversation),
-      delete: (id) => stored.delete(id),
-    });
-    render(<PersistedHarness application={application} initialTasks={[]} />);
+      {
+        runtime: {
+          async completeTurn() {
+            return { kind: 'interrupted', continuationReference: null };
+          },
+        },
+      },
+    );
+    await renderWithDoc(
+      <PersistedHarness application={application} initialTasks={[]} />,
+    );
     await user.click(
       screen.getByRole('button', { name: 'New persisted task' }),
     );
@@ -760,7 +765,7 @@ describe('useWorkSpaceValue', () => {
       screen.getByLabelText('Persisted task id').textContent!;
 
     await user.click(
-      screen.getByRole('button', { name: 'Send persisted prompt' }),
+      screen.getByRole('button', { name: 'Complete text prompt' }),
     );
     await started;
     await user.click(
@@ -820,7 +825,7 @@ describe('useWorkSpaceValue', () => {
         },
       },
     });
-    render(
+    await renderWithDoc(
       <PersistedHarness
         application={application}
         initialTasks={[conversationToAiTask(conversation)]}
@@ -953,7 +958,7 @@ describe('useWorkSpaceValue', () => {
       },
     );
 
-    render(
+    await renderWithDoc(
       <RemountingPersistedHarness
         application={application}
         conversation={conversation}

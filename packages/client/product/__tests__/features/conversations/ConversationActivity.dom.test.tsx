@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   cleanup,
-  render,
   screen,
   waitFor,
   within,
@@ -19,6 +18,7 @@ import {
   useEditorConversationPersistence,
   type Conversation,
 } from '@/features/conversations';
+import { renderWithDoc } from '../../_test-utils';
 
 const OLDER: Conversation = {
   version: 1,
@@ -202,7 +202,7 @@ describe('conversation activity UI cache', () => {
       defaultOptions: { queries: { retry: false } },
     });
     const user = userEvent.setup();
-    render(
+    await renderWithDoc(
       <QueryClientProvider client={queryClient}>
         <ConversationProvider
           service={{
@@ -270,7 +270,7 @@ describe('conversation activity UI cache', () => {
       defaultOptions: { queries: { retry: false } },
     });
     const user = userEvent.setup();
-    render(
+    await renderWithDoc(
       <QueryClientProvider client={queryClient}>
         <ConversationProvider
           service={{
@@ -341,7 +341,7 @@ describe('conversation activity UI cache', () => {
     });
     const user = userEvent.setup();
 
-    render(
+    await renderWithDoc(
       <QueryClientProvider client={queryClient}>
         <ConversationProvider
           service={{
@@ -437,7 +437,7 @@ describe('conversation activity UI cache', () => {
     });
     const user = userEvent.setup();
 
-    render(
+    await renderWithDoc(
       <QueryClientProvider client={queryClient}>
         <ConversationProvider
           service={{

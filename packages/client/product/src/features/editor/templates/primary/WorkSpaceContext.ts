@@ -6,7 +6,9 @@ import type {
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
-import type { ConversationAgentRun } from '@/features/editor/ai-chat/useAiChatTasks';
+import type { ConversationAgentRun } from '@/features/editor/ai-chat/useConversationAgentRuns';
+
+const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] = [];
 
 /**
  * What the work space shows. Tokens has no surface dimension here: the aside
@@ -30,7 +32,6 @@ export interface WorkSpaceValue {
   duplicateTask(taskId: string): void;
   selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string, onLocalDeleted?: () => void): Promise<boolean>;
-  persistDraftPrompt(taskId: string, content: string): Promise<boolean> | boolean;
   submitConversationPrompt(
     taskId: string,
     content: string,
@@ -53,7 +54,7 @@ export function useWorkSpaceValue({
   open,
   toggle,
   availableModels,
-  agentAvailabilityDiagnostics = [],
+  agentAvailabilityDiagnostics = EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS,
   conversationPersistence,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const chatTasks = useAiChatTasks({
@@ -129,7 +130,6 @@ export function useWorkSpaceValue({
       duplicateTask: chatTasks.duplicate,
       selectTaskModel: chatTasks.selectModel,
       removeTask,
-      persistDraftPrompt: chatTasks.persistDraftPrompt,
       submitConversationPrompt: chatTasks.submitConversationPrompt,
       agentRun: chatTasks.agentRun,
       reset,
