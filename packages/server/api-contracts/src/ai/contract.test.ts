@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AgentModelDiscoverySchema,
   AgentModelSummarySchema,
   AgentRunEventSchema,
   OpenAgentRunInputSchema,
@@ -20,6 +21,25 @@ describe('public agent model summary', () => {
       id: 'claude-sonnet',
       displayName: 'Claude Sonnet',
       provider: 'claude-code',
+    }).success).toBe(false)
+  })
+
+  it('reports provider-neutral fixed guidance without accepting raw provider details', () => {
+    const discovery = {
+      models: [],
+      diagnostics: [{
+        code: 'agent.executable-missing',
+        message: 'Install a supported agent provider CLI, then reopen Crystal.',
+      }],
+    }
+
+    expect(AgentModelDiscoverySchema.parse(discovery)).toEqual(discovery)
+    expect(AgentModelDiscoverySchema.safeParse({
+      ...discovery,
+      diagnostics: [{
+        ...discovery.diagnostics[0],
+        executablePath: '/Users/private/bin/provider-secret',
+      }],
     }).success).toBe(false)
   })
 })

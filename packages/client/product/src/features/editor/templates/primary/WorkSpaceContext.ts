@@ -1,6 +1,9 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 import { generateId } from '@repo/shared';
-import type { AgentModelSummary } from '@repo/api-contracts';
+import type {
+  AgentAvailabilityDiagnostic,
+  AgentModelSummary,
+} from '@repo/api-contracts';
 import {
   createAiTask,
   selectAiTaskModel,
@@ -21,6 +24,7 @@ export interface WorkSpaceValue {
   readonly view: WorkSpaceView;
   readonly tasks: ReadonlyArray<AiTask>;
   readonly canCreateTask: boolean;
+  readonly agentAvailabilityDiagnostics: readonly AgentAvailabilityDiagnostic[];
   createTask(): void;
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
@@ -36,6 +40,7 @@ export interface WorkSpaceValue {
 interface WorkSpacePanelControls {
   readonly open: boolean;
   readonly availableModels: readonly AgentModelSummary[];
+  readonly agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
   toggle(): void;
 }
 
@@ -45,6 +50,7 @@ export function useWorkSpaceValue({
   open,
   toggle,
   availableModels,
+  agentAvailabilityDiagnostics = [],
 }: WorkSpacePanelControls): WorkSpaceValue {
   const [tasks, setTasks] = useState<ReadonlyArray<AiTask>>([]);
   const [view, setView] = useState<WorkSpaceView>({ kind: 'tokens' });
@@ -177,6 +183,7 @@ export function useWorkSpaceValue({
       view,
       tasks,
       canCreateTask: availableModels.length > 0,
+      agentAvailabilityDiagnostics,
       createTask,
       selectTask,
       showTokens,
@@ -192,6 +199,7 @@ export function useWorkSpaceValue({
       view,
       tasks,
       availableModels.length,
+      agentAvailabilityDiagnostics,
       createTask,
       selectTask,
       showTokens,
