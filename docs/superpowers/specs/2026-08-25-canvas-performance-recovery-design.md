@@ -1,6 +1,6 @@
 # Canvas Performance Recovery Design
 
-**Status:** Review requested
+**Status:** Approved
 
 **Date:** 2026-08-25
 
@@ -137,13 +137,13 @@ baseline silently.
 This is an umbrella architecture, not one monolithic implementation change. It
 is decomposed into independently executable plans:
 
-1. Stage 0A: trace integrity and capture qualification;
-2. Stage 0B: recovery analyzers, replay, and gates;
-3. Stage 1: atomic live-edit publication;
-4. Stage 2: geometry workset;
-5. Stage 3: native text workset;
-6. Stage 4: live-gesture candidate indexing;
-7. Stage 5A: GPU/driver evidence;
+1. Stage 0A: [trace integrity and capture qualification](../plans/2026-08-25-profiler-trace-integrity-and-capture-qualification.md);
+2. Stage 0B: [recovery analyzers, replay, and gates](../plans/2026-08-25-profiler-recovery-analyzers-replay-and-gates.md);
+3. Stage 1: [atomic live-edit publication](../plans/2026-08-25-atomic-live-edit-publication.md);
+4. Stage 2: [`GeometryWorkset`](../plans/2026-08-25-geometry-workset.md);
+5. Stage 3: [native text workset](../plans/2026-08-25-native-text-workset.md);
+6. Stage 4: [live-gesture candidate indexing](../plans/2026-08-25-live-gesture-candidate-indexing.md);
+7. Stage 5A: [GPU/driver evidence](../plans/2026-08-25-gpu-driver-evidence.md);
 8. Stage 5B: a separate design and plan for the optimization selected by Stage
    5A if it changes renderer topology or visual policy.
 
