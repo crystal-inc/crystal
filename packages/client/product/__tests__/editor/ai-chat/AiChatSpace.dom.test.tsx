@@ -339,20 +339,7 @@ describe('AiChatSpace', () => {
   });
 
   it('keeps a reopened nonterminal turn visible and disables another send', () => {
-    render(
-      <Harness
-        initialTask={
-          {
-            ...INITIAL_TASK,
-            conversationState: {
-              kind: 'pending',
-              message: 'The agent is working on this turn',
-              canSubmit: false,
-            },
-          } as AiTask
-        }
-      />,
-    );
+    render(<Harness initialTask={reopenedTask({ status: 'pending' })} />);
 
     expect(screen.getByRole('status').textContent).toBe(
       'The agent is working on this turn',
@@ -414,6 +401,84 @@ describe('AiChatSpace', () => {
         screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
           .disabled,
       ).toBe(disabled);
+    },
+  );
+
+  it.each([
+    {
+      status: 'failed' as const,
+      message: 'The agent could not complete this turn',
+    },
+    {
+      status: 'interrupted' as const,
+      message: 'The agent turn was interrupted',
+    },
+  ])(
+    'keeps an earlier $status turn visible after a later successful turn',
+    ({ status, message }) => {
+      const task = conversationToAiTask({
+        version: 1,
+        id: 'reopened-chat',
+        workspaceId: 'workspace-1',
+        title: 'Reopened chat',
+        selectedModel: 'claude-sonnet',
+        createdAt: 1,
+        lastActivityAt: 4,
+        lifecycle: 'active',
+        continuationReference: 'opaque-reference',
+        turns: [
+          {
+            id: 'turn-1',
+            status,
+            createdAt: 2,
+            entries: [
+              {
+                kind: 'user-message',
+                id: 'message-1',
+                createdAt: 2,
+                text: 'Persisted prompt',
+              },
+            ],
+            error: message,
+          },
+          {
+            id: 'turn-2',
+            status: 'completed',
+            createdAt: 3,
+            entries: [
+              {
+                kind: 'user-message',
+                id: 'message-2',
+                createdAt: 3,
+                text: 'Retry safely',
+              },
+              {
+                kind: 'assistant-message',
+                id: 'message-3',
+                createdAt: 4,
+                parts: [
+                  { kind: 'text', phase: 'final', text: 'Completed later' },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      render(<Harness initialTask={task} />);
+
+      const transcript = screen.getByRole('log', { name: 'Conversation' });
+      const notice = within(transcript).getByRole('alert');
+      expect(notice.textContent).toBe(message);
+      expect(notice.previousElementSibling?.textContent).toBe(
+        'Persisted prompt',
+      );
+      expect(notice.nextElementSibling?.textContent).toBe('Retry safely');
+      expect(within(transcript).getByText('Completed later')).toBeTruthy();
+      expect(
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+          .disabled,
+      ).toBe(false);
     },
   );
 

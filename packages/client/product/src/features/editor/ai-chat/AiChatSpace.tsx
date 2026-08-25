@@ -43,8 +43,7 @@ export function AiChatSpace({
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const conversationState = task.conversationState;
-  const conversationBlocksSubmission = conversationState?.canSubmit === false;
+  const conversationBlocksSubmission = task.conversationCanSubmit === false;
   const submissionDisabled =
     submitting ||
     conversationBlocksSubmission ||
@@ -82,7 +81,11 @@ export function AiChatSpace({
 
   return (
     <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
-      <AiChatTranscript messages={task.messages} endRef={bottomRef} />
+      <AiChatTranscript
+        messages={task.messages}
+        notices={task.conversationNotices}
+        endRef={bottomRef}
+      />
       <div className='shrink-0 px-3 pb-3 pt-2'>
         {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
             reference live, so the status UI would ship to production even though it
@@ -100,14 +103,6 @@ export function AiChatSpace({
         {submissionError ? (
           <p role='alert' className='pb-2 text-section-label text-danger'>
             {submissionError}
-          </p>
-        ) : null}
-        {conversationState ? (
-          <p
-            role={conversationState.kind === 'pending' ? 'status' : 'alert'}
-            className='pb-2 text-section-label text-foreground-muted'
-          >
-            {conversationState.message}
           </p>
         ) : null}
         <div className='pb-2'>

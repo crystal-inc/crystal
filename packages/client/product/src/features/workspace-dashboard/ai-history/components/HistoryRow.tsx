@@ -27,7 +27,7 @@ export function HistoryRow({
 }) {
   const { navigate } = useNavigation();
 
-  if (!chat.available) {
+  if (!chat.workspaceAvailable) {
     return (
       <AppShell.Menu.Disabled title='This conversation workspace is unavailable'>
         <span
