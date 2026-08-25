@@ -10,6 +10,7 @@ import {
   editorPanelPersistence,
   EDITOR_STORAGE_KEYS,
 } from '@/features/editor/core/storage/editorStorage';
+import { renderWithDoc } from '../../_test-utils';
 
 // The real editor adapter, not a stub: the point of the persistence assertion
 // below is to pin the production key format the editor template will supply.
@@ -66,10 +67,10 @@ describe('useAppShellWorkSpaceController', () => {
     );
   });
 
-  it('starts open for a route-selected conversation despite collapsed persistence', () => {
+  it('starts open for a route-selected conversation despite collapsed persistence', async () => {
     localStorage.setItem('editor:panel:workSpace:collapsed', 'true');
 
-    render(<Harness openInitially />);
+    await renderWithDoc(<Harness openInitially />);
 
     expect(screen.getByText('false')).toBeTruthy();
   });
