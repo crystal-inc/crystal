@@ -15,9 +15,11 @@ import {
   TRACE_V2_ROUND_TRIP_EXPECTED,
   TRACE_V2_ROUND_TRIP_FIXTURE,
 } from '../../../src/render-core/trace/generated/profilerTraceV2';
-import type {
-  TraceCapabilitiesV2,
-  TraceLossSource,
+import {
+  decodeTraceProducerId,
+  decodeTraceProducerSeq,
+  type TraceCapabilitiesV2,
+  type TraceLossSource,
 } from '../../../src/render-core/trace/traceTypes';
 
 const repoRoot = join(
@@ -101,8 +103,8 @@ describe('profiler trace v2 schema', () => {
   it('preserves existing IDs and exposes sequence and qualification evidence', () => {
     const capabilities: TraceCapabilitiesV2 = {
       v: 2,
-      producerId: 1,
-      sequenceBase: 41,
+      producerId: decodeTraceProducerId(1),
+      sequenceBase: decodeTraceProducerSeq(41),
       recordKinds: ['trace-capabilities'],
       actions: ['signal'],
       subjects: ['session'],
