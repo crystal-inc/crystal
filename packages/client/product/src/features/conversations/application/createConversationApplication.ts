@@ -47,6 +47,13 @@ interface ConversationApplicationDependencies {
   runtime?: ConversationRuntime;
 }
 
+interface ActiveSubmission {
+  readonly acceptance: Promise<void>;
+  readonly completion: Promise<void>;
+  readonly abortController: AbortController;
+  continuationReference: string | null;
+}
+
 const defaultDependencies: ConversationApplicationDependencies = {
   now: Date.now,
   generateId: () => crypto.randomUUID(),
@@ -101,7 +108,7 @@ export function createConversationApplication(
     ...dependencies,
   };
   const submittingConversationIds = new Set<string>();
-  const submissionCompletions = new Map<string, Promise<void>>();
+  const activeSubmissions = new Map<string, ActiveSubmission>();
   const deletingConversationIds = new Set<string>();
 
   async function persistAcceptedPrompt(
@@ -151,17 +158,13 @@ export function createConversationApplication(
     return accepted;
   }
 
-  async function recordTerminalResult(
-    conversationId: string,
+  function projectTerminalResult(
+    conversation: Conversation,
     turnId: string,
     result:
       | Awaited<ReturnType<ConversationRuntime['completeTurn']>>
       | { readonly kind: 'uncertain' },
-  ): Promise<Conversation> {
-    const conversation = await repository.read(conversationId);
-    if (!conversation) {
-      throw new Error(`Conversation not found: ${conversationId}`);
-    }
+  ): Conversation {
     const turnIndex = conversation.turns.findIndex(
       (candidate) => candidate.id === turnId,
     );
@@ -244,6 +247,21 @@ export function createConversationApplication(
         index === turnIndex ? terminalTurn : candidate,
       ),
     };
+    return terminal;
+  }
+
+  async function recordTerminalResult(
+    conversationId: string,
+    turnId: string,
+    result:
+      | Awaited<ReturnType<ConversationRuntime['completeTurn']>>
+      | { readonly kind: 'uncertain' },
+  ): Promise<Conversation> {
+    const conversation = await repository.read(conversationId);
+    if (!conversation) {
+      throw new Error(`Conversation not found: ${conversationId}`);
+    }
+    const terminal = projectTerminalResult(conversation, turnId, result);
     await repository.replace(terminal);
     return terminal;
   }
@@ -291,13 +309,34 @@ export function createConversationApplication(
         throw new Error('Conversation already has a nonterminal turn');
       }
       submittingConversationIds.add(input.conversationId);
+      const abortController = new AbortController();
+      const abortFromCaller = () =>
+        abortController.abort(options?.signal?.reason);
+      if (options?.signal?.aborted) abortFromCaller();
+      else
+        options?.signal?.addEventListener('abort', abortFromCaller, {
+          once: true,
+        });
       let resolveSubmission!: () => void;
+      let resolveAcceptance!: () => void;
+      const submissionAcceptance = new Promise<void>((resolve) => {
+        resolveAcceptance = resolve;
+      });
       const submissionCompletion = new Promise<void>((resolve) => {
         resolveSubmission = resolve;
       });
-      submissionCompletions.set(input.conversationId, submissionCompletion);
+      const activeSubmission: ActiveSubmission = {
+        acceptance: submissionAcceptance,
+        completion: submissionCompletion,
+        abortController,
+        continuationReference: null,
+      };
+      activeSubmissions.set(input.conversationId, activeSubmission);
       try {
         const accepted = await persistAcceptedPrompt(input);
+        activeSubmission.continuationReference =
+          accepted.continuationReference;
+        resolveAcceptance();
         notifyAccepted(options?.onAccepted, accepted);
         const turn = accepted.turns.at(-1);
         const userEntry = turn?.entries.find(
@@ -315,15 +354,24 @@ export function createConversationApplication(
             selectedModel: accepted.selectedModel,
             continuationReference: accepted.continuationReference,
             text: userEntry.text,
-            ...(options?.signal ? { signal: options.signal } : {}),
+            signal: abortController.signal,
           });
         } catch {
           result = { kind: 'uncertain' };
         }
+        if (result.kind !== 'uncertain') {
+          activeSubmission.continuationReference =
+            result.continuationReference;
+        }
+        if (deletingConversationIds.has(accepted.id)) {
+          return projectTerminalResult(accepted, turn.id, result);
+        }
         return await recordTerminalResult(accepted.id, turn.id, result);
       } finally {
+        resolveAcceptance();
+        options?.signal?.removeEventListener('abort', abortFromCaller);
         submittingConversationIds.delete(input.conversationId);
-        submissionCompletions.delete(input.conversationId);
+        activeSubmissions.delete(input.conversationId);
         resolveSubmission();
       }
     },
@@ -349,14 +397,20 @@ export function createConversationApplication(
       }
       deletingConversationIds.add(conversationId);
       try {
-        await submissionCompletions.get(conversationId);
+        const activeSubmission = activeSubmissions.get(conversationId);
+        await activeSubmission?.acceptance;
         const conversation = await repository.read(conversationId);
         if (!conversation) {
           throw new Error(`Conversation not found: ${conversationId}`);
         }
         await repository.delete(conversation.id);
         notifyDeleted(options?.onDeleted);
-        if (conversation.continuationReference === null) {
+        activeSubmission?.abortController.abort();
+        await activeSubmission?.completion;
+        const continuationReference =
+          activeSubmission?.continuationReference ??
+          conversation.continuationReference;
+        if (continuationReference === null) {
           return { kind: 'deleted' };
         }
         if (!runtime?.deleteSession) return { kind: 'temporarily-unavailable' };
@@ -364,7 +418,7 @@ export function createConversationApplication(
           return await runtime.deleteSession({
             workspaceId: conversation.workspaceId,
             selectedModel: conversation.selectedModel,
-            continuationReference: conversation.continuationReference,
+            continuationReference,
           });
         } catch {
           return { kind: 'temporarily-unavailable' };
