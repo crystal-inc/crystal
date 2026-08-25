@@ -62,6 +62,9 @@ export interface ParsedProfileTraceRecord {
 export type ProfileTraceIssueKind =
   | 'malformed-line'
   | 'invalid-record-shape'
+  | 'invalid-capability-inventory'
+  | 'invalid-capability-declaration'
+  | 'invalid-version-declaration'
   | 'interrupted-session'
   | 'oversized-line'
   | 'unsupported-json-version'
@@ -418,6 +421,7 @@ function validDecodedArrayCardinalities(
     return false;
   }
   for (const field of ['subjects', 'samples'] as const) {
+    if (field === 'subjects' && value.kind === 'trace-capabilities') continue;
     if (
       value[field] !== undefined &&
       (!Array.isArray(value[field]) ||
@@ -427,6 +431,34 @@ function validDecodedArrayCardinalities(
     }
   }
   return true;
+}
+
+function declaresCompleteInventory(
+  value: Record<string, unknown>,
+  field: 'recordKinds' | 'actions' | 'subjects' | 'reasons',
+  catalog: Readonly<Record<string, number>>,
+): boolean {
+  const inventory = value[field];
+  if (!Array.isArray(inventory)) return false;
+  const generated = Object.keys(catalog);
+  if (inventory.length !== generated.length) return false;
+  const declared = new Set<string>();
+  for (const entry of inventory) {
+    if (!isKnownKey(catalog, entry) || declared.has(entry)) return false;
+    declared.add(entry);
+  }
+  return true;
+}
+
+function declaresCompleteCompatibilityInventories(
+  value: Record<string, unknown>,
+): boolean {
+  return (
+    declaresCompleteInventory(value, 'recordKinds', TRACE_RECORD_KINDS) &&
+    declaresCompleteInventory(value, 'actions', TRACE_ACTIONS) &&
+    declaresCompleteInventory(value, 'subjects', TRACE_SUBJECTS) &&
+    declaresCompleteInventory(value, 'reasons', TRACE_REASONS)
+  );
 }
 
 function validOptionalDecodedV2Fields(value: Record<string, unknown>): boolean {
@@ -746,6 +778,35 @@ export class ProfileTraceStreamParser {
       return;
     }
     if (value.v === 2) {
+      if (
+        value.kind === 'trace-capabilities' &&
+        !declaresCompleteCompatibilityInventories(value)
+      ) {
+        this.parseIssues.push(
+          freezeIssue({
+            kind: 'invalid-capability-inventory',
+            lineNumber: this.currentLine,
+            message:
+              'trace-capabilities must declare each generated compatibility inventory exactly once',
+            ...coordinates,
+          }),
+        );
+        return;
+      }
+      if (
+        value.kind === 'trace-capabilities' &&
+        !isPositiveSafeInteger(value.sequenceBase)
+      ) {
+        this.parseIssues.push(
+          freezeIssue({
+            kind: 'invalid-capability-declaration',
+            lineNumber: this.currentLine,
+            message: 'trace-capabilities has an invalid producer sequence base',
+            ...coordinates,
+          }),
+        );
+        return;
+      }
       if (!validDecodedArrayCardinalities(value)) {
         this.invalidShape(coordinates, 'invalid v2 decoded array cardinality');
         return;
@@ -807,7 +868,7 @@ export class ProfileTraceStreamParser {
       if (observation.state === 'corrupt') {
         this.parseIssues.push(
           freezeIssue({
-            kind: 'invalid-record-shape',
+            kind: 'invalid-version-declaration',
             lineNumber: this.currentLine,
             message: `invalid ${observation.location} binary trace version`,
             ...issueCoordinates(value),

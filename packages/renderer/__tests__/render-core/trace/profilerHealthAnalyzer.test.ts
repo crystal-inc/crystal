@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { TRACE_PROBES } from '../../../src/render-core/trace/generated/profilerTraceV2';
+import {
+  TRACE_ACTIONS,
+  TRACE_PROBES,
+  TRACE_REASONS,
+  TRACE_RECORD_KINDS,
+  TRACE_SUBJECTS,
+} from '../../../src/render-core/trace/generated/profilerTraceV2';
 import { parseProfileTrace } from '../../../src/render-core/trace/analyzer/profileTraceParser';
 import {
   analyzeProfilerHealth,
@@ -52,6 +58,13 @@ const heartbeatProbeInventory = heartbeatProbeIds.map((probeId) => ({
   state: 'supported',
   trusted: true,
 }));
+
+const completeCompatibilityInventories = {
+  recordKinds: Object.keys(TRACE_RECORD_KINDS),
+  actions: Object.keys(TRACE_ACTIONS),
+  subjects: Object.keys(TRACE_SUBJECTS),
+  reasons: Object.keys(TRACE_REASONS),
+};
 
 function qualificationStart(
   enabledProbes: readonly number[] = heartbeatProbeIds,
@@ -374,6 +387,7 @@ describe('analyzeProfilerHealth', () => {
         subject: 'session',
         siteId: 10,
         sequenceBase: 1,
+        ...completeCompatibilityInventories,
         probes: heartbeatProbeInventory,
       }),
       qualificationStart(),
@@ -448,6 +462,7 @@ describe('analyzeProfilerHealth', () => {
         subject: 'session',
         siteId: 10,
         sequenceBase: 1,
+        ...completeCompatibilityInventories,
         probes: heartbeatProbeInventory,
       }),
       qualificationStart(
@@ -483,6 +498,7 @@ describe('analyzeProfilerHealth', () => {
         subject: 'session',
         siteId: 10,
         sequenceBase: 1,
+        ...completeCompatibilityInventories,
         probes: [
           TRACE_PROBES.queue,
           TRACE_PROBES['ts-routing'],
