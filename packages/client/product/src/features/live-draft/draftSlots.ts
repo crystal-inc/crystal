@@ -93,10 +93,10 @@ export function draftSlotNodeIds(sectionId: string): Readonly<{
   frameId: string;
   labelId: string;
 }> {
-  return Object.freeze({
+  return {
     frameId: `draft-slot:${sectionId}`,
     labelId: `draft-slot-label:${sectionId}`,
-  });
+  };
 }
 
 function labelDoc(intent: string) {
