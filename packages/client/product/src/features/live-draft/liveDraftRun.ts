@@ -704,7 +704,6 @@ export function createLiveDraftRun(
     // The complete candidate is now the canvas preview. The speculative slot frames have served
     // their purpose and must not remain over the real design.
     clearSlots();
-    dependencies.focusBounds(projected.bounds);
   };
 
   const terminalMatchesRevision = (
