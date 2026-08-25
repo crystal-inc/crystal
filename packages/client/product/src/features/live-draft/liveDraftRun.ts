@@ -237,12 +237,20 @@ interface DraftReadyProof extends DraftInstalledProjection {
   }>;
 }
 
+type DraftProjectionFailureIdentity = Readonly<{
+  runId: string;
+  candidateId: string;
+  revision: number;
+  revisionDigest: string;
+}>;
+
 interface Session {
   readonly controller: AbortController;
   readonly ingress: DraftRunIngressV1;
   runId: string | null;
   candidateId: string | null;
   latestReceivedRevision: CandidateRevisionV1 | null;
+  lastProjectionFailure: DraftProjectionFailureIdentity | null;
   installedProjection: DraftInstalledProjection | null;
   readyProof: DraftReadyProof | null;
   cancelTerminalDeadline: (() => void) | null;
@@ -803,6 +811,12 @@ export function createLiveDraftRun(
         return 'discarded';
       }
       if (active === session && !session.controller.signal.aborted) {
+        session.lastProjectionFailure = Object.freeze({
+          runId: owned.runId,
+          candidateId: owned.candidateId,
+          revision: owned.revision,
+          revisionDigest: owned.revisionDigest,
+        });
         console.warn('Draft revision could not be projected', error);
       }
       return 'discarded';
@@ -865,6 +879,7 @@ export function createLiveDraftRun(
 
     const previous = session.installedProjection;
     session.installedProjection = installed;
+    session.lastProjectionFailure = null;
     if (previous !== null) {
       safeCleanup(previous.unsubscribeInvalidation);
       if (previous.preparedResources !== installed.preparedResources) {
@@ -1056,7 +1071,20 @@ export function createLiveDraftRun(
                 !terminalMatchesRevision(event, latest) ||
                 !hasProjectionAuthority(installed)
               ) {
-                session.metrics.recordTerminalReconcileMismatch();
+                const failedIdentity = session.lastProjectionFailure;
+                const terminalNamesFailedProjection =
+                  latest !== null &&
+                  failedIdentity !== null &&
+                  terminalMatchesRevision(event, latest) &&
+                  failedIdentity.runId === latest.runId &&
+                  failedIdentity.candidateId === latest.candidateId &&
+                  failedIdentity.revision === latest.revision &&
+                  failedIdentity.revisionDigest === latest.revisionDigest;
+                if (terminalNamesFailedProjection) {
+                  session.metrics.recordTerminalProjectionFailure();
+                } else {
+                  session.metrics.recordTerminalReconcileMismatch();
+                }
                 console.warn(
                   'Live draft terminal did not match the latest installed revision',
                   new LiveDraftRevisionProtocolError(
@@ -1211,6 +1239,7 @@ export function createLiveDraftRun(
         runId: null,
         candidateId: null,
         latestReceivedRevision: null,
+        lastProjectionFailure: null,
         installedProjection: null,
         readyProof: null,
         cancelTerminalDeadline: null,
