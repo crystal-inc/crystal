@@ -18,6 +18,7 @@ import type {
 import type {
   DraftCommitTargetV1,
   DraftProjectionLeaseV1,
+  DraftSectionPreviewAnchorV1,
   DraftProjectionV1,
 } from './draftProjection';
 import {
@@ -28,6 +29,7 @@ import {
 import type { PreparedDraftCandidateV1 } from './applyDraftCandidate';
 import {
   buildSlotNodes,
+  draftSlotNodeIds,
   type DraftSlotPlacementV1,
   type DraftSlotSpecV1,
 } from './draftSlots';
@@ -165,7 +167,8 @@ export type LiveDraftRevisionProtocolErrorCode =
   | 'invalid-revision-lineage'
   | 'revision-identity-conflict'
   | 'revision-digest-mismatch'
-  | 'terminal-revision-mismatch';
+  | 'terminal-revision-mismatch'
+  | 'section-preview-identity-conflict';
 
 export class LiveDraftRevisionProtocolError extends Error {
   readonly code: LiveDraftRevisionProtocolErrorCode;
@@ -190,6 +193,8 @@ const FAILED: LiveDraftStateV1 = { kind: 'failed' };
 interface DraftInstalledProjection {
   readonly revision: CandidateRevisionV1;
   readonly placement: DraftSlotPlacementV1;
+  /** True only while the installed ghost uses planned-slot presentation alignment. */
+  readonly speculativeAlignment: boolean;
   readonly lease: DraftProjectionLeaseV1;
   readonly target: DraftCommitTargetV1;
   readonly preparedResources: PreparedCandidateResourcesV1;
@@ -223,6 +228,11 @@ interface Session {
    */
   committing: boolean;
   placement: DraftSlotPlacementV1 | null;
+  plannedSectionAnchors: ReadonlyMap<
+    string,
+    Readonly<{ ordinal: number; x: number; y: number }>
+  >;
+  materializedSectionIds: ReadonlySet<string>;
   timeline: readonly DraftTimelineItemV1[];
   canvasLane: Promise<void>;
 }
@@ -426,13 +436,96 @@ export function createLiveDraftRun(
     // `buildSlotNodes` allocates per label, so it is called here — once per plan or state change —
     // and never on a render or a frame.
     const nodes = buildSlotNodes(slots, placementFor(session));
+    const hiddenNodeIds = new Set(
+      [...session.materializedSectionIds].flatMap((sectionId) => {
+        const { frameId, labelId } = draftSlotNodeIds(sectionId);
+        return [frameId, labelId];
+      }),
+    );
+    const visibleNodes = nodes.filter((node) => !hiddenNodeIds.has(node.id));
     const stale = projectedIds;
     capability.batch(() => {
       for (const id of stale) capability.remove(id);
-      for (const node of nodes) capability.addGhost(node, node.parentId);
+      for (const node of visibleNodes) capability.addGhost(node, node.parentId);
     });
-    projectedIds = nodes.map((node) => node.id);
+    projectedIds = visibleNodes.map((node) => node.id);
     return nodes;
+  };
+
+  const hideMaterializedSlots = (session: Session): void => {
+    const capability = owned;
+    if (capability === null) return;
+    const hidden = new Set(
+      [...session.materializedSectionIds].flatMap((sectionId) => {
+        const { frameId, labelId } = draftSlotNodeIds(sectionId);
+        return [frameId, labelId];
+      }),
+    );
+    const stale = projectedIds.filter((id) => hidden.has(id));
+    if (stale.length === 0) return;
+    capability.batch(() => {
+      for (const id of stale) capability.remove(id);
+    });
+    projectedIds = projectedIds.filter((id) => !hidden.has(id));
+  };
+
+  const recordPlannedSectionAnchors = (
+    session: Session,
+    slots: readonly DraftSlotSpecV1[],
+    nodes: readonly BaseNode[],
+  ): void => {
+    session.plannedSectionAnchors = new Map(
+      slots.map((slot, ordinal) => {
+        const { frameId } = draftSlotNodeIds(slot.sectionId);
+        const frame = nodes.find((node) => node.id === frameId);
+        if (frame === undefined) {
+          throw new Error(
+            `Draft slot projection omitted section "${slot.sectionId}"`,
+          );
+        }
+        return [
+          slot.sectionId,
+          Object.freeze({
+            ordinal,
+            x: frame.components.transform.x,
+            y: frame.components.transform.y,
+          }),
+        ] as const;
+      }),
+    );
+  };
+
+  const sectionPreviewAnchors = (
+    session: Session,
+    revision: CandidateRevisionV1,
+  ): readonly DraftSectionPreviewAnchorV1[] => {
+    const previews = revision.sectionPreviews;
+    const plannedCount = revision.plannedSectionCount;
+    if (previews === undefined || plannedCount === undefined) return [];
+    if (plannedCount !== session.plannedSectionAnchors.size) {
+      throw new LiveDraftRevisionProtocolError(
+        'section-preview-identity-conflict',
+      );
+    }
+    const exactStrictCandidate =
+      previews.length === plannedCount &&
+      previews.every(({ sectionComplete }) => sectionComplete);
+    if (exactStrictCandidate) return [];
+    return Object.freeze(
+      previews.map((preview) => {
+        const planned = session.plannedSectionAnchors.get(preview.sectionId);
+        if (planned === undefined || planned.ordinal !== preview.ordinal) {
+          throw new LiveDraftRevisionProtocolError(
+            'section-preview-identity-conflict',
+          );
+        }
+        return Object.freeze({
+          rootNodeId: preview.rootNodeId,
+          x: planned.x,
+          y: planned.y,
+        });
+      }),
+    );
   };
 
   const fail = (session: Session): void => {
@@ -542,7 +635,10 @@ export function createLiveDraftRun(
   const projectRevision = async (
     session: Session,
     event: CandidateRevisionV1,
+    slots: readonly DraftSlotSpecV1[],
+    options: Readonly<{ authoritativeFinal?: boolean }> = {},
   ): Promise<void> => {
+    const authoritativeFinal = options.authoritativeFinal === true;
     if (session.runId === null) session.runId = event.runId;
     if (session.candidateId === null) session.candidateId = event.candidateId;
     if (
@@ -557,7 +653,12 @@ export function createLiveDraftRun(
       return;
     }
     const latest = session.latestReceivedRevision;
-    if (latest === null) {
+    if (authoritativeFinal) {
+      if (latest !== event) {
+        fail(session);
+        return;
+      }
+    } else if (latest === null) {
       if (event.revision !== 1 || event.baseRevision !== null) {
         console.warn(
           'Live draft received invalid revision lineage',
@@ -592,41 +693,60 @@ export function createLiveDraftRun(
       }
     }
 
-    let owned: CandidateRevisionV1;
+    let owned = event;
+    if (!authoritativeFinal) {
+      try {
+        const preparedPayload = prepareCandidateRevisionPayload(event);
+        if (preparedPayload.revisionDigest !== event.revisionDigest) {
+          throw new LiveDraftRevisionProtocolError('revision-digest-mismatch');
+        }
+        owned = Object.freeze({
+          ...event,
+          ...preparedPayload.payload,
+        });
+      } catch (error) {
+        if (error instanceof CandidateResourceManifestError) {
+          console.warn(
+            'Draft revision resources could not be prepared',
+            new CandidateResourcePreparationError(error.code),
+          );
+        } else {
+          console.warn(
+            'Live draft received an invalid revision payload',
+            error instanceof LiveDraftRevisionProtocolError
+              ? error
+              : new LiveDraftRevisionProtocolError('revision-digest-mismatch'),
+          );
+        }
+        fail(session);
+        return;
+      }
+      session.latestReceivedRevision = owned;
+    }
+    session.readyProof = null;
+
+    let previewAnchors: readonly DraftSectionPreviewAnchorV1[];
     try {
-      const preparedPayload = prepareCandidateRevisionPayload(event);
-      if (preparedPayload.revisionDigest !== event.revisionDigest) {
-        throw new LiveDraftRevisionProtocolError('revision-digest-mismatch');
-      }
-      owned = Object.freeze({
-        ...event,
-        ...preparedPayload.payload,
-      });
+      previewAnchors = authoritativeFinal
+        ? []
+        : sectionPreviewAnchors(session, owned);
     } catch (error) {
-      if (error instanceof CandidateResourceManifestError) {
-        console.warn(
-          'Draft revision resources could not be prepared',
-          new CandidateResourcePreparationError(error.code),
-        );
-      } else {
-        console.warn(
-          'Live draft received an invalid revision payload',
-          error instanceof LiveDraftRevisionProtocolError
-            ? error
-            : new LiveDraftRevisionProtocolError('revision-digest-mismatch'),
-        );
-      }
+      console.warn(
+        'Live draft received conflicting section preview identity',
+        error,
+      );
       fail(session);
       return;
     }
-    session.latestReceivedRevision = owned;
-    session.readyProof = null;
 
     let projected: Awaited<ReturnType<DraftProjectionV1['show']>>;
     try {
       projected = await dependencies.projection.show({
         revision: owned,
         placement: placementFor(session),
+        ...(previewAnchors.length === 0
+          ? {}
+          : { sectionPreviewAnchors: previewAnchors }),
         signal: session.controller.signal,
       });
     } catch (error) {
@@ -675,6 +795,7 @@ export function createLiveDraftRun(
     installed = Object.freeze({
       revision: owned,
       placement: placementFor(session),
+      speculativeAlignment: previewAnchors.length > 0,
       lease: projected.lease,
       target: projected.target,
       preparedResources: projected.preparedResources,
@@ -701,9 +822,16 @@ export function createLiveDraftRun(
         safeCleanup(() => previous.preparedResources.dispose());
       }
     }
-    // The complete candidate is now the canvas preview. The speculative slot frames have served
-    // their purpose and must not remain over the real design.
-    clearSlots();
+    if (authoritativeFinal || owned.sectionPreviews === undefined) {
+      // Final authority and legacy revisions both own the full canvas; no speculative slots remain.
+      clearSlots();
+    } else {
+      session.materializedSectionIds = new Set(
+        owned.sectionPreviews.map(({ sectionId }) => sectionId),
+      );
+      hideMaterializedSlots(session);
+      publishDrafting(session, slots);
+    }
   };
 
   const terminalMatchesRevision = (
@@ -723,7 +851,7 @@ export function createLiveDraftRun(
   ): void => {
     session.canvasLane = session.canvasLane.then(async () => {
       if (active !== session || session.controller.signal.aborted) return;
-      await projectRevision(session, event);
+      await projectRevision(session, event, slots);
       if (active === session) {
         armTerminalDeadline(session, slots, planReceived);
       }
@@ -770,6 +898,7 @@ export function createLiveDraftRun(
               complete: false,
             }));
             const nodes = project(session, slots);
+            recordPlannedSectionAnchors(session, slots, nodes);
             publishDrafting(session, slots);
             // The column sits clear of everything already on the page, so a panned user would
             // otherwise watch a draft they cannot see.
@@ -801,8 +930,8 @@ export function createLiveDraftRun(
             await session.canvasLane;
             if (active !== session) return;
             {
-              const latest = session.latestReceivedRevision;
-              const installed = session.installedProjection;
+              let latest = session.latestReceivedRevision;
+              let installed = session.installedProjection;
               if (
                 latest === null ||
                 installed === null ||
@@ -818,6 +947,35 @@ export function createLiveDraftRun(
                 );
                 fail(session);
                 return;
+              }
+              // A partial terminal can legitimately omit a planned section. Its last cumulative
+              // preview still uses planned-slot alignment, but Ready/Keep must own the exact strict
+              // candidate geometry. Re-project that same owned payload without presentation
+              // anchors, then remove every pending slot before publishing readiness.
+              if (installed.speculativeAlignment) {
+                await projectRevision(session, latest, slots, {
+                  authoritativeFinal: true,
+                });
+                if (active !== session) return;
+                latest = session.latestReceivedRevision;
+                installed = session.installedProjection;
+                if (
+                  latest === null ||
+                  installed === null ||
+                  installed.revision !== latest ||
+                  installed.speculativeAlignment ||
+                  !terminalMatchesRevision(event, latest) ||
+                  !hasProjectionAuthority(installed)
+                ) {
+                  console.warn(
+                    'Live draft terminal candidate could not be authoritatively projected',
+                    new LiveDraftRevisionProtocolError(
+                      'terminal-revision-mismatch',
+                    ),
+                  );
+                  fail(session);
+                  return;
+                }
               }
               session.readyProof = Object.freeze({
                 ...installed,
@@ -885,6 +1043,8 @@ export function createLiveDraftRun(
         cancelTerminalDeadline: null,
         committing: false,
         placement: null,
+        plannedSectionAnchors: new Map(),
+        materializedSectionIds: new Set(),
         timeline: Object.freeze([]),
         canvasLane: Promise.resolve(),
       };

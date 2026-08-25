@@ -59,6 +59,15 @@ export const FrontierDraftActivityProjectionSchema = z.object({
   attemptId: z.string().min(1).optional(),
 })
 
+export const FrontierDraftSectionPreviewProjectionSchema = z.object({
+  sectionId: z.string().min(1),
+  ordinal: z.number().int().nonnegative().safe(),
+  attemptId: z.string().min(1),
+  fragmentHash: ArtifactDigestSchema,
+  rootNodeId: z.string().min(1),
+  sectionComplete: z.boolean(),
+})
+
 export const FrontierDraftCandidateRevisionProjectionSchema = z.object({
   ...modelEnvelope,
   kind: z.literal('candidate-revision'),
@@ -67,6 +76,11 @@ export const FrontierDraftCandidateRevisionProjectionSchema = z.object({
   baseRevision: z.number().int().nonnegative().safe().nullable(),
   sourceHash: ArtifactDigestSchema,
   revisionDigest: ArtifactDigestSchema,
+  plannedSectionCount: z.number().int().positive().safe().optional(),
+  sectionPreviews: z
+    .array(FrontierDraftSectionPreviewProjectionSchema)
+    .min(1)
+    .optional(),
   rootIds: z.array(z.string()).min(1),
   operations: requiredOpaquePayload(),
   snapshot: requiredOpaquePayload(),
@@ -122,5 +136,46 @@ export const FrontierDraftProjectionEventSchema =
         path: ['baseRevision'],
         message: 'baseRevision must be less than revision',
       })
+    }
+    if (event.kind === 'candidate-revision') {
+      if (
+        (event.plannedSectionCount === undefined) !==
+        (event.sectionPreviews === undefined)
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['sectionPreviews'],
+          message:
+            'planned section count and section previews must appear together',
+        })
+        return
+      }
+      if (
+        event.plannedSectionCount !== undefined &&
+        event.sectionPreviews !== undefined
+      ) {
+        const plannedSectionCount = event.plannedSectionCount
+        let previousOrdinal = -1
+        const sectionIds = new Set<string>()
+        const rootNodeIds = new Set<string>()
+        event.sectionPreviews.forEach((preview, index) => {
+          if (
+            preview.ordinal >= plannedSectionCount ||
+            preview.ordinal <= previousOrdinal ||
+            sectionIds.has(preview.sectionId) ||
+            rootNodeIds.has(preview.rootNodeId)
+          ) {
+            context.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['sectionPreviews', index],
+              message:
+                'section previews must be unique and strictly plan ordered',
+            })
+          }
+          previousOrdinal = preview.ordinal
+          sectionIds.add(preview.sectionId)
+          rootNodeIds.add(preview.rootNodeId)
+        })
+      }
     }
   })

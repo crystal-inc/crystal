@@ -774,6 +774,139 @@ describe('useLiveDraft run', () => {
     expect(harness.getProjectedRevision()).toEqual(newest);
   });
 
+  it('keeps missing earlier sections pending when a later preview arrives first', async () => {
+    const harness = await createHarness();
+    const laterOnly = {
+      ...revision({ revision: 1 }),
+      plannedSectionCount: 3,
+      sectionPreviews: [
+        {
+          sectionId: 's3',
+          ordinal: 2,
+          attemptId: 'attempt-3',
+          fragmentHash: sourceHash('3'),
+          rootNodeId: 'draft:s3',
+          sectionComplete: false,
+        },
+      ],
+    } as CandidateRevisionV1;
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(
+      planned(['s1', 'Hero'], ['s2', 'Plans'], ['s3', 'Footer']),
+    );
+    await settle();
+    harness.channel.push(laterOnly);
+    await settle();
+
+    expect(harness.getProjectedRevision()).toEqual(laterOnly);
+    expect([...harness.localScene.ghostIds()]).toEqual(
+      expect.arrayContaining([
+        'draft-slot:s1',
+        'draft-slot-label:s1',
+        'draft-slot:s2',
+        'draft-slot-label:s2',
+      ]),
+    );
+    expect([...harness.localScene.ghostIds()]).not.toEqual(
+      expect.arrayContaining(['draft-slot:s3', 'draft-slot-label:s3']),
+    );
+    expect(harness.run.getState()).toEqual(
+      drafting([slot('s1', 'Hero'), slot('s2', 'Plans'), slot('s3', 'Footer')]),
+    );
+    const thirdSlot = buildSlotNodes(
+      [slot('s1', 'Hero'), slot('s2', 'Plans'), slot('s3', 'Footer')],
+      PLACEMENT,
+    ).find((node) => node.id === 'draft-slot:s3');
+    if (thirdSlot === undefined) throw new Error('missing third planned slot');
+    expect(harness.projection.show.mock.calls[0]?.[0]).toMatchObject({
+      sectionPreviewAnchors: [
+        {
+          rootNodeId: 'draft:s3',
+          x: thirdSlot.components.transform.x,
+          y: thirdSlot.components.transform.y,
+        },
+      ],
+    });
+
+    const strict = {
+      ...revision({ revision: 2 }),
+      plannedSectionCount: 3,
+      sectionPreviews: ['s1', 's2', 's3'].map((sectionId, ordinal) => ({
+        sectionId,
+        ordinal,
+        attemptId: `attempt-${ordinal + 1}`,
+        fragmentHash: sourceHash(String(ordinal + 4)),
+        rootNodeId: `draft:${sectionId}`,
+        sectionComplete: true,
+      })),
+    } as CandidateRevisionV1;
+    harness.channel.push(strict);
+    await settle();
+    harness.channel.push(terminalFrom(strict));
+    await settle();
+
+    expect(harness.projection.show.mock.calls[1]?.[0]).not.toHaveProperty(
+      'sectionPreviewAnchors',
+    );
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      projection: projectionFrom(strict),
+    });
+  });
+
+  it('removes speculative alignment from a partial strict terminal', async () => {
+    const harness = await createHarness();
+    const partialStrict = {
+      ...revision({ revision: 1 }),
+      plannedSectionCount: 3,
+      sectionPreviews: [
+        {
+          sectionId: 's2',
+          ordinal: 1,
+          attemptId: 'attempt-2',
+          fragmentHash: sourceHash('2'),
+          rootNodeId: 'draft:s2',
+          sectionComplete: true,
+        },
+      ],
+    } as CandidateRevisionV1;
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(
+      planned(['s1', 'Hero'], ['s2', 'Plans'], ['s3', 'Footer']),
+    );
+    await settle();
+    harness.channel.push({
+      kind: 'partial',
+      runId: 'run-1',
+      seq: 0,
+      itemId: 'run-1:partial',
+      provenance: 'host',
+      droppedSectionIds: ['s1', 's3'],
+    });
+    harness.channel.push(partialStrict);
+    await settle();
+
+    expect(harness.projection.show.mock.calls[0]?.[0]).toHaveProperty(
+      'sectionPreviewAnchors',
+    );
+
+    harness.channel.push(terminalFrom(partialStrict));
+    await settle();
+
+    expect(harness.projection.show).toHaveBeenCalledTimes(2);
+    expect(harness.projection.show.mock.calls[1]?.[0]).not.toHaveProperty(
+      'sectionPreviewAnchors',
+    );
+    expect(harness.localScene.size().ghosts).toBe(0);
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      candidate: candidateFrom(partialStrict),
+      projection: projectionFrom(partialStrict),
+    });
+  });
+
   it('fails closed on a revision gap', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const harness = await createHarness();
