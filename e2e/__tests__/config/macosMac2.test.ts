@@ -6,6 +6,7 @@ import {
   MAC2_NATIVE_RUNTIME_PORT,
   mac2NativeRuntimeBaseUrl,
 } from "../../services/nativeRuntime/directEval.ts";
+import { NATIVE_E2E_ISOLATION } from "../../config/nativeAppIsolation.ts";
 
 function singleCapability(): Readonly<Record<string, unknown>> {
   const capabilities = config.capabilities;
@@ -26,6 +27,7 @@ test("Mac2 relaunches the E2E app with the one native E2E runtime side-channel p
   assert.equal(capability["appium:noReset"], false);
   assert.deepEqual(capability["appium:environment"], {
     TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
+    CRYSTAL_E2E_APP_DATA_DIR: NATIVE_E2E_ISOLATION.appDataPath,
   });
 });
 
