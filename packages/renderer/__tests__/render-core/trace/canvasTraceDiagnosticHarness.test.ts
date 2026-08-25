@@ -253,8 +253,8 @@ describe('canvas trace diagnostic execution', () => {
       workload: ({ mode }) => {
         now += mode === 'off' ? 100 : 101;
       },
-      createLightRecorder: (options, observation) =>
-        new CanvasTraceRecorder({
+      createLightRecorder: (options, observation) => {
+        const recorder = new CanvasTraceRecorder({
           ...options,
           encodeRecord(record) {
             const encoded = options.encodeRecord(record);
@@ -263,7 +263,19 @@ describe('canvas trace diagnostic execution', () => {
             }
             return encoded;
           },
-        }),
+        });
+        return {
+          startLight(context) {
+            const beforeStartup = measuredEncodedBytes;
+            recorder.startLight(context);
+            // The harness reports per-case bytes; exclude the one-time
+            // capability encoding while retaining it in recorder health.
+            measuredEncodedBytes = beforeStartup;
+          },
+          record: (input) => recorder.record(input),
+          stop: () => recorder.stop(),
+        };
+      },
     });
 
     expect(result.profiler).toEqual({

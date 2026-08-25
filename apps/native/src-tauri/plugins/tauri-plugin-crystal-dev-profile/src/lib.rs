@@ -211,6 +211,8 @@ struct ProfileRecordingSession {
 struct ProfileWriterCommandError {
     code: &'static str,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    persistence_health: Option<ProfilePersistenceHealth>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -291,7 +293,13 @@ impl ProfileWriterCommandError {
         Self {
             code,
             message: message.into(),
+            persistence_health: None,
         }
+    }
+
+    fn with_persistence_health(mut self, health: ProfilePersistenceHealth) -> Self {
+        self.persistence_health = Some(health);
+        self
     }
 }
 
@@ -299,6 +307,13 @@ impl From<ProfileWriterError> for ProfileWriterCommandError {
     fn from(error: ProfileWriterError) -> Self {
         Self::new(error.code, error.message)
     }
+}
+
+fn finish_command_error(
+    coordinator: &ProfileSessionCoordinator,
+    error: ProfileWriterError,
+) -> ProfileWriterCommandError {
+    ProfileWriterCommandError::from(error).with_persistence_health(coordinator.persistence_health())
 }
 
 #[derive(Serialize)]
@@ -1276,7 +1291,7 @@ async fn finish(
     tauri::async_runtime::spawn_blocking(move || {
         coordinator
             .finish_internal(&session_id, stop)
-            .map_err(ProfileWriterCommandError::from)
+            .map_err(|error| finish_command_error(&coordinator, error))
     })
     .await
     .map_err(|_| ProfileWriterCommandError::new("profile-task", "profile writer task failed"))?
@@ -1930,6 +1945,29 @@ mod tests {
         assert_eq!(health["degraded"], true);
         assert_eq!(
             health["losses"],
+            serde_json::json!([{
+                "source": "session-writer",
+                "count": 1,
+                "reported": 0,
+            }]),
+        );
+    }
+
+    #[test]
+    fn final_writer_rejection_exposes_terminal_health_through_command_error() {
+        let (coordinator, output, session_id) = controlled_coordinator(2);
+        output.fail_write_after(0);
+
+        let error = coordinator
+            .finish_internal(&session_id, stop_with_losses(0, 0))
+            .unwrap_err();
+        let command_error = finish_command_error(&coordinator, error);
+        let payload = serde_json::to_value(command_error).unwrap();
+
+        assert_eq!(payload["code"], "profile-io");
+        assert_eq!(payload["persistenceHealth"]["degraded"], true);
+        assert_eq!(
+            payload["persistenceHealth"]["losses"],
             serde_json::json!([{
                 "source": "session-writer",
                 "count": 1,

@@ -251,6 +251,11 @@ fn runtime_full_and_closed_health_failure_keep_exact_source_totals_for_stop() {
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
     assert_eq!(
+        runtime.control().losses_for_stop(),
+        vec![(TRACE_LOSS_SOURCE_NATIVE_RUNTIME, 3, 1)],
+        "the stop control must expose the runtime's unreported terminal ledger",
+    );
+    assert_eq!(
         runtime.losses_for_stop(),
         vec![(TRACE_LOSS_SOURCE_NATIVE_RUNTIME, 3, 1)],
         "the rejected health write must not advance reported",

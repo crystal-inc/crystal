@@ -52,6 +52,10 @@ use tauri::{Manager, State};
 
 #[cfg(debug_assertions)]
 use render_core::trace::{NativeTraceControl, WatchdogError, WatchdogHeartbeat};
+#[cfg(debug_assertions)]
+use serde::Serialize;
+#[cfg(debug_assertions)]
+use tauri_plugin_crystal_dev_profile::{TraceLossSource, TraceLossSummary};
 
 #[cfg(debug_assertions)]
 use crate::native_profile_trace::{
@@ -289,7 +293,7 @@ fn stop_profile_trace_transaction(
     adapter: &NativeProfileTraceAdapter,
     control: &NativeTraceControl,
     session_id: &str,
-) -> Result<(), NativeProfileTraceError> {
+) -> Result<Vec<(u16, u64, u64)>, NativeProfileTraceError> {
     adapter.reconcile_persistence(session_id)?;
     match adapter.session_generation(session_id)? {
         Some(generation) => control.stop_watchdog(generation).map_err(watchdog_error)?,
@@ -297,7 +301,43 @@ fn stop_profile_trace_transaction(
             .prepare_watchdog_start(None)
             .map_err(watchdog_cleanup_pending)?,
     }
-    adapter.stop(session_id)
+    let losses = control.losses_for_stop();
+    adapter.stop(session_id)?;
+    Ok(losses)
+}
+
+#[cfg(debug_assertions)]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeTraceStopResult {
+    losses: Vec<TraceLossSummary>,
+}
+
+#[cfg(debug_assertions)]
+fn trace_stop_result(losses: Vec<(u16, u64, u64)>) -> NativeTraceStopResult {
+    use render_core::trace::generated_schema_v2::{
+        TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, TRACE_LOSS_SOURCE_NATIVE_RECORDER,
+        TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+    };
+
+    NativeTraceStopResult {
+        losses: losses
+            .into_iter()
+            .filter_map(|(source_id, count, reported)| {
+                let source = match source_id {
+                    TRACE_LOSS_SOURCE_NATIVE_RECORDER => TraceLossSource::NativeRecorder,
+                    TRACE_LOSS_SOURCE_NATIVE_RUNTIME => TraceLossSource::NativeRuntime,
+                    TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW => TraceLossSource::CausalOverflow,
+                    _ => return None,
+                };
+                Some(TraceLossSummary {
+                    source,
+                    count,
+                    reported: reported.min(count),
+                })
+            })
+            .collect(),
+    }
 }
 
 #[cfg(debug_assertions)]
@@ -358,7 +398,7 @@ pub async fn profile_trace_heartbeat(
 pub async fn profile_trace_stop(
     state: State<'_, AppState>,
     session_id: String,
-) -> Result<(), NativeProfileTraceError> {
+) -> Result<NativeTraceStopResult, NativeProfileTraceError> {
     let adapter = clone_native_profile_trace(state.inner())?;
     let control = clone_native_trace(state.inner())?;
     let lifecycle = clone_native_trace_lifecycle(state.inner());
@@ -366,7 +406,7 @@ pub async fn profile_trace_stop(
         let _lifecycle = lifecycle
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        stop_profile_trace_transaction(&adapter, &control, &session_id)
+        stop_profile_trace_transaction(&adapter, &control, &session_id).map(trace_stop_result)
     })
     .await
     .map_err(|_| profile_trace_task_error())?
@@ -1213,6 +1253,92 @@ mod tests {
                 .session_generation("profile-stop-reconcile")
                 .unwrap(),
             None,
+        );
+    }
+
+    #[test]
+    fn stop_transaction_returns_the_runtime_terminal_loss_ledger() {
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{
+            NativeTraceRuntime, TraceRecord, TraceRecorderConfig, TraceSinkStatus,
+        };
+
+        struct NoopAppender;
+
+        impl NativeBatchAppender for NoopAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-terminal-ledger".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                Ok(())
+            }
+        }
+
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(NoopAppender)).unwrap();
+        adapter
+            .start(
+                "profile-terminal-ledger",
+                TraceSessionContextV2 {
+                    advertised_heartbeat_interval_ms: 250,
+                },
+            )
+            .unwrap();
+        let generation = adapter
+            .session_generation("profile-terminal-ledger")
+            .unwrap()
+            .unwrap();
+        let bytes = TraceRecord::native_bytes();
+        let mut runtime = NativeTraceRuntime::new(
+            TraceRecorderConfig {
+                light_max_bytes: bytes,
+                incident_max_bytes: bytes,
+                ..TraceRecorderConfig::default()
+            },
+            Arc::new(adapter.sink()),
+        );
+        let control = runtime.control();
+        control.start_watchdog(generation, 250).unwrap();
+        assert!(runtime
+            .record(TraceRecord::new(
+                render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+                render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+                71,
+            ))
+            .is_some());
+        assert!(runtime
+            .record(TraceRecord::new(
+                render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+                render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+                72,
+            ))
+            .is_none());
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+
+        let losses =
+            stop_profile_trace_transaction(&adapter, &control, "profile-terminal-ledger").unwrap();
+
+        assert_eq!(
+            losses,
+            vec![(
+                render_core::trace::generated_schema_v2::TRACE_LOSS_SOURCE_NATIVE_RECORDER,
+                1,
+                1,
+            )],
+        );
+        assert_eq!(
+            serde_json::to_value(trace_stop_result(losses)).unwrap(),
+            serde_json::json!({
+                "losses": [{
+                    "source": "native-recorder",
+                    "count": 1,
+                    "reported": 1,
+                }],
+            }),
         );
     }
 

@@ -15,6 +15,44 @@ function parseNdjson(ndjson: string): Array<Record<string, unknown>> {
 }
 
 describe('createNativeProfileRecordingHost', () => {
+  it('exposes terminal persistence health when the final writer append is rejected', async () => {
+    const persistenceHealth = {
+      degraded: true,
+      acceptedBatches: 2,
+      acceptedBytes: 91,
+      rejectedBatches: 0,
+      rejectedBytes: 0,
+      writeFailureBatches: 1,
+      writeFailureBytes: 0,
+      losses: [{ source: 'session-writer', count: 1, reported: 0 }],
+    };
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'plugin:crystal-dev-profile|finish') {
+        throw {
+          code: 'profile-io',
+          message: 'failed to finalize profile recording',
+          persistenceHealth,
+        };
+      }
+    });
+    const host = createNativeProfileRecordingHost(invoke);
+
+    await expect(
+      host.finish('session-1', {
+        finishedAtUnixMs: 2,
+        seq: 0,
+        reactCommitCount: 0,
+        renderFrameCount: 0,
+        droppedCount: 0,
+      }),
+    ).rejects.toMatchObject({
+      name: 'NativeProfileRecordingError',
+      code: 'profile-io',
+      message: 'failed to finalize profile recording',
+      persistenceHealth,
+    });
+  });
+
   it('persists ordered TS v2 records and enriches native heartbeats from the shared recorder', async () => {
     const invoke = vi.fn(async () => undefined);
     let now = 1;
@@ -383,6 +421,37 @@ describe('createNativeProfileRecordingHost', () => {
       ['profile_trace_stop', { sessionId: 'session-1' }],
     ]);
     expect(JSON.stringify(invoke.mock.calls)).not.toContain('path');
+  });
+
+  it('carries native stop losses into the plugin terminal stop payload', async () => {
+    const nativeLosses = [{ source: 'native-runtime', count: 4, reported: 1 }];
+    const invoke = vi.fn(async (command: string) => {
+      if (command === 'profile_trace_stop') return { losses: nativeLosses };
+      if (command === 'plugin:crystal-dev-profile|finish') {
+        return '/tmp/profile.ndjson';
+      }
+    });
+    const host = createNativeProfileRecordingHost(invoke);
+
+    await host.startTrace?.('session-1', {
+      advertisedHeartbeatIntervalMs: 250,
+    });
+    await host.stopTrace?.('session-1');
+    await host.finish('session-1', {
+      finishedAtUnixMs: 2,
+      seq: 0,
+      reactCommitCount: 0,
+      renderFrameCount: 0,
+      droppedCount: 0,
+    });
+
+    expect(invoke).toHaveBeenLastCalledWith(
+      'plugin:crystal-dev-profile|finish',
+      {
+        sessionId: 'session-1',
+        stop: expect.objectContaining({ losses: nativeLosses }),
+      },
+    );
   });
 
   it('turns the shared recorder off when native trace start rejects', async () => {

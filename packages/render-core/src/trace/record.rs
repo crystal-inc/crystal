@@ -50,6 +50,16 @@ impl LossLedger {
         losses
     }
 
+    pub fn totals(&self, source_id: u16) -> (u64, u64) {
+        let Some(index) = source_id.checked_sub(TRACE_LOSS_SOURCE_TS_PENDING_QUEUE) else {
+            return (0, 0);
+        };
+        let Some(entry) = self.entries.get(index as usize) else {
+            return (0, 0);
+        };
+        (entry.occurred, entry.reported.min(entry.occurred))
+    }
+
     fn entry_mut(&mut self, source_id: u16) -> Option<&mut LossLedgerEntry> {
         let index = source_id.checked_sub(TRACE_LOSS_SOURCE_TS_PENDING_QUEUE)? as usize;
         self.entries.get_mut(index)

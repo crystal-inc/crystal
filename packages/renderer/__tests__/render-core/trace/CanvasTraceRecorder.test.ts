@@ -70,6 +70,25 @@ function evidenceRecords(records: readonly TraceRecordV2[]) {
 }
 
 describe('CanvasTraceRecorder', () => {
+  it('includes the mandatory capability encoding in retained byte health', () => {
+    const capabilityBytes = 73;
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(1),
+      nowMonotonicMs: () => 1,
+      encodeRecord: (record) =>
+        new Uint8Array(
+          record.kind === 'trace-capabilities' ? capabilityBytes : 11,
+        ),
+    });
+
+    recorder.startLight({ sessionId: 'session-capability-bytes' });
+
+    expect(recorder.snapshotHealth()).toMatchObject({
+      lightRetainedRecords: 1,
+      lightRetainedBytes: capabilityBytes,
+    });
+  });
+
   it('advertises the restored producer sequence base before any performance record', () => {
     // This catches assuming every producer starts at one or allowing the first
     // admitted performance record to precede the producer capability.
@@ -441,7 +460,8 @@ describe('CanvasTraceRecorder', () => {
       const recorder = new CanvasTraceRecorder({
         producerId: decodeTraceProducerId(1),
         nowMonotonicMs: () => 0,
-        encodeRecord: () => {
+        encodeRecord: (record) => {
+          if (record.kind === 'trace-capabilities') return new Uint8Array(1);
           throw new Error('encoder invoked before public input validation');
         },
       });
@@ -510,6 +530,7 @@ describe('CanvasTraceRecorder', () => {
         },
       });
       recorder.startLight({ sessionId: 'session-ref-privacy' });
+      encoderInvoked = false;
       expect(() =>
         recorder.record(candidate as unknown as TraceRecordInput),
       ).toThrow(/trace ref/);
@@ -556,6 +577,7 @@ describe('CanvasTraceRecorder', () => {
         },
       });
       recorder.startLight({ sessionId: 'session-array-privacy' });
+      encoderInvoked = false;
       expect(() =>
         recorder.record({
           kind: 'canvas-event',
@@ -723,7 +745,8 @@ describe('CanvasTraceRecorder', () => {
       const recorder = new CanvasTraceRecorder({
         producerId: decodeTraceProducerId(1),
         nowMonotonicMs: () => 0,
-        encodeRecord: () => {
+        encodeRecord: (record) => {
+          if (record.kind === 'trace-capabilities') return new Uint8Array(1);
           throw new Error('encoder invoked before bounded input validation');
         },
       });

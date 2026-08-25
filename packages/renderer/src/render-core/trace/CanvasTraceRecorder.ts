@@ -971,7 +971,7 @@ export class CanvasTraceRecorder {
       },
       ref,
     );
-    this.#capabilityEncodedBytes = 0;
+    this.#capabilityEncodedBytes = this.#encodeRecord(record).byteLength;
     this.#capabilityRecord = record;
     this.#nextProducerSeq += 1;
     this.#lastAdmittedRecord = record;
