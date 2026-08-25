@@ -193,12 +193,10 @@ export function createAgentRunProjector(): AgentRunProjector {
     const alreadyFinal = finalItems.has(itemKey);
     if (event.phase === 'optimistic' && alreadyFinal) return;
     if (event.phase === 'final') finalItems.add(itemKey);
-    const currentTurnId = currentTurnByNode.get(event.nodeId);
-    const supersededTerminalTurn =
-      currentTurnId !== undefined &&
-      currentTurnId !== event.turnId &&
-      terminalTurns.has(turnKey(event.nodeId, event.turnId));
-    if (!alreadyFinal && !supersededTerminalTurn) {
+    const knownTerminalTurn = terminalTurns.has(
+      turnKey(event.nodeId, event.turnId),
+    );
+    if (!alreadyFinal && !knownTerminalTurn) {
       currentTurnByNode.set(event.nodeId, event.turnId);
     }
     const item =
