@@ -1,5 +1,6 @@
 import { browser } from "@wdio/globals";
 
+import { NATIVE_E2E_ISOLATION } from "../../config/nativeAppIsolation.ts";
 import { createControlActivation } from "../core/input/controlActivation.ts";
 import type { InputProgramExecutor } from "../core/input/composer.ts";
 import { createInputProgramTransport } from "../core/input/transport/transport.ts";
@@ -28,14 +29,6 @@ import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
  * `CapabilityUnavailableError` rather than silently emulating an OS surface the
  * target does not have.
  */
-
-/**
- * The packaged macOS app's bundle identifier. Duplicated from
- * `config/targets/macos.ts` deliberately — configuration imports the harness, not
- * the reverse, so the native primitives keep a local copy rather than creating
- * an import cycle. The two must stay in lockstep by hand.
- */
-const MACOS_BUNDLE_ID = "com.crystal.design";
 
 /** Mac2 class-chain locating the application's front window. */
 const FRONT_WINDOW_SELECTOR = "-ios class chain:**/XCUIElementTypeWindow[1]";
@@ -122,7 +115,7 @@ export function createMacOsShell(
     async reopenWindow(): Promise<void> {
       requireMacOsCapability(target, automationProfile, "nativeWindow");
       await browser.execute("macos: activateApp", {
-        bundleId: MACOS_BUNDLE_ID,
+        bundleId: NATIVE_E2E_ISOLATION.bundleId,
       });
     },
     async windowTitle(): Promise<string> {
@@ -169,7 +162,7 @@ export function createMacOsShell(
       requireMacOsCapability(target, automationProfile, "deepLink");
       await browser.execute("macos: deepLink", {
         url,
-        bundleId: MACOS_BUNDLE_ID,
+        bundleId: NATIVE_E2E_ISOLATION.bundleId,
       });
     },
     async acceptPermissionPrompt(): Promise<void> {

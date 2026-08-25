@@ -3,11 +3,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
+  assertPackagedNativeBundleIsolation,
   assertNativeAppIsolation,
   nativeAppIsolation,
   nativeE2ETauriConfig,
   NORMAL_CRYSTAL_BUNDLE_ID,
 } from '../../config/nativeAppIsolation.ts';
+
+function infoPlist(bundleId: string): string {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<plist><dict>',
+    '<key>CFBundleIdentifier</key>',
+    `<string>${bundleId}</string>`,
+    '</dict></plist>',
+  ].join('');
+}
 
 test('derives one private native identity and app-data root per worktree', () => {
   const first = nativeAppIsolation('/workspace/.worktrees/feature-a');
@@ -78,5 +89,33 @@ test('overrides a normal Tauri identifier with the validated private identity', 
       identifier: isolation.bundleId,
       app: { withGlobalTauri: true },
     },
+  );
+});
+
+test('rejects stale normal and other-worktree native bundles before launch', () => {
+  const isolation = nativeAppIsolation('/workspace/.worktrees/feature-a');
+  const appBundle = '/workspace/Crystal.app';
+
+  for (const staleBundleId of [
+    NORMAL_CRYSTAL_BUNDLE_ID,
+    nativeAppIsolation('/workspace/.worktrees/feature-b').bundleId,
+  ]) {
+    assert.throws(
+      () =>
+        assertPackagedNativeBundleIsolation(appBundle, isolation, {
+          readFile: () => infoPlist(staleBundleId),
+        }),
+      /rebuild with pnpm e2e:build:macos/,
+    );
+  }
+});
+
+test('accepts only a packaged native bundle built for this exact worktree', () => {
+  const isolation = nativeAppIsolation('/workspace/.worktrees/feature-a');
+
+  assert.doesNotThrow(() =>
+    assertPackagedNativeBundleIsolation('/workspace/Crystal.app', isolation, {
+      readFile: () => infoPlist(isolation.bundleId),
+    }),
   );
 });

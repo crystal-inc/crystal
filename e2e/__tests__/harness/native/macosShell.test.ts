@@ -4,8 +4,12 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import { createMacOsShell } from "../../../harness/native/macosShell.ts";
-import { MACOS_EMBEDDED_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+} from "../../../harness/core/runtime/automationProfile.ts";
 import { MACOS_TARGET } from "../../../harness/core/runtime/target.ts";
+import { NATIVE_E2E_ISOLATION } from "../../../config/nativeAppIsolation.ts";
 
 test("embedded automation rejects direct macOS shell use before a driver command", async () => {
   let driverCommands = 0;
@@ -27,4 +31,32 @@ test("embedded automation rejects direct macOS shell use before a driver command
     /No native adapter registered.*macos-embedded/,
   );
   assert.equal(driverCommands, 0);
+});
+
+test("Mac2 foreground and deep-link commands target only this worktree bundle", async () => {
+  const commands: Array<readonly [string, unknown]> = [];
+  _setGlobal(
+    "browser",
+    {
+      async execute(command: string, parameters: unknown) {
+        commands.push([command, parameters]);
+      },
+    },
+    false,
+  );
+
+  const shell = createMacOsShell(MACOS_TARGET, MACOS_MAC2_PROFILE);
+  await shell.reopenWindow();
+  await shell.openDeepLink("crystal://e2e/private");
+
+  assert.deepEqual(commands, [
+    ["macos: activateApp", { bundleId: NATIVE_E2E_ISOLATION.bundleId }],
+    [
+      "macos: deepLink",
+      {
+        url: "crystal://e2e/private",
+        bundleId: NATIVE_E2E_ISOLATION.bundleId,
+      },
+    ],
+  ]);
 });
