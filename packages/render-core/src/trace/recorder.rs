@@ -2,13 +2,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::generated_schema_v2::{
-    TRACE_ACTION_DROP, TRACE_ACTION_SIGNAL, TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH,
-    TRACE_PRIORITY_PERFORMANCE, TRACE_PRODUCER_NATIVE_RENDER, TRACE_REASON_RECORDS_DROPPED,
+    TRACE_ACTION_DROP, TRACE_ACTION_SIGNAL, TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW,
+    TRACE_LOSS_SOURCE_NATIVE_RECORDER, TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+    TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
+    TRACE_PRODUCER_NATIVE_RENDER, TRACE_REASON_MANUAL, TRACE_REASON_RECORDS_DROPPED,
     TRACE_REASON_SINK_DEGRADED, TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_INCIDENT_START,
-    TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_RECORD_KIND_RECORDS_DROPPED, TRACE_SUBJECT_PROFILER,
+    TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_RECORD_KIND_RECORDS_DROPPED,
+    TRACE_RECORD_KIND_TRACE_CAPABILITIES, TRACE_SUBJECT_PROFILER, TRACE_SUBJECT_SESSION,
     TRACE_SUBJECT_TRANSPORT, TRACE_V2_MAX_JSON_SAFE_INTEGER,
 };
-use super::record::{NumericSample, TraceRecord, TraceRef};
+use super::record::{LossLedger, NumericSample, TraceRecord, TraceRef};
 
 pub const DEFAULT_LIGHT_MAX_AGE_MS: u64 = 2_000;
 pub const DEFAULT_LIGHT_MAX_BYTES: usize = 16 * 1024 * 1024;
@@ -122,6 +125,7 @@ struct NativeLossJournal {
     dirty_len: usize,
     pending: Option<PendingNativeLossReport>,
     last_update_touches: u64,
+    ledger: LossLedger,
 }
 
 impl NativeLossJournal {
@@ -135,6 +139,7 @@ impl NativeLossJournal {
             dirty_len: 0,
             pending: None,
             last_update_touches: 0,
+            ledger: LossLedger::default(),
         }
     }
 
@@ -143,14 +148,19 @@ impl NativeLossJournal {
         if count == 0 {
             return;
         }
+        self.ledger.record(source.loss_source_id(), count);
         let Some(priority) = priority_index(priority_id) else {
             return;
         };
         let key = ((source as usize * LOSS_PRIORITY_COUNT + priority) * LOSS_SCOPE_COUNT)
             + scope_id as usize;
-        self.cumulative[key] = self.cumulative[key].saturating_add(count);
+        self.cumulative[key] = self.cumulative[key]
+            .saturating_add(count)
+            .min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
         self.last_update_touches += 1;
-        self.unreported[key] = self.unreported[key].saturating_add(count);
+        self.unreported[key] = self.unreported[key]
+            .saturating_add(count)
+            .min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
         self.last_update_touches += 1;
         if self.membership[key] {
             return;
@@ -233,6 +243,8 @@ impl NativeLossJournal {
             return;
         };
         debug_assert!(self.unreported[pending.key] >= pending.segment);
+        let (source, _, _) = decode_loss_key(pending.key);
+        self.ledger.report(source.loss_source_id(), pending.segment);
         self.unreported[pending.key] -= pending.segment;
         if self.unreported[pending.key] == 0 {
             self.membership[pending.key] = false;
@@ -282,6 +294,29 @@ impl NativeLossJournal {
             growth_count: 0,
             last_update_touches: self.last_update_touches,
             pending_slot_capacity: 1,
+        }
+    }
+
+    fn losses_for_stop(&mut self) -> Vec<(u16, u64, u64)> {
+        self.ledger.losses_for_stop()
+    }
+
+    fn record_causal_overflow(&mut self, count: u64) {
+        self.ledger.record(TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, count);
+    }
+
+    fn report_causal_overflow(&mut self, count: u64) {
+        self.ledger.report(TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, count);
+    }
+}
+
+impl NativeLossSource {
+    fn loss_source_id(self) -> u16 {
+        match self {
+            Self::RecorderDrop => TRACE_LOSS_SOURCE_NATIVE_RECORDER,
+            Self::RuntimeEncode | Self::RuntimeFull | Self::RuntimeClosed => {
+                TRACE_LOSS_SOURCE_NATIVE_RUNTIME
+            }
         }
     }
 }
@@ -546,6 +581,7 @@ pub struct NativeTraceRecorder {
     config: TraceRecorderConfig,
     clock: Arc<dyn TraceClock>,
     arena: RecordArena,
+    capability: Option<TraceRecord>,
     next_producer_seq: u64,
     next_incident_id: u64,
     mode: TraceMode,
@@ -564,11 +600,36 @@ impl NativeTraceRecorder {
         let capacity = (config.light_max_bytes / bytes)
             .checked_add(config.incident_max_bytes / bytes)
             .expect("trace arena capacity overflow");
+        let mut capability =
+            (config.initial_producer_seq <= TRACE_V2_MAX_JSON_SAFE_INTEGER).then(|| {
+                let mut record = TraceRecord::new(
+                    TRACE_RECORD_KIND_TRACE_CAPABILITIES,
+                    TRACE_PRIORITY_HEALTH,
+                    1,
+                );
+                record.producer_id = TRACE_PRODUCER_NATIVE_RENDER;
+                record.producer_seq = config.initial_producer_seq;
+                record.monotonic_ms = clock.now_ms().min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
+                record.action_id = TRACE_ACTION_SIGNAL;
+                record.subject_id = TRACE_SUBJECT_SESSION;
+                record.reason_id = TRACE_REASON_MANUAL;
+                record
+            });
+        if capability
+            .as_ref()
+            .is_some_and(|record| record.validate(false).is_err())
+        {
+            capability = None;
+        }
+        let next_producer_seq = config
+            .initial_producer_seq
+            .saturating_add(u64::from(capability.is_some()));
         Self {
             config,
             clock,
             arena: RecordArena::new(capacity),
-            next_producer_seq: config.initial_producer_seq,
+            capability,
+            next_producer_seq,
             next_incident_id: 1,
             mode: TraceMode::Light,
             incident_id: None,
@@ -687,7 +748,7 @@ impl NativeTraceRecorder {
         self.refresh(now);
         self.expire_light(now);
         TraceRecorderSnapshot {
-            records: self.prefix_records(self.arena.len()).collect(),
+            records: self.prefix_records(self.retained_len()).collect(),
             retained_bytes: self.retained_bytes(),
             active_max_bytes: self.active_max_bytes(),
             mode: self.mode,
@@ -695,7 +756,7 @@ impl NativeTraceRecorder {
         }
     }
     pub fn take_prefix(&mut self, max_bytes: usize) -> Vec<TraceRecord> {
-        let count = (max_bytes / TraceRecord::native_bytes()).min(self.arena.len());
+        let count = (max_bytes / TraceRecord::native_bytes()).min(self.retained_len());
         let records = self.prefix_records(count).collect();
         self.discard_prefix(count);
         records
@@ -710,6 +771,9 @@ impl NativeTraceRecorder {
     pub fn total_losses(&self) -> u64 {
         self.loss_journal.recorder_total()
     }
+    pub fn losses_for_stop(&mut self) -> Vec<(u16, u64, u64)> {
+        self.loss_journal.losses_for_stop()
+    }
     pub fn allocation_seam(&self) -> RecorderAllocationSeam {
         RecorderAllocationSeam {
             backing_ptr: self.arena.slots.as_ptr() as usize,
@@ -722,9 +786,10 @@ impl NativeTraceRecorder {
     }
     pub(crate) fn prefix_records(&self, max_records: usize) -> TraceRecordIter<'_> {
         TraceRecordIter {
+            capability: self.capability,
             arena: &self.arena,
             next: self.arena.chronological_head,
-            remaining: max_records.min(self.arena.len()),
+            remaining: max_records.min(self.retained_len()),
             position: 0,
             incident_coverage: if self.mode == TraceMode::Deep {
                 self.arena.len()
@@ -735,7 +800,7 @@ impl NativeTraceRecorder {
         }
     }
     pub(crate) fn retained_len(&self) -> usize {
-        self.arena.len()
+        self.arena.len() + usize::from(self.capability.is_some())
     }
     #[cfg(test)]
     pub(crate) fn count_runtime_loss(
@@ -769,7 +834,7 @@ impl NativeTraceRecorder {
     }
     pub(crate) fn loss_drain_plan(&self, max_records: usize) -> (usize, bool) {
         let Some(pending) = self.loss_journal.pending_record() else {
-            return (max_records.min(self.arena.len()), false);
+            return (max_records.min(self.retained_len()), false);
         };
         let normal_count = self
             .prefix_records(max_records)
@@ -795,9 +860,10 @@ impl NativeTraceRecorder {
         let arena = &self.arena;
         let journal = &mut self.loss_journal;
         let records = TraceRecordIter {
+            capability: self.capability,
             arena,
             next: arena.chronological_head,
-            remaining: normal_count.min(arena.len()),
+            remaining: normal_count.min(arena.len() + usize::from(self.capability.is_some())),
             position: 0,
             incident_coverage: if self.mode == TraceMode::Deep {
                 arena.len()
@@ -812,6 +878,12 @@ impl NativeTraceRecorder {
     }
     pub(crate) fn acknowledge_loss_report(&mut self) {
         self.loss_journal.acknowledge_pending();
+    }
+    pub(crate) fn record_causal_overflow(&mut self, count: u64) {
+        self.loss_journal.record_causal_overflow(count);
+    }
+    pub(crate) fn report_causal_overflow(&mut self, count: u64) {
+        self.loss_journal.report_causal_overflow(count);
     }
     pub(crate) fn has_unresolved_loss(&self) -> bool {
         self.loss_journal.has_unresolved()
@@ -828,8 +900,12 @@ impl NativeTraceRecorder {
         self.loss_journal.allocation_seam()
     }
     pub(crate) fn discard_prefix(&mut self, count: usize) {
+        let mut remaining = count.min(self.retained_len());
+        if remaining > 0 && self.capability.take().is_some() {
+            remaining -= 1;
+        }
         let mut touches = 0;
-        for _ in 0..count.min(self.arena.len()) {
+        for _ in 0..remaining.min(self.arena.len()) {
             if self.arena.completed_len > 0 {
                 self.arena.remove_completed_head(&mut touches);
             } else {
@@ -921,6 +997,7 @@ impl NativeTraceRecorder {
 }
 
 pub(crate) struct TraceRecordIter<'a> {
+    capability: Option<TraceRecord>,
     arena: &'a RecordArena,
     next: usize,
     remaining: usize,
@@ -931,7 +1008,14 @@ pub(crate) struct TraceRecordIter<'a> {
 impl Iterator for TraceRecordIter<'_> {
     type Item = TraceRecord;
     fn next(&mut self) -> Option<Self::Item> {
-        if self.remaining == 0 || self.next == NONE {
+        if self.remaining == 0 {
+            return None;
+        }
+        if let Some(record) = self.capability.take() {
+            self.remaining -= 1;
+            return Some(record);
+        }
+        if self.next == NONE {
             return None;
         }
         let index = self.next;

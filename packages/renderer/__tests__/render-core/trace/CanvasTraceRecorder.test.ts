@@ -8,6 +8,7 @@ import {
 import {
   decodeTraceMetricId,
   decodeTraceProducerId,
+  decodeTraceProducerSeq,
   decodeTraceScopeId,
   decodeTraceSubjectSampleId,
   makeTraceRef,
@@ -61,7 +62,58 @@ function input(
   };
 }
 
+function evidenceRecords(records: readonly TraceRecordV2[]) {
+  return records.filter(
+    (record) =>
+      record.kind !== 'trace-capabilities' && record.kind !== 'session-stop',
+  );
+}
+
 describe('CanvasTraceRecorder', () => {
+  it('advertises the restored producer sequence base before any performance record', () => {
+    // This catches assuming every producer starts at one or allowing the first
+    // admitted performance record to precede the producer capability.
+    const recorder = new CanvasTraceRecorder({
+      producerId: decodeTraceProducerId(2),
+      nowMonotonicMs: () => 7,
+      encodeRecord: () => new Uint8Array(32),
+      ...({
+        initialProducerSeq: decodeTraceProducerSeq(41),
+      } as Record<string, unknown>),
+    });
+
+    recorder.startLight({ sessionId: 'session-restored-base' });
+    recorder.record(input('frame-summary', 'performance'));
+    const drain = recorder.stop();
+
+    expect(drain.records[0]).toMatchObject({
+      kind: 'trace-capabilities',
+      producerId: 2,
+      producerSeq: 41,
+      sequenceBase: 41,
+    });
+    expect(drain.records[1]).toMatchObject({
+      kind: 'frame-summary',
+      producerSeq: 42,
+    });
+  });
+
+  it('carries an immediately unwriteable drop-health delta to the terminal ledger', () => {
+    // This catches advancing reported before the matching health record is
+    // admitted, or dropping the pending delta when stop follows immediately.
+    const { recorder } = createHarness({ lightMaxBytes: 40 });
+    recorder.startLight({ sessionId: 'session-failed-drop-health' });
+    recorder.record(input('profiler-health', 'health', 40));
+    expect(recorder.record(input('canvas-event', 'performance', 1))).toBeNull();
+
+    const drain = recorder.stop();
+
+    expect(
+      (drain as unknown as { sessionStop: { losses: unknown } }).sessionStop
+        .losses,
+    ).toEqual([{ source: 'ts-pending-queue', count: 2, reported: 0 }]);
+  });
+
   it('snapshots admitted records incrementally and resets the latest causal view per session', () => {
     // This catches a heartbeat cursor that mutates the recorder, duplicates
     // already-persisted records, or leaks the previous session's last ref.
@@ -86,10 +138,10 @@ describe('CanvasTraceRecorder', () => {
     });
 
     const first = recorder.snapshotSince(0);
-    expect(first.records.map((record) => record.producerSeq)).toEqual([1, 2]);
-    expect(first.cursor).toBe(2);
+    expect(first.records.map((record) => record.producerSeq)).toEqual([1, 2, 3]);
+    expect(first.cursor).toBe(3);
     expect(first.latest).toEqual({
-      ref: { producerId: 1, producerSeq: 2 },
+      ref: { producerId: 1, producerSeq: 3 },
       context: {
         sceneRevision: 10,
         viewportRevision: 11,
@@ -97,11 +149,11 @@ describe('CanvasTraceRecorder', () => {
       },
     });
     expect(recorder.snapshotSince(first.cursor)).toEqual({
-      cursor: 2,
+      cursor: 3,
       records: [],
       latest: first.latest,
     });
-    expect(recorder.snapshotSince(0).records).toHaveLength(2);
+    expect(recorder.snapshotSince(0).records).toHaveLength(3);
 
     recorder.stop();
     recorder.startLight({ sessionId: 'session-cursor-b' });
@@ -144,17 +196,20 @@ describe('CanvasTraceRecorder', () => {
     const afterDrop = recorder.record(input('profiler-health', 'health', 5));
     const drain = recorder.stop();
 
-    expect(first?.producerSeq).toBe(1);
+    expect(first?.producerSeq).toBe(2);
     expect(rejected).toBeNull();
-    expect(afterDrop?.producerSeq).toBe(3);
+    expect(afterDrop?.producerSeq).toBe(4);
     expect(
-      drain.records.map((record) => [record.kind, record.producerSeq]),
+      evidenceRecords(drain.records).map((record) => [
+        record.kind,
+        record.producerSeq,
+      ]),
     ).toEqual([
-      ['profiler-health', 1],
-      ['records-dropped', 2],
-      ['profiler-health', 3],
+      ['profiler-health', 2],
+      ['records-dropped', 3],
+      ['profiler-health', 4],
     ]);
-    expect(drain.records[1]?.payload).toMatchObject({
+    expect(evidenceRecords(drain.records)[1]?.payload).toMatchObject({
       kind: 'records-dropped',
       drops: [{ count: 1, priority: 'performance', scopeId: TEST_SCOPE_ID }],
     });
@@ -210,16 +265,17 @@ describe('CanvasTraceRecorder', () => {
       expect(incidentId).not.toBeNull();
       expect(recorder.mode()).toBe('off');
       expect(deepRef).not.toBeNull();
-      expect(drain.records.map((record) => record.kind)).toEqual([
+      const evidence = evidenceRecords(drain.records);
+      expect(evidence.map((record) => record.kind)).toEqual([
         'frame-summary',
         'incident-start',
         'canvas-event',
       ]);
       expect(
-        drain.records.slice(1).every((record) => record.mode === 'deep'),
+        evidence.slice(1).every((record) => record.mode === 'deep'),
       ).toBe(true);
       expect(
-        drain.records
+        evidence
           .slice(1)
           .every((record) => record.incidentId === incidentId),
       ).toBe(true);
@@ -297,7 +353,9 @@ describe('CanvasTraceRecorder', () => {
     });
 
     expect(
-      recorder.stop().records[0]?.subjects?.map((subject) => subject.subjectId),
+      evidenceRecords(recorder.stop().records)[0]?.subjects?.map(
+        (subject) => subject.subjectId,
+      ),
     ).toEqual([2, 3, 4, 1, 26, 5, 6, 7]);
   });
 
@@ -536,7 +594,7 @@ describe('CanvasTraceRecorder', () => {
       }),
     ).not.toBeNull();
 
-    const record = recorder.stop().records[0];
+    const record = evidenceRecords(recorder.stop().records)[0];
     expect(record?.causeRef).toEqual(causeRef);
     expect(record?.payload).toMatchObject({
       kind: 'metrics',
@@ -598,7 +656,7 @@ describe('CanvasTraceRecorder', () => {
     };
     void assertCompileContract;
 
-    expect(recorder.stop().records).toEqual([]);
+    expect(evidenceRecords(recorder.stop().records)).toEqual([]);
   });
 
   it.each([
@@ -706,7 +764,8 @@ describe('CanvasTraceRecorder', () => {
             subjects,
           });
 
-          const admitted = recorder.stop().records[0]?.subjects ?? [];
+          const admitted =
+            evidenceRecords(recorder.stop().records)[0]?.subjects ?? [];
           const expected = [...subjects]
             .sort(
               (left, right) =>
@@ -738,7 +797,9 @@ describe('CanvasTraceRecorder', () => {
       scopeId: TEST_SCOPE_ID,
       nodeIds: [...ids, ids[0]!],
     });
-    const forward = forwardHarness.recorder.stop().records[0]?.nodeSample;
+    const forward = evidenceRecords(
+      forwardHarness.recorder.stop().records,
+    )[0]?.nodeSample;
     const reverseHarness = createHarness();
     reverseHarness.recorder.startLight({ sessionId: 'session-nodes-reverse' });
     reverseHarness.recorder.record({
@@ -747,7 +808,9 @@ describe('CanvasTraceRecorder', () => {
       scopeId: TEST_SCOPE_ID,
       nodeIds: [...ids].reverse(),
     });
-    const reversed = reverseHarness.recorder.stop().records[0]?.nodeSample;
+    const reversed = evidenceRecords(
+      reverseHarness.recorder.stop().records,
+    )[0]?.nodeSample;
 
     expect(forward?.ids).toHaveLength(16);
     expect(forward?.total).toBe(20);

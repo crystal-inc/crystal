@@ -9,9 +9,12 @@ use render_core::render::Viewport;
 use render_core::trace::generated_schema_v2::{
     encode_compact_frame_context_v2, CompactFrameContextV2, TraceRefV2, TRACE_ACTION_PRESENT,
     TRACE_ACTION_PROCESS, TRACE_PRODUCER_TS, TRACE_REASON_BROKEN_CAUSAL_LINEAGE,
-    TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_SITE_CATALOG,
+    TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY,
+    TRACE_RECORD_KIND_TRACE_CAPABILITIES, TRACE_SITE_CATALOG,
 };
-use render_core::trace::{DrainTraceSink, NativeTraceRuntime, TraceBatch, TraceRecorderConfig};
+use render_core::trace::{
+    DrainTraceSink, NativeTraceRuntime, TraceBatch, TraceRecord, TraceRecorderConfig,
+};
 use std::sync::Arc;
 
 const HEADER_BYTES: usize = 12;
@@ -102,6 +105,32 @@ fn drain_records(sink: &DrainTraceSink) -> Vec<render_core::trace::TraceRecord> 
         .into_iter()
         .flat_map(|batch| batch.decode().expect("valid trace batch"))
         .collect()
+}
+
+#[test]
+fn native_runtime_transports_capability_before_the_first_frame_record() {
+    // This catches a recorder-local capability that is omitted or reordered at
+    // the native sink boundary.
+    let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+    let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink.clone());
+    runtime.record(TraceRecord::new(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+        7,
+    ));
+    assert_eq!(
+        runtime.drain_point(64 * 1024),
+        render_core::trace::TraceSinkStatus::Accepted
+    );
+
+    let records = drain_records(&sink);
+    assert_eq!(
+        records[0].record_kind_id,
+        TRACE_RECORD_KIND_TRACE_CAPABILITIES
+    );
+    assert_eq!(records[0].producer_seq, 1);
+    assert_eq!(records[1].record_kind_id, TRACE_RECORD_KIND_FRAME_SUMMARY);
+    assert_eq!(records[1].producer_seq, 2);
 }
 
 fn frame_with_record(version: u16, context: &[u8], tag: u8, body: &[u8]) -> Vec<u8> {

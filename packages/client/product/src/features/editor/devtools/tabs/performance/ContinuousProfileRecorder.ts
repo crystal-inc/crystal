@@ -6,6 +6,7 @@ import {
   type ProfileRecordingTerminalError,
 } from '@/platform';
 import {
+  LossLedger,
   measurementRecord,
   serializeMeasurementBatch,
   type ProfileMeasurementSample,
@@ -56,6 +57,7 @@ interface ResolvedProfileRecorderOptions {
 interface SerializedRetryBatch {
   ndjson: string;
   lastSeq: number;
+  losses: readonly Readonly<{ source: 'ts-pending-queue'; count: number }>[];
 }
 
 const DEFAULT_OPTIONS: ResolvedProfileRecorderOptions = {
@@ -107,6 +109,8 @@ export class ContinuousProfileRecorder {
   private renderFrameCount = 0;
   private droppedCount = 0;
   private unreportedDroppedCount = 0;
+  private readonly lossLedger = new LossLedger();
+  private profileVersion: 1 | 2 = 1;
   private retryBatch: SerializedRetryBatch | null = null;
   private interval: ReturnType<typeof setInterval> | null = null;
   private heartbeatInterval: ReturnType<typeof setInterval> | null = null;
@@ -177,6 +181,7 @@ export class ContinuousProfileRecorder {
 
     try {
       const traceEnabled = this.hasTraceLifecycle(this.host);
+      this.profileVersion = traceEnabled ? 2 : 1;
       const session = await this.host.begin(
         traceEnabled ? { ...start, version: 2 } : start,
       );
@@ -279,12 +284,17 @@ export class ContinuousProfileRecorder {
       return;
     }
 
-    const stop: ProfileRecordingStop = {
+    const stop: ProfileRecordingStop & {
+      readonly losses?: ReturnType<LossLedger['lossesForStop']>;
+    } = {
       finishedAtUnixMs: this.options.nowUnixMs(),
       seq: this.acknowledgedSeq,
       reactCommitCount: this.reactCommitCount,
       renderFrameCount: this.renderFrameCount,
       droppedCount: this.droppedCount,
+      ...(this.profileVersion === 2
+        ? { losses: this.lossLedger.lossesForStop() }
+        : {}),
     };
 
     try {
@@ -319,6 +329,7 @@ export class ContinuousProfileRecorder {
       this.pending.splice(0, overflow);
       this.droppedCount += overflow;
       this.unreportedDroppedCount += overflow;
+      this.lossLedger.record('ts-pending-queue', overflow);
     }
 
     if (this.pending.length >= this.options.maxBatchRecords) {
@@ -355,13 +366,16 @@ export class ContinuousProfileRecorder {
 
   private prepareBatch(): SerializedRetryBatch | null {
     const samples: ProfileMeasurementSample[] = [];
+    const losses: Array<{ source: 'ts-pending-queue'; count: number }> = [];
     if (this.unreportedDroppedCount > 0) {
+      const count = this.unreportedDroppedCount;
       samples.push({
         kind: 'records-dropped',
         timestampMs: performance.now(),
         source: 'pending-queue',
-        count: this.unreportedDroppedCount,
+        count,
       });
+      losses.push({ source: 'ts-pending-queue', count });
       this.unreportedDroppedCount = 0;
     }
 
@@ -379,6 +393,7 @@ export class ContinuousProfileRecorder {
     return {
       ndjson: serializeMeasurementBatch(records),
       lastSeq: this.acknowledgedSeq + records.length,
+      losses,
     };
   }
 
@@ -389,6 +404,9 @@ export class ContinuousProfileRecorder {
         this.persistenceDegraded || this.error !== null;
       if (this.retryBatch === batch) this.retryBatch = null;
       this.acknowledgedSeq = batch.lastSeq;
+      for (const loss of batch.losses) {
+        this.lossLedger.report(loss.source, loss.count);
+      }
       this.persistenceDegraded = false;
       this.error = null;
       if (recoveredPersistence) this.publishSnapshot();
@@ -456,6 +474,8 @@ export class ContinuousProfileRecorder {
     this.droppedCount = 0;
     this.unreportedDroppedCount = 0;
     this.retryBatch = null;
+    this.lossLedger.clear();
+    this.profileVersion = 1;
     this.inFlight = null;
     this.heartbeatInFlight = null;
     this.pendingHeartbeat = null;
@@ -580,6 +600,7 @@ export class ContinuousProfileRecorder {
         reactCommitCount: 0,
         renderFrameCount: 0,
         droppedCount: 0,
+        ...(this.profileVersion === 2 ? { losses: [] } : {}),
       });
       this.sessionId = null;
       this.path = null;

@@ -282,14 +282,17 @@ fn native_watchdog_persists_after_webcontent_stops_calling_or_appending() {
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    assert_eq!(records[0]["kind"], "frame-summary");
+    assert_eq!(records[0]["kind"], "trace-capabilities");
     assert_eq!(records[0]["producerId"], TRACE_PRODUCER_NATIVE_RENDER);
-    assert_eq!(records[1]["kind"], "incident-start");
-    assert_eq!(records[1]["producerId"], TRACE_PRODUCER_NATIVE_WATCHDOG);
-    assert_eq!(records[1]["causeRefs"][0]["producerSeq"], 3);
-    assert_eq!(records[2]["kind"], "profiler-health");
-    assert_eq!(records[3]["kind"], "profiler-health");
-    assert_eq!(records[4]["kind"], "incident-stop");
+    assert_eq!(records[1]["kind"], "frame-summary");
+    assert_eq!(records[2]["kind"], "trace-capabilities");
+    assert_eq!(records[2]["producerId"], TRACE_PRODUCER_NATIVE_WATCHDOG);
+    assert_eq!(records[3]["kind"], "incident-start");
+    assert_eq!(records[3]["producerId"], TRACE_PRODUCER_NATIVE_WATCHDOG);
+    assert_eq!(records[3]["causeRefs"][0]["producerSeq"], 3);
+    assert_eq!(records[4]["kind"], "profiler-health");
+    assert_eq!(records[5]["kind"], "profiler-health");
+    assert_eq!(records[6]["kind"], "incident-stop");
     assert_eq!(appender.worker_names(), vec!["crystal-profile-writer"; 3]);
 }
 
@@ -313,6 +316,35 @@ fn native_batch_persists_without_a_webcontent_append() {
         "{\"v\":2,\"kind\":\"frame-summary\",\"priority\":\"performance\",\"mode\":\"light\",\"sessionId\":\"profile-native\",\"producerId\":2,\"producerSeq\":1,\"monotonicMs\":11,\"scopeId\":7,\"payload\":{\"kind\":\"none\"}}\n",
     );
     assert_eq!(appender.worker_names(), ["crystal-profile-writer"]);
+}
+
+#[test]
+fn capability_serialization_advertises_the_actual_native_sequence_base() {
+    // This catches serializing a capability kind without the session-local
+    // sequenceBase required to prove producer prefixes.
+    let appender = Arc::new(FakeAppender::active("profile-capability-base"));
+    let adapter = NativeProfileTraceAdapter::new(appender.clone()).unwrap();
+    adapter.start("profile-capability-base", context()).unwrap();
+    let mut capability = TraceRecord::new(
+        TRACE_RECORD_KIND_TRACE_CAPABILITIES,
+        TRACE_PRIORITY_HEALTH,
+        1,
+    );
+    capability.producer_seq = 41;
+
+    assert_eq!(
+        adapter
+            .sink()
+            .try_emit(TraceBatch::encode(&[capability]).unwrap()),
+        TraceSinkStatus::Accepted,
+    );
+    adapter.stop("profile-capability-base").unwrap();
+
+    let record: Value =
+        serde_json::from_slice(&appender.persisted()[0].1).expect("serialized native capability");
+    assert_eq!(record["kind"], "trace-capabilities");
+    assert_eq!(record["producerSeq"], 41);
+    assert_eq!(record["sequenceBase"], 41);
 }
 
 #[test]
@@ -368,7 +400,7 @@ fn native_recorder_loss_persists_canonical_private_ndjson_without_webcontent() {
         .find(|record| record["kind"] == "records-dropped")
         .expect("persisted producer-2 recorder loss");
     assert_eq!(loss["producerId"], TRACE_PRODUCER_NATIVE_RENDER);
-    assert_eq!(loss["producerSeq"], 2);
+    assert_eq!(loss["producerSeq"], 3);
     assert_eq!(loss["priority"], "health");
     assert_eq!(loss["scopeId"], 71);
     assert_eq!(loss["siteId"], 14);

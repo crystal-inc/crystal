@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use proptest::prelude::*;
 use render_core::trace::generated_schema_v2::{
-    TRACE_ACTION_DROP, TRACE_ACTION_VERIFY, TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH,
-    TRACE_PRIORITY_PERFORMANCE, TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_NATIVE_WATCHDOG,
-    TRACE_PRODUCER_TS, TRACE_REASON_HEARTBEAT_MISSING, TRACE_REASON_RECORDS_DROPPED,
-    TRACE_REASON_SINK_DEGRADED, TRACE_REASON_UNSUPPORTED_CAPABILITY,
-    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_INCIDENT_START,
-    TRACE_RECORD_KIND_INCIDENT_STOP, TRACE_RECORD_KIND_PROFILER_HEALTH,
-    TRACE_RECORD_KIND_RECORDS_DROPPED, TRACE_SITE_CATALOG, TRACE_SUBJECT_GPU,
+    TRACE_ACTION_DROP, TRACE_ACTION_VERIFY, TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+    TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
+    TRACE_PRODUCER_NATIVE_RENDER, TRACE_PRODUCER_NATIVE_WATCHDOG, TRACE_PRODUCER_TS,
+    TRACE_REASON_HEARTBEAT_MISSING, TRACE_REASON_RECORDS_DROPPED, TRACE_REASON_SINK_DEGRADED,
+    TRACE_REASON_UNSUPPORTED_CAPABILITY, TRACE_RECORD_KIND_FRAME_SUMMARY,
+    TRACE_RECORD_KIND_INCIDENT_START, TRACE_RECORD_KIND_INCIDENT_STOP,
+    TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_RECORD_KIND_RECORDS_DROPPED,
+    TRACE_RECORD_KIND_TRACE_CAPABILITIES, TRACE_SITE_CATALOG, TRACE_SUBJECT_GPU,
     TRACE_SUBJECT_PRESENT, TRACE_SUBJECT_PROFILER, TRACE_SUBJECT_QUEUE, TRACE_SUBJECT_TRANSPORT,
     TRACE_V2_MAGIC, TRACE_V2_MAX_CAUSE_REFS, TRACE_V2_MAX_JSON_SAFE_INTEGER,
     TRACE_V2_MAX_SUBJECT_SAMPLES,
@@ -45,6 +46,7 @@ fn watchdog_uses_exact_deadlines_emits_one_incident_recovery_and_a_second_stall(
         NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock.clone());
     let control = runtime.control();
     control.start_watchdog(7, 250).unwrap();
+    assert_eq!(control.watchdog_tick(), WatchdogTickOutcome::Idle);
     control
         .watchdog_heartbeat(
             7,
@@ -78,13 +80,14 @@ fn watchdog_uses_exact_deadlines_emits_one_incident_recovery_and_a_second_stall(
         .into_iter()
         .flat_map(|batch| batch.decode().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(first.len(), 3);
+    assert_eq!(first.len(), 4);
     assert_eq!(
         first
             .iter()
             .map(|record| record.record_kind_id)
             .collect::<Vec<_>>(),
         vec![
+            TRACE_RECORD_KIND_TRACE_CAPABILITIES,
             TRACE_RECORD_KIND_INCIDENT_START,
             TRACE_RECORD_KIND_PROFILER_HEALTH,
             TRACE_RECORD_KIND_PROFILER_HEALTH,
@@ -98,17 +101,17 @@ fn watchdog_uses_exact_deadlines_emits_one_incident_recovery_and_a_second_stall(
             .iter()
             .map(|record| record.producer_seq)
             .collect::<Vec<_>>(),
-        vec![1, 2, 3]
+        vec![1, 2, 3, 4]
     );
-    assert_eq!(first[0].incident_id, 1);
-    assert_eq!(first[0].reason_id, TRACE_REASON_HEARTBEAT_MISSING);
-    assert_eq!(first[0].cause_refs[0].producer_seq, 41);
-    assert_eq!(first[0].scene_revision, 42);
-    assert_eq!(first[0].scenario_step_seq, 46);
-    assert_eq!(first[1].reason_id, TRACE_REASON_UNSUPPORTED_CAPABILITY);
-    assert_eq!(first[1].sample_count, 4);
+    assert_eq!(first[1].incident_id, 1);
+    assert_eq!(first[1].reason_id, TRACE_REASON_HEARTBEAT_MISSING);
+    assert_eq!(first[1].cause_refs[0].producer_seq, 41);
+    assert_eq!(first[1].scene_revision, 42);
+    assert_eq!(first[1].scenario_step_seq, 46);
+    assert_eq!(first[2].reason_id, TRACE_REASON_UNSUPPORTED_CAPABILITY);
+    assert_eq!(first[2].sample_count, 4);
     assert_eq!(
-        first[1].samples[..4]
+        first[2].samples[..4]
             .iter()
             .map(|sample| (sample.subject_id, sample.score))
             .collect::<Vec<_>>(),
@@ -138,7 +141,7 @@ fn watchdog_uses_exact_deadlines_emits_one_incident_recovery_and_a_second_stall(
     assert_eq!(recovery.len(), 1);
     assert_eq!(recovery[0].record_kind_id, TRACE_RECORD_KIND_INCIDENT_STOP);
     assert_eq!(recovery[0].incident_id, 1);
-    assert_eq!(recovery[0].producer_seq, 4);
+    assert_eq!(recovery[0].producer_seq, 5);
 
     clock.0.store(2_001, Ordering::Relaxed);
     assert_eq!(
@@ -147,7 +150,7 @@ fn watchdog_uses_exact_deadlines_emits_one_incident_recovery_and_a_second_stall(
     );
     let second = sink.drain(64 * 1024)[0].decode().unwrap();
     assert_eq!(second[0].incident_id, 2);
-    assert_eq!(second[0].producer_seq, 5);
+    assert_eq!(second[0].producer_seq, 6);
 }
 
 #[test]
@@ -191,6 +194,73 @@ struct ScriptedSink {
     statuses: Mutex<VecDeque<TraceSinkStatus>>,
     attempts: Mutex<Vec<TraceBatch>>,
     accepted: Mutex<Vec<TraceBatch>>,
+}
+
+#[test]
+fn watchdog_advertises_its_current_sequence_base_as_the_first_admitted_record() {
+    // This catches watchdog incidents being the first producer-3 evidence and
+    // consumers fabricating an unadvertised prefix from sequence one.
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(DrainTraceSink::new(8, 64 * 1024));
+    let runtime =
+        NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink.clone(), clock.clone());
+    let control = runtime.control();
+
+    control.start_watchdog(7, 250).unwrap();
+    clock.0.store(1_000, Ordering::Relaxed);
+    assert_eq!(
+        control.watchdog_tick(),
+        WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Accepted)
+    );
+
+    let records = sink
+        .drain(64 * 1024)
+        .into_iter()
+        .flat_map(|batch| batch.decode().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(records.len(), 4);
+    assert_eq!(
+        records[0].record_kind_id,
+        TRACE_RECORD_KIND_TRACE_CAPABILITIES
+    );
+    assert_eq!(records[0].producer_id, TRACE_PRODUCER_NATIVE_WATCHDOG);
+    assert_eq!(records[0].producer_seq, 1);
+}
+
+#[test]
+fn runtime_full_and_closed_health_failure_keep_exact_source_totals_for_stop() {
+    // This catches collapsing Full/Closed into sequence gaps, counting batches
+    // instead of affected records, or acknowledging the failed health write.
+    let clock = Arc::new(TestClock::default());
+    let sink = Arc::new(ScriptedSink::new([
+        TraceSinkStatus::Full,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Closed,
+        TraceSinkStatus::Accepted,
+        TraceSinkStatus::Accepted,
+    ]));
+    let mut runtime = NativeTraceRuntime::with_clock(TraceRecorderConfig::default(), sink, clock);
+    runtime.control().start_watchdog(77, 250).unwrap();
+    runtime.record(TraceRecord::new(
+        TRACE_RECORD_KIND_FRAME_SUMMARY,
+        TRACE_PRIORITY_PERFORMANCE,
+        70,
+    ));
+
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
+    assert_eq!(
+        runtime.losses_for_stop(),
+        vec![(TRACE_LOSS_SOURCE_NATIVE_RUNTIME, 3, 1)],
+        "the rejected health write must not advance reported",
+    );
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+
+    assert_eq!(
+        runtime.losses_for_stop(),
+        vec![(TRACE_LOSS_SOURCE_NATIVE_RUNTIME, 3, 2)],
+    );
 }
 
 impl ScriptedSink {
@@ -263,7 +333,7 @@ fn watchdog_retries_one_exact_pending_batch_and_reports_sink_loss_after_recovery
         loss_health[0].record_kind_id,
         TRACE_RECORD_KIND_PROFILER_HEALTH
     );
-    assert_eq!(loss_health[0].producer_seq, 4);
+    assert_eq!(loss_health[0].producer_seq, 5);
     assert_eq!(loss_health[0].count, 1);
     assert_eq!(loss_health[0].sample_total, 0);
 
@@ -282,7 +352,7 @@ fn watchdog_retries_one_exact_pending_batch_and_reports_sink_loss_after_recovery
     );
     let recovery = sink.attempts()[3].decode().unwrap();
     assert_eq!(recovery[0].record_kind_id, TRACE_RECORD_KIND_INCIDENT_STOP);
-    assert_eq!(recovery[0].producer_seq, 5);
+    assert_eq!(recovery[0].producer_seq, 6);
 }
 
 #[test]
@@ -752,7 +822,7 @@ fn closed_handoff_retains_evidence_and_counts_exact_sink_loss() {
         8,
     ));
     assert_eq!(runtime.drain_point(4096), TraceSinkStatus::Closed);
-    assert_eq!(runtime.snapshot().records.len(), 1);
+    assert_eq!(runtime.snapshot().records.len(), 2);
     assert_eq!(runtime.sink_losses().closed, 1);
     assert_eq!(runtime.sink_loss_count(TRACE_PRIORITY_PERFORMANCE, 8), 1);
 }
@@ -779,7 +849,7 @@ fn recorder_rejection_and_priority_eviction_persist_exact_loss_records() {
             ))
             .unwrap()
             .producer_seq,
-        1,
+        2,
     );
     assert_eq!(
         runtime
@@ -790,7 +860,7 @@ fn recorder_rejection_and_priority_eviction_persist_exact_loss_records() {
             ))
             .unwrap()
             .producer_seq,
-        2,
+        3,
     );
     assert_eq!(
         runtime
@@ -801,7 +871,7 @@ fn recorder_rejection_and_priority_eviction_persist_exact_loss_records() {
             ))
             .unwrap()
             .producer_seq,
-        3,
+        4,
     );
     assert!(runtime
         .record(TraceRecord::new(
@@ -863,8 +933,8 @@ fn recorder_rejection_and_priority_eviction_persist_exact_loss_records() {
             .iter()
             .map(|record| record.producer_seq)
             .collect::<Vec<_>>(),
-        vec![2, 3, 4, 5],
-        "the rejected record must not consume producer sequence 4",
+        vec![1, 3, 4, 5, 6],
+        "the rejected record must not consume producer sequence 5",
     );
 }
 
@@ -890,13 +960,13 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
             ))
             .unwrap()
             .producer_seq,
-        1,
+        2,
     );
 
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
-    assert_eq!(runtime.snapshot().records.len(), 1);
+    assert_eq!(runtime.snapshot().records.len(), 2);
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
-    assert_eq!(runtime.snapshot().records.len(), 1);
+    assert_eq!(runtime.snapshot().records.len(), 2);
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
     assert!(runtime.snapshot().records.is_empty());
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
@@ -915,23 +985,23 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
             .iter()
             .map(|record| record.producer_seq)
             .collect::<Vec<_>>(),
-        vec![1, 2],
+        vec![1, 2, 3],
         "the current retry merge appends the new immutable loss report",
     );
-    assert_eq!(merged_retry[1].site_id, TRACE_SITE_RUNTIME_FULL_DEGRADED);
-    assert_eq!(merged_retry[1].count, 1);
+    assert_eq!(merged_retry[2].site_id, TRACE_SITE_RUNTIME_FULL_DEGRADED);
+    assert_eq!(merged_retry[2].count, 1);
     assert_eq!(
-        merged_retry[1].samples[0].score,
-        i64::from(TRACE_PRIORITY_PERFORMANCE),
+        merged_retry[2].samples[0].score,
+        i64::from(TRACE_PRIORITY_HEALTH),
     );
     let reports = attempts[3..]
         .iter()
         .map(|batch| batch.decode().unwrap()[0])
         .collect::<Vec<_>>();
-    assert_eq!(reports[0].producer_seq, 3);
+    assert_eq!(reports[0].producer_seq, 4);
     assert_eq!(reports[1], reports[0]);
-    assert_eq!(reports[2].producer_seq, 4);
-    assert_eq!(reports[3].producer_seq, 5);
+    assert_eq!(reports[2].producer_seq, 5);
+    assert_eq!(reports[3].producer_seq, 6);
     assert_eq!(
         reports
             .iter()
@@ -949,7 +1019,7 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
             .collect::<Vec<_>>(),
         vec![
             (
-                TRACE_SITE_RUNTIME_CLOSED_DEGRADED,
+                TRACE_SITE_RUNTIME_FULL_DEGRADED,
                 TRACE_PRIORITY_HEALTH,
                 41,
                 1,
@@ -958,16 +1028,16 @@ fn runtime_degradation_retries_immutable_report_then_reports_its_failed_handoff(
             (
                 TRACE_SITE_RUNTIME_CLOSED_DEGRADED,
                 TRACE_PRIORITY_HEALTH,
-                41,
                 1,
+                2,
                 i64::from(TRACE_PRIORITY_HEALTH),
             ),
             (
-                TRACE_SITE_RUNTIME_FULL_DEGRADED,
+                TRACE_SITE_RUNTIME_CLOSED_DEGRADED,
                 TRACE_PRIORITY_HEALTH,
                 41,
                 1,
-                i64::from(TRACE_PRIORITY_HEALTH),
+                i64::from(TRACE_PRIORITY_PERFORMANCE),
             ),
         ],
     );
@@ -982,6 +1052,7 @@ fn runtime_recomputes_retry_after_light_expiry_before_accepting_loss_evidence() 
     let clock = Arc::new(TestClock::default());
     let sink = Arc::new(ScriptedSink::new([
         TraceSinkStatus::Full,
+        TraceSinkStatus::Accepted,
         TraceSinkStatus::Accepted,
         TraceSinkStatus::Accepted,
     ]));
@@ -1007,7 +1078,11 @@ fn runtime_recomputes_retry_after_light_expiry_before_accepting_loss_evidence() 
 
     assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
     clock.0.store(100, Ordering::Relaxed);
-    assert!(runtime.snapshot().records.is_empty());
+    assert!(runtime
+        .snapshot()
+        .records
+        .iter()
+        .all(|record| record.record_kind_id == TRACE_RECORD_KIND_TRACE_CAPABILITIES));
     let newer = runtime
         .record(TraceRecord::new(
             TRACE_RECORD_KIND_FRAME_SUMMARY,
@@ -1016,16 +1091,16 @@ fn runtime_recomputes_retry_after_light_expiry_before_accepting_loss_evidence() 
         ))
         .unwrap();
 
-    let one_record = TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES;
+    let one_record = TraceBatch::HEADER_BYTES + 2 * TraceBatch::WIRE_RECORD_BYTES;
     assert_eq!(
         runtime.drain_point(one_record),
         TraceSinkStatus::Accepted,
         "recovery must merge the current arena, not a stale failed-attempt count",
     );
     let first_recovery = sink.accepted()[0].decode().unwrap();
-    assert_eq!(first_recovery.len(), 1);
-    assert_eq!(first_recovery[0].producer_seq, newer.producer_seq);
-    assert_eq!(first_recovery[0].scope_id, 52);
+    assert_eq!(first_recovery.len(), 2);
+    assert_eq!(first_recovery[1].producer_seq, newer.producer_seq);
+    assert_eq!(first_recovery[1].scope_id, 52);
     assert_eq!(
         control.stop_watchdog(64),
         Err(WatchdogError::SinkUnavailable),
@@ -1039,12 +1114,19 @@ fn runtime_recomputes_retry_after_light_expiry_before_accepting_loss_evidence() 
     assert_eq!(report.len(), 1);
     assert_eq!(report[0].site_id, TRACE_SITE_RUNTIME_FULL_DEGRADED);
     assert_eq!(report[0].priority_id, TRACE_PRIORITY_HEALTH);
+    assert_eq!(report[0].scope_id, 1);
+    assert_eq!(report[0].count, 1);
+    assert_eq!(report[0].samples[0].score, i64::from(TRACE_PRIORITY_HEALTH),);
+    assert_eq!(
+        control.stop_watchdog(64),
+        Err(WatchdogError::SinkUnavailable),
+    );
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+    let accepted = sink.accepted();
+    assert_eq!(accepted.len(), 3);
+    let report = accepted[2].decode().unwrap();
     assert_eq!(report[0].scope_id, 51);
     assert_eq!(report[0].count, 2);
-    assert_eq!(
-        report[0].samples[0].score,
-        i64::from(TRACE_PRIORITY_PERFORMANCE),
-    );
     assert_eq!(control.stop_watchdog(64), Ok(()));
 }
 
@@ -1116,10 +1198,15 @@ fn watchdog_stop_waits_for_runtime_evidence_and_its_degradation_report() {
     let accepted = sink.accepted();
     assert_eq!(accepted.len(), 1);
     let records = accepted[0].decode().unwrap();
-    assert_eq!(records.len(), 2);
+    assert_eq!(records.len(), 3);
     assert_eq!(records[0].producer_seq, 1);
-    assert_eq!(records[1].site_id, TRACE_SITE_RUNTIME_FULL_DEGRADED);
-    assert_eq!(records[1].count, 1);
+    assert_eq!(records[2].site_id, TRACE_SITE_RUNTIME_FULL_DEGRADED);
+    assert_eq!(records[2].count, 1);
+    assert_eq!(
+        control.stop_watchdog(71),
+        Err(render_core::trace::WatchdogError::SinkUnavailable),
+    );
+    assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
     assert_eq!(control.stop_watchdog(71), Ok(()));
 }
 
@@ -1295,7 +1382,7 @@ proptest! {
                 .is_none());
         }
         prop_assert_eq!(
-            runtime.drain_point(TraceBatch::HEADER_BYTES + TraceBatch::WIRE_RECORD_BYTES),
+            runtime.drain_point(TraceBatch::HEADER_BYTES + 2 * TraceBatch::WIRE_RECORD_BYTES),
             TraceSinkStatus::Accepted,
         );
         for _ in 1..scripted_statuses.len() + 4 {
@@ -1309,7 +1396,10 @@ proptest! {
             .collect::<Vec<_>>();
         let mut actual_recorder = std::collections::BTreeMap::new();
         let mut actual_full = std::collections::BTreeMap::new();
-        for record in accepted.iter().skip(1) {
+        for record in accepted.iter().filter(|record| {
+            record.record_kind_id == TRACE_RECORD_KIND_RECORDS_DROPPED
+                || record.site_id == TRACE_SITE_RUNTIME_FULL_DEGRADED
+        }) {
             let key = (record.samples[0].score as u16, record.scope_id);
             match record.site_id {
                 TRACE_SITE_RECORDER_DROP => {

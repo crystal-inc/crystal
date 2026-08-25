@@ -249,6 +249,7 @@ describe('ContinuousProfileRecorder', () => {
       reactCommitCount: 0,
       renderFrameCount: 0,
       droppedCount: 0,
+      losses: [],
     });
     expect(host.stopTrace).toHaveBeenCalledWith('session-1');
     expect(host.heartbeat).not.toHaveBeenCalled();
@@ -645,6 +646,54 @@ describe('ContinuousProfileRecorder', () => {
       expect.objectContaining({ kind: 'react-commit', seq: 4, timestampMs: 4 }),
     ]);
     expect(subject.getSnapshot().persistenceDegraded).toBe(false);
+  });
+
+  it('reports retried pending-queue loss once in both v1 count and the v2 terminal ledger', async () => {
+    // This catches clearing the loss delta while its batch is rejected, or
+    // counting the immutable retry batch again when it later succeeds.
+    const host = fakeHost();
+    const firstAppend = deferred<void>();
+    vi.mocked(host.append)
+      .mockReturnValueOnce(firstAppend.promise)
+      .mockRejectedValueOnce(new Error('injected loss-health rejection'))
+      .mockResolvedValue(undefined);
+    host.startTrace = vi.fn(async () => undefined);
+    host.heartbeat = vi.fn(async () => undefined);
+    host.stopTrace = vi.fn(async () => undefined);
+    const subject = recorder(host);
+    await subject.start(START);
+
+    subject.recordReactCommit(commit(100));
+    subject.recordReactCommit(commit(101));
+    subject.recordReactCommit(commit(102));
+    await Promise.resolve();
+    for (let timestampMs = 1; timestampMs <= 8; timestampMs += 1) {
+      subject.recordReactCommit(commit(timestampMs));
+    }
+
+    firstAppend.resolve(undefined);
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(250);
+    await Promise.resolve();
+    expect(subject.getSnapshot().persistenceDegraded).toBe(true);
+
+    await subject.stop();
+
+    const lossBatchCalls = vi
+      .mocked(host.append)
+      .mock.calls.map(([, ndjson]) => ndjson)
+      .filter((ndjson) => ndjson.includes('records-dropped'));
+    expect(lossBatchCalls).toHaveLength(2);
+    expect(lossBatchCalls[1]).toBe(lossBatchCalls[0]);
+    expect(host.finish).toHaveBeenCalledWith(
+      'session-1',
+      expect.objectContaining({
+        droppedCount: 3,
+        losses: [
+          { source: 'ts-pending-queue', count: 3, reported: 3 },
+        ],
+      }),
+    );
   });
 
   it('ignores measurement calls while idle', () => {

@@ -1435,6 +1435,16 @@ struct SerializedTraceLine<'a> {
     scope_id: u16,
     payload: SerializedPayload,
     #[serde(skip_serializing_if = "Option::is_none")]
+    sequence_base: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    record_kinds: Option<Vec<&'static str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    actions: Option<Vec<&'static str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subjects: Option<Vec<&'static str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasons: Option<Vec<&'static str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     incident_id: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     native_frame_id: Option<u64>,
@@ -1513,6 +1523,35 @@ fn serialize_record(
     session_id: &str,
     record: &TraceRecord,
 ) -> Result<Vec<u8>, NativeProfileTraceError> {
+    let is_capability = record.record_kind_id == TRACE_RECORD_KIND_TRACE_CAPABILITIES;
+    let record_kinds = is_capability
+        .then(|| {
+            (TRACE_RECORD_KIND_TRACE_CAPABILITIES..=TRACE_RECORD_KIND_SESSION_STOP)
+                .map(record_kind)
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    let actions = is_capability
+        .then(|| {
+            (TRACE_ACTION_SIGNAL..=TRACE_ACTION_VERIFY)
+                .map(|id| optional_action(id)?.ok_or_else(|| mapping_error("action", id)))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    let subjects = is_capability
+        .then(|| {
+            (TRACE_SUBJECT_SESSION..=TRACE_SUBJECT_PROFILER)
+                .map(|id| optional_subject(id)?.ok_or_else(|| mapping_error("subject", id)))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
+    let reasons = is_capability
+        .then(|| {
+            (TRACE_REASON_MANUAL..=TRACE_REASON_UNSUPPORTED_CAPABILITY)
+                .map(|id| optional_reason(id)?.ok_or_else(|| mapping_error("reason", id)))
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
     let cause_refs = if record.cause_count == 0 {
         None
     } else {
@@ -1588,6 +1627,11 @@ fn serialize_record(
         monotonic_ms: record.monotonic_ms,
         scope_id: record.scope_id,
         payload,
+        sequence_base: is_capability.then_some(record.producer_seq),
+        record_kinds,
+        actions,
+        subjects,
+        reasons,
         incident_id: nonzero(record.incident_id),
         native_frame_id: nonzero(record.native_frame_id),
         site_id: nonzero(record.site_id),

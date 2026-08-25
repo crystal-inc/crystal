@@ -989,6 +989,12 @@ fn next_watchdog_record(
     record.producer_seq = state.next_producer_seq;
     record.monotonic_ms = now;
     record.incident_id = incident_id;
+    if kind == TRACE_RECORD_KIND_TRACE_CAPABILITIES {
+        record.scope_id = 1;
+        record.action_id = TRACE_ACTION_SIGNAL;
+        record.subject_id = TRACE_SUBJECT_SESSION;
+        record.reason_id = TRACE_REASON_MANUAL;
+    }
     state.next_producer_seq += 1;
     Ok(record)
 }
@@ -1026,6 +1032,9 @@ fn build_watchdog_incident(
     incident_id: u64,
     latest_native_seq: u64,
 ) -> Result<TraceBatch, WatchdogError> {
+    let capability = (state.next_producer_seq == 1)
+        .then(|| next_watchdog_record(state, now, TRACE_RECORD_KIND_TRACE_CAPABILITIES, 0));
+    let capability = capability.transpose()?;
     let heartbeat = state.session.as_ref().and_then(|session| session.latest);
     let mut start =
         next_watchdog_record(state, now, TRACE_RECORD_KIND_INCIDENT_START, incident_id)?;
@@ -1075,7 +1084,10 @@ fn build_watchdog_incident(
     health.reason_id = TRACE_REASON_HEARTBEAT_MISSING;
     health.count = state.full_count.min(u64::from(u32::MAX)) as u32;
     health.sample_total = state.closed_count.min(u64::from(u32::MAX)) as u32;
-    TraceBatch::encode(&[start, unsupported, health]).map_err(|_| WatchdogError::Exhausted)
+    let mut records = Vec::with_capacity(4);
+    records.extend(capability);
+    records.extend([start, unsupported, health]);
+    TraceBatch::encode(&records).map_err(|_| WatchdogError::Exhausted)
 }
 
 fn build_watchdog_stop(
@@ -1285,6 +1297,13 @@ impl NativeTraceRuntime {
                 producer_id: record.producer_id,
                 producer_seq: record.producer_seq,
             });
+        let causal_overflow_reported = self
+            .recorder
+            .prefix_records(normal_count)
+            .filter(|record| record.site_id == 12 && record.sample_count > 0)
+            .filter_map(|record| u64::try_from(record.samples[0].score).ok())
+            .fold(0u64, u64::saturating_add)
+            .min(TRACE_V2_MAX_JSON_SAFE_INTEGER);
         #[cfg(test)]
         let forced_encode_error = std::mem::take(&mut self.force_next_encode_error);
         #[cfg(not(test))]
@@ -1319,6 +1338,8 @@ impl NativeTraceRuntime {
         let status = self.sink.try_emit(batch);
         match status {
             TraceSinkStatus::Accepted => {
+                self.recorder
+                    .report_causal_overflow(causal_overflow_reported);
                 self.recorder.discard_prefix(normal_count);
                 if includes_pending {
                     self.recorder.acknowledge_loss_report();
@@ -1374,6 +1395,12 @@ impl NativeTraceRuntime {
                 .runtime_loss_count(source, priority_id, scope_id)
         })
         .fold(0u64, u64::saturating_add)
+    }
+    pub fn losses_for_stop(&mut self) -> Vec<(u16, u64, u64)> {
+        self.recorder.losses_for_stop()
+    }
+    pub fn count_causal_overflow(&mut self, count: u64) {
+        self.recorder.record_causal_overflow(count);
     }
     pub fn loss_journal_allocation_seam(&self) -> NativeLossJournalAllocationSeam {
         self.recorder.loss_journal_allocation_seam()
