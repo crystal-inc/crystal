@@ -24,7 +24,7 @@ export interface WorkSpaceValue {
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   selectTaskModel(taskId: string, model: string): void;
-  removeTask(taskId: string): Promise<boolean>;
+  removeTask(taskId: string, onLocalDeleted?: () => void): Promise<boolean>;
   persistDraftPrompt(taskId: string, content: string): Promise<boolean> | boolean;
   submitConversationPrompt(
     taskId: string,
@@ -88,7 +88,7 @@ export function useWorkSpaceValue({
   }, [ensureOpen, open, toggle, view.kind]);
 
   const removeTask = useCallback(
-    (taskId: string) =>
+    (taskId: string, onLocalDeleted?: () => void) =>
       chatTasks.remove(taskId, (fallbackTaskId) => {
         setView((current) =>
           current.kind !== 'chat' || current.taskId !== taskId
@@ -97,6 +97,7 @@ export function useWorkSpaceValue({
               ? { kind: 'chat', taskId: fallbackTaskId }
               : { kind: 'tokens' },
         );
+        onLocalDeleted?.();
       }).catch(() => false),
     [chatTasks],
   );

@@ -101,6 +101,8 @@ export function createConversationApplication(
     ...dependencies,
   };
   const submittingConversationIds = new Set<string>();
+  const submissionCompletions = new Map<string, Promise<void>>();
+  const deletingConversationIds = new Set<string>();
 
   async function persistAcceptedPrompt(
     input: FirstPromptInput,
@@ -282,10 +284,18 @@ export function createConversationApplication(
 
     async submitPrompt(input, options) {
       if (!runtime) throw new Error('Conversation runtime is unavailable');
+      if (deletingConversationIds.has(input.conversationId)) {
+        throw new Error('Conversation is being deleted');
+      }
       if (submittingConversationIds.has(input.conversationId)) {
         throw new Error('Conversation already has a nonterminal turn');
       }
       submittingConversationIds.add(input.conversationId);
+      let resolveSubmission!: () => void;
+      const submissionCompletion = new Promise<void>((resolve) => {
+        resolveSubmission = resolve;
+      });
+      submissionCompletions.set(input.conversationId, submissionCompletion);
       try {
         const accepted = await persistAcceptedPrompt(input);
         notifyAccepted(options?.onAccepted, accepted);
@@ -313,6 +323,8 @@ export function createConversationApplication(
         return await recordTerminalResult(accepted.id, turn.id, result);
       } finally {
         submittingConversationIds.delete(input.conversationId);
+        submissionCompletions.delete(input.conversationId);
+        resolveSubmission();
       }
     },
 
@@ -332,24 +344,33 @@ export function createConversationApplication(
     },
 
     async delete(conversationId, options) {
-      const conversation = await repository.read(conversationId);
-      if (!conversation) {
-        throw new Error(`Conversation not found: ${conversationId}`);
+      if (deletingConversationIds.has(conversationId)) {
+        throw new Error('Conversation is already being deleted');
       }
-      await repository.delete(conversation.id);
-      notifyDeleted(options?.onDeleted);
-      if (conversation.continuationReference === null) {
-        return { kind: 'deleted' };
-      }
-      if (!runtime?.deleteSession) return { kind: 'temporarily-unavailable' };
+      deletingConversationIds.add(conversationId);
       try {
-        return await runtime.deleteSession({
-          workspaceId: conversation.workspaceId,
-          selectedModel: conversation.selectedModel,
-          continuationReference: conversation.continuationReference,
-        });
-      } catch {
-        return { kind: 'temporarily-unavailable' };
+        await submissionCompletions.get(conversationId);
+        const conversation = await repository.read(conversationId);
+        if (!conversation) {
+          throw new Error(`Conversation not found: ${conversationId}`);
+        }
+        await repository.delete(conversation.id);
+        notifyDeleted(options?.onDeleted);
+        if (conversation.continuationReference === null) {
+          return { kind: 'deleted' };
+        }
+        if (!runtime?.deleteSession) return { kind: 'temporarily-unavailable' };
+        try {
+          return await runtime.deleteSession({
+            workspaceId: conversation.workspaceId,
+            selectedModel: conversation.selectedModel,
+            continuationReference: conversation.continuationReference,
+          });
+        } catch {
+          return { kind: 'temporarily-unavailable' };
+        }
+      } finally {
+        deletingConversationIds.delete(conversationId);
       }
     },
   };
