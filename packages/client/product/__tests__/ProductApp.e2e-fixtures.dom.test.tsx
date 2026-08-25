@@ -27,6 +27,7 @@ describe('ProductApp E2E fixture composition', () => {
         composition={{
           screens: {},
           services: {
+            conversations: localServices.conversations,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,

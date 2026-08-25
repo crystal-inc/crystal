@@ -1,11 +1,13 @@
-import type { Ref } from 'react';
+import { Fragment, type Ref } from 'react';
 import type { AgentTranscriptItem } from '@repo/api-contracts';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
+import type { AiConversationNotice } from '@/features/ai-agent/domain/aiTask';
 
 export interface AiChatTranscriptProps {
   items: readonly AgentTranscriptItem[];
   nodeLabel(nodeId: string): string;
   onOpenNode(nodeId: string): void;
+  notices?: readonly AiConversationNotice[];
   endRef?: Ref<HTMLDivElement>;
 }
 
@@ -13,8 +15,15 @@ export function AiChatTranscript({
   items,
   nodeLabel,
   onOpenNode,
+  notices = [],
   endRef,
 }: AiChatTranscriptProps) {
+  const noticesByMessageId = new Map<string, AiConversationNotice[]>();
+  for (const notice of notices) {
+    const afterMessage = noticesByMessageId.get(notice.afterMessageId) ?? [];
+    afterMessage.push(notice);
+    noticesByMessageId.set(notice.afterMessageId, afterMessage);
+  }
   return (
     <ScrollArea
       role='log'
@@ -26,8 +35,8 @@ export function AiChatTranscript({
         {items.map((item) => {
           if (item.kind === 'message') {
             return (
-              <div
-                key={item.id}
+              <Fragment key={item.id}>
+                <div
                 data-transcript-item-kind='message'
                 data-message-role={item.role}
                 className={
@@ -35,9 +44,20 @@ export function AiChatTranscript({
                     ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-[18px] rounded-br-md bg-app-control-hover px-3 py-2.5 text-title leading-relaxed text-foreground'
                     : 'max-w-full whitespace-pre-wrap text-title leading-relaxed text-foreground'
                 }
-              >
-                {item.content}
-              </div>
+                >
+                  {item.content}
+                </div>
+                {noticesByMessageId.get(item.id)?.map((notice) => (
+                  <p
+                    key={notice.id}
+                    role={notice.kind === 'pending' ? 'status' : 'alert'}
+                    data-conversation-status={notice.kind}
+                    className='max-w-full whitespace-pre-wrap text-section-label text-foreground-muted'
+                  >
+                    {notice.message}
+                  </p>
+                ))}
+              </Fragment>
             );
           }
           if (item.kind === 'delegation') {

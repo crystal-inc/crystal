@@ -111,9 +111,10 @@ function Harness({
           onSelectModel={(model) =>
             workSpace.selectTaskModel(activeTask.id, model)
           }
-          onRecordPrompt={(content) =>
-            workSpace.recordPrompt(activeTask.id, content)
+          onPersistDraftPrompt={(content) =>
+            workSpace.persistDraftPrompt(activeTask.id, content)
           }
+          onSubmitConversationPrompt={() => false}
           draft={draft}
         />
       ) : null}
@@ -157,7 +158,7 @@ describe('live draft task ownership', () => {
     ).toBeTruthy();
   });
 
-  it('cancels the run when its owning task is deleted and lets a new task start', async () => {
+  it('blocks another task until deleting the owner releases the shared run', async () => {
     const generate = vi.fn(async function* (
       _prompt: string,
       _model: string,
@@ -183,10 +184,20 @@ describe('live draft task ownership', () => {
     await user.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
 
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
+
     await user.click(deleteOwner);
     await waitFor(() => expect(projectionClear).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        screen.getByRole<HTMLButtonElement>('button', { name: 'Send' })
+          .disabled,
+      ).toBe(false),
+    );
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
     await user.type(
       screen.getByRole('textbox', { name: 'Ask AI' }),
       'Dashboard',

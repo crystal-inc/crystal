@@ -66,11 +66,16 @@ import {
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
-import { useLiveAgentRun } from '@/features/ai-agent/useLiveAgentRun';
 import { useEditorTransientStateReset } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import {
+  useEditorConversationPersistence,
+  WorkspaceConversationBoundary,
+  type WorkspaceConversationSeed,
+} from '@/features/conversations';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
+  conversationId?: string;
 }
 
 interface NavigationActions {
@@ -86,10 +91,8 @@ const EDITOR_CHROME_SURFACE_STYLE = {
   backgroundColor: 'transparent',
 } satisfies CSSProperties;
 
-const EMPTY_AGENT_MODEL_DISCOVERY = {
-  models: [],
-  diagnostics: [],
-} as const;
+const EMPTY_AGENT_MODELS = [] as const;
+const EMPTY_AGENT_DIAGNOSTICS = [] as const;
 
 interface EditorWorkSurfaceStyle extends CSSProperties {
   '--app-shell-bg': string;
@@ -101,7 +104,10 @@ const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
 
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
-export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
+export function PrimaryLayout({
+  workspaceId,
+  conversationId,
+}: PrimaryLayoutProps) {
   useDisableBrowserZoom();
   useZoomKeyboard();
   const boot = useBootstrapWorkspace(workspaceId);
@@ -149,26 +155,57 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
         <RequireWorkspacePreviewRuntime>
           <WorkspacePreviewLifecycle workspace={boot.doc} />
         </RequireWorkspacePreviewRuntime>
-        <PrimaryEditor back={back} forward={forward} />
+        <PrimaryEditor
+          workspaceId={workspaceId}
+          conversationId={conversationId}
+          back={back}
+          forward={forward}
+        />
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
   );
 }
 
 /** Inner component — only mounts after the doc is ready. */
-function PrimaryEditor({ back, forward }: NavigationActions) {
+function PrimaryEditor({
+  workspaceId,
+  conversationId,
+  back,
+  forward,
+}: NavigationActions & { workspaceId: string; conversationId?: string }) {
   return (
     <PrimaryNavProvider>
-      <PrimaryEditorBody back={back} forward={forward} />
+      <WorkspaceConversationBoundary
+        workspaceId={workspaceId}
+        selectedConversationId={conversationId}
+      >
+        {(conversationPersistence) => (
+          <PrimaryEditorBody
+            back={back}
+            forward={forward}
+            conversationPersistence={conversationPersistence}
+          />
+        )}
+      </WorkspaceConversationBoundary>
     </PrimaryNavProvider>
   );
 }
 
 /** The editor shell + canvas + chrome. */
-function PrimaryEditorBody({ back, forward }: NavigationActions) {
-  const { data: agentModelDiscovery = EMPTY_AGENT_MODEL_DISCOVERY } =
-    useAvailableAgentModels();
-  const availableModels = agentModelDiscovery.models;
+function PrimaryEditorBody({
+  back,
+  forward,
+  conversationPersistence,
+}: NavigationActions & {
+  conversationPersistence: WorkspaceConversationSeed;
+}) {
+  const persistedConversations = useEditorConversationPersistence(
+    conversationPersistence,
+  );
+  const { data: modelDiscovery } = useAvailableAgentModels();
+  const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
+  const agentAvailabilityDiagnostics =
+    modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
   const { background } = useCanvasPreferences();
   const { pages, activePageId } = usePages();
   const rootIds = useSceneRootIds();
@@ -189,6 +226,8 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
     }),
+    openInitially:
+      conversationPersistence.selectedConversationId !== undefined,
   });
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
@@ -203,7 +242,8 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
     availableModels,
-    agentAvailabilityDiagnostics: agentModelDiscovery.diagnostics,
+    agentAvailabilityDiagnostics,
+    conversationPersistence: persistedConversations,
   });
   const activeView = workSpace.view;
   const activeTask =
@@ -227,18 +267,13 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     liveDraftDependencies(),
     activeTask?.id ?? null,
   );
-  const liveAgentRun = useLiveAgentRun(activeTask?.id ?? null);
   useEditorTransientStateReset({
     resetDraft: liveDraft.reset,
-    resetAgentRun: liveAgentRun.reset,
     resetWorkspace: workSpace.reset,
     resetPanel: workSpacePanel.actions.reset,
   });
-  const removeTask = (taskId: string) => {
-    liveDraft.cancelOwnedBy(taskId);
-    liveAgentRun.cancelOwnedBy(taskId);
-    workSpace.removeTask(taskId);
-  };
+  const removeTask = (taskId: string) =>
+    workSpace.removeTask(taskId, () => liveDraft.cancelOwnedBy(taskId));
   const ownedWorkSpace = { ...workSpace, removeTask };
   const draft = import.meta.env.DEV ? liveDraft : undefined;
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
@@ -416,10 +451,19 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               onSelectModel={(model) =>
                                 workSpace.selectTaskModel(activeTask.id, model)
                               }
-                              onRecordPrompt={(content) =>
-                                workSpace.recordPrompt(activeTask.id, content)
+                              onPersistDraftPrompt={(content) =>
+                                workSpace.persistDraftPrompt(
+                                  activeTask.id,
+                                  content,
+                                )
                               }
-                              agentRun={liveAgentRun}
+                              onSubmitConversationPrompt={(content) =>
+                                workSpace.submitConversationPrompt(
+                                  activeTask.id,
+                                  content,
+                                )
+                              }
+                              agentRun={workSpace.agentRun(activeTask.id)}
                               draft={draft}
                             />
                           ) : (

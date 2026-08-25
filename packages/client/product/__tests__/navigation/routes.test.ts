@@ -12,8 +12,19 @@ describe('product routes', () => {
     ['/recent', { screen: 'recent' }],
     ['/drafts', { screen: 'drafts' }],
     ['/projects', { screen: 'projects' }],
-    ['/projects/project-1', { screen: 'project', projectId: projectId('project-1') }],
+    [
+      '/projects/project-1',
+      { screen: 'project', projectId: projectId('project-1') },
+    ],
     ['/editor/workspace-1', { screen: 'editor', workspaceId: 'workspace-1' }],
+    [
+      '/editor/workspace-1/conversations/conversation-1',
+      {
+        screen: 'editor',
+        workspaceId: 'workspace-1',
+        conversationId: 'conversation-1',
+      },
+    ],
     ['/bench/scene-1', { screen: 'bench', sceneId: 'scene-1' }],
     ['/spike-tiling/scene-2', { screen: 'spike-tiling', sceneId: 'scene-2' }],
     ['/spike-integration', { screen: 'spike-integration' }],

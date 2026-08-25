@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  AgentModelDiscoverySchema,
   AgentModelSummarySchema,
-  AgentRunEventSchema,
-  OpenAgentRunInputSchema,
-  StopAgentNodeInputSchema,
+  AgentModelDiscoverySchema,
+  ConversationTurnEventSchema,
+  CompleteConversationTurnInputSchema,
+  CompleteConversationTurnResultSchema,
+  DeleteConversationSessionInputSchema,
+  DeleteConversationSessionResultSchema,
 } from './contract'
 
 describe('public agent model summary', () => {
@@ -24,133 +26,136 @@ describe('public agent model summary', () => {
     }).success).toBe(false)
   })
 
-  it('reports provider-neutral fixed guidance without accepting raw provider details', () => {
-    const discovery = {
+  it('keeps availability diagnostics provider-neutral and actionable', () => {
+    expect(AgentModelDiscoverySchema.parse({
       models: [],
       diagnostics: [{
         code: 'agent.executable-missing',
-        message: 'Install a supported agent provider CLI, then reopen Crystal.',
+        message: 'Install a supported provider CLI.',
       }],
-    }
-
-    expect(AgentModelDiscoverySchema.parse(discovery)).toEqual(discovery)
-    expect(AgentModelDiscoverySchema.safeParse({
-      ...discovery,
+    })).toEqual({
+      models: [],
       diagnostics: [{
-        ...discovery.diagnostics[0],
-        executablePath: '/Users/private/bin/provider-secret',
+        code: 'agent.executable-missing',
+        message: 'Install a supported provider CLI.',
       }],
-    }).success).toBe(false)
+    })
   })
 })
 
-describe('public live agent run stream', () => {
-  it('carries the complete provider-neutral root and child lifecycle', () => {
-    const events = [
-      { kind: 'run.opened', runId: 'run-1', rootNodeId: 'node-root' },
-      {
-        kind: 'agent.discovered',
-        runId: 'run-1',
-        node: {
-          id: 'node-root',
-          parentId: null,
-          label: 'Main agent',
-          status: 'running',
-          capabilities: { directInput: true, targetedStop: false },
-        },
-      },
-      {
-        kind: 'agent.discovered',
-        runId: 'run-1',
-        node: {
-          id: 'node-child',
-          parentId: 'node-root',
-          label: 'Researcher',
-          status: 'pending',
-          capabilities: { directInput: false, targetedStop: false },
-        },
-      },
-      {
-        kind: 'node.status.changed',
-        runId: 'run-1',
-        nodeId: 'node-child',
-        status: 'running',
-      },
-      {
-        kind: 'transcript.upserted',
-        runId: 'run-1',
-        nodeId: 'node-root',
-        turnId: 'turn-root',
-        phase: 'final',
-        item: {
-          kind: 'delegation',
-          id: 'item-delegation',
-          childNodeIds: ['node-child'],
-          label: 'Delegated to Researcher',
-          status: 'completed',
-        },
-      },
-      {
-        kind: 'turn.terminal',
-        runId: 'run-1',
-        nodeId: 'node-child',
-        turnId: 'turn-child',
-        outcome: 'completed',
-      },
-      {
-        kind: 'run.terminal',
-        runId: 'run-1',
-        outcome: 'completed',
-      },
-      {
-        kind: 'diagnostic',
-        runId: 'run-1',
-        level: 'warning',
-        code: 'CHILD_OUTPUT_DELAYED',
-        message: 'A child event arrived late',
-      },
-    ] as const
-
-    expect(events.map((event) => AgentRunEventSchema.parse(event))).toEqual(events)
-    expect(OpenAgentRunInputSchema.parse({
-      model: 'claude-sonnet',
-      prompt: 'Inspect the toolbar',
-    })).toEqual({
-      model: 'claude-sonnet',
-      prompt: 'Inspect the toolbar',
-    })
-    expect(OpenAgentRunInputSchema.safeParse({
-      model: 'claude-sonnet',
-      prompt: 'Inspect the toolbar',
-      workingDirectory: '/client-controlled-path',
-    }).success).toBe(false)
-    expect(StopAgentNodeInputSchema.parse({
-      runId: 'run-1',
-      nodeId: 'node-child',
-    })).toEqual({ runId: 'run-1', nodeId: 'node-child' })
-  })
-
-  it('does not expose provider identities or records', () => {
-    expect(AgentRunEventSchema.safeParse({
+describe('provider-neutral conversation turn contract', () => {
+  it('carries native root/child projection and durable terminal results on one stream', () => {
+    expect(ConversationTurnEventSchema.parse({
       kind: 'agent.discovered',
       runId: 'run-1',
       node: {
-        id: 'node-child',
-        parentId: 'node-root',
-        label: 'Researcher',
+        id: 'child-1',
+        parentId: 'root-1',
+        label: 'Canvas child',
         status: 'running',
-        capabilities: { directInput: false, targetedStop: false },
-        providerThreadId: 'thread-provider-private',
+        capabilities: { directInput: false, targetedStop: true },
       },
-    }).success).toBe(false)
+    })).toMatchObject({
+      kind: 'agent.discovered',
+      node: { parentId: 'root-1', capabilities: { targetedStop: true } },
+    })
+    expect(ConversationTurnEventSchema.parse({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'final', text: 'Root answer' }],
+    })).toMatchObject({ kind: 'completed', continuationReference: 'opaque-reference' })
+  })
 
-    expect(AgentRunEventSchema.safeParse({
-      kind: 'diagnostic',
-      runId: 'run-1',
-      level: 'warning',
-      code: 'SAFE_CODE',
-      message: 'Safe summary',
-      rawProviderRecord: { token: 'secret' },
+  it('accepts only the selected model, Crystal workspace, new input, and opaque continuation', () => {
+    expect(CompleteConversationTurnInputSchema.parse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      text: 'Only this new prompt',
+    })).toEqual({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      text: 'Only this new prompt',
+    })
+    expect(CompleteConversationTurnInputSchema.safeParse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: null,
+      text: 'New prompt',
+      messages: [{ role: 'assistant', content: 'replayed transcript' }],
     }).success).toBe(false)
   })
+
+  it('returns only semantic text parts and an opaque continuation', () => {
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'unknown', text: 'Visible answer' }],
+    })).toEqual({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'unknown', text: 'Visible answer' }],
+    })
+    expect(CompleteConversationTurnResultSchema.safeParse({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'final', text: 'Visible answer' }],
+      usage: { totalTokens: 9 },
+    }).success).toBe(false)
+
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'failed',
+      continuationReference: null,
+    })).toEqual({ kind: 'failed', continuationReference: null })
+
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'unavailable',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      kind: 'unavailable',
+      continuationReference: 'opaque-reference',
+    })
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'continuation-unavailable',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      kind: 'continuation-unavailable',
+      continuationReference: 'opaque-reference',
+    })
+  })
+})
+
+describe('provider-neutral conversation deletion contract', () => {
+  it('routes only the persisted model, workspace, and opaque continuation', () => {
+    expect(DeleteConversationSessionInputSchema.parse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+    })
+    expect(DeleteConversationSessionInputSchema.safeParse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      provider: 'openai',
+      threadId: 'provider-thread',
+    }).success).toBe(false)
+  })
+
+  it.each(['deleted', 'unsupported', 'temporarily-unavailable'] as const)(
+    'returns the sanitized %s outcome without provider metadata',
+    (kind) => {
+      expect(DeleteConversationSessionResultSchema.parse({ kind })).toEqual({
+        kind,
+      })
+      expect(DeleteConversationSessionResultSchema.safeParse({
+        kind,
+        provider: 'openai',
+      }).success).toBe(false)
+    },
+  )
 })

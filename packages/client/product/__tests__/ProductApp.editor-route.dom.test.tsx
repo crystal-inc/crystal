@@ -64,6 +64,7 @@ function renderEditorRoute(
       composition={{
         screens: {},
         services: {
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog,
