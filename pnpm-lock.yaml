@@ -352,6 +352,9 @@ importers:
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.4(jiti@2.6.1)
+      fast-check:
+        specifier: catalog:testing
+        version: 4.7.0
       pino-pretty:
         specifier: ^13.1.1
         version: 13.1.3
