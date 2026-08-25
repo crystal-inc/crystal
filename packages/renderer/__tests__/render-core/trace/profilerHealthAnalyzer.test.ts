@@ -40,6 +40,39 @@ function findings(values: readonly Readonly<Record<string, unknown>>[]) {
   return analyzeProfilerHealth(parseProfileTrace(values.map(line).join('')));
 }
 
+const heartbeatProbeIds = [
+  TRACE_PROBES.queue,
+  TRACE_PROBES['ts-routing'],
+  TRACE_PROBES['native-cpu'],
+  TRACE_PROBES.present,
+];
+
+const heartbeatProbeInventory = heartbeatProbeIds.map((probeId) => ({
+  probeId,
+  state: 'supported',
+  trusted: true,
+}));
+
+function qualificationStart(
+  enabledProbes: readonly number[] = heartbeatProbeIds,
+): Readonly<Record<string, unknown>> {
+  return {
+    v: 2,
+    kind: 'session-start',
+    sessionId: 'health-session',
+    seq: 0,
+    producerId: 4,
+    producerSeq: 2,
+    startedAtUnixMs: 1,
+    platform: 'native',
+    build: 'release',
+    qualification: {
+      enabledProbes,
+      probes: heartbeatProbeInventory,
+    },
+  };
+}
+
 function finding(
   result: readonly ProfilerHealthFinding[],
   id: ProfilerHealthFinding['id'],
@@ -341,17 +374,9 @@ describe('analyzeProfilerHealth', () => {
         subject: 'session',
         siteId: 10,
         sequenceBase: 1,
-        probes: [
-          TRACE_PROBES.queue,
-          TRACE_PROBES['ts-routing'],
-          TRACE_PROBES['native-cpu'],
-          TRACE_PROBES.present,
-        ].map((probeId) => ({
-          probeId,
-          state: 'supported',
-          trusted: true,
-        })),
+        probes: heartbeatProbeInventory,
       }),
+      qualificationStart(),
       v2(3, 1, {
         kind: 'incident-start',
         incidentId: 14,
@@ -380,6 +405,69 @@ describe('analyzeProfilerHealth', () => {
     expect(declared?.missingEvidence).not.toEqual(
       expect.arrayContaining([
         'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ]),
+    );
+  });
+
+  it('ignores probe declarations attached to arbitrary same-session records', () => {
+    const result = findings([
+      v2(2, 1, {
+        probes: heartbeatProbeInventory,
+        qualification: {
+          enabledProbes: heartbeatProbeIds,
+          probes: heartbeatProbeInventory,
+        },
+      }),
+      v2(3, 1, {
+        kind: 'incident-start',
+        incidentId: 16,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+    ]);
+
+    expect(
+      finding(result, 'profiler.heartbeat-missing')?.missingEvidence,
+    ).toEqual(
+      expect.arrayContaining([
+        'queue-probe',
+        'transport-probe',
+        'render-probe',
+        'present-probe',
+      ]),
+    );
+  });
+
+  it('reports a supported but disabled heartbeat probe as missing evidence', () => {
+    const result = findings([
+      v2(4, 1, {
+        kind: 'trace-capabilities',
+        subject: 'session',
+        siteId: 10,
+        sequenceBase: 1,
+        probes: heartbeatProbeInventory,
+      }),
+      qualificationStart(
+        heartbeatProbeIds.filter((probeId) => probeId !== TRACE_PROBES.queue),
+      ),
+      v2(3, 1, {
+        kind: 'incident-start',
+        incidentId: 17,
+        reason: 'heartbeat-missing',
+        siteId: 8,
+      }),
+    ]);
+
+    expect(
+      finding(result, 'profiler.heartbeat-missing')?.missingEvidence,
+    ).toEqual(expect.arrayContaining(['queue-probe']));
+    expect(
+      finding(result, 'profiler.heartbeat-missing')?.missingEvidence,
+    ).not.toEqual(
+      expect.arrayContaining([
         'transport-probe',
         'render-probe',
         'present-probe',

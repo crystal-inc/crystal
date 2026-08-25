@@ -2,9 +2,11 @@ import {
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
 } from '@repo/renderer';
-import type {
-  TraceClockId,
-  TraceProbeId,
+import {
+  TRACE_CLOCKS,
+  TRACE_PROBES,
+  type TraceClockId,
+  type TraceProbeId,
 } from '@repo/renderer/render-core/trace';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProfileRecordingHost, ProfileRecordingStart } from '@/platform';
@@ -103,14 +105,26 @@ const START: ProfileRecordingStart = {
       observedRefreshIntervalMs: 16.667,
     },
     profilerMode: 'light',
-    enabledProbes: [1, 4, 7] as TraceProbeId[],
+    enabledProbes: [
+      TRACE_PROBES['ts-routing'] as TraceProbeId,
+      TRACE_PROBES.queue as TraceProbeId,
+      TRACE_PROBES['input-to-present'] as TraceProbeId,
+    ],
     probes: [
-      { probeId: 1 as TraceProbeId, state: 'supported', trusted: true },
-      { probeId: 7 as TraceProbeId, state: 'supported', trusted: true },
+      {
+        probeId: TRACE_PROBES['ts-routing'] as TraceProbeId,
+        state: 'supported',
+        trusted: true,
+      },
+      {
+        probeId: TRACE_PROBES['input-to-present'] as TraceProbeId,
+        state: 'supported',
+        trusted: true,
+      },
     ],
     clocks: [
       {
-        clockId: 1 as TraceClockId,
+        clockId: TRACE_CLOCKS['performance-now'] as TraceClockId,
         state: 'supported',
         trusted: true,
         synchronized: false,

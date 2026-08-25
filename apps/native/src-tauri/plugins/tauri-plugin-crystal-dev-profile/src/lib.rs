@@ -389,16 +389,13 @@ impl LossLedger {
         self.entries
             .iter_mut()
             .enumerate()
-            .filter_map(|(index, entry)| {
-                if entry.occurred == 0 {
-                    return None;
-                }
+            .map(|(index, entry)| {
                 entry.carried_to_stop = entry.occurred;
-                Some(TraceLossSummary {
+                TraceLossSummary {
                     source: loss_source(index),
                     count: entry.carried_to_stop,
                     reported: entry.reported.min(entry.carried_to_stop),
-                })
+                }
             })
             .collect()
     }
@@ -2198,11 +2195,17 @@ mod tests {
         assert_eq!(records[1]["producerSeq"], 2);
         assert_eq!(
             records.last().unwrap()["losses"],
-            serde_json::json!([{
-                "source": "ts-pending-queue",
-                "count": count,
-                "reported": count - 1,
-            }]),
+            serde_json::json!([
+                {
+                    "source": "ts-pending-queue",
+                    "count": count,
+                    "reported": count - 1,
+                },
+                { "source": "native-recorder", "count": 0, "reported": 0 },
+                { "source": "native-runtime", "count": 0, "reported": 0 },
+                { "source": "causal-overflow", "count": 0, "reported": 0 },
+                { "source": "session-writer", "count": 0, "reported": 0 },
+            ]),
         );
 
         drop(coordinator);
@@ -2237,6 +2240,7 @@ mod tests {
                 { "source": "native-recorder", "count": 2, "reported": 2 },
                 { "source": "native-runtime", "count": 3, "reported": 3 },
                 { "source": "causal-overflow", "count": causal, "reported": causal },
+                { "source": "session-writer", "count": 0, "reported": 0 },
             ]),
         );
 
