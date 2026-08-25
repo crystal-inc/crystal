@@ -42,18 +42,19 @@ function mergeMissingLocalMessages(
   localItems: readonly AgentTranscriptItem[],
   streamedItems: readonly AgentTranscriptItem[],
 ): readonly AgentTranscriptItem[] {
-  const claimedStreamIndexes = new Set<number>();
+  const streamedMessageCounts = new Map<string, number>();
+  for (const streamedItem of streamedItems) {
+    if (streamedItem.kind !== 'message') continue;
+    const key = JSON.stringify([streamedItem.role, streamedItem.content]);
+    streamedMessageCounts.set(key, (streamedMessageCounts.get(key) ?? 0) + 1);
+  }
   const missing = localItems.filter((localItem) => {
     if (localItem.kind !== 'message') return false;
-    const match = streamedItems.findIndex(
-      (streamedItem, index) =>
-        !claimedStreamIndexes.has(index) &&
-        streamedItem.kind === 'message' &&
-        streamedItem.role === localItem.role &&
-        streamedItem.content === localItem.content,
-    );
-    if (match === -1) return true;
-    claimedStreamIndexes.add(match);
+    const key = JSON.stringify([localItem.role, localItem.content]);
+    const available = streamedMessageCounts.get(key) ?? 0;
+    if (available === 0) return true;
+    if (available === 1) streamedMessageCounts.delete(key);
+    else streamedMessageCounts.set(key, available - 1);
     return false;
   });
   return [...missing, ...streamedItems];
@@ -184,12 +185,23 @@ export function AiChatSpace({
             />
           </div>
         ) : null}
+        {projection && projection.diagnostics.length > 0 ? (
+          <div
+            role='status'
+            aria-label='Agent diagnostics'
+            className='mb-2 space-y-1 rounded-md bg-app-control-hover px-3 py-2 text-title text-foreground-secondary'
+          >
+            {projection.diagnostics.map((diagnostic, index) => (
+              <p key={`${diagnostic.code}:${index}`}>{diagnostic.message}</p>
+            ))}
+          </div>
+        ) : null}
         {agentRun?.state.kind === 'failed' ? (
           <div
             role='alert'
             className='mb-2 flex items-center justify-between gap-2 rounded-md bg-app-control-hover px-3 py-2 text-title text-foreground-secondary'
           >
-            <span>Agent run failed</span>
+            <span>{agentRun.state.message}</span>
             <button
               type='button'
               className='text-foreground underline'
