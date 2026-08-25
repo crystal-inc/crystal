@@ -1420,14 +1420,13 @@ describe('useLiveDraft run', () => {
 
     harness.channel.push(CANDIDATE);
     await settle();
-    expect(harness.trace).toEqual(['focusBounds', 'focusBounds']);
+    expect(harness.trace).toEqual(['focusBounds']);
     expect(harness.getProjectedRevision()).toEqual(projected);
 
     harness.run.finish();
     await settle();
 
     expect(harness.trace).toEqual([
-      'focusBounds',
       'focusBounds',
       'apply(ghosts=0)',
       'select(applied-root)',
@@ -2015,6 +2014,24 @@ describe('useLiveDraft run', () => {
 
     expect(harness.focusBounds).toHaveBeenCalledTimes(1);
     expect(harness.focusBounds.mock.calls[0]![0]).toEqual(expected);
+  });
+
+  it('keeps the planned camera focus stable across speculative and terminal projections', async () => {
+    const harness = await createHarness();
+    const first = revision({ revision: 1 });
+    const terminal = revision({ revision: 2 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(planned(['s1', 'Hero']));
+    await settle();
+    harness.channel.push(first);
+    harness.channel.push(terminal);
+    await settle();
+    harness.channel.push(terminalFrom(terminal));
+    await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
+
+    expect(harness.projection.show).toHaveBeenCalledTimes(2);
+    expect(harness.focusBounds).toHaveBeenCalledTimes(1);
   });
 
   it('keeps drafting after the overlay is rebound under it', async () => {
