@@ -2,13 +2,33 @@ import { useState } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { useWorkSpaceValue } from '@/features/editor/templates/primary/WorkSpaceContext';
+import {
+  useWorkSpaceValue,
+  type WorkSpaceValue,
+} from '@/features/editor/templates/primary/WorkSpaceContext';
 import type { AgentModelSummary } from '@repo/api-contracts';
 
 const MODELS: readonly AgentModelSummary[] = [
   { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
   { id: 'claude-opus', displayName: 'Claude Opus' },
 ];
+const NOOP = () => undefined;
+
+function StabilityHarness({
+  marker,
+  onValue,
+}: {
+  marker: number;
+  onValue(value: WorkSpaceValue): void;
+}) {
+  const value = useWorkSpaceValue({
+    open: false,
+    toggle: NOOP,
+    availableModels: MODELS,
+  });
+  onValue(value);
+  return <output aria-label='Marker'>{marker}</output>;
+}
 
 function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] }) {
   const [open, setOpen] = useState(false);
@@ -109,6 +129,19 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
 afterEach(cleanup);
 
 describe('useWorkSpaceValue', () => {
+  it('keeps the context value stable when omitted diagnostics remain empty', () => {
+    const values: WorkSpaceValue[] = [];
+    const onValue = (value: WorkSpaceValue) => values.push(value);
+    const { rerender } = render(
+      <StabilityHarness marker={0} onValue={onValue} />,
+    );
+    const first = values.at(-1);
+
+    rerender(<StabilityHarness marker={1} onValue={onValue} />);
+
+    expect(values.at(-1)).toBe(first);
+  });
+
   it('creates and opens a task, stores its message, then returns to Tokens', async () => {
     const user = userEvent.setup();
     render(<Harness />);
