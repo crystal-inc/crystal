@@ -62,7 +62,7 @@ impl EffectiveLocal {
 
 /// Full-box override: replaces the whole local box — x/y/w/h/rotation/skew and
 /// the mirror bit — while a resize / rotate / scale gesture is in flight.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct BoxOverride {
     x: f32,
     y: f32,
@@ -159,8 +159,8 @@ impl Modifiers {
     }
 
     /// Record a translation overlay for `id`. Last-write-wins.
-    pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) {
-        self.translations.insert(id, (tx, ty));
+    pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool {
+        self.translations.insert(id, (tx, ty)) != Some((tx, ty))
     }
 
     /// Record a full-box override for `id` (resize / rotate / scale gesture).
@@ -180,25 +180,23 @@ impl Modifiers {
         rotation: f32,
         skew: f32,
         flip_horizontal: bool,
-    ) {
-        self.boxes.insert(
-            id,
-            BoxOverride {
-                x,
-                y,
-                w: clamp_span(w),
-                h: clamp_span(h),
-                rotation,
-                skew: clamp_skew(skew),
-                flip_horizontal,
-            },
-        );
+    ) -> bool {
+        let next = BoxOverride {
+            x,
+            y,
+            w: clamp_span(w),
+            h: clamp_span(h),
+            rotation,
+            skew: clamp_skew(skew),
+            flip_horizontal,
+        };
+        self.boxes.insert(id, next) != Some(next)
     }
 
     /// Record a corner-radius override for `id` (`[tl, tr, br, bl]`).
     /// Last-write-wins.
-    pub fn set_corner(&mut self, id: u32, radii: [f32; 4]) {
-        self.corners.insert(id, radii);
+    pub fn set_corner(&mut self, id: u32, radii: [f32; 4]) -> bool {
+        self.corners.insert(id, radii) != Some(radii)
     }
 
     /// The raw translation overlay for `id`, `(0, 0)` when none.

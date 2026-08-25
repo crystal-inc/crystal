@@ -135,6 +135,9 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 {
                     return Err(DeltaError::ParentCycle);
                 }
+                if pool.get(shape.id) == Some(&shape) {
+                    continue;
+                }
                 applied.upserted.push(shape.id);
                 pool.upsert(shape);
             }

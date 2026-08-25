@@ -147,6 +147,33 @@ export class RenderCoreFrameDriver {
     return this.metricsSink !== null;
   }
 
+  /** Publish already-resolved asynchronous latency evidence without a paint. */
+  publishLatencySamples(samples: readonly InputLatencySample[]): void {
+    const sink = this.metricsSink;
+    if (!sink || samples.length === 0) return;
+    const snapshot = this.host.sampleFrameMetrics();
+    if (!snapshot) return;
+    const timestampMs = performance.now();
+    const deltaMs =
+      this.lastMetricsTimestamp > 0
+        ? timestampMs - this.lastMetricsTimestamp
+        : 0;
+    this.lastMetricsTimestamp = timestampMs;
+    sink({
+      snapshot,
+      timestampMs,
+      deltaMs,
+      rendered: false,
+      tsEngine: ZERO_TS_ENGINE_TIMING,
+      tsCounters: ZERO_TS_ENGINE_COUNTERS,
+      frameMetrics: this.host.frameMetricsCapabilities(),
+      wake: this.takeWakeAttribution(),
+      gpu: this.host.takeGpuTimings(),
+      latency: samples,
+      interactions: drainInteractionEventCosts(),
+    });
+  }
+
   destroy(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);

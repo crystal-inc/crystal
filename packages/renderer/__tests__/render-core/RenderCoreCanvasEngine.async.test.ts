@@ -17,6 +17,11 @@ import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
+import { getInputLatencyProbe } from '../../src/render-core/latency';
+import {
+  FRAME_METRICS_BYTES,
+  parseFrameMetrics,
+} from '../../src/render-core/readback/FrameMetricsSnapshot';
 import { emptyComponentIndex, nodeSelection } from '../_sceneSelection';
 
 /** Header BULK bit (see `writeHeaderV2`): flags u16 @10, BULK = bit 0. */
@@ -191,6 +196,58 @@ afterEach(() => {
 });
 
 describe('applyDeltas — async host tolerance (Task F2-2)', () => {
+  it('wakes its own metrics path and publishes an async terminal result exactly once', () => {
+    const { core } = asyncRecordingCore([0]);
+    core.readFrameMetrics = () =>
+      parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES));
+    const graph = seedGraph();
+    const ownedCanvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, ownedCanvas);
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
+    const latencies: unknown[] = [];
+    engine.setFrameMetricsSink((sample) => latencies.push(...sample.latency));
+    flushFrames(1);
+    latencies.length = 0;
+
+    const probe = getInputLatencyProbe(ownedCanvas);
+    expect(probe).not.toBeNull();
+    probe!.setPresentedFrameSupported(true);
+    const identity = { inputSeq: 7, sceneRevision: 8, viewportRevision: 9 };
+    probe!.markInput(identity, performance.now(), 0, 0, ownedCanvas);
+    probe!.onUnsupported(identity);
+
+    expect(rafQueue).toHaveLength(1);
+    flushFrames(1);
+    expect(latencies).toEqual([
+      expect.objectContaining({ kind: 'unsupported', inputSeq: 7 }),
+    ]);
+    flushFrames(1);
+    expect(latencies).toHaveLength(1);
+
+    const teardownIdentity = {
+      inputSeq: 8,
+      sceneRevision: 8,
+      viewportRevision: 9,
+    };
+    probe!.markInput(
+      teardownIdentity,
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    engine.destroy();
+    expect(latencies).toEqual([
+      expect.objectContaining({ kind: 'unsupported', inputSeq: 7 }),
+      expect.objectContaining({ kind: 'unsupported', inputSeq: 8 }),
+    ]);
+  });
+
   it('routes a late async delta error into bulk recovery on the next frame', async () => {
     // init bulk OK (0), the next incremental push resolves LATE to -5 (Truncated),
     // then the recovery bulk succeeds (0).

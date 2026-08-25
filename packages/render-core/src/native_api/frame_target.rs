@@ -18,6 +18,17 @@ use crate::render::RenderState;
 
 use super::gpu_metrics::GpuTimingDrain;
 
+/// Whether the backend accepted this frame at its present boundary.
+///
+/// `Presented` means the target's actual submit/present call succeeded. It does
+/// not claim display scanout. `Failed` is terminal evidence that no present was
+/// queued, so callers must not advance presentation ordinals or metrics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FramePresentOutcome {
+    Presented,
+    Failed,
+}
+
 /// Per-frame surface lifecycle. See the module doc for the two implementors.
 pub trait FrameTarget {
     /// Prepare the frame. Return `false` to skip it (e.g. no drawable available
@@ -26,7 +37,7 @@ pub trait FrameTarget {
     fn begin_frame(&mut self, ctx: &mut DirectContext, state: &mut RenderState) -> bool;
 
     /// Finish the frame — flush the GPU work and (on-screen) present the drawable.
-    fn end_frame(&mut self, ctx: &mut DirectContext);
+    fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome;
 
     // ─────────────────────── GPU-side timing (optional) ────────────────────────
     //
@@ -102,7 +113,8 @@ impl FrameTarget for OffscreenTarget {
         true
     }
 
-    fn end_frame(&mut self, ctx: &mut DirectContext) {
+    fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
         ctx.flush_and_submit();
+        FramePresentOutcome::Presented
     }
 }

@@ -9,28 +9,25 @@ use crate::render::{Clock, FrameType, InstantClock, RenderState};
 use crate::trace::generated_schema_v2::CompactFrameContextV2;
 #[cfg(debug_assertions)]
 use crate::trace::generated_schema_v2::{
-    TRACE_ACTION_DROP, TRACE_ACTION_PRESENT, TRACE_ACTION_PROCESS,
-    TRACE_PRIORITY_CORRECTNESS, TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE,
-    TRACE_REASON_BROKEN_CAUSAL_LINEAGE, TRACE_REASON_MANUAL, TRACE_REASON_RECORDS_DROPPED,
-    TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY,
-    TRACE_RECORD_KIND_PROFILER_HEALTH, TRACE_RECORD_KIND_RECORDS_DROPPED,
-    TRACE_SUBJECT_COMMIT, TRACE_SUBJECT_FRAME, TRACE_SUBJECT_PRESENT, TRACE_V2_MAX_CAUSE_REFS,
-    TRACE_V2_MAX_JSON_SAFE_INTEGER,
+    TRACE_ACTION_DROP, TRACE_ACTION_PRESENT, TRACE_ACTION_PROCESS, TRACE_PRIORITY_CORRECTNESS,
+    TRACE_PRIORITY_HEALTH, TRACE_PRIORITY_PERFORMANCE, TRACE_REASON_BROKEN_CAUSAL_LINEAGE,
+    TRACE_REASON_MANUAL, TRACE_REASON_RECORDS_DROPPED, TRACE_RECORD_KIND_CANVAS_EVENT,
+    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_PROFILER_HEALTH,
+    TRACE_RECORD_KIND_RECORDS_DROPPED, TRACE_SUBJECT_COMMIT, TRACE_SUBJECT_FRAME,
+    TRACE_SUBJECT_PRESENT, TRACE_V2_MAX_CAUSE_REFS, TRACE_V2_MAX_JSON_SAFE_INTEGER,
 };
+use crate::trace::{FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity};
 #[cfg(debug_assertions)]
 use crate::trace::{NativeTraceRuntime, NumericSample, TraceBatch, TraceRecord, TraceRef};
-use crate::trace::{
-    FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity,
-};
 
 use super::export_replies::ExportReplies;
 use super::frame_commit;
-use super::frame_target::FrameTarget;
+use super::frame_target::{FramePresentOutcome, FrameTarget};
+use super::gpu_metrics::{GpuRecorder, NATIVE_GPU_METRICS_BYTES};
 use super::host::{
     control_state, RegistrationAckHook, RenderDrivePolicy, RenderHostControl, RenderSettleError,
     RenderSettleEvidence, RenderSettleStatus, ResizeFn,
 };
-use super::gpu_metrics::{GpuRecorder, NATIVE_GPU_METRICS_BYTES};
 use super::messages::{Msg, PdfExportOutcome, Reply};
 use super::present_metrics::{PresentRecorder, NATIVE_PRESENT_METRICS_BYTES};
 
@@ -107,11 +104,15 @@ impl PendingPresentations {
         }
     }
 
-    fn presented(&mut self, presented_at_ms: f64) {
+    fn next_successful_frame_id(&mut self) -> u64 {
         let frame_id = self.next_frame_id;
         if frame_id <= MAX_SAFE_FRAME_ID {
             self.next_frame_id += 1;
         }
+        frame_id
+    }
+
+    fn presented(&mut self, frame_id: u64, presented_at_ms: f64) {
         let Some(pending) = self.pending.take() else {
             return;
         };
@@ -134,6 +135,23 @@ impl PendingPresentations {
             }),
         });
     }
+
+    fn failed(&mut self) {
+        let Some(pending) = self.pending.take() else {
+            return;
+        };
+        let _ = pending.reply.send(FrameCommitReply::terminal(
+            pending.status,
+            FrameCommitOutcome::Unsupported,
+        ));
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PresentAttempt {
+    Presented(FrameType),
+    MissingDrawable,
+    SubmitFailed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -269,7 +287,6 @@ struct RenderTraceState {
     runtime: NativeTraceRuntime,
     context: Option<CompactFrameContextV2>,
     contributors: PendingFrameContributors,
-    next_native_frame_id: u64,
 }
 
 #[cfg(debug_assertions)]
@@ -279,7 +296,6 @@ impl RenderTraceState {
             runtime,
             context: None,
             contributors: PendingFrameContributors::default(),
-            next_native_frame_id: 1,
         }
     }
 
@@ -325,11 +341,7 @@ impl RenderTraceState {
         let _ = self.runtime.drain_point(TRACE_DRAIN_BYTES);
     }
 
-    fn presented(&mut self, duration_us: u32, frame_type: FrameType) {
-        let native_frame_id = self.next_native_frame_id;
-        if native_frame_id <= TRACE_V2_MAX_JSON_SAFE_INTEGER {
-            self.next_native_frame_id += 1;
-        }
+    fn presented(&mut self, native_frame_id: u64, duration_us: u32, frame_type: FrameType) {
         if !self.contributors.has_pending() {
             return;
         }
@@ -546,6 +558,107 @@ pub(crate) fn receive_strategy(
 ///
 /// Returns `None` when no drawable was available — the frame did not happen, and
 /// the caller keeps its work armed.
+trait FrameCycle {
+    fn supports_gpu_timing(&self) -> bool {
+        false
+    }
+
+    fn set_gpu_timing_enabled(&mut self, _enabled: bool) {}
+
+    fn begin_frame(&mut self) -> bool;
+
+    fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType;
+
+    fn end_frame(&mut self) -> FramePresentOutcome;
+
+    fn drain_gpu_timing(&mut self) -> super::gpu_metrics::GpuTimingDrain {
+        super::gpu_metrics::GpuTimingDrain::default()
+    }
+}
+
+struct RenderFrameCycle<'a> {
+    target: &'a mut dyn FrameTarget,
+    ctx: &'a mut DirectContext,
+    state: &'a mut RenderState,
+}
+
+impl FrameCycle for RenderFrameCycle<'_> {
+    fn supports_gpu_timing(&self) -> bool {
+        self.target.supports_gpu_timing()
+    }
+
+    fn set_gpu_timing_enabled(&mut self, enabled: bool) {
+        self.target.set_gpu_timing_enabled(enabled);
+    }
+
+    fn begin_frame(&mut self) -> bool {
+        self.target.begin_frame(self.ctx, self.state)
+    }
+
+    fn render(&mut self, budget_ms: f64, clock: &InstantClock) -> FrameType {
+        self.state.render(budget_ms, clock)
+    }
+
+    fn end_frame(&mut self) -> FramePresentOutcome {
+        self.target.end_frame(self.ctx)
+    }
+
+    fn drain_gpu_timing(&mut self) -> super::gpu_metrics::GpuTimingDrain {
+        self.target.drain_gpu_timing()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drive_frame_cycle(
+    cycle: &mut dyn FrameCycle,
+    budget_ms: f64,
+    clock: &InstantClock,
+    recorder: &mut PresentRecorder,
+    gpu: &mut GpuRecorder,
+    presentations: Option<&mut PendingPresentations>,
+    #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
+) -> PresentAttempt {
+    let started_ms = clock.now_ms();
+    recorder.cycle_started(started_ms);
+    gpu.set_supported(cycle.supports_gpu_timing());
+    cycle.set_gpu_timing_enabled(gpu.is_armed(started_ms));
+    if !cycle.begin_frame() {
+        recorder.drawable_missed();
+        return PresentAttempt::MissingDrawable;
+    }
+    recorder.drawable_acquired(clock.now_ms());
+    let frame_type = cycle.render(budget_ms, clock);
+    recorder.render_returned(clock.now_ms());
+    if cycle.end_frame() == FramePresentOutcome::Failed {
+        if let Some(presentations) = presentations {
+            presentations.failed();
+        }
+        return PresentAttempt::SubmitFailed;
+    }
+    let presented_ms = clock.now_ms();
+    recorder.presented(presented_ms);
+    let frame_id = presentations.map(|presentations| {
+        let frame_id = presentations.next_successful_frame_id();
+        presentations.presented(frame_id, presented_ms);
+        frame_id
+    });
+    gpu.record(
+        cycle.drain_gpu_timing(),
+        recorder.snapshot().presented_frames,
+    );
+    #[cfg(debug_assertions)]
+    if let Some(trace) = trace {
+        let duration_us =
+            ((presented_ms - started_ms).max(0.0) * 1_000.0).min(u32::MAX as f64) as u32;
+        trace.presented(
+            frame_id.expect("runtime trace requires the shared presentation sequence"),
+            duration_us,
+            frame_type,
+        );
+    }
+    PresentAttempt::Presented(frame_type)
+}
+
 fn present_one_frame(
     target: &mut dyn FrameTarget,
     ctx: &mut DirectContext,
@@ -556,36 +669,17 @@ fn present_one_frame(
     gpu: &mut GpuRecorder,
     presentations: Option<&mut PendingPresentations>,
     #[cfg(debug_assertions)] trace: Option<&mut RenderTraceState>,
-) -> Option<FrameType> {
-    let started_ms = clock.now_ms();
-    recorder.cycle_started(started_ms);
-    // Asked every frame, not once at spawn: the target is a trait object the host
-    // builder chose, and only it knows whether it holds a command queue.
-    gpu.set_supported(target.supports_gpu_timing());
-    // Bracketing costs two command buffers a frame, so it happens only while
-    // somebody is reading frame metrics — see `GpuRecorder::arm`.
-    target.set_gpu_timing_enabled(gpu.is_armed(started_ms));
-    if !target.begin_frame(ctx, state) {
-        recorder.drawable_missed();
-        return None;
-    }
-    recorder.drawable_acquired(clock.now_ms());
-    let frame_type = state.render(budget_ms, clock);
-    recorder.render_returned(clock.now_ms());
-    target.end_frame(ctx);
-    let presented_ms = clock.now_ms();
-    recorder.presented(presented_ms);
-    if let Some(presentations) = presentations {
-        presentations.presented(presented_ms);
-    }
-    gpu.record(target.drain_gpu_timing(), recorder.snapshot().presented_frames);
-    #[cfg(debug_assertions)]
-    if let Some(trace) = trace {
-        let duration_us = ((presented_ms - started_ms).max(0.0) * 1_000.0)
-            .min(u32::MAX as f64) as u32;
-        trace.presented(duration_us, frame_type);
-    }
-    Some(frame_type)
+) -> PresentAttempt {
+    drive_frame_cycle(
+        &mut RenderFrameCycle { target, ctx, state },
+        budget_ms,
+        clock,
+        recorder,
+        gpu,
+        presentations,
+        #[cfg(debug_assertions)]
+        trace,
+    )
 }
 
 pub(crate) fn run_thread(
@@ -727,13 +821,15 @@ pub(crate) fn run_thread(
                         #[cfg(debug_assertions)]
                         trace.as_mut(),
                     ) {
-                        Some(frame_type) => {
+                        PresentAttempt::Presented(frame_type) => {
                             retry_after_missing_drawable = false;
                             if frame_type == FrameType::Full {
                                 dirty = false;
                             }
                         }
-                        None => retry_after_missing_drawable = true,
+                        PresentAttempt::MissingDrawable | PresentAttempt::SubmitFailed => {
+                            retry_after_missing_drawable = true
+                        }
                     }
                 }
                 if export_replies.has_pending() {
@@ -823,7 +919,7 @@ fn render_until_full_internal(
     #[cfg(debug_assertions)] mut trace: Option<&mut RenderTraceState>,
 ) -> bool {
     loop {
-        let Some(frame_type) = present_one_frame(
+        let PresentAttempt::Presented(frame_type) = present_one_frame(
             target,
             ctx,
             state,
@@ -863,7 +959,8 @@ fn handle(
             context,
             reply,
         } => {
-            let status = frame_commit::apply_validated_frame(state, &buf);
+            let applied = frame_commit::apply_validated_frame(state, &buf);
+            let status = applied.status;
             #[cfg(debug_assertions)]
             if status > frame_commit::FRAME_ERR_MAGIC {
                 if let Some(trace) = trace {
@@ -871,45 +968,47 @@ fn handle(
                 }
             }
             let _ = reply.send(status);
-            true
+            applied.visual_changed
         }
         Msg::FrameCommitPresented {
             buf,
             context,
-            has_visual_work,
             reply,
         } => {
-            let status = frame_commit::apply_validated_frame(state, &buf);
+            let applied = frame_commit::apply_validated_frame(state, &buf);
+            let status = applied.status;
             #[cfg(debug_assertions)]
             if status > frame_commit::FRAME_ERR_MAGIC {
                 if let Some(trace) = trace {
                     trace.observe_commit(context.clone());
                 }
             }
-            if status <= frame_commit::FRAME_ERR_MAGIC {
+            if status < 0 {
                 let _ = reply.send(FrameCommitReply::terminal(
                     status,
                     FrameCommitOutcome::StatusOnly,
                 ));
-                return false;
+                return applied.visual_changed;
             }
-            presentations.accept(reply, status, context.as_ref(), has_visual_work);
-            has_visual_work
+            presentations.accept(reply, status, context.as_ref(), applied.identity_eligible());
+            applied.visual_changed
         }
         #[cfg(all(debug_assertions, feature = "test-seams"))]
         Msg::FrameCommitBurst { frames, reply } => {
             let mut trace = trace;
             let mut statuses = Vec::with_capacity(frames.len());
+            let mut dirty = false;
             for (buf, context) in frames {
-                let status = frame_commit::apply_validated_frame(state, &buf);
+                let applied = frame_commit::apply_validated_frame(state, &buf);
+                let status = applied.status;
                 if status > frame_commit::FRAME_ERR_MAGIC {
                     if let Some(trace) = trace.as_deref_mut() {
                         trace.observe_commit(context);
                     }
                 }
                 statuses.push(status);
+                dirty |= applied.visual_changed;
             }
-            let dirty = !statuses.is_empty();
             let _ = reply.send(statuses);
             dirty
         }
@@ -1252,7 +1351,7 @@ fn wait_explicit_until_full(
                 elapsed_ms: elapsed_ms.min(max_wall_time_ms),
             });
         }
-        let Some(frame_type) = present_one_frame(
+        let PresentAttempt::Presented(frame_type) = present_one_frame(
             target,
             ctx,
             state,
@@ -1319,20 +1418,188 @@ mod trace_tests {
             .collect()
     }
 
+    struct FakeFrameCycle {
+        drawable: bool,
+        submit: FramePresentOutcome,
+        frame_type: FrameType,
+    }
+
+    impl FrameCycle for FakeFrameCycle {
+        fn begin_frame(&mut self) -> bool {
+            self.drawable
+        }
+
+        fn render(&mut self, _budget_ms: f64, _clock: &InstantClock) -> FrameType {
+            self.frame_type
+        }
+
+        fn end_frame(&mut self) -> FramePresentOutcome {
+            self.submit
+        }
+    }
+
+    #[test]
+    fn pure_fake_target_success_uses_one_frame_id_for_reply_and_trace() {
+        let clock = InstantClock::new();
+        let mut recorder = PresentRecorder::new();
+        let mut gpu = GpuRecorder::new();
+        let mut presentations = PendingPresentations::default();
+        let (mut trace, sink) = state();
+        let mut visual_context = context(11, 12);
+        visual_context.input_seq = Some(7);
+        trace.observe_commit(Some(visual_context.clone()));
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        presentations.accept(reply_tx, 0, Some(&visual_context), true);
+        let mut target = FakeFrameCycle {
+            drawable: true,
+            submit: FramePresentOutcome::Presented,
+            frame_type: FrameType::Full,
+        };
+
+        assert_eq!(
+            drive_frame_cycle(
+                &mut target,
+                16.0,
+                &clock,
+                &mut recorder,
+                &mut gpu,
+                Some(&mut presentations),
+                Some(&mut trace),
+            ),
+            PresentAttempt::Presented(FrameType::Full),
+        );
+
+        let reply_frame_id = reply_rx
+            .recv()
+            .expect("present reply")
+            .presented
+            .expect("presented identity")
+            .frame_id;
+        let trace_frame_id = drain(&sink)
+            .into_iter()
+            .find(|record| record.site_id == TRACE_SITE_RENDER_PRESENT)
+            .expect("trace present")
+            .native_frame_id;
+        assert_eq!(reply_frame_id, trace_frame_id);
+        assert_eq!(recorder.snapshot().presented_frames, 1);
+    }
+
+    #[test]
+    fn pure_fake_target_missing_drawable_preserves_pending_identity() {
+        let clock = InstantClock::new();
+        let mut recorder = PresentRecorder::new();
+        let mut gpu = GpuRecorder::new();
+        let mut presentations = PendingPresentations::default();
+        let mut visual_context = context(11, 12);
+        visual_context.input_seq = Some(7);
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        presentations.accept(reply_tx, 0, Some(&visual_context), true);
+        let mut target = FakeFrameCycle {
+            drawable: false,
+            submit: FramePresentOutcome::Presented,
+            frame_type: FrameType::Full,
+        };
+
+        assert_eq!(
+            drive_frame_cycle(
+                &mut target,
+                16.0,
+                &clock,
+                &mut recorder,
+                &mut gpu,
+                Some(&mut presentations),
+                None,
+            ),
+            PresentAttempt::MissingDrawable,
+        );
+        assert_eq!(reply_rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+        assert_eq!(recorder.snapshot().presented_frames, 0);
+        assert_eq!(recorder.snapshot().missed_drawables, 1);
+    }
+
+    #[test]
+    fn pure_fake_target_submit_failure_is_not_present_evidence() {
+        let clock = InstantClock::new();
+        let mut recorder = PresentRecorder::new();
+        let mut gpu = GpuRecorder::new();
+        let mut presentations = PendingPresentations::default();
+        let (mut trace, sink) = state();
+        let mut visual_context = context(11, 12);
+        visual_context.input_seq = Some(7);
+        trace.observe_commit(Some(visual_context.clone()));
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        presentations.accept(reply_tx, 0, Some(&visual_context), true);
+        let mut target = FakeFrameCycle {
+            drawable: true,
+            submit: FramePresentOutcome::Failed,
+            frame_type: FrameType::Full,
+        };
+
+        assert_eq!(
+            drive_frame_cycle(
+                &mut target,
+                16.0,
+                &clock,
+                &mut recorder,
+                &mut gpu,
+                Some(&mut presentations),
+                Some(&mut trace),
+            ),
+            PresentAttempt::SubmitFailed,
+        );
+        assert_eq!(
+            reply_rx.recv().expect("failure reply").outcome,
+            FrameCommitOutcome::Unsupported,
+        );
+        assert_eq!(recorder.snapshot().presented_frames, 0);
+        assert!(!drain(&sink)
+            .iter()
+            .any(|record| record.site_id == TRACE_SITE_RENDER_PRESENT));
+    }
+
     #[test]
     fn presented_reply_uses_the_actual_successful_present_sequence() {
         let mut presentations = PendingPresentations::default();
-        presentations.presented(10.0);
+        presentations.presented(1, 10.0);
 
         let mut visual_context = context(1, 12);
         visual_context.input_seq = Some(7);
         let (reply_tx, reply_rx) = mpsc::sync_channel(1);
         presentations.accept(reply_tx, 3, Some(&visual_context), true);
-        presentations.presented(20.0);
+        presentations.presented(2, 20.0);
 
         let reply = reply_rx.recv().expect("present reply");
         assert_eq!(reply.outcome, FrameCommitOutcome::Presented);
         assert_eq!(reply.presented.expect("visual identity").frame_id, 2);
+    }
+
+    #[test]
+    fn failed_backend_present_is_terminal_without_consuming_a_successful_frame_id() {
+        let mut presentations = PendingPresentations::default();
+        let mut visual_context = context(1, 12);
+        visual_context.input_seq = Some(7);
+        let (failed_tx, failed_rx) = mpsc::sync_channel(1);
+        presentations.accept(failed_tx, 0, Some(&visual_context), true);
+
+        presentations.failed();
+
+        let failed = failed_rx.recv().expect("failed present reply");
+        assert_eq!(failed.outcome, FrameCommitOutcome::Unsupported);
+        assert!(failed.presented.is_none());
+
+        let (success_tx, success_rx) = mpsc::sync_channel(1);
+        presentations.accept(success_tx, 0, Some(&visual_context), true);
+        presentations.presented(1, 20.0);
+        assert_eq!(
+            success_rx
+                .recv()
+                .expect("successful present reply")
+                .presented
+                .expect("presented identity")
+                .frame_id,
+            1,
+            "a failed backend submit is not part of the successful-present sequence",
+        );
     }
 
     #[test]
@@ -1341,7 +1608,7 @@ mod trace_tests {
         state.observe_commit(Some(context(101, 404)));
         state.observe_commit(Some(context(102, 405)));
 
-        state.presented(500, FrameType::Full);
+        state.presented(1, 500, FrameType::Full);
 
         let records = drain(&sink);
         let presented: Vec<_> = records
@@ -1368,7 +1635,7 @@ mod trace_tests {
         state.observe_commit(Some(context(101, 404)));
         state.observe_commit(None);
 
-        state.presented(500, FrameType::Full);
+        state.presented(1, 500, FrameType::Full);
 
         let records = drain(&sink);
         let lineage = records
@@ -1382,7 +1649,10 @@ mod trace_tests {
         assert_eq!(lineage.priority_id, TRACE_PRIORITY_HEALTH);
         assert_eq!(lineage.count, 1);
         assert_eq!(lineage.sample_count, 1);
-        assert_eq!(lineage.samples[0].subject_id, u64::from(TRACE_SUBJECT_COMMIT));
+        assert_eq!(
+            lineage.samples[0].subject_id,
+            u64::from(TRACE_SUBJECT_COMMIT)
+        );
         assert_eq!(lineage.samples[0].score, 1);
 
         let summary = records
@@ -1412,7 +1682,7 @@ mod trace_tests {
         state.observe_commit(None);
         state.observe_commit(Some(context(102, 405)));
 
-        state.presented(500, FrameType::Full);
+        state.presented(1, 500, FrameType::Full);
 
         let records = drain(&sink);
         let summary = records
@@ -1432,9 +1702,9 @@ mod trace_tests {
         let (mut state, sink) = state();
         state.observe_commit(None);
 
-        state.presented(100, FrameType::Partial);
-        state.presented(200, FrameType::Full);
-        state.presented(300, FrameType::Full);
+        state.presented(1, 100, FrameType::Partial);
+        state.presented(2, 200, FrameType::Full);
+        state.presented(3, 300, FrameType::Full);
 
         let records = drain(&sink);
         let summaries: Vec<_> = records
@@ -1458,7 +1728,7 @@ mod trace_tests {
             state.observe_commit(Some(context(producer_seq, producer_seq)));
         }
 
-        state.presented(500, FrameType::Full);
+        state.presented(1, 500, FrameType::Full);
 
         let records = drain(&sink);
         let loss = records
@@ -1486,7 +1756,7 @@ mod trace_tests {
             .contributors
             .seed_aggregate_for_test(total, unknown, 123_456);
 
-        state.presented(500, FrameType::Full);
+        state.presented(1, 500, FrameType::Full);
 
         let records = drain(&sink);
         let overflow = records
@@ -1532,14 +1802,12 @@ mod trace_tests {
     fn json_safe_total_exhaustion_emits_loss_without_changing_total_or_digest() {
         let (mut state, sink) = state();
         state.observe_commit(Some(context(1, 11)));
-        state.contributors.seed_aggregate_for_test(
-            TRACE_V2_MAX_JSON_SAFE_INTEGER,
-            0,
-            777,
-        );
+        state
+            .contributors
+            .seed_aggregate_for_test(TRACE_V2_MAX_JSON_SAFE_INTEGER, 0, 777);
 
         state.observe_commit(Some(context(2, 12)));
-        state.presented(500, FrameType::Full);
+        state.presented(1, 500, FrameType::Full);
 
         let records = drain(&sink);
         let loss = records
@@ -1569,10 +1837,10 @@ mod trace_tests {
     fn partial_frames_retain_contributors_and_full_frames_reset_them() {
         let (mut state, sink) = state();
         state.observe_commit(Some(context(1, 11)));
-        state.presented(100, FrameType::Partial);
+        state.presented(1, 100, FrameType::Partial);
         state.observe_commit(Some(context(2, 12)));
-        state.presented(200, FrameType::Full);
-        state.presented(300, FrameType::Full);
+        state.presented(2, 200, FrameType::Full);
+        state.presented(3, 300, FrameType::Full);
 
         let records = drain(&sink);
         let summaries: Vec<_> = records
@@ -1590,10 +1858,9 @@ mod trace_tests {
     fn exhausted_frame_ids_emit_exact_loss_evidence_for_every_present() {
         let (mut state, sink) = state();
         state.observe_commit(Some(context(1, 11)));
-        state.next_native_frame_id = TRACE_V2_MAX_JSON_SAFE_INTEGER + 1;
-
-        state.presented(100, FrameType::Partial);
-        state.presented(200, FrameType::Full);
+        let exhausted = TRACE_V2_MAX_JSON_SAFE_INTEGER + 1;
+        state.presented(exhausted, 100, FrameType::Partial);
+        state.presented(exhausted, 200, FrameType::Full);
 
         let records = drain(&sink);
         let losses: Vec<_> = records

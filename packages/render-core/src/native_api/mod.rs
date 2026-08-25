@@ -9,7 +9,7 @@ mod r#loop;
 mod messages;
 mod present_metrics;
 
-pub use frame_target::{FrameTarget, OffscreenTarget};
+pub use frame_target::{FramePresentOutcome, FrameTarget, OffscreenTarget};
 pub use frame_commit::{
     decode_frame, decode_frame_commit, DecodedFrameCommit, Records, FRAME_ERR_BODY_LEN,
     FRAME_ERR_CONTEXT, FRAME_ERR_MAGIC, FRAME_ERR_TRUNCATED, FRAME_ERR_UNKNOWN_TAG,
@@ -217,8 +217,9 @@ mod metal_tests {
             true
         }
 
-        fn end_frame(&mut self, ctx: &mut DirectContext) {
+        fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
             ctx.flush_and_submit();
+            FramePresentOutcome::Presented
         }
     }
 
@@ -317,8 +318,9 @@ mod metal_tests {
             true
         }
 
-        fn end_frame(&mut self, ctx: &mut DirectContext) {
+        fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
             ctx.flush_and_submit();
+            FramePresentOutcome::Presented
         }
     }
 
@@ -327,9 +329,10 @@ mod metal_tests {
             true
         }
 
-        fn end_frame(&mut self, ctx: &mut DirectContext) {
+        fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
             ctx.flush_and_submit();
             self.frames.fetch_add(1, Ordering::SeqCst);
+            FramePresentOutcome::Presented
         }
     }
 

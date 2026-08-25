@@ -105,34 +105,101 @@ fn f32_at(buf: &[u8], off: usize) -> f32 {
 /// malformed frames return `FRAME_ERR_*` before this is enqueued and cannot
 /// touch `RenderState`. Re-walking framing on the render thread would double
 /// production frame parsing for no safety gain.
-pub(crate) fn apply_validated_frame(state: &mut RenderState, buf: &[u8]) -> i32 {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AppliedFrame {
+    pub status: i32,
+    pub visual_changed: bool,
+}
+
+impl AppliedFrame {
+    pub fn identity_eligible(self) -> bool {
+        self.status == 0 && self.visual_changed
+    }
+}
+
+trait FrameMutationTarget {
+    fn apply_deltas(&mut self, body: &[u8]) -> (i32, bool);
+    fn set_viewport(&mut self, values: [f32; 6]) -> bool;
+    fn set_chrome(&mut self, body: &[u8]) -> bool;
+    fn set_background(&mut self, bg: u32, dot: u32, pattern: u8) -> bool;
+    fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool;
+    fn set_modifier_box(&mut self, args: ModifierBoxArgs) -> bool;
+    fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) -> bool;
+    fn clean_modifiers(&mut self) -> bool;
+}
+
+impl FrameMutationTarget for RenderState {
+    fn apply_deltas(&mut self, body: &[u8]) -> (i32, bool) {
+        self.apply_deltas_with_change(body)
+    }
+
+    fn set_viewport(&mut self, values: [f32; 6]) -> bool {
+        self.set_viewport(
+            values[0], values[1], values[2], values[3], values[4], values[5],
+        )
+    }
+
+    fn set_chrome(&mut self, body: &[u8]) -> bool {
+        self.set_chrome(body)
+    }
+
+    fn set_background(&mut self, bg: u32, dot: u32, pattern: u8) -> bool {
+        self.set_background(bg, dot, pattern)
+    }
+
+    fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool {
+        self.set_modifier(id, tx, ty)
+    }
+
+    fn set_modifier_box(&mut self, args: ModifierBoxArgs) -> bool {
+        self.set_modifier_box(
+            args.id,
+            args.x,
+            args.y,
+            args.w,
+            args.h,
+            args.rotation,
+            args.skew,
+            args.flip,
+        )
+    }
+
+    fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) -> bool {
+        self.set_modifier_corner(id, radii)
+    }
+
+    fn clean_modifiers(&mut self) -> bool {
+        self.clean_modifiers()
+    }
+}
+
+pub(crate) fn apply_validated_frame(state: &mut RenderState, buf: &[u8]) -> AppliedFrame {
     let context_len = u32_at(buf, 8) as usize;
     let records_offset = FRAME_HEADER_SIZE + context_len;
     let record_count = u16_at(buf, 6) as usize;
-    apply_records(
-        state,
-        Records::new(buf, records_offset, record_count),
-    )
+    apply_records(state, Records::new(buf, records_offset, record_count))
 }
 
-fn apply_records(state: &mut RenderState, records: Records<'_>) -> i32 {
+fn apply_records(state: &mut impl FrameMutationTarget, records: Records<'_>) -> AppliedFrame {
     let mut first_delta_error = 0i32;
+    let mut visual_changed = false;
     for (tag, body) in records {
-        match tag {
+        let changed = match tag {
             TAG_APPLY_DELTAS => {
-                let code = state.apply_deltas(body);
+                let (code, changed) = state.apply_deltas(body);
                 if code < 0 && first_delta_error == 0 {
                     first_delta_error = code;
                 }
+                changed
             }
-            TAG_SET_VIEWPORT => state.set_viewport(
+            TAG_SET_VIEWPORT => state.set_viewport([
                 f32_at(body, 0),
                 f32_at(body, 4),
                 f32_at(body, 8),
                 f32_at(body, 12),
                 f32_at(body, 16),
                 f32_at(body, 20),
-            ),
+            ]),
             TAG_SET_CHROME => state.set_chrome(body),
             TAG_SET_BACKGROUND => {
                 state.set_background(u32_at(body, 0), u32_at(body, 4), u32_at(body, 8) as u8)
@@ -140,10 +207,7 @@ fn apply_records(state: &mut RenderState, records: Records<'_>) -> i32 {
             TAG_SET_MODIFIER => {
                 state.set_modifier(u32_at(body, 0), f32_at(body, 4), f32_at(body, 8))
             }
-            TAG_SET_MODIFIER_BOX => {
-                let a = modifier_box_args(body);
-                state.set_modifier_box(a.id, a.x, a.y, a.w, a.h, a.rotation, a.skew, a.flip)
-            }
+            TAG_SET_MODIFIER_BOX => state.set_modifier_box(modifier_box_args(body)),
             TAG_SET_MODIFIER_CORNER => state.set_modifier_corner(
                 u32_at(body, 0),
                 [
@@ -156,9 +220,13 @@ fn apply_records(state: &mut RenderState, records: Records<'_>) -> i32 {
             TAG_CLEAN_MODIFIERS => state.clean_modifiers(),
             // `validate` already rejected unknown tags.
             _ => unreachable!("validate accepted an unknown tag"),
-        }
+        };
+        visual_changed |= changed;
     }
-    first_delta_error
+    AppliedFrame {
+        status: first_delta_error,
+        visual_changed,
+    }
 }
 
 /// One `TAG_SET_MODIFIER_BOX` body, decoded.
@@ -172,6 +240,7 @@ fn apply_records(state: &mut RenderState, records: Records<'_>) -> i32 {
 ///
 /// Extracted from the match arm so the byte layout is testable without a
 /// `RenderState` (which needs a live GPU surface).
+#[derive(Clone, Copy)]
 pub(crate) struct ModifierBoxArgs {
     pub id: u32,
     pub x: f32,
@@ -298,11 +367,7 @@ pub struct Records<'a> {
 
 impl<'a> Records<'a> {
     fn new(buf: &'a [u8], off: usize, left: usize) -> Self {
-        Records {
-            buf,
-            off,
-            left,
-        }
+        Records { buf, off, left }
     }
 }
 
@@ -325,6 +390,46 @@ impl<'a> Iterator for Records<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Default)]
+    struct FakeMutationTarget {
+        delta_status: i32,
+        changed: bool,
+    }
+
+    impl FrameMutationTarget for FakeMutationTarget {
+        fn apply_deltas(&mut self, _body: &[u8]) -> (i32, bool) {
+            (self.delta_status, self.changed && self.delta_status == 0)
+        }
+
+        fn set_viewport(&mut self, _values: [f32; 6]) -> bool {
+            self.changed
+        }
+
+        fn set_chrome(&mut self, _body: &[u8]) -> bool {
+            self.changed
+        }
+
+        fn set_background(&mut self, _bg: u32, _dot: u32, _pattern: u8) -> bool {
+            self.changed
+        }
+
+        fn set_modifier(&mut self, _id: u32, _tx: f32, _ty: f32) -> bool {
+            self.changed
+        }
+
+        fn set_modifier_box(&mut self, _args: ModifierBoxArgs) -> bool {
+            self.changed
+        }
+
+        fn set_modifier_corner(&mut self, _id: u32, _radii: [f32; 4]) -> bool {
+            self.changed
+        }
+
+        fn clean_modifiers(&mut self) -> bool {
+            self.changed
+        }
+    }
 
     /// Build a frame buffer from `(tag, body)` pairs.
     fn frame(records: &[(u8, Vec<u8>)]) -> Vec<u8> {
@@ -460,5 +565,46 @@ mod tests {
     fn accepts_an_empty_frame() {
         assert!(decode_frame(&frame(&[])).is_ok());
         assert_eq!(decode_frame(&frame(&[])).unwrap().records.count(), 0);
+    }
+
+    #[test]
+    fn no_op_records_do_not_claim_visual_work() {
+        let buf = frame(&[
+            (TAG_SET_VIEWPORT, viewport_body()),
+            (TAG_SET_BACKGROUND, vec![0; 12]),
+        ]);
+        let mut target = FakeMutationTarget::default();
+
+        let applied = apply_records(
+            &mut target,
+            decode_frame(&buf).expect("valid frame").records,
+        );
+
+        assert_eq!(applied.status, 0);
+        assert!(!applied.visual_changed);
+    }
+
+    #[test]
+    fn rejected_delta_is_not_identity_eligible_even_when_a_later_record_changes() {
+        let buf = frame(&[
+            (TAG_APPLY_DELTAS, vec![1]),
+            (TAG_SET_BACKGROUND, vec![0; 12]),
+        ]);
+        let mut target = FakeMutationTarget {
+            delta_status: -3,
+            changed: true,
+        };
+
+        let applied = apply_records(
+            &mut target,
+            decode_frame(&buf).expect("valid frame").records,
+        );
+
+        assert_eq!(applied.status, -3);
+        assert!(
+            applied.visual_changed,
+            "the later valid record still applied"
+        );
+        assert!(!applied.identity_eligible());
     }
 }

@@ -178,7 +178,7 @@ impl RenderState {
     /// center, and advances the scale-stability counter. When the scale stops
     /// moving for `SETTLE_FRAMES` consecutive calls the gesture is considered
     /// settled and the next `render` sharpens the view.
-    pub fn set_viewport(&mut self, x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32) {
+    pub fn set_viewport(&mut self, x: f32, y: f32, scale: f32, w: f32, h: f32, dpr: f32) -> bool {
         // FAIL-SAFE on non-finite / absurd input (P0 #15), symmetric to
         // `world_to_tiles`'s existing NaN/inf guard (`tiles/grid.rs`) — this
         // crate's other tile-space fail-safe for exactly this class of garbage.
@@ -221,7 +221,19 @@ impl RenderState {
             || !(0.0..=MAX_SANE_SURFACE_PX).contains(&h)
             || !(f32::EPSILON..=MAX_SANE_DPR).contains(&dpr)
         {
-            return;
+            return false;
+        }
+
+        if (
+            self.viewport.tx,
+            self.viewport.ty,
+            self.viewport.scale,
+            self.viewport.surface_w,
+            self.viewport.surface_h,
+            self.viewport.dpr,
+        ) == (x, y, scale, w, h, dpr)
+        {
+            return false;
         }
 
         // INTERACTION FAST-MODE (B1, flicker fix): latch viewport motion ONLY when
@@ -274,6 +286,7 @@ impl RenderState {
         // continuation (which is indexed against `baked_step`) stays valid. The
         // ONLY thing that invalidates `pending` is the settle reindex itself,
         // which clears it where it rebuilds the grid (in `render`).
+        true
     }
 
     /// PRODUCTION chrome channel (7a.2): decode a per-frame chrome buffer and store
@@ -287,16 +300,21 @@ impl RenderState {
     ///     The encoder sends this to dismiss all chrome at once.
     ///   * malformed non-empty push (decode fails) → KEEP the previous chrome and
     ///     ignore the buffer, so a single garbage push can't nuke valid chrome.
-    pub fn set_chrome(&mut self, buf: &[u8]) {
-        if buf.is_empty() {
-            // Empty push = clear chrome.
-            self.chrome = ChromeState::default();
-            return;
+    pub fn set_chrome(&mut self, buf: &[u8]) -> bool {
+        let next = if buf.is_empty() {
+            ChromeState::default()
+        } else {
+            // Malformed push: keep the previous chrome (don't clear).
+            let Ok(chrome) = decode_chrome(buf) else {
+                return false;
+            };
+            chrome
+        };
+        if self.chrome == next {
+            return false;
         }
-        // Malformed push: keep the previous chrome (don't clear).
-        if let Ok(chrome) = decode_chrome(buf) {
-            self.chrome = chrome;
-        }
+        self.chrome = next;
+        true
     }
 
     /// PRODUCTION canvas-background channel (9b.5): set the document's canvas
@@ -306,8 +324,8 @@ impl RenderState {
     /// pass repainted every frame inside `blit_visible`. TS pushes this when
     /// `getCanvasBackground()` / the theme dot color changes (it's cheap + idle so
     /// re-pushing the same value is harmless).
-    pub fn set_background(&mut self, bg_color: u32, dot_color: u32, pattern: u8) {
-        self.background.set_from_wire(bg_color, dot_color, pattern);
+    pub fn set_background(&mut self, bg_color: u32, dot_color: u32, pattern: u8) -> bool {
+        self.background.set_from_wire(bg_color, dot_color, pattern)
     }
 
     /// Whether the host has supplied the product-owned canvas background.
@@ -319,15 +337,18 @@ impl RenderState {
     /// dragged shape's subtree is re-indexed so the dirty footprint follows the
     /// drag — old tiles vacated, new tiles dirtied, children carried along (the
     /// paint walk inherits the overlay the same way).
-    pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) {
+    pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool {
+        if !self.modifiers.set_modifier(id, tx, ty) {
+            return false;
+        }
         self.content_epoch = self.content_epoch.wrapping_add(1);
         // FAST-MODE (B1): a presence overlay = an in-flight drag gesture. Latch the
         // PRESENCE channel so this frame engages fast-mode IMMEDIATELY (no
         // magnitude / sustain gate — a transform is unambiguous intent) and the
         // re-rastered tiles paint shadow/blur/AA-free.
         self.fast_presence_this_frame = true;
-        self.modifiers.set_modifier(id, tx, ty);
         update_subtree_tiles(self, id);
+        true
     }
 
     /// Set a full-box override on a shape (resize / rotate / scale gesture in
@@ -346,27 +367,35 @@ impl RenderState {
         rotation: f32,
         skew: f32,
         flip_horizontal: bool,
-    ) {
+    ) -> bool {
+        if !self
+            .modifiers
+            .set_box(id, x, y, w, h, rotation, skew, flip_horizontal)
+        {
+            return false;
+        }
         self.content_epoch = self.content_epoch.wrapping_add(1);
         // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch the
         // presence channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
-        self.modifiers
-            .set_box(id, x, y, w, h, rotation, skew, flip_horizontal);
         update_subtree_tiles(self, id);
+        true
     }
 
     /// Set a corner-radius override on a shape (corner-radius gesture in flight,
     /// no graph delta). Corner order `[tl, tr, br, bl]` (engine model). Radii
     /// don't change the shape's AABB, but the body re-rasterizes — re-index so
     /// the shape's current tiles are dirtied.
-    pub fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) {
+    pub fn set_modifier_corner(&mut self, id: u32, radii: [f32; 4]) -> bool {
+        if !self.modifiers.set_corner(id, radii) {
+            return false;
+        }
         self.content_epoch = self.content_epoch.wrapping_add(1);
         // FAST-MODE (B1): a corner-radius gesture in flight — latch the presence
         // channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
-        self.modifiers.set_corner(id, radii);
         update_subtree_tiles(self, id);
+        true
     }
 
     /// EXPLICIT fast-mode override from the TS shell (B1). The core's internal
@@ -403,12 +432,16 @@ impl RenderState {
     /// End a gesture: clear ALL overlays (translation, box, corner — `clean()`
     /// returns the union of affected ids) and re-derive the affected subtrees'
     /// tiles so they re-rasterize against their committed values.
-    pub fn clean_modifiers(&mut self) {
-        self.content_epoch = self.content_epoch.wrapping_add(1);
+    pub fn clean_modifiers(&mut self) -> bool {
         let dirty_ids = self.modifiers.clean();
+        if dirty_ids.is_empty() {
+            return false;
+        }
+        self.content_epoch = self.content_epoch.wrapping_add(1);
         for id in dirty_ids {
             update_subtree_tiles(self, id);
         }
+        true
     }
 
 }

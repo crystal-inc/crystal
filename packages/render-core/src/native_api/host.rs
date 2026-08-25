@@ -433,11 +433,9 @@ impl RenderHost {
         let context = decoded.context;
         #[cfg(not(debug_assertions))]
         let context = None;
-        let has_visual_work = decoded.records.count() > 0;
         let reply = self.request(|reply| Msg::FrameCommitPresented {
             buf,
             context,
-            has_visual_work,
             reply,
         })?;
         Ok(reply.pack().to_vec())

@@ -47,15 +47,44 @@ export interface PresentedVisualIdentity extends InputVisualIdentity {
 
 export type InputLatencyConfirmation = 'pixel' | 'presented-frame';
 
-export interface ConfirmedInputLatency extends InputVisualIdentity {
+interface ConfirmedInputLatencyBase extends InputVisualIdentity {
   readonly kind: 'confirmed';
-  readonly confirmation: InputLatencyConfirmation;
-  readonly latencyMs: number;
-  readonly frameId?: number;
-  readonly changedPoints?: number;
-  readonly sampledPoints?: number;
   readonly gesture?: InputGesture;
 }
+
+/** Same-clock input→readback measurement confirmed by changed readable pixels. */
+export interface PixelConfirmedInputLatency
+  extends ConfirmedInputLatencyBase {
+  readonly confirmation: 'pixel';
+  readonly inputMs: number;
+  readonly latencyMs: number;
+  readonly changedPoints: number;
+  readonly sampledPoints: number;
+  readonly baselinePrecededInput: boolean;
+  readonly probeMs: number;
+  readonly coalesced: number;
+  readonly renderedFrames: number;
+  readonly tilesRerastered: number;
+}
+
+/**
+ * Exact native presentation identity plus a JS-observed receipt upper bound.
+ * `nativePresentedAtMs` is native-clock evidence only and is never subtracted
+ * from the JS input timestamp. The receipt bound cannot satisfy absolute
+ * latency eligibility.
+ */
+export interface PresentedFrameConfirmedInputLatency
+  extends ConfirmedInputLatencyBase {
+  readonly confirmation: 'presented-frame';
+  readonly frameId: number;
+  readonly nativePresentedAtMs: number;
+  readonly receiptUpperBoundMs: number;
+  readonly absoluteLatencyEligible: false;
+}
+
+export type ConfirmedInputLatency =
+  | PixelConfirmedInputLatency
+  | PresentedFrameConfirmedInputLatency;
 
 export type UnresolvedInputLatencyKind =
   | 'superseded'
@@ -253,8 +282,8 @@ export function samplePixelSignature(
  * before it. A non-zero tolerance exists for a surface with dithering or
  * post-processing noise, and costs strictness.
  *
- * A point that is unreadable in BOTH reads has not changed. A point that
- * becomes readable (or stops being) has.
+ * A changed pixel requires two readable values. An unreadable transition is
+ * incomplete evidence, never visual confirmation.
  */
 export function countChangedPoints(
   baseline: PixelSignature,
@@ -267,10 +296,7 @@ export function countChangedPoints(
     const a = baseline[i]!;
     const b = next[i]!;
     if (a === b) continue;
-    if (a === UNREADABLE || b === UNREADABLE) {
-      changed++;
-      continue;
-    }
+    if (a === UNREADABLE || b === UNREADABLE) continue;
     if (channelsDiffer(a, b, tolerance)) changed++;
   }
   return changed;
@@ -382,6 +408,10 @@ export interface GestureLatencyReadout {
   readonly stats: LatencyStats;
   /** Confirmed samples in the window. */
   readonly confirmed: number;
+  /** Confirmed samples eligible for same-clock latency percentiles. */
+  readonly absoluteConfirmed: number;
+  /** Exact native presents carrying only a JS receipt upper bound. */
+  readonly receiptUpperBounds: number;
   /** Unconfirmed samples in the window, by reason. */
   readonly unconfirmed: Readonly<Partial<Record<UnconfirmedReason, number>>>;
   /** Σ unconfirmed. */
@@ -393,6 +423,10 @@ export interface InputLatencyReadout {
   readonly gestures: readonly GestureLatencyReadout[];
   /** Confirmed samples across every gesture. */
   readonly confirmedTotal: number;
+  /** Confirmed samples eligible for same-clock latency statistics. */
+  readonly absoluteConfirmedTotal: number;
+  /** Native present confirmations carrying receipt upper bounds only. */
+  readonly receiptUpperBoundTotal: number;
   /** Unconfirmed samples across every gesture. */
   readonly unconfirmedTotal: number;
   /** Worst confirmed latency in the window (ms); `0` when none confirmed. */
@@ -411,6 +445,8 @@ export interface InputLatencyReadout {
 export const EMPTY_INPUT_LATENCY_READOUT: InputLatencyReadout = Object.freeze({
   gestures: Object.freeze([]),
   confirmedTotal: 0,
+  absoluteConfirmedTotal: 0,
+  receiptUpperBoundTotal: 0,
   unconfirmedTotal: 0,
   worstMs: 0,
   probeMs: 0,
@@ -437,6 +473,8 @@ export function summariseInputLatency(
     Partial<Record<UnconfirmedReason, number>>
   >();
   let confirmedTotal = 0;
+  let absoluteConfirmedTotal = 0;
+  let receiptUpperBoundTotal = 0;
   let unconfirmedTotal = 0;
   let worstMs = 0;
   let probeMs = 0;
@@ -444,10 +482,22 @@ export function summariseInputLatency(
 
   for (const sample of samples) {
     probeMs += 'probeMs' in sample ? sample.probeMs : 0;
+    if (sample.kind === 'confirmed' && sample.confirmation === 'presented-frame') {
+      confirmedTotal++;
+      receiptUpperBoundTotal++;
+      boundedTotal++;
+      continue;
+    }
     if (sample.kind === 'pixel-confirmed' || sample.kind === 'confirmed') {
       const gesture = sample.gesture;
       if (gesture === undefined) {
         confirmedTotal++;
+        absoluteConfirmedTotal++;
+        if (
+          (sample.kind === 'pixel-confirmed' || sample.confirmation === 'pixel') &&
+          !sample.baselinePrecededInput
+        )
+          boundedTotal++;
         if (sample.latencyMs > worstMs) worstMs = sample.latencyMs;
         continue;
       }
@@ -455,8 +505,9 @@ export function summariseInputLatency(
       bucket.push(sample.latencyMs);
       confirmedByGesture.set(gesture, bucket);
       confirmedTotal++;
+      absoluteConfirmedTotal++;
       if (
-        sample.kind === 'pixel-confirmed' &&
+        (sample.kind === 'pixel-confirmed' || sample.confirmation === 'pixel') &&
         !sample.baselinePrecededInput
       )
         boundedTotal++;
@@ -483,16 +534,29 @@ export function summariseInputLatency(
   const gestures: GestureLatencyReadout[] = [];
   for (const gesture of INPUT_GESTURES) {
     const confirmed = confirmedByGesture.get(gesture) ?? [];
+    const receiptUpperBounds = samples.filter(
+      (sample) =>
+        sample.kind === 'confirmed' &&
+        sample.confirmation === 'presented-frame' &&
+        sample.gesture === gesture,
+    ).length;
     const unconfirmed = unconfirmedByGesture.get(gesture) ?? {};
     const unconfirmedCount = Object.values(unconfirmed).reduce(
       (sum, n) => sum + n,
       0,
     );
-    if (confirmed.length === 0 && unconfirmedCount === 0) continue;
+    if (
+      confirmed.length === 0 &&
+      receiptUpperBounds === 0 &&
+      unconfirmedCount === 0
+    )
+      continue;
     gestures.push({
       gesture,
       stats: latencyStats(confirmed),
-      confirmed: confirmed.length,
+      confirmed: confirmed.length + receiptUpperBounds,
+      absoluteConfirmed: confirmed.length,
+      receiptUpperBounds,
       unconfirmed,
       unconfirmedTotal: unconfirmedCount,
     });
@@ -501,6 +565,8 @@ export function summariseInputLatency(
   return {
     gestures,
     confirmedTotal,
+    absoluteConfirmedTotal,
+    receiptUpperBoundTotal,
     unconfirmedTotal,
     worstMs,
     probeMs,
