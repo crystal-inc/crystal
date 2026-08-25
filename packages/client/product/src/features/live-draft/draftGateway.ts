@@ -102,6 +102,16 @@ function toDraftViewEvent(
         baseRevision: parsed.baseRevision,
         sourceHash: parsed.sourceHash,
         revisionDigest: parsed.revisionDigest,
+        ...(parsed.plannedSectionCount === undefined
+          ? {}
+          : { plannedSectionCount: parsed.plannedSectionCount }),
+        ...(parsed.sectionPreviews === undefined
+          ? {}
+          : {
+              sectionPreviews: parsed.sectionPreviews.map((preview) => ({
+                ...preview,
+              })),
+            }),
         rootIds: parsed.rootIds,
         operations: parsed.operations,
         snapshot: parsed.snapshot,

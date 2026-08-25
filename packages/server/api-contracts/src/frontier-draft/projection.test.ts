@@ -98,6 +98,60 @@ describe('frontier draft projection contract', () => {
     ).toBe(false)
   })
 
+  it('preserves canonical section preview identities for client-side planned-slot projection', () => {
+    const projected = FrontierDraftProjectionEventSchema.parse({
+      ...revision(1, null),
+      plannedSectionCount: 3,
+      sectionPreviews: [
+        {
+          sectionId: 'footer',
+          ordinal: 2,
+          attemptId: 'attempt-footer-1',
+          fragmentHash: DIGEST,
+          rootNodeId: 'draft:footer',
+          sectionComplete: false,
+        },
+      ],
+    })
+
+    expect(projected).toMatchObject({
+      plannedSectionCount: 3,
+      sectionPreviews: [
+        {
+          sectionId: 'footer',
+          ordinal: 2,
+          attemptId: 'attempt-footer-1',
+          rootNodeId: 'draft:footer',
+          sectionComplete: false,
+        },
+      ],
+    })
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse({
+        ...revision(1, null),
+        plannedSectionCount: 3,
+        sectionPreviews: [
+          {
+            sectionId: 'footer',
+            ordinal: 2,
+            attemptId: 'attempt-footer-1',
+            fragmentHash: DIGEST,
+            rootNodeId: 'draft:footer',
+            sectionComplete: false,
+          },
+          {
+            sectionId: 'plans',
+            ordinal: 1,
+            attemptId: 'attempt-plans-1',
+            fragmentHash: DIGEST,
+            rootNodeId: 'draft:plans',
+            sectionComplete: false,
+          },
+        ],
+      }).success,
+    ).toBe(false)
+  })
+
   it('accepts only assistant text as a model message and keeps activity host-owned', () => {
     expect(
       FrontierDraftProjectionEventSchema.parse({

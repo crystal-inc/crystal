@@ -23,11 +23,22 @@ export type CandidateRevisionV1 = DraftRunEventV1<'model', {
   baseRevision: number | null;
   sourceHash: string;
   revisionDigest: string;
+  plannedSectionCount?: number;
+  sectionPreviews?: readonly CandidateSectionPreviewV1[];
   rootIds: readonly string[];
   operations: unknown;
   snapshot: unknown;
   resources: unknown;
   diagnostics: unknown;
+}>;
+
+export type CandidateSectionPreviewV1 = Readonly<{
+  sectionId: string;
+  ordinal: number;
+  attemptId: string;
+  fragmentHash: string;
+  rootNodeId: string;
+  sectionComplete: boolean;
 }>;
 
 export type CandidateReadyV1 = DraftRunEventV1<'host', {
