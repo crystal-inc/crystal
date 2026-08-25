@@ -1,4 +1,7 @@
-import type { DeleteConversationSessionResult } from '@repo/api-contracts';
+import {
+  CompleteConversationTurnInputSchema,
+  type DeleteConversationSessionResult,
+} from '@repo/api-contracts';
 import {
   canSubmitConversationTurn,
   CONVERSATION_RECORD_VERSION,
@@ -15,6 +18,24 @@ export interface FirstPromptInput {
   workspaceId: string;
   selectedModel: string;
   text: string;
+}
+
+function validatedPromptInput(
+  input: FirstPromptInput,
+  continuationReference: string | null,
+): FirstPromptInput {
+  const parsed = CompleteConversationTurnInputSchema.parse({
+    workspaceId: input.workspaceId,
+    selectedModel: input.selectedModel,
+    continuationReference,
+    text: acceptedPromptText(input.text),
+  });
+  return {
+    conversationId: singleLineText(input.conversationId, 'Identifier'),
+    workspaceId: parsed.workspaceId,
+    selectedModel: parsed.selectedModel,
+    text: parsed.text,
+  };
 }
 
 export interface SubmitPromptOptions {
@@ -118,11 +139,15 @@ export function createConversationApplication(
     if (!existing) {
       return application.acceptFirstPrompt(input);
     }
+    const validated = validatedPromptInput(
+      input,
+      existing.continuationReference,
+    );
     if (
       existing.workspaceId !==
-        singleLineText(input.workspaceId, 'Identifier') ||
+        validated.workspaceId ||
       existing.selectedModel !==
-        singleLineText(input.selectedModel, 'Identifier')
+        validated.selectedModel
     ) {
       throw new Error('Conversation workspace and model cannot be changed');
     }
@@ -132,7 +157,7 @@ export function createConversationApplication(
     if (!canSubmitConversationTurn(existing)) {
       throw new Error('Conversation continuation is unavailable');
     }
-    const text = acceptedPromptText(input.text);
+    const text = acceptedPromptText(validated.text);
     const acceptedAt = now();
     const accepted: Conversation = {
       ...existing,
@@ -268,14 +293,15 @@ export function createConversationApplication(
 
   const application: ConversationApplication = {
     async acceptFirstPrompt(input) {
-      const text = acceptedPromptText(input.text);
+      const validated = validatedPromptInput(input, null);
+      const text = acceptedPromptText(validated.text);
       const acceptedAt = now();
       const conversation: Conversation = {
         version: CONVERSATION_RECORD_VERSION,
-        id: singleLineText(input.conversationId, 'Identifier'),
-        workspaceId: singleLineText(input.workspaceId, 'Identifier'),
+        id: validated.conversationId,
+        workspaceId: validated.workspaceId,
         title: deriveInitialTitle(singleLineText(text, 'Title')),
-        selectedModel: singleLineText(input.selectedModel, 'Identifier'),
+        selectedModel: validated.selectedModel,
         createdAt: acceptedAt,
         lastActivityAt: acceptedAt,
         lifecycle: 'active',
@@ -302,13 +328,14 @@ export function createConversationApplication(
 
     async submitPrompt(input, options) {
       if (!runtime) throw new Error('Conversation runtime is unavailable');
-      if (deletingConversationIds.has(input.conversationId)) {
+      const validated = validatedPromptInput(input, null);
+      if (deletingConversationIds.has(validated.conversationId)) {
         throw new Error('Conversation is being deleted');
       }
-      if (submittingConversationIds.has(input.conversationId)) {
+      if (submittingConversationIds.has(validated.conversationId)) {
         throw new Error('Conversation already has a nonterminal turn');
       }
-      submittingConversationIds.add(input.conversationId);
+      submittingConversationIds.add(validated.conversationId);
       const abortController = new AbortController();
       const abortFromCaller = () =>
         abortController.abort(options?.signal?.reason);
@@ -331,9 +358,9 @@ export function createConversationApplication(
         abortController,
         continuationReference: null,
       };
-      activeSubmissions.set(input.conversationId, activeSubmission);
+      activeSubmissions.set(validated.conversationId, activeSubmission);
       try {
-        const accepted = await persistAcceptedPrompt(input);
+        const accepted = await persistAcceptedPrompt(validated);
         activeSubmission.continuationReference =
           accepted.continuationReference;
         resolveAcceptance();
@@ -370,8 +397,8 @@ export function createConversationApplication(
       } finally {
         resolveAcceptance();
         options?.signal?.removeEventListener('abort', abortFromCaller);
-        submittingConversationIds.delete(input.conversationId);
-        activeSubmissions.delete(input.conversationId);
+        submittingConversationIds.delete(validated.conversationId);
+        activeSubmissions.delete(validated.conversationId);
         resolveSubmission();
       }
     },

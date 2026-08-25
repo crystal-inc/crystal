@@ -60,7 +60,7 @@ export function useEditorConversationPersistence({
         text,
       });
       publishHistory(accepted);
-      return conversationToAiTask(accepted);
+      return conversationToAiTask(accepted, { pendingIsLive: true });
     },
     [application, publishHistory, workspaceId],
   );
@@ -76,7 +76,9 @@ export function useEditorConversationPersistence({
         {
           onAccepted: (accepted) => {
             publishHistory(accepted);
-            onAccepted?.(conversationToAiTask(accepted));
+            onAccepted?.(
+              conversationToAiTask(accepted, { pendingIsLive: true }),
+            );
           },
         },
       );

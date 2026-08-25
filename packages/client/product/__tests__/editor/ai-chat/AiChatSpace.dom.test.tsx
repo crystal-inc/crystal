@@ -338,11 +338,11 @@ describe('AiChatSpace', () => {
     ).toBe('true');
   });
 
-  it('keeps a reopened nonterminal turn visible and disables another send', () => {
+  it('keeps a reopened nonterminal turn uncertain and disables another send', () => {
     render(<Harness initialTask={reopenedTask({ status: 'pending' })} />);
 
     expect(screen.getByRole('status').textContent).toBe(
-      'The agent is working on this turn',
+      'Crystal could not confirm how this turn ended',
     );
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
