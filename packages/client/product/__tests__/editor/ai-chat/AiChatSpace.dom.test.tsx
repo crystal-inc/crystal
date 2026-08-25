@@ -389,6 +389,7 @@ describe('AiChatSpace', () => {
         agentRun={{
           state: {
             kind: 'failed',
+            message: 'Agent run failed. Try again.',
             projection: {
               runId: 'run-failed',
               rootNodeId: 'failed-root',
@@ -648,7 +649,11 @@ describe('AiChatSpace', () => {
         onSelectModel={vi.fn()}
         onRecordPrompt={vi.fn()}
         agentRun={{
-          state: { kind: 'failed', projection: null },
+          state: {
+            kind: 'failed',
+            projection: null,
+            message: 'Install the selected provider CLI, then retry.',
+          },
           start: vi.fn(() => false),
           reset,
         }}
@@ -656,9 +661,52 @@ describe('AiChatSpace', () => {
     );
 
     expect(screen.getByText('The accepted prompt')).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toContain('Agent run failed');
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Install the selected provider CLI, then retry.',
+    );
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(reset).toHaveBeenCalledOnce();
+  });
+
+  it('shows sanitized provider diagnostics in the current chat without raw payload fields', () => {
+    render(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-diagnostic',
+              rootNodeId: 'root-diagnostic',
+              diagnostics: [{
+                level: 'warning',
+                code: 'codex.targeted-stop-unavailable',
+                message: 'Update Codex CLI to enable exact targeted Stop.',
+              }],
+              nodes: {
+                'root-diagnostic': {
+                  id: 'root-diagnostic',
+                  parentId: null,
+                  label: 'Main agent',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [],
+                },
+              },
+            },
+          },
+          start: vi.fn(() => false),
+          reset: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(screen.getByRole('status', { name: 'Agent diagnostics' }).textContent)
+      .toContain('Update Codex CLI to enable exact targeted Stop.');
+    expect(document.body.textContent).not.toMatch(/stdout|stderr|credential|token|account/i);
   });
 
   it('keeps the accepted prompt when the stream fails after discovering an empty root', async () => {

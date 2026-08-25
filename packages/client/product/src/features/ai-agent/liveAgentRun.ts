@@ -7,6 +7,7 @@ import type {
 import { AgentRunEventSchema } from '@repo/api-contracts';
 import type { z } from 'zod';
 import { apiClient } from '@/shared/api/client';
+import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
 import {
   createAgentRunProjector,
   isAgentNodeTerminal,
@@ -43,7 +44,11 @@ export type LiveAgentRunState =
       outcome: 'completed' | 'failed' | 'interrupted';
       projection: AgentRunProjection;
     }>
-  | Readonly<{ kind: 'failed'; projection: AgentRunProjection | null }>;
+  | Readonly<{
+      kind: 'failed';
+      projection: AgentRunProjection | null;
+      message: string;
+    }>;
 
 export interface LiveAgentRun {
   getState(): LiveAgentRunState;
@@ -59,6 +64,22 @@ export interface CreateLiveAgentRunInput {
 }
 
 const IDLE = Object.freeze({ kind: 'idle' as const });
+const AGENT_RUN_FAILED = 'Agent run failed. Try again.';
+const AGENT_RUN_FAILURE_MESSAGES = Object.freeze({
+  AGENT_EXECUTABLE_MISSING: 'Install the selected provider CLI, then retry.',
+  AGENT_PROCESS_STARTUP_FAILED:
+    'Check the selected provider CLI installation, then retry.',
+  AGENT_MODEL_UNAVAILABLE:
+    'Choose another model or update the selected provider CLI, then retry.',
+  AGENT_HANDSHAKE_FAILED:
+    'Update the selected provider CLI to a supported version, then retry.',
+  AGENT_PROTOCOL_INVALID:
+    'Update the selected provider CLI to a supported version, then retry.',
+  AGENT_OPERATION_UNSUPPORTED:
+    'Update the selected provider CLI or choose a model that supports native subagents.',
+  AGENT_PROVIDER_NOT_AUTHENTICATED:
+    'Sign in with the selected provider CLI, then retry.',
+} as const);
 
 function projectionFrom(state: LiveAgentRunState): AgentRunProjection | null {
   return state.kind === 'idle' ? null : state.projection;
@@ -73,6 +94,14 @@ function rpcTransport(): AgentRunTransport {
     openRun: (input, signal) => apiClient.ai.openRun(input, { signal }),
     stopNode: (input) => apiClient.ai.stopNode(input),
   };
+}
+
+function agentRunFailureMessage(error: unknown): string {
+  return resolveOrpcErrorMessage(
+    error,
+    AGENT_RUN_FAILURE_MESSAGES,
+    AGENT_RUN_FAILED,
+  );
 }
 
 export function createLiveAgentRun(
@@ -107,7 +136,11 @@ export function createLiveAgentRun(
         const parsed = AgentRunEventSchema.safeParse(value);
         if (!parsed.success) {
           if (unknownEventKind(parsed.error)) continue;
-          setState({ kind: 'failed', projection: projectionFrom(state) });
+          setState({
+            kind: 'failed',
+            projection: projectionFrom(state),
+            message: 'Update Crystal or the selected provider CLI, then retry.',
+          });
           return;
         }
         const projection = projector.apply(parsed.data);
@@ -125,11 +158,19 @@ export function createLiveAgentRun(
         setState({ kind: 'running', projection });
       }
       if (!controller.signal.aborted && state.kind === 'running') {
-        setState({ kind: 'failed', projection: projectionFrom(state) });
+        setState({
+          kind: 'failed',
+          projection: projectionFrom(state),
+          message: 'Agent run ended before completion. Try again.',
+        });
       }
-    } catch {
+    } catch (error: unknown) {
       if (!controller.signal.aborted) {
-        setState({ kind: 'failed', projection: projectionFrom(state) });
+        setState({
+          kind: 'failed',
+          projection: projectionFrom(state),
+          message: agentRunFailureMessage(error),
+        });
       }
     }
   };

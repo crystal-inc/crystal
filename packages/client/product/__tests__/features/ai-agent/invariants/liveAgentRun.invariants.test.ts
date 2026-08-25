@@ -3,8 +3,16 @@ import { fc, it } from '@fast-check/vitest';
 import { expect } from 'vitest';
 import { createLiveAgentRun } from '@/features/ai-agent/liveAgentRun';
 
-async function settle(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
+async function settle(run: ReturnType<typeof createLiveAgentRun>): Promise<void> {
+  if (run.getState().kind === 'terminal' || run.getState().kind === 'failed') return;
+  await new Promise<void>((resolve) => {
+    const unsubscribe = run.subscribe(() => {
+      const kind = run.getState().kind;
+      if (kind !== 'terminal' && kind !== 'failed') return;
+      unsubscribe();
+      resolve();
+    });
+  });
 }
 
 it.prop([
@@ -71,7 +79,7 @@ it.prop([
     });
 
     run.start('Finish once', 'claude-sonnet');
-    await settle();
+    await settle(run);
 
     expect(run.getState()).toMatchObject({
       kind: 'terminal',
@@ -160,7 +168,7 @@ it.prop([
     });
 
     run.start('Keep turn B', 'claude-sonnet');
-    await settle();
+    await settle(run);
 
     expect(run.getState()).toMatchObject({
       kind: 'terminal',
@@ -232,7 +240,7 @@ it.prop([
     });
 
     run.start('Reopen safely', 'claude-sonnet');
-    await settle();
+    await settle(run);
 
     expect(run.getState()).toMatchObject({
       kind: 'terminal',

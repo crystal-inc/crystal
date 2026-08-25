@@ -1,4 +1,5 @@
 import type { AgentRunEvent } from '@repo/api-contracts';
+import { ORPCError } from '@orpc/client';
 import { describe, expect, it, vi } from 'vitest';
 import { createLiveAgentRun } from '@/features/ai-agent/liveAgentRun';
 
@@ -825,6 +826,28 @@ describe('createLiveAgentRun', () => {
       kind: 'failed',
       projection: { runId: 'run-1' },
     });
+  });
+
+  it('maps a provider startup code to fixed install guidance without exposing raw details', async () => {
+    const run = createLiveAgentRun({
+      transport: {
+        async openRun() {
+          throw new ORPCError('AGENT_EXECUTABLE_MISSING', {
+            message: 'raw stdout token=provider-secret',
+          });
+        },
+      },
+    });
+
+    expect(run.start('Inspect the toolbar', 'claude-sonnet')).toBe(true);
+    await settle();
+
+    expect(run.getState()).toEqual({
+      kind: 'failed',
+      projection: null,
+      message: 'Install the selected provider CLI, then retry.',
+    });
+    expect(JSON.stringify(run.getState())).not.toContain('provider-secret');
   });
 
   it('can reset a failed run before starting another attempt', async () => {
