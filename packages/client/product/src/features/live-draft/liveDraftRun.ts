@@ -902,7 +902,6 @@ export function createLiveDraftRun(
     if (active !== session || session.controller.signal.aborted) {
       return 'discarded';
     }
-    session.timeline = reduceDraftTimeline(session.timeline, event);
     publishDrafting(session, slots);
     if (event.kind === 'model-message' && event.text.length > 0) {
       session.metrics.recordFirstTextVisible();
@@ -919,7 +918,6 @@ export function createLiveDraftRun(
     }
     const outcome = await projectRevision(session, event, slots);
     if (outcome === 'visible' && active === session) {
-      session.timeline = reduceDraftTimeline(session.timeline, event);
       if (event.sectionPreviews !== undefined) publishDrafting(session, slots);
       armTerminalDeadline(session, slots, planReceived);
     }
@@ -994,7 +992,10 @@ export function createLiveDraftRun(
           return;
         }
         recordEventIdentity(session, event);
-        if (event.kind === 'model-message' && event.phase === 'complete') {
+        if (event.kind !== 'candidate-ready') {
+          session.timeline = reduceDraftTimeline(session.timeline, event);
+        }
+        if (event.kind === 'model-output-ended') {
           session.metrics.recordModelEnded();
         }
         switch (event.kind) {
@@ -1070,9 +1071,20 @@ export function createLiveDraftRun(
               // candidate geometry. Re-project that same owned payload without presentation
               // anchors, then remove every pending slot before publishing readiness.
               if (installed.speculativeAlignment) {
-                await projectRevision(session, latest, slots, {
-                  authoritativeFinal: true,
-                });
+                const finalProjection = await projectRevision(
+                  session,
+                  latest,
+                  slots,
+                  {
+                    authoritativeFinal: true,
+                  },
+                );
+                if (finalProjection !== 'visible') {
+                  session.metrics.recordTerminalProjectionFailure();
+                  if (active === session) fail(session);
+                  else retainDiagnostics(session);
+                  return;
+                }
                 if (active !== session) return;
                 latest = session.latestReceivedRevision;
                 installed = session.installedProjection;
@@ -1120,6 +1132,8 @@ export function createLiveDraftRun(
             session.textActivityLane.accept(
               Object.freeze({ session, event, slots }),
             );
+            break;
+          case 'model-output-ended':
             break;
           case 'cancelled':
             cancelSession(session);

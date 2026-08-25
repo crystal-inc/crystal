@@ -82,6 +82,9 @@ export type DraftViewEventV1 =
       sectionId?: string;
       attemptId?: string;
     }>
+  | DraftRunEventV1<'host', {
+      kind: 'model-output-ended';
+    }>
   | CandidateRevisionV1
   | CandidateReadyV1
   | DraftRunEventV1<'host', {

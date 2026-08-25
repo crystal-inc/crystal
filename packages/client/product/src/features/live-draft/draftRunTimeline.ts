@@ -161,6 +161,7 @@ export function reduceDraftTimeline(
         text: 'Some planned sections could not be produced',
       });
     case 'unsupported':
+    case 'model-output-ended':
       return timeline;
   }
 }

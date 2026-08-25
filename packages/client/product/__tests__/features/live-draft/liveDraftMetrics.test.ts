@@ -31,6 +31,7 @@ describe('live draft metrics', () => {
     now = 180;
     metrics.recordModelEnded();
     metrics.recordTerminalReconcileMismatch();
+    metrics.recordTerminalProjectionFailure();
     now = 215;
     metrics.recordFinalCanvasVisible();
 
@@ -60,6 +61,7 @@ describe('live draft metrics', () => {
       },
       previewFrequency: { count: 1, elapsedMs: 115, perSecond: 1000 / 115 },
       terminalReconcileMismatch: true,
+      terminalProjectionFailures: 1,
     });
     expect(JSON.stringify(metrics.snapshot())).not.toContain('prompt');
   });

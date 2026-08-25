@@ -37,6 +37,14 @@ const SECTION_COMPLETE_ON_THE_WIRE = {
   ordinal: 0,
 } as const;
 
+const MODEL_OUTPUT_ENDED_ON_THE_WIRE = {
+  kind: 'model-output-ended',
+  runId: 'run-1',
+  seq: 3,
+  itemId: 'run-1:activity:model-output-ended',
+  provenance: 'host',
+} as const;
+
 const CANDIDATE_READY_ON_THE_WIRE = {
   kind: 'candidate-ready',
   runId: 'run-1',
@@ -144,6 +152,7 @@ describe('draft gateway', () => {
     const { transport, record } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield SECTION_COMPLETE_ON_THE_WIRE;
+      yield MODEL_OUTPUT_ENDED_ON_THE_WIRE;
       yield CANDIDATE_READY_ON_THE_WIRE;
     });
     const gateway = createDraftGateway(transport);
@@ -176,6 +185,7 @@ describe('draft gateway', () => {
         provenance: 'host',
         sectionId: 's1',
       },
+      MODEL_OUTPUT_ENDED_ON_THE_WIRE,
       CANDIDATE_READY_ON_THE_WIRE,
     ]);
     expect(record.prompt).toBe('a pricing page');
