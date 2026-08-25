@@ -4,12 +4,38 @@ use render_core::trace::generated_schema_v2::{
     decode_compact_frame_context_v2, decode_trace_fixture,
     encode_compact_frame_context_v2, encode_trace_fixture,
     CompactFrameContextError, CompactFrameContextV2, TraceFixtureError, TraceRefV2,
-    TRACE_V2_ROUND_TRIP_FIXTURE,
+    TRACE_CLOCK_DISPLAY_PRESENT, TRACE_CLOCK_METAL_GPU, TRACE_CLOCK_PERFORMANCE_NOW,
+    TRACE_CLOCK_RUST_INSTANT, TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW,
+    TRACE_LOSS_SOURCE_NATIVE_RECORDER, TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+    TRACE_LOSS_SOURCE_SESSION_WRITER, TRACE_LOSS_SOURCE_TS_PENDING_QUEUE,
+    TRACE_PROBE_GPU_TIMESTAMPS, TRACE_PROBE_INPUT_TO_PRESENT, TRACE_PROBE_NATIVE_CPU,
+    TRACE_PROBE_PIXEL_VERIFICATION, TRACE_PROBE_PRESENT, TRACE_PROBE_QUEUE,
+    TRACE_PROBE_TS_ROUTING, TRACE_V2_ROUND_TRIP_FIXTURE,
 };
 
 const VERSION_OFFSET: usize = 4;
 const FIRST_PRODUCER_SEQUENCE_OFFSET: usize = 10;
 const FIRST_CAUSE_COUNT_OFFSET: usize = 28;
+
+#[test]
+fn generated_qualification_ids_are_additive_and_stable() {
+    assert_eq!(TRACE_PROBE_TS_ROUTING, 1);
+    assert_eq!(TRACE_PROBE_NATIVE_CPU, 2);
+    assert_eq!(TRACE_PROBE_GPU_TIMESTAMPS, 3);
+    assert_eq!(TRACE_PROBE_QUEUE, 4);
+    assert_eq!(TRACE_PROBE_PRESENT, 5);
+    assert_eq!(TRACE_PROBE_PIXEL_VERIFICATION, 6);
+    assert_eq!(TRACE_PROBE_INPUT_TO_PRESENT, 7);
+    assert_eq!(TRACE_CLOCK_PERFORMANCE_NOW, 1);
+    assert_eq!(TRACE_CLOCK_RUST_INSTANT, 2);
+    assert_eq!(TRACE_CLOCK_METAL_GPU, 3);
+    assert_eq!(TRACE_CLOCK_DISPLAY_PRESENT, 4);
+    assert_eq!(TRACE_LOSS_SOURCE_TS_PENDING_QUEUE, 1);
+    assert_eq!(TRACE_LOSS_SOURCE_NATIVE_RECORDER, 2);
+    assert_eq!(TRACE_LOSS_SOURCE_NATIVE_RUNTIME, 3);
+    assert_eq!(TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, 4);
+    assert_eq!(TRACE_LOSS_SOURCE_SESSION_WRITER, 5);
+}
 
 #[test]
 fn compact_frame_context_matches_the_fixed_all_fields_golden() {
