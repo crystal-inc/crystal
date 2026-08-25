@@ -4,8 +4,10 @@ import {
   InputLatencyProbe,
   getInputLatencyProbe,
   getInputLatencyProbeForHost,
+  getInputLatencyHostPixelReadbackCapability,
   installInputLatencyProbe,
   markInputLatency,
+  registerInputLatencyHostPixelReadbackCapability,
   type InputVisualIdentity,
 } from '../../../src/render-core/latency';
 
@@ -110,6 +112,32 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     expect(getInputLatencyProbe(canvasB)).toBe(probeB);
     expect(getInputLatencyProbeForHost(hostB)).toBe(probeB);
     uninstallB();
+  });
+
+  it('keeps the newest exact-host pixel capability when an older owner disposes', () => {
+    const hostA = {};
+    const hostB = {};
+    const disposeOldA = registerInputLatencyHostPixelReadbackCapability(
+      hostA,
+      'sync',
+    );
+    const disposeCurrentA = registerInputLatencyHostPixelReadbackCapability(
+      hostA,
+      'async',
+    );
+    const disposeB = registerInputLatencyHostPixelReadbackCapability(
+      hostB,
+      'async',
+    );
+
+    disposeOldA();
+    expect(getInputLatencyHostPixelReadbackCapability(hostA)).toBe('async');
+    expect(getInputLatencyHostPixelReadbackCapability(hostB)).toBe('async');
+
+    disposeCurrentA();
+    expect(getInputLatencyHostPixelReadbackCapability(hostA)).toBe('sync');
+    expect(getInputLatencyHostPixelReadbackCapability(hostB)).toBe('async');
+    disposeB();
   });
 
   it('confirms a matching identity by changed sampled pixels, not a fingerprint alone', () => {

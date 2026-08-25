@@ -8,6 +8,7 @@ import {
   type TraceRecordV2,
 } from '@repo/renderer/render-core/trace';
 import {
+  getInputLatencyHostPixelReadbackCapability,
   InputLatencyProbe,
   installInputLatencyProbe,
 } from '@repo/renderer/render-core/latency';
@@ -70,6 +71,16 @@ function ownedCanvas(): HTMLCanvasElement {
 afterEach(() => vi.restoreAllMocks());
 
 describe('createTauriRenderCoreHost causal frame tracing', () => {
+  it('registers its exact host as async pixel readback until teardown', () => {
+    const host = createTauriRenderCoreHost({
+      invoke: vi.fn<TauriInvoke>().mockResolvedValue(0),
+    });
+
+    expect(getInputLatencyHostPixelReadbackCapability(host)).toBe('async');
+    host.teardown();
+    expect(getInputLatencyHostPixelReadbackCapability(host)).toBe('sync');
+  });
+
   it('carries input identity through frame_commit and resolves the decoded native present', async () => {
     vi.spyOn(performance, 'now').mockReturnValue(118);
     const reply = presentedReply(7, 12, 3);

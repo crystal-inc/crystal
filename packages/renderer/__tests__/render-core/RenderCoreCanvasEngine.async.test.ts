@@ -17,7 +17,11 @@ import { EyedropperHandler } from '../../src/interactions/EyedropperHandler';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
-import { getInputLatencyProbe } from '../../src/render-core/latency';
+import {
+  getInputLatencyProbe,
+  registerInputLatencyHostPixelReadbackCapability,
+  setInputLatencyHostPresentedFrameSupport,
+} from '../../src/render-core/latency';
 import {
   FRAME_METRICS_BYTES,
   parseFrameMetrics,
@@ -340,6 +344,69 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
       viewportRevision: 1,
     });
     engine.destroy();
+  });
+
+  it('never claims or samples pixels from a host registered for async readback', () => {
+    const { core } = asyncRecordingCore([0, 0]);
+    const samplePixel = vi.fn(() =>
+      Promise.resolve({ r: 1, g: 0, b: 0, a: 1 }),
+    );
+    core.samplePixel = samplePixel;
+    core.readFrameMetrics = () =>
+      parseFrameMetrics(new ArrayBuffer(FRAME_METRICS_BYTES));
+    const unregister = registerInputLatencyHostPixelReadbackCapability(
+      core,
+      'async',
+    );
+    setInputLatencyHostPresentedFrameSupport(core, true);
+    const graph = seedGraph();
+    const ownedCanvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, ownedCanvas);
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(
+      document.createElement('div'),
+      makeStateProvider(graph).provider,
+      makePresence(),
+    );
+    const latencies: unknown[] = [];
+    engine.setFrameMetricsSink((sample) => latencies.push(...sample.latency));
+    const probe = getInputLatencyProbe(ownedCanvas)!;
+    expect(probe.hasPixelSampler()).toBe(false);
+    flushFrames(1);
+    samplePixel.mockClear();
+    latencies.length = 0;
+
+    probe.markInput(
+      { inputSeq: 7, sceneRevision: 11, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    probe.markInput(
+      { inputSeq: 8, sceneRevision: 12, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      ownedCanvas,
+    );
+    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 20 });
+    engine.markDirty();
+    flushFrames(1);
+
+    expect(samplePixel).not.toHaveBeenCalled();
+    expect(latencies).toEqual([]);
+    expect(probe.claimLatestPendingIdentity()).toEqual({
+      inputSeq: 8,
+      sceneRevision: 12,
+      viewportRevision: 1,
+    });
+    expect(probe.takeResolvedSamples()).toEqual([
+      expect.objectContaining({ kind: 'superseded', inputSeq: 7 }),
+    ]);
+
+    engine.destroy();
+    unregister();
   });
 
   it('wakes its own metrics path and publishes an async terminal result exactly once', () => {
