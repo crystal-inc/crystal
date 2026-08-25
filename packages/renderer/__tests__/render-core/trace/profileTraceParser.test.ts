@@ -3,9 +3,17 @@ import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
+  TRACE_ACTIONS,
   TRACE_LOSS_SOURCES,
+  TRACE_REASONS,
+  TRACE_RECORD_KINDS,
+  TRACE_SUBJECTS,
   TRACE_V2_LIMITS,
 } from '../../../src/render-core/trace/generated/profilerTraceV2';
+import {
+  CanvasTraceRecorder,
+  decodeTraceProducerId,
+} from '../../../src/render-core/trace';
 import {
   MAX_PROFILE_TRACE_LINE_BYTES,
   parseProfileTrace,
@@ -14,6 +22,13 @@ import {
 } from '../../../src/render-core/trace/analyzer/profileTraceParser';
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const completeCompatibilityInventories = {
+  recordKinds: Object.keys(TRACE_RECORD_KINDS),
+  actions: Object.keys(TRACE_ACTIONS),
+  subjects: Object.keys(TRACE_SUBJECTS),
+  reasons: Object.keys(TRACE_REASONS),
+};
 
 function line(value: Readonly<Record<string, unknown>>): string {
   return `${JSON.stringify(value)}\n`;
@@ -60,7 +75,96 @@ function stableResult(result: ProfileTraceParseResult): unknown {
   };
 }
 
+function productionCapabilityBytes(): Uint8Array {
+  let encodedCapability: Uint8Array | undefined;
+  const recorder = new CanvasTraceRecorder({
+    producerId: decodeTraceProducerId(1),
+    nowMonotonicMs: () => 7,
+    encodeRecord: (record) => {
+      const bytes = encoder.encode(`${JSON.stringify(record)}\n`);
+      if (record.kind === 'trace-capabilities') encodedCapability = bytes;
+      return bytes;
+    },
+  });
+  recorder.startLight({ sessionId: 'production-capability-session' });
+  if (encodedCapability === undefined) {
+    throw new Error('production recorder did not emit trace capabilities');
+  }
+  return encodedCapability;
+}
+
+function productionCapabilityValue(): Record<string, unknown> {
+  return JSON.parse(decoder.decode(productionCapabilityBytes())) as Record<
+    string,
+    unknown
+  >;
+}
+
 describe('ProfileTraceStreamParser', () => {
+  it('accepts the complete compatibility inventory emitted by the production recorder', () => {
+    const result = parseProfileTrace(productionCapabilityBytes());
+
+    expect(result.issues).toEqual([]);
+    expect(result.records).toHaveLength(1);
+    expect(result.records[0]?.value).toMatchObject({
+      kind: 'trace-capabilities',
+      recordKinds: Object.keys(TRACE_RECORD_KINDS),
+      actions: Object.keys(TRACE_ACTIONS),
+      subjects: Object.keys(TRACE_SUBJECTS),
+      reasons: Object.keys(TRACE_REASONS),
+    });
+  });
+
+  it('rejects every missing or corrupt generated compatibility inventory', () => {
+    for (const field of [
+      'recordKinds',
+      'actions',
+      'subjects',
+      'reasons',
+    ] as const) {
+      const missing = productionCapabilityValue();
+      delete missing[field];
+      expect(parseProfileTrace(line(missing)).issues).toEqual([
+        {
+          kind: 'invalid-capability-inventory',
+          lineNumber: 1,
+          message:
+            'trace-capabilities must declare each generated compatibility inventory exactly once',
+          sessionId: 'production-capability-session',
+          producerRef: { producerId: 1, producerSeq: 1 },
+        },
+      ]);
+
+      const corrupt = productionCapabilityValue();
+      corrupt[field] = [
+        'not-a-generated-entry',
+        ...(corrupt[field] as readonly string[]).slice(1),
+      ];
+      expect(parseProfileTrace(line(corrupt)).issues).toEqual([
+        {
+          kind: 'invalid-capability-inventory',
+          lineNumber: 1,
+          message:
+            'trace-capabilities must declare each generated compatibility inventory exactly once',
+          sessionId: 'production-capability-session',
+          producerRef: { producerId: 1, producerSeq: 1 },
+        },
+      ]);
+    }
+
+    const corruptDeclaration = productionCapabilityValue();
+    corruptDeclaration.sequenceBase = 0;
+    expect(parseProfileTrace(line(corruptDeclaration)).issues).toEqual([
+      {
+        kind: 'invalid-capability-declaration',
+        lineNumber: 1,
+        message: 'trace-capabilities has an invalid producer sequence base',
+        sessionId: 'production-capability-session',
+        producerRef: { producerId: 1, producerSeq: 1 },
+      },
+    ]);
+  });
+
   it('is invariant at every byte boundary, including inside Unicode', () => {
     const input = `${line(
       v2(1, 1, {
@@ -371,7 +475,7 @@ describe('ProfileTraceStreamParser', () => {
 
     const result = parseProfileTrace(values.map(line).join(''));
     const invalidIssues = result.issues.filter(
-      (issue) => issue.kind === 'invalid-record-shape',
+      (issue) => issue.kind === 'invalid-version-declaration',
     );
     const capabilities = new Map(
       result.capabilities.map((capability) => [
@@ -458,6 +562,7 @@ describe('ProfileTraceStreamParser', () => {
         priority: 'health',
         subject: 'session',
         sequenceBase,
+        ...completeCompatibilityInventories,
       });
     const sequenceIssues = (input: string) =>
       parseProfileTrace(input).issues.filter((issue) =>
@@ -498,12 +603,14 @@ describe('ProfileTraceStreamParser', () => {
           priority: 'health',
           subject: 'session',
           sequenceBase: 81,
+          ...completeCompatibilityInventories,
         }),
         v2(2, 82, {
           kind: 'trace-capabilities',
           priority: 'health',
           subject: 'session',
           sequenceBase: 80,
+          ...completeCompatibilityInventories,
         }),
       ]
         .map(line)
@@ -669,7 +776,12 @@ describe('ProfileTraceStreamParser', () => {
   it('keeps all six capability states distinct with deterministic precedence', () => {
     const result = parseProfileTrace(
       [
-        v2(1, 1, { kind: 'trace-capabilities', subject: 'session' }),
+        v2(1, 1, {
+          kind: 'trace-capabilities',
+          subject: 'session',
+          sequenceBase: 1,
+          ...completeCompatibilityInventories,
+        }),
         v2(1, 2, {
           kind: 'profiler-health',
           subject: 'profiler',
@@ -794,6 +906,34 @@ describe('ProfileTraceStreamParser', () => {
 });
 
 describe('profile trace parser properties', () => {
+  it('accepts every ordering of each complete generated compatibility inventory', () => {
+    const permutation = (values: readonly string[]) =>
+      fc.shuffledSubarray([...values], {
+        minLength: values.length,
+        maxLength: values.length,
+      });
+    fc.assert(
+      fc.property(
+        permutation(Object.keys(TRACE_RECORD_KINDS)),
+        permutation(Object.keys(TRACE_ACTIONS)),
+        permutation(Object.keys(TRACE_SUBJECTS)),
+        permutation(Object.keys(TRACE_REASONS)),
+        (recordKinds, actions, subjects, reasons) => {
+          const capability = productionCapabilityValue();
+          Object.assign(capability, {
+            recordKinds,
+            actions,
+            subjects,
+            reasons,
+          });
+
+          expect(parseProfileTrace(line(capability)).issues).toEqual([]);
+        },
+      ),
+      { numRuns: 50 },
+    );
+  });
+
   it('matches an independent producer-gap model under arbitrary chunking', () => {
     const sequences = fc.uniqueArray(fc.integer({ min: 1, max: 12 }), {
       maxLength: 7,

@@ -2,11 +2,8 @@ import { readFileSync } from 'node:fs';
 import {
   qualifyCapture,
   parseProfileTrace,
-  TRACE_LOSS_SOURCES,
   TRACE_PROBES,
   type ProbeQualification,
-  type ProfileTraceParseIssue,
-  type QualifiedLossSource,
 } from '../packages/renderer/src/render-core/trace';
 
 const commandArguments = process.argv.slice(2);
@@ -22,7 +19,7 @@ if (
   fail(
     64,
     'usage',
-    'Usage: pnpm profiler:qualify -- <file> [--require-absolute]',
+    'Usage: pnpm --silent profiler:qualify -- <file> [--require-absolute]',
   );
 }
 
@@ -45,62 +42,6 @@ const unavailableProbes = Object.entries(TRACE_PROBES).flatMap(
   },
 );
 
-const brokenReferences = countIssues(parsed.issues, 'broken-cause-ref');
-const provenPrefixGaps = parsed.issues.filter(
-  (issue) =>
-    issue.kind === 'sequence-gap' && issue.sequenceGapKind === 'proven-prefix',
-).length;
-const interiorSequenceGaps = parsed.issues.filter(
-  (issue) =>
-    issue.kind === 'sequence-gap' && issue.sequenceGapKind === 'interior',
-).length;
-const unclassifiedSequenceGaps =
-  countIssues(parsed.issues, 'sequence-gap') -
-  provenPrefixGaps -
-  interiorSequenceGaps;
-const malformedRecords = parsed.issues.filter((issue) =>
-  ['malformed-line', 'invalid-record-shape', 'oversized-line'].includes(
-    issue.kind,
-  ),
-).length;
-const interruptedRecords = countIssues(parsed.issues, 'interrupted-session');
-const countedIssueKinds = new Set<ProfileTraceParseIssue['kind']>([
-  'broken-cause-ref',
-  'sequence-gap',
-  'malformed-line',
-  'invalid-record-shape',
-  'oversized-line',
-  'interrupted-session',
-]);
-const otherStructuralIssues =
-  parsed.issues.filter((issue) => !countedIssueKinds.has(issue.kind)).length +
-  unclassifiedSequenceGaps;
-const lossesBySource = new Map(
-  qualification.losses.map((loss) => [loss.source, loss]),
-);
-const unreportedLossesBySource = Object.fromEntries(
-  Object.keys(TRACE_LOSS_SOURCES).map((source) => [
-    source,
-    lossesBySource.get(source as QualifiedLossSource['source'])?.unreported ??
-      null,
-  ]),
-);
-const failedGates = [
-  ...(malformedRecords + interruptedRecords > 0 ? ['complete-records'] : []),
-  ...(brokenReferences > 0 ? ['causal-references'] : []),
-  ...(provenPrefixGaps + interiorSequenceGaps + otherStructuralIssues > 0
-    ? ['producer-sequences-and-compatibility']
-    : []),
-  ...(Object.values(unreportedLossesBySource).some((value) => value === null)
-    ? ['loss-inventory']
-    : []),
-  ...(Object.values(unreportedLossesBySource).some(
-    (value) => value !== null && value > 0,
-  )
-    ? ['unreported-loss']
-    : []),
-];
-
 const report = {
   formatVersion: 1,
   qualification: {
@@ -111,34 +52,15 @@ const report = {
     unavailableProbeCount: unavailableProbes.length,
     unavailableProbes,
   },
-  integrity: {
-    passed: failedGates.length === 0,
-    recordCount: parsed.records.length,
-    analysisRecordCount: parsed.analysisRecords.length,
-    unexplainedBrokenReferences: brokenReferences,
-    interiorSequenceGaps,
-    provenPrefixGaps,
-    malformedRecords,
-    interruptedRecords,
-    otherStructuralIssues,
-    unreportedLossesBySource,
-    failedGates,
-  },
+  integrity: qualification.structuralGate,
 };
 
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 if (
-  failedGates.length > 0 ||
+  !qualification.structuralGate.passed ||
   (requireAbsolute && !qualification.absoluteLatencyEligible)
 ) {
   process.exitCode = 2;
-}
-
-function countIssues(
-  issues: readonly ProfileTraceParseIssue[],
-  kind: ProfileTraceParseIssue['kind'],
-): number {
-  return issues.filter((issue) => issue.kind === kind).length;
 }
 
 function probeReport(probe: ProbeQualification) {

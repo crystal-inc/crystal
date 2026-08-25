@@ -68,6 +68,32 @@ export interface QualifiedLossSource {
   readonly unreported: number;
 }
 
+export type CaptureStructuralGateId =
+  | 'session-evidence'
+  | 'trace-compatibility'
+  | 'capability-declarations'
+  | 'complete-records'
+  | 'causal-references'
+  | 'producer-sequences'
+  | 'loss-inventory'
+  | 'unreported-loss';
+
+export interface CaptureStructuralGate {
+  readonly passed: boolean;
+  readonly recordCount: number;
+  readonly analysisRecordCount: number;
+  readonly unexplainedBrokenReferences: number;
+  readonly interiorSequenceGaps: number;
+  readonly provenPrefixGaps: number;
+  readonly malformedRecords: number;
+  readonly interruptedRecords: number;
+  readonly otherStructuralIssues: number;
+  readonly unreportedLossesBySource: Readonly<
+    Record<TraceLossSource, number | null>
+  >;
+  readonly failedGates: readonly CaptureStructuralGateId[];
+}
+
 export interface CaptureQualification {
   readonly status: CaptureQualificationStatus;
   readonly absoluteLatencyEligible: boolean;
@@ -76,6 +102,7 @@ export interface CaptureQualification {
   readonly probes: ReadonlyMap<TraceProbeId, ProbeQualification>;
   readonly clocks: readonly ClockQualification[];
   readonly losses: readonly QualifiedLossSource[];
+  readonly structuralGate: CaptureStructuralGate;
 }
 
 type QualificationSeverity = CaptureQualificationReason['severity'];
@@ -104,6 +131,9 @@ const REQUIRED_ABSOLUTE_CLOCKS = new Set<number>([
 const TRACE_CORRUPTION_ISSUES = new Set([
   'malformed-line',
   'invalid-record-shape',
+  'invalid-capability-inventory',
+  'invalid-capability-declaration',
+  'invalid-version-declaration',
   'interrupted-session',
   'oversized-line',
   'unknown-site-id',
@@ -302,20 +332,45 @@ function probeQualifications(
   qualification: Record<string, unknown> | undefined,
   reasons: Map<string, MutableReason>,
   lineNumber?: number,
-): ReadonlyMap<TraceProbeId, ProbeQualification> {
-  const enabled = new Set<number>(
-    Array.isArray(qualification?.enabledProbes)
-      ? qualification.enabledProbes.filter((value) =>
-          Object.values(TRACE_PROBES).includes(value as never),
-        )
-      : [],
-  );
+): {
+  readonly values: ReadonlyMap<TraceProbeId, ProbeQualification>;
+  readonly declarationsCorrupt: boolean;
+} {
+  let declarationsCorrupt = false;
+  const enabled = new Set<number>();
+  if (qualification?.enabledProbes !== undefined) {
+    if (!Array.isArray(qualification.enabledProbes)) {
+      declarationsCorrupt = true;
+    } else {
+      for (const probeId of qualification.enabledProbes) {
+        if (
+          !Object.values(TRACE_PROBES).includes(probeId as never) ||
+          enabled.has(probeId as number)
+        ) {
+          declarationsCorrupt = true;
+          continue;
+        }
+        enabled.add(probeId as number);
+      }
+    }
+  }
   const advertised = new Map<number, ProbeQualification>();
-  if (Array.isArray(qualification?.probes)) {
+  if (
+    qualification?.probes !== undefined &&
+    !Array.isArray(qualification.probes)
+  ) {
+    declarationsCorrupt = true;
+  } else if (Array.isArray(qualification?.probes)) {
     for (const raw of qualification.probes) {
-      if (!isObject(raw)) continue;
+      if (!isObject(raw)) {
+        declarationsCorrupt = true;
+        continue;
+      }
       const probeId = raw.probeId;
-      if (!Object.values(TRACE_PROBES).includes(probeId as never)) continue;
+      if (!Object.values(TRACE_PROBES).includes(probeId as never)) {
+        declarationsCorrupt = true;
+        continue;
+      }
       const required = REQUIRED_ABSOLUTE_PROBES.has(probeId as number);
       const state: ProbeQualificationState =
         raw.state === 'supported' ||
@@ -323,6 +378,9 @@ function probeQualifications(
         raw.state === 'unknown'
           ? raw.state
           : 'corrupt';
+      if (state === 'corrupt' || typeof raw.trusted !== 'boolean') {
+        declarationsCorrupt = true;
+      }
       const candidate = Object.freeze({
         probeId: probeId as TraceProbeId,
         state,
@@ -336,6 +394,7 @@ function probeQualifications(
         (previous.state !== candidate.state ||
           previous.trusted !== candidate.trusted)
       ) {
+        declarationsCorrupt = true;
         advertised.set(
           probeId as number,
           Object.freeze({ ...candidate, state: 'corrupt', trusted: false }),
@@ -402,26 +461,60 @@ function probeQualifications(
       );
     }
   }
-  return result;
+  if (declarationsCorrupt) {
+    addReason(
+      reasons,
+      'probe.corrupt',
+      'disqualified',
+      'Probe capability records conflict or are malformed.',
+      lineNumber,
+    );
+  }
+  return Object.freeze({
+    values: result,
+    declarationsCorrupt,
+  });
 }
 
 function clockQualifications(
   qualification: Record<string, unknown> | undefined,
   reasons: Map<string, MutableReason>,
   lineNumber?: number,
-): readonly ClockQualification[] {
+): {
+  readonly values: readonly ClockQualification[];
+  readonly declarationsCorrupt: boolean;
+} {
+  let declarationsCorrupt = false;
   const advertised = new Map<number, ClockQualification>();
-  if (Array.isArray(qualification?.clocks)) {
+  if (
+    qualification?.clocks !== undefined &&
+    !Array.isArray(qualification.clocks)
+  ) {
+    declarationsCorrupt = true;
+  } else if (Array.isArray(qualification?.clocks)) {
     for (const raw of qualification.clocks) {
-      if (!isObject(raw)) continue;
+      if (!isObject(raw)) {
+        declarationsCorrupt = true;
+        continue;
+      }
       const clockId = raw.clockId;
-      if (!Object.values(TRACE_CLOCKS).includes(clockId as never)) continue;
+      if (!Object.values(TRACE_CLOCKS).includes(clockId as never)) {
+        declarationsCorrupt = true;
+        continue;
+      }
       const state: ProbeQualificationState =
         raw.state === 'supported' ||
         raw.state === 'unsupported' ||
         raw.state === 'unknown'
           ? raw.state
           : 'corrupt';
+      if (
+        state === 'corrupt' ||
+        typeof raw.trusted !== 'boolean' ||
+        typeof raw.synchronized !== 'boolean'
+      ) {
+        declarationsCorrupt = true;
+      }
       const candidate = Object.freeze({
         clockId: clockId as TraceClockId,
         state,
@@ -429,12 +522,15 @@ function clockQualifications(
         synchronized: raw.synchronized === true,
       });
       const previous = advertised.get(clockId as number);
+      const conflicts =
+        previous !== undefined &&
+        (previous.state !== candidate.state ||
+          previous.trusted !== candidate.trusted ||
+          previous.synchronized !== candidate.synchronized);
+      if (conflicts) declarationsCorrupt = true;
       advertised.set(
         clockId as number,
-        previous !== undefined &&
-          (previous.state !== candidate.state ||
-            previous.trusted !== candidate.trusted ||
-            previous.synchronized !== candidate.synchronized)
+        conflicts
           ? Object.freeze({ ...candidate, state: 'corrupt', trusted: false })
           : candidate,
       );
@@ -486,16 +582,36 @@ function clockQualifications(
       );
     }
   }
-  return Object.freeze(clocks);
+  if (declarationsCorrupt) {
+    addReason(
+      reasons,
+      'clock.corrupt',
+      'disqualified',
+      'Clock capability records conflict or are malformed.',
+      lineNumber,
+    );
+  }
+  return Object.freeze({
+    values: Object.freeze(clocks),
+    declarationsCorrupt,
+  });
+}
+
+interface QualifiedLossesResult {
+  readonly values: readonly QualifiedLossSource[];
+  readonly inventoryValid: boolean;
+  readonly hasUnreported: boolean;
 }
 
 function qualifiedLosses(
   result: ProfileTraceParseResult,
   reasons: Map<string, MutableReason>,
   sessionId: string | undefined,
-): readonly QualifiedLossSource[] {
+): QualifiedLossesResult {
   const bySource = new Map<TraceLossSource, QualifiedLossSource>();
   let terminalInventoryCount = 0;
+  let inventoryValid = true;
+  let hasUnreported = false;
   for (const record of result.analysisRecords) {
     if (
       record.sessionId !== sessionId ||
@@ -505,6 +621,7 @@ function qualifiedLosses(
       continue;
     terminalInventoryCount += 1;
     if (terminalInventoryCount > 1) {
+      inventoryValid = false;
       addReason(
         reasons,
         'loss.corrupt',
@@ -519,6 +636,7 @@ function qualifiedLosses(
         typeof raw.source !== 'string' ||
         !Object.hasOwn(TRACE_LOSS_SOURCES, raw.source)
       ) {
+        inventoryValid = false;
         addReason(
           reasons,
           'loss.corrupt',
@@ -531,6 +649,7 @@ function qualifiedLosses(
       const count = safeCount(raw.count);
       const reported = safeCount(raw.reported);
       if (count === null || reported === null || reported > count) {
+        inventoryValid = false;
         addReason(
           reasons,
           'loss.corrupt',
@@ -542,6 +661,7 @@ function qualifiedLosses(
       }
       const source = raw.source as TraceLossSource;
       if (bySource.has(source)) {
+        inventoryValid = false;
         addReason(
           reasons,
           'loss.corrupt',
@@ -568,6 +688,7 @@ function qualifiedLosses(
         );
       }
       if (count > reported) {
+        hasUnreported = true;
         addReason(
           reasons,
           'loss.unreported',
@@ -579,6 +700,7 @@ function qualifiedLosses(
     }
   }
   if (terminalInventoryCount === 0) {
+    inventoryValid = false;
     addReason(
       reasons,
       'loss.inventory-missing',
@@ -590,6 +712,7 @@ function qualifiedLosses(
       Object.keys(TRACE_LOSS_SOURCES) as TraceLossSource[]
     ).filter((source) => !bySource.has(source));
     if (missingSources.length > 0) {
+      inventoryValid = false;
       addReason(
         reasons,
         'loss.source-missing',
@@ -598,12 +721,113 @@ function qualifiedLosses(
       );
     }
   }
-  return Object.freeze(
-    (Object.keys(TRACE_LOSS_SOURCES) as TraceLossSource[]).flatMap((source) => {
-      const loss = bySource.get(source);
-      return loss === undefined ? [] : [Object.freeze(loss)];
-    }),
+  return Object.freeze({
+    values: Object.freeze(
+      (Object.keys(TRACE_LOSS_SOURCES) as TraceLossSource[]).flatMap(
+        (source) => {
+          const loss = bySource.get(source);
+          return loss === undefined ? [] : [Object.freeze(loss)];
+        },
+      ),
+    ),
+    inventoryValid,
+    hasUnreported,
+  });
+}
+
+function captureStructuralGate(
+  result: ProfileTraceParseResult,
+  sessionId: string | undefined,
+  sessionEvidenceValid: boolean,
+  capabilityDeclarationsValid: boolean,
+  losses: QualifiedLossesResult,
+): CaptureStructuralGate {
+  const relevantIssues = result.issues.filter(
+    (issue) =>
+      sessionId === undefined ||
+      issue.sessionId === undefined ||
+      issue.sessionId === sessionId,
   );
+  const count = (
+    ...kinds: readonly (typeof relevantIssues)[number]['kind'][]
+  ) => relevantIssues.filter((issue) => kinds.includes(issue.kind)).length;
+  const unexplainedBrokenReferences = count('broken-cause-ref');
+  const provenPrefixGaps = relevantIssues.filter(
+    (issue) =>
+      issue.kind === 'sequence-gap' &&
+      issue.sequenceGapKind === 'proven-prefix',
+  ).length;
+  const interiorSequenceGaps = relevantIssues.filter(
+    (issue) =>
+      issue.kind === 'sequence-gap' && issue.sequenceGapKind === 'interior',
+  ).length;
+  const unclassifiedSequenceGaps =
+    count('sequence-gap') - provenPrefixGaps - interiorSequenceGaps;
+  const otherSequenceIssues = count(
+    'sequence-duplicate',
+    'sequence-regression',
+    'capability-conflict',
+  );
+  const compatibilityIssues = count(
+    'invalid-capability-inventory',
+    'invalid-capability-declaration',
+    'invalid-version-declaration',
+    'unsupported-json-version',
+    'unsupported-binary-version',
+    'unknown-site-id',
+  );
+  const malformedRecords = count(
+    'malformed-line',
+    'invalid-record-shape',
+    'oversized-line',
+  );
+  const interruptedRecords = count('interrupted-session');
+  const bySource = new Map(losses.values.map((loss) => [loss.source, loss]));
+  const unreportedLossesBySource = Object.freeze(
+    Object.fromEntries(
+      (Object.keys(TRACE_LOSS_SOURCES) as TraceLossSource[]).map((source) => [
+        source,
+        bySource.get(source)?.unreported ?? null,
+      ]),
+    ) as Record<TraceLossSource, number | null>,
+  );
+  const failedGates: CaptureStructuralGateId[] = [];
+  if (!sessionEvidenceValid) failedGates.push('session-evidence');
+  if (compatibilityIssues > 0) failedGates.push('trace-compatibility');
+  if (!capabilityDeclarationsValid) {
+    failedGates.push('capability-declarations');
+  }
+  if (malformedRecords + interruptedRecords > 0) {
+    failedGates.push('complete-records');
+  }
+  if (unexplainedBrokenReferences > 0) {
+    failedGates.push('causal-references');
+  }
+  if (
+    provenPrefixGaps +
+      interiorSequenceGaps +
+      unclassifiedSequenceGaps +
+      otherSequenceIssues >
+    0
+  ) {
+    failedGates.push('producer-sequences');
+  }
+  if (!losses.inventoryValid) failedGates.push('loss-inventory');
+  if (losses.hasUnreported) failedGates.push('unreported-loss');
+  return Object.freeze({
+    passed: failedGates.length === 0,
+    recordCount: result.records.length,
+    analysisRecordCount: result.analysisRecords.length,
+    unexplainedBrokenReferences,
+    interiorSequenceGaps,
+    provenPrefixGaps,
+    malformedRecords,
+    interruptedRecords,
+    otherStructuralIssues:
+      compatibilityIssues + otherSequenceIssues + unclassifiedSequenceGaps,
+    unreportedLossesBySource,
+    failedGates: Object.freeze(failedGates),
+  });
 }
 
 export function qualifyCapture(
@@ -695,17 +919,24 @@ export function qualifyCapture(
     reasons,
     start?.lineNumber,
   );
-  const probes = probeQualifications(
+  const probeResult = probeQualifications(
     mergedQualification,
     reasons,
     start?.lineNumber,
   );
-  const clocks = clockQualifications(
+  const clockResult = clockQualifications(
     mergedQualification,
     reasons,
     start?.lineNumber,
   );
-  const losses = qualifiedLosses(result, reasons, start?.sessionId);
+  const lossResult = qualifiedLosses(result, reasons, start?.sessionId);
+  const structuralGate = captureStructuralGate(
+    result,
+    start?.sessionId,
+    starts.length === 1 && rawQualification !== undefined,
+    !probeResult.declarationsCorrupt && !clockResult.declarationsCorrupt,
+    lossResult,
+  );
   const frozenReasons = Object.freeze(
     [...reasons.values()].map((reason) =>
       Object.freeze({
@@ -726,9 +957,10 @@ export function qualifyCapture(
     absoluteLatencyEligible: status === 'qualified',
     reasons: frozenReasons,
     environment,
-    probes,
-    clocks,
-    losses,
+    probes: probeResult.values,
+    clocks: clockResult.values,
+    losses: lossResult.values,
+    structuralGate,
   });
 }
 
