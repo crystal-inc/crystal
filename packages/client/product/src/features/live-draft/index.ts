@@ -44,8 +44,17 @@ export {
   type LiveDraftDependenciesV1,
   type LiveDraftProjectedRevisionV1,
   type LiveDraftRunV1,
+  type LiveDraftSchedulingStateV1,
   type LiveDraftStateV1,
 } from './liveDraftRun';
+export { type LiveDraftMetricsSnapshotV1 } from './liveDraftMetrics';
+export {
+  createDraftRunIngress,
+  DraftRunIngressError,
+  reduceDraftTimeline,
+  type DraftRunEventV1,
+  type DraftTimelineItemV1,
+} from './draftRunTimeline';
 export { resolveDraftPage } from './resolveDraftPage';
 export { slotColumnPlacement } from './slotPlacement';
 export { useLiveDraft } from './useLiveDraft';

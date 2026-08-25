@@ -250,6 +250,9 @@ describe('descriptor-backed live draft vertical', () => {
         return {
           kind: 'candidate-revision' as const,
           runId: 'run-1',
+          seq: index + 2,
+          itemId: `run-1:candidate-1:revision:${index + 1}`,
+          provenance: 'model' as const,
           candidateId: 'candidate-1',
           revision: index + 1,
           baseRevision: index === 0 ? null : index,
@@ -259,9 +262,9 @@ describe('descriptor-backed live draft vertical', () => {
           diagnostics: [],
         };
       });
-      expect(new Set(revisions.map(({ revisionDigest }) => revisionDigest)).size).toBe(
-        3,
-      );
+      expect(
+        new Set(revisions.map(({ revisionDigest }) => revisionDigest)).size,
+      ).toBe(3);
       const finalRevision = revisions.at(-1)!;
       const revisionContinues = revisions.map(() => {
         let release!: () => void;
@@ -275,6 +278,10 @@ describe('descriptor-backed live draft vertical', () => {
           (async function* () {
             yield {
               kind: 'planned',
+              runId: 'run-1',
+              seq: 1,
+              itemId: 'run-1:plan',
+              provenance: 'host',
               sections: [{ id: 'section-1', intent: 'One complete section' }],
             };
             for (const [index, revision] of revisions.entries()) {
@@ -284,6 +291,9 @@ describe('descriptor-backed live draft vertical', () => {
             yield {
               kind: 'candidate-ready',
               runId: finalRevision.runId,
+              seq: 5,
+              itemId: 'run-1:terminal',
+              provenance: 'host',
               candidateId: 'candidate-1',
               revision: finalRevision.revision,
               revisionDigest: finalRevision.revisionDigest,

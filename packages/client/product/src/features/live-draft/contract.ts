@@ -2,14 +2,29 @@ import { eventIterator, oc } from '@orpc/contract';
 import { FrontierDraftProjectionEventSchema } from '@repo/api-contracts';
 import { z } from 'zod';
 
-export type CandidateRevisionV1 = Readonly<{
-  kind: 'candidate-revision';
+export type DraftRunEventEnvelopeV1<
+  Provenance extends 'model' | 'host' = 'model' | 'host',
+> = Readonly<{
   runId: string;
+  seq: number;
+  itemId: string;
+  provenance: Provenance;
+}>;
+
+type DraftRunEventV1<
+  Provenance extends 'model' | 'host',
+  Payload extends object,
+> = DraftRunEventEnvelopeV1<Provenance> & Readonly<Payload>;
+
+export type CandidateRevisionV1 = DraftRunEventV1<'model', {
+  kind: 'candidate-revision';
   candidateId: string;
   revision: number;
   baseRevision: number | null;
   sourceHash: string;
   revisionDigest: string;
+  plannedSectionCount?: number;
+  sectionPreviews?: readonly CandidateSectionPreviewV1[];
   rootIds: readonly string[];
   operations: unknown;
   snapshot: unknown;
@@ -17,9 +32,17 @@ export type CandidateRevisionV1 = Readonly<{
   diagnostics: unknown;
 }>;
 
-export type CandidateReadyV1 = Readonly<{
+export type CandidateSectionPreviewV1 = Readonly<{
+  sectionId: string;
+  ordinal: number;
+  attemptId: string;
+  fragmentHash: string;
+  rootNodeId: string;
+  sectionComplete: boolean;
+}>;
+
+export type CandidateReadyV1 = DraftRunEventV1<'host', {
   kind: 'candidate-ready';
-  runId: string;
   candidateId: string;
   revision: number;
   revisionDigest: string;
@@ -34,13 +57,46 @@ export type CandidateReadyV1 = Readonly<{
  * gives for its stageless `unavailable`.
  */
 export type DraftViewEventV1 =
-  | Readonly<{
+  | DraftRunEventV1<'host', {
       kind: 'planned';
       sections: readonly Readonly<{ id: string; intent: string }>[];
     }>
-  | Readonly<{ kind: 'section-complete'; sectionId: string }>
+  | DraftRunEventV1<'host', {
+      kind: 'section-complete';
+      sectionId: string;
+    }>
+  | DraftRunEventV1<'model', {
+      kind: 'model-message';
+      contentKind: 'assistant-text';
+      messageId: string;
+      phase: 'delta' | 'complete';
+      text: string;
+      sectionId?: string;
+      attemptId?: string;
+    }>
+  | DraftRunEventV1<'host', {
+      kind: 'activity';
+      activityId: string;
+      phase: 'started' | 'completed';
+      label: string;
+      sectionId?: string;
+      attemptId?: string;
+    }>
+  | DraftRunEventV1<'host', {
+      kind: 'model-output-ended';
+    }>
   | CandidateRevisionV1
   | CandidateReadyV1
+  | DraftRunEventV1<'host', {
+      kind: 'failed' | 'cancelled';
+    }>
+  | DraftRunEventV1<'host', {
+      kind: 'partial';
+      droppedSectionIds: readonly string[];
+    }>
+  | DraftRunEventV1<'model' | 'host', {
+      kind: 'unsupported';
+    }>
   | Readonly<{ kind: 'failed' }>;
 
 /**

@@ -1,10 +1,5 @@
 import { useState } from 'react';
-import {
-  cleanup,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
@@ -156,6 +151,152 @@ describe('AiChatSpace', () => {
     expect(onSubmitConversationPrompt).toHaveBeenCalledWith('A pricing page');
   });
 
+  it('coexists with native run and progressive draft lanes without duplicating prompt ownership', async () => {
+    const user = userEvent.setup();
+    const onSubmitConversationPrompt = vi.fn(() => true);
+    const view = await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        draft={{
+          state: { kind: 'idle' },
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'One durable canvas prompt',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
+    expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
+      'One durable canvas prompt',
+    );
+
+    view.rerender(
+      <AiChatSpace
+        task={{
+          ...INITIAL_TASK,
+          messages: [
+            {
+              id: 'durable-canvas-prompt',
+              turnId: 'turn-integrated',
+              role: 'user',
+              content: 'One durable canvas prompt',
+            },
+          ],
+        }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-integrated',
+              rootNodeId: 'root-integrated',
+              diagnostics: [],
+              nodes: {
+                'root-integrated': {
+                  id: 'root-integrated',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [
+                    {
+                      kind: 'message',
+                      id: 'native-prompt-echo',
+                      role: 'user',
+                      content: 'One durable canvas prompt',
+                    },
+                    {
+                      kind: 'message',
+                      id: 'native-root-delta',
+                      role: 'assistant',
+                      content: 'I delegated the canvas work.',
+                    },
+                    {
+                      kind: 'delegation',
+                      id: 'native-delegation',
+                      childNodeIds: ['canvas-child'],
+                      label: 'Delegated work',
+                      status: 'in-progress',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'native-prompt-echo': 'turn-integrated',
+                    'native-root-delta': 'turn-integrated',
+                    'native-delegation': 'turn-integrated',
+                  },
+                },
+                'canvas-child': {
+                  id: 'canvas-child',
+                  parentId: 'root-integrated',
+                  label: 'Canvas child',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: true },
+                  transcript: [],
+                  transcriptTurnIdByItemId: {},
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
+        draft={{
+          state: {
+            kind: 'drafting',
+            slots: [
+              { sectionId: 'hero', intent: 'Hero', complete: true },
+              { sectionId: 'pricing', intent: 'Pricing', complete: false },
+            ],
+            timeline: [
+              {
+                itemId: 'draft-message',
+                seq: 1,
+                kind: 'message',
+                provenance: 'model',
+                status: 'active',
+                text: 'Building the next canvas revision',
+              },
+              {
+                itemId: 'draft-activity',
+                seq: 2,
+                kind: 'activity',
+                provenance: 'host',
+                status: 'active',
+                text: 'Validating the draft',
+              },
+            ],
+          },
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    const transcript = screen.getByRole('log', { name: 'Conversation' });
+    expect(
+      within(transcript).getAllByText('One durable canvas prompt'),
+    ).toHaveLength(1);
+    expect(
+      within(transcript).getByText('I delegated the canvas work.'),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Open Canvas child' }),
+    ).toBeTruthy();
+    expect(screen.getByText('Building the next canvas revision')).toBeTruthy();
+    expect(screen.getByText(/Validating the draft/)).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Planned sections' })).toBeTruthy();
+  });
+
   it('submits a text-chat prompt through the same durable owner', async () => {
     const user = userEvent.setup();
     const onSubmitConversationPrompt = vi.fn(() => true);
@@ -225,7 +366,7 @@ describe('AiChatSpace', () => {
         onSelectModel={vi.fn()}
         onSubmitConversationPrompt={onSubmitConversationPrompt}
         draft={{
-          state: { kind: 'drafting', slots: [] },
+          state: { kind: 'drafting', slots: [], timeline: [] },
           finish: () => undefined,
           cancel: () => undefined,
         }}
@@ -258,6 +399,7 @@ describe('AiChatSpace', () => {
         { sectionId: 's1', intent: 'Hero', complete: true },
         { sectionId: 's2', intent: 'Pricing table', complete: false },
       ],
+      timeline: [],
     };
     await renderWithDoc(
       <Harness
@@ -494,6 +636,7 @@ describe('AiChatSpace', () => {
         revisionDigest: `sha256:${'1'.repeat(64)}`,
       },
       committing: false,
+      timeline: [],
     };
 
     await renderWithDoc(
@@ -620,8 +763,12 @@ describe('AiChatSpace', () => {
     );
 
     const transcript = screen.getByRole('log', { name: 'Conversation' });
-    expect(within(transcript).getByText('Make the toolbar tighter')).toBeTruthy();
-    expect(within(transcript).getByText('I adjusted the spacing.')).toBeTruthy();
+    expect(
+      within(transcript).getByText('Make the toolbar tighter'),
+    ).toBeTruthy();
+    expect(
+      within(transcript).getByText('I adjusted the spacing.'),
+    ).toBeTruthy();
     expect(
       within(transcript).getByText('I am working on the next turn.'),
     ).toBeTruthy();

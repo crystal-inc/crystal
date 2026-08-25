@@ -8,6 +8,9 @@ function revision(revision: number, baseRevision: number | null) {
   return {
     kind: 'candidate-revision',
     runId: 'run-1',
+    seq: 1,
+    itemId: 'artifact-1',
+    provenance: 'model',
     candidateId: 'candidate-1',
     revision,
     baseRevision,
