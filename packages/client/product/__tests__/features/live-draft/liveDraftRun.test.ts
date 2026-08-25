@@ -698,6 +698,106 @@ describe('useLiveDraft run', () => {
     expect(harness.run.getState()).toMatchObject({ kind: 'ready' });
   });
 
+  it('independently accounts presentation and every ordered canvas revision while projection is delayed', async () => {
+    const harness = await createHarness();
+    const showImplementation = harness.projection.show.getMockImplementation();
+    if (showImplementation === undefined)
+      throw new Error('missing projection double');
+    const pendingProjection =
+      deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
+    harness.projection.show.mockImplementationOnce(
+      () => pendingProjection.promise,
+    );
+    const revisions = [1, 2, 3].map((number) => revision({ revision: number }));
+
+    harness.run.start('a large pricing page', 'claude-sonnet');
+    harness.channel.push(revisions[0]!);
+    harness.channel.push(revisions[1]!);
+    harness.channel.push({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 0,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'delta',
+      text: 'Text remains live.',
+    });
+    harness.channel.push({
+      kind: 'activity',
+      runId: 'run-1',
+      seq: 0,
+      itemId: 'activity-1',
+      provenance: 'host',
+      activityId: 'activity-1',
+      phase: 'started',
+      label: 'Validating',
+    });
+    harness.channel.push(revisions[2]!);
+    harness.channel.push(terminalFrom(revisions[2]!));
+    await settle();
+
+    expect(harness.run.getSchedulingState()).toMatchObject({
+      textActivity: {
+        accepted: 2,
+        queued: 0,
+        processing: 0,
+        visiblyApplied: 2,
+      },
+      canvas: {
+        accepted: 3,
+        queued: 2,
+        processing: 1,
+        visiblyApplied: 0,
+        retained: 3,
+      },
+    });
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'drafting',
+      timeline: expect.arrayContaining([
+        expect.objectContaining({
+          itemId: 'message-1',
+          text: 'Text remains live.',
+        }),
+        expect.objectContaining({ itemId: 'activity-1', text: 'Validating' }),
+      ]),
+    });
+
+    const [firstInput] = harness.projection.show.mock.calls[0]!;
+    pendingProjection.resolve(await showImplementation(firstInput));
+    await expect.poll(() => harness.projection.show.mock.calls.length).toBe(3);
+    expect(
+      harness.projection.show.mock.calls.map(
+        ([input]) => input.revision.revision,
+      ),
+    ).toEqual([1, 2, 3]);
+    await expect.poll(() => harness.run.getState().kind).toBe('ready');
+
+    expect(harness.run.getSchedulingState()).toMatchObject({
+      canvas: {
+        accepted: 3,
+        queued: 0,
+        processing: 0,
+        visiblyApplied: 3,
+        retained: 0,
+      },
+    });
+    expect(harness.run.getMetrics()).toMatchObject({
+      runId: 'run-1',
+      artifactIds: ['cand-1'],
+      lanes: {
+        textActivity: { accepted: 2, visiblyApplied: 2 },
+        canvas: { accepted: 3, visiblyApplied: 3, maxRetained: 3 },
+      },
+      previewFrequency: { count: 3 },
+      terminalReconcileMismatch: false,
+    });
+    expect(JSON.stringify(harness.run.getMetrics())).not.toContain(
+      'a large pricing page',
+    );
+  });
+
   it('treats provider message completion as non-terminal until exact canvas readiness', async () => {
     const harness = await createHarness();
     const projected = revision({ revision: 1 });
@@ -795,11 +895,7 @@ describe('useLiveDraft run', () => {
     await settle();
 
     expect(harness.run.getState()).toEqual(
-      drafting([
-        slot('s1', 'Hero'),
-        slot('s2', 'Plans'),
-        slot('s3', 'Footer'),
-      ]),
+      drafting([slot('s1', 'Hero'), slot('s2', 'Plans'), slot('s3', 'Footer')]),
     );
     expect(harness.localScene.size().ghosts).toBe(0);
 
@@ -1429,6 +1525,17 @@ describe('useLiveDraft run', () => {
     expect(clear).toHaveBeenCalledOnce();
     expect(harness.focusBounds).not.toHaveBeenCalled();
     expect(harness.run.getState()).toEqual({ kind: 'idle' });
+    expect(harness.run.getSchedulingState()).toMatchObject({
+      canvas: {
+        accepted: 2,
+        queued: 0,
+        processing: 0,
+        visiblyApplied: 0,
+        discarded: 2,
+        retained: 0,
+        state: 'closed',
+      },
+    });
   });
 
   it('ignores a queued projection that resolves after terminal failure', async () => {

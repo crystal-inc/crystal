@@ -44,8 +44,10 @@ export {
   type LiveDraftDependenciesV1,
   type LiveDraftProjectedRevisionV1,
   type LiveDraftRunV1,
+  type LiveDraftSchedulingStateV1,
   type LiveDraftStateV1,
 } from './liveDraftRun';
+export { type LiveDraftMetricsSnapshotV1 } from './liveDraftMetrics';
 export {
   createDraftRunIngress,
   DraftRunIngressError,

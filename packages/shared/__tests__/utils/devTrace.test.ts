@@ -32,6 +32,7 @@ describe('devTrace', () => {
       'current-doc',
       'delta-serializer',
       'interaction',
+      'live-draft',
       'live-edit',
       'local-scene',
       'mutation-context',

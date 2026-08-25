@@ -38,8 +38,19 @@ import {
   DraftRunIngressError,
   reduceDraftTimeline,
   type DraftRunIngressV1,
+  type DraftRunEventV1,
   type DraftTimelineItemV1,
 } from './draftRunTimeline';
+import {
+  createDraftWorkLane,
+  type DraftWorkLaneStateV1,
+  type DraftWorkLaneV1,
+  type DraftWorkOutcome,
+} from './draftWorkLane';
+import {
+  createLiveDraftMetrics,
+  type LiveDraftMetricsSnapshotV1,
+} from './liveDraftMetrics';
 
 /**
  * ONE draft run: project while the model works, commit only after explicit acceptance.
@@ -133,10 +144,20 @@ export interface LiveDraftDependenciesV1 {
     timeoutMs: number;
     scheduler: CandidateResourceDeadlineSchedulerV1;
   }>;
+  /** Monotonic clock and privacy-safe diagnostic sink. Both are observational only. */
+  readonly now?: () => number;
+  readonly observeMetrics?: (snapshot: LiveDraftMetricsSnapshotV1) => void;
 }
+
+export type LiveDraftSchedulingStateV1 = Readonly<{
+  textActivity: DraftWorkLaneStateV1;
+  canvas: DraftWorkLaneStateV1;
+}>;
 
 export interface LiveDraftRunV1 {
   getState(): LiveDraftStateV1;
+  getSchedulingState(): LiveDraftSchedulingStateV1 | null;
+  getMetrics(): LiveDraftMetricsSnapshotV1 | null;
   subscribe(listener: () => void): () => void;
   start(prompt: string, model: string): boolean;
   finish(): void;
@@ -152,7 +173,11 @@ export interface LiveDraftRunV1 {
  */
 const LIVE_DRAFT_OVERLAY_OWNER: OverlayOwner = Symbol('live-draft-slots');
 
-export const LIVE_DRAFT_LIMITS = { terminalWaitMs: 30_000 } as const;
+export const LIVE_DRAFT_LIMITS = {
+  terminalWaitMs: 30_000,
+  textActivityCapacity: 64,
+  canvasCapacity: 256,
+} as const;
 
 export class LiveDraftTerminalWaitError extends Error {
   readonly code = 'terminal-wait-timeout' as const;
@@ -234,8 +259,23 @@ interface Session {
   >;
   materializedSectionIds: ReadonlySet<string>;
   timeline: readonly DraftTimelineItemV1[];
-  canvasLane: Promise<void>;
+  readonly textActivityLane: DraftWorkLaneV1<PresentationWork>;
+  readonly canvasLane: DraftWorkLaneV1<CanvasWork>;
+  readonly metrics: ReturnType<typeof createLiveDraftMetrics>;
 }
+
+type PresentationWork = Readonly<{
+  session: Session;
+  event: DraftRunEventV1;
+  slots: readonly DraftSlotSpecV1[];
+}>;
+
+type CanvasWork = Readonly<{
+  session: Session;
+  event: CandidateRevisionV1;
+  slots: readonly DraftSlotSpecV1[];
+  planReceived: boolean;
+}>;
 
 /** The union of the projected slot frames, which are the only top-level nodes `buildSlotNodes` emits. */
 function slotColumnBounds(nodes: readonly BaseNode[]): Bounds | null {
@@ -256,6 +296,7 @@ function slotColumnBounds(nodes: readonly BaseNode[]): Bounds | null {
 export function createLiveDraftRun(
   dependencies: LiveDraftDependenciesV1,
 ): LiveDraftRunV1 {
+  const now = dependencies.now ?? (() => performance.now());
   const terminalDeadline = dependencies.terminalDeadline ?? {
     timeoutMs: LIVE_DRAFT_LIMITS.terminalWaitMs,
     scheduler: defaultDeadlineScheduler,
@@ -270,6 +311,8 @@ export function createLiveDraftRun(
   const listeners = new Set<() => void>();
   const settlementWaiters = new Map<Session, Set<() => void>>();
   let active: Session | null = null;
+  let lastScheduling: LiveDraftSchedulingStateV1 | null = null;
+  let lastMetrics: LiveDraftMetricsSnapshotV1 | null = null;
 
   let owned: OwnedLocalScene | null = null;
   let ownedScene: LocalSceneView | null = null;
@@ -294,6 +337,23 @@ export function createLiveDraftRun(
       waiters.add(resolve);
       settlementWaiters.set(session, waiters);
     });
+  };
+
+  const schedulingFor = (session: Session): LiveDraftSchedulingStateV1 =>
+    Object.freeze({
+      textActivity: session.textActivityLane.inspect(),
+      canvas: session.canvasLane.inspect(),
+    });
+
+  const retainDiagnostics = (session: Session): void => {
+    lastScheduling = schedulingFor(session);
+    lastMetrics = session.metrics.snapshot();
+  };
+
+  const closeWork = (session: Session): void => {
+    session.textActivityLane.close();
+    session.canvasLane.close();
+    retainDiagnostics(session);
   };
 
   const publishDrafting = (
@@ -515,6 +575,7 @@ export function createLiveDraftRun(
     if (active !== session) return;
     active = null;
     safeCleanup(() => session.controller.abort());
+    closeWork(session);
     clearProjection(session);
     setState(FAILED);
     settleSession(session);
@@ -524,6 +585,7 @@ export function createLiveDraftRun(
     if (active !== session || session.committing) return false;
     active = null;
     safeCleanup(() => session.controller.abort());
+    closeWork(session);
     clearProjection(session);
     setState(IDLE);
     settleSession(session);
@@ -605,6 +667,7 @@ export function createLiveDraftRun(
     // Only a `dispose` can have replaced the session by now — `cancel` is refused while committing.
     if (active !== session) return;
     active = null;
+    closeWork(session);
     setState(Object.freeze({ kind: 'kept' as const, rootIds }));
     settleSession(session);
     try {
@@ -620,7 +683,7 @@ export function createLiveDraftRun(
     event: CandidateRevisionV1,
     slots: readonly DraftSlotSpecV1[],
     options: Readonly<{ authoritativeFinal?: boolean }> = {},
-  ): Promise<void> => {
+  ): Promise<DraftWorkOutcome> => {
     const authoritativeFinal = options.authoritativeFinal === true;
     if (session.runId === null) session.runId = event.runId;
     if (session.candidateId === null) session.candidateId = event.candidateId;
@@ -633,13 +696,13 @@ export function createLiveDraftRun(
         new LiveDraftRevisionProtocolError('revision-identity-conflict'),
       );
       fail(session);
-      return;
+      return 'discarded';
     }
     const latest = session.latestReceivedRevision;
     if (authoritativeFinal) {
       if (latest !== event) {
         fail(session);
-        return;
+        return 'discarded';
       }
     } else if (latest === null) {
       if (event.revision !== 1 || event.baseRevision !== null) {
@@ -648,20 +711,20 @@ export function createLiveDraftRun(
           new LiveDraftRevisionProtocolError('invalid-revision-lineage'),
         );
         fail(session);
-        return;
+        return 'discarded';
       }
     } else {
-      if (event.revision < latest.revision) return;
+      if (event.revision < latest.revision) return 'discarded';
       if (event.revision === latest.revision) {
         // Revision identity is the idempotency key. A repeated claim cannot replace the owned,
         // validated payload retained from the first event, even if the transport object differs.
-        if (event.revisionDigest === latest.revisionDigest) return;
+        if (event.revisionDigest === latest.revisionDigest) return 'discarded';
         console.warn(
           'Live draft received conflicting revision identity',
           new LiveDraftRevisionProtocolError('revision-identity-conflict'),
         );
         fail(session);
-        return;
+        return 'discarded';
       }
       if (
         event.revision !== latest.revision + 1 ||
@@ -672,7 +735,7 @@ export function createLiveDraftRun(
           new LiveDraftRevisionProtocolError('invalid-revision-lineage'),
         );
         fail(session);
-        return;
+        return 'discarded';
       }
     }
 
@@ -702,7 +765,7 @@ export function createLiveDraftRun(
           );
         }
         fail(session);
-        return;
+        return 'discarded';
       }
       session.latestReceivedRevision = owned;
     }
@@ -719,10 +782,11 @@ export function createLiveDraftRun(
         error,
       );
       fail(session);
-      return;
+      return 'discarded';
     }
 
     let projected: Awaited<ReturnType<DraftProjectionV1['show']>>;
+    const projectionStartedAt = now();
     try {
       projected = await dependencies.projection.show({
         revision: owned,
@@ -733,28 +797,30 @@ export function createLiveDraftRun(
         signal: session.controller.signal,
       });
     } catch (error) {
+      session.metrics.recordPhase('projection', now() - projectionStartedAt);
       if (error instanceof CandidateResourcePreparationError) {
         fail(session);
-        return;
+        return 'discarded';
       }
       if (active === session && !session.controller.signal.aborted) {
         console.warn('Draft revision could not be projected', error);
       }
-      return;
+      return 'discarded';
     }
+    session.metrics.recordPhase('projection', now() - projectionStartedAt);
     if (active !== session || session.controller.signal.aborted) {
       safeCleanup(() => projected.preparedResources.dispose());
-      return;
+      return 'discarded';
     }
     if (session.latestReceivedRevision !== owned) {
       safeCleanup(() => projected.preparedResources.dispose());
-      return;
+      return 'discarded';
     }
 
     if (!projected.lease.isValid() || !currentTargetMatches(projected.target)) {
       safeCleanup(() => projected.preparedResources.dispose());
       invalidateProjectionTarget(session);
-      return;
+      return 'discarded';
     }
     let installed: DraftInstalledProjection | null = null;
     let invalidatedDuringSubscribe = false;
@@ -773,7 +839,7 @@ export function createLiveDraftRun(
     } catch {
       safeCleanup(() => projected.preparedResources.dispose());
       invalidateProjectionTarget(session);
-      return;
+      return 'discarded';
     }
     installed = Object.freeze({
       revision: owned,
@@ -794,7 +860,7 @@ export function createLiveDraftRun(
       safeCleanup(unsubscribeInvalidation);
       safeCleanup(() => projected.preparedResources.dispose());
       invalidateProjectionTarget(session);
-      return;
+      return 'discarded';
     }
 
     const previous = session.installedProjection;
@@ -815,8 +881,9 @@ export function createLiveDraftRun(
       // Rebuild from the canonical plan on every accepted preview. Besides hiding materialized
       // slots in one batch, this reacquires the overlay after a late mount or LocalScene rebind.
       project(session, slots);
-      publishDrafting(session, slots);
     }
+    session.metrics.recordCanvasVisible();
+    return 'visible';
   };
 
   const terminalMatchesRevision = (
@@ -828,19 +895,74 @@ export function createLiveDraftRun(
     terminal.revision === revision.revision &&
     terminal.revisionDigest === revision.revisionDigest;
 
+  const processPresentationWork = async (
+    work: PresentationWork,
+  ): Promise<DraftWorkOutcome> => {
+    const { session, event, slots } = work;
+    if (active !== session || session.controller.signal.aborted) {
+      return 'discarded';
+    }
+    session.timeline = reduceDraftTimeline(session.timeline, event);
+    publishDrafting(session, slots);
+    if (event.kind === 'model-message' && event.text.length > 0) {
+      session.metrics.recordFirstTextVisible();
+    }
+    return 'visible';
+  };
+
+  const processCanvasWork = async (
+    work: CanvasWork,
+  ): Promise<DraftWorkOutcome> => {
+    const { session, event, slots, planReceived } = work;
+    if (active !== session || session.controller.signal.aborted) {
+      return 'discarded';
+    }
+    const outcome = await projectRevision(session, event, slots);
+    if (outcome === 'visible' && active === session) {
+      session.timeline = reduceDraftTimeline(session.timeline, event);
+      if (event.sectionPreviews !== undefined) publishDrafting(session, slots);
+      armTerminalDeadline(session, slots, planReceived);
+    }
+    return outcome;
+  };
+
+  const recordEventIdentity = (
+    session: Session,
+    event: DraftRunEventV1,
+  ): void => {
+    session.metrics.recordIdentity({
+      runId: event.runId,
+      ...('sectionId' in event && typeof event.sectionId === 'string'
+        ? { sectionId: event.sectionId }
+        : {}),
+      ...('attemptId' in event && typeof event.attemptId === 'string'
+        ? { attemptId: event.attemptId }
+        : {}),
+      ...('candidateId' in event && typeof event.candidateId === 'string'
+        ? { artifactId: event.candidateId }
+        : {}),
+    });
+    if (event.kind === 'candidate-revision') {
+      for (const preview of event.sectionPreviews ?? []) {
+        session.metrics.recordIdentity({
+          runId: event.runId,
+          sectionId: preview.sectionId,
+          attemptId: preview.attemptId,
+          artifactId: event.candidateId,
+        });
+      }
+    }
+  };
+
   const enqueueRevision = (
     session: Session,
     event: CandidateRevisionV1,
     slots: readonly DraftSlotSpecV1[],
     planReceived: boolean,
   ): void => {
-    session.canvasLane = session.canvasLane.then(async () => {
-      if (active !== session || session.controller.signal.aborted) return;
-      await projectRevision(session, event, slots);
-      if (active === session) {
-        armTerminalDeadline(session, slots, planReceived);
-      }
-    });
+    session.canvasLane.accept(
+      Object.freeze({ session, event, slots, planReceived }),
+    );
   };
 
   const consume = async (
@@ -871,8 +993,9 @@ export function createLiveDraftRun(
           fail(session);
           return;
         }
-        if (event.kind !== 'candidate-ready') {
-          session.timeline = reduceDraftTimeline(session.timeline, event);
+        recordEventIdentity(session, event);
+        if (event.kind === 'model-message' && event.phase === 'complete') {
+          session.metrics.recordModelEnded();
         }
         switch (event.kind) {
           case 'planned': {
@@ -884,11 +1007,13 @@ export function createLiveDraftRun(
             }));
             const nodes = project(session, slots);
             recordPlannedSectionAnchors(session, slots, nodes);
-            publishDrafting(session, slots);
             // The column sits clear of everything already on the page, so a panned user would
             // otherwise watch a draft they cannot see.
             const bounds = slotColumnBounds(nodes);
             if (bounds !== null) dependencies.focusBounds(bounds);
+            session.textActivityLane.accept(
+              Object.freeze({ session, event, slots }),
+            );
             armTerminalDeadline(session, slots, planReceived);
             break;
           }
@@ -903,7 +1028,9 @@ export function createLiveDraftRun(
             if (next.every((slot, index) => slot === slots[index])) break;
             slots = next;
             project(session, slots);
-            publishDrafting(session, slots);
+            session.textActivityLane.accept(
+              Object.freeze({ session, event, slots }),
+            );
             armTerminalDeadline(session, slots, planReceived);
             break;
           }
@@ -911,8 +1038,12 @@ export function createLiveDraftRun(
             enqueueRevision(session, event, slots, planReceived);
             break;
           case 'candidate-ready':
+            session.metrics.recordModelEnded();
             clearTerminalDeadline(session);
-            await session.canvasLane;
+            await Promise.all([
+              session.textActivityLane.whenIdle(),
+              session.canvasLane.whenIdle(),
+            ]);
             if (active !== session) return;
             {
               let latest = session.latestReceivedRevision;
@@ -924,6 +1055,7 @@ export function createLiveDraftRun(
                 !terminalMatchesRevision(event, latest) ||
                 !hasProjectionAuthority(installed)
               ) {
+                session.metrics.recordTerminalReconcileMismatch();
                 console.warn(
                   'Live draft terminal did not match the latest installed revision',
                   new LiveDraftRevisionProtocolError(
@@ -952,6 +1084,7 @@ export function createLiveDraftRun(
                   !terminalMatchesRevision(event, latest) ||
                   !hasProjectionAuthority(installed)
                 ) {
+                  session.metrics.recordTerminalReconcileMismatch();
                   console.warn(
                     'Live draft terminal candidate could not be authoritatively projected',
                     new LiveDraftRevisionProtocolError(
@@ -977,13 +1110,16 @@ export function createLiveDraftRun(
               return;
             }
             session.timeline = reduceDraftTimeline(session.timeline, event);
+            session.metrics.recordFinalCanvasVisible();
             publishReady(session);
             return;
           case 'model-message':
           case 'activity':
           case 'partial':
           case 'unsupported':
-            publishDrafting(session, slots);
+            session.textActivityLane.accept(
+              Object.freeze({ session, event, slots }),
+            );
             break;
           case 'cancelled':
             cancelSession(session);
@@ -1009,6 +1145,10 @@ export function createLiveDraftRun(
 
   return {
     getState: () => state,
+    getSchedulingState: () =>
+      active === null ? lastScheduling : schedulingFor(active),
+    getMetrics: () =>
+      active === null ? lastMetrics : active.metrics.snapshot(),
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -1017,6 +1157,40 @@ export function createLiveDraftRun(
       // Refused, not queued: a second run would project a second plan over the first, and the user
       // asked for one draft.
       if (active !== null) return false;
+      const metrics = createLiveDraftMetrics({
+        now,
+        observe: dependencies.observeMetrics,
+      });
+      const textActivityLane = createDraftWorkLane<PresentationWork>({
+        capacity: LIVE_DRAFT_LIMITS.textActivityCapacity,
+        process: processPresentationWork,
+        now,
+        onTransition: (laneState) => {
+          metrics.recordLane('textActivity', laneState);
+          if (active !== session) retainDiagnostics(session);
+        },
+        onError: (error) => {
+          if (active === session) {
+            console.warn('Live draft presentation lane failed', error);
+            fail(session);
+          }
+        },
+      });
+      const canvasLane = createDraftWorkLane<CanvasWork>({
+        capacity: LIVE_DRAFT_LIMITS.canvasCapacity,
+        process: processCanvasWork,
+        now,
+        onTransition: (laneState) => {
+          metrics.recordLane('canvas', laneState);
+          if (active !== session) retainDiagnostics(session);
+        },
+        onError: (error) => {
+          if (active === session) {
+            console.warn('Live draft canvas lane failed', error);
+            fail(session);
+          }
+        },
+      });
       const session: Session = {
         controller: new AbortController(),
         ingress: createDraftRunIngress(),
@@ -1031,7 +1205,9 @@ export function createLiveDraftRun(
         plannedSectionAnchors: new Map(),
         materializedSectionIds: new Set(),
         timeline: Object.freeze([]),
-        canvasLane: Promise.resolve(),
+        textActivityLane,
+        canvasLane,
+        metrics,
       };
       active = session;
       publishDrafting(session, []);
@@ -1072,7 +1248,10 @@ export function createLiveDraftRun(
     dispose: () => {
       const session = active;
       active = null;
-      if (session !== null) safeCleanup(() => session.controller.abort());
+      if (session !== null) {
+        safeCleanup(() => session.controller.abort());
+        closeWork(session);
+      }
       if (session !== null) clearProjection(session);
       else {
         safeCleanup(clearSlots);
