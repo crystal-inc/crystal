@@ -161,8 +161,15 @@ export function createAgentRunProjector(): AgentRunProjector {
       return;
     }
     if (event.kind === 'node.status.changed') {
+      const currentTurnId = currentTurnByNode.get(event.nodeId);
+      if (currentTurnId !== undefined && isAgentNodeTerminal(event.status)) {
+        terminalTurns.add(turnKey(event.nodeId, currentTurnId));
+      }
       if (node.status !== event.status) {
         if (event.status === 'running' && isAgentNodeTerminal(node.status)) {
+          if (currentTurnId !== undefined) {
+            terminalTurns.add(turnKey(event.nodeId, currentTurnId));
+          }
           currentTurnByNode.delete(event.nodeId);
         }
         replaceNode({ ...node, status: event.status });

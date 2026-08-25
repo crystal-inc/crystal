@@ -90,9 +90,10 @@ it.prop([
 it.prop([
   fc.constantFrom<'optimistic' | 'final'>('optimistic', 'final'),
   fc.constantFrom<'optimistic' | 'final'>('optimistic', 'final'),
-], { numRuns: 16 })(
-  'a delayed first terminal cannot replace a genuine current turn',
-  async (olderPhase, currentPhase) => {
+  fc.constantFrom<'optimistic' | 'final'>('optimistic', 'final'),
+], { numRuns: 32 })(
+  'a status-terminal prior turn cannot reclaim a genuine current turn through delayed delivery',
+  async (olderPhase, currentPhase, repeatedOlderPhase) => {
     const transcript = (
       turnId: 'turn-a' | 'turn-b',
       phase: 'optimistic' | 'final',
@@ -131,6 +132,7 @@ it.prop([
         status: 'running',
       },
       transcript('turn-b', currentPhase),
+      transcript('turn-a', repeatedOlderPhase),
       { kind: 'run.terminal', runId: 'run-1', outcome: 'completed' },
       {
         kind: 'turn.terminal',
