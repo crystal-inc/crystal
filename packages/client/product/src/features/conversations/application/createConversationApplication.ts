@@ -14,11 +14,16 @@ export interface FirstPromptInput {
   text: string;
 }
 
+export interface SubmitPromptOptions {
+  readonly signal?: AbortSignal;
+  readonly onAccepted?: (conversation: Conversation) => void;
+}
+
 export interface ConversationApplication {
   acceptFirstPrompt(input: FirstPromptInput): Promise<Conversation>;
   submitPrompt(
     input: FirstPromptInput,
-    signal?: AbortSignal,
+    options?: SubmitPromptOptions,
   ): Promise<Conversation>;
   read(conversationId: string): Promise<Conversation | null>;
   list(): Promise<Conversation[]>;
@@ -57,6 +62,17 @@ function deriveInitialTitle(prompt: string): string {
   return `${boundedPreview.trimEnd()}…`;
 }
 
+function notifyAccepted(
+  observer: SubmitPromptOptions['onAccepted'],
+  conversation: Conversation,
+): void {
+  try {
+    observer?.(conversation);
+  } catch {
+    // A UI/cache observer cannot own the already-persisted provider lifecycle.
+  }
+}
+
 export function createConversationApplication(
   repository: ConversationRepository,
   dependencies: Partial<ConversationApplicationDependencies> = {},
@@ -81,15 +97,20 @@ export function createConversationApplication(
       return application.acceptFirstPrompt(input);
     }
     if (
-      existing.workspaceId !== singleLineText(input.workspaceId, 'Identifier') ||
-      existing.selectedModel !== singleLineText(input.selectedModel, 'Identifier')
+      existing.workspaceId !==
+        singleLineText(input.workspaceId, 'Identifier') ||
+      existing.selectedModel !==
+        singleLineText(input.selectedModel, 'Identifier')
     ) {
       throw new Error('Conversation workspace and model cannot be changed');
     }
     if (nonterminalTurn(existing)) {
       throw new Error('Conversation already has a nonterminal turn');
     }
-    if (existing.continuationReference === null) {
+    if (
+      existing.lifecycle === 'unavailable' ||
+      existing.continuationReference === null
+    ) {
       throw new Error('Conversation continuation is unavailable');
     }
     const text = acceptedPromptText(input.text);
@@ -144,34 +165,62 @@ export function createConversationApplication(
       conversation.continuationReference !== null &&
       retainedReference !== conversation.continuationReference;
     const terminalAt = now();
-    const terminalTurn =
-      result.kind === 'completed' && !referenceChanged
-        ? {
-            ...turn,
-            status: 'completed' as const,
-            entries: [
-              ...turn.entries,
-              {
-                kind: 'assistant-message' as const,
-                id: generateId(),
-                createdAt: terminalAt,
-                parts: [...result.parts],
-              },
-            ],
-          }
-        : {
-            ...turn,
-            status:
-              result.kind === 'failed'
-                ? ('failed' as const)
-                : ('unknown' as const),
-            error:
-              result.kind === 'failed'
-                ? 'The agent could not complete this turn'
-                : 'Crystal could not confirm how this turn ended',
-          };
+    let terminalTurn: Conversation['turns'][number];
+    if (result.kind === 'completed' && !referenceChanged) {
+      terminalTurn = {
+        ...turn,
+        status: 'completed',
+        entries: [
+          ...turn.entries,
+          {
+            kind: 'assistant-message',
+            id: generateId(),
+            createdAt: terminalAt,
+            parts: [...result.parts],
+          },
+        ],
+      };
+    } else {
+      const failure = (() => {
+        switch (result.kind) {
+          case 'failed':
+            return {
+              status: 'failed' as const,
+              error: 'The agent could not complete this turn',
+            };
+          case 'interrupted':
+            return {
+              status: 'interrupted' as const,
+              error: 'The agent turn was interrupted',
+            };
+          case 'unavailable':
+            return {
+              status: 'failed' as const,
+              error: 'The agent is currently unavailable',
+            };
+          case 'continuation-unavailable':
+            return {
+              status: 'failed' as const,
+              error: 'The native conversation is unavailable',
+            };
+          case 'completed':
+          case 'uncertain':
+            return {
+              status: 'unknown' as const,
+              error: 'Crystal could not confirm how this turn ended',
+            };
+        }
+      })();
+      terminalTurn = { ...turn, ...failure };
+    }
+    const continuationUnavailable =
+      result.kind === 'continuation-unavailable' ||
+      (result.kind === 'unavailable' && retainedReference === null);
     const terminal: Conversation = {
       ...conversation,
+      lifecycle: continuationUnavailable
+        ? 'unavailable'
+        : conversation.lifecycle,
       continuationReference: referenceChanged
         ? conversation.continuationReference
         : retainedReference,
@@ -221,7 +270,7 @@ export function createConversationApplication(
       return conversation;
     },
 
-    async submitPrompt(input, signal) {
+    async submitPrompt(input, options) {
       if (!runtime) throw new Error('Conversation runtime is unavailable');
       if (submittingConversationIds.has(input.conversationId)) {
         throw new Error('Conversation already has a nonterminal turn');
@@ -229,6 +278,7 @@ export function createConversationApplication(
       submittingConversationIds.add(input.conversationId);
       try {
         const accepted = await persistAcceptedPrompt(input);
+        notifyAccepted(options?.onAccepted, accepted);
         const turn = accepted.turns.at(-1);
         const userEntry = turn?.entries.find(
           (entry) => entry.kind === 'user-message',
@@ -245,7 +295,7 @@ export function createConversationApplication(
             selectedModel: accepted.selectedModel,
             continuationReference: accepted.continuationReference,
             text: userEntry.text,
-            ...(signal ? { signal } : {}),
+            ...(options?.signal ? { signal: options.signal } : {}),
           });
         } catch {
           result = { kind: 'uncertain' };

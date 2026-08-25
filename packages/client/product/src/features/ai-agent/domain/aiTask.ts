@@ -6,11 +6,18 @@ export interface AiChatMessage {
   readonly content: string;
 }
 
+export interface AiConversationState {
+  readonly kind: 'pending' | 'failed' | 'interrupted' | 'unknown';
+  readonly message: string;
+  readonly canSubmit: boolean;
+}
+
 export interface AiTask {
   readonly id: string;
   readonly title: string;
   readonly messages: ReadonlyArray<AiChatMessage>;
   readonly selectedModel: string;
+  readonly conversationState?: AiConversationState;
 }
 
 export function createAiTask(input: {

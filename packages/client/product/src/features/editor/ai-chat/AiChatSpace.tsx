@@ -43,8 +43,11 @@ export function AiChatSpace({
   const [submitting, setSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const conversationState = task.conversationState;
+  const conversationBlocksSubmission = conversationState?.canSubmit === false;
   const submissionDisabled =
     submitting ||
+    conversationBlocksSubmission ||
     draft?.canStart === false ||
     draft?.state.kind === 'drafting' ||
     draft?.state.kind === 'ready';
@@ -97,6 +100,14 @@ export function AiChatSpace({
         {submissionError ? (
           <p role='alert' className='pb-2 text-section-label text-danger'>
             {submissionError}
+          </p>
+        ) : null}
+        {conversationState ? (
+          <p
+            role={conversationState.kind === 'pending' ? 'status' : 'alert'}
+            className='pb-2 text-section-label text-foreground-muted'
+          >
+            {conversationState.message}
           </p>
         ) : null}
         <div className='pb-2'>
