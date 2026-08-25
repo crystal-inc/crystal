@@ -35,6 +35,20 @@ interface PendingTaskPersistence {
   readonly operation: Promise<boolean>;
 }
 
+const EMPTY_PERSISTED_TASKS: readonly AiTask[] = [];
+
+function reconcilePersistedTasks(
+  current: readonly AiTask[],
+  currentPersistedIds: ReadonlySet<string>,
+  observed: readonly AiTask[],
+): readonly AiTask[] {
+  const observedIds = new Set(observed.map((task) => task.id));
+  const local = current.filter(
+    (task) => !currentPersistedIds.has(task.id) && !observedIds.has(task.id),
+  );
+  return [...local, ...observed];
+}
+
 /** Owns the editor chat projection; the layout only chooses which panel is visible. */
 export function useAiChatTasks({
   availableModels,
@@ -43,25 +57,45 @@ export function useAiChatTasks({
   availableModels: readonly AgentModelSummary[];
   conversationPersistence?: EditorConversationPersistence;
 }): AiChatTaskCollection {
+  const observedPersistedTasks =
+    conversationPersistence?.initialTasks ?? EMPTY_PERSISTED_TASKS;
   const [tasks, setTasksState] = useState<readonly AiTask[]>(
-    () => conversationPersistence?.initialTasks ?? [],
+    () => observedPersistedTasks,
   );
   const tasksRef = useRef(tasks);
   const setTasks = useCallback(
     (action: SetStateAction<readonly AiTask[]>) => {
-      const next =
-        typeof action === 'function' ? action(tasksRef.current) : action;
-      tasksRef.current = next;
-      setTasksState(next);
+      setTasksState((current) => {
+        const next = typeof action === 'function' ? action(current) : action;
+        tasksRef.current = next;
+        return next;
+      });
     },
     [],
   );
   const [persistedTaskIds, setPersistedTaskIds] = useState<ReadonlySet<string>>(
-    () => new Set(conversationPersistence?.initialTasks.map((task) => task.id)),
+    () => new Set(observedPersistedTasks.map((task) => task.id)),
+  );
+  const [lastObservedPersistedTasks, setLastObservedPersistedTasks] = useState(
+    observedPersistedTasks,
   );
   const pendingPersistenceByTaskId = useRef(
     new Map<string, PendingTaskPersistence>(),
   );
+
+  if (lastObservedPersistedTasks !== observedPersistedTasks) {
+    setLastObservedPersistedTasks(observedPersistedTasks);
+    setTasksState((current) =>
+      reconcilePersistedTasks(
+        current,
+        persistedTaskIds,
+        observedPersistedTasks,
+      ),
+    );
+    setPersistedTaskIds(
+      new Set(observedPersistedTasks.map((task) => task.id)),
+    );
+  }
   const trackPersistence = useCallback(
     (
       taskId: string,
@@ -165,7 +199,8 @@ export function useAiChatTasks({
       taskId: string,
       onRemoved: (fallbackTaskId: string | null) => void,
     ) => {
-      const index = tasksRef.current.findIndex((task) => task.id === taskId);
+      tasksRef.current = tasks;
+      const index = tasks.findIndex((task) => task.id === taskId);
       if (index === -1) return false;
       const pendingPersistence = pendingPersistenceByTaskId.current.get(taskId);
       if (pendingPersistence) await pendingPersistence.local;
@@ -194,7 +229,7 @@ export function useAiChatTasks({
       removeProjection();
       return true;
     },
-    [conversationPersistence, persistedTaskIds, setTasks],
+    [conversationPersistence, persistedTaskIds, setTasks, tasks],
   );
 
   const appendMessage = useCallback(

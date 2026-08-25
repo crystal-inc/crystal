@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { useConversations } from '../queries/useConversations';
 import { conversationToAiTask } from './conversationToAiTask';
@@ -20,6 +20,13 @@ export function WorkspaceConversationBoundary({
   children(seed: WorkspaceConversationSeed): ReactNode;
 }) {
   const conversations = useConversations();
+  const initialTasks = useMemo(
+    () =>
+      (conversations.data ?? [])
+        .filter((conversation) => conversation.workspaceId === workspaceId)
+        .map((conversation) => conversationToAiTask(conversation)),
+    [conversations.data, workspaceId],
+  );
 
   if (conversations.isPending) {
     return <p role='status'>Loading conversations…</p>;
@@ -31,9 +38,7 @@ export function WorkspaceConversationBoundary({
 
   return children({
     workspaceId,
-    initialTasks: conversations.data
-      .filter((conversation) => conversation.workspaceId === workspaceId)
-      .map((conversation) => conversationToAiTask(conversation)),
+    initialTasks,
     selectedConversationId,
   });
 }
