@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { TRACE_V2_LIMITS } from '../../../src/render-core/trace/generated/profilerTraceV2';
+import {
+  TRACE_LOSS_SOURCES,
+  TRACE_V2_LIMITS,
+} from '../../../src/render-core/trace/generated/profilerTraceV2';
 import {
   MAX_PROFILE_TRACE_LINE_BYTES,
   parseProfileTrace,
@@ -466,6 +469,7 @@ describe('ProfileTraceStreamParser', () => {
     expect(sequenceIssues(line(capability(81, 80)))).toMatchObject([
       {
         kind: 'sequence-gap',
+        sequenceGapKind: 'proven-prefix',
         producerId: 2,
         startProducerSeq: 80,
         endProducerSeq: 80,
@@ -477,6 +481,7 @@ describe('ProfileTraceStreamParser', () => {
     ).toMatchObject([
       {
         kind: 'sequence-gap',
+        sequenceGapKind: 'interior',
         producerId: 2,
         startProducerSeq: 82,
         endProducerSeq: 82,
@@ -784,6 +789,7 @@ describe('ProfileTraceStreamParser', () => {
     const boundary = await import('@repo/renderer/render-core/trace');
     expect(boundary.parseProfileTrace).toBe(parseProfileTrace);
     expect(boundary.ProfileTraceStreamParser).toBe(ProfileTraceStreamParser);
+    expect(boundary.TRACE_LOSS_SOURCES).toBe(TRACE_LOSS_SOURCES);
   });
 });
 
