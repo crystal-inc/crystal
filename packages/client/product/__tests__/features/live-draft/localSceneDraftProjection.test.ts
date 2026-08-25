@@ -302,6 +302,35 @@ describe('LocalScene draft projection', () => {
     }
   });
 
+  it('rejects a section preview anchor outside the materialized candidate', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-missing-anchor-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
+        resourcePreparer,
+      });
+
+      await expect(
+        projection.show({
+          revision: revision(1, [insertNode('draft:root', null, 10)]),
+          placement,
+          sectionPreviewAnchors: [
+            { rootNodeId: 'draft:missing', x: 120, y: 240 },
+          ],
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toThrow('section preview anchor');
+      expect(localScene.size().ghosts).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('atomically replaces complete revisions without mutating the persisted scene', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `draft-projection-${crypto.randomUUID()}`,

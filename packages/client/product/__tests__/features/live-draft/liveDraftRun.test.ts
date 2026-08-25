@@ -729,6 +729,31 @@ describe('useLiveDraft run', () => {
     expect(harness.graph.getVersion()).toBe(versionBefore);
   });
 
+  it('keeps a planned run drafting when the local scene mounts after the plan', async () => {
+    let currentScene: LocalScene | null = null;
+    const harness = await createHarness({
+      getLocalScene: () => currentScene,
+    });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(planned(['s1', 'Hero']));
+    await settle();
+
+    expect(harness.run.getState()).toEqual(
+      drafting([slot('s1', 'Hero')]),
+    );
+    expect(harness.localScene.size().ghosts).toBe(0);
+
+    currentScene = harness.localScene;
+    harness.channel.push(sectionComplete('s1'));
+    await settle();
+
+    expect(harness.localScene.size().ghosts).toBe(2);
+    expect(harness.run.getState()).toEqual(
+      drafting([slot('s1', 'Hero', true)]),
+    );
+  });
+
   it('marks a slot complete when its section completes', async () => {
     const harness = await createHarness();
 

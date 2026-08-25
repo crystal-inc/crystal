@@ -133,6 +133,9 @@ function copyProjection(
   const anchors = new Map(
     sectionPreviewAnchors.map((anchor) => [anchor.rootNodeId, anchor] as const),
   );
+  if (anchors.size !== sectionPreviewAnchors.length) {
+    throw new Error('Draft section preview anchors must identify unique nodes');
+  }
   const ghosts: ProjectedGhost[] = [];
   const walk = (nodeId: string, parentId: string | null): void => {
     const node = graph.getNode(nodeId);
@@ -145,6 +148,7 @@ function copyProjection(
     let projected = cloneNode(node, 'variant');
     const anchor = anchors.get(nodeId);
     if (anchor !== undefined) {
+      anchors.delete(nodeId);
       const { width, height } = projected.components.transform;
       const parentPoint =
         parentId === null
@@ -178,6 +182,11 @@ function copyProjection(
     }
   };
   for (const rootId of rootIds) walk(rootId, null);
+  if (anchors.size > 0) {
+    throw new Error(
+      'Draft section preview anchor is outside the materialized candidate',
+    );
+  }
   return Object.freeze(ghosts);
 }
 
