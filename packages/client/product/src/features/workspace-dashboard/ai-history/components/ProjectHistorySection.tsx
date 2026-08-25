@@ -1,13 +1,10 @@
-import type { TeamId } from '@repo/workspace';
 import { AppShell } from '@/shared/app-shell';
 import type { AiHistoryProjectGroup } from '../types';
 import { ProjectHistoryGroup } from './ProjectHistoryGroup';
 
 export function ProjectHistorySection({
-  teamId,
   projectGroups,
 }: {
-  teamId: TeamId;
   projectGroups: readonly AiHistoryProjectGroup[];
 }) {
   return (
@@ -34,7 +31,6 @@ export function ProjectHistorySection({
                 {projectGroups.map((project) => (
                   <ProjectHistoryGroup
                     key={project.id}
-                    teamId={teamId}
                     project={project}
                     selectedChatIndex={undefined}
                   />

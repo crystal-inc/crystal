@@ -43,6 +43,7 @@ function renderAgent() {
         composition={{
           screens: { editor: editorScreen },
           services: {
+            conversations: localServices.conversations,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,
@@ -83,9 +84,7 @@ describe('AgentPage', () => {
     renderAgent();
 
     const page = await screen.findByRole('region', { name: 'Agent' });
-    const examplesLabel = within(page).getByText(
-      'Quick starts',
-    );
+    const examplesLabel = within(page).getByText('Quick starts');
     const examples = within(page).getByRole('group', {
       name: 'Quick starts',
     });
@@ -101,9 +100,7 @@ describe('AgentPage', () => {
       await screen.findByRole('region', { name: 'Start a chat' }),
     ).toBeTruthy();
     expect(screen.getByText('Scope')).toBeTruthy();
-    expect(
-      screen.getByRole('textbox', { name: 'Ask Crystal' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Ask Crystal' })).toBeTruthy();
     const destination = screen.getByRole('combobox', {
       name: 'Destination',
     });
@@ -116,9 +113,7 @@ describe('AgentPage', () => {
         name: 'Website Redesign',
       }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('combobox', { name: 'Sources' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Sources' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Opus 5.0' })).toBeTruthy();
     expect(
       (
@@ -142,8 +137,7 @@ describe('AgentPage', () => {
     const history = await screen.findByRole('navigation', {
       name: 'AI history navigation',
     });
-    const historyItems = await within(history).findAllByRole('listitem');
-    const historyItemCount = historyItems.length;
+    const historyItemCount = within(history).queryAllByRole('listitem').length;
     const example = screen.getByRole('button', {
       name: /Start a workspace/,
     });
@@ -164,14 +158,18 @@ describe('AgentPage', () => {
 
     expect((prompt as HTMLTextAreaElement).value).toContain('workspace');
     expect(
-      (screen.getByRole('combobox', {
-        name: 'Destination',
-      }) as HTMLSelectElement).value,
+      (
+        screen.getByRole('combobox', {
+          name: 'Destination',
+        }) as HTMLSelectElement
+      ).value,
     ).toBe('website-redesign');
     expect(
-      (screen.getByRole('combobox', {
-        name: 'Sources',
-      }) as HTMLSelectElement).value,
+      (
+        screen.getByRole('combobox', {
+          name: 'Sources',
+        }) as HTMLSelectElement
+      ).value,
     ).toBe('team-library');
     expect(
       (
@@ -180,10 +178,12 @@ describe('AgentPage', () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
-    expect(within(history).getAllByRole('listitem')).toHaveLength(
+    expect(within(history).queryAllByRole('listitem')).toHaveLength(
       historyItemCount,
     );
-    expect(history.textContent).not.toContain((prompt as HTMLTextAreaElement).value);
+    expect(history.textContent).not.toContain(
+      (prompt as HTMLTextAreaElement).value,
+    );
     expect(storageSetItem).not.toHaveBeenCalled();
     expect(fetchRequest).not.toHaveBeenCalled();
     expect(catalog.createProject).not.toHaveBeenCalled();

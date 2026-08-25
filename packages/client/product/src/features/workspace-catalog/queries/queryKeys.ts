@@ -11,6 +11,8 @@ export const workspaceCatalogQueryKeys = {
     [...workspaceCatalogQueryKeys.all, 'current-team', userId] as const,
   projects: (teamId: TeamId) =>
     [...workspaceCatalogQueryKeys.all, 'projects', teamId] as const,
+  groups: (teamId: TeamId, userId: UserId) =>
+    [...workspaceCatalogQueryKeys.all, 'groups', teamId, userId] as const,
   workspaceSummary: (
     teamId: TeamId | null,
     userId: UserId,

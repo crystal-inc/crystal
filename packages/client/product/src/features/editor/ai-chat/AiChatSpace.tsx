@@ -3,7 +3,7 @@ import type { AgentModelSummary, AgentTranscriptItem } from '@repo/api-contracts
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ArrowLeft } from '@repo/ui-kit/icons';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
-import type { LiveAgentRunState } from '@/features/ai-agent/liveAgentRun';
+import type { LiveAgentRunState } from '@/features/ai-agent/agentRunState';
 import { isAgentNodeTerminal } from '@/features/ai-agent/agentRunProjection';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
@@ -14,10 +14,10 @@ export interface AiChatSpaceProps {
   task: AiTask;
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
-  onRecordPrompt(content: string): void;
-  readonly agentRun: Readonly<{
+  onPersistDraftPrompt(content: string): Promise<boolean> | boolean;
+  onSubmitConversationPrompt(content: string): Promise<boolean> | boolean;
+  readonly agentRun?: Readonly<{
     state: LiveAgentRunState;
-    start(prompt: string, model: string): boolean;
     reset(): void;
     stop?(nodeId: string): boolean | Promise<boolean>;
   }> | undefined;
@@ -32,6 +32,8 @@ export interface AiChatSpaceProps {
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
+    /** Pure availability preflight; it never starts provider work. */
+    canStart: boolean;
     start(prompt: string, model: string): boolean;
     finish(): void;
     cancel(): void;
@@ -64,15 +66,22 @@ export function AiChatSpace({
   task,
   availableModels,
   onSelectModel,
-  onRecordPrompt,
+  onPersistDraftPrompt,
+  onSubmitConversationPrompt,
   agentRun,
   draft,
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const draftSubmissionDisabled =
-    draft?.state.kind === 'drafting' || draft?.state.kind === 'ready';
+    submitting ||
+    task.conversationCanSubmit === false ||
+    draft?.canStart === false ||
+    draft?.state.kind === 'drafting' ||
+    draft?.state.kind === 'ready';
   const projection =
     agentRun?.state.kind === 'running' ||
     agentRun?.state.kind === 'terminal' ||
@@ -93,7 +102,7 @@ export function AiChatSpace({
           !isAgentNodeTerminal(node.status),
       )
     : [];
-  const runStarted = agentRun !== undefined && agentRun.state.kind !== 'idle';
+  const runStarted = agentRun?.state.kind === 'running';
   const modelSelectionDisabled =
     availableModels.length === 0 ||
     task.messages.length > 0 ||
@@ -114,22 +123,35 @@ export function AiChatSpace({
       ? mergeMissingLocalMessages(localMessageItems, selectedNode.transcript)
       : (selectedNode?.transcript ?? localMessageItems);
 
-  const handleSubmit = (content: string) => {
-    const accepted = draft
-      ? draft.start(content, task.selectedModel)
-      : (agentRun?.start(content, task.selectedModel) ?? true);
-    if (!accepted) return;
-    onRecordPrompt(content);
-    setValue('');
-    requestAnimationFrame(() => {
-      bottomRef.current?.scrollIntoView?.({ block: 'end' });
-    });
+  const handleSubmit = async (content: string) => {
+    setSubmitting(true);
+    setSubmissionError(null);
+    try {
+      const accepted = draft
+        ? await onPersistDraftPrompt(content)
+        : await onSubmitConversationPrompt(content);
+      if (accepted === false) return;
+      if (draft && !draft.start(content, task.selectedModel)) return;
+      setValue('');
+      requestAnimationFrame(() => {
+        bottomRef.current?.scrollIntoView?.({ block: 'end' });
+      });
+    } catch (error) {
+      setSubmissionError(
+        error instanceof Error
+          ? error.message
+          : 'Conversation could not be saved',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
       <AiChatTranscript
         items={transcriptItems}
+        notices={task.conversationNotices}
         nodeLabel={(nodeId) => projection?.nodes[nodeId]?.label ?? 'Agent'}
         onOpenNode={setSelectedNodeId}
         endRef={bottomRef}
@@ -210,6 +232,11 @@ export function AiChatSpace({
               Try again
             </button>
           </div>
+        ) : null}
+        {submissionError ? (
+          <p role='alert' className='pb-2 text-section-label text-danger'>
+            {submissionError}
+          </p>
         ) : null}
         <div className='pb-2'>
           <Select

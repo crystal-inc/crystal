@@ -43,6 +43,34 @@ vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   }),
 }));
 
+vi.mock('@/features/conversations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/conversations')>()),
+  useEditorConversationPersistence: (seed: {
+    workspaceId: string;
+    initialTasks: readonly [];
+    selectedConversationId?: string;
+  }) => ({
+    ...seed,
+    acceptFirstPrompt: vi.fn(),
+    completePrompt: vi.fn(),
+    rename: vi.fn(),
+    delete: vi.fn(),
+  }),
+  WorkspaceConversationBoundary: ({
+    workspaceId,
+    selectedConversationId,
+    children,
+  }: {
+    workspaceId: string;
+    selectedConversationId?: string;
+    children(seed: {
+      workspaceId: string;
+      initialTasks: readonly [];
+      selectedConversationId?: string;
+    }): React.ReactNode;
+  }) => children({ workspaceId, initialTasks: [], selectedConversationId }),
+}));
+
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // This file is about where the shell puts its chrome. The Tokens module reads
   // the Token store, which these tests deliberately do not stand up.

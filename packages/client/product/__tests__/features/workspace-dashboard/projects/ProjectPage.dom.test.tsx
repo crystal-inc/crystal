@@ -126,6 +126,7 @@ function renderProject(catalog: WorkspaceCatalog, id = projectId) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,

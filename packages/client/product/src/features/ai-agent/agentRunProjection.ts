@@ -6,7 +6,7 @@ import type {
 import type {
   AgentRunNodeProjection,
   AgentRunProjection,
-} from './liveAgentRun';
+} from './agentRunState';
 
 type NodeEvent = Extract<
   AgentRunEvent,

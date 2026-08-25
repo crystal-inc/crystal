@@ -217,6 +217,7 @@ describe('WorkspaceCatalogProvider', () => {
         composition={{
           screens: {},
           services: {
+            conversations: createLocalProductServices().conversations,
             workspaceCatalog: createService(createWorkspaceCatalog),
             workspacePreview: createLocalProductServices().workspacePreview,
           },

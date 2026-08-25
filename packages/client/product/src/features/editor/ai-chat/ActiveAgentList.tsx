@@ -1,4 +1,4 @@
-import type { AgentRunNodeProjection } from '@/features/ai-agent/liveAgentRun';
+import type { AgentRunNodeProjection } from '@/features/ai-agent/agentRunState';
 
 export interface ActiveAgentListProps {
   readonly agents: readonly AgentRunNodeProjection[];
