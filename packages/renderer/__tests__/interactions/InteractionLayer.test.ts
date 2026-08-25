@@ -18,6 +18,10 @@ import {
   nodeSelection,
   targetSelection,
 } from '../_sceneSelection';
+import {
+  InputLatencyProbe,
+  installInputLatencyProbe,
+} from '../../src/render-core/latency';
 
 const layers: InteractionLayer[] = [];
 
@@ -562,6 +566,146 @@ describe('InteractionLayer', () => {
     handler.handleCalled = false;
     layer.route(pointer('pointerdown', 14, 1), ctx.canvas);
     expect(handler.handleCalled).toBe(true);
+  });
+
+  it('binds a delayed handler input only after its committed graph mutation settles', async () => {
+    const commit = deferred<void>();
+    let sceneRevision = 11;
+    const graph = { getVersion: () => sceneRevision };
+    class DelayedMutationHandler extends MockHandler {
+      latencyGesture(): 'drag' {
+        return 'drag';
+      }
+      override onPointerDown(): Promise<void> {
+        super.onPointerDown();
+        return commit.promise.then(() => {
+          sceneRevision = 12;
+        });
+      }
+    }
+
+    const layer = createLayer();
+    const handler = new DelayedMutationHandler(10, true);
+    const ctx = context();
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(handler);
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getGraph: () => graph,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 19, 1), ctx.canvas);
+
+    expect(probe.latestPendingIdentity()).toBeNull();
+    commit.resolve();
+    await vi.waitFor(() =>
+      expect(probe.latestPendingIdentity()).toEqual({
+        inputSeq: 1,
+        sceneRevision: 12,
+        viewportRevision: 1,
+      }),
+    );
+    uninstall();
+  });
+
+  it('terminalizes a rejected delayed handler without binding stale visual identity', async () => {
+    const commit = deferred<void>();
+    const graph = { getVersion: () => 11 };
+    class RejectedMutationHandler extends MockHandler {
+      latencyGesture(): 'drag' {
+        return 'drag';
+      }
+      override onPointerDown(): Promise<void> {
+        super.onPointerDown();
+        return commit.promise;
+      }
+    }
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const layer = createLayer();
+    const ctx = context();
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(new RejectedMutationHandler(10, true));
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getGraph: () => graph,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 20, 1), ctx.canvas);
+    commit.reject(new Error('commit rejected'));
+
+    await vi.waitFor(() =>
+      expect(probe.takeResolvedSamples()).toEqual([
+        {
+          kind: 'unsupported',
+          inputSeq: 1,
+          gesture: 'drag',
+        },
+      ]),
+    );
+    expect(probe.latestPendingIdentity()).toBeNull();
+    uninstall();
+  });
+
+  it('cancels an unsettled input reservation on teardown and ignores its late settlement', async () => {
+    const commit = deferred<void>();
+    let sceneRevision = 11;
+    const graph = { getVersion: () => sceneRevision };
+    class TornDownMutationHandler extends MockHandler {
+      latencyGesture(): 'drag' {
+        return 'drag';
+      }
+      override onPointerDown(): Promise<void> {
+        super.onPointerDown();
+        return commit.promise.then(() => {
+          sceneRevision = 12;
+        });
+      }
+    }
+
+    const layer = createLayer();
+    const ctx = context();
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(new TornDownMutationHandler(10, true));
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getGraph: () => graph,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 21, 1), ctx.canvas);
+    layer.destroy();
+
+    expect(probe.takeResolvedSamples()).toEqual([
+      {
+        kind: 'unsupported',
+        inputSeq: 1,
+        gesture: 'drag',
+      },
+    ]);
+    commit.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(probe.latestPendingIdentity()).toBeNull();
+    expect(probe.takeResolvedSamples()).toEqual([]);
+    uninstall();
   });
 
   it('cancels an in-flight gesture with the reset reason', async () => {

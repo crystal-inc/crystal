@@ -911,9 +911,8 @@ export class CanvasTraceRecorder {
       throw new Error('trace recorder is not active');
     }
     const mode: TraceMode = this.#state === 'deep' ? 'deep' : 'light';
-    return {
+    const envelope = {
       v: 2,
-      kind: input.kind,
       priority: input.priority,
       mode,
       producerId: ref.producerId,
@@ -932,24 +931,42 @@ export class CanvasTraceRecorder {
       ...(input.reason === undefined ? {} : { reason: input.reason }),
       ...(input.causeRef === undefined ? {} : { causeRef: input.causeRef }),
       ...this.#causalFields(session, input),
+      payload: input.payload,
+    } as const;
+    if (input.kind === 'trace-capabilities') {
+      if (
+        input.sequenceBase === undefined ||
+        input.recordKinds === undefined ||
+        input.actions === undefined ||
+        input.capabilitySubjects === undefined ||
+        input.reasons === undefined
+      ) {
+        throw new Error('trace capability inventory is incomplete');
+      }
+      return {
+        ...envelope,
+        kind: input.kind,
+        sequenceBase: input.sequenceBase,
+        recordKinds: input.recordKinds,
+        actions: input.actions,
+        subjects: input.capabilitySubjects,
+        reasons: input.reasons,
+      };
+    }
+    if (input.kind === 'session-stop') {
+      if (input.losses === undefined) {
+        throw new Error('session stop loss inventory is missing');
+      }
+      return { ...envelope, kind: input.kind, losses: input.losses };
+    }
+    return {
+      ...envelope,
+      kind: input.kind,
       ...(input.subjects === undefined ? {} : { subjects: input.subjects }),
-      ...(input.capabilitySubjects === undefined
-        ? {}
-        : { subjects: input.capabilitySubjects }),
       ...(input.nodeSample === undefined
         ? {}
         : { nodeSample: input.nodeSample }),
-      ...(input.sequenceBase === undefined
-        ? {}
-        : { sequenceBase: input.sequenceBase }),
-      ...(input.recordKinds === undefined
-        ? {}
-        : { recordKinds: input.recordKinds }),
-      ...(input.actions === undefined ? {} : { actions: input.actions }),
-      ...(input.reasons === undefined ? {} : { reasons: input.reasons }),
-      ...(input.losses === undefined ? {} : { losses: input.losses }),
-      payload: input.payload,
-    } as unknown as TraceRecordV2;
+    };
   }
 
   #reserveCapability(): void {
@@ -991,7 +1008,10 @@ export class CanvasTraceRecorder {
         losses: this.#lossLedger.lossesForStop(),
       },
       ref,
-    ) as TraceSessionStopV2;
+    );
+    if (record.kind !== 'session-stop') {
+      throw new Error('session stop record discriminant was not preserved');
+    }
     this.#nextProducerSeq += 1;
     return record;
   }

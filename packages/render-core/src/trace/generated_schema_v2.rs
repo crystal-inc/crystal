@@ -114,6 +114,12 @@ pub const TRACE_SITE_CATALOG: &[TraceSiteV2] = &[
 pub struct TraceRefV2 { pub producer_id: u16, pub producer_seq: u64 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompactFrameContextV2 { pub commit_ref: TraceRefV2, pub cause_ref: Option<TraceRefV2>, pub scene_revision: Option<u64>, pub viewport_revision: Option<u64>, pub input_seq: Option<u64>, pub gesture_seq: Option<u64>, pub scenario_step_seq: Option<u64> }
+pub const TRACE_RECORD_KINDS: &[&str] = &["trace-capabilities", "trace-context", "scenario-marker", "gesture-marker", "frame-summary", "canvas-event", "incident-start", "incident-stop", "profiler-health", "records-dropped", "session-stop"];
+pub const TRACE_ACTIONS: &[&str] = &["signal", "invalidate", "schedule", "lookup", "allocate", "process", "reuse", "drop", "submit", "present", "verify"];
+pub const TRACE_SUBJECTS: &[&str] = &["session", "input", "gesture", "scene", "viewport", "commit", "queue", "frame", "tile", "node", "text", "chrome", "geometry", "interaction", "memory", "transport", "gpu", "present", "profiler"];
+pub const TRACE_REASONS: &[&str] = &["manual", "deadline-miss", "queue-coalesced", "heartbeat-missing", "broken-causal-lineage", "records-dropped", "sink-degraded", "unsupported-capability"];
+pub const TRACE_PROBE_IDS: &[u16] = &[TRACE_PROBE_TS_ROUTING, TRACE_PROBE_NATIVE_CPU, TRACE_PROBE_GPU_TIMESTAMPS, TRACE_PROBE_QUEUE, TRACE_PROBE_PRESENT, TRACE_PROBE_PIXEL_VERIFICATION, TRACE_PROBE_INPUT_TO_PRESENT];
+pub const TRACE_CLOCK_IDS: &[u16] = &[TRACE_CLOCK_PERFORMANCE_NOW, TRACE_CLOCK_RUST_INSTANT, TRACE_CLOCK_METAL_GPU, TRACE_CLOCK_DISPLAY_PRESENT];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompactFrameContextError { UnknownFlags, InvalidProducerId, InvalidProducerSequence, UnsafeJsonInteger, Truncated, TrailingBytes }
 const COMPACT_FRAME_FLAGS_MASK: u8 = 0x3f;

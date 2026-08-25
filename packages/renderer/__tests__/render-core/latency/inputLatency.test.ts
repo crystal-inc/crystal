@@ -31,6 +31,7 @@ describe('input latency evidence semantics', () => {
         kind: 'confirmed',
         confirmation: 'pixel',
         inputSeq: 1,
+        inputMs: 1,
         sceneRevision: 2,
         viewportRevision: 3,
         gesture: 'drag',

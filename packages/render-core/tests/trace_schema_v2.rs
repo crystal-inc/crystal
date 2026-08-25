@@ -1,16 +1,16 @@
 use std::collections::BTreeSet;
 
 use render_core::trace::generated_schema_v2::{
-    decode_compact_frame_context_v2, decode_trace_fixture,
-    encode_compact_frame_context_v2, encode_trace_fixture,
-    CompactFrameContextError, CompactFrameContextV2, TraceFixtureError, TraceRefV2,
-    TRACE_CLOCK_DISPLAY_PRESENT, TRACE_CLOCK_METAL_GPU, TRACE_CLOCK_PERFORMANCE_NOW,
-    TRACE_CLOCK_RUST_INSTANT, TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW,
+    decode_compact_frame_context_v2, decode_trace_fixture, encode_compact_frame_context_v2,
+    encode_trace_fixture, CompactFrameContextError, CompactFrameContextV2, TraceFixtureError,
+    TraceRefV2, TRACE_ACTIONS, TRACE_CLOCK_DISPLAY_PRESENT, TRACE_CLOCK_IDS, TRACE_CLOCK_METAL_GPU,
+    TRACE_CLOCK_PERFORMANCE_NOW, TRACE_CLOCK_RUST_INSTANT, TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW,
     TRACE_LOSS_SOURCE_NATIVE_RECORDER, TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
     TRACE_LOSS_SOURCE_SESSION_WRITER, TRACE_LOSS_SOURCE_TS_PENDING_QUEUE,
-    TRACE_PROBE_GPU_TIMESTAMPS, TRACE_PROBE_INPUT_TO_PRESENT, TRACE_PROBE_NATIVE_CPU,
-    TRACE_PROBE_PIXEL_VERIFICATION, TRACE_PROBE_PRESENT, TRACE_PROBE_QUEUE,
-    TRACE_PROBE_TS_ROUTING, TRACE_V2_ROUND_TRIP_FIXTURE,
+    TRACE_PROBE_GPU_TIMESTAMPS, TRACE_PROBE_IDS, TRACE_PROBE_INPUT_TO_PRESENT,
+    TRACE_PROBE_NATIVE_CPU, TRACE_PROBE_PIXEL_VERIFICATION, TRACE_PROBE_PRESENT, TRACE_PROBE_QUEUE,
+    TRACE_PROBE_TS_ROUTING, TRACE_REASONS, TRACE_RECORD_KINDS, TRACE_SUBJECTS,
+    TRACE_V2_ROUND_TRIP_FIXTURE,
 };
 
 const VERSION_OFFSET: usize = 4;
@@ -35,6 +35,81 @@ fn generated_qualification_ids_are_additive_and_stable() {
     assert_eq!(TRACE_LOSS_SOURCE_NATIVE_RUNTIME, 3);
     assert_eq!(TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, 4);
     assert_eq!(TRACE_LOSS_SOURCE_SESSION_WRITER, 5);
+}
+
+#[test]
+fn generated_rust_vocabularies_preserve_canonical_schema_order() {
+    assert_eq!(TRACE_PROBE_IDS, &[1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(TRACE_CLOCK_IDS, &[1, 2, 3, 4]);
+    assert_eq!(
+        TRACE_RECORD_KINDS,
+        &[
+            "trace-capabilities",
+            "trace-context",
+            "scenario-marker",
+            "gesture-marker",
+            "frame-summary",
+            "canvas-event",
+            "incident-start",
+            "incident-stop",
+            "profiler-health",
+            "records-dropped",
+            "session-stop",
+        ],
+    );
+    assert_eq!(
+        TRACE_ACTIONS,
+        &[
+            "signal",
+            "invalidate",
+            "schedule",
+            "lookup",
+            "allocate",
+            "process",
+            "reuse",
+            "drop",
+            "submit",
+            "present",
+            "verify"
+        ],
+    );
+    assert_eq!(
+        TRACE_SUBJECTS,
+        &[
+            "session",
+            "input",
+            "gesture",
+            "scene",
+            "viewport",
+            "commit",
+            "queue",
+            "frame",
+            "tile",
+            "node",
+            "text",
+            "chrome",
+            "geometry",
+            "interaction",
+            "memory",
+            "transport",
+            "gpu",
+            "present",
+            "profiler"
+        ],
+    );
+    assert_eq!(
+        TRACE_REASONS,
+        &[
+            "manual",
+            "deadline-miss",
+            "queue-coalesced",
+            "heartbeat-missing",
+            "broken-causal-lineage",
+            "records-dropped",
+            "sink-degraded",
+            "unsupported-capability"
+        ],
+    );
 }
 
 #[test]

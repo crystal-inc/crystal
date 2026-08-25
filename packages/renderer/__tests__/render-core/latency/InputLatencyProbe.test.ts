@@ -290,6 +290,47 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
     expect(probe.latestPendingIdentity()).toEqual(input(9));
   });
 
+  it('preserves event sequence when asynchronous reservations bind out of order', () => {
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const ownedCanvas = canvas();
+    const first = probe.reserveInput(7, 100, 0, 0, ownedCanvas, 'drag')!;
+    const second = probe.reserveInput(8, 101, 0, 0, ownedCanvas, 'drag')!;
+
+    expect(probe.bindInput(second, input(8, 18, 4))).toBe(true);
+    expect(probe.bindInput(first, input(7, 17, 3))).toBe(true);
+
+    expect(probe.latestPendingIdentity()).toEqual(input(8, 18, 4));
+    expect(probe.claimLatestPendingIdentity()).toEqual(input(8, 18, 4));
+    expect(probe.takeResolvedSamples()).toEqual([
+      {
+        kind: 'superseded',
+        inputSeq: 7,
+        sceneRevision: 17,
+        viewportRevision: 3,
+        gesture: 'drag',
+      },
+    ]);
+  });
+
+  it('supersedes an older unsettled reservation without ever binding revisions', () => {
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const ownedCanvas = canvas();
+    probe.reserveInput(7, 100, 0, 0, ownedCanvas, 'drag');
+    const second = probe.reserveInput(8, 101, 0, 0, ownedCanvas, 'drag')!;
+    probe.bindInput(second, input(8, 18, 4));
+
+    expect(probe.claimLatestPendingIdentity()).toEqual(input(8, 18, 4));
+    expect(probe.takeResolvedSamples()).toEqual([
+      {
+        kind: 'superseded',
+        inputSeq: 7,
+        gesture: 'drag',
+      },
+    ]);
+  });
+
   it('treats a reply identity mismatch as unsupported without confirming the other input', () => {
     const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
     probe.setEnabled(true);
@@ -336,6 +377,24 @@ describe('InputLatencyProbe explicit visual identity lifecycle', () => {
         viewportRevision: 3,
       },
     ]);
+  });
+
+  it('terminalizes a settled reservation whose exact native commit has no visual work', () => {
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const reservation = probe.reserveInput(7, 100, 0, 0, canvas(), 'drag')!;
+    probe.bindInput(reservation, input(7));
+
+    expect(probe.onCommit(input(7), false)).toEqual([
+      {
+        kind: 'unpainted',
+        inputSeq: 7,
+        sceneRevision: 12,
+        viewportRevision: 3,
+        gesture: 'drag',
+      },
+    ]);
+    expect(probe.latestPendingIdentity()).toBeNull();
   });
 
   it('times out without attaching a numeric latency', () => {

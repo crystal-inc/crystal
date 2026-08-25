@@ -6,6 +6,7 @@ import {
   samplePixelSignature,
   type InputGesture,
   type InputLatencySample,
+  type UnresolvedInputLatency,
   type InputVisualIdentity,
   type PixelLatticeOptions,
   type PixelPoint,
@@ -46,6 +47,17 @@ interface PendingMark {
   readonly baselinePrecededInput: boolean;
 }
 
+export interface InputLatencyReservation {
+  readonly inputSeq: number;
+}
+
+interface PendingReservation {
+  readonly token: InputLatencyReservation;
+  readonly inputMs: number;
+  readonly gesture?: InputGesture;
+  readonly coalesced: number;
+}
+
 const DEFAULT_TIMEOUT_MS = 2_000;
 const DEFAULT_MAX_PENDING = 64;
 const DEFAULT_POINTER_REBUILD_PX = 48;
@@ -64,11 +76,24 @@ function sameIdentity(
 function terminal(
   kind: 'superseded' | 'unpainted' | 'timed-out' | 'unsupported',
   mark: PendingMark,
-): InputLatencySample {
+): UnresolvedInputLatency {
   return {
     kind,
     ...mark.identity,
     ...(mark.gesture === undefined ? {} : { gesture: mark.gesture }),
+  };
+}
+
+function terminalReservation(
+  kind: 'superseded' | 'timed-out' | 'unsupported',
+  reservation: PendingReservation,
+): UnresolvedInputLatency {
+  return {
+    kind,
+    inputSeq: reservation.token.inputSeq,
+    ...(reservation.gesture === undefined
+      ? {}
+      : { gesture: reservation.gesture }),
   };
 }
 
@@ -92,6 +117,7 @@ export class InputLatencyProbe {
   private sampler: SyncPixelSampler | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private pointerClient: { x: number; y: number } | null = null;
+  private readonly reservations = new Map<number, PendingReservation>();
   private readonly pending = new Map<number, PendingMark>();
   private readonly timeoutHandles = new Map<
     number,
@@ -178,21 +204,84 @@ export class InputLatencyProbe {
       return samples;
     }
 
-    const samples: InputLatencySample[] = [];
-    if (this.pending.size >= this.maxPending) {
-      const oldest = this.pending.values().next().value as
-        | PendingMark
-        | undefined;
-      if (oldest) {
-        this.pending.delete(oldest.identity.inputSeq);
-        this.clearTimeoutFor(oldest.identity.inputSeq);
-        samples.push(terminal('superseded', oldest));
-      }
-    }
+    const before = this.resolved.length;
+    this.ensureCapacity();
     this.pending.set(identity.inputSeq, mark);
-    this.scheduleTimeout(mark);
-    this.enqueue(samples);
-    return samples;
+    this.scheduleTimeout(identity.inputSeq);
+    return this.resolved.slice(before);
+  }
+
+  /**
+   * Reserve event order and the input clock before an asynchronous handler runs.
+   * No visual revision is attached until {@link bindInput} succeeds.
+   */
+  reserveInput(
+    inputSeq: number,
+    atMs: number,
+    clientX: number,
+    clientY: number,
+    canvas: HTMLCanvasElement,
+    gesture?: InputGesture,
+  ): InputLatencyReservation | null {
+    if (!this.enabled) return null;
+    this.canvas = canvas;
+    this.pointerClient = { x: clientX, y: clientY };
+    const token = Object.freeze({ inputSeq });
+    const reservation: PendingReservation = {
+      token,
+      inputMs: atMs,
+      ...(gesture === undefined ? {} : { gesture }),
+      coalesced: 1,
+    };
+    if (this.sampler === null && !this.supportsPresentedFrames) {
+      this.enqueue([terminalReservation('unsupported', reservation)]);
+      return token;
+    }
+
+    this.ensureCapacity();
+    this.reservations.set(inputSeq, reservation);
+    this.scheduleTimeout(inputSeq);
+    return token;
+  }
+
+  /** Attach the committed visual tuple after the handler has settled. */
+  bindInput(
+    token: InputLatencyReservation,
+    identity: InputVisualIdentity,
+  ): boolean {
+    if (identity.inputSeq !== token.inputSeq) return false;
+    const reservation = this.reservations.get(token.inputSeq);
+    if (reservation?.token !== token) return false;
+    this.reservations.delete(token.inputSeq);
+    if (!this.enabled || (this.sampler === null && !this.supportsPresentedFrames)) {
+      this.clearTimeoutFor(token.inputSeq);
+      this.enqueue([terminalReservation('unsupported', reservation)]);
+      return false;
+    }
+    this.pending.set(identity.inputSeq, {
+      identity,
+      inputMs: reservation.inputMs,
+      ...(reservation.gesture === undefined
+        ? {}
+        : { gesture: reservation.gesture }),
+      coalesced: reservation.coalesced,
+      renderedFrames: 0,
+      probeMs: 0,
+      baselinePrecededInput: this.baseline !== null,
+    });
+    return true;
+  }
+
+  /** Terminalize an exact uncommitted reservation without inventing revisions. */
+  cancelInput(
+    token: InputLatencyReservation,
+    kind: 'superseded' | 'unsupported' = 'unsupported',
+  ): readonly InputLatencySample[] {
+    const reservation = this.reservations.get(token.inputSeq);
+    if (reservation?.token !== token) return NO_LATENCY_SAMPLES;
+    this.reservations.delete(token.inputSeq);
+    this.clearTimeoutFor(token.inputSeq);
+    return this.enqueue([terminalReservation(kind, reservation)]);
   }
 
   /** Terminal results produced on the input/transport path since last frame. */
@@ -205,16 +294,16 @@ export class InputLatencyProbe {
 
   /** Latest input identity available to the frame-commit owner. */
   latestPendingIdentity(): InputVisualIdentity | null {
-    return [...this.pending.values()].at(-1)?.identity ?? null;
+    return this.latestPendingMark()?.identity ?? null;
   }
 
   /**
    * Bind one frame to the newest input and resolve every older state it replaces.
    */
   claimLatestPendingIdentity(): InputVisualIdentity | null {
-    const latest = [...this.pending.values()].at(-1);
+    const latest = this.latestPendingMark();
     if (!latest) return null;
-    const superseded: InputLatencySample[] = [];
+    const superseded: UnresolvedInputLatency[] = [];
     for (const mark of [...this.pending.values()]) {
       if (mark === latest) continue;
       this.pending.delete(mark.identity.inputSeq);
@@ -222,6 +311,14 @@ export class InputLatencyProbe {
       superseded.push(terminal('superseded', mark));
       latest.coalesced += mark.coalesced;
     }
+    for (const reservation of [...this.reservations.values()]) {
+      if (reservation.token.inputSeq > latest.identity.inputSeq) continue;
+      this.reservations.delete(reservation.token.inputSeq);
+      this.clearTimeoutFor(reservation.token.inputSeq);
+      superseded.push(terminalReservation('superseded', reservation));
+      latest.coalesced += reservation.coalesced;
+    }
+    superseded.sort((left, right) => left.inputSeq - right.inputSeq);
     this.enqueue(superseded);
     return latest.identity;
   }
@@ -252,7 +349,7 @@ export class InputLatencyProbe {
   onProtocolMismatch(
     expected: InputVisualIdentity,
   ): readonly InputLatencySample[] {
-    const samples: InputLatencySample[] = [];
+    const samples: UnresolvedInputLatency[] = [];
     const expectedMark = this.takeExact(expected);
     if (expectedMark) samples.push(terminal('unsupported', expectedMark));
     for (const mark of [...this.pending.values()]) {
@@ -260,6 +357,12 @@ export class InputLatencyProbe {
       this.clearTimeoutFor(mark.identity.inputSeq);
       samples.push(terminal('unsupported', mark));
     }
+    for (const reservation of [...this.reservations.values()]) {
+      this.reservations.delete(reservation.token.inputSeq);
+      this.clearTimeoutFor(reservation.token.inputSeq);
+      samples.push(terminalReservation('unsupported', reservation));
+    }
+    samples.sort((left, right) => left.inputSeq - right.inputSeq);
     this.supportsPresentedFrames = false;
     return this.enqueue(samples);
   }
@@ -296,6 +399,13 @@ export class InputLatencyProbe {
   onFrame(frame: LatencyFrameInput): readonly InputLatencySample[] {
     if (!this.enabled) return NO_LATENCY_SAMPLES;
     const expired: InputLatencySample[] = [...this.takeResolvedSamples()];
+    for (const reservation of [...this.reservations.values()]) {
+      if (frame.nowMs - reservation.inputMs > this.timeoutMs) {
+        this.reservations.delete(reservation.token.inputSeq);
+        this.clearTimeoutFor(reservation.token.inputSeq);
+        expired.push(terminalReservation('timed-out', reservation));
+      }
+    }
     for (const mark of [...this.pending.values()]) {
       if (frame.nowMs - mark.inputMs > this.timeoutMs) {
         this.pending.delete(mark.identity.inputSeq);
@@ -368,12 +478,55 @@ export class InputLatencyProbe {
   cancelPending(
     kind: 'superseded' | 'unsupported',
   ): readonly InputLatencySample[] {
-    const samples = [...this.pending.values()].map((mark) =>
-      terminal(kind, mark),
-    );
+    const samples = [
+      ...[...this.reservations.values()].map((reservation) =>
+        terminalReservation(kind, reservation),
+      ),
+      ...[...this.pending.values()].map((mark) => terminal(kind, mark)),
+    ].sort((left, right) => left.inputSeq - right.inputSeq);
+    for (const inputSeq of this.reservations.keys())
+      this.clearTimeoutFor(inputSeq);
     for (const inputSeq of this.pending.keys()) this.clearTimeoutFor(inputSeq);
+    this.reservations.clear();
     this.pending.clear();
     return this.enqueue(samples);
+  }
+
+  private latestPendingMark(): PendingMark | undefined {
+    let latest: PendingMark | undefined;
+    for (const mark of this.pending.values()) {
+      if (
+        latest === undefined ||
+        mark.identity.inputSeq > latest.identity.inputSeq
+      ) {
+        latest = mark;
+      }
+    }
+    return latest;
+  }
+
+  private ensureCapacity(): void {
+    if (this.reservations.size + this.pending.size < this.maxPending) return;
+    const reservation = [...this.reservations.values()].sort(
+      (left, right) => left.token.inputSeq - right.token.inputSeq,
+    )[0];
+    const mark = [...this.pending.values()].sort(
+      (left, right) => left.identity.inputSeq - right.identity.inputSeq,
+    )[0];
+    if (
+      reservation !== undefined &&
+      (mark === undefined || reservation.token.inputSeq < mark.identity.inputSeq)
+    ) {
+      this.reservations.delete(reservation.token.inputSeq);
+      this.clearTimeoutFor(reservation.token.inputSeq);
+      this.enqueue([terminalReservation('superseded', reservation)]);
+      return;
+    }
+    if (mark !== undefined) {
+      this.pending.delete(mark.identity.inputSeq);
+      this.clearTimeoutFor(mark.identity.inputSeq);
+      this.enqueue([terminal('superseded', mark)]);
+    }
   }
 
   private findExact(identity: InputVisualIdentity): PendingMark | undefined {
@@ -390,13 +543,24 @@ export class InputLatencyProbe {
     return mark;
   }
 
-  private scheduleTimeout(mark: PendingMark): void {
-    this.clearTimeoutFor(mark.identity.inputSeq);
+  private scheduleTimeout(inputSeq: number): void {
+    this.clearTimeoutFor(inputSeq);
     const handle = setTimeout(() => {
-      const pending = this.takeExact(mark.identity);
-      if (pending) this.enqueue([terminal('timed-out', pending)]);
+      const reservation = this.reservations.get(inputSeq);
+      if (reservation !== undefined) {
+        this.reservations.delete(inputSeq);
+        this.clearTimeoutFor(inputSeq);
+        this.enqueue([terminalReservation('timed-out', reservation)]);
+        return;
+      }
+      const pending = this.pending.get(inputSeq);
+      if (pending !== undefined) {
+        this.pending.delete(inputSeq);
+        this.clearTimeoutFor(inputSeq);
+        this.enqueue([terminal('timed-out', pending)]);
+      }
     }, this.timeoutMs);
-    this.timeoutHandles.set(mark.identity.inputSeq, handle);
+    this.timeoutHandles.set(inputSeq, handle);
   }
 
   private clearTimeoutFor(inputSeq: number): void {

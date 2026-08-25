@@ -92,10 +92,27 @@ export type UnresolvedInputLatencyKind =
   | 'timed-out'
   | 'unsupported';
 
-export interface UnresolvedInputLatency extends InputVisualIdentity {
+export interface BoundUnresolvedInputLatency extends InputVisualIdentity {
   readonly kind: UnresolvedInputLatencyKind;
   readonly gesture?: InputGesture;
 }
+
+/**
+ * A reservation that terminalized before a visual commit existed. Omitting the
+ * visual revisions is deliberate: rejection, cancellation, and timeout must
+ * not publish the pre-commit tuple as though it had settled successfully.
+ */
+export interface UnboundUnresolvedInputLatency {
+  readonly kind: Exclude<UnresolvedInputLatencyKind, 'unpainted'>;
+  readonly inputSeq: number;
+  readonly gesture?: InputGesture;
+  readonly sceneRevision?: never;
+  readonly viewportRevision?: never;
+}
+
+export type UnresolvedInputLatency =
+  | BoundUnresolvedInputLatency
+  | UnboundUnresolvedInputLatency;
 
 /** Every {@link InputGesture}, in the order the overlay lists them. */
 export const INPUT_GESTURES: readonly InputGesture[] = Object.freeze([
@@ -493,11 +510,7 @@ export function summariseInputLatency(
       if (gesture === undefined) {
         confirmedTotal++;
         absoluteConfirmedTotal++;
-        if (
-          (sample.kind === 'pixel-confirmed' || sample.confirmation === 'pixel') &&
-          !sample.baselinePrecededInput
-        )
-          boundedTotal++;
+        if (!sample.baselinePrecededInput) boundedTotal++;
         if (sample.latencyMs > worstMs) worstMs = sample.latencyMs;
         continue;
       }
@@ -506,11 +519,7 @@ export function summariseInputLatency(
       confirmedByGesture.set(gesture, bucket);
       confirmedTotal++;
       absoluteConfirmedTotal++;
-      if (
-        (sample.kind === 'pixel-confirmed' || sample.confirmation === 'pixel') &&
-        !sample.baselinePrecededInput
-      )
-        boundedTotal++;
+      if (!sample.baselinePrecededInput) boundedTotal++;
       if (sample.latencyMs > worstMs) worstMs = sample.latencyMs;
       continue;
     }

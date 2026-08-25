@@ -7,7 +7,10 @@
 // nor its native host may discover a different engine's pending identity.
 
 import type { InputGesture } from './inputLatency';
-import type { InputLatencyProbe } from './InputLatencyProbe';
+import type {
+  InputLatencyProbe,
+  InputLatencyReservation as ProbeInputLatencyReservation,
+} from './InputLatencyProbe';
 
 const activeByCanvas = new WeakMap<HTMLCanvasElement, InputLatencyProbe>();
 const activeByHost = new WeakMap<object, InputLatencyProbe>();
@@ -34,8 +37,26 @@ export interface InputVisualState {
 
 export type InputLatencyHostPixelReadbackCapability = 'sync' | 'async';
 
-function nextVisualIdentity(
+export interface InputLatencyEventReservation {
+  readonly inputSeq: number;
+  bind(visual: InputVisualState): void;
+  cancel(): void;
+}
+
+function reserveInputSequence(probe: InputLatencyProbe): number {
+  const state = identityState.get(probe) ?? {
+    inputSeq: 0,
+    viewportRevision: 0,
+    viewport: null,
+  };
+  state.inputSeq += 1;
+  identityState.set(probe, state);
+  return state.inputSeq;
+}
+
+function bindVisualIdentity(
   probe: InputLatencyProbe,
+  inputSeq: number,
   visual: InputVisualState,
 ) {
   const state = identityState.get(probe) ?? {
@@ -43,7 +64,6 @@ function nextVisualIdentity(
     viewportRevision: 0,
     viewport: null,
   };
-  state.inputSeq += 1;
   const viewport = visual.viewport;
   if (
     state.viewport === null ||
@@ -56,7 +76,7 @@ function nextVisualIdentity(
   }
   identityState.set(probe, state);
   return {
-    inputSeq: state.inputSeq,
+    inputSeq,
     sceneRevision: visual.sceneRevision,
     viewportRevision: state.viewportRevision,
   };
@@ -133,17 +153,64 @@ export function getInputLatencyProbeForHost(
   return activeByHost.get(host) ?? null;
 }
 
+/** Reserve sequence and input time synchronously, before handler dispatch. */
+export function reserveInputLatency(
+  gesture: InputGesture,
+  event: { timeStamp: number; clientX: number; clientY: number },
+  canvas: HTMLCanvasElement,
+): InputLatencyEventReservation | null {
+  const probe = activeByCanvas.get(canvas);
+  if (!probe || !probe.isEnabled()) return null;
+  const inputSeq = reserveInputSequence(probe);
+  const token: ProbeInputLatencyReservation | null = probe.reserveInput(
+    inputSeq,
+    inputTimestamp(event.timeStamp),
+    event.clientX,
+    event.clientY,
+    canvas,
+    gesture,
+  );
+  if (token === null) return null;
+  let settled = false;
+  return {
+    inputSeq,
+    bind(visual) {
+      if (settled) return;
+      settled = true;
+      probe.bindInput(token, bindVisualIdentity(probe, inputSeq, visual));
+    },
+    cancel() {
+      if (settled) return;
+      settled = true;
+      probe.cancelInput(token, 'unsupported');
+    },
+  };
+}
+
+/** Update pointer-local sampling without opening a measured reservation. */
+export function observeInputLatencyPointer(
+  event: { timeStamp: number; clientX: number; clientY: number },
+  canvas: HTMLCanvasElement,
+): void {
+  const probe = activeByCanvas.get(canvas);
+  if (!probe || !probe.isEnabled()) return;
+  probe.markInput(
+    null,
+    inputTimestamp(event.timeStamp),
+    event.clientX,
+    event.clientY,
+    canvas,
+  );
+}
+
+/** Terminalize every pending or uncommitted input owned by this canvas. */
+export function cancelInputLatency(canvas: HTMLCanvasElement): void {
+  activeByCanvas.get(canvas)?.cancelPending('unsupported');
+}
+
 /**
- * Report one real pointer input.
- *
- * The fast path — and the reason this indirection exists — is the FIRST line:
- * with no probe installed, or with one installed and disarmed, this returns
- * before touching the clock, the DOM or the heap. Nothing about a production
- * frame changes because the profiler exists.
- *
- * `gesture` `null` reports the pointer's position WITHOUT opening a
- * measurement, which is how hover keeps the confirmation lattice anchored where
- * the user is working.
+ * Report one synchronously committed pointer input. This compatibility helper
+ * keeps direct callers on the same reserve-then-bind contract.
  */
 export function markInputLatency(
   gesture: InputGesture | null,
@@ -151,16 +218,11 @@ export function markInputLatency(
   canvas: HTMLCanvasElement,
   visual: InputVisualState,
 ): void {
-  const probe = activeByCanvas.get(canvas);
-  if (!probe || !probe.isEnabled()) return;
-  probe.markInput(
-    gesture === null ? null : nextVisualIdentity(probe, visual),
-    inputTimestamp(event.timeStamp),
-    event.clientX,
-    event.clientY,
-    canvas,
-    gesture ?? undefined,
-  );
+  if (gesture === null) {
+    observeInputLatencyPointer(event, canvas);
+    return;
+  }
+  reserveInputLatency(gesture, event, canvas)?.bind(visual);
 }
 
 /**
