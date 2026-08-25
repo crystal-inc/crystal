@@ -9,6 +9,7 @@ export const DEV_TRACE_CHANNELS = Object.freeze([
   'current-doc',
   'delta-serializer',
   'interaction',
+  'live-draft',
   'live-edit',
   'local-scene',
   'mutation-context',
