@@ -125,11 +125,13 @@ function PersistedHarness({
   initialTasks,
   selectedConversationId,
   onLocalDeleted,
+  onPublished,
 }: {
   application: ConversationApplication;
   initialTasks: ReturnType<typeof conversationToAiTask>[];
   selectedConversationId?: string;
   onLocalDeleted?: () => void;
+  onPublished?: (conversation: Conversation) => void;
 }) {
   const [open, setOpen] = useState(false);
   const changed = vi.fn(async () => undefined);
@@ -143,6 +145,7 @@ function PersistedHarness({
         selectedModel: task.selectedModel,
         text,
       });
+      onPublished?.(accepted);
       await changed();
       return conversationToAiTask(accepted);
     },
@@ -155,10 +158,15 @@ function PersistedHarness({
           text,
         },
         {
-          onAccepted: (accepted) =>
-            onAccepted?.(conversationToAiTask(accepted)),
+          onAccepted: (accepted) => {
+            onPublished?.(accepted);
+            onAccepted?.(
+              conversationToAiTask(accepted, { pendingIsLive: true }),
+            );
+          },
         },
       );
+      onPublished?.(completed);
       await changed();
       return conversationToAiTask(completed);
     },
@@ -253,6 +261,40 @@ function PersistedHarness({
       >
         Delete persisted task
       </button>
+    </>
+  );
+}
+
+function RemountingPersistedHarness({
+  application,
+  conversation,
+}: {
+  application: ConversationApplication;
+  conversation: Conversation;
+}) {
+  const [mounted, setMounted] = useState(true);
+  const [initialTasks, setInitialTasks] = useState([
+    conversationToAiTask(conversation),
+  ]);
+
+  return (
+    <>
+      <button type='button' onClick={() => setMounted(false)}>
+        Leave editor
+      </button>
+      <button type='button' onClick={() => setMounted(true)}>
+        Reopen editor
+      </button>
+      {mounted ? (
+        <PersistedHarness
+          application={application}
+          initialTasks={initialTasks}
+          selectedConversationId={conversation.id}
+          onPublished={(published) =>
+            setInitialTasks([conversationToAiTask(published)])
+          }
+        />
+      ) : null}
     </>
   );
 }
@@ -862,5 +904,77 @@ describe('useWorkSpaceValue', () => {
       'Restored assistant answer',
     );
     expect(runtimeCalls).toBe(1);
+  });
+
+  it('observes a turn that completes after the editor remounts', async () => {
+    const user = userEvent.setup();
+    const conversation: Conversation = {
+      version: 1,
+      id: 'conversation-1',
+      workspaceId: 'workspace-1',
+      title: 'Background completion',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 1,
+      lifecycle: 'active',
+      continuationReference: 'opaque-reference',
+      turns: [],
+    };
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
+    });
+    let releaseRuntime!: () => void;
+    const runtimePending = new Promise<void>((resolve) => {
+      releaseRuntime = resolve;
+    });
+    const application = createConversationApplication(
+      new InMemoryConversationRepository([conversation]),
+      {
+        now: () => 300,
+        generateId: () => crypto.randomUUID(),
+        runtime: {
+          async completeTurn() {
+            runtimeStarted();
+            await runtimePending;
+            return {
+              kind: 'completed',
+              continuationReference: 'opaque-reference',
+              parts: [
+                {
+                  kind: 'text',
+                  phase: 'final',
+                  text: 'Completed while this editor was reopened',
+                },
+              ],
+            };
+          },
+        },
+      },
+    );
+
+    render(
+      <RemountingPersistedHarness
+        application={application}
+        conversation={conversation}
+      />,
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Complete text prompt' }),
+    );
+    await started;
+    await user.click(screen.getByRole('button', { name: 'Leave editor' }));
+    await user.click(screen.getByRole('button', { name: 'Reopen editor' }));
+
+    expect(screen.getByLabelText('Persisted latest message').textContent).toBe(
+      'Text chat prompt',
+    );
+    releaseRuntime();
+
+    await waitFor(() => {
+      expect(
+        screen.getByLabelText('Persisted latest message').textContent,
+      ).toBe('Completed while this editor was reopened');
+    });
   });
 });
