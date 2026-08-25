@@ -226,6 +226,10 @@ export class InteractionLayer extends EngineLayer {
       gestureBefore ?? this.activeHandler?.latencyGesture?.(event) ?? null,
       event,
       canvas,
+      {
+        sceneRevision: this.context.state.getGraph().getVersion(),
+        viewport: this.context.state.getViewport(),
+      },
     );
   }
 

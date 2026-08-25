@@ -2,8 +2,9 @@
 
 use proptest::prelude::*;
 use render_core::native_api::{
-    decode_frame_commit, HostConfig, OffscreenTarget, RenderDrivePolicy, RenderHost,
-    FRAME_ERR_CONTEXT, FRAME_ERR_TRUNCATED, FRAME_MAGIC,
+    decode_frame_commit, decode_frame_commit_reply, FrameCommitOutcome, HostConfig,
+    OffscreenTarget, RenderDrivePolicy, RenderHost, FRAME_ERR_CONTEXT,
+    FRAME_ERR_TRUNCATED, FRAME_MAGIC,
 };
 use render_core::render::Viewport;
 use render_core::trace::generated_schema_v2::{
@@ -247,6 +248,56 @@ fn traced_render_host_links_process_frame_summary_and_present_to_the_ts_commit()
     }
     assert_ne!(summary.native_frame_id, 0);
     assert_eq!(summary.native_frame_id, present.native_frame_id);
+    assert_eq!(
+        present.presented_visual_identity(),
+        Some(render_core::trace::PresentedVisualIdentity {
+            frame_id: present.native_frame_id,
+            input_seq: context.input_seq.unwrap(),
+            scene_revision: context.scene_revision.unwrap(),
+            viewport_revision: context.viewport_revision.unwrap(),
+            presented_at_ms: present.monotonic_ms as f64,
+        })
+    );
+}
+
+#[test]
+fn frame_commit_presented_reply_carries_the_exact_identity_after_present() {
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: 32.0,
+        surface_h: 32.0,
+        ..Viewport::default()
+    };
+    let Ok(host) = RenderHost::spawn(
+        || OffscreenTarget::build_metal(32, 32),
+        HostConfig {
+            viewport,
+            budget: None,
+            frame_budget_ms: 16.0,
+            render_drive: RenderDrivePolicy::Autonomous,
+        },
+    ) else {
+        eprintln!("trace_frame_commit: no Metal device; skipping presented reply");
+        return;
+    };
+    let context = full_context();
+    let reply = host
+        .frame_commit_presented(background_frame(&context))
+        .expect("post-present reply");
+    let decoded = decode_frame_commit_reply(&reply).expect("present reply wire");
+
+    assert_eq!(decoded.status, 0);
+    assert_eq!(decoded.outcome, FrameCommitOutcome::Presented);
+    let presented = decoded.presented.expect("exact visual identity");
+    assert_eq!(presented.input_seq, context.input_seq.unwrap());
+    assert_eq!(presented.scene_revision, context.scene_revision.unwrap());
+    assert_eq!(
+        presented.viewport_revision,
+        context.viewport_revision.unwrap()
+    );
+    assert_ne!(presented.frame_id, 0);
+    host.shutdown();
 }
 
 #[test]

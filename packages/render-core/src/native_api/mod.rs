@@ -30,6 +30,10 @@ pub use host::{
 #[cfg(feature = "test-seams")]
 pub use host::RegistrationAckGate;
 pub use messages::{PdfExport, PdfExportOutcome};
+pub use crate::trace::{
+    decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply,
+    PresentedVisualIdentity, FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_MAGIC,
+};
 
 #[cfg(test)]
 use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};

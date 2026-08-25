@@ -6,8 +6,10 @@ import {
   type CompactFrameContextV2,
 } from '@repo/renderer/render-core/trace';
 import {
+  decodeFrameCommitReply,
   encodeFrame,
   FRAME_HEADER_SIZE,
+  FRAME_REPLY_MAGIC,
   FRAME_RECORD,
 } from '../../src/host/render-core/nativeFrameCodec';
 
@@ -86,6 +88,39 @@ function rustErrors(): Record<string, number> {
 }
 
 describe('frame-commit wire parity (TS encoder ↔ Rust decoder)', () => {
+  it('decodes the exact post-present visual identity independently of timestamps', () => {
+    const reply = new Uint8Array(52);
+    const view = new DataView(reply.buffer);
+    view.setUint32(0, FRAME_REPLY_MAGIC, true);
+    view.setUint16(4, 1, true);
+    view.setUint8(6, 1);
+    view.setInt32(8, 0, true);
+    view.setBigUint64(12, 44n, true);
+    view.setBigUint64(20, 7n, true);
+    view.setBigUint64(28, 12n, true);
+    view.setBigUint64(36, 3n, true);
+    view.setFloat64(44, 118, true);
+
+    expect(decodeFrameCommitReply(reply)).toEqual({
+      status: 0,
+      outcome: 'presented',
+      presented: {
+        frameId: 44,
+        inputSeq: 7,
+        sceneRevision: 12,
+        viewportRevision: 3,
+        presentedAtMs: 118,
+      },
+    });
+    view.setFloat64(44, 999, true);
+    expect(decodeFrameCommitReply(reply)?.presented).toMatchObject({
+      frameId: 44,
+      inputSeq: 7,
+      sceneRevision: 12,
+      viewportRevision: 3,
+    });
+  });
+
   it('emits v1 without context and v2 with the exact compact context', () => {
     const record = {
       tag: FRAME_RECORD.CLEAN_MODIFIERS,

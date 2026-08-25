@@ -4,11 +4,14 @@ import {
   type CompactFrameContextV2,
   type TraceRefV2,
 } from '@repo/renderer/render-core/trace';
+import type { PresentedVisualIdentity } from '@repo/renderer/render-core/latency';
 
 export const FRAME_VERSION_V1 = 1;
 export const FRAME_VERSION = 2;
 export const FRAME_HEADER_SIZE = 12;
 export const FRAME_RECORD_TAG_SIZE = 8;
+export const FRAME_REPLY_MAGIC = 0x3150464e; // ASCII `NFP1`, little-endian.
+export const FRAME_REPLY_SIZE = 52;
 
 export const FRAME_RECORD = {
   APPLY_DELTAS: 1,
@@ -42,6 +45,63 @@ export interface EncodedNativeFrame {
   readonly commitRef: TraceRefV2 | null;
 }
 
+export type FrameCommitOutcome =
+  | 'status-only'
+  | 'presented'
+  | 'superseded'
+  | 'unpainted'
+  | 'unsupported';
+
+export interface DecodedFrameCommitReply {
+  readonly status: number;
+  readonly outcome: FrameCommitOutcome;
+  readonly presented?: PresentedVisualIdentity;
+}
+
+const REPLY_OUTCOMES: readonly FrameCommitOutcome[] = [
+  'status-only',
+  'presented',
+  'superseded',
+  'unpainted',
+  'unsupported',
+];
+
+/** Decode the native acknowledgement emitted only after `end_frame` returns. */
+export function decodeFrameCommitReply(
+  reply: unknown,
+): DecodedFrameCommitReply | null {
+  if (typeof reply === 'number' && Number.isInteger(reply)) {
+    return { status: reply, outcome: 'status-only' };
+  }
+  const bytes = decodeNativeBytes(reply);
+  if (!bytes || bytes.byteLength !== FRAME_REPLY_SIZE) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) !== FRAME_REPLY_MAGIC) return null;
+  if (view.getUint16(4, true) !== 1) return null;
+  const outcome = REPLY_OUTCOMES[view.getUint8(6)];
+  if (outcome === undefined) return null;
+  const status = view.getInt32(8, true);
+  if (outcome !== 'presented') return { status, outcome };
+  const values = [12, 20, 28, 36].map((offset) =>
+    Number(view.getBigUint64(offset, true)),
+  );
+  if (values.some((value) => !Number.isSafeInteger(value) || value <= 0))
+    return null;
+  const presentedAtMs = view.getFloat64(44, true);
+  if (!Number.isFinite(presentedAtMs) || presentedAtMs < 0) return null;
+  return {
+    status,
+    outcome,
+    presented: {
+      frameId: values[0]!,
+      inputSeq: values[1]!,
+      sceneRevision: values[2]!,
+      viewportRevision: values[3]!,
+      presentedAtMs,
+    },
+  };
+}
+
 export function decodeNativeBytes(result: unknown): Uint8Array | null {
   if (result instanceof Uint8Array) return result;
   if (result instanceof ArrayBuffer) return new Uint8Array(result);
@@ -58,7 +118,7 @@ export function decodeNativeBytes(result: unknown): Uint8Array | null {
 }
 
 export function frameReplyStatus(reply: unknown): number | null {
-  return typeof reply === 'number' && Number.isInteger(reply) ? reply : null;
+  return decodeFrameCommitReply(reply)?.status ?? null;
 }
 
 export function f32Body(values: readonly number[]): Uint8Array {

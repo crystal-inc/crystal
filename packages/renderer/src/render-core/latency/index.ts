@@ -13,9 +13,13 @@ export {
   samplePixelSignature,
   summariseInputLatency,
   type GestureLatencyReadout,
+  type ConfirmedInputLatency,
   type InputGesture,
+  type InputLatencyConfirmation,
   type InputLatencyReadout,
   type InputLatencySample,
+  type InputVisualIdentity,
+  type PresentedVisualIdentity,
   type PixelConfirmedLatency,
   type PixelLatticeOptions,
   type PixelPoint,
@@ -24,6 +28,8 @@ export {
   type SyncPixelSampler,
   type UnconfirmedLatency,
   type UnconfirmedReason,
+  type UnresolvedInputLatency,
+  type UnresolvedInputLatencyKind,
 } from './inputLatency';
 export {
   InputLatencyProbe,
@@ -35,4 +41,5 @@ export {
   inputTimestamp,
   installInputLatencyProbe,
   markInputLatency,
+  type InputVisualState,
 } from './activeInputLatencyProbe';

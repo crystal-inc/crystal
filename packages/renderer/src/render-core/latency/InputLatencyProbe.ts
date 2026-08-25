@@ -1,31 +1,3 @@
-// packages/renderer/src/render-core/latency/InputLatencyProbe.ts
-//
-// The stateful half of input→paint: it holds the marks that real pointer input
-// left, the last read of the confirmation lattice, and the rule that turns the
-// two into a measurement.
-//
-// The method is the one `FlipGateSpikeScreen` proved and this module now owns
-// alone: mark the INPUT, then wait for a paint whose PIXELS differ from the
-// pixels the surface held before it. Two things the spike also got right and
-// are preserved here as contract rather than as coincidence:
-//
-//   1. The window closes on a CHANGED PIXEL, not on a frame boundary. A frame
-//      the loop ran is not a frame the eye received.
-//   2. The window excludes the ACTION QUEUE and the PERSISTENCE FLUSH. The
-//      spike arranged that by writing through `ephemeralLive` rather than
-//      `doc.atomic`; here it falls out of WHERE the mark is taken and WHEN it
-//      resolves. The three measured gestures all render from the synchronous
-//      ephemeral/preview path — presence and viewport writes that wake the loop
-//      in the same task — and the measurement closes on the first paint that
-//      shows them. The `doc.atomic` a drag commits on pointer-up runs behind
-//      the action queue and lands in IndexedDB afterwards; it changes no pixel
-//      the user is waiting on, and no sample waits for it.
-//
-// Cost when disarmed is one boolean test on the input path: no clock read, no
-// allocation, no layout read. Everything that touches the DOM (the bounding
-// rect) or the GPU (the read-backs) happens at FRAME time, inside a tick that
-// was already running, and only while armed.
-
 import {
   DEFAULT_PIXEL_LATTICE,
   NO_LATENCY_SAMPLES,
@@ -34,87 +6,71 @@ import {
   samplePixelSignature,
   type InputGesture,
   type InputLatencySample,
+  type InputVisualIdentity,
   type PixelLatticeOptions,
   type PixelPoint,
   type PixelSignature,
+  type PresentedVisualIdentity,
   type SurfaceSize,
   type SyncPixelSampler,
-  type UnconfirmedReason,
 } from './inputLatency';
 
-/** What the probe needs to know about a completed tick of the drive loop. */
 export interface LatencyFrameInput {
-  /**
-   * Did this tick actually produce a frame? A tick that woke and rendered
-   * nothing cannot have changed a pixel, and reading the surface after one
-   * would read a buffer the browser has already cleared.
-   */
   readonly rendered: boolean;
-  /** render-core's own claim: tiles it re-rasterized on this frame. */
   readonly tilesRerastered: number;
-  /** The tick's timestamp on the `performance.now()` clock. */
   readonly nowMs: number;
+  /** Identity committed into this exact rendered frame. */
+  readonly visualIdentity?: InputVisualIdentity;
 }
 
-/** How the probe behaves. Every field has a default; tests override them. */
 export interface InputLatencyProbeOptions {
-  /** Clock. Injected so the probe is testable without a browser. */
   readonly now?: () => number;
-  /**
-   * How long a mark waits for a pixel before it resolves `timeout`. Generous on
-   * purpose: the point of this metric is to catch the frames that took far too
-   * long, and a ceiling tight enough to be tidy would discard exactly those.
-   */
   readonly timeoutMs?: number;
-  /**
-   * Marks retained while a measurement is open. A drag that outruns its frames
-   * queues them; past this many the OLDEST is kept (it carries the wait being
-   * measured) and the excess is folded into `coalesced`.
-   */
   readonly maxPending?: number;
-  /** Lattice shape. */
   readonly lattice?: PixelLatticeOptions;
-  /** Per-channel byte tolerance for "the pixel changed". Exact by default. */
   readonly tolerance?: number;
-  /**
-   * How far (device px) the pointer must travel before the lattice is rebuilt
-   * around its new position. Rebuilding every frame would be correct and would
-   * also double the read-backs on every confirming frame, since a baseline and
-   * its comparison must be read at the SAME points.
-   */
   readonly pointerRebuildPx?: number;
+  /** True only when exact post-end_frame identities can be delivered. */
+  readonly supportsPresentedFrames?: boolean;
+}
+
+interface PendingMark {
+  readonly identity: InputVisualIdentity;
+  readonly inputMs: number;
+  readonly gesture?: InputGesture;
 }
 
 const DEFAULT_TIMEOUT_MS = 2_000;
 const DEFAULT_MAX_PENDING = 64;
 const DEFAULT_POINTER_REBUILD_PX = 48;
 
-/** One input the probe is still waiting to see on screen. */
-interface PendingMark {
-  gesture: InputGesture;
-  inputMs: number;
-  coalesced: number;
-  renderedFrames: number;
-  probeMs: number;
-  /** Was a reference read of the screen already on record when this arrived? */
-  baselinePrecededInput: boolean;
+function sameIdentity(
+  left: InputVisualIdentity,
+  right: InputVisualIdentity,
+): boolean {
+  return (
+    left.inputSeq === right.inputSeq &&
+    left.sceneRevision === right.sceneRevision &&
+    left.viewportRevision === right.viewportRevision
+  );
+}
+
+function terminal(
+  kind: 'superseded' | 'unpainted' | 'timed-out' | 'unsupported',
+  mark: PendingMark,
+): InputLatencySample {
+  return {
+    kind,
+    ...mark.identity,
+    ...(mark.gesture === undefined ? {} : { gesture: mark.gesture }),
+  };
 }
 
 /**
- * Measures input→paint latency, confirmed by pixels.
- *
- * Lifecycle, per rendered frame while armed:
- *
- * ```text
- *   pointer event ──► markInput()          (a push; nothing else)
- *                          │
- *   rAF tick ──► render ──►│──► onFrame()  (read the lattice, compare, resolve)
- * ```
- *
- * `onFrame` must be called INSIDE the turn that rendered, before the browser
- * composites: the drawing buffer is not preserved, so a read one task later
- * reads black. The profiler calls it from the frame-metrics publish path, which
- * runs synchronously after `core.render` returns.
+ * Resolves input latency only from an explicitly corresponding visual update.
+ * Pixel change and native presentation are deliberately separate confirmation
+ * strengths; neither timestamp proximity nor a render fingerprint selects an
+ * input.
  */
 export class InputLatencyProbe {
   private readonly now: () => number;
@@ -123,17 +79,14 @@ export class InputLatencyProbe {
   private readonly lattice: PixelLatticeOptions;
   private readonly tolerance: number;
   private readonly pointerRebuildPx: number;
+  private supportsPresentedFrames: boolean;
 
   private enabled = false;
   private sampler: SyncPixelSampler | null = null;
   private canvas: HTMLCanvasElement | null = null;
-
-  /** The newest pointer position, in CLIENT coordinates (no layout read yet). */
   private pointerClient: { x: number; y: number } | null = null;
-
-  private pending: PendingMark | null = null;
-  /** Inputs folded into `pending` since it opened, including the first. */
-  private pendingCount = 0;
+  private readonly pending = new Map<number, PendingMark>();
+  private resolved: InputLatencySample[] = [];
 
   private baseline: PixelSignature | null = null;
   private baselinePoints: readonly PixelPoint[] = [];
@@ -148,219 +101,210 @@ export class InputLatencyProbe {
     this.tolerance = options.tolerance ?? 0;
     this.pointerRebuildPx =
       options.pointerRebuildPx ?? DEFAULT_POINTER_REBUILD_PX;
+    this.supportsPresentedFrames = options.supportsPresentedFrames ?? false;
   }
 
-  /** Is the probe measuring? The input path tests exactly this. */
   isEnabled(): boolean {
     return this.enabled;
   }
 
-  /**
-   * Arm or disarm. Disarming abandons an open measurement rather than letting
-   * it resolve later against a baseline nobody is maintaining any more.
-   */
   setEnabled(enabled: boolean): readonly InputLatencySample[] {
     if (enabled === this.enabled) return NO_LATENCY_SAMPLES;
     this.enabled = enabled;
     if (enabled) {
+      this.resolved = [];
       this.forgetBaseline();
       return NO_LATENCY_SAMPLES;
     }
-    const abandoned = this.resolvePending('abandoned', this.now(), 0);
+    const samples = [...this.pending.values()].map((mark) =>
+      terminal('superseded', mark),
+    );
+    this.pending.clear();
+    this.resolved = [];
     this.forgetBaseline();
     this.pointerClient = null;
-    return abandoned;
+    return samples;
   }
 
-  /**
-   * Install the surface read-back. `null` says this host has none — every
-   * measurement then resolves `no-sampler`, which is the honest answer on the
-   * IPC host whose pixels arrive asynchronously.
-   */
   setPixelSampler(sampler: SyncPixelSampler | null): void {
     this.sampler = sampler;
     this.forgetBaseline();
   }
 
-  /** Does the probe have a surface it can read? */
   hasPixelSampler(): boolean {
     return this.sampler !== null;
   }
 
-  /**
-   * Record a real pointer input.
-   *
-   * `gesture` `null` tracks the pointer WITHOUT opening a measurement — hover
-   * moves keep the lattice's pointer anchor current so the first click of a
-   * gesture reads near where the user is looking, without claiming a hover is
-   * one of the three measured gestures.
-   *
-   * `atMs` is the event's own timestamp where the caller has a credible one.
-   * Using it puts the browser's pre-dispatch queueing inside the measurement,
-   * which is the half a `performance.now()` in the handler has already lost.
-   */
+  setPresentedFrameSupported(supported: boolean): void {
+    this.supportsPresentedFrames = supported;
+  }
+
   markInput(
-    gesture: InputGesture | null,
+    identity: InputVisualIdentity | null,
     atMs: number,
     clientX: number,
     clientY: number,
     canvas: HTMLCanvasElement,
-  ): void {
-    if (!this.enabled) return;
+    gesture?: InputGesture,
+  ): readonly InputLatencySample[] {
+    if (!this.enabled) return NO_LATENCY_SAMPLES;
     this.canvas = canvas;
     this.pointerClient = { x: clientX, y: clientY };
-    if (gesture === null) return;
-    if (this.pending) {
-      // A paint answers everything that arrived before it, so the OLDEST
-      // waiting input is the one whose delay the user is living through. Later
-      // inputs are counted, not substituted.
-      if (this.pendingCount < this.maxPending) this.pendingCount++;
-      this.pending.coalesced = this.pendingCount;
-      return;
-    }
-    this.pendingCount = 1;
-    this.pending = {
-      gesture,
+    if (identity === null) return NO_LATENCY_SAMPLES;
+    const mark: PendingMark = {
+      identity,
       inputMs: atMs,
-      coalesced: 1,
-      renderedFrames: 0,
-      probeMs: 0,
-      baselinePrecededInput: this.baseline !== null,
+      ...(gesture === undefined ? {} : { gesture }),
     };
+    if (this.sampler === null && !this.supportsPresentedFrames) {
+      const samples = [terminal('unsupported', mark)];
+      this.resolved.push(...samples);
+      return samples;
+    }
+
+    const samples: InputLatencySample[] = [];
+    if (this.pending.size >= this.maxPending) {
+      const oldest = this.pending.values().next().value as
+        | PendingMark
+        | undefined;
+      if (oldest) {
+        this.pending.delete(oldest.identity.inputSeq);
+        samples.push(terminal('superseded', oldest));
+      }
+    }
+    this.pending.set(identity.inputSeq, mark);
+    this.resolved.push(...samples);
+    return samples;
   }
 
-  /**
-   * Close out one tick of the drive loop, returning whatever resolved on it.
-   *
-   * On a rendered frame this reads the lattice ONCE: either to compare against
-   * the baseline (a measurement is open) or to refresh the baseline (none is).
-   * In a render-on-demand loop at rest there are no rendered frames, so an idle
-   * canvas costs the probe nothing at all.
-   */
+  /** Terminal results produced on the input/transport path since last frame. */
+  takeResolvedSamples(): readonly InputLatencySample[] {
+    if (this.resolved.length === 0) return NO_LATENCY_SAMPLES;
+    const samples = this.resolved;
+    this.resolved = [];
+    return samples;
+  }
+
+  /** Latest input identity available to the frame-commit owner. */
+  latestPendingIdentity(): InputVisualIdentity | null {
+    return [...this.pending.values()].at(-1)?.identity ?? null;
+  }
+
+  onSuperseded(identity: InputVisualIdentity): readonly InputLatencySample[] {
+    const mark = this.takeExact(identity);
+    return mark
+      ? this.enqueue([terminal('superseded', mark)])
+      : NO_LATENCY_SAMPLES;
+  }
+
+  onCommit(
+    identity: InputVisualIdentity,
+    visualWork: boolean,
+  ): readonly InputLatencySample[] {
+    if (visualWork) return NO_LATENCY_SAMPLES;
+    const mark = this.takeExact(identity);
+    return mark ? this.enqueue([terminal('unpainted', mark)]) : NO_LATENCY_SAMPLES;
+  }
+
+  onUnsupported(identity: InputVisualIdentity): readonly InputLatencySample[] {
+    const mark = this.takeExact(identity);
+    return mark
+      ? this.enqueue([terminal('unsupported', mark)])
+      : NO_LATENCY_SAMPLES;
+  }
+
+  onPresentedFrame(
+    presented: PresentedVisualIdentity,
+  ): readonly InputLatencySample[] {
+    if (!this.enabled || !this.supportsPresentedFrames)
+      return NO_LATENCY_SAMPLES;
+    const mark = this.takeExact(presented);
+    if (!mark) return NO_LATENCY_SAMPLES;
+    return this.enqueue([
+      {
+        kind: 'confirmed',
+        confirmation: 'presented-frame',
+        ...mark.identity,
+        frameId: presented.frameId,
+        latencyMs: Math.max(0, presented.presentedAtMs - mark.inputMs),
+        ...(mark.gesture === undefined ? {} : { gesture: mark.gesture }),
+      },
+    ]);
+  }
+
   onFrame(frame: LatencyFrameInput): readonly InputLatencySample[] {
     if (!this.enabled) return NO_LATENCY_SAMPLES;
-
-    const pending = this.pending;
-    if (!frame.rendered) {
-      // Not a paint: nothing to read, but a measurement can still age out.
-      if (pending && frame.nowMs - pending.inputMs > this.timeoutMs) {
-        return this.resolvePending('timeout', frame.nowMs, frame.tilesRerastered);
+    const expired: InputLatencySample[] = [...this.takeResolvedSamples()];
+    for (const mark of [...this.pending.values()]) {
+      if (frame.nowMs - mark.inputMs > this.timeoutMs) {
+        this.pending.delete(mark.identity.inputSeq);
+        expired.push(terminal('timed-out', mark));
       }
-      return NO_LATENCY_SAMPLES;
     }
-
-    if (pending) pending.renderedFrames++;
+    if (!frame.rendered) return expired;
 
     const sampler = this.sampler;
-    if (!sampler) {
-      return pending
-        ? this.resolvePending('no-sampler', frame.nowMs, frame.tilesRerastered)
-        : NO_LATENCY_SAMPLES;
-    }
+    const surface = sampler ? this.readSurface() : null;
+    if (!sampler || !surface) return expired;
 
-    const surface = this.readSurface();
-    if (!surface) {
-      return pending
-        ? this.resolvePending('no-sampler', frame.nowMs, frame.tilesRerastered)
-        : NO_LATENCY_SAMPLES;
-    }
-
-    if (this.baseline && this.baselinePoints.length > 0 && pending) {
-      const probeStart = this.now();
+    const identity = frame.visualIdentity ?? this.latestPendingIdentity();
+    const mark = identity ? this.findExact(identity) : undefined;
+    if (this.baseline && this.baselinePoints.length > 0) {
       const next = samplePixelSignature(this.baselinePoints, sampler);
-      const probeMs = this.now() - probeStart;
-      pending.probeMs += probeMs;
+      const sampledPoints = this.baselinePoints.length;
       const changed = countChangedPoints(this.baseline, next, this.tolerance);
-      if (changed > 0) {
-        const sample: InputLatencySample = {
-          kind: 'pixel-confirmed',
-          gesture: pending.gesture,
-          inputMs: pending.inputMs,
-          coalesced: pending.coalesced,
-          renderedFrames: pending.renderedFrames,
-          tilesRerastered: frame.tilesRerastered,
-          probeMs: pending.probeMs,
-          latencyMs: Math.max(0, frame.nowMs - pending.inputMs),
+      this.adoptBaseline(next, surface);
+      if (mark && changed > 0) {
+        this.pending.delete(mark.identity.inputSeq);
+        expired.push({
+          kind: 'confirmed',
+          confirmation: 'pixel',
+          ...mark.identity,
+          latencyMs: Math.max(0, frame.nowMs - mark.inputMs),
           changedPoints: changed,
-          sampledPoints: this.baselinePoints.length,
-          baselinePrecededInput: pending.baselinePrecededInput,
-        };
-        this.pending = null;
-        this.pendingCount = 0;
-        // The screen has moved on; the next measurement needs the screen as it
-        // stands now. Reuse the same points unless the pointer has wandered,
-        // so the ordinary drag frame stays at one read-back.
-        this.adoptBaseline(next, surface);
-        return [sample];
+          sampledPoints,
+          ...(mark.gesture === undefined ? {} : { gesture: mark.gesture }),
+        });
       }
-      if (frame.nowMs - pending.inputMs > this.timeoutMs) {
-        // Frames ran and the lattice never moved. Either nothing visible
-        // changed, or nothing the lattice looked at did. Neither is a latency.
-        return this.resolvePending(
-          'no-pixel-change',
-          frame.nowMs,
-          frame.tilesRerastered,
-        );
-      }
-      return NO_LATENCY_SAMPLES;
+      return expired;
     }
 
-    // No usable baseline (first armed frame, a resize, a new sampler) — or no
-    // measurement open. Either way this frame's job is to leave a baseline the
-    // NEXT input can be measured against.
-    const probeStart = this.now();
     this.rebuildBaseline(surface, sampler);
-    if (pending) pending.probeMs += this.now() - probeStart;
-    return NO_LATENCY_SAMPLES;
+    return expired;
   }
 
-  /** Drop every measurement and the baseline (teardown, page switch). */
   reset(): readonly InputLatencySample[] {
-    const abandoned = this.resolvePending('abandoned', this.now(), 0);
+    const samples = [...this.pending.values()].map((mark) =>
+      terminal('superseded', mark),
+    );
+    this.pending.clear();
+    this.resolved = [];
     this.forgetBaseline();
     this.pointerClient = null;
     this.canvas = null;
-    return abandoned;
+    return samples;
   }
 
-  // ── internals ──────────────────────────────────────────────────────────────
-
-  private resolvePending(
-    reason: UnconfirmedReason,
-    nowMs: number,
-    tilesRerastered: number,
-  ): readonly InputLatencySample[] {
-    const pending = this.pending;
-    if (!pending) return NO_LATENCY_SAMPLES;
-    this.pending = null;
-    this.pendingCount = 0;
-    return [
-      {
-        kind: 'unconfirmed',
-        reason,
-        gesture: pending.gesture,
-        inputMs: pending.inputMs,
-        coalesced: pending.coalesced,
-        renderedFrames: pending.renderedFrames,
-        tilesRerastered,
-        probeMs: pending.probeMs,
-        waitedMs: Math.max(0, nowMs - pending.inputMs),
-      },
-    ];
+  private enqueue(samples: InputLatencySample[]): readonly InputLatencySample[] {
+    this.resolved.push(...samples);
+    return samples;
   }
 
-  /**
-   * The surface's device-pixel size, and the pointer's position in it.
-   * One `getBoundingClientRect()` per rendered frame while armed — a layout
-   * read the input path deliberately does not make.
-   */
+  private findExact(identity: InputVisualIdentity): PendingMark | undefined {
+    const mark = this.pending.get(identity.inputSeq);
+    return mark && sameIdentity(mark.identity, identity) ? mark : undefined;
+  }
+
+  private takeExact(identity: InputVisualIdentity): PendingMark | undefined {
+    const mark = this.findExact(identity);
+    if (mark) this.pending.delete(mark.identity.inputSeq);
+    return mark;
+  }
+
   private readSurface(): SurfaceSize | null {
     const canvas = this.canvas;
-    if (!canvas) return null;
-    const width = canvas.width;
-    const height = canvas.height;
-    if (width <= 0 || height <= 0) return null;
-    return { width, height };
+    if (!canvas || canvas.width <= 0 || canvas.height <= 0) return null;
+    return { width: canvas.width, height: canvas.height };
   }
 
   private pointerDevice(surface: SurfaceSize): PixelPoint | null {
@@ -375,7 +319,6 @@ export class InputLatencyProbe {
     };
   }
 
-  /** Read a fresh baseline at freshly-built points. */
   private rebuildBaseline(
     surface: SurfaceSize,
     sampler: SyncPixelSampler,
@@ -390,12 +333,6 @@ export class InputLatencyProbe {
         : null;
   }
 
-  /**
-   * Take an ALREADY-READ signature as the next baseline, keeping its points —
-   * so a confirming frame costs one read-back, not two. The points are dropped
-   * (and rebuilt on the next frame) when the surface resized or the pointer has
-   * travelled far enough that its ring no longer sits where the user is acting.
-   */
   private adoptBaseline(signature: PixelSignature, surface: SurfaceSize): void {
     const resized =
       this.baselineSurface === null ||

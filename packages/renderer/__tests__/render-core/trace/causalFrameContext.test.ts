@@ -48,6 +48,23 @@ function recorderHarness(lightMaxBytes = 1_024) {
 }
 
 describe('CausalContextStore', () => {
+  it('commits one complete input visual identity without mixing revisions', () => {
+    const { recorder } = recorderHarness();
+    const contexts = new CausalContextStore();
+
+    expect(
+      contexts.commitVisual(recorder, {
+        inputSeq: 7,
+        sceneRevision: 12,
+        viewportRevision: 3,
+      }),
+    ).toMatchObject({
+      inputSeq: 7,
+      sceneRevision: 12,
+      viewportRevision: 3,
+    });
+  });
+
   it('resolves the trace seam through the @repo/renderer package boundary', async () => {
     const trace = await import('@repo/renderer/render-core/trace');
 

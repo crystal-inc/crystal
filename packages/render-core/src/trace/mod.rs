@@ -3,7 +3,11 @@ mod record;
 mod recorder;
 mod sink;
 
-pub use record::{NumericSample, TraceRecord, TraceRef};
+pub use record::{
+    decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, NumericSample,
+    PresentedVisualIdentity, TraceRecord, TraceRef, FRAME_COMMIT_REPLY_BYTES,
+    FRAME_COMMIT_REPLY_MAGIC,
+};
 pub use recorder::{
     InstantTraceClock, NativeLossJournalAllocationSeam, NativeTraceRecorder,
     RecorderAllocationSeam, TraceClock, TraceMode, TraceRecorderConfig, TraceRecorderSnapshot,

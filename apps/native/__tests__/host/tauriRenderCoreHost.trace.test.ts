@@ -7,6 +7,8 @@ import {
   makeTraceRef,
   type TraceRecordV2,
 } from '@repo/renderer/render-core/trace';
+import { InputLatencyProbe } from '@repo/renderer/render-core/latency';
+import { FRAME_REPLY_MAGIC } from '../../src/host/render-core/nativeFrameCodec';
 import {
   createTauriRenderCoreHost,
   type TauriInvoke,
@@ -39,6 +41,78 @@ function frameContext(call: readonly unknown[]) {
 }
 
 describe('createTauriRenderCoreHost causal frame tracing', () => {
+  it('carries input identity through frame_commit and resolves the decoded native present', async () => {
+    const reply = new Uint8Array(52);
+    const replyView = new DataView(reply.buffer);
+    replyView.setUint32(0, FRAME_REPLY_MAGIC, true);
+    replyView.setUint16(4, 1, true);
+    replyView.setUint8(6, 1);
+    replyView.setInt32(8, 0, true);
+    replyView.setBigUint64(12, 44n, true);
+    replyView.setBigUint64(20, 7n, true);
+    replyView.setBigUint64(28, 12n, true);
+    replyView.setBigUint64(36, 3n, true);
+    replyView.setFloat64(44, 106, true);
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
+    const { recorder, contexts } = traceHarness();
+    const probe = new InputLatencyProbe();
+    const samples: unknown[] = [];
+    const host = createTauriRenderCoreHost({
+      invoke,
+      traceRecorder: recorder,
+      causalContexts: contexts,
+      inputLatencyProbe: probe,
+      onInputLatencySamples: (resolved) => samples.push(...resolved),
+    });
+    probe.setEnabled(true);
+    probe.markInput(
+      { inputSeq: 7, sceneRevision: 12, viewportRevision: 3 },
+      100,
+      0,
+      0,
+      {} as HTMLCanvasElement,
+    );
+
+    host.setViewport(1, 2, 3, 400, 300, 2);
+    host.render(0, 16);
+    // This later input is temporally closer to the reply, but it was not the
+    // visual identity committed into this frame and therefore cannot resolve.
+    probe.markInput(
+      { inputSeq: 8, sceneRevision: 13, viewportRevision: 4 },
+      105,
+      0,
+      0,
+      {} as HTMLCanvasElement,
+    );
+    await flush();
+
+    const frameCall = invoke.mock.calls.find(
+      ([command]) => command === 'frame_commit',
+    );
+    expect(frameContext(frameCall!).context).toMatchObject({
+      inputSeq: 7,
+      sceneRevision: 12,
+      viewportRevision: 3,
+    });
+    expect(samples).toEqual([
+      {
+        kind: 'confirmed',
+        confirmation: 'presented-frame',
+        inputSeq: 7,
+        frameId: 44,
+        sceneRevision: 12,
+        viewportRevision: 3,
+        latencyMs: 6,
+      },
+    ]);
+    expect(probe.latestPendingIdentity()).toEqual({
+      inputSeq: 8,
+      sceneRevision: 13,
+      viewportRevision: 4,
+    });
+    host.teardown();
+  });
+
   it('admits a commit breadcrumb and schedule record before sending v2', async () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
     const { recorder, contexts } = traceHarness();
