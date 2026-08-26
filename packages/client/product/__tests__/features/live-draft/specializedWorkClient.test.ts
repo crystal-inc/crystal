@@ -25,9 +25,14 @@ async function* requests(items: readonly SpecializedWorkExecutorEvent[]) {
 
 function deferred() {
   let resolve!: () => void;
-  const promise = new Promise<void>((next) => { resolve = next; });
+  const promise = new Promise<void>((next) => {
+    resolve = next;
+  });
   return { promise, resolve };
 }
+
+const acceptedStatus = () => vi.fn(async () => 'accepted' as const);
+const rejectedStatus = () => vi.fn(async () => 'rejected' as const);
 
 function mountedHost(readyOnStart = false) {
   let state: LiveDraftStateV1 = { kind: 'idle' };
@@ -47,25 +52,27 @@ function mountedHost(readyOnStart = false) {
     start: vi.fn(() => {
       setState({ kind: 'drafting', slots: [], timeline: [] });
       if (readyOnStart) {
-        queueMicrotask(() => setState({
-          kind: 'ready',
-          candidate: {
-            kind: 'candidate',
-            candidateId: 'candidate-1',
-            rootIds: ['root-1'],
-            operations: [],
-            snapshot: {},
-            resources: {},
-          },
-          projection: {
-            runId: 'draft-run-1',
-            candidateId: 'candidate-1',
-            revision: 1,
-            revisionDigest: 'digest-1',
-          },
-          committing: false,
-          timeline: [],
-        }));
+        queueMicrotask(() =>
+          setState({
+            kind: 'ready',
+            candidate: {
+              kind: 'candidate',
+              candidateId: 'candidate-1',
+              rootIds: ['root-1'],
+              operations: [],
+              snapshot: {},
+              resources: {},
+            },
+            projection: {
+              runId: 'draft-run-1',
+              candidateId: 'candidate-1',
+              revision: 1,
+              revisionDigest: 'digest-1',
+            },
+            committing: false,
+            timeline: [],
+          }),
+        );
       }
       return true;
     }),
@@ -87,6 +94,52 @@ function mountedHost(readyOnStart = false) {
 }
 
 describe('canvas work client transport', () => {
+  it('cleans root and executor lifetime listeners when observer opening rejects', async () => {
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
+      scope: {
+        conversationId: 'conversation-1',
+        workspaceId: 'workspace-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
+        rootRunId: 'run-1',
+      },
+    };
+    const root = new AbortController();
+    const lifetime = new AbortController();
+    const removeRoot = vi.spyOn(root.signal, 'removeEventListener');
+    const removeLifetime = vi.spyOn(lifetime.signal, 'removeEventListener');
+    let observationSignal!: AbortSignal;
+    const transport: SpecializedWorkClientTransport = {
+      observe: vi.fn(async (_capability, signal) => {
+        observationSignal = signal;
+        throw new Error('observer open failed');
+      }),
+      settle: vi.fn(async () => true),
+      acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
+    };
+    const executor = {
+      execute: vi.fn(),
+      acknowledge: vi.fn(() => true),
+      terminate: vi.fn(() => true),
+    };
+
+    await expect(
+      runSpecializedWorkClient(opened, executor, root.signal, {
+        transport,
+        lifetime: lifetime.signal,
+      }),
+    ).rejects.toThrow('observer open failed');
+
+    expect(observationSignal.aborted).toBe(true);
+    expect(removeRoot).toHaveBeenCalledWith('abort', expect.any(Function));
+    expect(removeLifetime).toHaveBeenCalledWith(
+      'abort',
+      expect.any(Function),
+    );
+  });
+
   it('connects a server-issued scope to one client execution and settles its terminal', async () => {
     const opened: SpecializedWorkScopeOpenedEvent = {
       kind: 'specialized-work.scope-opened',
@@ -116,11 +169,10 @@ describe('canvas work client transport', () => {
       },
     }));
     const transport: SpecializedWorkClientTransport = {
-      observe: vi.fn(async () =>
-        requests([{ kind: 'execute', request }]),
-      ),
+      observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
       settle: vi.fn(async () => true),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
     const executor = {
       execute,
@@ -129,7 +181,7 @@ describe('canvas work client transport', () => {
     };
     const signal = new AbortController().signal;
 
-    await runSpecializedWorkClient(opened, executor, signal, transport);
+    await runSpecializedWorkClient(opened, executor, signal, { transport });
 
     expect(transport.observe).toHaveBeenCalledExactlyOnceWith(
       EXECUTOR_CAPABILITY,
@@ -187,19 +239,21 @@ describe('canvas work client transport', () => {
         }
         return true;
       }),
+      status: acceptedStatus(),
     };
 
     const running = runSpecializedWorkClient(
       opened,
       mounted.executor,
       connection.signal,
-      transport,
+      { transport },
     );
     await acknowledgementStarted.promise;
     connection.abort('root-closed');
     await running;
 
-    expect(transport.acknowledge).toHaveBeenCalledTimes(2);
+    expect(transport.acknowledge).toHaveBeenCalledTimes(1);
+    expect(transport.status).toHaveBeenCalledOnce();
     expect(mounted.run.cancel).not.toHaveBeenCalled();
   });
 
@@ -245,12 +299,13 @@ describe('canvas work client transport', () => {
           }
           return true;
         }),
+        status: acceptedStatus(),
       };
       const running = runSpecializedWorkClient(
         opened,
         mounted.executor,
         connection.signal,
-        transport,
+        { transport },
       );
 
       await vi.advanceTimersByTimeAsync(6_400);
@@ -259,7 +314,8 @@ describe('canvas work client transport', () => {
       await vi.runAllTimersAsync();
       await running;
 
-      expect(transport.acknowledge).toHaveBeenCalledTimes(65);
+      expect(transport.acknowledge).toHaveBeenCalledTimes(64);
+      expect(transport.status).toHaveBeenCalledOnce();
       expect(mounted.run.cancel).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
@@ -296,19 +352,175 @@ describe('canvas work client transport', () => {
           if (attempts <= 64) throw new Error('accepted response lost');
           return true;
         }),
+        status: acceptedStatus(),
       };
       const running = runSpecializedWorkClient(
         opened,
         mounted.executor,
         new AbortController().signal,
-        transport,
+        { transport },
       );
 
       await vi.runAllTimersAsync();
       await running;
 
-      expect(transport.acknowledge).toHaveBeenCalledTimes(65);
+      expect(transport.acknowledge).toHaveBeenCalledTimes(64);
+      expect(transport.status).toHaveBeenCalledOnce();
       expect(mounted.run.cancel).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retains the preview when every acknowledgement response is lost after server acceptance', async () => {
+    vi.useFakeTimers();
+    try {
+      const opened: SpecializedWorkScopeOpenedEvent = {
+        kind: 'specialized-work.scope-opened',
+        capability: EXECUTOR_CAPABILITY,
+        scope: {
+          conversationId: 'conversation-1',
+          workspaceId: 'workspace-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
+          rootRunId: 'run-1',
+        },
+      };
+      const request: SpecializedWorkExecutionRequest = {
+        invocationId: 'invocation-1',
+        kind: 'canvas-generation',
+        prompt: 'Design a launch page',
+        model: 'frontier-model',
+        scope: opened.scope,
+      };
+      const mounted = mountedHost(true);
+      let accepted = false;
+      const status = vi.fn(async () =>
+        accepted ? ('accepted' as const) : ('rejected' as const),
+      );
+      const transport: SpecializedWorkClientTransport & {
+        status: typeof status;
+      } = {
+        observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
+        settle: vi.fn(async () => true),
+        acknowledge: vi.fn(async () => {
+          accepted = true;
+          throw new Error('acknowledgement response lost');
+        }),
+        status,
+      };
+      const running = runSpecializedWorkClient(
+        opened,
+        mounted.executor,
+        new AbortController().signal,
+        { transport },
+      );
+
+      await vi.runAllTimersAsync();
+      await running;
+
+      expect(status).toHaveBeenCalled();
+      expect(mounted.run.cancel).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not revoke authoritative acceptance when every later status response is also lost', async () => {
+    vi.useFakeTimers();
+    try {
+      const opened: SpecializedWorkScopeOpenedEvent = {
+        kind: 'specialized-work.scope-opened',
+        capability: EXECUTOR_CAPABILITY,
+        scope: {
+          conversationId: 'conversation-1',
+          workspaceId: 'workspace-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
+          rootRunId: 'run-1',
+        },
+      };
+      const request: SpecializedWorkExecutionRequest = {
+        invocationId: 'invocation-1',
+        kind: 'canvas-generation',
+        prompt: 'Design a launch page',
+        model: 'frontier-model',
+        scope: opened.scope,
+      };
+      const mounted = mountedHost(true);
+      let serverAccepted = false;
+      const transport: SpecializedWorkClientTransport = {
+        observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
+        settle: vi.fn(async () => true),
+        acknowledge: vi.fn(async () => {
+          serverAccepted = true;
+          throw new Error('acknowledgement response lost');
+        }),
+        status: vi.fn(async () => {
+          expect(serverAccepted).toBe(true);
+          throw new Error('settlement status response lost');
+        }),
+      };
+      const running = runSpecializedWorkClient(
+        opened,
+        mounted.executor,
+        new AbortController().signal,
+        { transport },
+      );
+
+      await vi.runAllTimersAsync();
+      await running;
+
+      expect(transport.acknowledge).toHaveBeenCalledTimes(64);
+      expect(transport.status).toHaveBeenCalledTimes(8);
+      expect(mounted.run.cancel).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rolls back only after settlement status confirms the server never accepted', async () => {
+    vi.useFakeTimers();
+    try {
+      const opened: SpecializedWorkScopeOpenedEvent = {
+        kind: 'specialized-work.scope-opened',
+        capability: EXECUTOR_CAPABILITY,
+        scope: {
+          conversationId: 'conversation-1',
+          workspaceId: 'workspace-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
+          rootRunId: 'run-1',
+        },
+      };
+      const request: SpecializedWorkExecutionRequest = {
+        invocationId: 'invocation-1',
+        kind: 'canvas-generation',
+        prompt: 'Design a launch page',
+        model: 'frontier-model',
+        scope: opened.scope,
+      };
+      const mounted = mountedHost(true);
+      const status = vi.fn(async () => 'rejected' as const);
+      const transport: SpecializedWorkClientTransport & {
+        status: typeof status;
+      } = {
+        observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
+        settle: vi.fn(async () => true),
+        acknowledge: vi.fn(async () => {
+          throw new Error('server never accepted');
+        }),
+        status,
+      };
+      const running = runSpecializedWorkClient(
+        opened,
+        mounted.executor,
+        new AbortController().signal,
+        { transport },
+      );
+
+      await vi.runAllTimersAsync();
+      await running;
+
+      expect(status).toHaveBeenCalled();
+      expect(mounted.run.cancel).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }
@@ -344,13 +556,14 @@ describe('canvas work client transport', () => {
         return true;
       }),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
 
     await runSpecializedWorkClient(
       opened,
       mounted.executor,
       new AbortController().signal,
-      transport,
+      { transport },
     );
 
     expect(observationSignal.aborted).toBe(true);
@@ -402,12 +615,13 @@ describe('canvas work client transport', () => {
           acknowledgementStarted.resolve();
           throw new Error('server unavailable');
         }),
+        status: rejectedStatus(),
       };
       const running = runSpecializedWorkClient(
         opened,
         mounted.executor,
         connection.signal,
-        transport,
+        { transport },
       );
       await acknowledgementStarted.promise;
 
@@ -417,7 +631,8 @@ describe('canvas work client transport', () => {
       await running;
 
       expect(closedFromExhaustion).toBe(true);
-      expect(transport.acknowledge).toHaveBeenCalledTimes(72);
+      expect(transport.acknowledge).toHaveBeenCalledTimes(64);
+      expect(transport.status).toHaveBeenCalledOnce();
       expect(mounted.run.cancel).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
@@ -443,11 +658,10 @@ describe('canvas work client transport', () => {
       scope: opened.scope,
     };
     const transport: SpecializedWorkClientTransport = {
-      observe: vi.fn(async () =>
-        requests([{ kind: 'execute', request }]),
-      ),
+      observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
       settle: vi.fn(async () => true),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
     const executor = {
       execute: vi.fn(async () =>
@@ -461,7 +675,7 @@ describe('canvas work client transport', () => {
       opened,
       executor,
       new AbortController().signal,
-      transport,
+      { transport },
     );
 
     expect(transport.settle).toHaveBeenCalledExactlyOnceWith(
@@ -492,7 +706,10 @@ describe('canvas work client transport', () => {
     let finish!: (value: Awaited<ReturnType<typeof executor.execute>>) => void;
     const executor = {
       execute: vi.fn(
-        () => new Promise<never>((resolve) => { finish = resolve; }),
+        () =>
+          new Promise<never>((resolve) => {
+            finish = resolve;
+          }),
       ),
       acknowledge: vi.fn(() => true),
       terminate: vi.fn(() => {
@@ -501,23 +718,26 @@ describe('canvas work client transport', () => {
       }),
     };
     const transport: SpecializedWorkClientTransport = {
-      observe: vi.fn(async () => requests([
-        { kind: 'execute', request },
-        {
-          kind: 'terminate',
-          invocationId: 'invocation-1',
-          terminal: 'timed-out',
-        },
-      ])),
+      observe: vi.fn(async () =>
+        requests([
+          { kind: 'execute', request },
+          {
+            kind: 'terminate',
+            invocationId: 'invocation-1',
+            terminal: 'timed-out',
+          },
+        ]),
+      ),
       settle: vi.fn(async () => false),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
 
     await runSpecializedWorkClient(
       opened,
       executor,
       new AbortController().signal,
-      transport,
+      { transport },
     );
 
     expect(executor.terminate).toHaveBeenCalledWith(
@@ -561,24 +781,20 @@ describe('canvas work client transport', () => {
     const connection = new AbortController();
     let attempts = 0;
     const transport: SpecializedWorkClientTransport = {
-      observe: vi.fn(async () =>
-        requests([{ kind: 'execute', request }]),
-      ),
+      observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
       settle: vi.fn(async () => {
         attempts += 1;
         if (attempts === 2) connection.abort('disconnected');
         return Promise.reject(new Error('disconnected'));
       }),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
 
     await expect(
-      runSpecializedWorkClient(
-        opened,
-        executor,
-        connection.signal,
+      runSpecializedWorkClient(opened, executor, connection.signal, {
         transport,
-      ),
+      }),
     ).rejects.toThrow('disconnected');
     expect(executor.acknowledge).not.toHaveBeenCalled();
     expect(executor.terminate).toHaveBeenCalledWith(
@@ -609,23 +825,26 @@ describe('canvas work client transport', () => {
       };
       const mounted = mountedHost();
       const transport: SpecializedWorkClientTransport = {
-        observe: vi.fn(async () => requests([
-          { kind: 'execute', request },
-          {
-            kind: 'terminate',
-            invocationId: request.invocationId,
-            terminal,
-          },
-        ])),
+        observe: vi.fn(async () =>
+          requests([
+            { kind: 'execute', request },
+            {
+              kind: 'terminate',
+              invocationId: request.invocationId,
+              terminal,
+            },
+          ]),
+        ),
         settle: vi.fn(async () => false),
         acknowledge: vi.fn(async () => true),
+        status: acceptedStatus(),
       };
 
       await runSpecializedWorkClient(
         opened,
         mounted.executor,
         new AbortController().signal,
-        transport,
+        { transport },
       );
 
       expect(mounted.run.cancel).toHaveBeenCalledOnce();
@@ -654,24 +873,20 @@ describe('canvas work client transport', () => {
     const connection = new AbortController();
     let attempts = 0;
     const transport: SpecializedWorkClientTransport = {
-      observe: vi.fn(async () =>
-        requests([{ kind: 'execute', request }]),
-      ),
+      observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
       settle: vi.fn(async () => {
         attempts += 1;
         if (attempts === 2) connection.abort('disconnected');
         return Promise.reject(new Error('disconnected'));
       }),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
 
     await expect(
-      runSpecializedWorkClient(
-        opened,
-        mounted.executor,
-        connection.signal,
+      runSpecializedWorkClient(opened, mounted.executor, connection.signal, {
         transport,
-      ),
+      }),
     ).rejects.toThrow('disconnected');
     expect(mounted.run.cancel).toHaveBeenCalledOnce();
   });
@@ -695,7 +910,8 @@ describe('canvas work client transport', () => {
       scope: opened.scope,
     };
     const mounted = mountedHost(true);
-    const settle = vi.fn()
+    const settle = vi
+      .fn()
       .mockRejectedValueOnce(new Error('response lost after acceptance'))
       .mockRejectedValueOnce(new Error('reconnect response also lost'))
       .mockResolvedValueOnce(true);
@@ -703,13 +919,14 @@ describe('canvas work client transport', () => {
       observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
       settle,
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
 
     await runSpecializedWorkClient(
       opened,
       mounted.executor,
       new AbortController().signal,
-      transport,
+      { transport },
     );
 
     expect(settle).toHaveBeenCalledTimes(3);
@@ -753,6 +970,7 @@ describe('canvas work client transport', () => {
         return Promise.reject(new Error('offline'));
       }),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
     const executor = {
       execute: vi.fn(async () => ({
@@ -764,12 +982,9 @@ describe('canvas work client transport', () => {
     };
 
     await expect(
-      runSpecializedWorkClient(
-        opened,
-        executor,
-        connection.signal,
+      runSpecializedWorkClient(opened, executor, connection.signal, {
         transport,
-      ),
+      }),
     ).rejects.toThrow('offline');
     expect(observationSignal.aborted).toBe(true);
     expect(transport.settle).toHaveBeenCalledTimes(2);
@@ -796,15 +1011,17 @@ describe('canvas work client transport', () => {
     const started = deferred();
     let settlementSignal!: AbortSignal;
     const transport: SpecializedWorkClientTransport = {
-      observe: vi.fn(async () => (async function* () {
-        yield { kind: 'execute' as const, request };
-        await started.promise;
-        yield {
-          kind: 'terminate' as const,
-          invocationId: request.invocationId,
-          terminal: 'timed-out' as const,
-        };
-      })()),
+      observe: vi.fn(async () =>
+        (async function* () {
+          yield { kind: 'execute' as const, request };
+          await started.promise;
+          yield {
+            kind: 'terminate' as const,
+            invocationId: request.invocationId,
+            terminal: 'timed-out' as const,
+          };
+        })(),
+      ),
       settle: vi.fn(async (_capability, _result, signal) => {
         settlementSignal = signal;
         started.resolve();
@@ -817,6 +1034,7 @@ describe('canvas work client transport', () => {
         );
       }),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
     const executor = {
       execute: vi.fn(async () => ({
@@ -831,7 +1049,7 @@ describe('canvas work client transport', () => {
       opened,
       executor,
       new AbortController().signal,
-      transport,
+      { transport },
     );
 
     expect(settlementSignal.aborted).toBe(true);
@@ -863,12 +1081,14 @@ describe('canvas work client transport', () => {
     const connection = new AbortController();
     let settlementSignal!: AbortSignal;
     const transport: SpecializedWorkClientTransport = {
-      observe: vi.fn(async (_capability, signal) => (async function* () {
-        yield { kind: 'execute' as const, request };
-        await new Promise<void>((resolve) =>
-          signal.addEventListener('abort', () => resolve(), { once: true }),
-        );
-      })()),
+      observe: vi.fn(async (_capability, signal) =>
+        (async function* () {
+          yield { kind: 'execute' as const, request };
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })(),
+      ),
       settle: vi.fn(async (_capability, _result, signal) => {
         settlementSignal = signal;
         started.resolve();
@@ -881,6 +1101,7 @@ describe('canvas work client transport', () => {
         );
       }),
       acknowledge: vi.fn(async () => true),
+      status: acceptedStatus(),
     };
     const executor = {
       execute: vi.fn(async () => ({
@@ -894,7 +1115,7 @@ describe('canvas work client transport', () => {
       opened,
       executor,
       connection.signal,
-      transport,
+      { transport },
     );
     await started.promise;
 
@@ -906,5 +1127,68 @@ describe('canvas work client transport', () => {
       request.invocationId,
       'disconnected',
     );
+  });
+
+  it('aborts retired reconciliation when the mounted executor lifetime ends', async () => {
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
+      scope: {
+        conversationId: 'conversation-1',
+        workspaceId: 'workspace-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
+        rootRunId: 'run-1',
+      },
+    };
+    const request: SpecializedWorkExecutionRequest = {
+      invocationId: 'invocation-1',
+      kind: 'canvas-generation',
+      prompt: 'Design a launch page',
+      model: 'frontier-model',
+      scope: opened.scope,
+    };
+    const mounted = mountedHost(true);
+    const lifetime = new AbortController();
+    const acknowledgementStarted = deferred();
+    let observationSignal!: AbortSignal;
+    let acknowledgementSignal!: AbortSignal;
+    const transport: SpecializedWorkClientTransport = {
+      observe: vi.fn(async (_capability, signal) => {
+        observationSignal = signal;
+        return (async function* () {
+          yield { kind: 'execute' as const, request };
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })();
+      }),
+      settle: vi.fn(async () => true),
+      acknowledge: vi.fn(async (_capability, _invocationId, signal) => {
+        acknowledgementSignal = signal;
+        acknowledgementStarted.resolve();
+        return new Promise<boolean>((_resolve, reject) =>
+          signal.addEventListener(
+            'abort',
+            () => reject(new Error('executor disposed')),
+            { once: true },
+          ),
+        );
+      }),
+      status: rejectedStatus(),
+    };
+    const running = runSpecializedWorkClient(
+      opened,
+      mounted.executor,
+      new AbortController().signal,
+      { transport, lifetime: lifetime.signal },
+    );
+    await acknowledgementStarted.promise;
+
+    lifetime.abort('unmounted');
+    await running;
+
+    expect(acknowledgementSignal.aborted).toBe(true);
+    expect(observationSignal.aborted).toBe(true);
+    expect(mounted.run.cancel).toHaveBeenCalledOnce();
   });
 });

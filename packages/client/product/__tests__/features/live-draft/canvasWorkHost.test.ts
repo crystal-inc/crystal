@@ -298,6 +298,69 @@ describe('canvas work host', () => {
     expect(draft.run.cancel).toHaveBeenCalledTimes(1);
   });
 
+  it('does not let a delayed old rollback cancel a newer admitted invocation', async () => {
+    const draft = createRun();
+    const host = createHost(draft.run);
+    const first = host.invoke(request('invocation-1'));
+    draft.setState({
+      kind: 'ready',
+      candidate: {
+        kind: 'candidate',
+        candidateId: 'candidate-1',
+        rootIds: ['root-1'],
+        operations: [],
+        snapshot: {},
+        resources: {},
+      },
+      projection: {
+        runId: 'run-1',
+        candidateId: 'candidate-1',
+        revision: 1,
+        revisionDigest: 'digest-1',
+      },
+      committing: false,
+      timeline: [],
+    });
+    await first;
+    expect(host.acknowledge('invocation-1')).toBe(true);
+
+    draft.run.cancel();
+    const second = host.invoke(request('invocation-2'));
+    const secondCandidate = {
+      kind: 'candidate-ready' as const,
+      invocationId: 'invocation-2',
+      candidate: {
+        runId: 'run-2',
+        candidateId: 'candidate-2',
+        revision: 2,
+        revisionDigest: 'digest-2',
+      },
+    };
+    draft.setState({
+      kind: 'ready',
+      candidate: {
+        kind: 'candidate',
+        candidateId: 'candidate-2',
+        rootIds: ['root-2'],
+        operations: [],
+        snapshot: {},
+        resources: {},
+      },
+      projection: secondCandidate.candidate,
+      committing: false,
+      timeline: [],
+    });
+    await expect(second).resolves.toEqual(secondCandidate);
+    expect(host.acknowledge('invocation-2')).toBe(true);
+
+    expect(host.terminate('invocation-1', 'disconnected')).toBe(true);
+    expect(draft.run.cancel).toHaveBeenCalledTimes(1);
+    await expect(host.invoke(request('invocation-2'))).resolves.toEqual(
+      secondCandidate,
+    );
+    expect(draft.run.start).toHaveBeenCalledTimes(2);
+  });
+
   it('does not let a reused invocation id change its work payload', async () => {
     const draft = createRun();
     const host = createHost(draft.run);
@@ -338,7 +401,11 @@ describe('canvas work host', () => {
       ownsTarget: () => true,
       replay: { maxEntries: 2, maxBytes: 40 },
     });
-    for (const invocationId of ['invocation-1', 'invocation-2', 'invocation-3']) {
+    for (const invocationId of [
+      'invocation-1',
+      'invocation-2',
+      'invocation-3',
+    ]) {
       const outcome = host.invoke(request(invocationId));
       draft.setState({ kind: 'failed' });
       await outcome;
@@ -352,16 +419,64 @@ describe('canvas work host', () => {
     expect(draft.run.start).toHaveBeenCalledTimes(4);
   });
 
+  it('charges terminal proof bytes against the exact replay budget', async () => {
+    const firstRequest = request('invocation-1');
+    const failed = {
+      kind: 'failed' as const,
+      invocationId: firstRequest.invocationId,
+    };
+    const exactBytes = new TextEncoder().encode(
+      JSON.stringify(firstRequest) + JSON.stringify(failed),
+    ).byteLength;
+
+    const retainedDraft = createRun();
+    const retained = createCanvasWorkHost({
+      run: retainedDraft.run,
+      ownsTarget: () => true,
+      replay: { maxEntries: 1, maxBytes: exactBytes },
+    });
+    const retainedOutcome = retained.invoke(firstRequest);
+    retainedDraft.setState({ kind: 'failed' });
+    await retainedOutcome;
+    await retained.invoke(firstRequest);
+    expect(retainedDraft.run.start).toHaveBeenCalledOnce();
+
+    const overflowDraft = createRun();
+    const overflow = createCanvasWorkHost({
+      run: overflowDraft.run,
+      ownsTarget: () => true,
+      replay: { maxEntries: 1, maxBytes: exactBytes - 1 },
+    });
+    const overflowOutcome = overflow.invoke(firstRequest);
+    overflowDraft.setState({ kind: 'failed' });
+    await overflowOutcome;
+    const replayed = overflow.invoke(firstRequest);
+    overflowDraft.setState({ kind: 'failed' });
+    await replayed;
+    expect(overflowDraft.run.start).toHaveBeenCalledTimes(2);
+  });
+
   it('releases a rolled-back candidate from the replay byte budget', async () => {
     const draft = createRun();
     const firstRequest = request('invocation-1');
+    const firstCandidate = {
+      kind: 'candidate-ready' as const,
+      invocationId: 'invocation-1',
+      candidate: {
+        runId: 'run-1',
+        candidateId: 'candidate-1',
+        revision: 1,
+        revisionDigest: 'digest-1',
+      },
+    };
     const host = createCanvasWorkHost({
       run: draft.run,
       ownsTarget: () => true,
       replay: {
         maxEntries: 2,
-        maxBytes: new TextEncoder().encode(JSON.stringify(firstRequest))
-          .byteLength,
+        maxBytes: new TextEncoder().encode(
+          JSON.stringify(firstRequest) + JSON.stringify(firstCandidate),
+        ).byteLength,
       },
     });
     const first = host.invoke(firstRequest);
@@ -384,7 +499,7 @@ describe('canvas work host', () => {
       committing: false,
       timeline: [],
     });
-    await first;
+    await expect(first).resolves.toEqual(firstCandidate);
     expect(host.acknowledge('invocation-1')).toBe(true);
     expect(host.terminate('invocation-1', 'disconnected')).toBe(true);
 
@@ -402,7 +517,49 @@ describe('canvas work host', () => {
     expect(draft.run.start).toHaveBeenCalledTimes(2);
   });
 
-  it('clears replay ownership and refuses new work when disposed', async () => {
+  it('refuses to commit a ready preview whose proof cannot fit the replay budget', async () => {
+    const draft = createRun();
+    const invocation = request('invocation-1');
+    const candidate = {
+      kind: 'candidate-ready' as const,
+      invocationId: 'invocation-1',
+      candidate: {
+        runId: 'run-1',
+        candidateId: 'candidate-1',
+        revision: 1,
+        revisionDigest: 'digest-1',
+      },
+    };
+    const recordBytes = new TextEncoder().encode(
+      JSON.stringify(invocation) + JSON.stringify(candidate),
+    ).byteLength;
+    const host = createCanvasWorkHost({
+      run: draft.run,
+      ownsTarget: () => true,
+      replay: { maxEntries: 1, maxBytes: recordBytes - 1 },
+    });
+    const outcome = host.invoke(invocation);
+    draft.setState({
+      kind: 'ready',
+      candidate: {
+        kind: 'candidate',
+        candidateId: 'candidate-1',
+        rootIds: ['root-1'],
+        operations: [],
+        snapshot: {},
+        resources: {},
+      },
+      projection: candidate.candidate,
+      committing: false,
+      timeline: [],
+    });
+
+    await expect(outcome).resolves.toEqual(candidate);
+    expect(host.acknowledge('invocation-1')).toBe(false);
+    expect(draft.run.cancel).toHaveBeenCalledOnce();
+  });
+
+  it('clears replay ownership while leaving the cheap host reusable after cleanup', async () => {
     const draft = createRun();
     const host = createHost(draft.run);
     const outcome = host.invoke(request('invocation-1'));
@@ -411,10 +568,12 @@ describe('canvas work host', () => {
 
     host.dispose();
 
-    await expect(host.invoke(request('invocation-1'))).resolves.toEqual({
-      kind: 'disconnected',
+    const restarted = host.invoke(request('invocation-1'));
+    draft.setState({ kind: 'failed' });
+    await expect(restarted).resolves.toEqual({
+      kind: 'failed',
       invocationId: 'invocation-1',
     });
-    expect(draft.run.start).toHaveBeenCalledTimes(1);
+    expect(draft.run.start).toHaveBeenCalledTimes(2);
   });
 });

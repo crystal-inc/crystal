@@ -15,14 +15,19 @@ export interface CanvasWorkHost {
     signal?: AbortSignal,
   ): Promise<SpecializedWorkTerminalResult>;
   acknowledge(invocationId: string): boolean;
-  terminate(invocationId: string, terminal: SpecializedWorkForcedTerminal): boolean;
+  terminate(
+    invocationId: string,
+    terminal: SpecializedWorkForcedTerminal,
+  ): boolean;
   ownsInvocation(invocationId: string): boolean;
   dispose(): void;
 }
 
 export interface CanvasWorkHostDependencies {
   readonly run: LiveDraftRunV1;
-  readonly ownsTarget: (scope: SpecializedWorkExecutionRequest['scope']) => boolean;
+  readonly ownsTarget: (
+    scope: SpecializedWorkExecutionRequest['scope'],
+  ) => boolean;
   readonly timeoutMs?: number;
   readonly scheduler?: CanvasWorkDeadlineScheduler;
   readonly replay?: Readonly<{ maxEntries: number; maxBytes: number }>;
@@ -121,14 +126,19 @@ export function createCanvasWorkHost(
   >();
   let completedBytes = 0;
   let active: Invocation | null = null;
-  let disposed = false;
 
   const requestBytes = (request: SpecializedWorkExecutionRequest): number =>
     new TextEncoder().encode(JSON.stringify(request)).byteLength;
+  const recordBytes = (
+    request: SpecializedWorkExecutionRequest,
+    result: SpecializedWorkTerminalResult,
+  ): number =>
+    requestBytes(request) +
+    new TextEncoder().encode(JSON.stringify(result)).byteLength;
   const forget = (invocationId: string) => {
     const previous = completed.get(invocationId);
     if (previous === undefined) return;
-    completedBytes -= requestBytes(previous.request);
+    completedBytes -= recordBytes(previous.request, previous.result);
     completed.delete(invocationId);
   };
   const remember = (
@@ -137,7 +147,7 @@ export function createCanvasWorkHost(
   ) => {
     forget(request.invocationId);
     completed.set(request.invocationId, { request, result });
-    completedBytes += requestBytes(request);
+    completedBytes += recordBytes(request, result);
     while (
       completed.size > replay.maxEntries ||
       completedBytes > replay.maxBytes
@@ -186,8 +196,9 @@ export function createCanvasWorkHost(
     if (active?.request.invocationId !== invocationId) {
       const prior = completed.get(invocationId);
       if (prior?.result.kind !== 'candidate-ready') return false;
+      const current = terminalFromState(invocationId, dependencies.run.getState());
       forget(invocationId);
-      dependencies.run.cancel();
+      if (isSameCandidate(prior.result, current)) dependencies.run.cancel();
       return true;
     }
     const didSettle = finish({ kind: terminal, invocationId });
@@ -197,12 +208,6 @@ export function createCanvasWorkHost(
 
   return {
     invoke(request, signal) {
-      if (disposed) {
-        return Promise.resolve({
-          kind: 'disconnected',
-          invocationId: request.invocationId,
-        });
-      }
       const prior = completed.get(request.invocationId);
       if (prior !== undefined) {
         return Promise.resolve(
@@ -312,6 +317,13 @@ export function createCanvasWorkHost(
         terminate(invocationId, 'disconnected');
         return false;
       }
+      if (
+        replay.maxEntries < 1 ||
+        recordBytes(invocation.request, invocation.published) > replay.maxBytes
+      ) {
+        terminate(invocationId, 'disconnected');
+        return false;
+      }
       return finish(invocation.published);
     },
     ownsInvocation: (invocationId) =>
@@ -322,7 +334,6 @@ export function createCanvasWorkHost(
         terminate(active.request.invocationId, 'disconnected');
       completed.clear();
       completedBytes = 0;
-      disposed = true;
     },
   };
 }

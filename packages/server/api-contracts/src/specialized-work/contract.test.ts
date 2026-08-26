@@ -3,6 +3,7 @@ import {
   SpecializedWorkExecutionRequestSchema,
   SpecializedWorkExecutorEventSchema,
   SpecializedWorkInvocationRequestSchema,
+  SpecializedWorkSettlementStatusSchema,
   SpecializedWorkTerminalResultSchema,
 } from './contract';
 
@@ -126,5 +127,17 @@ describe('specialized work public request and terminal contract', () => {
         }).success,
       ).toBe(false);
     }
+  });
+
+  it('exposes only explicit settlement truth states for reconciliation', () => {
+    expect(SpecializedWorkSettlementStatusSchema.options).toEqual([
+      'accepted',
+      'rejected',
+      'pending',
+      'unknown',
+    ]);
+    expect(
+      SpecializedWorkSettlementStatusSchema.safeParse('response-lost').success,
+    ).toBe(false);
   });
 });

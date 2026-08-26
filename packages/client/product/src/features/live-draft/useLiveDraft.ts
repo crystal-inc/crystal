@@ -56,6 +56,7 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
     }),
   );
   const [ownerTaskId, setOwnerTaskId] = useState<string | null>(null);
+  const specializedWorkLifetimeRef = useRef(new AbortController());
   const ownerTaskIdRef = useRef<string | null>(null);
   const [specializedWorkExecutor] = useState<SpecializedWorkExecutor>(() => ({
     execute(request, signal) {
@@ -77,15 +78,22 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   );
   const connectSpecializedWorkScope = useCallback(
     (opened: SpecializedWorkScopeOpenedEvent, signal: AbortSignal) =>
-      runSpecializedWorkClient(opened, specializedWorkExecutor, signal),
+      runSpecializedWorkClient(opened, specializedWorkExecutor, signal, {
+        lifetime: specializedWorkLifetimeRef.current.signal,
+      }),
     [specializedWorkExecutor],
   );
 
   // The run holds an in-flight stream and an overlay projection; both are external to React and
   // both must be released when the surface goes away.
-  useMountEffect(() => () => {
-    canvasWorkHost.dispose();
-    run.dispose();
+  useMountEffect(() => {
+    if (specializedWorkLifetimeRef.current.signal.aborted)
+      specializedWorkLifetimeRef.current = new AbortController();
+    return () => {
+      specializedWorkLifetimeRef.current.abort('executor-disposed');
+      canvasWorkHost.dispose();
+      run.dispose();
+    };
   });
 
   const stateFor = useCallback(
