@@ -356,9 +356,11 @@ describe('SidebarHomeView', () => {
     // The list wrapper matches Tasks' `px-1`, while the disclosure column and
     // depth-specific padding remain the tree's own concern.
     expect(firstRoot.style.paddingLeft).toBe(`${layerRowIndent(0)}px`);
-    // This fixture's root is a leaf, so it leads directly with its type icon
-    // rather than spending another column on an absent disclosure arrow.
-    expect(firstRoot.children).toHaveLength(2);
+    // This fixture's root is a leaf, so it has only the grouped type icon and
+    // name — no trailing disclosure control or space reserved for one.
+    expect(firstRoot.ariaExpanded).toBeNull();
+    expect(firstRoot.children).toHaveLength(1);
+    expect(firstRoot.firstElementChild?.children).toHaveLength(2);
     expect(firstRoot.firstElementChild?.querySelector('svg')).not.toBeNull();
   });
 

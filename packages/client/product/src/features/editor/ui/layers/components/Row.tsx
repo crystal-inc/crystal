@@ -148,7 +148,7 @@ export function LayersRow({
           selectRow(e.shiftKey);
         }
       }}
-      className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
+      className={`flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
@@ -162,12 +162,38 @@ export function LayersRow({
           : null),
       }}
     >
-      {/* Disclosure space belongs only to rows that can disclose children.
-       * A leaf leads directly with its type icon instead of carrying an inert
-       * arrow column that makes it look more indented than flat menu rows. */}
+      <span className='flex min-w-0 items-center gap-1.5'>
+        {(() => {
+          const { icon: Icon, props: iconProps } = getNodeIcon(node);
+          return (
+            <span
+              className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                if (nodeId !== null) focusNodes([nodeId]);
+              }}
+            >
+              <Icon size={12} {...iconProps} />
+            </span>
+          );
+        })()}
+        {isRenaming && nodeName != null ? (
+          <RenameInput
+            name={nodeName}
+            nodeId={nodeId}
+            onComplete={() => setRenamingNodeId(null)}
+          />
+        ) : (
+          <span className='whitespace-nowrap'>{nodeName}</span>
+        )}
+      </span>
+
+      {/* Disclosure sits on the far edge only when there are children. A leaf
+       * carries no inert trailing control or the space one would reserve. */}
       {hasChildren ? (
         <span
-          className='flex items-center justify-center w-3.5 h-3.5 shrink-0'
+          className='flex h-4 w-4 shrink-0 items-center justify-center'
           onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
           onClick={(e: React.MouseEvent) => {
             e.stopPropagation();
@@ -175,35 +201,11 @@ export function LayersRow({
           }}
         >
           <ChevronDown
-            size={9}
+            size={12}
             className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
           />
         </span>
       ) : null}
-      {(() => {
-        const { icon: Icon, props: iconProps } = getNodeIcon(node);
-        return (
-          <span
-            className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}
-            onPointerDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              if (nodeId !== null) focusNodes([nodeId]);
-            }}
-          >
-            <Icon size={12} {...iconProps} />
-          </span>
-        );
-      })()}
-      {isRenaming && nodeName != null ? (
-        <RenameInput
-          name={nodeName}
-          nodeId={nodeId}
-          onComplete={() => setRenamingNodeId(null)}
-        />
-      ) : (
-        <span className='whitespace-nowrap'>{nodeName}</span>
-      )}
     </div>
   );
 }
