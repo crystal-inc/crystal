@@ -1,11 +1,11 @@
 /**
- * The layer tree's horizontal rule: a row only spends space on disclosure
- * when it has children to disclose.
+ * The layer tree's horizontal rule: content starts at the shared inset, while
+ * disclosure sits at the far edge only when there are children to disclose.
  *
  * jsdom lays nothing out, so none of this measures a pixel. What it does assert
- * is the STRUCTURE the spacing is made of — that a leaf leads directly with
- * its type icon, that whether an arrow is drawn follows the row's children and
- * not its type, and that the row's indent is the one `layerRowIndent` states.
+ * is the STRUCTURE the spacing is made of — that type and name stay grouped,
+ * that whether a trailing arrow is drawn follows the row's children and not
+ * its type, and that the row's indent is the one `layerRowIndent` states.
  * Whether the result actually lines up on screen needs a person to look at it.
  */
 import { afterEach, describe, expect, it } from 'vitest';
@@ -41,10 +41,10 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-/** The row's leading disclosure slot, present only when it draws an arrow. */
+/** The row's trailing disclosure slot, present only when it draws an arrow. */
 function disclosureSlot(name: string): Element | null {
   const row = screen.getByRole('treeitem', { name });
-  return row.ariaExpanded === null ? null : row.firstElementChild;
+  return row.ariaExpanded === null ? null : row.lastElementChild;
 }
 
 function drawsArrow(name: string): boolean {
@@ -107,25 +107,36 @@ async function renderMixedRoots() {
 }
 
 describe('layer row alignment', () => {
-  it('omits disclosure space from rows without children', async () => {
+  it('places a larger disclosure at the far edge only for parent rows', async () => {
     const { user } = await renderMixedRoots();
     await expandRow(user, 'Parent frame');
 
     const parent = screen.getByRole('treeitem', { name: 'Parent frame' });
-    expect(parent.children).toHaveLength(3);
-    expect(disclosureSlot('Parent frame')?.className).toContain('w-3.5');
-    expect(disclosureSlot('Parent frame')?.className).toContain('shrink-0');
+    const parentContent = parent.firstElementChild;
+    const parentDisclosure = disclosureSlot('Parent frame');
 
-    // A leaf has only its type icon and name. Reintroducing an inert
-    // disclosure slot makes these rows visibly more indented than Tasks.
+    expect(parent.className).toContain('justify-between');
+    expect(parent.children).toHaveLength(2);
+    expect(parentContent?.className).toContain('gap-1.5');
+    expect(parentContent?.children).toHaveLength(2);
+    expect(parentDisclosure).toBe(parent.lastElementChild);
+    expect(parentDisclosure?.className).toContain('w-4');
+    expect(parentDisclosure?.className).toContain('h-4');
+    expect(parentDisclosure?.className).toContain('shrink-0');
+    expect(parentDisclosure?.querySelector('svg')?.getAttribute('width')).toBe(
+      '12',
+    );
+
+    // A leaf has only its grouped type icon and name. Reintroducing an inert
+    // trailing disclosure would reserve space for a control it cannot use.
     for (const name of ['Root rect', 'Empty frame', 'Nested rect']) {
       const row = screen.getByRole('treeitem', { name });
-      expect(row.children).toHaveLength(2);
+      expect(row.children).toHaveLength(1);
       expect(disclosureSlot(name)).toBeNull();
       expect(row.firstElementChild?.querySelector('svg')).not.toBeNull();
     }
 
-    // The row that HAS an arrow — the column's reference. Its siblings at the
+    // The parent is the only row that ends with an arrow. Its siblings at the
     // root draw none, and a row one level down draws none either.
     expect(drawsArrow('Parent frame')).toBe(true);
     expect(drawsArrow('Root rect')).toBe(false);
