@@ -1,8 +1,8 @@
 import type { JSX } from 'react';
 import { landingCopy } from '../content/landing-copy';
 import { CrystalLens, type CrystalLensState } from './crystal-lens';
-import { CrystalMark } from './crystal-mark';
 import styles from './landing-page.module.css';
+import { ProductDemo } from './product-demo';
 
 const heroWords = landingCopy.hero.split(' ');
 const heroLines = [
@@ -24,19 +24,8 @@ export function Hero(): JSX.Element {
       </h1>{' '}
       <p className={styles.heroSupport}>{landingCopy.heroSupport}</p>{' '}
       <CrystalLens className={styles.crystalLens} state={agentState} />
-      <div aria-hidden="true" className={styles.productFragment}>
-        <div className={styles.fragmentBar}>
-          <CrystalMark className={styles.fragmentMark} />
-          <span>{landingCopy.demoLabel}</span>
-        </div>
-        <div className={styles.fragmentCanvas}>
-          <span />
-          <span
-            data-agent-state={agentState}
-            data-fragment-cell="selected-agent"
-          />
-          <span />
-        </div>
+      <div className={styles.heroDemo}>
+        <ProductDemo compact />
       </div>
     </section>
   );

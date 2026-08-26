@@ -3,6 +3,7 @@ import { landingCopy } from '../content/landing-copy';
 import { Hero } from './hero';
 import styles from './landing-page.module.css';
 import { Navigation } from './navigation';
+import { ProductDemo } from './product-demo';
 
 export function LandingPage(): JSX.Element {
   return (
@@ -11,11 +12,12 @@ export function LandingPage(): JSX.Element {
       <main>
         <Hero />{' '}
         <section
-          className={styles.placeholder}
+          className={styles.productProof}
           data-section="product-proof"
           id="product-proof"
         >
           <h2>{landingCopy.demoLabel}</h2>
+          <ProductDemo />
         </section>{' '}
         <section className={styles.placeholder} id="editorial-statement">
           <h2>{landingCopy.statement}</h2>

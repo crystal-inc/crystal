@@ -143,53 +143,674 @@
   opacity: 0.48;
 }
 
-.productFragment {
+.heroDemo {
   position: relative;
   z-index: 2;
-  grid-column: 9 / -1;
+  grid-column: 8 / -1;
   align-self: end;
-  width: min(100%, 27rem);
+  width: min(100%, 34rem);
   justify-self: end;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
-  border-radius: 0.75rem;
-  background: var(--surface);
-  box-shadow: 0 1.5rem 4rem color-mix(in srgb, var(--ink) 8%, transparent);
+  min-width: 0;
 }
 
-.fragmentBar {
+.productDemo {
+  position: relative;
+  display: grid;
+  grid-template-rows: 2.75rem minmax(0, 1fr);
+  min-width: 0;
+  overflow: clip;
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+  border-radius: 0.625rem;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.productDemoFull {
+  grid-column: 1 / -1;
+  width: min(96vw, 1540px);
+  aspect-ratio: 16 / 9;
+  justify-self: center;
+}
+
+.productDemoCompact {
+  width: 100%;
+  aspect-ratio: 2.45 / 1;
+  grid-template-rows: 2rem minmax(0, 1fr);
+  border-radius: 0.5rem;
+}
+
+.demoToolbar {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  min-height: 2.5rem;
-  padding: 0 0.8rem;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+  padding: 0 0.75rem;
   border-bottom: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
   color: var(--graphite);
-  font-size: 0.64rem;
 }
 
-.fragmentMark {
-  width: 0.9rem;
-  height: 0.9rem;
+.demoIdentity,
+.demoToolGroup,
+.demoTool {
+  display: flex;
+  align-items: center;
+}
+
+.demoIdentity {
+  flex: 0 0 auto;
+  gap: 0.5rem;
+  color: var(--ink);
+  font-weight: 590;
+}
+
+.demoMark {
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: 0 0 auto;
   color: var(--ink);
 }
 
-.fragmentCanvas {
-  display: grid;
-  grid-template-columns: 0.7fr 1fr 0.8fr;
-  gap: 0.5rem;
-  height: clamp(5rem, 10vw, 7.5rem);
-  padding: 0.75rem;
+.demoToolGroup {
+  min-width: 0;
+  justify-content: center;
+  gap: 0.125rem;
 }
 
-.fragmentCanvas span {
+.demoTool {
+  gap: 0.3rem;
+  min-height: 1.65rem;
+  padding: 0 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 0.25rem;
+  white-space: nowrap;
+}
+
+.demoToolGlyph {
   display: block;
-  border-radius: 0.3rem;
+  width: 0.45rem;
+  height: 0.45rem;
+  border: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.demoTool[data-tool-index='1'] .demoToolGlyph,
+.demoTool[data-tool-index='3'] .demoToolGlyph {
+  border-radius: 50%;
+  transform: none;
+}
+
+.demoToolbarMeta {
+  flex: 0 0 auto;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  border-radius: 0.25rem;
+  color: var(--ink);
+}
+
+.editorShell {
+  display: grid;
+  grid-template-columns: minmax(8.5rem, 11vw) minmax(0, 1fr) minmax(12rem, 15vw);
+  min-width: 0;
+  min-height: 0;
+}
+
+.layerRail,
+.agentPanel {
+  min-width: 0;
+  overflow: clip;
+  background: var(--surface);
+}
+
+.layerRail {
+  border-right: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
+}
+
+.railHeading,
+.agentHeading {
+  display: flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--graphite);
+  font-weight: 610;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.layerTree {
+  padding: 0.5rem 0.35rem;
+}
+
+.layerRow {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 1.8rem;
+  padding: 0 0.35rem;
+  overflow: hidden;
+  color: var(--graphite);
+  white-space: nowrap;
+}
+
+.layerRow[data-layer-depth='nested'] {
+  padding-left: 1rem;
+}
+
+.layerRow[data-layer-depth='deep'] {
+  padding-left: 1.65rem;
+}
+
+.layerDisclosure {
+  width: 0;
+  height: 0;
+  border-top: 0.2rem solid transparent;
+  border-bottom: 0.2rem solid transparent;
+  border-left: 0.3rem solid currentColor;
+  opacity: 0.65;
+}
+
+.layerIcon {
+  width: 0.6rem;
+  height: 0.6rem;
+  flex: 0 0 auto;
+  border: 1px solid currentColor;
+  border-radius: 0.1rem;
+}
+
+.demoCanvas {
+  min-width: 0;
+  min-height: 0;
+  overflow: clip;
+  padding: clamp(1.25rem, 2.6vw, 2.75rem);
+  background: color-mix(in srgb, var(--graphite) 23%, var(--paper));
+}
+
+.artboards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: clamp(1rem, 2vw, 2.25rem);
+  height: 100%;
+}
+
+.artboard {
+  display: grid;
+  grid-template-rows: 1.5rem minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+  max-height: 100%;
+}
+
+.artboardLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  overflow: hidden;
+  color: color-mix(in srgb, var(--ink) 67%, transparent);
+  font-size: 0.625rem;
+  white-space: nowrap;
+}
+
+.artboardStatus {
+  width: 0.35rem;
+  height: 0.35rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--graphite);
+  opacity: 0.45;
+}
+
+.artboardSurface {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 0.72;
+  overflow: visible;
+  border: 1px solid color-mix(in srgb, var(--ink) 17%, transparent);
+  background: var(--surface);
+}
+
+.compositionEyebrow,
+.compositionTitle,
+.compositionRule,
+.compositionMedia,
+.compositionIndex,
+.compositionCopy span {
+  position: absolute;
+  display: block;
+}
+
+.compositionEyebrow {
+  top: 7%;
+  left: 8%;
+  width: 22%;
+  height: 0.5%;
+  min-height: 1px;
+  background: var(--graphite);
+}
+
+.compositionTitle {
+  top: 13%;
+  left: 8%;
+  width: 69%;
+  height: 11%;
+  background: var(--ink);
+}
+
+.compositionRule {
+  top: 29%;
+  right: 8%;
+  left: 8%;
+  height: 1px;
+  background: color-mix(in srgb, var(--ink) 20%, transparent);
+}
+
+.compositionMedia {
+  top: 37%;
+  right: 8%;
+  left: 8%;
+  height: 36%;
+  border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
   background: var(--paper);
 }
 
-.fragmentCanvas [data-agent-state='agent-active'] {
+.compositionCopy {
+  position: absolute;
+  right: 8%;
+  bottom: 8%;
+  left: 8%;
+  height: 10%;
+}
+
+.compositionCopy span {
+  left: 0;
+  width: 80%;
+  height: 1px;
+  background: var(--graphite);
+}
+
+.compositionCopy span:nth-child(1) {
+  top: 0;
+}
+
+.compositionCopy span:nth-child(2) {
+  top: 38%;
+  width: 100%;
+}
+
+.compositionCopy span:nth-child(3) {
+  top: 76%;
+  width: 56%;
+}
+
+.compositionIndex {
+  right: 8%;
+  bottom: 8%;
+  width: 5%;
+  aspect-ratio: 1;
+  border: 1px solid var(--graphite);
+  border-radius: 50%;
+}
+
+.artboard[data-artboard-layout='selected'] .compositionTitle {
+  width: 48%;
+  height: 17%;
+}
+
+.artboard[data-artboard-layout='selected'] .compositionMedia {
+  top: 35%;
+  right: 20%;
+  left: 20%;
+  height: 41%;
+  background: color-mix(in srgb, var(--graphite) 10%, var(--surface));
+}
+
+.artboard[data-artboard-layout='modular'] .compositionTitle {
+  width: 34%;
+  height: 7%;
+}
+
+.artboard[data-artboard-layout='modular'] .compositionMedia {
+  top: 28%;
+  right: 8%;
+  left: 38%;
+  height: 54%;
+  background: var(--ink);
+}
+
+.artboard[data-artboard-layout='modular'] .compositionCopy {
+  right: 68%;
+  bottom: 18%;
+}
+
+.selection {
+  position: absolute;
+  z-index: 2;
+  top: 31%;
+  right: 16%;
+  bottom: 20%;
+  left: 16%;
+  border: 1px solid var(--signal);
+  pointer-events: none;
+}
+
+.selectionLabel {
+  position: absolute;
+  top: -1.1rem;
+  left: -1px;
+  padding: 0.18rem 0.3rem;
+  background: var(--signal);
+  color: var(--surface);
+  font-size: 0.5rem;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.selectionHandle {
+  position: absolute;
+  width: 0.35rem;
+  height: 0.35rem;
+  border: 1px solid var(--signal);
+  background: var(--surface);
+}
+
+.selectionHandle[data-handle='nw'],
+.selectionHandle[data-handle='n'],
+.selectionHandle[data-handle='ne'] {
+  top: -0.2rem;
+}
+
+.selectionHandle[data-handle='sw'],
+.selectionHandle[data-handle='s'],
+.selectionHandle[data-handle='se'] {
+  bottom: -0.2rem;
+}
+
+.selectionHandle[data-handle='nw'],
+.selectionHandle[data-handle='w'],
+.selectionHandle[data-handle='sw'] {
+  left: -0.2rem;
+}
+
+.selectionHandle[data-handle='ne'],
+.selectionHandle[data-handle='e'],
+.selectionHandle[data-handle='se'] {
+  right: -0.2rem;
+}
+
+.selectionHandle[data-handle='n'],
+.selectionHandle[data-handle='s'] {
+  left: calc(50% - 0.175rem);
+}
+
+.selectionHandle[data-handle='w'],
+.selectionHandle[data-handle='e'] {
+  top: calc(50% - 0.175rem);
+}
+
+.demoCursor {
+  position: absolute;
+  right: -0.75rem;
+  bottom: -1.15rem;
+  width: 0;
+  height: 0;
+  border-top: 0.85rem solid var(--signal);
+  border-right: 0.55rem solid transparent;
+  transform: rotate(-20deg);
+}
+
+.agentPanel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
+}
+
+.agentHeading {
+  gap: 0.5rem;
+  color: var(--ink);
+}
+
+.agentIndicator,
+.activityMark {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--signal);
+}
+
+.agentActivity {
+  padding: 0.65rem;
+}
+
+.activityRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+  color: var(--graphite);
+  line-height: 1.35;
+}
+
+.activityMark {
+  margin-top: 0.18rem;
+  border: 1px solid var(--signal);
   background: var(--spectrum);
+}
+
+.demoComposer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-height: 3.25rem;
+  margin: auto 0.65rem 0.75rem;
+  padding: 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+  border-radius: 0.35rem;
+  color: var(--graphite);
+  line-height: 1.35;
+}
+
+.composerGlyph {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: 0 0 auto;
+  border-top: 1px solid var(--ink);
+  border-right: 1px solid var(--ink);
+  transform: rotate(45deg);
+}
+
+.variantRail {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.3rem;
+  min-height: 6.75rem;
+  padding: 0.75rem 0.65rem;
+  overflow: clip;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.variantCard {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.35rem;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  background: color-mix(in srgb, var(--surface) 86%, transparent);
+  color: var(--graphite);
+  font-size: 0.55rem;
+}
+
+.variantCard[data-agent-state='agent-active'] {
+  border-color: var(--signal);
+  color: var(--ink);
+}
+
+.variantBlock {
+  display: block;
+  flex: 1;
+  min-height: 2.5rem;
+  background: color-mix(in srgb, var(--graphite) 12%, var(--surface));
+}
+
+.demoLens {
+  position: absolute;
+  z-index: 1;
+  top: -1rem;
+  right: 22%;
+  width: 3.4rem;
+  height: 8rem;
+  overflow: hidden;
+  border-radius: 54% 46% 48% 52% / 28% 34% 66% 72%;
+  transform: rotate(12deg);
+  pointer-events: none;
+}
+
+.demoLens span {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.demoLens [data-lens-layer='core'] {
+  inset: 2% 17%;
+  border: 1px solid var(--surface);
+  border-radius: inherit;
+  background: var(--surface);
+  filter: blur(4px);
+  opacity: 0.52;
+}
+
+.demoLens[data-agent-state='agent-active'] [data-lens-layer='cyan'] {
+  inset: 5% 4% 0 22%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--spectrum), var(--signal));
+  filter: blur(8px);
+  mix-blend-mode: multiply;
+  opacity: 0.66;
+}
+
+.demoLens[data-agent-state='agent-active'] [data-lens-layer='violet'] {
+  inset: 0 28% 8% 0;
+  border-radius: 46%;
+  background: linear-gradient(180deg, var(--signal), var(--spectrum));
+  filter: blur(11px);
+  mix-blend-mode: multiply;
+  opacity: 0.42;
+}
+
+.productDemoCompact .layerRail,
+.productDemoCompact .agentPanel {
+  display: none;
+}
+
+.productDemoCompact .editorShell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.productDemoCompact .demoToolbar {
+  gap: 0.5rem;
+  padding: 0 0.55rem;
+  font-size: 0.55rem;
+}
+
+.productDemoCompact .demoTool {
+  min-height: 1.25rem;
+  padding: 0 0.28rem;
+}
+
+.productDemoCompact .demoTool > span:last-child,
+.productDemoCompact .demoToolbarMeta {
+  display: none;
+}
+
+.productDemoCompact .demoCanvas {
+  padding: 0.5rem 1.25rem;
+}
+
+.productDemoCompact .artboards {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.productDemoCompact .artboard:not(.selectedArtboard) {
+  display: none;
+}
+
+.productDemoCompact .selectedArtboard {
+  width: min(72%, 15rem);
+  grid-template-rows: 1rem minmax(0, 1fr);
+}
+
+.productDemoCompact .artboardSurface {
+  height: 100%;
+  aspect-ratio: auto;
+}
+
+.productDemoCompact .artboardLabel {
+  font-size: 0.5rem;
+}
+
+.productDemoCompact .compositionTitle {
+  top: 16%;
+  height: 20%;
+}
+
+.productDemoCompact .compositionRule {
+  top: 44%;
+}
+
+.productDemoCompact .compositionMedia {
+  top: 14%;
+  right: 8%;
+  bottom: 14%;
+  left: 57%;
+  height: auto;
+}
+
+.productDemoCompact .compositionCopy {
+  right: 48%;
+  bottom: 16%;
+}
+
+.productDemoCompact .selection {
+  top: 10%;
+  right: 5%;
+  bottom: 10%;
+  left: 54%;
+}
+
+.productProof {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: start;
+  row-gap: clamp(2rem, 4vw, 4rem);
+  min-width: 0;
+  padding: clamp(4rem, 8vw, 8rem) 2vw;
+  overflow: clip;
+}
+
+.productProof h2 {
+  grid-column: 2 / 10;
+  margin: 0;
+  font-size: clamp(2rem, 4.5vw, 5.5rem);
+  font-weight: 540;
+  line-height: 0.98;
+  letter-spacing: -0.06em;
 }
 
 .placeholder {
@@ -248,7 +869,7 @@
     grid-column: 1 / 7;
   }
 
-  .productFragment {
+  .heroDemo {
     grid-column: 7 / -1;
   }
 
@@ -256,6 +877,28 @@
     top: 17%;
     right: 4vw;
     height: 48vh;
+  }
+}
+
+@media (max-width: 720px) {
+  .productDemoFull {
+    height: 36rem;
+    aspect-ratio: auto;
+  }
+
+  .productDemoFull .demoToolbar {
+    width: 60rem;
+    transform: translateX(calc(48vw - 30rem));
+  }
+
+  .productDemoFull .editorShell {
+    width: 60rem;
+    grid-template-columns: 10rem 37.5rem 12.5rem;
+    transform: translateX(calc(48vw - 28.75rem));
+  }
+
+  .productDemoFull .demoCanvas {
+    padding: 2rem;
   }
 }
 
@@ -280,7 +923,7 @@
   }
 
   .heroSupport,
-  .productFragment {
+  .heroDemo {
     grid-column: 1 / -1;
   }
 
@@ -288,7 +931,7 @@
     max-width: 20rem;
   }
 
-  .productFragment {
+  .heroDemo {
     width: min(82vw, 22rem);
   }
 
@@ -300,6 +943,7 @@
     opacity: 0.85;
   }
 
+  .productProof h2,
   .placeholder h2 {
     grid-column: 1 / -1;
   }
