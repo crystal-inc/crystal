@@ -19,6 +19,7 @@ import {
   useWorkSpaceValue,
 } from '@/features/editor/templates/primary/WorkSpaceContext';
 import { AiFlowDemoPresenceProvider } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
+import type { AiFlowDemoState } from '@/features/editor/ai-chat/aiFlowDemoRun';
 
 afterEach(() => {
   cleanup();
@@ -49,7 +50,7 @@ function SidebarHarness({
     availableModels,
   });
   const cursorTaskId = showAiCursor ? value.tasks[0]?.id : undefined;
-  const aiFlowState = {
+  const aiFlowState: AiFlowDemoState = {
     runningTaskIds: cursorTaskId ? [cursorTaskId] : [],
     presences: cursorTaskId
       ? [
@@ -79,7 +80,7 @@ function SidebarHarness({
           },
         ]
       : [],
-  } as const;
+  };
 
   return (
     <WorkSpaceContext value={value}>

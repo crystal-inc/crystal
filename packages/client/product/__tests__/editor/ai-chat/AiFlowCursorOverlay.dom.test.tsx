@@ -56,7 +56,7 @@ function view(state: AiFlowDemoState) {
   );
 }
 
-function expectFilledCursorPaths(glyph: SVGElement | undefined): void {
+function expectFilledCursorPaths(glyph: SVGElement | null | undefined): void {
   const paths = glyph?.querySelectorAll(':scope > path');
 
   expect(paths?.length).toBeGreaterThan(0);
