@@ -1,10 +1,5 @@
 import { useState } from 'react';
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
@@ -106,7 +101,9 @@ function Harness({
           <button
             type='button'
             disabled={!draft.canStart}
-            onClick={() => draft.start('Canvas request', activeTask.selectedModel)}
+            onClick={() =>
+              draft.start('Canvas request', activeTask.selectedModel)
+            }
           >
             Start draft
           </button>
@@ -121,6 +118,7 @@ function Harness({
             onSubmitConversationPrompt={() => false}
             draft={{
               state: draft.state,
+              start: draft.start,
               finish: draft.finish,
               cancel: draft.cancel,
             }}

@@ -265,6 +265,17 @@ const revision = ({
     baseRevision: number === 1 ? null : number - 1,
     sourceHash: source,
     revisionDigest: digest ?? prepared.revisionDigest,
+    plannedSectionCount: 1,
+    sectionPreviews: [
+      {
+        sectionId: 's1',
+        ordinal: 0,
+        attemptId: 'attempt-s1',
+        fragmentHash: source,
+        rootNodeId: prepared.payload.rootIds[0] ?? 'draft:s1',
+        sectionComplete: true,
+      },
+    ],
     ...prepared.payload,
     diagnostics: [],
   };
@@ -313,6 +324,17 @@ const projectableRevision = (): CandidateRevisionV1 => {
     baseRevision: null,
     sourceHash: sourceHash('1'),
     revisionDigest: prepared.revisionDigest,
+    plannedSectionCount: 1,
+    sectionPreviews: [
+      {
+        sectionId: 'section-1',
+        ordinal: 0,
+        attemptId: 'attempt-section-1',
+        fragmentHash: sourceHash('1'),
+        rootNodeId: 'draft:root',
+        sectionComplete: true,
+      },
+    ],
     ...prepared.payload,
     diagnostics: [],
   };
@@ -2420,6 +2442,7 @@ describe('useLiveDraft run', () => {
       drafting([]),
       drafting([slot('s1', 'Hero')]),
       drafting([slot('s1', 'Hero', true)]),
+      drafting([slot('s1', 'Hero', true)]),
       expect.objectContaining({
         kind: 'ready',
         candidate: candidateFrom(projected),
@@ -2434,6 +2457,7 @@ describe('useLiveDraft run', () => {
     expect(published).toEqual([
       drafting([]),
       drafting([slot('s1', 'Hero')]),
+      drafting([slot('s1', 'Hero', true)]),
       drafting([slot('s1', 'Hero', true)]),
       expect.objectContaining({
         kind: 'ready',

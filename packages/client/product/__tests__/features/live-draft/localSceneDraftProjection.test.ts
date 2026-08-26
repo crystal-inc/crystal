@@ -211,6 +211,17 @@ function revision(
     revision: revisionNumber,
     baseRevision: revisionNumber === 1 ? null : revisionNumber - 1,
     sourceHash: `sha256:${String(revisionNumber).repeat(64)}`,
+    plannedSectionCount: 1,
+    sectionPreviews: [
+      {
+        sectionId: 'section-1',
+        ordinal: 0,
+        attemptId: 'attempt-section-1',
+        fragmentHash: `sha256:${String(revisionNumber).repeat(64)}`,
+        rootNodeId: 'draft:root',
+        sectionComplete: true,
+      },
+    ],
     rootIds: ['draft:root'],
     operations,
     snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },

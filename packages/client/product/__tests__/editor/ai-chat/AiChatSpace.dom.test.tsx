@@ -127,6 +127,7 @@ describe('AiChatSpace', () => {
   it('submits through the durable conversation owner when draft UI is present', async () => {
     const user = userEvent.setup();
     const onSubmitConversationPrompt = vi.fn(() => true);
+    const startDraft = vi.fn(() => true);
     await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
@@ -135,6 +136,7 @@ describe('AiChatSpace', () => {
         onSubmitConversationPrompt={onSubmitConversationPrompt}
         draft={{
           state: { kind: 'idle' },
+          start: startDraft,
           finish: () => undefined,
           cancel: () => undefined,
         }}
@@ -149,11 +151,16 @@ describe('AiChatSpace', () => {
 
     expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
     expect(onSubmitConversationPrompt).toHaveBeenCalledWith('A pricing page');
+    expect(startDraft).toHaveBeenCalledExactlyOnceWith(
+      'A pricing page',
+      'claude-sonnet',
+    );
   });
 
-  it('coexists with native run and progressive draft lanes without duplicating prompt ownership', async () => {
+  it('deduplicates durable and native prompt projections while rendering progressive lanes', async () => {
     const user = userEvent.setup();
     const onSubmitConversationPrompt = vi.fn(() => true);
+    const startDraft = vi.fn(() => true);
     const view = await renderWithDoc(
       <AiChatSpace
         task={{ ...INITIAL_TASK, messages: [] }}
@@ -162,6 +169,7 @@ describe('AiChatSpace', () => {
         onSubmitConversationPrompt={onSubmitConversationPrompt}
         draft={{
           state: { kind: 'idle' },
+          start: startDraft,
           finish: vi.fn(),
           cancel: vi.fn(),
         }}
@@ -177,6 +185,10 @@ describe('AiChatSpace', () => {
     expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
     expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
       'One durable canvas prompt',
+    );
+    expect(startDraft).toHaveBeenCalledExactlyOnceWith(
+      'One durable canvas prompt',
+      'claude-sonnet',
     );
 
     view.rerender(
@@ -251,6 +263,7 @@ describe('AiChatSpace', () => {
           reset: vi.fn(),
         }}
         draft={{
+          start: startDraft,
           state: {
             kind: 'drafting',
             slots: [
@@ -367,6 +380,7 @@ describe('AiChatSpace', () => {
         onSubmitConversationPrompt={onSubmitConversationPrompt}
         draft={{
           state: { kind: 'drafting', slots: [], timeline: [] },
+          start: vi.fn(() => false),
           finish: () => undefined,
           cancel: () => undefined,
         }}
@@ -405,6 +419,7 @@ describe('AiChatSpace', () => {
       <Harness
         draft={{
           state: drafting,
+          start: vi.fn(() => false),
           finish: vi.fn(),
           cancel,
         }}
@@ -605,6 +620,7 @@ describe('AiChatSpace', () => {
         initialTask={{ ...INITIAL_TASK, selectedModel: 'claude-opus' }}
         draft={{
           state: { kind: 'failed' },
+          start: vi.fn(() => true),
           finish: vi.fn(),
           cancel: vi.fn(),
         }}
@@ -643,6 +659,7 @@ describe('AiChatSpace', () => {
       <Harness
         draft={{
           state: ready,
+          start: vi.fn(() => false),
           finish,
           cancel: vi.fn(),
         }}
@@ -673,6 +690,7 @@ describe('AiChatSpace', () => {
       <Harness
         draft={{
           state,
+          start: vi.fn(() => true),
           finish: vi.fn(),
           cancel: vi.fn(),
         }}
@@ -965,6 +983,8 @@ describe('AiChatSpace', () => {
 
   it('keeps the prompt editable and surfaces a persistence failure', async () => {
     const user = userEvent.setup();
+    const startDraft = vi.fn(() => true);
+    const cancelDraft = vi.fn();
     await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
@@ -975,8 +995,9 @@ describe('AiChatSpace', () => {
         }}
         draft={{
           state: { kind: 'idle' },
+          start: startDraft,
           finish: vi.fn(),
-          cancel: vi.fn(),
+          cancel: cancelDraft,
         }}
       />,
     );
@@ -992,6 +1013,11 @@ describe('AiChatSpace', () => {
     );
     expect(input.value).toBe('Keep this prompt');
     expect(input.disabled).toBe(false);
+    expect(startDraft).toHaveBeenCalledExactlyOnceWith(
+      'Keep this prompt',
+      'claude-sonnet',
+    );
+    expect(cancelDraft).toHaveBeenCalledOnce();
   });
 
   it('renames the task through the actions menu', async () => {
