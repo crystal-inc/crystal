@@ -68,6 +68,24 @@ function replaceItem(
   );
 }
 
+function reconcileActiveLifecycleItems(
+  timeline: readonly DraftTimelineItemV1[],
+  status: Exclude<DraftTimelineItemV1['status'], 'active'>,
+  scope: 'model' | 'all',
+): readonly DraftTimelineItemV1[] {
+  let changed = false;
+  const reconciled = timeline.map((item) => {
+    const inScope =
+      item.status === 'active' &&
+      (item.kind === 'message' || item.kind === 'activity') &&
+      (scope === 'all' || item.provenance === 'model');
+    if (!inScope) return item;
+    changed = true;
+    return Object.freeze({ ...item, status });
+  });
+  return changed ? Object.freeze(reconciled) : timeline;
+}
+
 /** Reduce accepted events into stable lifecycle items rather than a second event pipeline. */
 export function reduceDraftTimeline(
   timeline: readonly DraftTimelineItemV1[],
@@ -132,7 +150,7 @@ export function reduceDraftTimeline(
         revision: event.revision,
       });
     case 'candidate-ready':
-      return replaceItem(timeline, {
+      return replaceItem(reconcileActiveLifecycleItems(timeline, 'complete', 'all'), {
         ...base,
         kind: 'terminal',
         status: 'complete',
@@ -140,14 +158,14 @@ export function reduceDraftTimeline(
         revision: event.revision,
       });
     case 'failed':
-      return replaceItem(timeline, {
+      return replaceItem(reconcileActiveLifecycleItems(timeline, 'failed', 'all'), {
         ...base,
         kind: 'terminal',
         status: 'failed',
         text: 'Draft failed',
       });
     case 'cancelled':
-      return replaceItem(timeline, {
+      return replaceItem(reconcileActiveLifecycleItems(timeline, 'cancelled', 'all'), {
         ...base,
         kind: 'terminal',
         status: 'cancelled',
@@ -161,7 +179,8 @@ export function reduceDraftTimeline(
         text: 'Some planned sections could not be produced',
       });
     case 'unsupported':
-    case 'model-output-ended':
       return timeline;
+    case 'model-output-ended':
+      return reconcileActiveLifecycleItems(timeline, 'complete', 'model');
   }
 }

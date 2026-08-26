@@ -888,6 +888,70 @@ describe('useLiveDraft run', () => {
     });
   });
 
+  it('reconciles interrupted prose and active host work before publishing partial readiness', async () => {
+    const harness = await createHarness();
+    const projected = projectableRevision();
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 1,
+      itemId: 'message-interrupted',
+      provenance: 'model',
+      messageId: 'message-interrupted',
+      phase: 'delta',
+      text: 'The comparison stream stopped here.',
+      sectionId: 'section-two',
+      attemptId: 'attempt-two',
+    });
+    harness.channel.pushExact({
+      kind: 'activity',
+      runId: 'run-1',
+      seq: 2,
+      itemId: 'activity-layout',
+      provenance: 'host',
+      activityId: 'activity-layout',
+      phase: 'started',
+      label: 'Laying out surviving sections',
+    });
+    harness.channel.pushExact({ ...modelOutputEnded(), seq: 3 });
+    harness.channel.pushExact({
+      kind: 'partial',
+      runId: 'run-1',
+      seq: 4,
+      itemId: 'run-1:activity:partial',
+      provenance: 'host',
+      droppedSectionIds: ['section-two'],
+    });
+    harness.channel.pushExact({ ...projected, seq: 5 });
+    harness.channel.pushExact({ ...terminalFrom(projected), seq: 6 });
+
+    await expect.poll(() => harness.run.getState().kind).toBe('ready');
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      timeline: expect.arrayContaining([
+        expect.objectContaining({
+          itemId: 'message-interrupted',
+          status: 'complete',
+        }),
+        expect.objectContaining({
+          itemId: 'activity-layout',
+          status: 'complete',
+        }),
+        expect.objectContaining({
+          itemId: 'run-1:activity:partial',
+          status: 'failed',
+        }),
+        expect.objectContaining({
+          itemId: 'run-1:terminal',
+          status: 'complete',
+        }),
+      ]),
+    });
+  });
+
   it('measures final canvas lag from run output end, not the first parallel section completion', async () => {
     let now = 0;
     const harness = await createHarness({ now: () => now });
