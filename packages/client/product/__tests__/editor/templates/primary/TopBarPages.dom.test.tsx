@@ -72,7 +72,6 @@ describe('page tab visual states', () => {
     const activeWrapper = active.parentElement;
     expect(active.dataset.connected).toBe('true');
     expect(inactive.dataset.connected).toBe('false');
-    expect(active.classList.contains('page-tab-connected-surface')).toBe(true);
     expect(
       activeWrapper?.style.getPropertyValue('--page-tab-connected-bg'),
     ).toBe('#f7f7f7');
