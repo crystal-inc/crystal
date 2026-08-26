@@ -81,6 +81,15 @@ const neutralMix = (percentage: number) =>
   `color-mix(in srgb, var(--foreground) ${percentage}%, transparent)`;
 
 describe('page-strip visual tokens', () => {
+  it('covers the connected-tab flanks without blurring the canvas join', () => {
+    const connected = ruleDeclarations('.page-tab-connected-surface');
+    expect(connected.get('background-image')).toBe(
+      'linear-gradient(to bottom,var(--page-tab-connected-bg) calc(100% - 11px),transparent)',
+    );
+    expect(connected.has('backdrop-filter')).toBe(false);
+    expect(connected.has('-webkit-backdrop-filter')).toBe(false);
+  });
+
   it('fades connected-tab shoulders into the work surface', () => {
     const shoulder = ruleDeclarations('.page-tab-shoulder-surface');
     expect(shoulder.get('mask-image')).toBe(

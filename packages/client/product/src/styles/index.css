@@ -363,6 +363,16 @@
   box-shadow: var(--primary-shadow);
 }
 
+/* Cover the connected contour's inner shadow along the tab's straight flanks,
+   then hand the last 11px back to the live work surface at the join. */
+.page-tab-connected-surface {
+  background-image: linear-gradient(
+    to bottom,
+    var(--page-tab-connected-bg) calc(100% - 11px),
+    transparent
+  );
+}
+
 /* Blend the connected tab's concave shoulders into the work surface. */
 .page-tab-shoulder-surface {
   mask-image: linear-gradient(to top, transparent, #000);
