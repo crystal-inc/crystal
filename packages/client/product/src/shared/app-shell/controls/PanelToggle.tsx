@@ -1,5 +1,10 @@
 import type { ButtonHTMLAttributes } from 'react';
-import { PanelLeft, PanelRightClose, PanelRightOpen } from '@repo/ui-kit/icons';
+import {
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
+} from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
 import { CONTROL_HEIGHT } from '../metrics';
@@ -43,7 +48,11 @@ export function PanelToggle({
       onClick={side === 'left' ? actions.toggleLeft : actions.toggleRight}
     >
       {side === 'left' ? (
-        <PanelLeft aria-hidden='true' size={16} strokeWidth={1.5} />
+        collapsed ? (
+          <PanelLeftOpen aria-hidden='true' size={16} strokeWidth={1.5} />
+        ) : (
+          <PanelLeftClose aria-hidden='true' size={16} strokeWidth={1.5} />
+        )
       ) : collapsed ? (
         <PanelRightOpen aria-hidden='true' size={16} strokeWidth={1.75} />
       ) : (
