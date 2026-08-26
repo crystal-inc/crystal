@@ -269,7 +269,7 @@ function SidebarModuleHeading({
       id={id}
       role='heading'
       aria-level={2}
-      className='flex items-center gap-2 px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+      className='flex items-center gap-3 px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
     >
       <span>{children}</span>
       <span
