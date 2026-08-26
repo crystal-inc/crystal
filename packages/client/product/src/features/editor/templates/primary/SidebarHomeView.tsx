@@ -260,28 +260,6 @@ const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
 
-function SidebarModuleHeading({
-  id,
-  children,
-}: Readonly<{ id?: string; children: string }>) {
-  return (
-    <div
-      id={id}
-      role='heading'
-      aria-level={2}
-      className='flex items-center gap-3 px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
-    >
-      <span>{children}</span>
-      <span
-        aria-hidden='true'
-        data-sidebar-heading-divider
-        className='h-px min-w-0 flex-1'
-        style={{ background: 'var(--panel-separator)' }}
-      />
-    </div>
-  );
-}
-
 /**
  * Default left-panel view: workspace actions, the task list, and the layer
  * tree. Tasks belong to the shared workspace model, so this remains in step
@@ -565,7 +543,13 @@ export function SidebarHomeView() {
                   : { height: tasksHeight.height }
               }
             >
-              <SidebarModuleHeading>Tasks</SidebarModuleHeading>
+              <div
+                role='heading'
+                aria-level={2}
+                className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+              >
+                Tasks
+              </div>
 
               {/* Scrolled rather than truncated: "Show more" made the reader ask
                 for a list they had already asked for, and the module has a cap
@@ -659,9 +643,14 @@ export function SidebarHomeView() {
               }`}
               style={{ height: layersHeight.height ?? undefined }}
             >
-              <SidebarModuleHeading id='sidebar-layers-heading'>
+              <div
+                id='sidebar-layers-heading'
+                role='heading'
+                aria-level={2}
+                className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+              >
                 Layers
-              </SidebarModuleHeading>
+              </div>
 
               <ScrollArea
                 ref={layersScrollContainerRef}
