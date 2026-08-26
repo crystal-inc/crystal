@@ -1,14 +1,14 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { AiChatAgentActivity } from '@/features/ai-agent/domain/aiTask';
-import { createAiFlowDemoRun, type AiFlowDemoMessage } from './aiFlowDemoRun';
-
-interface AiFlowDemoCanvasSession {
-  addBatch(batch: 1 | 2): Promise<void>;
-}
+import {
+  createAiFlowDemoRun,
+  type AiFlowDemoCanvasSession,
+  type AiFlowDemoMessage,
+} from './aiFlowDemoRun';
 
 interface UseAiFlowDemoOptions {
-  createCanvasSession(): AiFlowDemoCanvasSession;
+  createCanvasSession(taskId: string): AiFlowDemoCanvasSession;
   postMessage(taskId: string, message: AiFlowDemoMessage): void;
   updateAgentActivity(
     taskId: string,
