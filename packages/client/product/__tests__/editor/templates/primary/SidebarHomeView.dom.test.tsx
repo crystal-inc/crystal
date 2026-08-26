@@ -340,7 +340,7 @@ describe('SidebarHomeView', () => {
     }
   });
 
-  it('aligns root layer content with the Layers heading', async () => {
+  it('gives root layer rows the same panel inset as task rows', async () => {
     await renderView();
 
     const heading = screen.getByRole('heading', {
@@ -351,10 +351,10 @@ describe('SidebarHomeView', () => {
     const firstRoot = screen.getByRole('treeitem', { name: 'Rect A' });
 
     expect(heading.classList.contains('px-2')).toBe(true);
-    expect(rootRows?.classList.contains('px-2')).toBe(true);
-    // A root row starts where the dashboard's and the Tokens panel's rows do,
-    // less the air its own disclosure column already carries — see
-    // `layerRowMetrics`. It used to sit flush against the panel edge.
+    expect(rootRows?.classList.contains('px-1')).toBe(true);
+    expect(rootRows?.classList.contains('px-2')).toBe(false);
+    // The list wrapper matches Tasks' `px-1`, while the disclosure column and
+    // depth-specific padding remain the tree's own concern.
     expect(firstRoot.style.paddingLeft).toBe(`${layerRowIndent(0)}px`);
     // The row LEADS with its disclosure column, rendered whether or not this
     // row has an arrow to put in it — that reservation is what keeps a leaf's
