@@ -243,6 +243,11 @@ export const MoveVertical = createIcon(
   'MoveVertical',
 );
 export const PanelLeft = createIcon(IconoirLayoutLeft, 'PanelLeft');
+export const PanelLeftClose = createIcon(
+  IconoirSidebarCollapse,
+  'PanelLeftClose',
+);
+export const PanelLeftOpen = createIcon(IconoirSidebarExpand, 'PanelLeftOpen');
 export const PanelRightClose = createIcon(
   IconoirSidebarCollapse,
   'PanelRightClose',
