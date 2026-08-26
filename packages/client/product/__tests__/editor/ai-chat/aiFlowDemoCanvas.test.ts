@@ -67,12 +67,14 @@ describe('createAiFlowDemoCanvasSession', () => {
       }),
     );
     const controller = new AbortController();
-    for (const session of sessions) {
-      await session.play({
-        signal: controller.signal,
-        publishCursor: () => undefined,
-      });
-    }
+    await Promise.all(
+      sessions.map((session) =>
+        session.play({
+          signal: controller.signal,
+          publishCursor: () => undefined,
+        }),
+      ),
+    );
 
     const graph = useSceneStore.getState().graph!;
     const roots = graph.getRootIds().map((id) => graph.getNode(id)!);
