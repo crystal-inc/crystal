@@ -7,6 +7,16 @@ import {
   type LiveDraftStateV1,
 } from './liveDraftRun';
 
+export interface LiveDraftStartRequestV1 {
+  readonly taskId: string;
+  readonly prompt: string;
+  readonly model: string;
+}
+
+export type StartLiveDraftWorkflowV1 = (
+  request: LiveDraftStartRequestV1,
+) => boolean;
+
 /**
  * React binding over `createLiveDraftRun`.
  *
@@ -26,7 +36,7 @@ import {
 export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   stateFor(taskId: string | null): LiveDraftStateV1;
   canStart(taskId: string | null): boolean;
-  start(taskId: string, prompt: string, model: string): boolean;
+  start: StartLiveDraftWorkflowV1;
   finish: () => void;
   cancel: () => void;
   cancelOwnedBy: (taskId: string) => void;
@@ -49,7 +59,7 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   useMountEffect(() => () => run.dispose());
 
   const start = useCallback(
-    (taskId: string, prompt: string, model: string) => {
+    ({ taskId, prompt, model }: LiveDraftStartRequestV1) => {
       if (!run.start(prompt, model)) return false;
       ownerTaskIdRef.current = taskId;
       setOwnerTaskId(taskId);

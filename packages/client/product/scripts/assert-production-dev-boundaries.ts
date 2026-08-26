@@ -148,19 +148,28 @@ async function listJavaScript(directory: string): Promise<string[]> {
   return nested.flat();
 }
 
-export async function assertEmittedJavaScriptClean(
+async function readEmittedJavaScript(
   targetName: string,
   outDir: string,
-): Promise<void> {
+): Promise<string[]> {
   const javaScriptFiles = await listJavaScript(outDir);
   if (javaScriptFiles.length === 0) {
     throw new Error(
       `${targetName} production bundle emitted no JavaScript files to scan`,
     );
   }
+  return Promise.all(javaScriptFiles.map((path) => readFile(path, "utf8")));
+}
 
-  for (const path of javaScriptFiles) {
-    const emittedJavaScript = await readFile(path, "utf8");
+export async function assertEmittedJavaScriptClean(
+  targetName: string,
+  outDir: string,
+): Promise<void> {
+  const emittedJavaScriptChunks = await readEmittedJavaScript(
+    targetName,
+    outDir,
+  );
+  for (const emittedJavaScript of emittedJavaScriptChunks) {
     const marker = forbiddenMarkers
       .filter((candidate) => emittedJavaScript.includes(candidate))
       .sort((left, right) => right.length - left.length)[0];
@@ -176,16 +185,12 @@ export async function assertEmittedJavaScriptContainsProductFlow(
   targetName: string,
   outDir: string,
 ): Promise<void> {
-  const javaScriptFiles = await listJavaScript(outDir);
-  if (javaScriptFiles.length === 0) {
-    throw new Error(
-      `${targetName} production bundle emitted no JavaScript files to scan`,
-    );
-  }
-
+  const emittedJavaScriptChunks = await readEmittedJavaScript(
+    targetName,
+    outDir,
+  );
   const missingMarkers = new Set<string>(requiredProductFlowMarkers);
-  for (const path of javaScriptFiles) {
-    const emittedJavaScript = await readFile(path, "utf8");
+  for (const emittedJavaScript of emittedJavaScriptChunks) {
     for (const marker of missingMarkers) {
       if (emittedJavaScript.includes(marker)) missingMarkers.delete(marker);
     }

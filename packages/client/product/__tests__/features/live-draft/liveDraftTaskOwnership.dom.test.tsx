@@ -1,12 +1,5 @@
 import { useState } from 'react';
-import {
-  act,
-  cleanup,
-  render,
-  renderHook,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
@@ -18,9 +11,11 @@ import {
 import {
   useLiveDraft,
   type LiveDraftDependenciesV1,
+  type StartLiveDraftWorkflowV1,
 } from '@/features/live-draft';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
+import { renderWithDoc } from '../../_test-utils';
 
 const MODELS: readonly AgentModelSummary[] = [
   { id: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol' },
@@ -112,11 +107,11 @@ function Harness({
             type='button'
             disabled={!draft.canStart(activeTaskId)}
             onClick={() =>
-              draft.start(
-                activeTask.id,
-                'Canvas request',
-                activeTask.selectedModel,
-              )
+              draft.start({
+                taskId: activeTask.id,
+                prompt: 'Canvas request',
+                model: activeTask.selectedModel,
+              })
             }
           >
             Start draft
@@ -139,6 +134,36 @@ function Harness({
         </>
       ) : null}
     </>
+  );
+}
+
+function SubmissionHarness({
+  persistence,
+  startCanvasWorkflow,
+}: Readonly<{
+  persistence: EditorConversationPersistence;
+  startCanvasWorkflow: StartLiveDraftWorkflowV1;
+}>) {
+  const workSpace = useWorkSpaceValue({
+    open: true,
+    toggle: () => undefined,
+    availableModels: MODELS,
+    conversationPersistence: persistence,
+    startCanvasWorkflow,
+  });
+
+  return (
+    <button
+      type='button'
+      onClick={() =>
+        void workSpace.submitConversationPrompt(
+          'conversation-1',
+          'Build one canvas',
+        )
+      }
+    >
+      Submit conversation
+    </button>
   );
 }
 
@@ -193,29 +218,23 @@ describe('live draft task ownership', () => {
       order.push('canvas');
       return true;
     });
-    const { result } = renderHook(() =>
-      useWorkSpaceValue({
-        open: true,
-        toggle: vi.fn(),
-        availableModels: MODELS,
-        conversationPersistence: persistence,
-        startCanvasWorkflow,
-      }),
+    const { user } = await renderWithDoc(
+      <SubmissionHarness
+        persistence={persistence}
+        startCanvasWorkflow={startCanvasWorkflow}
+      />,
     );
 
-    await act(async () => {
-      expect(
-        await result.current.submitConversationPrompt(
-          task.id,
-          'Build one canvas',
-        ),
-      ).toBe(true);
-    });
+    await user.click(
+      screen.getByRole('button', { name: 'Submit conversation' }),
+    );
 
-    expect(startCanvasWorkflow).toHaveBeenCalledExactlyOnceWith(
-      task.id,
-      'Build one canvas',
-      MODELS[0]!.id,
+    await waitFor(() =>
+      expect(startCanvasWorkflow).toHaveBeenCalledExactlyOnceWith({
+        taskId: task.id,
+        prompt: 'Build one canvas',
+        model: MODELS[0]!.id,
+      }),
     );
     expect(order).toEqual(['persisted', 'canvas', 'runtime']);
   });
