@@ -15,12 +15,10 @@ import {
   Attachment as IconoirAttachment,
   BookStack as IconoirBookStack,
   ChatBubble as IconoirChatBubble,
-  ChatPlusIn as IconoirChatPlusIn,
   Check as IconoirCheck,
   Circle as IconoirCircle,
   CodeBrackets as IconoirCodeBrackets,
   Collapse as IconoirCollapse,
-  ColorFilter as IconoirColorFilter,
   CompAlignBottom as IconoirCompAlignBottom,
   CompAlignLeft as IconoirCompAlignLeft,
   CompAlignRight as IconoirCompAlignRight,
@@ -40,7 +38,7 @@ import {
   EyeClosed as IconoirEyeClosed,
   Flip as IconoirFlip,
   Folder as IconoirFolder,
-  FrameTool as IconoirFrameTool,
+  FrameAltEmpty as IconoirFrameAltEmpty,
   Globe as IconoirGlobe,
   Group as IconoirGroup,
   HalfMoon as IconoirHalfMoon,
@@ -50,16 +48,19 @@ import {
   Link as IconoirLink,
   List as IconoirList,
   MediaImage as IconoirMediaImage,
+  Message as IconoirMessage,
   Minus as IconoirMinus,
   MoreHoriz as IconoirMoreHoriz,
   NavArrowDown as IconoirNavArrowDown,
   NavArrowRight as IconoirNavArrowRight,
   NumberedListLeft as IconoirNumberedListLeft,
   Page as IconoirPage,
+  Palette as IconoirPalette,
   Pentagon as IconoirPentagon,
   Pin as IconoirPin,
   Play as IconoirPlay,
   Plus as IconoirPlus,
+  PlusCircle as IconoirPlusCircle,
   Puzzle as IconoirPuzzle,
   Refresh as IconoirRefresh,
   RefreshDouble as IconoirRefreshDouble,
@@ -80,8 +81,8 @@ import {
   SubmitDocument as IconoirSubmitDocument,
   SunLight as IconoirSunLight,
   TableRows as IconoirTableRows,
+  Text as IconoirText,
   Trash as IconoirTrash,
-  Type as IconoirType,
   Underline as IconoirUnderline,
   Upload as IconoirUpload,
   ViewColumns3 as IconoirViewColumns3,
@@ -188,7 +189,7 @@ export const Attachment = createIcon(IconoirAttachment, 'Attachment');
 export const Blend = createIcon(IconoirIntersect, 'Blend');
 export const Bookshelf = createIcon(IconoirBookStack, 'Bookshelf');
 export const Braces = createIcon(IconoirCodeBrackets, 'Braces');
-export const ChatAdd = createIcon(IconoirChatPlusIn, 'ChatAdd');
+export const ChatAdd = createIcon(IconoirPlusCircle, 'ChatAdd');
 export const Check = createIcon(IconoirCheck, 'Check');
 export const ChevronDown = createIcon(IconoirNavArrowDown, 'ChevronDown');
 export const ChevronRight = createIcon(IconoirNavArrowRight, 'ChevronRight');
@@ -197,8 +198,8 @@ export const CircleDashed = createIcon(IconoirCircle, 'CircleDashed', {
   strokeDasharray: '3 3',
 });
 export const Columns3 = createIcon(IconoirViewColumns3, 'Columns3');
-export const ColorsIcon = createIcon(IconoirColorFilter, 'ColorsIcon');
-export const Comment = createIcon(IconoirChatBubble, 'Comment');
+export const ColorsIcon = createIcon(IconoirPalette, 'ColorsIcon');
+export const Comment = createIcon(IconoirMessage, 'Comment');
 export const Component = createIcon(IconoirComponent, 'Component');
 export const Command = createIcon(IconoirKeyCommand, 'Command');
 export const Copy = createIcon(IconoirCopy, 'Copy');
@@ -214,7 +215,7 @@ export const FlipHorizontal2 = createIcon(IconoirFlip, 'FlipHorizontal2');
 export const FlipVertical2 = createIcon(IconoirFlip, 'FlipVertical2', {
   transform: 'rotate(90deg)',
 });
-export const Frame = createIcon(IconoirFrameTool, 'Frame');
+export const Frame = createIcon(IconoirFrameAltEmpty, 'Frame');
 export const Globe = createIcon(IconoirGlobe, 'Globe');
 export const Grid3X3 = createIcon(IconoirDotsGrid3x3, 'Grid3X3');
 export const GripVertical = createIcon(IconoirDrag, 'GripVertical');
@@ -281,7 +282,7 @@ export const Store = createIcon(IconoirShop, 'Store');
 export const Strikethrough = createIcon(IconoirStrikethrough, 'Strikethrough');
 export const Sun = createIcon(IconoirSunLight, 'Sun');
 export const Trash2 = createIcon(IconoirTrash, 'Trash2');
-export const Type = createIcon(IconoirType, 'Type');
+export const Type = createIcon(IconoirText, 'Type');
 export const Underline = createIcon(IconoirUnderline, 'Underline');
 export const Upload = createIcon(IconoirUpload, 'Upload');
 export const X = createIcon(IconoirXmark, 'X');
