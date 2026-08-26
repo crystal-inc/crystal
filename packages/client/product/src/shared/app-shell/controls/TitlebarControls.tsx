@@ -1,5 +1,10 @@
 import type { ComponentPropsWithoutRef } from 'react';
-import { ArrowLeft, ArrowRight, PanelLeft } from '@repo/ui-kit/icons';
+import {
+  ArrowLeft,
+  ArrowRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
 import {
@@ -41,7 +46,11 @@ export function TitlebarControls({
         label={leftCollapsed ? 'Show sidebar' : 'Hide sidebar'}
         onClick={toggleLeft}
       >
-        <PanelLeft aria-hidden='true' size={16} strokeWidth={1.5} />
+        {leftCollapsed ? (
+          <PanelLeftOpen aria-hidden='true' size={16} strokeWidth={1.5} />
+        ) : (
+          <PanelLeftClose aria-hidden='true' size={16} strokeWidth={1.5} />
+        )}
       </TitlebarButton>
       <TitlebarButton label='Back' onClick={back}>
         <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />

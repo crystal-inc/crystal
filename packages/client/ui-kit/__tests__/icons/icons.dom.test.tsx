@@ -5,6 +5,8 @@ import {
   Message,
   Palette,
   PlusCircle,
+  SidebarCollapse,
+  SidebarExpand,
   Text,
 } from 'iconoir-react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -75,6 +77,8 @@ const VENDOR_ICON_EXPORTS = [
   'MoveHorizontal',
   'MoveVertical',
   'PanelLeft',
+  'PanelLeftClose',
+  'PanelLeftOpen',
   'PanelRightClose',
   'PanelRightOpen',
   'Pen',
@@ -112,6 +116,8 @@ const REQUESTED_ICON_MAPPINGS = [
   ['Comment', icons.Comment, Message],
   ['ChatAdd', icons.ChatAdd, PlusCircle],
   ['ColorsIcon', icons.ColorsIcon, Palette],
+  ['PanelLeftClose', icons.PanelLeftClose, SidebarCollapse],
+  ['PanelLeftOpen', icons.PanelLeftOpen, SidebarExpand],
 ] as const;
 
 afterEach(() => cleanup());
