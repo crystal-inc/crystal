@@ -1,26 +1,26 @@
-import { ArrowLeft } from '@repo/ui-kit/icons';
+import { ArrowLeft, Folder } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useWorkspaceName,
   useWorkspaceNameAvailability,
   type WorkspaceNameAvailability,
 } from '@/features/editor/core/hooks';
+import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
-/** Solid canvas-white workspace capsule. The name, its editor, and the catalog
+/** Canvas-colored workspace capsule. The name, its editor, and the catalog
  *  fallback all occupy this one surface so the identity never changes shape
  *  when its content state changes. */
 const WORKSPACE_PILL_CLASS_NAME =
-  'ml-2 flex h-[32px] w-fit min-w-[112px] max-w-52 items-center rounded-[10px] text-foreground';
+  'relative ml-2 flex h-[32px] w-fit min-w-[112px] max-w-52 items-center rounded-[10px]';
 
 /** Shared box inside the capsule, so the editable and read-only presentations
  *  keep the same type and inset as one replaces the other. */
 const NAME_SLOT =
-  'flex h-full w-full min-w-0 max-w-full items-center justify-center truncate rounded-[10px] px-3 text-label font-medium leading-[1.25]';
+  'flex h-full w-full min-w-0 max-w-full items-center justify-center truncate rounded-[10px] px-8 text-label font-medium leading-[1.25]';
 
 /** Left cluster of the canvas titlebar: the workspace name (inline-renameable).
  *  With no work-space open it reserves the native window controls. When a
@@ -33,6 +33,7 @@ export function TopBarWorkspace({
 }) {
   const { route, navigate } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
+  const { background: canvasBackground } = useCanvasPreferences();
   // The name lives in the workspace catalog, which the editor does NOT wait
   // for — the document opens from its own database. Splitting the two
   // presentations here is also what keeps `useWorkspaceName` mounted only where
@@ -57,10 +58,16 @@ export function TopBarWorkspace({
       <div
         className={WORKSPACE_PILL_CLASS_NAME}
         style={{
-          backgroundColor: DEFAULT_WORK_SURFACE_COLOR,
+          backgroundColor: canvasBackground.color,
           boxShadow: 'var(--app-work-surface-inset-shadow)',
         }}
       >
+        <Folder
+          aria-hidden='true'
+          size={15}
+          strokeWidth={1.5}
+          className='pointer-events-none absolute left-3 shrink-0 text-app-menu'
+        />
         {availability === 'ready' ? (
           <EditableWorkspaceName
             key={`topbar-workspace-${workspaceId ?? 'none'}`}
@@ -87,9 +94,9 @@ function EditableWorkspaceName({
       onRename={rename}
       displayClassName={cn(
         NAME_SLOT,
-        'text-foreground-secondary transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
+        'text-app-menu transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
       )}
-      inputClassName='h-full min-w-[112px] max-w-full appearance-none rounded-[10px] border-0 bg-transparent px-3 text-center text-label font-medium leading-[1.25] text-foreground outline-none [field-sizing:content]'
+      inputClassName='h-full min-w-[112px] max-w-full appearance-none rounded-[10px] border-0 bg-transparent px-8 text-center text-label font-medium leading-[1.25] text-app-menu outline-none [field-sizing:content]'
     />
   );
 }
@@ -112,7 +119,7 @@ function UnnamedWorkspace({
   return (
     <span
       role='status'
-      className={cn(NAME_SLOT, 'text-foreground-muted')}
+      className={cn(NAME_SLOT, 'text-app-menu')}
       title={
         unavailable
           ? 'The workspace catalog could not be opened, so this workspace cannot be named or renamed here.'

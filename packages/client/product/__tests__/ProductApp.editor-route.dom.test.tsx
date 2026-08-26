@@ -108,7 +108,7 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
-  it('presents the workspace name on a solid canvas-white surface', async () => {
+  it('presents the workspace name on the current canvas surface', async () => {
     useCanvasPreferencesStore.setState({
       background: { pattern: 'plain', color: '#d9e2ee' },
     });
@@ -125,7 +125,11 @@ describe('ProductApp editor route composition', () => {
     expect(name.classList.contains('rounded-[10px]')).toBe(true);
     expect(name.classList.contains('w-full')).toBe(true);
     expect(name.classList.contains('justify-center')).toBe(true);
-    expect(pill?.style.backgroundColor).toBe('rgb(250, 250, 250)');
+    expect(name.classList.contains('text-app-menu')).toBe(true);
+    expect(
+      name.classList.contains('text-foreground-secondary'),
+    ).toBe(false);
+    expect(pill?.style.backgroundColor).toBe('rgb(217, 226, 238)');
     expect(pill?.style.boxShadow).toBe(
       'var(--app-work-surface-inset-shadow)',
     );
@@ -134,7 +138,11 @@ describe('ProductApp editor route composition', () => {
     ).toBe(false);
     expect(pill?.classList.contains('bg-[var(--page-group-bg)]')).toBe(false);
     expect(name.classList.contains('text-label')).toBe(true);
-    expect(pill?.querySelector('svg')).toBeNull();
+    const folder = pill?.querySelector('svg');
+    expect(folder).not.toBeNull();
+    expect(pill?.firstElementChild).toBe(folder);
+    expect(folder?.getAttribute('aria-hidden')).toBe('true');
+    expect(folder?.getAttribute('width')).toBe('15');
   });
 
   it('places the workspace pill after the back control', async () => {
@@ -149,7 +157,7 @@ describe('ProductApp editor route composition', () => {
     expect(cluster?.style.marginLeft).toBe('112px');
     expect(cluster?.firstElementChild).toBe(back);
     expect(pill?.classList.contains('ml-2')).toBe(true);
-    expect(pill?.firstElementChild?.getAttribute('role')).toBe('button');
+    expect(pill?.lastElementChild?.getAttribute('role')).toBe('button');
   });
 
   it('returns to the Agent dashboard from the editor titlebar', async () => {
@@ -180,6 +188,8 @@ describe('ProductApp editor route composition', () => {
     expect(field.classList.contains('text-center')).toBe(true);
     expect(field.classList.contains('h-full')).toBe(true);
     expect(field.classList.contains('text-label')).toBe(true);
+    expect(field.classList.contains('text-app-menu')).toBe(true);
+    expect(field.classList.contains('text-foreground')).toBe(false);
     expect(field.classList.contains('bg-transparent')).toBe(true);
     await user.clear(field);
     await user.type(field, 'Renamed{Enter}');
