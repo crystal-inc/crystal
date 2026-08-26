@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   SpecializedWorkExecutorCapability,
@@ -8,6 +7,7 @@ import type {
 } from '@repo/api-contracts/specialized-work';
 import { useLiveDraft } from '@/features/live-draft/useLiveDraft';
 import type { LiveDraftDependenciesV1 } from '@/features/live-draft/liveDraftRun';
+import { renderWithDoc } from '../../_test-utils';
 
 const apiBoundary = vi.hoisted(() => ({
   connectionSignal: null as AbortSignal | null,
@@ -110,8 +110,8 @@ afterEach(() => {
 
 describe('useLiveDraft runtime ownership', () => {
   it('survives presentation unmount and disconnects only with its runtime owner', async () => {
-    const user = userEvent.setup();
-    const view = render(<RuntimeOwner />);
+    const view = await renderWithDoc(<RuntimeOwner />);
+    const { user } = view;
 
     await user.click(screen.getByRole('button', { name: 'Connect runtime' }));
     await waitFor(() => expect(apiBoundary.observe).toHaveBeenCalledOnce());

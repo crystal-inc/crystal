@@ -26,12 +26,6 @@ const terminalOutcome = fc.constantFrom<'completed' | 'failed' | 'interrupted'>(
   'interrupted',
 );
 
-function statusForTerminalOutcome(
-  outcome: 'completed' | 'failed' | 'interrupted',
-) {
-  return outcome;
-}
-
 it.prop([
   fc.array(fc.constantFrom<'optimistic' | 'final'>('optimistic', 'final'), {
     maxLength: 30,
@@ -110,9 +104,7 @@ it.prop([
         outcome,
       });
     }
-    expect(projector.getProjection()?.nodes.root?.status).toBe(
-      statusForTerminalOutcome(firstOutcome),
-    );
+    expect(projector.getProjection()?.nodes.root?.status).toBe(firstOutcome);
 
     projector.apply({
       kind: 'node.status.changed',
@@ -161,7 +153,7 @@ it.prop([
       });
     }
     expect(projector.getProjection()?.nodes.root?.status).toBe(
-      statusForTerminalOutcome(replacementOutcome),
+      replacementOutcome,
     );
 
     const reordered = createAgentRunProjector();
@@ -208,7 +200,7 @@ it.prop([
       outcome: firstOutcome,
     });
     expect(reordered.getProjection()?.nodes.root?.status).toBe(
-      statusForTerminalOutcome(replacementOutcome),
+      replacementOutcome,
     );
   },
 );

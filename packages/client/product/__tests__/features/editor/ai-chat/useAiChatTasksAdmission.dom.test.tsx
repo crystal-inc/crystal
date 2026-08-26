@@ -1,14 +1,13 @@
 import { useState } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunEvent, AgentModelSummary } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
+import { renderWithDoc } from '../../../_test-utils';
 
-vi.mock('@repo/shared', () => ({ generateId: () => 'generated-id' }));
 vi.mock('@/shared/api/client', () => ({
   apiClient: { ai: { stopNode: vi.fn(async () => false) } },
 }));
@@ -160,8 +159,7 @@ describe('useAiChatTasks ready-preview admission', () => {
         );
       },
     );
-    const user = userEvent.setup();
-    render(
+    const { user } = await renderWithDoc(
       <Harness
         persistence={persistence}
         connectSpecializedWorkScope={connectSpecializedWorkScope}
