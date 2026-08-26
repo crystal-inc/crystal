@@ -1,4 +1,4 @@
-import { ArrowLeft, Folder } from '@repo/ui-kit/icons';
+import { ArrowLeft } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useWorkspaceName,
@@ -10,11 +10,16 @@ import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
-/** Shared box of the name slot, so the editable and the read-only presentation
- *  occupy identical space and the top bar cannot shift as one replaces the
- *  other. */
+/** Page-group-style workspace capsule. The name, its editor, and the catalog
+ *  fallback all occupy this one surface so the identity never changes shape
+ *  when its content state changes. */
+const WORKSPACE_PILL_CLASS_NAME =
+  'ml-2 flex h-[32px] w-fit min-w-0 max-w-52 items-center rounded-[12px] bg-[var(--page-group-bg)]';
+
+/** Shared box inside the capsule, so the editable and read-only presentations
+ *  keep the same type and inset as one replaces the other. */
 const NAME_SLOT =
-  'block min-w-0 flex-1 truncate text-label font-medium leading-[1.25]';
+  'flex h-full min-w-0 max-w-full items-center truncate rounded-[12px] px-3 text-label font-medium leading-[1.25]';
 
 /** Left cluster of the canvas titlebar: the workspace name (inline-renameable).
  *  With no work-space open it reserves the native window controls. When a
@@ -48,13 +53,7 @@ export function TopBarWorkspace({
       >
         <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
-      <div className='ml-3 flex min-w-0 max-w-52 items-center gap-1.5'>
-        <Folder
-          aria-hidden='true'
-          className='shrink-0 text-foreground-secondary'
-          size={16}
-          strokeWidth={1.5}
-        />
+      <div className={WORKSPACE_PILL_CLASS_NAME}>
         {availability === 'ready' ? (
           <EditableWorkspaceName
             key={`topbar-workspace-${workspaceId ?? 'none'}`}
@@ -81,9 +80,9 @@ function EditableWorkspaceName({
       onRename={rename}
       displayClassName={cn(
         NAME_SLOT,
-        'text-foreground-secondary hover:text-foreground',
+        'text-foreground-secondary transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
       )}
-      inputClassName='h-7 min-w-[120px] max-w-40 appearance-none rounded-[9px] border-0 bg-[var(--app-toolbar-active-bg)] px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none [box-shadow:var(--app-surface-shadow)] [field-sizing:content]'
+      inputClassName='h-full min-w-[72px] max-w-full appearance-none rounded-[12px] border-0 bg-transparent px-3 text-label font-medium leading-[1.25] text-foreground outline-none [field-sizing:content]'
     />
   );
 }

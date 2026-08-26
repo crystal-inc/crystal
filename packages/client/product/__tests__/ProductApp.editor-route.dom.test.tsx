@@ -101,35 +101,34 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
-  it('uses the compact titlebar rhythm for the workspace identity', async () => {
+  it('presents the workspace name as a page-group-style pill', async () => {
     renderWithCatalog();
 
     const name = await screen.findByText('Landing page');
-    const identity = name.parentElement;
-    const cluster = identity?.parentElement;
-    const folder = identity?.querySelector('svg');
+    const pill = name.parentElement;
+    const cluster = pill?.parentElement;
 
     expect(cluster?.style.marginLeft).toBe('112px');
-    expect(identity?.classList.contains('gap-1.5')).toBe(true);
+    expect(pill?.classList.contains('h-[32px]')).toBe(true);
+    expect(pill?.classList.contains('rounded-[12px]')).toBe(true);
+    expect(pill?.classList.contains('bg-[var(--page-group-bg)]')).toBe(true);
     expect(name.classList.contains('text-label')).toBe(true);
-    expect(folder?.getAttribute('width')).toBe('16');
-    expect(folder?.getAttribute('height')).toBe('16');
-    expect(folder?.getAttribute('stroke-width')).toBe('1.5');
+    expect(pill?.querySelector('svg')).toBeNull();
   });
 
-  it('places the back control after the traffic lights and spaces the folder after it', async () => {
+  it('places the workspace pill after the back control', async () => {
     renderWithCatalog();
 
     const back = await screen.findByRole('button', {
       name: 'Back to dashboard',
     });
     const cluster = back.parentElement;
-    const identity = back.nextElementSibling;
+    const pill = back.nextElementSibling;
 
     expect(cluster?.style.marginLeft).toBe('112px');
     expect(cluster?.firstElementChild).toBe(back);
-    expect(identity?.classList.contains('ml-3')).toBe(true);
-    expect(identity?.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+    expect(pill?.classList.contains('ml-2')).toBe(true);
+    expect(pill?.firstElementChild?.getAttribute('role')).toBe('button');
   });
 
   it('returns to the Agent dashboard from the editor titlebar', async () => {
@@ -151,9 +150,13 @@ describe('ProductApp editor route composition', () => {
     const field = await screen.findByRole('textbox', {
       name: 'Workspace name',
     });
-    expect(field.classList.contains('h-7')).toBe(true);
+    expect(field.parentElement?.classList.contains('h-[32px]')).toBe(true);
+    expect(field.parentElement?.classList.contains('rounded-[12px]')).toBe(
+      true,
+    );
+    expect(field.classList.contains('h-full')).toBe(true);
     expect(field.classList.contains('text-label')).toBe(true);
-    expect(field.classList.contains('rounded-[9px]')).toBe(true);
+    expect(field.classList.contains('bg-transparent')).toBe(true);
     await user.clear(field);
     await user.type(field, 'Renamed{Enter}');
 
