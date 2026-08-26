@@ -221,13 +221,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
       : null;
   const visibleChatTask = activeTask ?? pendingTask;
   const aiFlowDemo = useAiFlowDemo({
-    createCanvasSession: () => {
-      const session = createAiFlowDemoCanvasSession();
-      return {
-        playBatch: (batch) => session.addBatch(batch),
-        dispose: () => undefined,
-      };
-    },
+    createCanvasSession: createAiFlowDemoCanvasSession,
     postMessage: workSpace.recordAssistantMessage,
     updateAgentActivity: workSpace.updateAgentActivity,
   });
