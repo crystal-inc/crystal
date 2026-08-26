@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { resetCurrentEditorTransientState } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import type { LiveAgentRunState } from '@/features/ai-agent/agentRunState';
 import { renderWithProductData } from '../../../_test-utils';
 
 const bootstrap = vi.hoisted(() => ({
@@ -45,6 +46,23 @@ const pageView = vi.hoisted(() => ({
   },
 }));
 const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
+const presentationRun = vi.hoisted(() => ({
+  current: { kind: 'idle' } as LiveAgentRunState,
+  begin: vi.fn(),
+  observe: vi.fn(),
+  fail: vi.fn(),
+  remove: vi.fn(),
+  resetAll: vi.fn(),
+  stop: vi.fn(),
+  reset: vi.fn(),
+}));
+const presentationDraft = vi.hoisted(() => ({
+  cancel: vi.fn(),
+  cancelOwnedBy: vi.fn(),
+  finish: vi.fn(),
+  reset: vi.fn(),
+  connectSpecializedWorkScope: vi.fn(),
+}));
 
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
@@ -56,6 +74,34 @@ vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
       models: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
       diagnostics: [],
     },
+  }),
+}));
+
+vi.mock('@/features/editor/ai-chat/useConversationAgentRuns', () => ({
+  useConversationAgentRuns: () => ({
+    begin: presentationRun.begin,
+    observe: presentationRun.observe,
+    fail: presentationRun.fail,
+    remove: presentationRun.remove,
+    resetAll: presentationRun.resetAll,
+    get: () => ({
+      state: presentationRun.current,
+      stop: presentationRun.stop,
+      reset: presentationRun.reset,
+    }),
+  }),
+}));
+
+vi.mock('@/features/live-draft', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/live-draft')>()),
+  liveDraftDependencies: () => ({}),
+  useLiveDraft: () => ({
+    stateFor: () => ({ kind: 'idle' as const }),
+    cancel: presentationDraft.cancel,
+    cancelOwnedBy: presentationDraft.cancelOwnedBy,
+    finish: presentationDraft.finish,
+    reset: presentationDraft.reset,
+    connectSpecializedWorkScope: presentationDraft.connectSpecializedWorkScope,
   }),
 }));
 
@@ -184,6 +230,7 @@ afterEach(() => {
     activePageId: 'page-1',
   };
   sceneRootIds.current = [];
+  presentationRun.current = { kind: 'idle' };
 });
 
 describe('editor work space', () => {
@@ -418,6 +465,86 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
+  it('keeps provider and draft runs presentation-neutral across hide, switch, and unmount', async () => {
+    const user = userEvent.setup();
+    presentationRun.current = {
+      kind: 'running',
+      projection: {
+        runId: 'run-presentation-lifetime',
+        rootNodeId: 'root-presentation-lifetime',
+        diagnostics: [],
+        nodes: {
+          'root-presentation-lifetime': {
+            id: 'root-presentation-lifetime',
+            parentId: null,
+            label: 'Root',
+            status: 'running',
+            capabilities: { directInput: false, targetedStop: false },
+            transcript: [
+              {
+                kind: 'message',
+                id: 'before-hide',
+                role: 'assistant',
+                content: 'Visible before hide',
+              },
+            ],
+            transcriptTurnIdByItemId: {},
+          },
+        },
+      },
+    };
+    const view = await renderWithProductData(
+      <PrimaryLayout workspaceId='workspace-1' />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    expect(screen.getByText('Visible before hide')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+
+    presentationRun.current = {
+      ...presentationRun.current,
+      projection:
+        presentationRun.current.kind === 'running' &&
+        presentationRun.current.projection
+          ? {
+              ...presentationRun.current.projection,
+              nodes: {
+                ...presentationRun.current.projection.nodes,
+                'root-presentation-lifetime': {
+                  ...presentationRun.current.projection.nodes[
+                    'root-presentation-lifetime'
+                  ]!,
+                  transcript: [
+                    ...presentationRun.current.projection.nodes[
+                      'root-presentation-lifetime'
+                    ]!.transcript,
+                    {
+                      kind: 'message',
+                      id: 'while-hidden',
+                      role: 'assistant',
+                      content: 'Continued while hidden',
+                    },
+                  ],
+                },
+              },
+            }
+          : null,
+    };
+
+    await user.click(screen.getByRole('button', { name: 'Untitled task' }));
+    expect(screen.getByText('Continued while hidden')).toBeTruthy();
+    view.unmount();
+
+    expect(presentationRun.stop).not.toHaveBeenCalled();
+    expect(presentationRun.reset).not.toHaveBeenCalled();
+    expect(presentationRun.remove).not.toHaveBeenCalled();
+    expect(presentationRun.resetAll).not.toHaveBeenCalled();
+    expect(presentationDraft.cancel).not.toHaveBeenCalled();
+    expect(presentationDraft.cancelOwnedBy).not.toHaveBeenCalled();
+    expect(presentationDraft.reset).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['Tokens', 'Tokens'],
     ['AI chat', 'New task'],
@@ -425,9 +552,7 @@ describe('editor work space', () => {
     'resets an open %s workspace in the mounted editor',
     async (_surface, openControl) => {
       const user = userEvent.setup();
-      await renderWithProductData(
-        <PrimaryLayout workspaceId='workspace-1' />,
-      );
+      await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
       await user.click(screen.getByRole('button', { name: openControl }));
       const region = screen.getByRole('region', { name: _surface });
