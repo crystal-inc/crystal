@@ -26,17 +26,12 @@ export interface AiChatSpaceProps {
       }>
     | undefined;
   /**
-   * The live draft, when this build can run one. Absent means the panel is chat only — the draft
-   * route answers 403 outside development, so a production surface that offered generation would be
-   * promising something that cannot happen.
-   *
-   * Passed in rather than started here: the run must outlive both this component (which is keyed by
-   * task id, so switching tasks remounts it) and the panel being closed. A draft projects onto the
-   * CANVAS, so it has to keep going while the user looks at their document.
+   * The canvas projection owned by the editor shell. Prompt submission is deliberately absent: the
+   * durable Conversation owner starts this workflow only after it has persisted the accepted turn.
+   * The run still outlives this task-keyed panel and remains visible while the user inspects canvas.
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
-    start(prompt: string, model: string): boolean;
     finish(): void;
     cancel(): void;
   }>;
@@ -130,16 +125,9 @@ export function AiChatSpace({
   const handleSubmit = async (content: string) => {
     setSubmitting(true);
     setSubmissionError(null);
-    const startedDraft =
-      draft !== undefined &&
-      draft.state.kind !== 'drafting' &&
-      draft.state.kind !== 'ready'
-        ? draft.start(content, task.selectedModel)
-        : false;
     try {
       const accepted = await onSubmitConversationPrompt(content);
       if (accepted === false) {
-        if (startedDraft) draft?.cancel();
         return;
       }
       setValue('');
@@ -147,7 +135,6 @@ export function AiChatSpace({
         bottomRef.current?.scrollIntoView?.({ block: 'end' });
       });
     } catch (error) {
-      if (startedDraft) draft?.cancel();
       setSubmissionError(
         error instanceof Error
           ? error.message
@@ -205,11 +192,7 @@ export function AiChatSpace({
             </button>
           </div>
         ) : null}
-        {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
-            reference live, so the status UI would ship to production even though it
-            could never render. As a build-time constant the branch is unreachable
-            and Rollup drops the component. */}
-        {import.meta.env.DEV && draft ? (
+        {draft ? (
           <div className='pb-2'>
             <LiveDraftStatus
               state={draft.state}

@@ -1,9 +1,4 @@
-import {
-  useCallback,
-  useReducer,
-  useRef,
-  type SetStateAction,
-} from 'react';
+import { useCallback, useReducer, useRef, type SetStateAction } from 'react';
 import { generateId } from '@repo/shared';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import {
@@ -125,9 +120,7 @@ function initialAiChatTasksState(
 ): AiChatTasksState {
   return {
     tasks: observedPersistedTasks,
-    persistedTaskIds: new Set(
-      observedPersistedTasks.map((task) => task.id),
-    ),
+    persistedTaskIds: new Set(observedPersistedTasks.map((task) => task.id)),
     observedPersistedTasks,
   };
 }
@@ -136,9 +129,15 @@ function initialAiChatTasksState(
 export function useAiChatTasks({
   availableModels,
   conversationPersistence,
+  startCanvasWorkflow,
 }: {
   availableModels: readonly AgentModelSummary[];
   conversationPersistence?: EditorConversationPersistence;
+  startCanvasWorkflow?: (
+    taskId: string,
+    prompt: string,
+    model: string,
+  ) => boolean;
 }): AiChatTaskCollection {
   const observedPersistedTasks =
     conversationPersistence?.initialTasks ?? EMPTY_PERSISTED_TASKS;
@@ -266,9 +265,10 @@ export function useAiChatTasks({
     ) => {
       const index = tasks.findIndex((task) => task.id === taskId);
       if (index === -1) return false;
-      const fallbackTaskId = tasks.filter((task) => task.id !== taskId)[
-        Math.min(index, tasks.length - 2)
-      ]?.id ?? null;
+      const fallbackTaskId =
+        tasks.filter((task) => task.id !== taskId)[
+          Math.min(index, tasks.length - 2)
+        ]?.id ?? null;
       const pendingPersistence = pendingPersistenceByTaskId.current.get(taskId);
       if (pendingPersistence) await pendingPersistence.local;
       const removeProjection = () => {
@@ -312,6 +312,11 @@ export function useAiChatTasks({
                 ),
               );
               dispatchTasks({ type: 'mark-persisted', taskId });
+              startCanvasWorkflow?.(
+                taskId,
+                nextContent,
+                acceptedTask.selectedModel,
+              );
               resolveLocal();
             },
             (event) => {
@@ -343,16 +348,13 @@ export function useAiChatTasks({
           throw error;
         }
       })();
-      return trackPersistence(
-        taskId,
-        local,
-        operation,
-      );
+      return trackPersistence(taskId, local, operation);
     },
     [
       agentRuns,
       conversationPersistence,
       setTasks,
+      startCanvasWorkflow,
       tasks,
       trackPersistence,
     ],

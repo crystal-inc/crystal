@@ -8,7 +8,8 @@ import type { EditorConversationPersistence } from '@/features/conversations';
 import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
 import type { ConversationAgentRun } from '@/features/editor/ai-chat/useConversationAgentRuns';
 
-const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] = [];
+const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] =
+  [];
 
 /**
  * What the work space shows. Tokens has no surface dimension here: the aside
@@ -46,6 +47,11 @@ interface WorkSpacePanelControls {
   readonly agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
   toggle(): void;
   readonly conversationPersistence?: EditorConversationPersistence;
+  readonly startCanvasWorkflow?: (
+    taskId: string,
+    prompt: string,
+    model: string,
+  ) => boolean;
 }
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
@@ -56,10 +62,12 @@ export function useWorkSpaceValue({
   availableModels,
   agentAvailabilityDiagnostics = EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS,
   conversationPersistence,
+  startCanvasWorkflow,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const chatTasks = useAiChatTasks({
     availableModels,
     conversationPersistence,
+    startCanvasWorkflow,
   });
   const [view, setView] = useState<WorkSpaceView>(() =>
     chatTasks.initialSelectedTaskId
@@ -98,16 +106,18 @@ export function useWorkSpaceValue({
 
   const removeTask = useCallback(
     (taskId: string, onLocalDeleted?: () => void) =>
-      chatTasks.remove(taskId, (fallbackTaskId) => {
-        setView((current) =>
-          current.kind !== 'chat' || current.taskId !== taskId
-            ? current
-            : fallbackTaskId
-              ? { kind: 'chat', taskId: fallbackTaskId }
-              : { kind: 'tokens' },
-        );
-        onLocalDeleted?.();
-      }).catch(() => false),
+      chatTasks
+        .remove(taskId, (fallbackTaskId) => {
+          setView((current) =>
+            current.kind !== 'chat' || current.taskId !== taskId
+              ? current
+              : fallbackTaskId
+                ? { kind: 'chat', taskId: fallbackTaskId }
+                : { kind: 'tokens' },
+          );
+          onLocalDeleted?.();
+        })
+        .catch(() => false),
     [chatTasks],
   );
 

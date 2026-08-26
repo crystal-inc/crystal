@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
@@ -12,6 +19,8 @@ import {
   useLiveDraft,
   type LiveDraftDependenciesV1,
 } from '@/features/live-draft';
+import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import type { EditorConversationPersistence } from '@/features/conversations';
 
 const MODELS: readonly AgentModelSummary[] = [
   { id: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol' },
@@ -66,7 +75,8 @@ function Harness({
     view.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === view.taskId) ?? null)
       : null;
-  const draft = useLiveDraft(draftDependencies, activeTask?.id ?? null);
+  const draft = useLiveDraft(draftDependencies);
+  const activeTaskId = activeTask?.id ?? null;
 
   return (
     <>
@@ -100,9 +110,13 @@ function Harness({
         <>
           <button
             type='button'
-            disabled={!draft.canStart}
+            disabled={!draft.canStart(activeTaskId)}
             onClick={() =>
-              draft.start('Canvas request', activeTask.selectedModel)
+              draft.start(
+                activeTask.id,
+                'Canvas request',
+                activeTask.selectedModel,
+              )
             }
           >
             Start draft
@@ -117,8 +131,7 @@ function Harness({
             }
             onSubmitConversationPrompt={() => false}
             draft={{
-              state: draft.state,
-              start: draft.start,
+              state: draft.stateFor(activeTask.id),
               finish: draft.finish,
               cancel: draft.cancel,
             }}
@@ -132,6 +145,81 @@ function Harness({
 afterEach(cleanup);
 
 describe('live draft task ownership', () => {
+  it('starts canvas only from the persisted Conversation acceptance callback', async () => {
+    const task: AiTask = {
+      id: 'conversation-1',
+      title: 'One flow',
+      selectedModel: MODELS[0]!.id,
+      messages: [],
+    };
+    const accepted: AiTask = {
+      ...task,
+      messages: [
+        {
+          id: 'message-user',
+          turnId: 'turn-root',
+          role: 'user',
+          content: 'Build one canvas',
+        },
+      ],
+    };
+    const completed: AiTask = {
+      ...accepted,
+      messages: [
+        ...accepted.messages,
+        {
+          id: 'message-assistant',
+          turnId: 'turn-root',
+          role: 'assistant',
+          content: 'Root continued after canvas work.',
+        },
+      ],
+    };
+    const order: string[] = [];
+    const persistence: EditorConversationPersistence = {
+      initialTasks: [task],
+      selectedConversationId: task.id,
+      acceptFirstPrompt: vi.fn(async () => accepted),
+      completePrompt: vi.fn(async (_task, _text, onAccepted) => {
+        order.push('persisted');
+        onAccepted?.(accepted);
+        order.push('runtime');
+        return completed;
+      }),
+      rename: vi.fn(async () => undefined),
+      delete: vi.fn(async () => undefined),
+    };
+    const startCanvasWorkflow = vi.fn(() => {
+      order.push('canvas');
+      return true;
+    });
+    const { result } = renderHook(() =>
+      useWorkSpaceValue({
+        open: true,
+        toggle: vi.fn(),
+        availableModels: MODELS,
+        conversationPersistence: persistence,
+        startCanvasWorkflow,
+      }),
+    );
+
+    await act(async () => {
+      expect(
+        await result.current.submitConversationPrompt(
+          task.id,
+          'Build one canvas',
+        ),
+      ).toBe(true);
+    });
+
+    expect(startCanvasWorkflow).toHaveBeenCalledExactlyOnceWith(
+      task.id,
+      'Build one canvas',
+      MODELS[0]!.id,
+    );
+    expect(order).toEqual(['persisted', 'canvas', 'runtime']);
+  });
+
   it('does not leak a failed draft into a new task and preserves task A when selected again', async () => {
     const user = userEvent.setup();
     render(<Harness />);

@@ -514,10 +514,13 @@ describe('descriptor-backed live draft vertical', () => {
           selectedModel: model,
           text: prompt,
         },
-        { onAgentRunEvent: (event) => agentRun.apply(event) },
+        {
+          onAccepted: () => {
+            expect(run.start(prompt, model)).toBe(true);
+          },
+          onAgentRunEvent: (event) => agentRun.apply(event),
+        },
       );
-
-      expect(run.start(prompt, model)).toBe(true);
       const expectedProgressiveTuples = [
         [
           { family: 'Inter', weight: 400, italic: false },
