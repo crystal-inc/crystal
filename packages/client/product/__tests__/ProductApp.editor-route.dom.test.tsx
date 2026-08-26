@@ -122,8 +122,8 @@ describe('ProductApp editor route composition', () => {
     expect(name.classList.contains('justify-center')).toBe(false);
     expect(name.classList.contains('text-foreground')).toBe(true);
     expect(name.classList.contains('text-[#5f5f5f]')).toBe(false);
-    expect(name.classList.contains('font-medium')).toBe(true);
-    expect(name.classList.contains('font-[375]')).toBe(false);
+    expect(name.classList.contains('font-[550]')).toBe(true);
+    expect(name.classList.contains('font-medium')).toBe(false);
     expect(name.classList.contains('text-label')).toBe(true);
     expect(pill?.firstElementChild).toBe(name);
     const switchIcon = pill?.lastElementChild;
@@ -131,6 +131,7 @@ describe('ProductApp editor route composition', () => {
     expect(switchIcon?.tagName.toLowerCase()).toBe('svg');
     expect(switchIcon?.getAttribute('aria-hidden')).toBe('true');
     expect(switchIcon?.getAttribute('width')).toBe('14');
+    expect(switchIcon?.getAttribute('stroke-width')).toBe('2');
     expect(switchIcon?.classList.contains('rotate-90')).toBe(true);
     expect(
       Array.from(switchIcon?.querySelectorAll('path') ?? []).map((path) =>
@@ -187,8 +188,8 @@ describe('ProductApp editor route composition', () => {
     expect(field.classList.contains('text-label')).toBe(true);
     expect(field.classList.contains('text-foreground')).toBe(true);
     expect(field.classList.contains('text-[#5f5f5f]')).toBe(false);
-    expect(field.classList.contains('font-medium')).toBe(true);
-    expect(field.classList.contains('font-[375]')).toBe(false);
+    expect(field.classList.contains('font-[550]')).toBe(true);
+    expect(field.classList.contains('font-medium')).toBe(false);
     expect(field.classList.contains('bg-transparent')).toBe(true);
     await user.clear(field);
     await user.type(field, 'Renamed{Enter}');
