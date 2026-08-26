@@ -13,11 +13,11 @@ describe('LandingPage', () => {
     );
     const tokens = {
       '--paper': '#F4F4F1',
-      '--surface': '#F4F4F1',
+      '--surface': '#FCFCFA',
       '--ink': '#11110F',
-      '--graphite': '#11110F',
+      '--graphite': '#777772',
       '--signal': '#5367FF',
-      '--spectrum': '#5367FF',
+      '--spectrum': '#C9D4FF',
     };
 
     for (const [token, value] of Object.entries(tokens)) {
