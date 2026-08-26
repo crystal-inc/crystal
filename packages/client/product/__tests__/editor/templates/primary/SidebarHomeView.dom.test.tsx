@@ -189,6 +189,24 @@ describe('SidebarHomeView', () => {
     }
   });
 
+  it('extends the Tasks and Layers headings with toolbar-style dividers', async () => {
+    const { user } = await renderView();
+    await seedSavedTask(user);
+
+    for (const name of ['Tasks', 'Layers']) {
+      const heading = screen.getByRole('heading', { level: 2, name });
+      const divider = heading.querySelector<HTMLElement>(
+        '[data-sidebar-heading-divider]',
+      );
+
+      expect(divider).not.toBeNull();
+      expect(divider?.getAttribute('aria-hidden')).toBe('true');
+      expect(divider?.classList.contains('h-px')).toBe(true);
+      expect(divider?.classList.contains('flex-1')).toBe(true);
+      expect(divider?.style.background).toBe('var(--panel-separator)');
+    }
+  });
+
   /**
    * The module stands IN FOR the panel, so the two are never up together: the
    * view computes its own visibility from where the panel is. Opening the panel
