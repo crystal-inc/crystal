@@ -363,6 +363,12 @@
   box-shadow: var(--primary-shadow);
 }
 
+/* Blend the connected tab's concave shoulders into the work surface. */
+.page-tab-shoulder-surface {
+  mask-image: linear-gradient(to top, transparent, #000);
+  -webkit-mask-image: linear-gradient(to top, transparent, #000);
+}
+
 /*
  * Constraints pin — a transparent hit target laid over each arm (and the centre)
  * of the constraints glyph. The glyph beneath shows state; this only captures

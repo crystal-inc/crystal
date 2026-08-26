@@ -74,10 +74,13 @@ describe('page tab visual states', () => {
     expect(inactive.dataset.connected).toBe('false');
     expect(
       activeWrapper?.style.getPropertyValue('--page-tab-connected-bg'),
-    ).toBe('');
+    ).toBe('#f7f7f7');
     expect(
-      activeWrapper?.querySelector('[data-page-tab-shoulder]'),
-    ).toBeNull();
+      Array.from(
+        activeWrapper?.querySelectorAll('[data-page-tab-shoulder]') ?? [],
+        (shoulder) => shoulder.getAttribute('data-page-tab-shoulder'),
+      ),
+    ).toEqual(['left', 'right']);
     expect(
       activeWrapper?.querySelector('[data-native-toolbar-glass="tabBlur"]'),
     ).toBeNull();
