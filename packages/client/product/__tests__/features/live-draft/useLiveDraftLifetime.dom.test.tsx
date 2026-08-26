@@ -9,53 +9,36 @@ import type {
 import { useLiveDraft } from '@/features/live-draft/useLiveDraft';
 import type { LiveDraftDependenciesV1 } from '@/features/live-draft/liveDraftRun';
 
-const runtime = vi.hoisted(() => {
-  const idle = { kind: 'idle' as const };
-  return {
-    lifetimeSignal: null as AbortSignal | null,
-    run: {
-      subscribe: vi.fn(() => () => undefined),
-      getState: vi.fn(() => idle),
-      finish: vi.fn(),
-      cancel: vi.fn(),
-      reset: vi.fn(async () => undefined),
-      dispose: vi.fn(),
+const apiBoundary = vi.hoisted(() => ({
+  connectionSignal: null as AbortSignal | null,
+  observe: vi.fn(
+    async (_input: unknown, options: { signal: AbortSignal }) => {
+      apiBoundary.connectionSignal = options.signal;
+      return {
+        [Symbol.asyncIterator]() {
+          return {
+            next: () =>
+              new Promise<IteratorResult<never>>((resolve) => {
+                const finish = () => resolve({ done: true, value: undefined });
+                if (options.signal.aborted) finish();
+                else
+                  options.signal.addEventListener('abort', finish, {
+                    once: true,
+                  });
+              }),
+          };
+        },
+      } satisfies AsyncIterable<never>;
     },
-    host: {
-      invoke: vi.fn(),
-      ownsInvocation: vi.fn(() => false),
-      acknowledge: vi.fn(() => null),
-      terminate: vi.fn(() => false),
-      dispose: vi.fn(),
-    },
-    connect: vi.fn(
-      async (
-        _opened: unknown,
-        _executor: unknown,
-        _signal: AbortSignal,
-        options: { lifetime: AbortSignal },
-      ) => {
-        runtime.lifetimeSignal = options.lifetime;
-        await new Promise<void>((resolve) =>
-          options.lifetime.addEventListener('abort', () => resolve(), {
-            once: true,
-          }),
-        );
-      },
-    ),
-  };
-});
-
-vi.mock('@/features/live-draft/liveDraftRun', () => ({
-  createLiveDraftRun: () => runtime.run,
+  ),
 }));
 
-vi.mock('@/features/live-draft/canvasWorkHost', () => ({
-  createCanvasWorkHost: () => runtime.host,
-}));
-
-vi.mock('@/features/live-draft/specializedWorkClient', () => ({
-  runSpecializedWorkClient: runtime.connect,
+vi.mock('@/shared/api/client', () => ({
+  apiClient: {
+    specializedWork: {
+      observe: apiBoundary.observe,
+    },
+  },
 }));
 
 const opened: SpecializedWorkScopeOpenedEvent = {
@@ -121,7 +104,7 @@ function RuntimeOwner() {
 
 afterEach(() => {
   cleanup();
-  runtime.lifetimeSignal = null;
+  apiBoundary.connectionSignal = null;
   vi.clearAllMocks();
 });
 
@@ -131,9 +114,9 @@ describe('useLiveDraft runtime ownership', () => {
     const view = render(<RuntimeOwner />);
 
     await user.click(screen.getByRole('button', { name: 'Connect runtime' }));
-    await waitFor(() => expect(runtime.connect).toHaveBeenCalledOnce());
-    const lifetimeSignal = runtime.lifetimeSignal;
-    expect(lifetimeSignal?.aborted).toBe(false);
+    await waitFor(() => expect(apiBoundary.observe).toHaveBeenCalledOnce());
+    const connectionSignal = apiBoundary.connectionSignal;
+    expect(connectionSignal?.aborted).toBe(false);
 
     await user.click(
       screen.getByRole('button', { name: 'Toggle presentation' }),
@@ -141,12 +124,11 @@ describe('useLiveDraft runtime ownership', () => {
     expect(
       screen.queryByRole('region', { name: 'Agent presentation' }),
     ).toBeNull();
-    expect(lifetimeSignal?.aborted).toBe(false);
+    expect(connectionSignal?.aborted).toBe(false);
 
     view.unmount();
 
-    expect(lifetimeSignal?.aborted).toBe(true);
-    expect(runtime.host.dispose).toHaveBeenCalledOnce();
-    expect(runtime.run.dispose).toHaveBeenCalledOnce();
+    expect(connectionSignal?.aborted).toBe(true);
+    expect(connectionSignal?.reason).toBe('executor-disposed');
   });
 });
