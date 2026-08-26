@@ -56,6 +56,17 @@ function view(state: AiFlowDemoState) {
   );
 }
 
+function expectFilledCursorPaths(glyph: SVGElement | undefined): void {
+  const paths = glyph?.querySelectorAll(':scope > path');
+
+  expect(paths?.length).toBeGreaterThan(0);
+  for (const path of paths ?? []) {
+    expect(path.parentElement).toBe(glyph);
+    expect(glyph?.classList.contains('[&>path]:fill-current')).toBe(true);
+    expect(glyph?.classList.contains('[&>path]:stroke-white')).toBe(true);
+  }
+}
+
 afterEach(() => {
   cleanup();
   useViewportStore.getState().resetViewport();
@@ -99,16 +110,8 @@ describe('AiFlowCursorOverlay', () => {
     expect(contentGlyph?.getAttribute('height')).toBe('20');
     expect(layoutGlyph?.style.color).toBe('rgb(47, 107, 255)');
     expect(contentGlyph?.style.color).toBe('rgb(139, 92, 246)');
-    expect(layoutGlyph?.classList.contains('[&>path]:fill-current')).toBe(true);
-    expect(layoutGlyph?.classList.contains('[&>path]:stroke-white')).toBe(
-      true,
-    );
-    expect(contentGlyph?.classList.contains('[&>path]:fill-current')).toBe(
-      true,
-    );
-    expect(contentGlyph?.classList.contains('[&>path]:stroke-white')).toBe(
-      true,
-    );
+    expectFilledCursorPaths(layoutGlyph);
+    expectFilledCursorPaths(contentGlyph);
     expect(layout?.style.transform).toBe(
       'translate3d(120px, 180px, 0) scale(1)',
     );
