@@ -1,8 +1,8 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunEvent } from '@repo/api-contracts';
 import { useConversationAgentRuns } from '@/features/editor/ai-chat/useConversationAgentRuns';
+import { renderWithDoc } from '../../../_test-utils';
 
 vi.mock('@/shared/api/client', () => ({
   apiClient: { ai: { stopNode: vi.fn() } },
@@ -62,8 +62,7 @@ afterEach(cleanup);
 
 describe('useConversationAgentRuns', () => {
   it('keeps the first run terminal authoritative when a duplicate conflicts', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
+    const { user } = await renderWithDoc(<Harness />);
 
     await user.click(screen.getByRole('button', { name: 'Deliver lifecycle' }));
 
