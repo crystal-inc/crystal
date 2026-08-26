@@ -2,7 +2,8 @@ import { createContext, use, type ReactNode } from 'react';
 import type { AiFlowDemoState } from './aiFlowDemoRun';
 
 const EMPTY_AI_FLOW_DEMO_STATE: AiFlowDemoState = Object.freeze({
-  runs: Object.freeze([]),
+  runningTaskIds: Object.freeze([]),
+  presences: Object.freeze([]),
 });
 
 const AiFlowDemoPresenceContext = createContext<AiFlowDemoState>(
