@@ -10,16 +10,22 @@ import {
   type Conversation,
 } from '../domain/conversation';
 import type { ConversationRepository } from '../repository/ConversationRepository';
-import type { ConversationRuntime } from '../runtime/ConversationRuntime';
+import type {
+  CompleteConversationTurnInput,
+  ConversationRuntime,
+} from '../runtime/ConversationRuntime';
 
 const TITLE_LIMIT = 72;
 const ConversationPromptInputSchema = CompleteConversationTurnInputSchema.omit({
+  conversationId: true,
+  canvasTargetId: true,
   turnId: true,
 });
 
 export interface FirstPromptInput {
   conversationId: string;
   workspaceId: string;
+  canvasTargetId: string;
   selectedModel: string;
   text: string;
 }
@@ -37,6 +43,7 @@ function validatedPromptInput(
   return {
     conversationId: singleLineText(input.conversationId, 'Identifier'),
     workspaceId: parsed.workspaceId,
+    canvasTargetId: singleLineText(input.canvasTargetId, 'Identifier'),
     selectedModel: parsed.selectedModel,
     text: parsed.text,
   };
@@ -46,6 +53,7 @@ export interface SubmitPromptOptions {
   readonly signal?: AbortSignal;
   readonly onAccepted?: (conversation: Conversation) => void;
   readonly onAgentRunEvent?: (event: AgentRunEvent) => void;
+  readonly onCanvasWorkScopeOpened?: CompleteConversationTurnInput['onCanvasWorkScopeOpened'];
 }
 
 export interface DeleteConversationOptions {
@@ -149,10 +157,8 @@ export function createConversationApplication(
       existing.continuationReference,
     );
     if (
-      existing.workspaceId !==
-        validated.workspaceId ||
-      existing.selectedModel !==
-        validated.selectedModel
+      existing.workspaceId !== validated.workspaceId ||
+      existing.selectedModel !== validated.selectedModel
     ) {
       throw new Error('Conversation workspace and model cannot be changed');
     }
@@ -366,8 +372,7 @@ export function createConversationApplication(
       activeSubmissions.set(validated.conversationId, activeSubmission);
       try {
         const accepted = await persistAcceptedPrompt(validated);
-        activeSubmission.continuationReference =
-          accepted.continuationReference;
+        activeSubmission.continuationReference = accepted.continuationReference;
         resolveAcceptance();
         notifyAccepted(options?.onAccepted, accepted);
         const turn = accepted.turns.at(-1);
@@ -382,7 +387,9 @@ export function createConversationApplication(
           | { readonly kind: 'uncertain' };
         try {
           result = await runtime.completeTurn({
+            conversationId: accepted.id,
             workspaceId: accepted.workspaceId,
+            canvasTargetId: validated.canvasTargetId,
             turnId: turn.id,
             selectedModel: accepted.selectedModel,
             continuationReference: accepted.continuationReference,
@@ -391,13 +398,17 @@ export function createConversationApplication(
             ...(options?.onAgentRunEvent
               ? { onAgentRunEvent: options.onAgentRunEvent }
               : {}),
+            ...(options?.onCanvasWorkScopeOpened
+              ? {
+                  onCanvasWorkScopeOpened: options.onCanvasWorkScopeOpened,
+                }
+              : {}),
           });
         } catch {
           result = { kind: 'uncertain' };
         }
         if (result.kind !== 'uncertain') {
-          activeSubmission.continuationReference =
-            result.continuationReference;
+          activeSubmission.continuationReference = result.continuationReference;
         }
         if (deletingConversationIds.has(accepted.id)) {
           return projectTerminalResult(accepted, turn.id, result);

@@ -1,7 +1,8 @@
 import { useCallback, useReducer, useRef, type SetStateAction } from 'react';
 import { generateId } from '@repo/shared';
 import type { AgentModelSummary } from '@repo/api-contracts';
-import type { StartLiveDraftWorkflowV1 } from '@/features/live-draft';
+import type { CanvasWorkExecutor } from '@/features/live-draft/canvasWorkClient';
+import { runCanvasWorkClient } from '@/features/live-draft/canvasWorkClient';
 import {
   createAiTask,
   selectAiTaskModel,
@@ -130,11 +131,11 @@ function initialAiChatTasksState(
 export function useAiChatTasks({
   availableModels,
   conversationPersistence,
-  startCanvasWorkflow,
+  canvasWorkExecutor,
 }: {
   availableModels: readonly AgentModelSummary[];
   conversationPersistence?: EditorConversationPersistence;
-  startCanvasWorkflow?: StartLiveDraftWorkflowV1;
+  canvasWorkExecutor?: CanvasWorkExecutor;
 }): AiChatTaskCollection {
   const observedPersistedTasks =
     conversationPersistence?.initialTasks ?? EMPTY_PERSISTED_TASKS;
@@ -297,6 +298,8 @@ export function useAiChatTasks({
       });
       const operation = (async () => {
         let sawTerminalEvent = false;
+        const canvasConnection = new AbortController();
+        const canvasConnectionTasks = new Set<Promise<void>>();
         agentRuns.begin(taskId);
         try {
           const completedTask = await conversationPersistence.completePrompt(
@@ -309,16 +312,26 @@ export function useAiChatTasks({
                 ),
               );
               dispatchTasks({ type: 'mark-persisted', taskId });
-              startCanvasWorkflow?.({
-                taskId,
-                prompt: nextContent,
-                model: acceptedTask.selectedModel,
-              });
               resolveLocal();
             },
             (event) => {
               if (event.kind === 'run.terminal') sawTerminalEvent = true;
               agentRuns.observe(taskId, event);
+            },
+            (opened) => {
+              if (
+                opened.scope.conversationId !== taskId ||
+                canvasWorkExecutor === undefined
+              ) {
+                return;
+              }
+              const task = runCanvasWorkClient(
+                opened,
+                canvasWorkExecutor,
+                canvasConnection.signal,
+              ).catch(() => undefined);
+              canvasConnectionTasks.add(task);
+              void task.finally(() => canvasConnectionTasks.delete(task));
             },
           );
           setTasks((current) =>
@@ -343,6 +356,9 @@ export function useAiChatTasks({
               : 'Agent run failed. Try again.',
           );
           throw error;
+        } finally {
+          canvasConnection.abort('disconnected');
+          await Promise.allSettled(canvasConnectionTasks);
         }
       })();
       return trackPersistence(taskId, local, operation);
@@ -351,7 +367,7 @@ export function useAiChatTasks({
       agentRuns,
       conversationPersistence,
       setTasks,
-      startCanvasWorkflow,
+      canvasWorkExecutor,
       tasks,
       trackPersistence,
     ],

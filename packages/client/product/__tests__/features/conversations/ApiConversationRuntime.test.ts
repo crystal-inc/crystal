@@ -34,7 +34,9 @@ describe('API conversation runtime', () => {
 
     await expect(
       runtime.completeTurn({
+        conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
+        canvasTargetId: 'page-1',
         turnId: 'durable-turn-1',
         selectedModel: 'model-1',
         continuationReference: null,
@@ -50,29 +52,37 @@ describe('API conversation runtime', () => {
       'run.opened',
       'agent.discovered',
     ]);
-    expect(complete).toHaveBeenCalledWith({
-      workspaceId: 'workspace-1',
-      turnId: 'durable-turn-1',
-      selectedModel: 'model-1',
-      continuationReference: null,
-      text: 'Persist me once',
-    }, undefined);
+    expect(complete).toHaveBeenCalledWith(
+      {
+        conversationId: 'conversation-1',
+        workspaceId: 'workspace-1',
+        canvasTargetId: 'page-1',
+        turnId: 'durable-turn-1',
+        selectedModel: 'model-1',
+        continuationReference: null,
+        text: 'Persist me once',
+      },
+      undefined,
+    );
   });
 
   it('fails closed when the stream ends without a durable terminal result', async () => {
     const runtime = createApiConversationRuntime(
-      async () => events([
-        { kind: 'run.opened', runId: 'run-1', rootNodeId: 'root-1' },
-      ]),
+      async () =>
+        events([{ kind: 'run.opened', runId: 'run-1', rootNodeId: 'root-1' }]),
       vi.fn(),
     );
 
-    await expect(runtime.completeTurn({
-      workspaceId: 'workspace-1',
-      turnId: 'durable-turn-1',
-      selectedModel: 'model-1',
-      continuationReference: null,
-      text: 'Prompt',
-    })).rejects.toThrow('without a terminal result');
+    await expect(
+      runtime.completeTurn({
+        conversationId: 'conversation-1',
+        workspaceId: 'workspace-1',
+        canvasTargetId: 'page-1',
+        turnId: 'durable-turn-1',
+        selectedModel: 'model-1',
+        continuationReference: null,
+        text: 'Prompt',
+      }),
+    ).rejects.toThrow('without a terminal result');
   });
 });

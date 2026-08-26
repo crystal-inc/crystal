@@ -5,10 +5,14 @@ import type {
   DeleteConversationSessionInput,
   DeleteConversationSessionResult,
 } from '@repo/api-contracts';
+import type { CanvasWorkScopeOpenedEvent } from '@repo/api-contracts/canvas-work';
 
 export interface CompleteConversationTurnInput extends RuntimeTurnInput {
   readonly signal?: AbortSignal;
   readonly onAgentRunEvent?: (event: AgentRunEvent) => void;
+  readonly onCanvasWorkScopeOpened?: (
+    event: CanvasWorkScopeOpenedEvent,
+  ) => void;
 }
 
 /** Provider-neutral boundary; integrations interpret only the opaque reference. */

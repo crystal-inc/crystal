@@ -130,6 +130,7 @@ function PersistedHarness({
       const accepted = await application.acceptFirstPrompt({
         conversationId: task.id,
         workspaceId: 'workspace-1',
+        canvasTargetId: 'page-1',
         selectedModel: task.selectedModel,
         text,
       });
@@ -142,6 +143,7 @@ function PersistedHarness({
         {
           conversationId: task.id,
           workspaceId: 'workspace-1',
+          canvasTargetId: 'page-1',
           selectedModel: task.selectedModel,
           text,
         },
@@ -368,6 +370,7 @@ describe('useWorkSpaceValue', () => {
     const conversation = await application.acceptFirstPrompt({
       conversationId: 'conversation-1',
       workspaceId: 'workspace-1',
+      canvasTargetId: 'page-1',
       selectedModel: 'claude-sonnet',
       text: 'Restore this text',
     });
@@ -423,7 +426,10 @@ describe('useWorkSpaceValue', () => {
     await renderWithDoc(
       <PersistedHarness
         application={application}
-        initialTasks={[conversationToAiTask(first), conversationToAiTask(second)]}
+        initialTasks={[
+          conversationToAiTask(first),
+          conversationToAiTask(second),
+        ]}
         selectedConversationId={first.id}
       />,
     );
@@ -583,7 +589,10 @@ describe('useWorkSpaceValue', () => {
     await renderWithDoc(
       <PersistedHarness
         application={application}
-        initialTasks={[conversationToAiTask(first), conversationToAiTask(second)]}
+        initialTasks={[
+          conversationToAiTask(first),
+          conversationToAiTask(second),
+        ]}
         selectedConversationId={first.id}
       />,
     );
@@ -595,7 +604,8 @@ describe('useWorkSpaceValue', () => {
     await user.click(
       screen.getByRole('button', { name: 'New persisted task' }),
     );
-    const createdTaskId = screen.getByLabelText('Persisted task id').textContent!;
+    const createdTaskId =
+      screen.getByLabelText('Persisted task id').textContent!;
 
     releaseDeletion();
 
@@ -774,7 +784,9 @@ describe('useWorkSpaceValue', () => {
 
     releasePersistence();
     await waitFor(() => {
-      expect(screen.getByLabelText('Persisted view').textContent).toBe('tokens');
+      expect(screen.getByLabelText('Persisted view').textContent).toBe(
+        'tokens',
+      );
     });
     await expect(application.read(conversationId)).resolves.toBeNull();
   });
@@ -811,10 +823,11 @@ describe('useWorkSpaceValue', () => {
           return new Promise((resolve) => {
             input.signal?.addEventListener(
               'abort',
-              () => resolve({
-                kind: 'interrupted',
-                continuationReference: 'exact-existing-reference',
-              }),
+              () =>
+                resolve({
+                  kind: 'interrupted',
+                  continuationReference: 'exact-existing-reference',
+                }),
               { once: true },
             );
           });
@@ -842,7 +855,9 @@ describe('useWorkSpaceValue', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByLabelText('Persisted view').textContent).toBe('tokens');
+      expect(screen.getByLabelText('Persisted view').textContent).toBe(
+        'tokens',
+      );
     });
     await expect(application.read(conversation.id)).resolves.toBeNull();
     expect(screen.getByLabelText('Persisted task ids').textContent).toBe('');
@@ -890,9 +905,9 @@ describe('useWorkSpaceValue', () => {
       screen.getByRole('button', { name: 'Complete text prompt' }),
     );
     await waitFor(() => {
-      expect(screen.getByLabelText('Persisted latest message').textContent).toBe(
-        'Restored assistant answer',
-      );
+      expect(
+        screen.getByLabelText('Persisted latest message').textContent,
+      ).toBe('Restored assistant answer');
     });
     expect(runtimeCalls).toBe(1);
 

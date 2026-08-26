@@ -131,18 +131,21 @@ async function renderDashboard(path = '/', includeMissingWorkspace = false) {
   await application.acceptFirstPrompt({
     conversationId: 'trace-chat',
     workspaceId: 'trace-workspace',
+    canvasTargetId: 'trace-page',
     selectedModel: 'model-1',
     text: 'Refactor button tokens',
   });
   await application.acceptFirstPrompt({
     conversationId: 'mobile-chat',
     workspaceId: 'mobile-workspace',
+    canvasTargetId: 'mobile-page',
     selectedModel: 'model-1',
     text: 'Audit tab bar spacing',
   });
   await application.acceptFirstPrompt({
     conversationId: 'draft-chat',
     workspaceId: 'draft-workspace',
+    canvasTargetId: 'draft-page',
     selectedModel: 'model-1',
     text: 'Explore a checkout flow',
   });
@@ -150,6 +153,7 @@ async function renderDashboard(path = '/', includeMissingWorkspace = false) {
     await application.acceptFirstPrompt({
       conversationId: 'missing-workspace-chat',
       workspaceId: 'missing-workspace',
+      canvasTargetId: 'missing-page',
       selectedModel: 'model-1',
       text: 'Keep unavailable workspace history',
     });

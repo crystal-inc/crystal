@@ -516,6 +516,7 @@ describe('descriptor-backed live draft vertical', () => {
         {
           conversationId: 'conversation-integrated',
           workspaceId,
+          canvasTargetId: 'page-integrated',
           selectedModel: model,
           text: prompt,
         },

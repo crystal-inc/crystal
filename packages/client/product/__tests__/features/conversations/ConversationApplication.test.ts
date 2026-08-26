@@ -11,6 +11,7 @@ import type { ConversationRepository } from '@/features/conversations/repository
 const FIRST_PROMPT = {
   conversationId: 'conversation-1',
   workspaceId: 'workspace-1',
+  canvasTargetId: 'page-1',
   selectedModel: 'model-1',
   text: '  Design a calm onboarding flow with a concise first step.  ',
 } as const;
@@ -48,7 +49,13 @@ it('carries the accepted durable turn identity through the API runtime stream', 
       yield {
         kind: 'completed' as const,
         continuationReference: 'opaque-reference',
-        parts: [{ kind: 'text' as const, phase: 'final' as const, text: 'The durable answer' }],
+        parts: [
+          {
+            kind: 'text' as const,
+            phase: 'final' as const,
+            text: 'The durable answer',
+          },
+        ],
       };
     })();
   });
@@ -306,12 +313,12 @@ describe('durable conversation runtime lifecycle', () => {
     const cleanupPending = new Promise<void>((resolve) => {
       releaseCleanup = resolve;
     });
-    const deleteSession = vi.fn<NonNullable<ConversationRuntime['deleteSession']>>(
-      async () => {
-        await cleanupPending;
-        return { kind: 'deleted' };
-      },
-    );
+    const deleteSession = vi.fn<
+      NonNullable<ConversationRuntime['deleteSession']>
+    >(async () => {
+      await cleanupPending;
+      return { kind: 'deleted' };
+    });
     const onDeleted = vi.fn();
     const application = createConversationApplication(repository, {
       runtime: {
@@ -390,9 +397,8 @@ describe('durable conversation runtime lifecycle', () => {
         turns: [],
       },
     ]);
-    const deleteSession = vi.fn<
-      NonNullable<ConversationRuntime['deleteSession']>
-    >();
+    const deleteSession =
+      vi.fn<NonNullable<ConversationRuntime['deleteSession']>>();
     const application = createConversationApplication(repository, {
       runtime: {
         completeTurn: async () => ({
@@ -423,9 +429,8 @@ describe('durable conversation runtime lifecycle', () => {
       turns: [],
     };
     const stored = new InMemoryConversationRepository([conversation]);
-    const deleteSession = vi.fn<
-      NonNullable<ConversationRuntime['deleteSession']>
-    >();
+    const deleteSession =
+      vi.fn<NonNullable<ConversationRuntime['deleteSession']>>();
     const onDeleted = vi.fn();
     const application = createConversationApplication(
       {
@@ -519,7 +524,9 @@ describe('durable conversation runtime lifecycle', () => {
     const first = await firstApplication.submitPrompt(FIRST_PROMPT);
 
     expect(calls[0]).toEqual({
+      conversationId: 'conversation-1',
       workspaceId: 'workspace-1',
+      canvasTargetId: 'page-1',
       turnId: 'turn-1',
       selectedModel: 'model-1',
       continuationReference: null,
@@ -571,7 +578,9 @@ describe('durable conversation runtime lifecycle', () => {
     });
 
     expect(calls[1]).toEqual({
+      conversationId: 'conversation-1',
       workspaceId: 'workspace-1',
+      canvasTargetId: 'page-1',
       turnId: 'turn-2',
       selectedModel: 'model-1',
       continuationReference: 'opaque-session-reference',
@@ -1033,30 +1042,28 @@ describe('durable conversation runtime lifecycle', () => {
       return { kind: 'deleted' };
     });
     const onDeleted = vi.fn();
-    const application = createConversationApplication(
-      repository,
-      {
-        now: () => 100,
-        generateId: () => `id-${crypto.randomUUID()}`,
-        runtime: {
-          async completeTurn(input) {
-            observedSignal = input.signal;
-            runtimeStarted();
-            return new Promise((resolve) => {
-              input.signal?.addEventListener(
-                'abort',
-                () => resolve({
+    const application = createConversationApplication(repository, {
+      now: () => 100,
+      generateId: () => `id-${crypto.randomUUID()}`,
+      runtime: {
+        async completeTurn(input) {
+          observedSignal = input.signal;
+          runtimeStarted();
+          return new Promise((resolve) => {
+            input.signal?.addEventListener(
+              'abort',
+              () =>
+                resolve({
                   kind: 'interrupted',
                   continuationReference: 'new-provider-reference',
                 }),
-                { once: true },
-              );
-            });
-          },
-          deleteSession,
+              { once: true },
+            );
+          });
         },
+        deleteSession,
       },
-    );
+    });
     const submission = application.submitPrompt(FIRST_PROMPT);
     await started;
 
@@ -1072,9 +1079,11 @@ describe('durable conversation runtime lifecycle', () => {
       ),
     ).resolves.toBeNull();
     await vi.waitFor(() => expect(deleteSession).toHaveBeenCalledOnce());
-    await expect(submission).resolves.toEqual(expect.objectContaining({
-      continuationReference: 'new-provider-reference',
-    }));
+    await expect(submission).resolves.toEqual(
+      expect.objectContaining({
+        continuationReference: 'new-provider-reference',
+      }),
+    );
     expect(deleteSession).toHaveBeenCalledExactlyOnceWith({
       workspaceId: FIRST_PROMPT.workspaceId,
       selectedModel: FIRST_PROMPT.selectedModel,
@@ -1089,9 +1098,8 @@ describe('durable conversation runtime lifecycle', () => {
     const started = new Promise<void>((resolve) => {
       runtimeStarted = resolve;
     });
-    const deleteSession = vi.fn<
-      NonNullable<ConversationRuntime['deleteSession']>
-    >();
+    const deleteSession =
+      vi.fn<NonNullable<ConversationRuntime['deleteSession']>>();
     const application = createConversationApplication(
       new InMemoryConversationRepository(),
       {
@@ -1118,11 +1126,15 @@ describe('durable conversation runtime lifecycle', () => {
     await expect(
       application.delete(FIRST_PROMPT.conversationId),
     ).resolves.toEqual({ kind: 'deleted' });
-    await expect(submission).resolves.toEqual(expect.objectContaining({
-      continuationReference: null,
-    }));
+    await expect(submission).resolves.toEqual(
+      expect.objectContaining({
+        continuationReference: null,
+      }),
+    );
     expect(deleteSession).not.toHaveBeenCalled();
-    await expect(application.read(FIRST_PROMPT.conversationId)).resolves.toBeNull();
+    await expect(
+      application.read(FIRST_PROMPT.conversationId),
+    ).resolves.toBeNull();
   });
 
   it('waits only for first durable acceptance when delete wins the create race', async () => {
@@ -1168,10 +1180,14 @@ describe('durable conversation runtime lifecycle', () => {
     releaseCreate();
 
     await expect(deletion).resolves.toEqual({ kind: 'deleted' });
-    await expect(submission).resolves.toEqual(expect.objectContaining({
-      continuationReference: null,
-    }));
-    await expect(application.read(FIRST_PROMPT.conversationId)).resolves.toBeNull();
+    await expect(submission).resolves.toEqual(
+      expect.objectContaining({
+        continuationReference: null,
+      }),
+    );
+    await expect(
+      application.read(FIRST_PROMPT.conversationId),
+    ).resolves.toBeNull();
   });
 
   it('publishes the durably accepted prompt before the provider completes', async () => {

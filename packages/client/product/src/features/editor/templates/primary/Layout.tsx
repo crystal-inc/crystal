@@ -199,15 +199,16 @@ function PrimaryEditorBody({
 }: NavigationActions & {
   conversationPersistence: WorkspaceConversationSeed;
 }) {
-  const persistedConversations = useEditorConversationPersistence(
-    conversationPersistence,
-  );
+  const { pages, activePageId } = usePages();
+  const persistedConversations = useEditorConversationPersistence({
+    ...conversationPersistence,
+    canvasTargetId: activePageId,
+  });
   const { data: modelDiscovery } = useAvailableAgentModels();
   const availableModels = modelDiscovery?.models ?? EMPTY_AGENT_MODELS;
   const agentAvailabilityDiagnostics =
     modelDiscovery?.diagnostics ?? EMPTY_AGENT_DIAGNOSTICS;
   const { background } = useCanvasPreferences();
-  const { pages, activePageId } = usePages();
   const rootIds = useSceneRootIds();
   const inspectorPanel = useAppShellRightOverlayPanelController({
     persistence: editorPanelPersistence({
@@ -244,7 +245,7 @@ function PrimaryEditorBody({
     availableModels,
     agentAvailabilityDiagnostics,
     conversationPersistence: persistedConversations,
-    startCanvasWorkflow: liveDraft.start,
+    canvasWorkExecutor: liveDraft.canvasWorkExecutor,
   });
   const activeView = workSpace.view;
   const activeTask =
