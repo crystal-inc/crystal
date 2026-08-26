@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { File, ImageIcon, X } from '@repo/ui-kit/icons';
+import { ImageIcon, X } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
 export interface AiAttachmentPreviewProps {
@@ -21,32 +21,27 @@ export function AiAttachmentPreview({
   return (
     <div
       title={attachment.path}
-      className={
-        attachment.kind === 'file'
-          ? 'relative flex h-14 max-w-40 shrink-0 items-center gap-2 rounded-md bg-app-control-hover px-2 text-foreground'
-          : 'relative h-14 w-14 shrink-0 overflow-hidden rounded-md bg-app-control-hover'
-      }
+      className='relative flex size-[84px] shrink-0 items-center justify-center overflow-hidden rounded-md border border-border/60 bg-app-control-hover'
     >
       {isImagePreview ? (
         <img
           src={attachment.previewUrl}
           alt={attachment.name}
           onError={() => setImageFailed(true)}
-          className='size-14 object-cover'
+          className='size-[84px] object-cover'
         />
       ) : attachment.kind === 'image' ? (
         <div
           role='img'
           aria-label={`Image file ${attachment.name}`}
-          className='flex size-14 items-center justify-center text-foreground-subtle'
+          className='flex size-[84px] items-center justify-center text-foreground-subtle'
         >
           <ImageIcon aria-hidden='true' size={20} strokeWidth={1.7} />
         </div>
       ) : (
-        <>
-          <File aria-hidden='true' size={20} strokeWidth={1.7} />
-          <span className='min-w-0 truncate text-label'>{attachment.name}</span>
-        </>
+        <span className='w-full truncate px-2 text-center text-label text-foreground'>
+          {attachment.name}
+        </span>
       )}
       {removable ? (
         <button

@@ -1,13 +1,29 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AgentModelSummary } from '@repo/api-contracts';
+import { useMountEffect } from '@repo/shared/react';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { getClientHost } from '@/platform/clientHostRegistry';
+import type { LocalFileReference } from '@/platform/ClientHost';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
 import { attachmentFromLocalFile, mergeAttachments } from './attachmentModel';
+
+function containsViewportPosition(
+  element: HTMLElement | null,
+  position: Readonly<{ x: number; y: number }>,
+): boolean {
+  if (!element) return false;
+  const bounds = element.getBoundingClientRect();
+  return (
+    position.x >= bounds.left &&
+    position.x <= bounds.right &&
+    position.y >= bounds.top &&
+    position.y <= bounds.bottom
+  );
+}
 
 export interface AiChatSpaceProps {
   task: AiTask;
@@ -32,6 +48,11 @@ export interface AiChatSpaceProps {
     finish(): void;
     cancel(): void;
   }>;
+  readonly demo?: Readonly<{
+    running: boolean;
+    start(): boolean;
+    cancel(): void;
+  }>;
 }
 
 export function AiChatSpace({
@@ -40,26 +61,79 @@ export function AiChatSpace({
   onSelectModel,
   onRecordPrompt,
   draft,
+  demo,
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>(
     [],
   );
+  const [dropActive, setDropActive] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const drafting = draft?.state.kind === 'drafting';
+  const demoRunning = demo?.running === true;
   const ready = draft?.state.kind === 'ready';
-  const pickLocalFiles = getClientHost().files.pickLocalFiles;
+  const fileHost = getClientHost().files;
+  const pickLocalFiles = fileHost.pickLocalFiles;
   const modelSelectionDisabled =
     availableModels.length === 0 ||
     task.messages.length > 0 ||
     drafting ||
+    demoRunning ||
     ready;
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView?.({ block: 'end' });
+  }, [task.messages]);
+
+  const addLocalFiles = (files: readonly LocalFileReference[]) => {
+    const selected = files.map(attachmentFromLocalFile);
+    setAttachments((current) => mergeAttachments(current, selected));
+  };
+
+  useMountEffect(() => {
+    if (!fileHost.subscribeLocalFileDrag) return;
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    void fileHost
+      .subscribeLocalFileDrag((event) => {
+        if (!active) return;
+        if (event.type === 'leave') {
+          setDropActive(false);
+          return;
+        }
+
+        const inside = containsViewportPosition(
+          panelRef.current,
+          event.position,
+        );
+        if (event.type === 'drop') {
+          setDropActive(false);
+          if (inside) addLocalFiles(event.files);
+          return;
+        }
+
+        setDropActive(inside);
+      })
+      .then(
+        (stop) => {
+          if (active) unsubscribe = stop;
+          else stop();
+        },
+        () => undefined,
+      );
+
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  });
 
   const handleAddAttachments = async () => {
     if (!pickLocalFiles) return;
     try {
-      const selected = (await pickLocalFiles()).map(attachmentFromLocalFile);
-      setAttachments((current) => mergeAttachments(current, selected));
+      addLocalFiles(await pickLocalFiles());
     } catch {
       // Closing or failing the native picker leaves the composer untouched.
     }
@@ -72,7 +146,10 @@ export function AiChatSpace({
   };
 
   const handleSubmit = (content: string) => {
-    const accepted = draft?.start(content, task.selectedModel) ?? true;
+    const accepted =
+      content.trim() === '/ai-flow' && demo
+        ? demo.start()
+        : (draft?.start(content, task.selectedModel) ?? true);
     if (!accepted) return;
     onRecordPrompt(content, attachments);
     setValue('');
@@ -83,7 +160,11 @@ export function AiChatSpace({
   };
 
   return (
-    <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
+    <section
+      ref={panelRef}
+      aria-label='AI conversation'
+      className='relative flex h-full min-h-0 flex-col bg-app-surface'
+    >
       <AiChatTranscript messages={task.messages} endRef={bottomRef} />
       <div className='shrink-0 px-3 pb-3 pt-2'>
         {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
@@ -117,8 +198,8 @@ export function AiChatSpace({
           value={value}
           onValueChange={setValue}
           onSubmit={handleSubmit}
-          action={drafting ? 'stop' : 'send'}
-          onStop={draft?.cancel}
+          action={drafting || demoRunning ? 'stop' : 'send'}
+          onStop={demoRunning ? demo?.cancel : draft?.cancel}
           inputDisabled={ready}
           submitDisabled={ready}
           attachments={attachments}
@@ -127,6 +208,17 @@ export function AiChatSpace({
           autoFocus
         />
       </div>
-    </div>
+      {dropActive ? (
+        <div
+          role='status'
+          aria-label='Drop files to attach'
+          className='pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--app-ink)] bg-[var(--app-surface-bg)]'
+        >
+          <span className='rounded-full bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
+            Drop files to attach
+          </span>
+        </div>
+      ) : null}
+    </section>
   );
 }

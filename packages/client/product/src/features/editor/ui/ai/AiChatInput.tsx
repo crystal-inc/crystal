@@ -1,5 +1,5 @@
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { ArrowRight, Attachment, Square } from '@repo/ui-kit/icons';
+import { ArrowRight, Plus, Square } from '@repo/ui-kit/icons';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import { AiAttachmentPreview } from './AiAttachmentPreview';
 import { TOOLBAR_SURFACE_RADIUS } from '../toolbar/metrics';
@@ -39,12 +39,13 @@ export function AiChatInput({
   onRemoveAttachment,
 }: AiChatInputProps) {
   const sendDisabled =
-    submitDisabled || (action === 'send' && !value.trim());
+    submitDisabled ||
+    (action === 'send' && !value.trim() && attachments.length === 0);
 
   const submit = () => {
     if (action === 'stop' || inputDisabled) return;
     const content = value.trim();
-    if (content) onSubmit?.(content);
+    if (content || attachments.length > 0) onSubmit?.(content);
   };
 
   return (
@@ -54,14 +55,14 @@ export function AiChatInput({
       aria-label='AI prompt'
       radius={TOOLBAR_SURFACE_RADIUS}
       className={`relative w-full p-3 focus-within:ring-2 focus-within:ring-primary/30 ${
-        attachments.length > 0 ? 'h-[164px]' : 'h-24'
+        attachments.length > 0 ? 'h-[192px]' : 'h-24'
       }`}
     >
       <div className='flex h-full min-h-0 flex-col gap-2'>
         {attachments.length > 0 ? (
           <div
             aria-label='Attached files'
-            className='flex h-14 shrink-0 gap-2 overflow-x-auto overflow-y-hidden'
+            className='flex h-[84px] shrink-0 gap-2 overflow-x-auto overflow-y-hidden'
           >
             {attachments.map((attachment) => (
               <AiAttachmentPreview
@@ -90,9 +91,7 @@ export function AiChatInput({
             event.preventDefault();
             submit();
           }}
-          className={`min-h-0 flex-1 w-full resize-none bg-transparent pb-10 pr-10 text-title text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60 ${
-            onAddAttachments ? 'pl-10' : ''
-          }`}
+          className='min-h-0 flex-1 w-full resize-none bg-transparent text-title text-foreground outline-none placeholder:text-foreground/40 disabled:cursor-not-allowed disabled:opacity-60'
         />
       </div>
       {onAddAttachments ? (
@@ -105,7 +104,7 @@ export function AiChatInput({
             onClick={onAddAttachments}
             className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-50'
           >
-            <Attachment aria-hidden='true' size={16} strokeWidth={1.7} />
+            <Plus aria-hidden='true' size={16} strokeWidth={1.7} />
           </button>
         </div>
       ) : null}

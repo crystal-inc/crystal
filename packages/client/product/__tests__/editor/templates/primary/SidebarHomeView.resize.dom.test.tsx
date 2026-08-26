@@ -76,7 +76,15 @@ function SidebarHarness() {
 
   return (
     <WorkSpaceContext value={value}>
-      <SidebarHomeView />
+      <>
+        <SidebarHomeView />
+        <button
+          type='button'
+          onClick={() => value.createTaskFromPrompt('Seed saved task')}
+        >
+          Seed saved task
+        </button>
+      </>
     </WorkSpaceContext>
   );
 }
@@ -177,7 +185,7 @@ function storedHeights(): Record<string, Record<string, number>> {
 async function addTask(
   user: ReturnType<typeof userEvent.setup>,
 ): Promise<void> {
-  await user.click(screen.getByRole('button', { name: 'New task' }));
+  await user.click(screen.getByRole('button', { name: 'Seed saved task' }));
 }
 
 /**

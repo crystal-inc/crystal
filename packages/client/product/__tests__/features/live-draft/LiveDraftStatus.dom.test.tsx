@@ -31,6 +31,20 @@ const ready = (committing: boolean): LiveDraftStateV1 => ({
 afterEach(cleanup);
 
 describe('LiveDraftStatus', () => {
+  it('centers the failed outcome in the panel', () => {
+    render(
+      <LiveDraftStatus
+        state={{ kind: 'failed' }}
+        onFinish={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert').classList.contains('text-center')).toBe(
+      true,
+    );
+  });
+
   it('shows planning without a duplicate cancellation control while drafting starts', () => {
     render(
       <LiveDraftStatus

@@ -1,4 +1,5 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
+import { generateId } from '@repo/shared';
 import { ArrowRight } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Editor } from '@/features/editor/ui/editor';
@@ -47,6 +48,8 @@ import {
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
+import { createAiFlowDemoCanvasSession } from '@/features/editor/ai-chat/aiFlowDemoCanvas';
+import { useAiFlowDemo } from '@/features/editor/ai-chat/useAiFlowDemo';
 import { liveDraftDependencies, useLiveDraft } from '@/features/live-draft';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
@@ -164,6 +167,9 @@ function PrimaryEditor({ back, forward }: NavigationActions) {
 function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const { data: availableModels = EMPTY_AGENT_MODELS } =
     useAvailableAgentModels();
+  const [nextCanvasTaskId, setNextCanvasTaskId] = useState(
+    () => `task-${generateId()}`,
+  );
   const { background } = useCanvasPreferences();
   const { pages, activePageId } = usePages();
   const rootIds = useSceneRootIds();
@@ -204,6 +210,21 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     activeView.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
       : null;
+  const pendingTask =
+    activeView.kind === 'new-task'
+      ? {
+          id: activeView.composerId,
+          title: 'New task',
+          messages: [],
+          selectedModel: activeView.selectedModel,
+        }
+      : null;
+  const visibleChatTask = activeTask ?? pendingTask;
+  const aiFlowDemo = useAiFlowDemo({
+    createCanvasSession: createAiFlowDemoCanvasSession,
+    postMessage: workSpace.recordAssistantMessage,
+    updateAgentActivity: workSpace.updateAgentActivity,
+  });
   /*
    * ONE run for the whole editor, created here rather than inside the panel.
    * `AiChatSpace` is keyed by task id and unmounts when the panel closes, and a
@@ -219,14 +240,16 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
    */
   const liveDraft = useLiveDraft(
     liveDraftDependencies(),
-    activeTask?.id ?? null,
+    visibleChatTask?.id ?? nextCanvasTaskId,
   );
   const draft = import.meta.env.DEV ? liveDraft : undefined;
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
-  const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
+  const closeWorkSpaceLabel = visibleChatTask
+    ? 'Close AI chat'
+    : 'Close Tokens';
   const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
     width: workSpacePanel.state.size,
     '--app-shell-panel-entry-width': '0px',
@@ -234,9 +257,11 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const submitCanvasAiPrompt = (content: string): boolean => {
     const model = availableModels[0]?.id;
     if (!model) return false;
-    const accepted = draft?.start(content, model) ?? true;
+    const taskId = nextCanvasTaskId;
+    const accepted = draft?.start(content, model, taskId) ?? true;
     if (!accepted) return false;
-    workSpace.createTaskFromPrompt(content);
+    workSpace.createTaskFromPrompt(content, [], taskId);
+    setNextCanvasTaskId(`task-${generateId()}`);
     return true;
   };
 
@@ -316,6 +341,12 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                   workSpace.removeTask(activeTask.id)
                                 }
                               />
+                            ) : pendingTask ? (
+                              <div className='flex min-w-0 flex-1 items-center'>
+                                <h2 className='truncate text-title font-medium text-foreground'>
+                                  New task
+                                </h2>
+                              </div>
                             ) : (
                               /* The work-space titlebar names whichever surface
                                  the space holds. Tokens has no task to rename, so
@@ -405,25 +436,48 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     <div className='flex min-h-0 min-w-0 flex-1'>
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
-                          aria-label={activeTask ? 'AI chat' : 'Tokens'}
+                          aria-label={visibleChatTask ? 'AI chat' : 'Tokens'}
                           variant='flush'
                         >
-                          {activeTask ? (
+                          {visibleChatTask ? (
                             <AiChatSpace
-                              key={activeTask.id}
-                              task={activeTask}
+                              key={visibleChatTask.id}
+                              task={visibleChatTask}
                               availableModels={availableModels}
                               onSelectModel={(model) =>
-                                workSpace.selectTaskModel(activeTask.id, model)
-                              }
-                              onRecordPrompt={(content, attachments) =>
-                                workSpace.recordPrompt(
-                                  activeTask.id,
-                                  content,
-                                  attachments,
+                                workSpace.selectTaskModel(
+                                  visibleChatTask.id,
+                                  model,
                                 )
                               }
+                              onRecordPrompt={(content, attachments) => {
+                                if (activeView.kind === 'new-task') {
+                                  workSpace.createTaskFromPrompt(
+                                    content,
+                                    attachments,
+                                  );
+                                  return;
+                                }
+                                workSpace.recordPrompt(
+                                  visibleChatTask.id,
+                                  content,
+                                  attachments,
+                                );
+                              }}
                               draft={draft}
+                              demo={
+                                import.meta.env.DEV
+                                  ? {
+                                      running:
+                                        aiFlowDemo.state.kind === 'running' &&
+                                        aiFlowDemo.state.taskId ===
+                                          visibleChatTask.id,
+                                      start: () =>
+                                        aiFlowDemo.start(visibleChatTask.id),
+                                      cancel: aiFlowDemo.cancel,
+                                    }
+                                  : undefined
+                              }
                             />
                           ) : (
                             <WorkSpaceTokens />
