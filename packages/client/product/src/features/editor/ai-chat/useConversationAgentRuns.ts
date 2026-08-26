@@ -49,7 +49,7 @@ export function useConversationAgentRuns() {
     }
     const projection = accumulator.projector.apply(event);
     if (event.kind === 'run.terminal') {
-      accumulator.settledOutcome = event.outcome;
+      accumulator.settledOutcome ??= event.outcome;
     }
     const next: LiveAgentRunState =
       accumulator.settledOutcome !== null &&

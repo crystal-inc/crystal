@@ -49,7 +49,9 @@ function delegationStatus(
   nodes: AgentRunProjection['nodes'],
 ): Extract<AgentTranscriptItem, { kind: 'delegation' }>['status'] {
   const statuses = item.childNodeIds.map((id) => nodes[id]?.status);
-  if (statuses.some((status) => status === 'failed' || status === 'interrupted')) {
+  if (
+    statuses.some((status) => status === 'failed' || status === 'interrupted')
+  ) {
     return 'failed';
   }
   if (
@@ -179,16 +181,10 @@ export function createAgentRunProjector(): AgentRunProjector {
     if (event.kind === 'turn.terminal') {
       const key = turnKey(event.nodeId, event.turnId);
       const alreadyTerminal = terminalTurns.has(key);
+      if (alreadyTerminal) return;
       terminalTurns.add(key);
       const currentTurnId = currentTurnByNode.get(event.nodeId);
-      const currentTurnIsTerminal =
-        currentTurnId !== undefined &&
-        terminalTurns.has(turnKey(event.nodeId, currentTurnId));
-      if (
-        currentTurnId !== undefined &&
-        currentTurnId !== event.turnId &&
-        (alreadyTerminal || !currentTurnIsTerminal)
-      ) {
+      if (currentTurnId !== undefined && currentTurnId !== event.turnId) {
         return;
       }
       currentTurnByNode.set(event.nodeId, event.turnId);
@@ -247,15 +243,15 @@ export function createAgentRunProjector(): AgentRunProjector {
         terminalTurns.clear();
         return projection;
       }
-      if (projection === null || event.runId !== projection.runId) return projection;
+      if (projection === null || event.runId !== projection.runId)
+        return projection;
       if (event.kind === 'agent.discovered') {
         const current = projection.nodes[event.node.id];
         replaceNode({
           ...event.node,
           status: current?.status ?? event.node.status,
           transcript: current?.transcript ?? [],
-          transcriptTurnIdByItemId:
-            current?.transcriptTurnIdByItemId ?? {},
+          transcriptTurnIdByItemId: current?.transcriptTurnIdByItemId ?? {},
         });
         const pending = orphanEvents.get(event.node.id) ?? [];
         orphanEvents.delete(event.node.id);
@@ -279,7 +275,10 @@ export function createAgentRunProjector(): AgentRunProjector {
     },
     getProjection: () => projection,
     isRecursivelyTerminal() {
-      if (projection === null || projection.nodes[projection.rootNodeId] === undefined) {
+      if (
+        projection === null ||
+        projection.nodes[projection.rootNodeId] === undefined
+      ) {
         return false;
       }
       return (
