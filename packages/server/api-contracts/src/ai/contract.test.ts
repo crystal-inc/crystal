@@ -30,14 +30,14 @@ describe('public agent model summary', () => {
     expect(AgentModelDiscoverySchema.parse({
       models: [],
       diagnostics: [{
-        code: 'agent.executable-missing',
-        message: 'Install a supported provider CLI.',
+        code: 'agent.unsupported-version',
+        message: 'Update the provider CLI to the supported version.',
       }],
     })).toEqual({
       models: [],
       diagnostics: [{
-        code: 'agent.executable-missing',
-        message: 'Install a supported provider CLI.',
+        code: 'agent.unsupported-version',
+        message: 'Update the provider CLI to the supported version.',
       }],
     })
   })
