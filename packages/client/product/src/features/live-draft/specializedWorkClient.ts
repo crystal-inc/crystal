@@ -14,7 +14,7 @@ export interface SpecializedWorkExecutor {
     request: SpecializedWorkExecutionRequest,
     signal?: AbortSignal,
   ): Promise<SpecializedWorkTerminalResult>;
-  acknowledge(invocationId: string): boolean;
+  acknowledge(invocationId: string): AbortSignal | null;
   terminate(
     invocationId: string,
     terminal: SpecializedWorkForcedTerminal,
@@ -124,10 +124,10 @@ async function reconcileSettlement(
   connection: AbortSignal,
   invocation: AbortSignal,
 ): Promise<boolean | null> {
-  let lastError: unknown;
+  let lastError: Readonly<{ value: unknown }> | null = null;
   while (!invocation.aborted) {
     if (connection.aborted) {
-      if (lastError !== undefined) throw lastError;
+      if (lastError !== null) throw lastError.value;
       return null;
     }
     const attempt = new AbortController();
@@ -139,7 +139,7 @@ async function reconcileSettlement(
     try {
       return await transport.settle(capability, result, attempt.signal);
     } catch (error) {
-      lastError = error;
+      lastError = { value: error };
       await waitToReconcile(connection, invocation);
     } finally {
       connection.removeEventListener('abort', abortAttempt);
@@ -212,13 +212,14 @@ export async function runSpecializedWorkClient(
   const inFlight = new Map<
     string,
     Readonly<{
-      task: Promise<void>;
       reconciliation: AbortController;
-      previewCommitted: () => boolean;
+      hasCandidateLease: () => boolean;
     }>
   >();
   const tasks = new Set<Promise<void>>();
-  let taskFailure: unknown;
+  const taskFailure: {
+    current: Readonly<{ value: unknown }> | null;
+  } = { current: null };
   const endLifetime = () => {
     if (!connection.signal.aborted)
       connection.abort(options.lifetime?.reason ?? 'executor-disposed');
@@ -248,7 +249,7 @@ export async function runSpecializedWorkClient(
         const { request } = event;
         if (inFlight.has(request.invocationId)) continue;
         const reconciliation = new AbortController();
-        let previewCommitted = false;
+        let hasCandidateLease = false;
         const task = (async () => {
           const result = await executor
             .execute(request, connection.signal)
@@ -268,21 +269,43 @@ export async function runSpecializedWorkClient(
             );
             if (result.kind === 'candidate-ready') {
               if (acknowledged === true) {
-                previewCommitted = executor.acknowledge(request.invocationId);
-                if (!previewCommitted) {
+                const candidateLease = executor.acknowledge(
+                  request.invocationId,
+                );
+                hasCandidateLease = candidateLease !== null;
+                if (candidateLease === null) {
                   executor.terminate(request.invocationId, 'disconnected');
                   if (!connection.signal.aborted)
                     connection.abort('disconnected');
                   return;
                 }
+                const invalidateReconciliation = () =>
+                  reconciliation.abort(candidateLease.reason);
+                candidateLease.addEventListener(
+                  'abort',
+                  invalidateReconciliation,
+                  { once: true },
+                );
+                if (candidateLease.aborted) invalidateReconciliation();
                 const committed = await reconcileAcknowledgement(
                   transport,
                   opened.capability,
                   request.invocationId,
                   connection,
                   reconciliation.signal,
+                ).finally(() =>
+                  candidateLease.removeEventListener(
+                    'abort',
+                    invalidateReconciliation,
+                  ),
                 );
-                if (committed === false || options.lifetime?.aborted) {
+                const invalidatedBeforeAcceptance =
+                  committed !== true && candidateLease.aborted;
+                if (
+                  committed === false ||
+                  invalidatedBeforeAcceptance ||
+                  options.lifetime?.aborted
+                ) {
                   executor.terminate(request.invocationId, 'disconnected');
                   if (!connection.signal.aborted)
                     connection.abort('disconnected');
@@ -297,31 +320,30 @@ export async function runSpecializedWorkClient(
           }
         })().finally(() => inFlight.delete(request.invocationId));
         inFlight.set(request.invocationId, {
-          task,
           reconciliation,
-          previewCommitted: () => previewCommitted,
+          hasCandidateLease: () => hasCandidateLease,
         });
         tasks.add(task);
-        void task.catch((error: unknown) => {
-          taskFailure ??= error;
-          if (!connection.signal.aborted) connection.abort(error);
-        });
+        void task.then(
+          () => tasks.delete(task),
+          (error: unknown) => {
+            tasks.delete(task);
+            taskFailure.current ??= { value: error };
+            if (!connection.signal.aborted) connection.abort(error);
+          },
+        );
       }
     } catch (error) {
-      if (taskFailure === undefined) throw error;
+      if (taskFailure.current === null) throw error;
     }
-    const outcomes = await Promise.allSettled(tasks);
-    const rejected = outcomes.find(
-      (outcome): outcome is PromiseRejectedResult =>
-        outcome.status === 'rejected',
-    );
-    if (rejected) throw rejected.reason;
+    await Promise.allSettled(tasks);
+    if (taskFailure.current !== null) throw taskFailure.current.value;
   } finally {
     signal.removeEventListener('abort', disconnect);
     options.lifetime?.removeEventListener('abort', endLifetime);
     if (!connection.signal.aborted) connection.abort('disconnected');
     for (const [invocationId, active] of inFlight) {
-      if (active.previewCommitted()) continue;
+      if (active.hasCandidateLease()) continue;
       active.reconciliation.abort('disconnected');
       executor.terminate(invocationId, 'disconnected');
     }
