@@ -1,18 +1,17 @@
-import { ChevronLeft, Folder } from '@repo/ui-kit/icons';
+import { ChevronLeft, MoveHorizontal } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useWorkspaceName,
   useWorkspaceNameAvailability,
   type WorkspaceNameAvailability,
 } from '@/features/editor/core/hooks';
-import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
 /** Lightweight workspace identity. The page tab owns the raised canvas shape;
- *  this control stays quiet and carries the canvas color only as a swatch. */
+ *  this control stays quiet and signals workspace switching at its edge. */
 const WORKSPACE_IDENTITY_CLASS_NAME =
   'group ml-2 flex h-[28px] w-fit min-w-0 max-w-52 items-center gap-1.5 rounded-[8px] px-2 transition-colors hover:bg-[var(--page-tab-hover-bg)]';
 
@@ -31,7 +30,6 @@ export function TopBarWorkspace({
 }) {
   const { route, navigate } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
-  const { background: canvasBackground } = useCanvasPreferences();
   // The name lives in the workspace catalog, which the editor does NOT wait
   // for — the document opens from its own database. Splitting the two
   // presentations here is also what keeps `useWorkspaceName` mounted only where
@@ -54,12 +52,6 @@ export function TopBarWorkspace({
         <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
       <div className={WORKSPACE_IDENTITY_CLASS_NAME}>
-        <Folder
-          aria-hidden='true'
-          size={14}
-          strokeWidth={1.5}
-          className='pointer-events-none shrink-0 text-foreground'
-        />
         {availability === 'ready' ? (
           <EditableWorkspaceName
             key={`topbar-workspace-${workspaceId ?? 'none'}`}
@@ -68,10 +60,11 @@ export function TopBarWorkspace({
         ) : (
           <UnnamedWorkspace availability={availability} />
         )}
-        <span
+        <MoveHorizontal
           aria-hidden='true'
-          className='h-1.5 w-1.5 shrink-0 rounded-full [box-shadow:inset_0_0_0_1px_rgba(0,0,0,0.12)]'
-          style={{ backgroundColor: canvasBackground.color }}
+          size={14}
+          strokeWidth={1.5}
+          className='pointer-events-none shrink-0 rotate-90 text-foreground'
         />
       </div>
     </div>
