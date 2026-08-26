@@ -189,7 +189,7 @@ describe('SidebarHomeView', () => {
     }
   });
 
-  it('extends the Tasks and Layers headings with toolbar-style dividers', async () => {
+  it('balances the heading divider gap against the card right inset', async () => {
     const { user } = await renderView();
     await seedSavedTask(user);
 
@@ -199,6 +199,8 @@ describe('SidebarHomeView', () => {
         '[data-sidebar-heading-divider]',
       );
 
+      expect(heading.classList.contains('gap-3')).toBe(true);
+      expect(heading.classList.contains('gap-2')).toBe(false);
       expect(divider).not.toBeNull();
       expect(divider?.getAttribute('aria-hidden')).toBe('true');
       expect(divider?.classList.contains('h-px')).toBe(true);
