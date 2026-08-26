@@ -3,7 +3,6 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
-import type { AgentRunNodeProjection } from '@/features/ai-agent/agentRunState';
 import {
   conversationToAiTask,
   type Conversation,
@@ -11,6 +10,12 @@ import {
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import type { LiveDraftStateV1 } from '@/features/live-draft';
 import { renderWithDoc } from '../../_test-utils';
+import {
+  agentNode,
+  runningAgentRun,
+  terminalAgentRun,
+  transcriptItemIds,
+} from './_agentRunFixtures';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -107,25 +112,6 @@ function Harness({
       onSubmitConversationPrompt={recordPrompt}
     />
   );
-}
-
-function runningAgentRun(
-  nodes: Readonly<Record<string, AgentRunNodeProjection>>,
-  rootNodeId: string,
-) {
-  return {
-    state: {
-      kind: 'running' as const,
-      projection: {
-        runId: `run-${rootNodeId}`,
-        rootNodeId,
-        diagnostics: [],
-        nodes,
-      },
-    },
-    reset: vi.fn(),
-    stop: vi.fn(),
-  };
 }
 
 function HeaderHarness() {
@@ -802,120 +788,99 @@ describe('AiChatSpace', () => {
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
         onSubmitConversationPrompt={vi.fn()}
-        agentRun={{
-          state: {
-            kind: 'running',
-            projection: {
-              runId: 'run-semantic-parity',
-              rootNodeId: 'root-semantic-parity',
-              diagnostics: [],
-              nodes: {
-                'root-semantic-parity': {
-                  id: 'root-semantic-parity',
-                  parentId: null,
-                  label: 'Root agent',
-                  status: 'running',
-                  capabilities: { directInput: false, targetedStop: false },
-                  transcript: [
-                    {
-                      kind: 'message',
-                      id: 'root-message',
-                      role: 'assistant',
-                      content: 'Root is delegating the canvas work.',
-                    },
-                    {
-                      kind: 'activity',
-                      id: 'root-command',
-                      label: 'Running root command',
-                      status: 'completed',
-                    },
-                    {
-                      kind: 'delegation',
-                      id: 'root-delegation',
-                      childNodeIds: ['codex-child', 'claude-child'],
-                      label: 'Canvas implementation',
-                      status: 'in-progress',
-                    },
-                  ],
-                  transcriptTurnIdByItemId: {},
-                },
-                'codex-child': {
-                  id: 'codex-child',
-                  parentId: 'root-semantic-parity',
-                  label: 'Codex child',
-                  status: 'running',
-                  capabilities: { directInput: false, targetedStop: true },
-                  transcript: [
-                    {
-                      kind: 'message',
-                      id: 'codex-message',
-                      role: 'assistant',
-                      content: 'Codex is editing the canvas.',
-                    },
-                    {
-                      kind: 'activity',
-                      id: 'codex-command',
-                      label: 'Running command',
-                      status: 'completed',
-                    },
-                    {
-                      kind: 'activity',
-                      id: 'codex-search',
-                      label: 'Searching the web',
-                      status: 'completed',
-                    },
-                    {
-                      kind: 'activity',
-                      id: 'codex-tool',
-                      label: 'Using canvas tool',
-                      status: 'in-progress',
-                    },
-                    {
-                      kind: 'activity',
-                      id: 'codex-file-change',
-                      label: 'Changing canvas file',
-                      status: 'completed',
-                    },
-                  ],
-                  transcriptTurnIdByItemId: {},
-                },
-                'claude-child': {
-                  id: 'claude-child',
-                  parentId: 'root-semantic-parity',
-                  label: 'Claude child',
-                  status: 'running',
-                  capabilities: { directInput: false, targetedStop: true },
-                  transcript: [
-                    {
-                      kind: 'message',
-                      id: 'claude-message',
-                      role: 'assistant',
-                      content: 'Claude is editing the canvas.',
-                    },
-                    {
-                      kind: 'activity',
-                      id: 'claude-tool',
-                      label: 'Using Claude canvas tool',
-                      status: 'in-progress',
-                    },
-                  ],
-                  transcriptTurnIdByItemId: {},
-                },
+        agentRun={runningAgentRun('root-semantic-parity', {
+          'root-semantic-parity': agentNode({
+            id: 'root-semantic-parity',
+            parentId: null,
+            label: 'Root agent',
+            transcript: [
+              {
+                kind: 'message',
+                id: 'root-message',
+                role: 'assistant',
+                content: 'Root is delegating the canvas work.',
               },
-            },
-          },
-          reset: vi.fn(),
-        }}
+              {
+                kind: 'activity',
+                id: 'root-command',
+                label: 'Running root command',
+                status: 'completed',
+              },
+              {
+                kind: 'delegation',
+                id: 'root-delegation',
+                childNodeIds: ['codex-child', 'claude-child'],
+                label: 'Canvas implementation',
+                status: 'in-progress',
+              },
+            ],
+          }),
+          'codex-child': agentNode({
+            id: 'codex-child',
+            parentId: 'root-semantic-parity',
+            label: 'Codex child',
+            transcript: [
+              {
+                kind: 'message',
+                id: 'codex-message',
+                role: 'assistant',
+                content: 'Codex is editing the canvas.',
+              },
+              {
+                kind: 'activity',
+                id: 'codex-command',
+                label: 'Running command',
+                status: 'completed',
+              },
+              {
+                kind: 'activity',
+                id: 'codex-search',
+                label: 'Searching the web',
+                status: 'completed',
+              },
+              {
+                kind: 'activity',
+                id: 'codex-tool',
+                label: 'Using canvas tool',
+                status: 'in-progress',
+              },
+              {
+                kind: 'activity',
+                id: 'codex-file-change',
+                label: 'Changing canvas file',
+                status: 'completed',
+              },
+            ],
+          }),
+          'claude-child': agentNode({
+            id: 'claude-child',
+            parentId: 'root-semantic-parity',
+            label: 'Claude child',
+            transcript: [
+              {
+                kind: 'message',
+                id: 'claude-message',
+                role: 'assistant',
+                content: 'Claude is editing the canvas.',
+              },
+              {
+                kind: 'activity',
+                id: 'claude-tool',
+                label: 'Using Claude canvas tool',
+                status: 'in-progress',
+              },
+            ],
+          }),
+        })}
       />,
     );
 
     const transcript = screen.getByRole('log', { name: 'Conversation' });
-    expect(
-      Array.from(
-        transcript.querySelectorAll<HTMLElement>('[data-transcript-item-id]'),
-        (item) => item.dataset.transcriptItemId,
-      ),
-    ).toEqual(['root-message', 'root-command', 'root-delegation']);
+    expect(transcriptItemIds(transcript)).toEqual([
+      'root-message',
+      'root-command',
+      'root-delegation',
+    ]);
 
     await user.click(
       within(transcript).getByRole('button', { name: 'Open Codex child' }),
@@ -932,12 +897,7 @@ describe('AiChatSpace', () => {
     expect(within(transcript).getByText('Searching the web')).toBeTruthy();
     expect(within(transcript).getByText('Using canvas tool')).toBeTruthy();
     expect(within(transcript).getByText('Changing canvas file')).toBeTruthy();
-    expect(
-      Array.from(
-        transcript.querySelectorAll<HTMLElement>('[data-transcript-item-id]'),
-        (item) => item.dataset.transcriptItemId,
-      ),
-    ).toEqual([
+    expect(transcriptItemIds(transcript)).toEqual([
       'codex-message',
       'codex-command',
       'codex-search',
@@ -966,12 +926,10 @@ describe('AiChatSpace', () => {
     expect(
       within(transcript).getByText('Using Claude canvas tool'),
     ).toBeTruthy();
-    expect(
-      Array.from(
-        transcript.querySelectorAll<HTMLElement>('[data-transcript-item-id]'),
-        (item) => item.dataset.transcriptItemId,
-      ),
-    ).toEqual(['claude-message', 'claude-tool']);
+    expect(transcriptItemIds(transcript)).toEqual([
+      'claude-message',
+      'claude-tool',
+    ]);
   });
 
   it('navigates recursive children while listing only active direct children', async () => {
@@ -982,84 +940,71 @@ describe('AiChatSpace', () => {
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
         onSubmitConversationPrompt={vi.fn()}
-        agentRun={runningAgentRun(
-          {
-            root: {
-              id: 'root',
-              parentId: null,
-              label: 'Root',
-              status: 'running',
-              capabilities: { directInput: false, targetedStop: false },
-              transcript: [
-                {
-                  kind: 'delegation',
-                  id: 'delegation-active-child',
-                  childNodeIds: ['active-child'],
-                  label: 'Active child work',
-                  status: 'in-progress',
-                },
-                {
-                  kind: 'delegation',
-                  id: 'delegation-completed-child',
-                  childNodeIds: ['completed-child'],
-                  label: 'Completed child work',
-                  status: 'completed',
-                },
-              ],
-              transcriptTurnIdByItemId: {},
-            },
-            'active-child': {
-              id: 'active-child',
-              parentId: 'root',
-              label: 'Active child',
-              status: 'running',
-              capabilities: { directInput: false, targetedStop: true },
-              transcript: [
-                {
-                  kind: 'delegation',
-                  id: 'delegation-grandchild',
-                  childNodeIds: ['grandchild'],
-                  label: 'Grandchild work',
-                  status: 'in-progress',
-                },
-              ],
-              transcriptTurnIdByItemId: {},
-            },
-            'completed-child': {
-              id: 'completed-child',
-              parentId: 'root',
-              label: 'Completed child',
-              status: 'completed',
-              capabilities: { directInput: false, targetedStop: false },
-              transcript: [
-                {
-                  kind: 'message',
-                  id: 'completed-child-final',
-                  role: 'assistant',
-                  content: 'Completed child final',
-                },
-              ],
-              transcriptTurnIdByItemId: {},
-            },
-            grandchild: {
-              id: 'grandchild',
-              parentId: 'active-child',
-              label: 'Grandchild',
-              status: 'running',
-              capabilities: { directInput: false, targetedStop: true },
-              transcript: [
-                {
-                  kind: 'message',
-                  id: 'grandchild-progress',
-                  role: 'assistant',
-                  content: 'Grandchild progress',
-                },
-              ],
-              transcriptTurnIdByItemId: {},
-            },
-          },
-          'root',
-        )}
+        agentRun={runningAgentRun('root', {
+          root: agentNode({
+            id: 'root',
+            parentId: null,
+            label: 'Root',
+            transcript: [
+              {
+                kind: 'delegation',
+                id: 'delegation-active-child',
+                childNodeIds: ['active-child'],
+                label: 'Active child work',
+                status: 'in-progress',
+              },
+              {
+                kind: 'delegation',
+                id: 'delegation-completed-child',
+                childNodeIds: ['completed-child'],
+                label: 'Completed child work',
+                status: 'completed',
+              },
+            ],
+          }),
+          'active-child': agentNode({
+            id: 'active-child',
+            parentId: 'root',
+            label: 'Active child',
+            transcript: [
+              {
+                kind: 'delegation',
+                id: 'delegation-grandchild',
+                childNodeIds: ['grandchild'],
+                label: 'Grandchild work',
+                status: 'in-progress',
+              },
+            ],
+          }),
+          'completed-child': agentNode({
+            id: 'completed-child',
+            parentId: 'root',
+            label: 'Completed child',
+            status: 'completed',
+            targetedStop: false,
+            transcript: [
+              {
+                kind: 'message',
+                id: 'completed-child-final',
+                role: 'assistant',
+                content: 'Completed child final',
+              },
+            ],
+          }),
+          grandchild: agentNode({
+            id: 'grandchild',
+            parentId: 'active-child',
+            label: 'Grandchild',
+            transcript: [
+              {
+                kind: 'message',
+                id: 'grandchild-progress',
+                role: 'assistant',
+                content: 'Grandchild progress',
+              },
+            ],
+          }),
+        })}
       />,
     );
 
@@ -1103,61 +1048,59 @@ describe('AiChatSpace', () => {
     expect(screen.getByText('Active child work')).toBeTruthy();
   });
 
-  it('preserves the exact unsent root draft while disabling the child composer', async () => {
+  it('preserves the exact root draft in child presentation without lifecycle callbacks', async () => {
     const user = userEvent.setup();
     const onSubmitConversationPrompt = vi.fn(() => true);
-    await renderWithDoc(
+    const stop = vi.fn();
+    const reset = vi.fn();
+    const cancelDraft = vi.fn();
+    const view = await renderWithDoc(
       <AiChatSpace
         task={{ ...INITIAL_TASK, messages: [] }}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
         onSubmitConversationPrompt={onSubmitConversationPrompt}
-        agentRun={{
-          state: {
-            kind: 'terminal',
-            outcome: 'completed',
-            projection: {
-              runId: 'run-draft-preservation',
-              rootNodeId: 'root-draft-preservation',
-              diagnostics: [],
-              nodes: {
-                'root-draft-preservation': {
-                  id: 'root-draft-preservation',
-                  parentId: null,
-                  label: 'Root',
+        agentRun={terminalAgentRun(
+          'root-draft-preservation',
+          {
+            'root-draft-preservation': agentNode({
+              id: 'root-draft-preservation',
+              parentId: null,
+              label: 'Root',
+              status: 'completed',
+              targetedStop: false,
+              transcript: [
+                {
+                  kind: 'delegation',
+                  id: 'delegation-draft-child',
+                  childNodeIds: ['draft-child'],
+                  label: 'Finished child work',
                   status: 'completed',
-                  capabilities: { directInput: false, targetedStop: false },
-                  transcript: [
-                    {
-                      kind: 'delegation',
-                      id: 'delegation-draft-child',
-                      childNodeIds: ['draft-child'],
-                      label: 'Finished child work',
-                      status: 'completed',
-                    },
-                  ],
-                  transcriptTurnIdByItemId: {},
                 },
-                'draft-child': {
-                  id: 'draft-child',
-                  parentId: 'root-draft-preservation',
-                  label: 'Draft child',
-                  status: 'completed',
-                  capabilities: { directInput: false, targetedStop: false },
-                  transcript: [
-                    {
-                      kind: 'message',
-                      id: 'draft-child-final',
-                      role: 'assistant',
-                      content: 'Child finished without accepting user input.',
-                    },
-                  ],
-                  transcriptTurnIdByItemId: {},
+              ],
+            }),
+            'draft-child': agentNode({
+              id: 'draft-child',
+              parentId: 'root-draft-preservation',
+              label: 'Draft child',
+              status: 'completed',
+              targetedStop: false,
+              transcript: [
+                {
+                  kind: 'message',
+                  id: 'draft-child-final',
+                  role: 'assistant',
+                  content: 'Child finished without accepting user input.',
                 },
-              },
-            },
+              ],
+            }),
           },
-          reset: vi.fn(),
+          { reset, stop },
+        )}
+        draft={{
+          state: { kind: 'idle' },
+          finish: vi.fn(),
+          cancel: cancelDraft,
         }}
       />,
     );
@@ -1182,6 +1125,10 @@ describe('AiChatSpace', () => {
     expect(input.value).toBe(exactDraft);
     expect(input.disabled).toBe(false);
     expect(send.disabled).toBe(false);
+    view.unmount();
+    expect(stop).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(cancelDraft).not.toHaveBeenCalled();
   });
 
   it('labels canvas work without leaking internal or child text into root history', async () => {
@@ -1202,61 +1149,48 @@ describe('AiChatSpace', () => {
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
         onSubmitConversationPrompt={vi.fn()}
-        agentRun={{
-          state: {
-            kind: 'terminal',
-            outcome: 'completed',
-            projection: {
-              runId: 'run-canvas-boundary',
-              rootNodeId: 'root-canvas-boundary',
-              diagnostics: [],
-              nodes: {
-                'root-canvas-boundary': {
-                  id: 'root-canvas-boundary',
-                  parentId: null,
-                  label: 'Root',
-                  status: 'completed',
-                  capabilities: { directInput: false, targetedStop: false },
-                  transcript: [
-                    {
-                      kind: 'message',
-                      id: 'native-root-final',
-                      role: 'assistant',
-                      content: 'Root authored final response',
-                    },
-                    {
-                      kind: 'delegation',
-                      id: 'canvas-delegation',
-                      childNodeIds: ['canvas-worker'],
-                      label: 'Canvas work',
-                      status: 'completed',
-                    },
-                  ],
-                  transcriptTurnIdByItemId: {
-                    'native-root-final': 'turn-root-final',
-                  },
-                },
-                'canvas-worker': {
-                  id: 'canvas-worker',
-                  parentId: 'root-canvas-boundary',
-                  label: 'Canvas worker',
-                  status: 'completed',
-                  capabilities: { directInput: false, targetedStop: false },
-                  transcript: [
-                    {
-                      kind: 'message',
-                      id: 'child-final',
-                      role: 'assistant',
-                      content: 'Internal child final',
-                    },
-                  ],
-                  transcriptTurnIdByItemId: {},
-                },
+        agentRun={terminalAgentRun('root-canvas-boundary', {
+          'root-canvas-boundary': agentNode({
+            id: 'root-canvas-boundary',
+            parentId: null,
+            label: 'Root',
+            status: 'completed',
+            targetedStop: false,
+            transcript: [
+              {
+                kind: 'message',
+                id: 'native-root-final',
+                role: 'assistant',
+                content: 'Root authored final response',
               },
+              {
+                kind: 'delegation',
+                id: 'canvas-delegation',
+                childNodeIds: ['canvas-worker'],
+                label: 'Canvas work',
+                status: 'completed',
+              },
+            ],
+            transcriptTurnIdByItemId: {
+              'native-root-final': 'turn-root-final',
             },
-          },
-          reset: vi.fn(),
-        }}
+          }),
+          'canvas-worker': agentNode({
+            id: 'canvas-worker',
+            parentId: 'root-canvas-boundary',
+            label: 'Canvas worker',
+            status: 'completed',
+            targetedStop: false,
+            transcript: [
+              {
+                kind: 'message',
+                id: 'child-final',
+                role: 'assistant',
+                content: 'Internal child final',
+              },
+            ],
+          }),
+        })}
         draft={{
           state: {
             kind: 'drafting',
