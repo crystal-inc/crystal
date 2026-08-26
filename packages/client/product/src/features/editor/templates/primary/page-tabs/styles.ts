@@ -35,7 +35,7 @@ export const PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME =
  * where theirs already is.
  */
 export const PAGE_TAB_CONNECTED_CENTER_CLASS_NAME =
-  'h-[37px] self-end rounded-t-[10px] rounded-b-none pb-[6px] text-foreground';
+  'page-tab-connected-surface h-[37px] self-end rounded-t-[10px] rounded-b-none pb-[6px] text-foreground';
 
 export const PAGE_STRIP_FOCUS_RING_CLASS_NAME =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]';
