@@ -7,14 +7,17 @@ import {
 } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
+import { PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME } from './page-tabs/styles';
 import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
-/** Page-group-style workspace capsule. The name, its editor, and the catalog
+/** Page-tab-style workspace capsule. The name, its editor, and the catalog
  *  fallback all occupy this one surface so the identity never changes shape
  *  when its content state changes. */
-const WORKSPACE_PILL_CLASS_NAME =
-  'ml-2 flex h-[32px] w-fit min-w-0 max-w-52 items-center rounded-[12px] bg-[var(--page-group-bg)]';
+const WORKSPACE_PILL_CLASS_NAME = cn(
+  'ml-2 flex h-[32px] w-fit min-w-0 max-w-52 items-center rounded-[12px]',
+  PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
+);
 
 /** Shared box inside the capsule, so the editable and read-only presentations
  *  keep the same type and inset as one replaces the other. */
