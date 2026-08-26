@@ -114,7 +114,7 @@ describe('canvas work host', () => {
     } as const;
     await expect(first).resolves.toEqual(expected);
     await expect(duplicate).resolves.toEqual(expected);
-    expect(host.acknowledge('invocation-1')).toBe(true);
+    expect(host.acknowledge('invocation-1')).not.toBeNull();
     await expect(host.invoke(request('invocation-1'))).resolves.toEqual(
       expected,
     );
@@ -179,7 +179,7 @@ describe('canvas work host', () => {
     await outcome;
     draft.setState({ kind: 'idle' });
 
-    expect(host.acknowledge('invocation-1')).toBe(false);
+    expect(host.acknowledge('invocation-1')).toBeNull();
     expect(draft.run.cancel).toHaveBeenCalledOnce();
   });
 
@@ -322,7 +322,7 @@ describe('canvas work host', () => {
       timeline: [],
     });
     await first;
-    expect(host.acknowledge('invocation-1')).toBe(true);
+    expect(host.acknowledge('invocation-1')).not.toBeNull();
 
     draft.run.cancel();
     const second = host.invoke(request('invocation-2'));
@@ -330,17 +330,17 @@ describe('canvas work host', () => {
       kind: 'candidate-ready' as const,
       invocationId: 'invocation-2',
       candidate: {
-        runId: 'run-2',
-        candidateId: 'candidate-2',
-        revision: 2,
-        revisionDigest: 'digest-2',
+        runId: 'run-1',
+        candidateId: 'candidate-1',
+        revision: 1,
+        revisionDigest: 'digest-1',
       },
     };
     draft.setState({
       kind: 'ready',
       candidate: {
         kind: 'candidate',
-        candidateId: 'candidate-2',
+        candidateId: 'candidate-1',
         rootIds: ['root-2'],
         operations: [],
         snapshot: {},
@@ -351,7 +351,7 @@ describe('canvas work host', () => {
       timeline: [],
     });
     await expect(second).resolves.toEqual(secondCandidate);
-    expect(host.acknowledge('invocation-2')).toBe(true);
+    expect(host.acknowledge('invocation-2')).not.toBeNull();
 
     expect(host.terminate('invocation-1', 'disconnected')).toBe(true);
     expect(draft.run.cancel).toHaveBeenCalledTimes(1);
@@ -500,7 +500,7 @@ describe('canvas work host', () => {
       timeline: [],
     });
     await expect(first).resolves.toEqual(firstCandidate);
-    expect(host.acknowledge('invocation-1')).toBe(true);
+    expect(host.acknowledge('invocation-1')).not.toBeNull();
     expect(host.terminate('invocation-1', 'disconnected')).toBe(true);
 
     const secondRequest = request('invocation-2');
@@ -515,6 +515,48 @@ describe('canvas work host', () => {
     });
 
     expect(draft.run.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets later terminals replay after the user removes a pinned preview', async () => {
+    const draft = createRun();
+    const host = createCanvasWorkHost({
+      run: draft.run,
+      ownsTarget: () => true,
+      replay: { maxEntries: 1, maxBytes: 1_000_000 },
+    });
+    const first = host.invoke(request('invocation-1'));
+    draft.setState({
+      kind: 'ready',
+      candidate: {
+        kind: 'candidate',
+        candidateId: 'candidate-1',
+        rootIds: ['root-1'],
+        operations: [],
+        snapshot: {},
+        resources: {},
+      },
+      projection: {
+        runId: 'run-1',
+        candidateId: 'candidate-1',
+        revision: 1,
+        revisionDigest: 'digest-1',
+      },
+      committing: false,
+      timeline: [],
+    });
+    await first;
+    expect(host.acknowledge('invocation-1')).not.toBeNull();
+
+    draft.run.cancel();
+    const later = host.invoke(request('invocation-2'));
+    draft.setState({ kind: 'failed' });
+    await later;
+    const duplicate = host.invoke(request('invocation-2'));
+    expect(draft.run.start).toHaveBeenCalledTimes(2);
+    await expect(duplicate).resolves.toEqual({
+      kind: 'failed',
+      invocationId: 'invocation-2',
+    });
   });
 
   it('refuses to commit a ready preview whose proof cannot fit the replay budget', async () => {
@@ -555,7 +597,7 @@ describe('canvas work host', () => {
     });
 
     await expect(outcome).resolves.toEqual(candidate);
-    expect(host.acknowledge('invocation-1')).toBe(false);
+    expect(host.acknowledge('invocation-1')).toBeNull();
     expect(draft.run.cancel).toHaveBeenCalledOnce();
   });
 

@@ -14,7 +14,7 @@ export interface CanvasWorkHost {
     request: SpecializedWorkExecutionRequest,
     signal?: AbortSignal,
   ): Promise<SpecializedWorkTerminalResult>;
-  acknowledge(invocationId: string): boolean;
+  acknowledge(invocationId: string): AbortSignal | null;
   terminate(
     invocationId: string,
     terminal: SpecializedWorkForcedTerminal,
@@ -33,6 +33,11 @@ export interface CanvasWorkHostDependencies {
   readonly replay?: Readonly<{ maxEntries: number; maxBytes: number }>;
 }
 
+type CandidateReadyResult = Extract<
+  SpecializedWorkTerminalResult,
+  { kind: 'candidate-ready' }
+>;
+
 interface Invocation {
   readonly request: SpecializedWorkExecutionRequest;
   readonly result: Promise<SpecializedWorkTerminalResult>;
@@ -40,7 +45,19 @@ interface Invocation {
   readonly unsubscribe: () => void;
   readonly stopListeningSignal: () => void;
   readonly cancelDeadline: () => void;
-  published: SpecializedWorkTerminalResult | null;
+  published: CandidateReadyResult | null;
+}
+
+interface CompletedInvocation {
+  readonly request: SpecializedWorkExecutionRequest;
+  readonly result: SpecializedWorkTerminalResult;
+}
+
+interface PinnedCandidateInvocation {
+  readonly request: SpecializedWorkExecutionRequest;
+  readonly result: CandidateReadyResult;
+  readonly invalidation: AbortController;
+  unsubscribe: () => void;
 }
 
 const defaultScheduler: CanvasWorkDeadlineScheduler = {
@@ -117,14 +134,10 @@ export function createCanvasWorkHost(
   const scheduler = dependencies.scheduler ?? defaultScheduler;
   const timeoutMs = dependencies.timeoutMs ?? DEFAULT_CANVAS_WORK_TIMEOUT_MS;
   const replay = dependencies.replay ?? DEFAULT_REPLAY_BUDGET;
-  const completed = new Map<
-    string,
-    Readonly<{
-      request: SpecializedWorkExecutionRequest;
-      result: SpecializedWorkTerminalResult;
-    }>
-  >();
+  const completed = new Map<string, CompletedInvocation>();
+  let pinnedCandidate: PinnedCandidateInvocation | null = null;
   let completedBytes = 0;
+  let pinnedCandidateBytes = 0;
   let active: Invocation | null = null;
 
   const requestBytes = (request: SpecializedWorkExecutionRequest): number =>
@@ -141,6 +154,24 @@ export function createCanvasWorkHost(
     completedBytes -= recordBytes(previous.request, previous.result);
     completed.delete(invocationId);
   };
+  const forgetPinnedCandidate = () => {
+    const previous = pinnedCandidate;
+    pinnedCandidate = null;
+    pinnedCandidateBytes = 0;
+    previous?.invalidation.abort('candidate-invalidated');
+    previous?.unsubscribe();
+  };
+  const evictOrdinaryReplay = () => {
+    while (
+      completed.size + (pinnedCandidate === null ? 0 : 1) >
+        replay.maxEntries ||
+      completedBytes + pinnedCandidateBytes > replay.maxBytes
+    ) {
+      const oldestId = completed.keys().next().value;
+      if (oldestId === undefined) break;
+      forget(oldestId);
+    }
+  };
   const remember = (
     request: SpecializedWorkExecutionRequest,
     result: SpecializedWorkTerminalResult,
@@ -148,14 +179,46 @@ export function createCanvasWorkHost(
     forget(request.invocationId);
     completed.set(request.invocationId, { request, result });
     completedBytes += recordBytes(request, result);
-    while (
-      completed.size > replay.maxEntries ||
-      completedBytes > replay.maxBytes
-    ) {
-      const oldestId = completed.keys().next().value;
-      if (oldestId === undefined) break;
-      forget(oldestId);
+    evictOrdinaryReplay();
+  };
+  const demotePinnedCandidate = () => {
+    const previous = pinnedCandidate;
+    if (previous === null) return;
+    forgetPinnedCandidate();
+    remember(previous.request, previous.result);
+  };
+  const pinCandidate = (
+    request: SpecializedWorkExecutionRequest,
+    result: CandidateReadyResult,
+  ): AbortSignal => {
+    if (pinnedCandidate !== null) {
+      const previous = pinnedCandidate;
+      forgetPinnedCandidate();
+      if (previous.request.invocationId !== request.invocationId)
+        remember(previous.request, previous.result);
     }
+    forget(request.invocationId);
+    const pinned: PinnedCandidateInvocation = {
+      request,
+      result,
+      invalidation: new AbortController(),
+      unsubscribe: () => undefined,
+    };
+    pinnedCandidate = pinned;
+    pinnedCandidateBytes = recordBytes(request, result);
+    const unsubscribe = dependencies.run.subscribe(() => {
+      if (pinnedCandidate !== pinned) return;
+      const current = terminalFromState(
+        request.invocationId,
+        dependencies.run.getState(),
+      );
+      if (isSameCandidate(result, current)) return;
+      demotePinnedCandidate();
+    });
+    pinned.unsubscribe = unsubscribe;
+    if (pinnedCandidate !== pinned) unsubscribe();
+    evictOrdinaryReplay();
+    return pinned.invalidation.signal;
   };
 
   const finish = (result: SpecializedWorkTerminalResult): boolean => {
@@ -168,6 +231,20 @@ export function createCanvasWorkHost(
     remember(invocation.request, result);
     invocation.resolve(result);
     return true;
+  };
+
+  const finishPinnedCandidate = (
+    result: CandidateReadyResult,
+  ): AbortSignal | null => {
+    if (active?.request.invocationId !== result.invocationId) return null;
+    const invocation = active;
+    active = null;
+    invocation.unsubscribe();
+    invocation.stopListeningSignal();
+    invocation.cancelDeadline();
+    const invalidation = pinCandidate(invocation.request, result);
+    invocation.resolve(result);
+    return invalidation;
   };
 
   const publishCandidate = (result: SpecializedWorkTerminalResult): boolean => {
@@ -194,11 +271,14 @@ export function createCanvasWorkHost(
     terminal: SpecializedWorkForcedTerminal,
   ): boolean => {
     if (active?.request.invocationId !== invocationId) {
-      const prior = completed.get(invocationId);
+      const isPinned = pinnedCandidate?.request.invocationId === invocationId;
+      const prior = isPinned ? pinnedCandidate : completed.get(invocationId);
       if (prior?.result.kind !== 'candidate-ready') return false;
       const current = terminalFromState(invocationId, dependencies.run.getState());
-      forget(invocationId);
-      if (isSameCandidate(prior.result, current)) dependencies.run.cancel();
+      if (isPinned) forgetPinnedCandidate();
+      else forget(invocationId);
+      if (isPinned && active === null && isSameCandidate(prior.result, current))
+        dependencies.run.cancel();
       return true;
     }
     const didSettle = finish({ kind: terminal, invocationId });
@@ -208,7 +288,10 @@ export function createCanvasWorkHost(
 
   return {
     invoke(request, signal) {
-      const prior = completed.get(request.invocationId);
+      const prior =
+        pinnedCandidate?.request.invocationId === request.invocationId
+          ? pinnedCandidate
+          : completed.get(request.invocationId);
       if (prior !== undefined) {
         return Promise.resolve(
           sameRequest(prior.request, request)
@@ -299,12 +382,27 @@ export function createCanvasWorkHost(
       return result;
     },
     acknowledge(invocationId) {
+      if (pinnedCandidate?.request.invocationId === invocationId) {
+        const current = terminalFromState(
+          invocationId,
+          dependencies.run.getState(),
+        );
+        if (
+          active === null &&
+          dependencies.ownsTarget(pinnedCandidate.request.scope) &&
+          isSameCandidate(pinnedCandidate.result, current)
+        ) {
+          return pinnedCandidate.invalidation.signal;
+        }
+        demotePinnedCandidate();
+        return null;
+      }
       const invocation = active;
       if (
         invocation?.request.invocationId !== invocationId ||
         invocation.published?.kind !== 'candidate-ready'
       ) {
-        return false;
+        return null;
       }
       const current = terminalFromState(
         invocationId,
@@ -315,16 +413,16 @@ export function createCanvasWorkHost(
         !isSameCandidate(invocation.published, current)
       ) {
         terminate(invocationId, 'disconnected');
-        return false;
+        return null;
       }
       if (
         replay.maxEntries < 1 ||
         recordBytes(invocation.request, invocation.published) > replay.maxBytes
       ) {
         terminate(invocationId, 'disconnected');
-        return false;
+        return null;
       }
-      return finish(invocation.published);
+      return finishPinnedCandidate(invocation.published);
     },
     ownsInvocation: (invocationId) =>
       active?.request.invocationId === invocationId,
@@ -332,8 +430,11 @@ export function createCanvasWorkHost(
     dispose() {
       if (active !== null)
         terminate(active.request.invocationId, 'disconnected');
+      if (pinnedCandidate !== null)
+        terminate(pinnedCandidate.request.invocationId, 'disconnected');
       completed.clear();
       completedBytes = 0;
+      forgetPinnedCandidate();
     },
   };
 }
