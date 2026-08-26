@@ -18,6 +18,7 @@ import {
   WorkSpaceContext,
   useWorkSpaceValue,
 } from '@/features/editor/templates/primary/WorkSpaceContext';
+import { AiFlowDemoPresenceProvider } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
 
 afterEach(() => {
   cleanup();
@@ -36,8 +37,10 @@ function SidebarHarness({
   availableModels = [
     { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
   ],
+  showAiCursor = false,
 }: Readonly<{
   availableModels?: readonly { id: string; displayName: string }[];
+  showAiCursor?: boolean;
 }>) {
   const [open, setOpen] = useState(false);
   const value = useWorkSpaceValue({
@@ -45,10 +48,22 @@ function SidebarHarness({
     toggle: () => setOpen((current) => !current),
     availableModels,
   });
+  const cursorTaskId = showAiCursor ? value.tasks[0]?.id : undefined;
+  const aiFlowState = {
+    runs: cursorTaskId
+      ? [
+          {
+            taskId: cursorTaskId,
+            color: '#ef4444',
+            cursor: null,
+          },
+        ]
+      : [],
+  } as const;
 
   return (
     <WorkSpaceContext value={value}>
-      <>
+      <AiFlowDemoPresenceProvider state={aiFlowState}>
         <SidebarHomeView />
         <button
           type='button'
@@ -56,7 +71,7 @@ function SidebarHarness({
         >
           Seed saved task
         </button>
-      </>
+      </AiFlowDemoPresenceProvider>
     </WorkSpaceContext>
   );
 }
@@ -64,16 +79,23 @@ function SidebarHarness({
 /** Renders the view over a page holding a few layers, so the tree has content. */
 function renderView(
   availableModels?: readonly { id: string; displayName: string }[],
+  showAiCursor = false,
 ) {
-  return renderWithDoc(<SidebarHarness availableModels={availableModels} />, {
-    setup: (doc) => {
-      const page = doc.getPages()[0];
-      attachSceneGraph(page.sceneGraph);
-      for (const name of ['Rect A', 'Rect B', 'Rect C']) {
-        page.sceneGraph.addNode({ ...createTestNode('rect'), name });
-      }
+  return renderWithDoc(
+    <SidebarHarness
+      availableModels={availableModels}
+      showAiCursor={showAiCursor}
+    />,
+    {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        for (const name of ['Rect A', 'Rect B', 'Rect C']) {
+          page.sceneGraph.addNode({ ...createTestNode('rect'), name });
+        }
+      },
     },
-  });
+  );
 }
 
 function renderEmptyView() {
@@ -111,8 +133,8 @@ describe('SidebarHomeView', () => {
     const tokens = screen.getByRole('button', { name: 'Tokens' });
     const paths = tokens.querySelectorAll('svg path');
 
-    expect(paths).toHaveLength(1);
-    expect(paths[0]?.getAttribute('d')).toContain('M17.5798 9.71016');
+    expect(paths).toHaveLength(6);
+    expect(paths[0]?.getAttribute('d')).toContain('M20.5096 9.54');
   });
 
   it('matches the New task label tone to the zoom percentage', async () => {
@@ -272,6 +294,23 @@ describe('SidebarHomeView', () => {
       name: 'Tasks',
     }).parentElement as HTMLElement;
     expect(row.classList.contains('py-2')).toBe(true);
+  });
+
+  it('shows a task-colored cursor only beside the running AI flow task', async () => {
+    const { user } = await renderView(undefined, true);
+
+    await seedSavedTask(user);
+    await seedSavedTask(user);
+
+    const taskRows = screen.getAllByRole('button', { name: 'Untitled task' });
+    const cursors = taskRows.map((row) =>
+      row.querySelector<SVGElement>('[data-ai-flow-task-cursor]'),
+    );
+
+    expect(cursors.filter(Boolean)).toHaveLength(1);
+    expect(cursors[0]?.style.color).toBe('rgb(239, 68, 68)');
+    expect(cursors[1]).toBeNull();
+    expect(taskRows[0]?.textContent).toBe('Untitled task');
   });
 
   it('deletes a task through its context menu', async () => {

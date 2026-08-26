@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
+import { ChatAdd, ColorsIcon, Cursor } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import {
@@ -20,6 +20,7 @@ import {
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
+import { useAiFlowDemoPresence } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
 import { useWorkSpace } from './WorkSpaceContext';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
@@ -260,6 +261,21 @@ const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
 
+function AiFlowTaskCursor({ color }: Readonly<{ color?: string }>) {
+  if (!color) return null;
+
+  return (
+    <Cursor
+      aria-hidden='true'
+      data-ai-flow-task-cursor
+      size={14}
+      strokeWidth={2}
+      className='shrink-0'
+      style={{ color }}
+    />
+  );
+}
+
 /**
  * Default left-panel view: workspace actions, the task list, and the layer
  * tree. Tasks belong to the shared workspace model, so this remains in step
@@ -271,6 +287,10 @@ const ACTION_CONTROL_CLASS =
  */
 export function SidebarHomeView() {
   const workSpace = useWorkSpace();
+  const aiFlowPresence = useAiFlowDemoPresence();
+  const aiFlowCursorColorByTask = new Map(
+    aiFlowPresence.runs.map((run) => [run.taskId, run.color] as const),
+  );
   const rootLayerIds = useSceneRootIds();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -592,6 +612,9 @@ export function SidebarHomeView() {
                           onClick={() => workSpace.selectTask(task.id)}
                           onDoubleClick={() => setEditingTaskId(task.id)}
                         >
+                          <AiFlowTaskCursor
+                            color={aiFlowCursorColorByTask.get(task.id)}
+                          />
                           <span className='truncate'>{task.title}</span>
                         </AppShell.Menu.Button>
                       )}
