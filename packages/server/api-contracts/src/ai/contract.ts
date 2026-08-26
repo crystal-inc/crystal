@@ -17,6 +17,7 @@ export const AgentAvailabilityDiagnosticSchema = z
       'agent.executable-missing',
       'agent.provider-not-authenticated',
       'agent.process-startup-failed',
+      'agent.unsupported-version',
     ]),
     message: z.string().min(1),
   })

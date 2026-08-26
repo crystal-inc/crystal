@@ -28,6 +28,7 @@ import {
   type DraftTransportV1,
   type PreparedCandidateResourcesV1,
 } from '@/features/live-draft';
+import { createCanvasWorkHost } from '@/features/live-draft/canvasWorkHost';
 import type { PreparedDraftCandidateV1 } from '@/features/live-draft/applyDraftCandidate';
 import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
 import { renderWorkspacePreviewJob } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
@@ -132,8 +133,25 @@ function textContent(node: TextJsonNode): string {
   );
 }
 
+const nativeCanvasReleaseContractFixtures = [
+  {
+    provider: 'Claude Code',
+    rootNodeId: 'claude-root',
+    childNodeId: 'claude-canvas-child',
+    continuationReference: 'claude-session',
+  },
+  {
+    provider: 'Codex',
+    rootNodeId: 'codex-root',
+    childNodeId: 'codex-canvas-child',
+    continuationReference: 'codex-thread',
+  },
+] as const;
+
 describe('descriptor-backed live draft vertical', () => {
-  it('keeps one durable prompt and turn-correlated native run beside progressive canvas revisions', async () => {
+  it.each(nativeCanvasReleaseContractFixtures)(
+    '$provider satisfies the native canvas release contract through a child-triggered bridge',
+    async ({ rootNodeId, childNodeId, continuationReference }) => {
     if (process.env.NODE_ENV === 'production') {
       expect(import.meta.env.PROD).toBe(true);
       expect(import.meta.env.DEV).toBe(false);
@@ -385,6 +403,36 @@ describe('descriptor-backed live draft vertical', () => {
         focus: () => {},
         focusBounds: () => {},
       });
+      const bridgeRequest = {
+        invocationId: 'canvas-release-invocation',
+        kind: 'canvas-generation' as const,
+        prompt: 'one section',
+        model: 'gpt-5.6-terra',
+        scope: {
+          conversationId: 'conversation-integrated',
+          workspaceId,
+          rootRunId: 'native-run-1',
+          target: {
+            kind: 'canvas' as const,
+            canvasTargetId: 'page-integrated',
+          },
+        },
+      };
+      const canvasWorkHost = createCanvasWorkHost({
+        run,
+        ownsTarget: (scope) =>
+          scope.conversationId === bridgeRequest.scope.conversationId &&
+          scope.workspaceId === bridgeRequest.scope.workspaceId &&
+          scope.rootRunId === bridgeRequest.scope.rootRunId &&
+          scope.target.canvasTargetId ===
+            bridgeRequest.scope.target.canvasTargetId,
+      });
+      let bridgeTerminal:
+        | ReturnType<typeof canvasWorkHost.invoke>
+        | undefined;
+      let duplicateBridgeTerminal:
+        | ReturnType<typeof canvasWorkHost.invoke>
+        | undefined;
 
       const prompt = 'one section';
       const model = 'gpt-5.6-terra';
@@ -420,13 +468,13 @@ describe('descriptor-backed live draft vertical', () => {
               publish?.({
                 kind: 'run.opened',
                 runId: 'native-run-1',
-                rootNodeId: 'native-root',
+                rootNodeId,
               });
               publish?.({
                 kind: 'agent.discovered',
                 runId: 'native-run-1',
                 node: {
-                  id: 'native-root',
+                  id: rootNodeId,
                   parentId: null,
                   label: 'Root',
                   status: 'running',
@@ -436,7 +484,7 @@ describe('descriptor-backed live draft vertical', () => {
               publish?.({
                 kind: 'transcript.upserted',
                 runId: 'native-run-1',
-                nodeId: 'native-root',
+                nodeId: rootNodeId,
                 turnId: input.turnId,
                 phase: 'final',
                 item: {
@@ -449,7 +497,7 @@ describe('descriptor-backed live draft vertical', () => {
               publish?.({
                 kind: 'transcript.upserted',
                 runId: 'native-run-1',
-                nodeId: 'native-root',
+                nodeId: rootNodeId,
                 turnId: input.turnId,
                 phase: 'optimistic',
                 item: {
@@ -463,31 +511,34 @@ describe('descriptor-backed live draft vertical', () => {
                 kind: 'agent.discovered',
                 runId: 'native-run-1',
                 node: {
-                  id: 'native-canvas-child',
-                  parentId: 'native-root',
+                  id: childNodeId,
+                  parentId: rootNodeId,
                   label: 'Canvas child',
                   status: 'running',
                   capabilities: { directInput: false, targetedStop: true },
                 },
               });
+              bridgeTerminal = canvasWorkHost.invoke(bridgeRequest);
+              duplicateBridgeTerminal = canvasWorkHost.invoke(bridgeRequest);
+              expect(duplicateBridgeTerminal).toBe(bridgeTerminal);
               await conversationMayComplete;
               publish?.({
                 kind: 'node.status.changed',
                 runId: 'native-run-1',
-                nodeId: 'native-canvas-child',
+                nodeId: childNodeId,
                 status: 'completed',
               });
               publish?.({
                 kind: 'turn.terminal',
                 runId: 'native-run-1',
-                nodeId: 'native-canvas-child',
+                nodeId: childNodeId,
                 turnId: 'native-child-turn',
                 outcome: 'completed',
               });
               publish?.({
                 kind: 'turn.terminal',
                 runId: 'native-run-1',
-                nodeId: 'native-root',
+                nodeId: rootNodeId,
                 turnId: input.turnId,
                 outcome: 'completed',
               });
@@ -498,7 +549,7 @@ describe('descriptor-backed live draft vertical', () => {
               });
               return {
                 kind: 'completed',
-                continuationReference: 'opaque-native-session',
+                continuationReference,
                 parts: [
                   {
                     kind: 'text',
@@ -521,9 +572,7 @@ describe('descriptor-backed live draft vertical', () => {
           text: prompt,
         },
         {
-          onAccepted: () => {
-            expect(run.start(prompt, model)).toBe(true);
-          },
+          onAccepted: () => expect(bridgeTerminal).toBeUndefined(),
           onAgentRunEvent: (event) => agentRun.apply(event),
         },
       );
@@ -560,6 +609,19 @@ describe('descriptor-backed live draft vertical', () => {
         revisionContinues[index]!.release();
       }
       await waitFor(() => run.getState().kind === 'ready');
+      await expect(bridgeTerminal).resolves.toEqual({
+        kind: 'candidate-ready',
+        invocationId: bridgeRequest.invocationId,
+        candidate: {
+          runId: finalRevision.runId,
+          candidateId: finalRevision.candidateId,
+          revision: finalRevision.revision,
+          revisionDigest: finalRevision.revisionDigest,
+        },
+      });
+      await expect(duplicateBridgeTerminal).resolves.toEqual(
+        await bridgeTerminal,
+      );
       expect((await persistedAtProviderStart)?.turns).toEqual([
         expect.objectContaining({
           id: 'turn-durable',
@@ -574,12 +636,12 @@ describe('descriptor-backed live draft vertical', () => {
         }),
       ]);
       const nativeProjection = agentRun.getProjection();
-      expect(nativeProjection?.nodes['native-canvas-child']).toMatchObject({
-        parentId: 'native-root',
+      expect(nativeProjection?.nodes[childNodeId]).toMatchObject({
+        parentId: rootNodeId,
         status: 'running',
       });
       expect(
-        nativeProjection?.nodes['native-root']?.transcriptTurnIdByItemId,
+        nativeProjection?.nodes[rootNodeId]?.transcriptTurnIdByItemId,
       ).toEqual({
         'native-prompt-echo': 'turn-durable',
         'native-root-text': 'turn-durable',
@@ -908,5 +970,6 @@ describe('descriptor-backed live draft vertical', () => {
     } finally {
       await doc.destroy();
     }
-  });
+    },
+  );
 });
