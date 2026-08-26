@@ -48,14 +48,18 @@ function projection(
 export function runningAgentRun(
   rootNodeId: string,
   nodes: AgentRunProjection['nodes'],
+  controls: Readonly<{
+    reset?: ReturnType<typeof vi.fn>;
+    stop?: ReturnType<typeof vi.fn>;
+  }> = {},
 ) {
   return {
     state: {
       kind: 'running' as const,
       projection: projection(rootNodeId, nodes),
     },
-    reset: vi.fn(),
-    stop: vi.fn(),
+    reset: controls.reset ?? vi.fn(),
+    stop: controls.stop ?? vi.fn(),
   };
 }
 
