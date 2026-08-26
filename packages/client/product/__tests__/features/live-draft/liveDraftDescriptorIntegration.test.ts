@@ -134,6 +134,11 @@ function textContent(node: TextJsonNode): string {
 
 describe('descriptor-backed live draft vertical', () => {
   it('keeps one durable prompt and turn-correlated native run beside progressive canvas revisions', async () => {
+    if (process.env.NODE_ENV === 'production') {
+      expect(import.meta.env.PROD).toBe(true);
+      expect(import.meta.env.DEV).toBe(false);
+    }
+
     const workspaceId = `descriptor-vertical-${crypto.randomUUID()}`;
     const doc = await WorkspaceTesting.open({ workspaceId });
     try {
