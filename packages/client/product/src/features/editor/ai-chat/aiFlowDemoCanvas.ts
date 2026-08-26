@@ -47,6 +47,8 @@ const SUBAGENT_CARDS = {
   },
 } as const;
 
+let canonicalMutationTail: Promise<void> = Promise.resolve();
+
 type RunMotion = (input: AiFlowMotionInput) => Promise<void>;
 
 interface AiFlowDemoCanvasOptions {
@@ -110,6 +112,15 @@ function waitForPage(pageId: string, signal: AbortSignal): Promise<void> {
     };
     signal.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+function queueCanonicalMutation<T>(mutation: () => Promise<T>): Promise<T> {
+  const next = canonicalMutationTail.then(mutation, mutation);
+  canonicalMutationTail = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
 }
 
 export function createAiFlowDemoCanvasSession(
@@ -259,31 +270,34 @@ export function createAiFlowDemoCanvasSession(
         publish(playback, provisionalEnd, 'released');
         capability.remove(ghost.id);
         assertPage();
-        const result = await insertNode({
-          parentId: null,
-          node: {
-            id: ghost.id,
-            type: 'rect',
-            name: card.name,
-            components: {
-              transform: {
-                x: start.x,
-                y: start.y,
-                width: PROVISIONAL_WIDTH,
-                height: PROVISIONAL_HEIGHT,
-                rotation: 0,
-              },
-              fills: {
-                fills: [
-                  {
-                    paint: { type: 'solid', color: card.color },
-                    opacity: 1,
-                    visible: true,
-                  },
-                ],
+        const result = await queueCanonicalMutation(async () => {
+          assertPage();
+          return insertNode({
+            parentId: null,
+            node: {
+              id: ghost.id,
+              type: 'rect',
+              name: card.name,
+              components: {
+                transform: {
+                  x: start.x,
+                  y: start.y,
+                  width: PROVISIONAL_WIDTH,
+                  height: PROVISIONAL_HEIGHT,
+                  rotation: 0,
+                },
+                fills: {
+                  fills: [
+                    {
+                      paint: { type: 'solid', color: card.color },
+                      opacity: 1,
+                      visible: true,
+                    },
+                  ],
+                },
               },
             },
-          },
+          });
         });
         if (!result.ok) {
           throw new Error(
@@ -345,22 +359,25 @@ export function createAiFlowDemoCanvasSession(
       }
       if (conflicted || !graph.getNode(node.id)) return;
       try {
-        await commitEditIntents(
-          'Resize AI flow card',
-          [
-            createSetPropertyIntent(
-              nodeSceneTarget(node.id),
-              PROPERTY_TARGET.transform.width,
-              CARD_WIDTH,
-            ),
-            createSetPropertyIntent(
-              nodeSceneTarget(node.id),
-              PROPERTY_TARGET.transform.height,
-              CARD_HEIGHT,
-            ),
-          ],
-          graph,
-        );
+        await queueCanonicalMutation(async () => {
+          assertPage();
+          await commitEditIntents(
+            'Resize AI flow card',
+            [
+              createSetPropertyIntent(
+                nodeSceneTarget(node.id),
+                PROPERTY_TARGET.transform.width,
+                CARD_WIDTH,
+              ),
+              createSetPropertyIntent(
+                nodeSceneTarget(node.id),
+                PROPERTY_TARGET.transform.height,
+                CARD_HEIGHT,
+              ),
+            ],
+            graph,
+          );
+        });
       } finally {
         capability.releaseOverride(node.id);
       }
