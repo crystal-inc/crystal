@@ -23,8 +23,8 @@ export type CandidateRevisionV1 = DraftRunEventV1<'model', {
   baseRevision: number | null;
   sourceHash: string;
   revisionDigest: string;
-  plannedSectionCount?: number;
-  sectionPreviews?: readonly CandidateSectionPreviewV1[];
+  plannedSectionCount: number;
+  sectionPreviews: readonly CandidateSectionPreviewV1[];
   rootIds: readonly string[];
   operations: unknown;
   snapshot: unknown;

@@ -64,7 +64,7 @@ export function createDraftWorkLane<T>(input: {
 
   const snapshot = (): DraftWorkLaneStateV1 => {
     const oldest = queue[0]?.acceptedAt;
-    return Object.freeze({
+    return {
       capacity: input.capacity,
       accepted,
       queued: queue.length,
@@ -75,7 +75,7 @@ export function createDraftWorkLane<T>(input: {
       retained: queue.length + processing,
       oldestQueuedAgeMs: oldest === undefined ? 0 : Math.max(0, now() - oldest),
       state,
-    });
+    };
   };
 
   const transition = (): void => {
@@ -125,7 +125,7 @@ export function createDraftWorkLane<T>(input: {
     }
   };
 
-  return Object.freeze({
+  return {
     accept(value: T): 'accepted' | 'rejected' {
       if (state !== 'open' || queue.length + processing >= input.capacity) {
         rejected += 1;
@@ -139,7 +139,7 @@ export function createDraftWorkLane<T>(input: {
         return 'rejected';
       }
       accepted += 1;
-      queue.push(Object.freeze({ value, acceptedAt: now() }));
+      queue.push({ value, acceptedAt: now() });
       transition();
       void drain();
       return 'accepted';
@@ -157,5 +157,5 @@ export function createDraftWorkLane<T>(input: {
       transition();
       settleIdle();
     },
-  });
+  };
 }

@@ -56,11 +56,11 @@ export function createLiveDraftMetrics(input: {
 
   const snapshot = (): LiveDraftMetricsSnapshotV1 => {
     const elapsedMs = finiteMetricValue(now() - startedAt);
-    return Object.freeze({
+    return {
       runId,
-      sectionIds: Object.freeze([...sectionIds]),
-      attemptIds: Object.freeze([...attemptIds]),
-      artifactIds: Object.freeze([...artifactIds]),
+      sectionIds: [...sectionIds],
+      attemptIds: [...attemptIds],
+      artifactIds: [...artifactIds],
       identityOverflow,
       timeToFirstTextVisibleMs:
         firstTextVisibleAt === null
@@ -74,30 +74,20 @@ export function createLiveDraftMetrics(input: {
         modelEndedAt === null || finalCanvasVisibleAt === null
           ? null
           : finiteMetricValue(finalCanvasVisibleAt - modelEndedAt),
-      lanes: Object.freeze(
-        Object.fromEntries(
-          [...lanes].map(([lane, aggregate]) => [
-            lane,
-            Object.freeze({ ...aggregate }),
-          ]),
-        ),
+      lanes: Object.fromEntries(
+        [...lanes].map(([lane, aggregate]) => [lane, { ...aggregate }]),
       ),
-      phases: Object.freeze(
-        Object.fromEntries(
-          [...phases].map(([phase, aggregate]) => [
-            phase,
-            Object.freeze({ ...aggregate }),
-          ]),
-        ),
+      phases: Object.fromEntries(
+        [...phases].map(([phase, aggregate]) => [phase, { ...aggregate }]),
       ),
-      previewFrequency: Object.freeze({
+      previewFrequency: {
         count: previewCount,
         elapsedMs,
         perSecond: metricRatePerSecond(previewCount, elapsedMs),
-      }),
+      },
       terminalReconcileMismatch,
       terminalProjectionFailures,
-    });
+    };
   };
 
   const publish = (): void => {
@@ -108,7 +98,7 @@ export function createLiveDraftMetrics(input: {
     }
   };
 
-  return Object.freeze({
+  return {
     recordIdentity(
       identity: Readonly<{
         runId: string;
@@ -191,7 +181,7 @@ export function createLiveDraftMetrics(input: {
       publish();
     },
     snapshot,
-  });
+  };
 }
 
 export type LiveDraftMetricsSnapshotV1 = Readonly<{

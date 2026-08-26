@@ -226,8 +226,7 @@ function PrimaryEditorBody({
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
       collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
     }),
-    openInitially:
-      conversationPersistence.selectedConversationId !== undefined,
+    openInitially: conversationPersistence.selectedConversationId !== undefined,
   });
   // The work space is the one panel that takes its width OUT of the canvas
   // frame, so the frame's own measurement no longer says where the shell put
@@ -462,6 +461,7 @@ function PrimaryEditorBody({
                                 draft
                                   ? {
                                       state: draft.state,
+                                      start: draft.start,
                                       finish: draft.finish,
                                       cancel: draft.cancel,
                                     }

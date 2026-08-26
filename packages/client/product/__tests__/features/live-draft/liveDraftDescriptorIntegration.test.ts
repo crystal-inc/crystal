@@ -32,6 +32,11 @@ import type { PreparedDraftCandidateV1 } from '@/features/live-draft/applyDraftC
 import { collectPreviewResources } from '@/features/workspace-preview/generation/collectPreviewResources';
 import { renderWorkspacePreviewJob } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
 import { sha256Bytes } from '@repo/shared';
+import { createAgentRunProjector } from '@/features/ai-agent/agentRunProjection';
+import {
+  createConversationApplication,
+  InMemoryConversationRepository,
+} from '@/features/conversations';
 
 function loadFont(name: string): ArrayBuffer {
   const bytes = readFileSync(
@@ -128,10 +133,9 @@ function textContent(node: TextJsonNode): string {
 }
 
 describe('descriptor-backed live draft vertical', () => {
-  it('streams cumulative revisions and keeps the final one through one two-body run context', async () => {
-    const doc = await WorkspaceTesting.open({
-      workspaceId: `descriptor-vertical-${crypto.randomUUID()}`,
-    });
+  it('keeps one durable prompt and turn-correlated native run beside progressive canvas revisions', async () => {
+    const workspaceId = `descriptor-vertical-${crypto.randomUUID()}`;
+    const doc = await WorkspaceTesting.open({ workspaceId });
     try {
       const page = doc.getPages()[0]!;
       const localScene = new LocalScene(page.sceneGraph);
@@ -258,6 +262,17 @@ describe('descriptor-backed live draft vertical', () => {
           baseRevision: index === 0 ? null : index,
           sourceHash: `sha256:${String(index + 5).repeat(64)}`,
           revisionDigest: preparedPayload.revisionDigest,
+          plannedSectionCount: 1,
+          sectionPreviews: [
+            {
+              sectionId: 'section-1',
+              ordinal: 0,
+              attemptId: 'attempt-section-1',
+              fragmentHash: `sha256:${String(index + 5).repeat(64)}`,
+              rootNodeId: preparedPayload.payload.rootIds[0]!,
+              sectionComplete: true,
+            },
+          ],
           ...preparedPayload.payload,
           diagnostics: [],
         };
@@ -284,14 +299,60 @@ describe('descriptor-backed live draft vertical', () => {
               provenance: 'host',
               sections: [{ id: 'section-1', intent: 'One complete section' }],
             };
+            yield {
+              kind: 'model-message',
+              contentKind: 'assistant-text',
+              runId: 'run-1',
+              seq: 2,
+              itemId: 'run-1:attempt-section-1',
+              provenance: 'model',
+              messageId: 'attempt-section-1',
+              sectionId: 'section-1',
+              attemptId: 'attempt-section-1',
+              phase: 'delta',
+              text: 'Building the canvas progressively.',
+            };
+            yield {
+              kind: 'activity',
+              runId: 'run-1',
+              seq: 3,
+              itemId: 'run-1:activity:validation',
+              provenance: 'host',
+              activityId: 'validation',
+              phase: 'started',
+              label: 'Validating the draft',
+            };
             for (const [index, revision] of revisions.entries()) {
-              yield revision;
+              yield { ...revision, seq: index + 4 };
               await revisionContinues[index]!.promise;
             }
             yield {
+              kind: 'model-message',
+              contentKind: 'assistant-text',
+              runId: 'run-1',
+              seq: 7,
+              itemId: 'run-1:attempt-section-1',
+              provenance: 'model',
+              messageId: 'attempt-section-1',
+              sectionId: 'section-1',
+              attemptId: 'attempt-section-1',
+              phase: 'complete',
+              text: '',
+            };
+            yield {
+              kind: 'activity',
+              runId: 'run-1',
+              seq: 8,
+              itemId: 'run-1:activity:validation',
+              provenance: 'host',
+              activityId: 'validation',
+              phase: 'completed',
+              label: 'Validated the draft',
+            };
+            yield {
               kind: 'candidate-ready',
               runId: finalRevision.runId,
-              seq: 5,
+              seq: 9,
               itemId: 'run-1:terminal',
               provenance: 'host',
               candidateId: 'candidate-1',
@@ -320,7 +381,143 @@ describe('descriptor-backed live draft vertical', () => {
         focusBounds: () => {},
       });
 
-      expect(run.start('one section', 'gpt-5.6-terra')).toBe(true);
+      const prompt = 'one section';
+      const model = 'gpt-5.6-terra';
+      const conversationRepository = new InMemoryConversationRepository();
+      const agentRun = createAgentRunProjector();
+      let releaseConversation!: () => void;
+      const conversationMayComplete = new Promise<void>((resolve) => {
+        releaseConversation = resolve;
+      });
+      type PersistedConversation = Awaited<
+        ReturnType<InMemoryConversationRepository['read']>
+      >;
+      let publishPersistedAtProviderStart!: (
+        value: PersistedConversation,
+      ) => void;
+      const persistedAtProviderStart = new Promise<PersistedConversation>(
+        (resolve) => {
+          publishPersistedAtProviderStart = resolve;
+        },
+      );
+      const ids = ['turn-durable', 'message-user', 'message-assistant'];
+      const conversationApplication = createConversationApplication(
+        conversationRepository,
+        {
+          generateId: () => ids.shift() ?? 'unexpected-id',
+          now: () => 100,
+          runtime: {
+            async completeTurn(input) {
+              publishPersistedAtProviderStart(
+                await conversationRepository.read('conversation-integrated'),
+              );
+              const publish = input.onAgentRunEvent;
+              publish?.({
+                kind: 'run.opened',
+                runId: 'native-run-1',
+                rootNodeId: 'native-root',
+              });
+              publish?.({
+                kind: 'agent.discovered',
+                runId: 'native-run-1',
+                node: {
+                  id: 'native-root',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                },
+              });
+              publish?.({
+                kind: 'transcript.upserted',
+                runId: 'native-run-1',
+                nodeId: 'native-root',
+                turnId: input.turnId,
+                phase: 'final',
+                item: {
+                  kind: 'message',
+                  id: 'native-prompt-echo',
+                  role: 'user',
+                  content: input.text,
+                },
+              });
+              publish?.({
+                kind: 'transcript.upserted',
+                runId: 'native-run-1',
+                nodeId: 'native-root',
+                turnId: input.turnId,
+                phase: 'optimistic',
+                item: {
+                  kind: 'message',
+                  id: 'native-root-text',
+                  role: 'assistant',
+                  content: 'Delegating the canvas work.',
+                },
+              });
+              publish?.({
+                kind: 'agent.discovered',
+                runId: 'native-run-1',
+                node: {
+                  id: 'native-canvas-child',
+                  parentId: 'native-root',
+                  label: 'Canvas child',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: true },
+                },
+              });
+              await conversationMayComplete;
+              publish?.({
+                kind: 'node.status.changed',
+                runId: 'native-run-1',
+                nodeId: 'native-canvas-child',
+                status: 'completed',
+              });
+              publish?.({
+                kind: 'turn.terminal',
+                runId: 'native-run-1',
+                nodeId: 'native-canvas-child',
+                turnId: 'native-child-turn',
+                outcome: 'completed',
+              });
+              publish?.({
+                kind: 'turn.terminal',
+                runId: 'native-run-1',
+                nodeId: 'native-root',
+                turnId: input.turnId,
+                outcome: 'completed',
+              });
+              publish?.({
+                kind: 'run.terminal',
+                runId: 'native-run-1',
+                outcome: 'completed',
+              });
+              return {
+                kind: 'completed',
+                continuationReference: 'opaque-native-session',
+                parts: [
+                  {
+                    kind: 'text',
+                    phase: 'final',
+                    text: 'The canvas work is ready.',
+                  },
+                ],
+              };
+            },
+          },
+        },
+      );
+
+      const conversation = conversationApplication.submitPrompt(
+        {
+          conversationId: 'conversation-integrated',
+          workspaceId,
+          selectedModel: model,
+          text: prompt,
+        },
+        { onAgentRunEvent: (event) => agentRun.apply(event) },
+      );
+
+      expect(run.start(prompt, model)).toBe(true);
       const expectedProgressiveTuples = [
         [
           { family: 'Inter', weight: 400, italic: false },
@@ -354,6 +551,49 @@ describe('descriptor-backed live draft vertical', () => {
         revisionContinues[index]!.release();
       }
       await waitFor(() => run.getState().kind === 'ready');
+      expect((await persistedAtProviderStart)?.turns).toEqual([
+        expect.objectContaining({
+          id: 'turn-durable',
+          status: 'pending',
+          entries: [
+            expect.objectContaining({
+              kind: 'user-message',
+              id: 'message-user',
+              text: prompt,
+            }),
+          ],
+        }),
+      ]);
+      const nativeProjection = agentRun.getProjection();
+      expect(nativeProjection?.nodes['native-canvas-child']).toMatchObject({
+        parentId: 'native-root',
+        status: 'running',
+      });
+      expect(
+        nativeProjection?.nodes['native-root']?.transcriptTurnIdByItemId,
+      ).toEqual({
+        'native-prompt-echo': 'turn-durable',
+        'native-root-text': 'turn-durable',
+      });
+      const readyState = run.getState();
+      expect(readyState.kind).toBe('ready');
+      if (readyState.kind !== 'ready') return;
+      expect(readyState.timeline).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            itemId: 'run-1:attempt-section-1',
+            kind: 'message',
+            status: 'complete',
+            text: 'Building the canvas progressively.',
+          }),
+          expect.objectContaining({
+            itemId: 'run-1:activity:validation',
+            kind: 'activity',
+            status: 'complete',
+            text: 'Validated the draft',
+          }),
+        ]),
+      );
       // The resident registry remains mutable; Keep must consume the run's verified ownership
       // copy rather than a late alias to either physical Inter face.
       new Uint8Array(residentUpright)[0] ^= 0xff;
@@ -413,6 +653,37 @@ describe('descriptor-backed live draft vertical', () => {
         [400, 400, 400, 700],
         [400, 400, 700, 700],
       ]);
+
+      releaseConversation();
+      const durableConversation = await conversation;
+      expect(
+        durableConversation.turns.flatMap(({ entries }) => entries),
+      ).toEqual([
+        expect.objectContaining({
+          kind: 'user-message',
+          id: 'message-user',
+          text: prompt,
+        }),
+        expect.objectContaining({
+          kind: 'assistant-message',
+          id: 'message-assistant',
+          parts: [
+            {
+              kind: 'text',
+              phase: 'final',
+              text: 'The canvas work is ready.',
+            },
+          ],
+        }),
+      ]);
+      expect(
+        durableConversation.turns
+          .flatMap(({ entries }) => entries)
+          .filter(
+            (entry) => entry.kind === 'user-message' && entry.text === prompt,
+          ),
+      ).toHaveLength(1);
+      expect(agentRun.isRecursivelyTerminal()).toBe(true);
 
       run.finish();
       await waitFor(() => run.getState().kind === 'kept');

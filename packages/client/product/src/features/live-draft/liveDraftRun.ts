@@ -552,16 +552,15 @@ export function createLiveDraftRun(
   ): readonly DraftSectionPreviewAnchorV1[] => {
     const previews = revision.sectionPreviews;
     const plannedCount = revision.plannedSectionCount;
-    if (previews === undefined || plannedCount === undefined) return [];
+    const exactStrictCandidate =
+      previews.length === plannedCount &&
+      previews.every(({ sectionComplete }) => sectionComplete);
+    if (exactStrictCandidate) return [];
     if (plannedCount !== session.plannedSectionAnchors.size) {
       throw new LiveDraftRevisionProtocolError(
         'section-preview-identity-conflict',
       );
     }
-    const exactStrictCandidate =
-      previews.length === plannedCount &&
-      previews.every(({ sectionComplete }) => sectionComplete);
-    if (exactStrictCandidate) return [];
     return Object.freeze(
       previews.map((preview) => {
         const planned = session.plannedSectionAnchors.get(preview.sectionId);
@@ -886,8 +885,8 @@ export function createLiveDraftRun(
         safeCleanup(() => previous.preparedResources.dispose());
       }
     }
-    if (authoritativeFinal || owned.sectionPreviews === undefined) {
-      // Final authority and legacy revisions both own the full canvas; no speculative slots remain.
+    if (authoritativeFinal) {
+      // Final authority owns the full canvas; no speculative slots remain.
       clearSlots();
     } else {
       session.materializedSectionIds = new Set(
@@ -933,7 +932,7 @@ export function createLiveDraftRun(
     }
     const outcome = await projectRevision(session, event, slots);
     if (outcome === 'visible' && active === session) {
-      if (event.sectionPreviews !== undefined) publishDrafting(session, slots);
+      publishDrafting(session, slots);
       armTerminalDeadline(session, slots, planReceived);
     }
     return outcome;
@@ -956,7 +955,7 @@ export function createLiveDraftRun(
         : {}),
     });
     if (event.kind === 'candidate-revision') {
-      for (const preview of event.sectionPreviews ?? []) {
+      for (const preview of event.sectionPreviews) {
         session.metrics.recordIdentity({
           runId: event.runId,
           sectionId: preview.sectionId,
@@ -973,9 +972,7 @@ export function createLiveDraftRun(
     slots: readonly DraftSlotSpecV1[],
     planReceived: boolean,
   ): void => {
-    session.canvasLane.accept(
-      Object.freeze({ session, event, slots, planReceived }),
-    );
+    session.canvasLane.accept({ session, event, slots, planReceived });
   };
 
   const consume = async (
@@ -1027,9 +1024,7 @@ export function createLiveDraftRun(
             // otherwise watch a draft they cannot see.
             const bounds = slotColumnBounds(nodes);
             if (bounds !== null) dependencies.focusBounds(bounds);
-            session.textActivityLane.accept(
-              Object.freeze({ session, event, slots }),
-            );
+            session.textActivityLane.accept({ session, event, slots });
             armTerminalDeadline(session, slots, planReceived);
             break;
           }
@@ -1044,9 +1039,7 @@ export function createLiveDraftRun(
             if (next.every((slot, index) => slot === slots[index])) break;
             slots = next;
             project(session, slots);
-            session.textActivityLane.accept(
-              Object.freeze({ session, event, slots }),
-            );
+            session.textActivityLane.accept({ session, event, slots });
             armTerminalDeadline(session, slots, planReceived);
             break;
           }
@@ -1157,9 +1150,7 @@ export function createLiveDraftRun(
           case 'activity':
           case 'partial':
           case 'unsupported':
-            session.textActivityLane.accept(
-              Object.freeze({ session, event, slots }),
-            );
+            session.textActivityLane.accept({ session, event, slots });
             break;
           case 'model-output-ended':
             break;

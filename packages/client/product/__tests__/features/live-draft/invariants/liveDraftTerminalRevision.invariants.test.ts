@@ -123,6 +123,17 @@ function revision(number: number): CandidateRevisionV1 {
     baseRevision: number === 1 ? null : number - 1,
     sourceHash: `sha256:${String(number).repeat(64)}`,
     revisionDigest: prepared.revisionDigest,
+    plannedSectionCount: 1,
+    sectionPreviews: [
+      {
+        sectionId: 'section-1',
+        ordinal: 0,
+        attemptId: 'attempt-section-1',
+        fragmentHash: `sha256:${String(number).repeat(64)}`,
+        rootNodeId: 'draft:section-1',
+        sectionComplete: true,
+      },
+    ],
     ...prepared.payload,
     diagnostics: [],
   };

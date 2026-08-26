@@ -1,5 +1,8 @@
 import { useRef, useState } from 'react';
-import type { AgentModelSummary, AgentTranscriptItem } from '@repo/api-contracts';
+import type {
+  AgentModelSummary,
+  AgentTranscriptItem,
+} from '@repo/api-contracts';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { ArrowLeft } from '@repo/ui-kit/icons';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
@@ -15,11 +18,13 @@ export interface AiChatSpaceProps {
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
   onSubmitConversationPrompt(content: string): Promise<boolean> | boolean;
-  readonly agentRun?: Readonly<{
-    state: LiveAgentRunState;
-    reset(): void;
-    stop?(nodeId: string): boolean | Promise<boolean>;
-  }> | undefined;
+  readonly agentRun?:
+    | Readonly<{
+        state: LiveAgentRunState;
+        reset(): void;
+        stop?(nodeId: string): boolean | Promise<boolean>;
+      }>
+    | undefined;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
    * route answers 403 outside development, so a production surface that offered generation would be
@@ -31,6 +36,7 @@ export interface AiChatSpaceProps {
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
+    start(prompt: string, model: string): boolean;
     finish(): void;
     cancel(): void;
   }>;
@@ -42,10 +48,7 @@ function overlayNativeTranscript(
   durableMessages: AiTask['messages'],
   streamedTurnIdByItemId: Readonly<Record<string, string>>,
 ): readonly AgentTranscriptItem[] {
-  const durableRolesByTurnId = new Map<
-    string,
-    Set<'user' | 'assistant'>
-  >();
+  const durableRolesByTurnId = new Map<string, Set<'user' | 'assistant'>>();
   for (const message of durableMessages) {
     const roles =
       durableRolesByTurnId.get(message.turnId) ??
@@ -127,14 +130,24 @@ export function AiChatSpace({
   const handleSubmit = async (content: string) => {
     setSubmitting(true);
     setSubmissionError(null);
+    const startedDraft =
+      draft !== undefined &&
+      draft.state.kind !== 'drafting' &&
+      draft.state.kind !== 'ready'
+        ? draft.start(content, task.selectedModel)
+        : false;
     try {
       const accepted = await onSubmitConversationPrompt(content);
-      if (accepted === false) return;
+      if (accepted === false) {
+        if (startedDraft) draft?.cancel();
+        return;
+      }
       setValue('');
       requestAnimationFrame(() => {
         bottomRef.current?.scrollIntoView?.({ block: 'end' });
       });
     } catch (error) {
+      if (startedDraft) draft?.cancel();
       setSubmissionError(
         error instanceof Error
           ? error.message

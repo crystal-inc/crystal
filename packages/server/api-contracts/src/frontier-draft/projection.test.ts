@@ -15,6 +15,17 @@ function revision(revision: number, baseRevision: number | null) {
     baseRevision,
     sourceHash: DIGEST,
     revisionDigest: DIGEST,
+    plannedSectionCount: 1,
+    sectionPreviews: [
+      {
+        sectionId: 'hero',
+        ordinal: 0,
+        attemptId: 'attempt-hero-1',
+        fragmentHash: DIGEST,
+        rootNodeId: 'root-1',
+        sectionComplete: true,
+      },
+    ],
     rootIds: ['root-1'],
     operations: [],
     snapshot: {},
@@ -95,6 +106,16 @@ describe('frontier draft projection contract', () => {
     delete missingResources.resources
     expect(
       FrontierDraftProjectionEventSchema.safeParse(missingResources).success,
+    ).toBe(false)
+  })
+
+  it('requires canonical plan and attempt identity on every candidate revision', () => {
+    const missingPlanIdentity = revision(1, null) as Record<string, unknown>
+    delete missingPlanIdentity.plannedSectionCount
+    delete missingPlanIdentity.sectionPreviews
+
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(missingPlanIdentity).success,
     ).toBe(false)
   })
 
