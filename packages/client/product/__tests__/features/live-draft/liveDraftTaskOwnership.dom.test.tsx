@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -19,13 +19,16 @@ import { renderWithDoc } from '../../_test-utils';
 
 const specializedWorkApi = vi.hoisted(() => ({
   nextRequest: null as unknown,
-  observe: vi.fn(async () => (async function* () {
-    if (specializedWorkApi.nextRequest !== null) {
-      yield { kind: 'execute', request: specializedWorkApi.nextRequest };
-    }
-  })()),
+  observe: vi.fn(async () =>
+    (async function* () {
+      if (specializedWorkApi.nextRequest !== null) {
+        yield { kind: 'execute', request: specializedWorkApi.nextRequest };
+      }
+    })(),
+  ),
   settle: vi.fn(async () => false),
   acknowledge: vi.fn(async () => true),
+  status: vi.fn(async () => 'unknown' as const),
 }));
 
 vi.mock('@/shared/api/client', () => ({
@@ -263,7 +266,6 @@ describe('live draft task ownership', () => {
     expect(order).toEqual(['persisted', 'runtime']);
   });
 
-
   it('binds an admitted provider bridge draft to its conversation without transferring ownership on refusal', async () => {
     const generate = vi.fn(async function* (
       _prompt: string,
@@ -283,16 +285,19 @@ describe('live draft task ownership', () => {
     });
     const user = userEvent.setup();
     render(
-      <Harness
-        draftDependencies={{
-          ...dependencies,
-          gateway: { generate },
-          getCommitTarget: () => ({
-            doc: { id: 'workspace-1' },
-            page: { id: 'page-1' },
-          }) as never,
-        }}
-      />,
+      <StrictMode>
+        <Harness
+          draftDependencies={{
+            ...dependencies,
+            gateway: { generate },
+            getCommitTarget: () =>
+              ({
+                doc: { id: 'workspace-1' },
+                page: { id: 'page-1' },
+              }) as never,
+          }}
+        />
+      </StrictMode>,
     );
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
@@ -315,8 +320,9 @@ describe('live draft task ownership', () => {
     expect(screen.getByRole('button', { name: 'Cancel draft' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
     await waitFor(() =>
-      expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull(),
+      expect(
+        screen.queryByRole('region', { name: 'Draft progress' }),
+      ).toBeNull(),
     );
   });
-
 });
