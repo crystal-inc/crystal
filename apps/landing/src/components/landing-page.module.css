@@ -125,7 +125,7 @@
   opacity: 0.58;
 }
 
-.crystalLens [data-lens-layer='cyan'] {
+.crystalLens[data-agent-state='agent-active'] [data-lens-layer='cyan'] {
   inset: 5% 4% 0 22%;
   border-radius: 50%;
   background: linear-gradient(180deg, var(--spectrum), var(--signal));
@@ -134,7 +134,7 @@
   opacity: 0.72;
 }
 
-.crystalLens [data-lens-layer='violet'] {
+.crystalLens[data-agent-state='agent-active'] [data-lens-layer='violet'] {
   inset: 0 28% 8% 0;
   border-radius: 46%;
   background: linear-gradient(180deg, var(--signal), var(--spectrum));
@@ -188,7 +188,7 @@
   background: var(--paper);
 }
 
-.fragmentCanvas span:nth-child(2) {
+.fragmentCanvas [data-agent-state='agent-active'] {
   background: var(--spectrum);
 }
 

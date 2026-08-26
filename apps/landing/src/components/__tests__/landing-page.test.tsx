@@ -48,6 +48,20 @@ describe('LandingPage', () => {
     expect(container.querySelector('[data-visual="crystal-lens"]')).toBeTruthy();
   });
 
+  it('ties the optical field to the explicit selected-agent state', () => {
+    const { container } = render(<LandingPage />);
+    const hero = container.querySelector('[data-section="hero"]');
+    const lens = hero?.querySelector('[data-visual="crystal-lens"]');
+    const selectedFragment = hero?.querySelector(
+      '[data-fragment-cell="selected-agent"]',
+    );
+    const agentState = 'agent-active';
+
+    expect(hero?.getAttribute('data-agent-state')).toBe(agentState);
+    expect(lens?.getAttribute('data-agent-state')).toBe(agentState);
+    expect(selectedFragment?.getAttribute('data-agent-state')).toBe(agentState);
+  });
+
   it('exposes real navigation links with placeholder accessible names', () => {
     render(<LandingPage />);
 
