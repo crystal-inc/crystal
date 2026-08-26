@@ -24,7 +24,7 @@ describe('createAiFlowDemoRun', () => {
 
   it('starts one independent working presence and canvas session per subagent', async () => {
     const descriptors: AiFlowSubagentDescriptor[] = [];
-    const plays = new Map<string, ReturnType<typeof deferred>>();
+    const plays = new Map<string, ReturnType<typeof deferred<void>>>();
     const playbacks = new Map<string, AiFlowDemoCanvasPlayback>();
     const run = createAiFlowDemoRun({
       createCanvasSession: (descriptor) => {
@@ -89,13 +89,13 @@ describe('createAiFlowDemoRun', () => {
       expect.objectContaining({ subagentId: 'visual', cursor: null }),
     ]);
 
-    for (const play of plays.values()) play.resolve();
+    for (const play of plays.values()) play.resolve(undefined);
     await vi.runAllTimersAsync();
     expect(run.getState()).toEqual({ runningTaskIds: [], presences: [] });
   });
 
   it('retains only a failed subagent as stopped while its siblings complete', async () => {
-    const plays = new Map<string, ReturnType<typeof deferred>>();
+    const plays = new Map<string, ReturnType<typeof deferred<void>>>();
     const progressUpdates: (readonly AiFlowDemoAgent[])[] = [];
     const messages: AiFlowDemoMessage[] = [];
     const run = createAiFlowDemoRun({
@@ -112,8 +112,8 @@ describe('createAiFlowDemoRun', () => {
     run.start('task-1');
     await vi.advanceTimersByTimeAsync(4_800);
     plays.get('content')!.reject(new Error('content failed'));
-    plays.get('layout')!.resolve();
-    plays.get('visual')!.resolve();
+    plays.get('layout')!.resolve(undefined);
+    plays.get('visual')!.resolve(undefined);
     await vi.runAllTimersAsync();
 
     expect(run.getState()).toEqual({
@@ -143,7 +143,7 @@ describe('createAiFlowDemoRun', () => {
 
   it('cancels unfinished sessions, retains them as stopped, and replaces them on a new run', async () => {
     const disposes = vi.fn();
-    const plays = new Map<string, ReturnType<typeof deferred>>();
+    const plays = new Map<string, ReturnType<typeof deferred<void>>>();
     const run = createAiFlowDemoRun({
       createCanvasSession: ({ subagent }) => {
         const play = deferred();
@@ -156,7 +156,7 @@ describe('createAiFlowDemoRun', () => {
 
     run.start('task-1');
     await vi.advanceTimersByTimeAsync(4_800);
-    plays.get('layout')!.resolve();
+    plays.get('layout')!.resolve(undefined);
     await vi.runAllTimersAsync();
     run.cancel('task-1');
     expect(run.getState()).toEqual({
