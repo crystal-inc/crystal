@@ -1,14 +1,21 @@
 import type { JSX } from 'react';
 
+export type CrystalLensState = 'agent-active';
+
 type CrystalLensProps = {
   className?: string;
+  state: CrystalLensState;
 };
 
-export function CrystalLens({ className }: CrystalLensProps): JSX.Element {
+export function CrystalLens({
+  className,
+  state,
+}: CrystalLensProps): JSX.Element {
   return (
     <div
       aria-hidden="true"
       className={className}
+      data-agent-state={state}
       data-visual="crystal-lens"
     >
       <span data-lens-layer="core" />
