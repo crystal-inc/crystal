@@ -120,7 +120,11 @@ describe('ProductApp editor route composition', () => {
 
     expect(cluster?.style.marginLeft).toBe('112px');
     expect(pill?.classList.contains('h-[32px]')).toBe(true);
-    expect(pill?.classList.contains('rounded-[12px]')).toBe(true);
+    expect(pill?.classList.contains('min-w-[112px]')).toBe(true);
+    expect(pill?.classList.contains('rounded-[10px]')).toBe(true);
+    expect(name.classList.contains('rounded-[10px]')).toBe(true);
+    expect(name.classList.contains('w-full')).toBe(true);
+    expect(name.classList.contains('justify-center')).toBe(true);
     expect(pill?.style.backgroundColor).toBe('rgb(217, 226, 238)');
     expect(pill?.style.boxShadow).toBe(
       'var(--app-work-surface-inset-shadow)',
@@ -168,9 +172,12 @@ describe('ProductApp editor route composition', () => {
       name: 'Workspace name',
     });
     expect(field.parentElement?.classList.contains('h-[32px]')).toBe(true);
-    expect(field.parentElement?.classList.contains('rounded-[12px]')).toBe(
+    expect(field.parentElement?.classList.contains('rounded-[10px]')).toBe(
       true,
     );
+    expect(field.classList.contains('min-w-[112px]')).toBe(true);
+    expect(field.classList.contains('rounded-[10px]')).toBe(true);
+    expect(field.classList.contains('text-center')).toBe(true);
     expect(field.classList.contains('h-full')).toBe(true);
     expect(field.classList.contains('text-label')).toBe(true);
     expect(field.classList.contains('bg-transparent')).toBe(true);

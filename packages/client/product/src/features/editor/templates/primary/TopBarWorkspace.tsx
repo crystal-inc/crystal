@@ -15,12 +15,12 @@ import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
  *  fallback all occupy this one surface so the identity never changes shape
  *  when its content state changes. */
 const WORKSPACE_PILL_CLASS_NAME =
-  'ml-2 flex h-[32px] w-fit min-w-0 max-w-52 items-center rounded-[12px] text-foreground';
+  'ml-2 flex h-[32px] w-fit min-w-[112px] max-w-52 items-center rounded-[10px] text-foreground';
 
 /** Shared box inside the capsule, so the editable and read-only presentations
  *  keep the same type and inset as one replaces the other. */
 const NAME_SLOT =
-  'flex h-full min-w-0 max-w-full items-center truncate rounded-[12px] px-3 text-label font-medium leading-[1.25]';
+  'flex h-full w-full min-w-0 max-w-full items-center justify-center truncate rounded-[10px] px-3 text-label font-medium leading-[1.25]';
 
 /** Left cluster of the canvas titlebar: the workspace name (inline-renameable).
  *  With no work-space open it reserves the native window controls. When a
@@ -90,7 +90,7 @@ function EditableWorkspaceName({
         NAME_SLOT,
         'text-foreground-secondary transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
       )}
-      inputClassName='h-full min-w-[72px] max-w-full appearance-none rounded-[12px] border-0 bg-transparent px-3 text-label font-medium leading-[1.25] text-foreground outline-none [field-sizing:content]'
+      inputClassName='h-full min-w-[112px] max-w-full appearance-none rounded-[10px] border-0 bg-transparent px-3 text-center text-label font-medium leading-[1.25] text-foreground outline-none [field-sizing:content]'
     />
   );
 }
