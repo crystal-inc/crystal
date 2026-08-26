@@ -96,7 +96,7 @@ export function PageTab({
           onContextMenu={onContextMenu}
           onDoubleClick={onStartRename}
           className={cn(
-            'flex w-full min-w-0 items-center text-label font-[375] leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
+            'flex w-full min-w-0 items-center text-label font-[420] leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
             // The label stops short of the delete control rather than sliding
             // under it, so a long name ellipsises where the X begins.
             deletable ? 'pl-4 pr-7' : 'px-4',
@@ -222,7 +222,7 @@ function PageTabNameInput({
            field being edited has the caret and its own selection saying so,
            and a ring around the tab it lives in reads as a second border. */
         className={cn(
-          'h-full w-full min-w-0 appearance-none border-0 bg-transparent px-4 text-label font-[375] leading-[1.25] outline-none',
+          'h-full w-full min-w-0 appearance-none border-0 bg-transparent px-4 text-label font-[420] leading-[1.25] outline-none',
           connected
             ? 'rounded-t-[10px] rounded-b-none'
             : PAGE_TAB_RADIUS_CLASS_NAME,
