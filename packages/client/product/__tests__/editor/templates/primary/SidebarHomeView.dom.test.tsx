@@ -356,12 +356,10 @@ describe('SidebarHomeView', () => {
     // The list wrapper matches Tasks' `px-1`, while the disclosure column and
     // depth-specific padding remain the tree's own concern.
     expect(firstRoot.style.paddingLeft).toBe(`${layerRowIndent(0)}px`);
-    // The row LEADS with its disclosure column, rendered whether or not this
-    // row has an arrow to put in it — that reservation is what keeps a leaf's
-    // icon in the same column as a frame's. So the icon is no longer the first
-    // child; it is the one after the slot.
-    expect(firstRoot.firstElementChild).not.toBeNull();
-    expect(firstRoot.querySelector('svg')).not.toBeNull();
+    // This fixture's root is a leaf, so it leads directly with its type icon
+    // rather than spending another column on an absent disclosure arrow.
+    expect(firstRoot.children).toHaveLength(2);
+    expect(firstRoot.firstElementChild?.querySelector('svg')).not.toBeNull();
   });
 
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {

@@ -162,43 +162,24 @@ export function LayersRow({
           : null),
       }}
     >
-      {/* The disclosure column, drawn by EVERY row at every depth — a row that
-       *  has no arrow reserves the arrow's width instead of collapsing it.
-       *
-       *  A frame and a rectangle side by side are siblings, and only one of
-       *  them draws an arrow; without the reservation the rectangle's icon
-       *  slides into the space the arrow would have taken and two rows at one
-       *  depth start their icons in different columns.
-       *
-       *  It is one slot whose CONTENT is the arrow when there is one, rather
-       *  than an arrow or a spacer chosen per row: two elements sized to match
-       *  are two statements of one width, and they drift.
-       *
-       *  Whether an arrow is drawn follows `hasChildren` — the projection's
-       *  count of the row's children — not the node's type. An EMPTY frame
-       *  draws none, so the reservation has to be keyed on the same fact or
-       *  the empty frame would be the one row out of column. The toggle
-       *  handlers ride the arrow, not the slot: a leaf's reserved width is
-       *  inert and a click there selects the row like any other part of it. */}
-      <span
-        className='flex items-center justify-center w-3.5 h-3.5 shrink-0'
-        {...(hasChildren
-          ? {
-              onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
-              onClick: (e: React.MouseEvent) => {
-                e.stopPropagation();
-                toggleCollapse(key);
-              },
-            }
-          : null)}
-      >
-        {hasChildren ? (
+      {/* Disclosure space belongs only to rows that can disclose children.
+       * A leaf leads directly with its type icon instead of carrying an inert
+       * arrow column that makes it look more indented than flat menu rows. */}
+      {hasChildren ? (
+        <span
+          className='flex items-center justify-center w-3.5 h-3.5 shrink-0'
+          onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+          onClick={(e: React.MouseEvent) => {
+            e.stopPropagation();
+            toggleCollapse(key);
+          }}
+        >
           <ChevronDown
             size={9}
             className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
           />
-        ) : null}
-      </span>
+        </span>
+      ) : null}
       {(() => {
         const { icon: Icon, props: iconProps } = getNodeIcon(node);
         return (
