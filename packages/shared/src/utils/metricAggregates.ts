@@ -20,11 +20,11 @@ export function accumulateMetricDuration(
   durationMs: number,
 ): MetricDurationAggregate {
   const value = finiteMetricValue(durationMs);
-  return Object.freeze({
+  return {
     count: (current?.count ?? 0) + 1,
     totalDurationMs: (current?.totalDurationMs ?? 0) + value,
     maxDurationMs: metricHighWaterMark(current?.maxDurationMs ?? 0, value),
-  });
+  };
 }
 
 export function metricRatePerSecond(count: number, elapsedMs: number): number {

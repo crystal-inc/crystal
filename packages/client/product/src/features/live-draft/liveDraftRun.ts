@@ -348,7 +348,7 @@ export function createLiveDraftRun(
   };
 
   const schedulingFor = (session: Session): LiveDraftSchedulingStateV1 =>
-    Object.freeze({
+    ({
       textActivity: session.textActivityLane.inspect(),
       canvas: session.canvasLane.inspect(),
     });
