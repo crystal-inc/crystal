@@ -3,11 +3,11 @@ import type {
   AgentAvailabilityDiagnostic,
   AgentModelSummary,
 } from '@repo/api-contracts';
+import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
 import type { ConversationAgentRun } from '@/features/editor/ai-chat/useConversationAgentRuns';
-import type { CanvasWorkExecutor } from '@/features/live-draft/canvasWorkClient';
 
 const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] =
   [];
@@ -48,7 +48,10 @@ interface WorkSpacePanelControls {
   readonly agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
   toggle(): void;
   readonly conversationPersistence?: EditorConversationPersistence;
-  readonly canvasWorkExecutor?: CanvasWorkExecutor;
+  readonly connectSpecializedWorkScope?: (
+    opened: SpecializedWorkScopeOpenedEvent,
+    signal: AbortSignal,
+  ) => Promise<void>;
 }
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);
@@ -59,12 +62,12 @@ export function useWorkSpaceValue({
   availableModels,
   agentAvailabilityDiagnostics = EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS,
   conversationPersistence,
-  canvasWorkExecutor,
+  connectSpecializedWorkScope,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const chatTasks = useAiChatTasks({
     availableModels,
     conversationPersistence,
-    canvasWorkExecutor,
+    connectSpecializedWorkScope,
   });
   const [view, setView] = useState<WorkSpaceView>(() =>
     chatTasks.initialSelectedTaskId

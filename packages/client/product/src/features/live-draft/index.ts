@@ -57,8 +57,4 @@ export {
 } from './draftRunTimeline';
 export { resolveDraftPage } from './resolveDraftPage';
 export { slotColumnPlacement } from './slotPlacement';
-export {
-  useLiveDraft,
-  type LiveDraftStartRequestV1,
-  type StartLiveDraftWorkflowV1,
-} from './useLiveDraft';
+export { useLiveDraft } from './useLiveDraft';

@@ -7,17 +7,11 @@ import {
   type LiveDraftStateV1,
 } from './liveDraftRun';
 import { createCanvasWorkHost } from './canvasWorkHost';
-import type { CanvasWorkExecutor } from './canvasWorkClient';
-
-export interface LiveDraftStartRequestV1 {
-  readonly taskId: string;
-  readonly prompt: string;
-  readonly model: string;
-}
-
-export type StartLiveDraftWorkflowV1 = (
-  request: LiveDraftStartRequestV1,
-) => boolean;
+import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
+import {
+  runSpecializedWorkClient,
+  type SpecializedWorkExecutor,
+} from './specializedWorkClient';
 
 /**
  * React binding over `createLiveDraftRun`.
@@ -37,12 +31,13 @@ export type StartLiveDraftWorkflowV1 = (
  */
 export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   stateFor(taskId: string | null): LiveDraftStateV1;
-  canStart(taskId: string | null): boolean;
-  start: StartLiveDraftWorkflowV1;
   finish: () => void;
   cancel: () => void;
   cancelOwnedBy: (taskId: string) => void;
-  canvasWorkExecutor: CanvasWorkExecutor;
+  connectSpecializedWorkScope: (
+    opened: SpecializedWorkScopeOpenedEvent,
+    signal: AbortSignal,
+  ) => Promise<void>;
   reset: () => Promise<void>;
 }> {
   const [run] = useState<LiveDraftRunV1>(() =>
@@ -55,14 +50,14 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
         const target = dependencies.getCommitTarget();
         return (
           target?.doc.id === scope.workspaceId &&
-          target.page.id === scope.canvasTargetId
+          target.page.id === scope.target.canvasTargetId
         );
       },
     }),
   );
   const [ownerTaskId, setOwnerTaskId] = useState<string | null>(null);
   const ownerTaskIdRef = useRef<string | null>(null);
-  const [canvasWorkExecutor] = useState<CanvasWorkExecutor>(() => ({
+  const [specializedWorkExecutor] = useState<SpecializedWorkExecutor>(() => ({
     execute(request, signal) {
       const result = canvasWorkHost.invoke(request, signal);
       if (canvasWorkHost.ownsInvocation(request.invocationId)) {
@@ -80,6 +75,11 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
     run.getState,
     run.getState,
   );
+  const connectSpecializedWorkScope = useCallback(
+    (opened: SpecializedWorkScopeOpenedEvent, signal: AbortSignal) =>
+      runSpecializedWorkClient(opened, specializedWorkExecutor, signal),
+    [specializedWorkExecutor],
+  );
 
   // The run holds an in-flight stream and an overlay projection; both are external to React and
   // both must be released when the surface goes away.
@@ -88,26 +88,10 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
     run.dispose();
   });
 
-  const start = useCallback(
-    ({ taskId, prompt, model }: LiveDraftStartRequestV1) => {
-      if (!run.start(prompt, model)) return false;
-      ownerTaskIdRef.current = taskId;
-      setOwnerTaskId(taskId);
-      return true;
-    },
-    [run],
-  );
   const stateFor = useCallback(
     (taskId: string | null): LiveDraftStateV1 =>
       ownerTaskId === taskId ? runState : ({ kind: 'idle' } as const),
     [ownerTaskId, runState],
-  );
-  const canStart = useCallback(
-    (taskId: string | null) =>
-      taskId !== null &&
-      runState.kind !== 'drafting' &&
-      runState.kind !== 'ready',
-    [runState.kind],
   );
   const finish = useCallback(() => run.finish(), [run]);
   const cancel = useCallback(() => run.cancel(), [run]);
@@ -128,12 +112,10 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
 
   return {
     stateFor,
-    canStart,
-    start,
     finish,
     cancel,
     cancelOwnedBy,
-    canvasWorkExecutor,
+    connectSpecializedWorkScope,
     reset,
   };
 }

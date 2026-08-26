@@ -245,7 +245,7 @@ function PrimaryEditorBody({
     availableModels,
     agentAvailabilityDiagnostics,
     conversationPersistence: persistedConversations,
-    canvasWorkExecutor: liveDraft.canvasWorkExecutor,
+    connectSpecializedWorkScope: liveDraft.connectSpecializedWorkScope,
   });
   const activeView = workSpace.view;
   const activeTask =

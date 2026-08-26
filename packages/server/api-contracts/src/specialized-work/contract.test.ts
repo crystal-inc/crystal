@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CanvasWorkExecutionRequestSchema,
-  CanvasWorkExecutorEventSchema,
-  CanvasWorkInvocationRequestSchema,
-  CanvasWorkTerminalResultSchema,
+  SpecializedWorkExecutionRequestSchema,
+  SpecializedWorkExecutorEventSchema,
+  SpecializedWorkInvocationRequestSchema,
+  SpecializedWorkTerminalResultSchema,
 } from './contract';
 
-describe('canvas work public request and terminal contract', () => {
-  it('accepts the one real V1 work kind without provider or ownership identities', () => {
+describe('specialized work public request and terminal contract', () => {
+  it('keeps generic ownership outside the sole V1 canvas-generation payload', () => {
     expect(
-      CanvasWorkInvocationRequestSchema.parse({
+      SpecializedWorkInvocationRequestSchema.parse({
         invocationId: 'invocation-1',
         kind: 'canvas-generation',
         prompt: 'Design a launch page',
@@ -29,7 +29,7 @@ describe('canvas work public request and terminal contract', () => {
       { model: 'child-selected-model' },
     ]) {
       expect(
-        CanvasWorkInvocationRequestSchema.safeParse({
+        SpecializedWorkInvocationRequestSchema.safeParse({
           invocationId: 'invocation-1',
           kind: 'canvas-generation',
           prompt: 'Design a launch page',
@@ -39,7 +39,7 @@ describe('canvas work public request and terminal contract', () => {
     }
 
     expect(
-      CanvasWorkExecutionRequestSchema.parse({
+      SpecializedWorkExecutionRequestSchema.parse({
         invocationId: 'invocation-1',
         kind: 'canvas-generation',
         prompt: 'Design a launch page',
@@ -47,8 +47,8 @@ describe('canvas work public request and terminal contract', () => {
         scope: {
           conversationId: 'conversation-1',
           workspaceId: 'workspace-1',
-          canvasTargetId: 'page-1',
           rootRunId: 'run-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
         },
       }),
     ).toEqual({
@@ -59,15 +59,15 @@ describe('canvas work public request and terminal contract', () => {
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
         rootRunId: 'run-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
       },
     });
   });
 
   it('carries only dispatch and correlated forced-terminal executor controls', () => {
     expect(
-      CanvasWorkExecutorEventSchema.parse({
+      SpecializedWorkExecutorEventSchema.parse({
         kind: 'terminate',
         invocationId: 'invocation-1',
         terminal: 'timed-out',
@@ -78,7 +78,7 @@ describe('canvas work public request and terminal contract', () => {
       terminal: 'timed-out',
     });
     expect(
-      CanvasWorkExecutorEventSchema.safeParse({
+      SpecializedWorkExecutorEventSchema.safeParse({
         kind: 'terminate',
         invocationId: 'invocation-1',
         terminal: 'candidate-ready',
@@ -107,6 +107,24 @@ describe('canvas work public request and terminal contract', () => {
       reason: 'active-conflict',
     },
   ])('accepts the explicit $kind result', (result) => {
-    expect(CanvasWorkTerminalResultSchema.parse(result)).toEqual(result);
+    expect(SpecializedWorkTerminalResultSchema.parse(result)).toEqual(result);
+  });
+
+  it('bounds every retained candidate proof field', () => {
+    for (const field of ['runId', 'candidateId', 'revisionDigest'] as const) {
+      expect(
+        SpecializedWorkTerminalResultSchema.safeParse({
+          kind: 'candidate-ready',
+          invocationId: 'invocation-1',
+          candidate: {
+            runId: 'run-1',
+            candidateId: 'candidate-1',
+            revision: 1,
+            revisionDigest: 'digest-1',
+            [field]: 'x'.repeat(513),
+          },
+        }).success,
+      ).toBe(false);
+    }
   });
 });

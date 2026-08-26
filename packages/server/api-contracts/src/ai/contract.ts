@@ -1,6 +1,6 @@
 import { eventIterator, oc } from '@orpc/contract'
 import { z } from 'zod'
-import { CanvasWorkScopeOpenedEventSchema } from '../canvas-work/contract'
+import { SpecializedWorkScopeOpenedEventSchema } from '../specialized-work/contract'
 
 export const AgentModelSummarySchema = z
   .object({
@@ -208,7 +208,7 @@ export type CompleteConversationTurnResult = z.infer<
 
 export const ConversationTurnEventSchema = z.union([
   AgentRunEventSchema,
-  CanvasWorkScopeOpenedEventSchema,
+  SpecializedWorkScopeOpenedEventSchema,
   CompleteConversationTurnResultSchema,
 ])
 
