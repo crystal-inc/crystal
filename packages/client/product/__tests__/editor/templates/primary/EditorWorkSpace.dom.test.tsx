@@ -49,6 +49,17 @@ const liveDraft = vi.hoisted(() => ({
   finish: vi.fn(),
   cancel: vi.fn(),
 }));
+const aiFlowCanvasSetup = vi.hoisted(() => ({ fail: false }));
+
+vi.mock('@/features/editor/ai-chat/aiFlowDemoCanvas', () => ({
+  createAiFlowDemoCanvasSession: () => {
+    if (aiFlowCanvasSetup.fail) throw new Error('setup failed');
+    return {
+      play: () => new Promise<void>(() => undefined),
+      dispose: () => undefined,
+    };
+  },
+}));
 
 vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
@@ -222,6 +233,7 @@ afterEach(() => {
     activePageId: 'page-1',
   };
   sceneRootIds.current = [];
+  aiFlowCanvasSetup.fail = false;
 });
 
 describe('editor work space', () => {
@@ -246,6 +258,32 @@ describe('editor work space', () => {
         'Stopped. Changes already added to the canvas were kept.',
       ),
     ).toBeTruthy();
+  });
+
+  it('saves a fresh /ai-flow task before reporting a canvas setup failure', async () => {
+    const user = userEvent.setup();
+    aiFlowCanvasSetup.fail = true;
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      '/ai-flow{Enter}',
+    );
+
+    const transcript =
+      screen.getByRole('log', { name: 'Conversation' }).textContent ?? '';
+    const failureCopy =
+      'The test flow stopped because the canvas could not be updated.';
+    expect(transcript).toContain('/ai-flow');
+    expect(transcript).toContain(failureCopy);
+    expect(transcript.indexOf('/ai-flow')).toBeLessThan(
+      transcript.indexOf(failureCopy),
+    );
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .value,
+    ).toBe('');
   });
 
   it('shows only a contextual close control while Tokens or AI is open', async () => {

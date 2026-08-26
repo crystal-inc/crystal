@@ -161,6 +161,7 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
   let state: AiFlowDemoState = EMPTY_STATE;
   let nextMessageId = 1;
   const activeTaskRuns = new Map<string, ActiveTaskRun>();
+  const startingTaskIds = new Set<string>();
   const stoppedPresences = new Map<string, readonly AiFlowSubagentPresence[]>();
   const listeners = new Set<() => void>();
 
@@ -312,44 +313,53 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
     }
   };
 
-  const start = (taskId: string): boolean => {
-    if (activeTaskRuns.has(taskId)) return false;
-    const controller = new AbortController();
-    const subagents = new Map<AiFlowSubagentDescriptor['id'], ActiveSubagent>();
+  const start = (taskId: string, onAccepted?: () => void): boolean => {
+    if (activeTaskRuns.has(taskId) || startingTaskIds.has(taskId)) return false;
+    startingTaskIds.add(taskId);
     try {
-      for (const descriptor of SUBAGENTS) {
-        const canvas = dependencies.createCanvasSession({
-          taskId,
-          subagent: descriptor,
+      onAccepted?.();
+      const controller = new AbortController();
+      const subagents = new Map<
+        AiFlowSubagentDescriptor['id'],
+        ActiveSubagent
+      >();
+      try {
+        for (const descriptor of SUBAGENTS) {
+          const canvas = dependencies.createCanvasSession({
+            taskId,
+            subagent: descriptor,
+          });
+          subagents.set(descriptor.id, {
+            descriptor,
+            canvas,
+            cursor: null,
+            outcome: 'working',
+          });
+        }
+      } catch {
+        for (const subagent of subagents.values()) subagent.canvas.dispose();
+        dependencies.postMessage(taskId, {
+          id: `ai-flow-message-${nextMessageId++}`,
+          content:
+            'The test flow stopped because the canvas could not be updated.',
         });
-        subagents.set(descriptor.id, {
-          descriptor,
-          canvas,
-          cursor: null,
-          outcome: 'working',
-        });
+        return true;
       }
-    } catch {
-      for (const subagent of subagents.values()) subagent.canvas.dispose();
-      dependencies.postMessage(taskId, {
-        id: `ai-flow-message-${nextMessageId++}`,
-        content:
-          'The test flow stopped because the canvas could not be updated.',
-      });
-      return false;
-    }
 
-    stoppedPresences.delete(taskId);
-    const run: ActiveTaskRun = {
-      taskId,
-      controller,
-      subagents,
-      activityMessageId: null,
-    };
-    activeTaskRuns.set(taskId, run);
-    publishState();
-    void execute(run);
-    return true;
+      stoppedPresences.delete(taskId);
+      const run: ActiveTaskRun = {
+        taskId,
+        controller,
+        subagents,
+        activityMessageId: null,
+      };
+      activeTaskRuns.set(taskId, run);
+      publishState();
+      void execute(run);
+      return true;
+    } finally {
+      startingTaskIds.delete(taskId);
+    }
   };
 
   const cancel = (taskId: string): void => {

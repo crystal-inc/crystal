@@ -92,6 +92,36 @@ describe('createAiFlowDemoCanvasSession', () => {
     for (const session of sessions) session.dispose();
   });
 
+  it('publishes the exact pointer phase sequence for each create and resize gesture', async () => {
+    const phaseChanges: string[] = [];
+    const session = createAiFlowDemoCanvasSession(descriptors[0], {
+      pause: async () => undefined,
+      runMotion: async ({ from, to, onFrame }) => {
+        onFrame(from, 0);
+        onFrame(to, 1);
+      },
+    });
+
+    await session.play({
+      signal: new AbortController().signal,
+      publishCursor: ({ phase }) => {
+        if (phaseChanges.at(-1) !== phase) phaseChanges.push(phase);
+      },
+    });
+
+    expect(phaseChanges).toEqual([
+      'moving',
+      'pressed',
+      'dragging',
+      'released',
+      'moving',
+      'pressed',
+      'dragging',
+      'released',
+    ]);
+    session.dispose();
+  });
+
   it('restarts a subagent gesture after returning to its page', async () => {
     let motionCall = 0;
     const session = createAiFlowDemoCanvasSession(descriptors[0], {

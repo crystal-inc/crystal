@@ -141,7 +141,10 @@ describe('AiChatSpace', () => {
   it('runs the local /ai-flow command without starting a Frontier draft', async () => {
     const user = userEvent.setup();
     const startDraft = vi.fn(() => true);
-    const startDemo = vi.fn(() => true);
+    const startDemo = vi.fn((onAccepted: () => void) => {
+      onAccepted();
+      return true;
+    });
     const onRecordPrompt = vi.fn();
     render(
       <AiChatSpace
@@ -167,6 +170,34 @@ describe('AiChatSpace', () => {
     expect(startDemo).toHaveBeenCalledOnce();
     expect(startDraft).not.toHaveBeenCalled();
     expect(onRecordPrompt).toHaveBeenCalledWith('/ai-flow', []);
+  });
+
+  it('keeps a duplicate /ai-flow command intact when the runtime rejects a stale-looking active run', async () => {
+    const user = userEvent.setup();
+    const startDemo = vi.fn((_onAccepted: () => void) => false);
+    const onRecordPrompt = vi.fn();
+    const requestFrame = vi
+      .spyOn(window, 'requestAnimationFrame')
+      .mockImplementation(() => 1);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={onRecordPrompt}
+        demo={{ running: false, start: startDemo, cancel: vi.fn() }}
+      />,
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+
+    await user.type(input, '/ai-flow{Enter}');
+
+    expect(startDemo).toHaveBeenCalledOnce();
+    expect(onRecordPrompt).not.toHaveBeenCalled();
+    expect(input.value).toBe('/ai-flow');
+    expect(requestFrame).not.toHaveBeenCalled();
   });
 
   it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {

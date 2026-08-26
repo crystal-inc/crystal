@@ -474,8 +474,11 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                           aiFlowDemo.state.runningTaskIds.includes(
                                             visibleChatTask.id,
                                           ),
-                                        start: () =>
-                                          aiFlowDemo.start(visibleChatTask.id),
+                                        start: (onAccepted) =>
+                                          aiFlowDemo.start(
+                                            visibleChatTask.id,
+                                            onAccepted,
+                                          ),
                                         cancel: () =>
                                           aiFlowDemo.cancel(visibleChatTask.id),
                                       }
