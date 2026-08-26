@@ -4,11 +4,14 @@ import type { AiChatAgentActivity } from '@/features/ai-agent/domain/aiTask';
 import {
   createAiFlowDemoRun,
   type AiFlowDemoCanvasSession,
+  type AiFlowDemoCanvasSessionDescriptor,
   type AiFlowDemoMessage,
 } from './aiFlowDemoRun';
 
 interface UseAiFlowDemoOptions {
-  createCanvasSession(taskId: string): AiFlowDemoCanvasSession;
+  createCanvasSession(
+    descriptor: AiFlowDemoCanvasSessionDescriptor,
+  ): AiFlowDemoCanvasSession;
   postMessage(taskId: string, message: AiFlowDemoMessage): void;
   updateAgentActivity(
     taskId: string,

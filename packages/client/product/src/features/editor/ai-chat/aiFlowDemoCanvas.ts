@@ -20,6 +20,7 @@ import type {
   AiFlowCursorPoint,
   AiFlowDemoCanvasPlayback,
   AiFlowDemoCanvasSession,
+  AiFlowDemoCanvasSessionDescriptor,
 } from './aiFlowDemoRun';
 
 const CARD_WIDTH = 280;
@@ -28,16 +29,23 @@ const PROVISIONAL_WIDTH = 240;
 const PROVISIONAL_HEIGHT = 150;
 const CARD_GAP = 32;
 
-const CARDS = Object.freeze([
-  Object.freeze({
-    name: 'AI Flow — Structure',
-    color: Object.freeze({ r: 0.15, g: 0.36, b: 0.95, a: 1 }),
-  }),
-  Object.freeze({
+const SUBAGENT_CARDS = {
+  layout: {
+    index: 0,
+    name: 'AI Flow — Layout',
+    color: { r: 0.18, g: 0.42, b: 1, a: 1 },
+  },
+  content: {
+    index: 1,
+    name: 'AI Flow — Content',
+    color: { r: 0.55, g: 0.36, b: 0.96, a: 1 },
+  },
+  visual: {
+    index: 2,
     name: 'AI Flow — Visual',
-    color: Object.freeze({ r: 0.11, g: 0.12, b: 0.14, a: 1 }),
-  }),
-]);
+    color: { r: 0.98, g: 0.45, b: 0.09, a: 1 },
+  },
+} as const;
 
 type RunMotion = (input: AiFlowMotionInput) => Promise<void>;
 
@@ -105,17 +113,13 @@ function waitForPage(pageId: string, signal: AbortSignal): Promise<void> {
 }
 
 export function createAiFlowDemoCanvasSession(
-  taskId: string,
+  descriptor: AiFlowDemoCanvasSessionDescriptor,
   options: AiFlowDemoCanvasOptions = {},
 ): AiFlowDemoCanvasSession {
   const graph = requireGraph();
   const doc = getCurrentDoc();
   const pageId = doc
-    ? resolveScenePageId(
-        doc,
-        graph,
-        useActivePageStore.getState().activePageId,
-      )
+    ? resolveScenePageId(doc, graph, useActivePageStore.getState().activePageId)
     : undefined;
   if (!pageId) throw new Error('AI flow requires an active canvas page');
 
@@ -124,14 +128,17 @@ export function createAiFlowDemoCanvasSession(
   const centerX = (visible.x + visible.width / 2 - viewport.x) / viewport.scale;
   const centerY =
     (visible.y + visible.height / 2 - viewport.y) / viewport.scale;
-  const firstX = centerX - (CARD_WIDTH * 2 + CARD_GAP) / 2;
+  const firstX = centerX - (CARD_WIDTH * 3 + CARD_GAP * 2) / 2;
   const top = centerY - CARD_HEIGHT / 2;
-  const owner = Symbol(`ai-flow-${taskId}`);
+  const card = SUBAGENT_CARDS[descriptor.subagent.id];
+  const owner = Symbol(
+    `ai-flow-${descriptor.taskId}-${descriptor.subagent.id}`,
+  );
   const scenes = new Set<LocalScene>();
   const motion = options.runMotion ?? runAiFlowMotion;
   const wait = options.pause ?? pause;
   let cursorPoint: AiFlowCursorPoint = Object.freeze({
-    x: firstX - 48,
+    x: firstX + card.index * (CARD_WIDTH + CARD_GAP) - 48,
     y: top - 36,
   });
   let disposed = false;
@@ -202,13 +209,10 @@ export function createAiFlowDemoCanvasSession(
   };
 
   const createCard = async (
-    batch: 1 | 2,
     playback: AiFlowDemoCanvasPlayback,
   ): Promise<BaseNode> => {
-    const index = batch - 1;
-    const card = CARDS[index];
     const start = Object.freeze({
-      x: firstX + index * (CARD_WIDTH + CARD_GAP),
+      x: firstX + card.index * (CARD_WIDTH + CARD_GAP),
       y: top,
     });
     const provisionalEnd = Object.freeze({
@@ -364,12 +368,9 @@ export function createAiFlowDemoCanvasSession(
   };
 
   return Object.freeze({
-    async playBatch(
-      batch: 1 | 2,
-      playback: AiFlowDemoCanvasPlayback,
-    ): Promise<void> {
+    async play(playback: AiFlowDemoCanvasPlayback): Promise<void> {
       assertRunning(playback.signal);
-      const node = await createCard(batch, playback);
+      const node = await createCard(playback);
       await resizeCard(node, playback);
     },
     dispose(): void {

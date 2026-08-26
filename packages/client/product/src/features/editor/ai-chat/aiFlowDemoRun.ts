@@ -13,11 +13,7 @@ export interface AiFlowCursorPoint {
   readonly y: number;
 }
 
-export type AiFlowCursorPhase =
-  | 'moving'
-  | 'pressed'
-  | 'dragging'
-  | 'released';
+export type AiFlowCursorPhase = 'moving' | 'pressed' | 'dragging' | 'released';
 
 export interface AiFlowCursorFrame {
   readonly point: AiFlowCursorPoint;
@@ -25,14 +21,26 @@ export interface AiFlowCursorFrame {
   readonly visible: boolean;
 }
 
-export interface AiFlowTaskPresence {
-  readonly taskId: string;
+export type AiFlowSubagentStatus = 'working' | 'stopped';
+
+export interface AiFlowSubagentDescriptor {
+  readonly id: 'layout' | 'content' | 'visual';
+  readonly label: string;
   readonly color: string;
+}
+
+export interface AiFlowSubagentPresence {
+  readonly taskId: string;
+  readonly subagentId: AiFlowSubagentDescriptor['id'];
+  readonly label: string;
+  readonly color: string;
+  readonly status: AiFlowSubagentStatus;
   readonly cursor: AiFlowCursorFrame | null;
 }
 
 export interface AiFlowDemoState {
-  readonly runs: readonly AiFlowTaskPresence[];
+  readonly presences: readonly AiFlowSubagentPresence[];
+  readonly runningTaskIds: readonly string[];
 }
 
 export interface AiFlowDemoCanvasPlayback {
@@ -40,16 +48,20 @@ export interface AiFlowDemoCanvasPlayback {
   publishCursor(frame: AiFlowCursorFrame): void;
 }
 
+export interface AiFlowDemoCanvasSessionDescriptor {
+  readonly taskId: string;
+  readonly subagent: AiFlowSubagentDescriptor;
+}
+
 export interface AiFlowDemoCanvasSession {
-  playBatch(
-    batch: 1 | 2,
-    playback: AiFlowDemoCanvasPlayback,
-  ): Promise<void>;
+  play(playback: AiFlowDemoCanvasPlayback): Promise<void>;
   dispose(): void;
 }
 
 interface AiFlowDemoDependencies {
-  createCanvasSession(taskId: string): AiFlowDemoCanvasSession;
+  createCanvasSession(
+    descriptor: AiFlowDemoCanvasSessionDescriptor,
+  ): AiFlowDemoCanvasSession;
   postMessage(taskId: string, message: AiFlowDemoMessage): void;
   updateAgentActivity(
     taskId: string,
@@ -58,29 +70,34 @@ interface AiFlowDemoDependencies {
   ): void;
 }
 
-interface ActiveRun {
-  readonly taskId: string;
-  readonly color: string;
-  readonly controller: AbortController;
+type SubagentOutcome = AiFlowSubagentStatus | 'done';
+
+interface ActiveSubagent {
+  readonly descriptor: AiFlowSubagentDescriptor;
   readonly canvas: AiFlowDemoCanvasSession;
   cursor: AiFlowCursorFrame | null;
-  activityMessageId: string | null;
-  activityVisible: boolean;
+  outcome: SubagentOutcome;
 }
 
-const EMPTY_STATE: AiFlowDemoState = Object.freeze({ runs: Object.freeze([]) });
-const TASK_COLORS = Object.freeze([
-  '#ef4444',
-  '#2563eb',
-  '#16a34a',
-  '#9333ea',
-  '#ea580c',
-  '#0891b2',
-]);
-const INITIAL_AGENTS: readonly AiFlowDemoAgent[] = Object.freeze([
-  Object.freeze({ id: 'layout', label: 'Layout agent', status: 'working' }),
-  Object.freeze({ id: 'content', label: 'Content agent', status: 'working' }),
-  Object.freeze({ id: 'visual', label: 'Visual agent', status: 'working' }),
+interface ActiveTaskRun {
+  readonly taskId: string;
+  readonly controller: AbortController;
+  readonly subagents: ReadonlyMap<
+    AiFlowSubagentDescriptor['id'],
+    ActiveSubagent
+  >;
+  activityMessageId: string | null;
+}
+
+const EMPTY_STATE: AiFlowDemoState = Object.freeze({
+  runningTaskIds: Object.freeze([]),
+  presences: Object.freeze([]),
+});
+
+const SUBAGENTS: readonly AiFlowSubagentDescriptor[] = Object.freeze([
+  Object.freeze({ id: 'layout', label: 'Layout agent', color: '#2F6BFF' }),
+  Object.freeze({ id: 'content', label: 'Content agent', color: '#8B5CF6' }),
+  Object.freeze({ id: 'visual', label: 'Visual agent', color: '#F97316' }),
 ]);
 
 class AiFlowDemoAbortError extends Error {
@@ -113,45 +130,65 @@ function freezeCursor(frame: AiFlowCursorFrame): AiFlowCursorFrame {
   });
 }
 
+function agentsFor(run: ActiveTaskRun): readonly AiFlowDemoAgent[] {
+  return Object.freeze(
+    SUBAGENTS.map((descriptor) => {
+      const subagent = run.subagents.get(descriptor.id)!;
+      return Object.freeze({
+        id: descriptor.id,
+        label: descriptor.label,
+        status: subagent.outcome,
+      });
+    }),
+  );
+}
+
+function presenceFor(
+  taskId: string,
+  subagent: ActiveSubagent,
+): AiFlowSubagentPresence {
+  return Object.freeze({
+    taskId,
+    subagentId: subagent.descriptor.id,
+    label: subagent.descriptor.label,
+    color: subagent.descriptor.color,
+    status: subagent.outcome === 'stopped' ? 'stopped' : 'working',
+    cursor: subagent.cursor,
+  });
+}
+
 export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
   let state: AiFlowDemoState = EMPTY_STATE;
   let nextMessageId = 1;
-  const activeRuns = new Map<string, ActiveRun>();
-  const assignedColors = new Map<string, string>();
+  const activeTaskRuns = new Map<string, ActiveTaskRun>();
+  const stoppedPresences = new Map<string, readonly AiFlowSubagentPresence[]>();
   const listeners = new Set<() => void>();
 
+  const isCurrent = (run: ActiveTaskRun): boolean =>
+    activeTaskRuns.get(run.taskId) === run;
+
   const publishState = () => {
+    const retainedStoppedPresences = [...stoppedPresences.values()].flat();
+    const activeNonDoneSubagentPresences = [...activeTaskRuns.values()].flatMap(
+      (run) =>
+        SUBAGENTS.flatMap((descriptor) => {
+          const subagent = run.subagents.get(descriptor.id)!;
+          return subagent.outcome === 'done'
+            ? []
+            : [presenceFor(run.taskId, subagent)];
+        }),
+    );
     state = Object.freeze({
-      runs: Object.freeze(
-        [...activeRuns.values()].map((run) =>
-          Object.freeze({
-            taskId: run.taskId,
-            color: run.color,
-            cursor: run.cursor,
-          }),
-        ),
-      ),
+      runningTaskIds: Object.freeze([...activeTaskRuns.keys()]),
+      presences: Object.freeze([
+        ...retainedStoppedPresences,
+        ...activeNonDoneSubagentPresences,
+      ]),
     });
     for (const listener of listeners) listener();
   };
 
-  const assignColor = (taskId: string): string => {
-    const used = new Set(
-      [...activeRuns.values()].map((candidate) => candidate.color),
-    );
-    const remembered = assignedColors.get(taskId);
-    if (remembered && !used.has(remembered)) return remembered;
-    const color =
-      TASK_COLORS.find((candidate) => !used.has(candidate)) ??
-      TASK_COLORS[activeRuns.size % TASK_COLORS.length]!;
-    assignedColors.set(taskId, color);
-    return color;
-  };
-
-  const isCurrent = (run: ActiveRun): boolean =>
-    activeRuns.get(run.taskId) === run;
-
-  const postText = (run: ActiveRun, content: string) => {
+  const postText = (run: ActiveTaskRun, content: string) => {
     if (!isCurrent(run)) return;
     dependencies.postMessage(run.taskId, {
       id: `ai-flow-message-${nextMessageId++}`,
@@ -159,24 +196,76 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
     });
   };
 
-  const publishCursor = (run: ActiveRun, frame: AiFlowCursorFrame) => {
-    if (!isCurrent(run) || run.controller.signal.aborted) return;
-    run.cursor = freezeCursor(frame);
+  const updateActivity = (run: ActiveTaskRun) => {
+    if (!isCurrent(run) || !run.activityMessageId) return;
+    dependencies.updateAgentActivity(
+      run.taskId,
+      run.activityMessageId,
+      agentsFor(run),
+    );
+  };
+
+  const publishCursor = (
+    run: ActiveTaskRun,
+    subagent: ActiveSubagent,
+    frame: AiFlowCursorFrame,
+  ) => {
+    if (
+      !isCurrent(run) ||
+      run.controller.signal.aborted ||
+      subagent.outcome !== 'working'
+    )
+      return;
+    subagent.cursor = freezeCursor(frame);
     publishState();
   };
 
-  const release = (run: ActiveRun): boolean => {
+  const release = (run: ActiveTaskRun, retainStopped: boolean): boolean => {
     if (!isCurrent(run)) return false;
-    activeRuns.delete(run.taskId);
-    try {
-      run.canvas.dispose();
-    } finally {
-      publishState();
+    activeTaskRuns.delete(run.taskId);
+    if (retainStopped) {
+      const retained = SUBAGENTS.flatMap((descriptor) => {
+        const subagent = run.subagents.get(descriptor.id)!;
+        return subagent.outcome === 'stopped'
+          ? [presenceFor(run.taskId, subagent)]
+          : [];
+      });
+      if (retained.length > 0) stoppedPresences.set(run.taskId, retained);
     }
+    for (const subagent of run.subagents.values()) subagent.canvas.dispose();
+    publishState();
     return true;
   };
 
-  const execute = async (run: ActiveRun): Promise<void> => {
+  const playSubagent = async (
+    run: ActiveTaskRun,
+    subagent: ActiveSubagent,
+  ): Promise<void> => {
+    try {
+      await subagent.canvas.play({
+        signal: run.controller.signal,
+        publishCursor: (frame) => publishCursor(run, subagent, frame),
+      });
+      if (!isCurrent(run) || run.controller.signal.aborted) return;
+      subagent.outcome = 'done';
+      subagent.cursor = null;
+      updateActivity(run);
+      publishState();
+    } catch (error) {
+      if (
+        run.controller.signal.aborted ||
+        error instanceof AiFlowDemoAbortError ||
+        !isCurrent(run)
+      )
+        return;
+      subagent.outcome = 'stopped';
+      subagent.cursor = null;
+      updateActivity(run);
+      publishState();
+    }
+  };
+
+  const execute = async (run: ActiveTaskRun): Promise<void> => {
     const { signal } = run.controller;
     try {
       await wait(700, signal);
@@ -192,52 +281,26 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
       dependencies.postMessage(run.taskId, {
         id: activityMessageId,
         content: '',
-        activity: {
-          kind: 'agent-progress',
-          agents: INITIAL_AGENTS,
-        },
+        activity: { kind: 'agent-progress', agents: agentsFor(run) },
       });
-      run.activityVisible = true;
 
       await wait(1_800, signal);
-      await run.canvas.playBatch(1, {
-        signal,
-        publishCursor: (frame) => publishCursor(run, frame),
-      });
-      if (!isCurrent(run) || signal.aborted) return;
-      dependencies.updateAgentActivity(
-        run.taskId,
-        activityMessageId,
-        INITIAL_AGENTS.map((agent) =>
-          agent.id === 'layout'
-            ? { ...agent, status: 'done' as const }
-            : agent,
+      await Promise.all(
+        SUBAGENTS.map((descriptor) =>
+          playSubagent(run, run.subagents.get(descriptor.id)!),
         ),
       );
-
-      await wait(1_200, signal);
+      if (!isCurrent(run) || signal.aborted) return;
+      const hasStopped = SUBAGENTS.some(
+        (descriptor) => run.subagents.get(descriptor.id)!.outcome === 'stopped',
+      );
       postText(
         run,
-        'The first section is on the canvas. I’m tightening the remaining details.',
+        hasStopped
+          ? 'The test flow finished with some changes that could not be added to the canvas.'
+          : 'Done — the test flow added the design to your canvas.',
       );
-      await wait(1_400, signal);
-      await run.canvas.playBatch(2, {
-        signal,
-        publishCursor: (frame) => publishCursor(run, frame),
-      });
-      if (!isCurrent(run) || signal.aborted) return;
-      dependencies.updateAgentActivity(
-        run.taskId,
-        activityMessageId,
-        INITIAL_AGENTS.map((agent) => ({
-          ...agent,
-          status: 'done' as const,
-        })),
-      );
-
-      await wait(1_200, signal);
-      postText(run, 'Done — the test flow added the design to your canvas.');
-      release(run);
+      release(run, true);
     } catch (error) {
       if (signal.aborted || error instanceof AiFlowDemoAbortError) return;
       if (!isCurrent(run)) return;
@@ -245,42 +308,62 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
         run,
         'The test flow stopped because the canvas could not be updated.',
       );
-      release(run);
+      release(run, true);
     }
   };
 
   const start = (taskId: string): boolean => {
-    if (activeRuns.has(taskId)) return false;
-    const run: ActiveRun = {
+    if (activeTaskRuns.has(taskId)) return false;
+    const controller = new AbortController();
+    const subagents = new Map<AiFlowSubagentDescriptor['id'], ActiveSubagent>();
+    try {
+      for (const descriptor of SUBAGENTS) {
+        const canvas = dependencies.createCanvasSession({
+          taskId,
+          subagent: descriptor,
+        });
+        subagents.set(descriptor.id, {
+          descriptor,
+          canvas,
+          cursor: null,
+          outcome: 'working',
+        });
+      }
+    } catch {
+      for (const subagent of subagents.values()) subagent.canvas.dispose();
+      dependencies.postMessage(taskId, {
+        id: `ai-flow-message-${nextMessageId++}`,
+        content:
+          'The test flow stopped because the canvas could not be updated.',
+      });
+      return false;
+    }
+
+    stoppedPresences.delete(taskId);
+    const run: ActiveTaskRun = {
       taskId,
-      color: assignColor(taskId),
-      controller: new AbortController(),
-      canvas: dependencies.createCanvasSession(taskId),
-      cursor: null,
+      controller,
+      subagents,
       activityMessageId: null,
-      activityVisible: false,
     };
-    activeRuns.set(taskId, run);
+    activeTaskRuns.set(taskId, run);
     publishState();
     void execute(run);
     return true;
   };
 
   const cancel = (taskId: string): void => {
-    const run = activeRuns.get(taskId);
+    const run = activeTaskRuns.get(taskId);
     if (!run) return;
-    if (run.activityVisible && run.activityMessageId) {
-      dependencies.updateAgentActivity(
-        taskId,
-        run.activityMessageId,
-        INITIAL_AGENTS.map((agent) => ({
-          ...agent,
-          status: 'stopped' as const,
-        })),
-      );
+    for (const subagent of run.subagents.values()) {
+      if (subagent.outcome === 'working') {
+        subagent.outcome = 'stopped';
+        subagent.cursor = null;
+      }
     }
+    updateActivity(run);
     run.controller.abort();
-    if (!release(run)) return;
+    if (!release(run, true)) return;
     dependencies.postMessage(taskId, {
       id: `ai-flow-message-${nextMessageId++}`,
       content: 'Stopped. Changes already added to the canvas were kept.',
@@ -288,10 +371,12 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
   };
 
   const dispose = (): void => {
-    for (const run of [...activeRuns.values()]) {
+    for (const run of [...activeTaskRuns.values()]) {
       run.controller.abort();
-      release(run);
+      release(run, false);
     }
+    stoppedPresences.clear();
+    publishState();
     listeners.clear();
   };
 
