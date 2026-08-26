@@ -38,7 +38,7 @@ export function createDraftRunIngress(): DraftRunIngressV1 {
   let runId: string | null = null;
   let lastSeq = 0;
 
-  return Object.freeze({
+  return {
     accept(event: DraftRunEventV1): 'accepted' | 'rejected' {
       if (runId === null) runId = event.runId;
       else if (event.runId !== runId) {
@@ -52,7 +52,7 @@ export function createDraftRunIngress(): DraftRunIngressV1 {
       lastSeq = event.seq;
       return 'accepted';
     },
-  });
+  };
 }
 
 function replaceItem(
