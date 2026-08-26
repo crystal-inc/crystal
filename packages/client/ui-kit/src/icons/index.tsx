@@ -52,6 +52,7 @@ import {
   Minus as IconoirMinus,
   MoreHoriz as IconoirMoreHoriz,
   NavArrowDown as IconoirNavArrowDown,
+  NavArrowLeft as IconoirNavArrowLeft,
   NavArrowRight as IconoirNavArrowRight,
   NumberedListLeft as IconoirNumberedListLeft,
   Page as IconoirPage,
@@ -192,6 +193,7 @@ export const Braces = createIcon(IconoirCodeBrackets, 'Braces');
 export const ChatAdd = createIcon(IconoirPlusCircle, 'ChatAdd');
 export const Check = createIcon(IconoirCheck, 'Check');
 export const ChevronDown = createIcon(IconoirNavArrowDown, 'ChevronDown');
+export const ChevronLeft = createIcon(IconoirNavArrowLeft, 'ChevronLeft');
 export const ChevronRight = createIcon(IconoirNavArrowRight, 'ChevronRight');
 export const Circle = createIcon(IconoirCircle, 'Circle');
 export const CircleDashed = createIcon(IconoirCircle, 'CircleDashed', {

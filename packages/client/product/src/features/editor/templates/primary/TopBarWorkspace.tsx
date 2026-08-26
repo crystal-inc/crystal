@@ -1,4 +1,4 @@
-import { ArrowLeft, Folder } from '@repo/ui-kit/icons';
+import { ChevronLeft, Folder } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import {
   useWorkspaceName,
@@ -51,7 +51,7 @@ export function TopBarWorkspace({
         className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
         onClick={() => navigate({ screen: 'agent' })}
       >
-        <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
+        <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
       <div className={WORKSPACE_IDENTITY_CLASS_NAME}>
         <Folder

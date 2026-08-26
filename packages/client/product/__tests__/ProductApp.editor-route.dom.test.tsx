@@ -158,6 +158,9 @@ describe('ProductApp editor route composition', () => {
 
     expect(cluster?.style.marginLeft).toBe('112px');
     expect(cluster?.firstElementChild).toBe(back);
+    expect(back.querySelector('path')?.getAttribute('d')).toBe(
+      'M15 6L9 12L15 18',
+    );
     expect(pill?.classList.contains('ml-2')).toBe(true);
     expect(pill?.querySelector('[role="button"]')).toBeTruthy();
   });
