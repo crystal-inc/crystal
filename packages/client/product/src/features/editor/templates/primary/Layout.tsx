@@ -221,7 +221,13 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
       : null;
   const visibleChatTask = activeTask ?? pendingTask;
   const aiFlowDemo = useAiFlowDemo({
-    createCanvasSession: createAiFlowDemoCanvasSession,
+    createCanvasSession: () => {
+      const session = createAiFlowDemoCanvasSession();
+      return {
+        playBatch: (batch) => session.addBatch(batch),
+        dispose: () => undefined,
+      };
+    },
     postMessage: workSpace.recordAssistantMessage,
     updateAgentActivity: workSpace.updateAgentActivity,
   });
@@ -469,12 +475,14 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                                 import.meta.env.DEV
                                   ? {
                                       running:
-                                        aiFlowDemo.state.kind === 'running' &&
-                                        aiFlowDemo.state.taskId ===
-                                          visibleChatTask.id,
+                                        aiFlowDemo.state.runs.some(
+                                          (run) =>
+                                            run.taskId === visibleChatTask.id,
+                                        ),
                                       start: () =>
                                         aiFlowDemo.start(visibleChatTask.id),
-                                      cancel: aiFlowDemo.cancel,
+                                      cancel: () =>
+                                        aiFlowDemo.cancel(visibleChatTask.id),
                                     }
                                   : undefined
                               }
