@@ -5,6 +5,10 @@ import type { WorkspaceCatalog, WorkspaceSummary } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
+  DEFAULT_CANVAS_PREFERENCES,
+  useCanvasPreferencesStore,
+} from '@/features/editor/core/stores/canvasPreferences';
+import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
@@ -85,6 +89,9 @@ function renderWithCatalog() {
 
 afterEach(() => {
   cleanup();
+  useCanvasPreferencesStore.setState({
+    background: DEFAULT_CANVAS_PREFERENCES.background,
+  });
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
 });
@@ -101,7 +108,10 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
-  it('presents the workspace name on the same surface as a page pill', async () => {
+  it('presents the workspace name on the current canvas surface', async () => {
+    useCanvasPreferencesStore.setState({
+      background: { pattern: 'plain', color: '#d9e2ee' },
+    });
     renderWithCatalog();
 
     const name = await screen.findByText('Landing page');
@@ -111,14 +121,13 @@ describe('ProductApp editor route composition', () => {
     expect(cluster?.style.marginLeft).toBe('112px');
     expect(pill?.classList.contains('h-[32px]')).toBe(true);
     expect(pill?.classList.contains('rounded-[12px]')).toBe(true);
+    expect(pill?.style.backgroundColor).toBe('rgb(217, 226, 238)');
+    expect(pill?.style.boxShadow).toBe(
+      'var(--app-work-surface-inset-shadow)',
+    );
     expect(
       pill?.classList.contains('bg-[var(--page-tab-active-bg)]'),
-    ).toBe(true);
-    expect(
-      pill?.classList.contains(
-        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
-      ),
-    ).toBe(true);
+    ).toBe(false);
     expect(pill?.classList.contains('bg-[var(--page-group-bg)]')).toBe(false);
     expect(name.classList.contains('text-label')).toBe(true);
     expect(pill?.querySelector('svg')).toBeNull();

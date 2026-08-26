@@ -5,19 +5,17 @@ import {
   useWorkspaceNameAvailability,
   type WorkspaceNameAvailability,
 } from '@/features/editor/core/hooks';
+import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
-import { PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME } from './page-tabs/styles';
 import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
-/** Page-tab-style workspace capsule. The name, its editor, and the catalog
+/** Canvas-surface workspace capsule. The name, its editor, and the catalog
  *  fallback all occupy this one surface so the identity never changes shape
  *  when its content state changes. */
-const WORKSPACE_PILL_CLASS_NAME = cn(
-  'ml-2 flex h-[32px] w-fit min-w-0 max-w-52 items-center rounded-[12px]',
-  PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME,
-);
+const WORKSPACE_PILL_CLASS_NAME =
+  'ml-2 flex h-[32px] w-fit min-w-0 max-w-52 items-center rounded-[12px] text-foreground';
 
 /** Shared box inside the capsule, so the editable and read-only presentations
  *  keep the same type and inset as one replaces the other. */
@@ -35,6 +33,7 @@ export function TopBarWorkspace({
 }) {
   const { route, navigate } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
+  const { background: canvasBackground } = useCanvasPreferences();
   // The name lives in the workspace catalog, which the editor does NOT wait
   // for — the document opens from its own database. Splitting the two
   // presentations here is also what keeps `useWorkspaceName` mounted only where
@@ -56,7 +55,13 @@ export function TopBarWorkspace({
       >
         <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
-      <div className={WORKSPACE_PILL_CLASS_NAME}>
+      <div
+        className={WORKSPACE_PILL_CLASS_NAME}
+        style={{
+          backgroundColor: canvasBackground.color,
+          boxShadow: 'var(--app-work-surface-inset-shadow)',
+        }}
+      >
         {availability === 'ready' ? (
           <EditableWorkspaceName
             key={`topbar-workspace-${workspaceId ?? 'none'}`}
