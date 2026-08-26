@@ -210,7 +210,7 @@ export function AiChatSpace({
           <div
             role='status'
             aria-label='Agent diagnostics'
-            className='mb-2 space-y-1 rounded-md bg-app-control-hover px-3 py-2 text-title text-foreground-secondary'
+            className='mb-2 max-h-40 space-y-1 overflow-y-auto rounded-md bg-app-control-hover px-3 py-2 text-title text-foreground-secondary'
           >
             {projection.diagnostics.map((diagnostic, index) => (
               <p key={`${diagnostic.code}:${index}`}>{diagnostic.message}</p>
