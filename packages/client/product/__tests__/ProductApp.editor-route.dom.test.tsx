@@ -101,7 +101,7 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
-  it('presents the workspace name as a page-group-style pill', async () => {
+  it('presents the workspace name on the same surface as a page pill', async () => {
     renderWithCatalog();
 
     const name = await screen.findByText('Landing page');
@@ -111,7 +111,15 @@ describe('ProductApp editor route composition', () => {
     expect(cluster?.style.marginLeft).toBe('112px');
     expect(pill?.classList.contains('h-[32px]')).toBe(true);
     expect(pill?.classList.contains('rounded-[12px]')).toBe(true);
-    expect(pill?.classList.contains('bg-[var(--page-group-bg)]')).toBe(true);
+    expect(
+      pill?.classList.contains('bg-[var(--page-tab-active-bg)]'),
+    ).toBe(true);
+    expect(
+      pill?.classList.contains(
+        'shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]',
+      ),
+    ).toBe(true);
+    expect(pill?.classList.contains('bg-[var(--page-group-bg)]')).toBe(false);
     expect(name.classList.contains('text-label')).toBe(true);
     expect(pill?.querySelector('svg')).toBeNull();
   });
