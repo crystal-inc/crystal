@@ -70,19 +70,19 @@
 
   /* UI text scale — 5 consolidated tiers, the SINGLE source for chrome font
      sizes. Tailwind v4 turns each `--text-*` into a `text-<name>` utility, so
-     labels stay equal by using the token, NEVER a bespoke `text-[11px]`.
-       caption       (10) ← 8, 9, 10          secondary / meta
-       label         (11) ← 11                 field labels + body (default)
-       section-label (12) ← 12, text-xs        section headers
-       menu-item     (13) ← navigation rows
-       title         (14) ← 13, 14 (text-sm), 16   titles / buttons / emphasis
+     labels stay equal by using the token, NEVER a bespoke pixel value.
+       caption       (12) secondary / meta
+       label         (13) field labels + body (default)
+       section-label (13) section headers
+       menu-item     (14) navigation rows
+       title         (14) titles / buttons / emphasis
      Display tiers for the rare big text — also tokenised so no loose value ever
      leaks back in:
        display    (24) ← 22, 24 (text-2xl)
        display-lg (64) ← hero empty-state */
-  --text-caption: 10px;
-  --text-label: 11px;
-  --text-section-label: 12px;
+  --text-caption: 12px;
+  --text-label: 13px;
+  --text-section-label: 13px;
   --text-menu-item: 14px;
   --text-title: 14px;
   --text-display: 24px;
@@ -120,6 +120,7 @@
 @layer base {
   body {
     font-family: var(--font-sans);
+    font-weight: 445;
   }
 
   /* Canvas app: never scroll or rubber-band the PAGE. Harmless on desktop
