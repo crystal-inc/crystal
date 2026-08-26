@@ -43,19 +43,19 @@ describe('UI typography', () => {
     expect(families.at(-1)).toBe('sans-serif');
   });
 
-  it('uses the Codex-sized 12–14 px scale for app chrome', () => {
+  it('uses the compact 11–14 px scale for app chrome', () => {
     expect([
       tokenValue('--text-caption'),
       tokenValue('--text-label'),
       tokenValue('--text-section-label'),
       tokenValue('--text-menu-item'),
       tokenValue('--text-title'),
-    ]).toEqual(['12px', '13px', '13px', '14px', '14px']);
+    ]).toEqual(['11px', '12px', '12px', '14px', '14px']);
   });
 
-  it('uses the Codex-like base font weight', () => {
+  it('uses the lighter base font weight', () => {
     expect(styles).toMatch(
-      /body\s*\{[^}]*font-family:\s*var\(--font-sans\);[^}]*font-weight:\s*445;/s,
+      /body\s*\{[^}]*font-family:\s*var\(--font-sans\);[^}]*font-weight:\s*375;/s,
     );
   });
 
