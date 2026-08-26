@@ -122,7 +122,8 @@ describe('ProductApp editor route composition', () => {
     expect(name.classList.contains('justify-center')).toBe(false);
     expect(name.classList.contains('text-foreground')).toBe(true);
     expect(name.classList.contains('text-[#5f5f5f]')).toBe(false);
-    expect(name.classList.contains('font-[375]')).toBe(true);
+    expect(name.classList.contains('font-medium')).toBe(true);
+    expect(name.classList.contains('font-[375]')).toBe(false);
     expect(name.classList.contains('text-label')).toBe(true);
     expect(pill?.firstElementChild).toBe(name);
     const switchIcon = pill?.lastElementChild;
@@ -186,7 +187,8 @@ describe('ProductApp editor route composition', () => {
     expect(field.classList.contains('text-label')).toBe(true);
     expect(field.classList.contains('text-foreground')).toBe(true);
     expect(field.classList.contains('text-[#5f5f5f]')).toBe(false);
-    expect(field.classList.contains('font-[375]')).toBe(true);
+    expect(field.classList.contains('font-medium')).toBe(true);
+    expect(field.classList.contains('font-[375]')).toBe(false);
     expect(field.classList.contains('bg-transparent')).toBe(true);
     await user.clear(field);
     await user.type(field, 'Renamed{Enter}');
