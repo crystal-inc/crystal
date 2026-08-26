@@ -200,6 +200,15 @@ function PersistedHarness({
           .map((task) => String(task.conversationNotices?.length ?? 0))
           .join(',')}
       </output>
+      <output aria-label='Persisted notices'>
+        {value.tasks
+          .map((task) =>
+            (task.conversationNotices ?? [])
+              .map((notice) => notice.message)
+              .join('|'),
+          )
+          .join(',')}
+      </output>
       <output aria-label='Persisted task ids'>
         {value.tasks.map((task) => task.id).join(',')}
       </output>
@@ -732,6 +741,78 @@ describe('useWorkSpaceValue', () => {
       );
     });
     releaseRuntime();
+  });
+
+  it('keeps a locally owned pending turn live while persisted history catches up', async () => {
+    const user = userEvent.setup();
+    const conversation: Conversation = {
+      version: 1,
+      id: 'conversation-live',
+      workspaceId: 'workspace-1',
+      title: 'Live conversation',
+      selectedModel: 'claude-sonnet',
+      createdAt: 1,
+      lastActivityAt: 2,
+      lifecycle: 'active',
+      continuationReference: 'exact-reference',
+      turns: [],
+    };
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
+    });
+    let releaseRuntime!: () => void;
+    const runtimePending = new Promise<void>((resolve) => {
+      releaseRuntime = resolve;
+    });
+    const application = createConversationApplication(
+      new InMemoryConversationRepository([conversation]),
+      {
+        now: () => 200,
+        generateId: () => crypto.randomUUID(),
+        runtime: {
+          async completeTurn() {
+            runtimeStarted();
+            await runtimePending;
+            return {
+              kind: 'completed',
+              continuationReference: 'exact-reference',
+              parts: [
+                { kind: 'text', phase: 'final', text: 'Completed response' },
+              ],
+            };
+          },
+        },
+      },
+    );
+    await renderWithDoc(
+      <RemountingPersistedHarness
+        application={application}
+        conversation={conversation}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Complete text prompt' }),
+    );
+    await started;
+    await waitFor(() =>
+      expect(screen.getByLabelText('Persisted notices').textContent).not.toBe(
+        '',
+      ),
+    );
+    const noticeWhileRunning = screen.getByLabelText(
+      'Persisted notices',
+    ).textContent;
+
+    releaseRuntime();
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText('Persisted latest message').textContent,
+      ).toBe('Completed response'),
+    );
+    expect(noticeWhileRunning).toBe('The agent is working on this turn');
+    expect(screen.getByLabelText('Persisted notices').textContent).toBe('');
   });
 
   it('orders deletion after pending first-prompt persistence so the chat cannot resurface', async () => {
