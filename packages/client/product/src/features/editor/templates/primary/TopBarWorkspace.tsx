@@ -18,7 +18,7 @@ const WORKSPACE_IDENTITY_CLASS_NAME =
 
 /** Shared name slot, so editable and read-only states keep the same metrics. */
 const NAME_SLOT =
-  'flex h-full min-w-0 max-w-40 items-center truncate rounded-[8px] text-label font-[375] leading-[1.25] text-[#5f5f5f]';
+  'flex h-full min-w-0 max-w-40 items-center truncate rounded-[8px] text-label font-[375] leading-[1.25] text-foreground';
 
 /** Left cluster of the canvas titlebar: the workspace name (inline-renameable).
  *  With no work-space open it reserves the native window controls. When a
@@ -58,7 +58,7 @@ export function TopBarWorkspace({
           aria-hidden='true'
           size={14}
           strokeWidth={1.5}
-          className='pointer-events-none shrink-0 text-[#5f5f5f]'
+          className='pointer-events-none shrink-0 text-foreground'
         />
         {availability === 'ready' ? (
           <EditableWorkspaceName
@@ -93,7 +93,7 @@ function EditableWorkspaceName({
         NAME_SLOT,
         'transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
       )}
-      inputClassName='h-full min-w-[72px] max-w-40 appearance-none rounded-[8px] border-0 bg-transparent p-0 text-label font-[375] leading-[1.25] text-[#5f5f5f] outline-none [field-sizing:content]'
+      inputClassName='h-full min-w-[72px] max-w-40 appearance-none rounded-[8px] border-0 bg-transparent p-0 text-label font-[375] leading-[1.25] text-foreground outline-none [field-sizing:content]'
     />
   );
 }

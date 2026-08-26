@@ -130,7 +130,8 @@ describe('ProductApp editor route composition', () => {
     expect(name.classList.contains('rounded-[8px]')).toBe(true);
     expect(name.classList.contains('w-full')).toBe(false);
     expect(name.classList.contains('justify-center')).toBe(false);
-    expect(name.classList.contains('text-[#5f5f5f]')).toBe(true);
+    expect(name.classList.contains('text-foreground')).toBe(true);
+    expect(name.classList.contains('text-[#5f5f5f]')).toBe(false);
     expect(name.classList.contains('font-[375]')).toBe(true);
     expect(name.classList.contains('text-label')).toBe(true);
     const folder = pill?.querySelector('svg');
@@ -138,6 +139,7 @@ describe('ProductApp editor route composition', () => {
     expect(pill?.firstElementChild).toBe(folder);
     expect(folder?.getAttribute('aria-hidden')).toBe('true');
     expect(folder?.getAttribute('width')).toBe('14');
+    expect(folder?.classList.contains('text-foreground')).toBe(true);
     const colorSwatch = pill?.lastElementChild as HTMLElement | undefined;
     expect(colorSwatch?.tagName).toBe('SPAN');
     expect(colorSwatch?.getAttribute('aria-hidden')).toBe('true');
@@ -188,7 +190,8 @@ describe('ProductApp editor route composition', () => {
     expect(field.classList.contains('text-center')).toBe(false);
     expect(field.classList.contains('h-full')).toBe(true);
     expect(field.classList.contains('text-label')).toBe(true);
-    expect(field.classList.contains('text-[#5f5f5f]')).toBe(true);
+    expect(field.classList.contains('text-foreground')).toBe(true);
+    expect(field.classList.contains('text-[#5f5f5f]')).toBe(false);
     expect(field.classList.contains('font-[375]')).toBe(true);
     expect(field.classList.contains('bg-transparent')).toBe(true);
     await user.clear(field);
