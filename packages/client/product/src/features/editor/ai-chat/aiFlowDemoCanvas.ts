@@ -336,6 +336,8 @@ export function createAiFlowDemoCanvasSession(
       try {
         if (cursorPoint.x !== from.x || cursorPoint.y !== from.y) {
           await animate(playback, from, 'moving', () => assertPage());
+        } else {
+          publish(playback, from, 'moving');
         }
         publish(playback, from, 'pressed');
         await wait(140, playback.signal);

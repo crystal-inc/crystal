@@ -141,6 +141,70 @@ describe('createAiFlowDemoRun', () => {
     );
   });
 
+  it('keeps different task runs independent when one is cancelled', async () => {
+    const playbacks = new Map<string, AiFlowDemoCanvasPlayback>();
+    const run = createAiFlowDemoRun({
+      createCanvasSession: ({ taskId, subagent }) => ({
+        play: (playback) => {
+          playbacks.set(`${taskId}:${subagent.id}`, playback);
+          return new Promise<void>(() => undefined);
+        },
+        dispose: () => undefined,
+      }),
+      postMessage: () => undefined,
+      updateAgentActivity: () => undefined,
+    });
+
+    expect(run.start('task-1')).toBe(true);
+    expect(run.start('task-2')).toBe(true);
+    await vi.advanceTimersByTimeAsync(4_800);
+
+    expect(run.getState().runningTaskIds).toEqual(['task-1', 'task-2']);
+    expect(
+      run.getState().presences.filter(({ taskId }) => taskId === 'task-1'),
+    ).toHaveLength(3);
+    expect(
+      run.getState().presences.filter(({ taskId }) => taskId === 'task-2'),
+    ).toHaveLength(3);
+
+    run.cancel('task-1');
+
+    expect(run.getState().runningTaskIds).toEqual(['task-2']);
+    expect(
+      run.getState().presences.filter(({ taskId }) => taskId === 'task-1'),
+    ).toEqual([
+      expect.objectContaining({ subagentId: 'layout', status: 'stopped' }),
+      expect.objectContaining({ subagentId: 'content', status: 'stopped' }),
+      expect.objectContaining({ subagentId: 'visual', status: 'stopped' }),
+    ]);
+    expect(
+      run.getState().presences.filter(({ taskId }) => taskId === 'task-2'),
+    ).toEqual([
+      expect.objectContaining({ subagentId: 'layout', status: 'working' }),
+      expect.objectContaining({ subagentId: 'content', status: 'working' }),
+      expect.objectContaining({ subagentId: 'visual', status: 'working' }),
+    ]);
+    expect(playbacks.get('task-1:layout')!.signal.aborted).toBe(true);
+    expect(playbacks.get('task-2:layout')!.signal.aborted).toBe(false);
+
+    const taskTwoFrame: AiFlowCursorFrame = {
+      point: { x: 90, y: 120 },
+      phase: 'dragging',
+      visible: true,
+    };
+    playbacks.get('task-2:layout')!.publishCursor(taskTwoFrame);
+    expect(
+      run
+        .getState()
+        .presences.find(
+          ({ taskId, subagentId }) =>
+            taskId === 'task-2' && subagentId === 'layout',
+        )?.cursor,
+    ).toEqual(taskTwoFrame);
+
+    run.cancel('task-2');
+  });
+
   it('cancels unfinished sessions, retains them as stopped, and replaces them on a new run', async () => {
     const disposes = vi.fn();
     const plays = new Map<string, ReturnType<typeof deferred<void>>>();
@@ -196,21 +260,37 @@ describe('createAiFlowDemoRun', () => {
     expect(run.getState()).toEqual({ runningTaskIds: [], presences: [] });
   });
 
-  it('releases already-created sessions when setup fails and reports the existing failure copy', () => {
+  it('accepts a setup failure after reserving the task and reports the existing failure copy', () => {
     const dispose = vi.fn();
     const messages: AiFlowDemoMessage[] = [];
+    const setupOrder: string[] = [];
     let attempts = 0;
     const run = createAiFlowDemoRun({
       createCanvasSession: () => {
+        setupOrder.push('create canvas');
         attempts += 1;
         if (attempts === 2) throw new Error('setup failed');
         return { play: async () => undefined, dispose };
       },
-      postMessage: (_taskId, message) => messages.push(message),
+      postMessage: (_taskId, message) => {
+        setupOrder.push('post failure');
+        messages.push(message);
+      },
       updateAgentActivity: () => undefined,
     });
 
-    expect(run.start('task-1')).toBe(false);
+    expect(
+      run.start('task-1', () => {
+        setupOrder.push('accepted');
+        expect(run.start('task-1')).toBe(false);
+      }),
+    ).toBe(true);
+    expect(setupOrder).toEqual([
+      'accepted',
+      'create canvas',
+      'create canvas',
+      'post failure',
+    ]);
     expect(dispose).toHaveBeenCalledOnce();
     expect(messages.at(-1)?.content).toBe(
       'The test flow stopped because the canvas could not be updated.',

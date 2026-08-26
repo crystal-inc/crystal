@@ -50,7 +50,7 @@ export interface AiChatSpaceProps {
   }>;
   readonly demo?: Readonly<{
     running: boolean;
-    start(): boolean;
+    start(onAccepted: () => void): boolean;
     cancel(): void;
   }>;
 }
@@ -146,12 +146,13 @@ export function AiChatSpace({
   };
 
   const handleSubmit = (content: string) => {
-    const accepted =
-      content.trim() === '/ai-flow' && demo
-        ? demo.start()
-        : (draft?.start(content, task.selectedModel) ?? true);
-    if (!accepted) return;
-    onRecordPrompt(content, attachments);
+    if (content.trim() === '/ai-flow' && demo) {
+      if (!demo.start(() => onRecordPrompt(content, attachments))) return;
+    } else {
+      const accepted = draft?.start(content, task.selectedModel) ?? true;
+      if (!accepted) return;
+      onRecordPrompt(content, attachments);
+    }
     setValue('');
     setAttachments([]);
     requestAnimationFrame(() => {
