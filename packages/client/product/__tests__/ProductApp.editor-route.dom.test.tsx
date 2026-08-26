@@ -5,10 +5,6 @@ import type { WorkspaceCatalog, WorkspaceSummary } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
-  DEFAULT_CANVAS_PREFERENCES,
-  useCanvasPreferencesStore,
-} from '@/features/editor/core/stores/canvasPreferences';
-import {
   createFakeWorkspaceCatalog,
   fakeTeamId,
   fakeUserId,
@@ -89,9 +85,6 @@ function renderWithCatalog() {
 
 afterEach(() => {
   cleanup();
-  useCanvasPreferencesStore.setState({
-    background: DEFAULT_CANVAS_PREFERENCES.background,
-  });
   window.history.replaceState(null, '', '/');
   vi.clearAllMocks();
 });
@@ -108,10 +101,7 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
-  it('presents the workspace as a lightweight canvas identity', async () => {
-    useCanvasPreferencesStore.setState({
-      background: { pattern: 'plain', color: '#d9e2ee' },
-    });
+  it('presents the workspace with a trailing vertical switch icon', async () => {
     renderWithCatalog();
 
     const name = await screen.findByText('Landing page');
@@ -134,17 +124,18 @@ describe('ProductApp editor route composition', () => {
     expect(name.classList.contains('text-[#5f5f5f]')).toBe(false);
     expect(name.classList.contains('font-[375]')).toBe(true);
     expect(name.classList.contains('text-label')).toBe(true);
-    const folder = pill?.querySelector('svg');
-    expect(folder).not.toBeNull();
-    expect(pill?.firstElementChild).toBe(folder);
-    expect(folder?.getAttribute('aria-hidden')).toBe('true');
-    expect(folder?.getAttribute('width')).toBe('14');
-    expect(folder?.classList.contains('text-foreground')).toBe(true);
-    const colorSwatch = pill?.lastElementChild as HTMLElement | undefined;
-    expect(colorSwatch?.tagName).toBe('SPAN');
-    expect(colorSwatch?.getAttribute('aria-hidden')).toBe('true');
-    expect(colorSwatch?.classList.contains('h-1.5')).toBe(true);
-    expect(colorSwatch?.style.backgroundColor).toBe('rgb(217, 226, 238)');
+    expect(pill?.firstElementChild).toBe(name);
+    const switchIcon = pill?.lastElementChild;
+    expect(pill?.querySelectorAll('svg')).toHaveLength(1);
+    expect(switchIcon?.tagName.toLowerCase()).toBe('svg');
+    expect(switchIcon?.getAttribute('aria-hidden')).toBe('true');
+    expect(switchIcon?.getAttribute('width')).toBe('14');
+    expect(switchIcon?.classList.contains('rotate-90')).toBe(true);
+    expect(
+      Array.from(switchIcon?.querySelectorAll('path') ?? []).map((path) =>
+        path.getAttribute('d'),
+      ),
+    ).toEqual(['M8 7L3 12L8 17', 'M16 7L21 12L16 17']);
   });
 
   it('places the workspace pill after the back control', async () => {
