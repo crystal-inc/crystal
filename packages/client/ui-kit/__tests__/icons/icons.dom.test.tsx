@@ -3,6 +3,7 @@ import { cleanup, render } from '@testing-library/react';
 import {
   FrameAltEmpty,
   Message,
+  NavArrowLeft,
   Palette,
   PlusCircle,
   SidebarCollapse,
@@ -36,6 +37,7 @@ const VENDOR_ICON_EXPORTS = [
   'ChatAdd',
   'Check',
   'ChevronDown',
+  'ChevronLeft',
   'ChevronRight',
   'Circle',
   'CircleDashed',
@@ -116,6 +118,7 @@ const REQUESTED_ICON_MAPPINGS = [
   ['Comment', icons.Comment, Message],
   ['ChatAdd', icons.ChatAdd, PlusCircle],
   ['ColorsIcon', icons.ColorsIcon, Palette],
+  ['ChevronLeft', icons.ChevronLeft, NavArrowLeft],
   ['PanelLeftClose', icons.PanelLeftClose, SidebarCollapse],
   ['PanelLeftOpen', icons.PanelLeftOpen, SidebarExpand],
 ] as const;
