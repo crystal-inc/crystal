@@ -194,6 +194,11 @@ export function AiChatSpace({
         ) : null}
         {draft ? (
           <div className='pb-2'>
+            {draft.state.kind === 'drafting' ? (
+              <p className='pb-2 text-title text-foreground-secondary'>
+                Editing canvas
+              </p>
+            ) : null}
             <LiveDraftStatus
               state={draft.state}
               onFinish={draft.finish}

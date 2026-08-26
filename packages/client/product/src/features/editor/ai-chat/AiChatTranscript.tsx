@@ -37,14 +37,14 @@ export function AiChatTranscript({
             return (
               <Fragment key={item.id}>
                 <div
-                data-transcript-item-kind='message'
-                data-transcript-item-id={item.id}
-                data-message-role={item.role}
-                className={
-                  item.role === 'user'
-                    ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-[18px] rounded-br-md bg-app-control-hover px-3 py-2.5 text-title leading-relaxed text-foreground'
-                    : 'max-w-full whitespace-pre-wrap text-title leading-relaxed text-foreground'
-                }
+                  data-transcript-item-kind='message'
+                  data-transcript-item-id={item.id}
+                  data-message-role={item.role}
+                  className={
+                    item.role === 'user'
+                      ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-[18px] rounded-br-md bg-app-control-hover px-3 py-2.5 text-title leading-relaxed text-foreground'
+                      : 'max-w-full whitespace-pre-wrap text-title leading-relaxed text-foreground'
+                  }
                 >
                   {item.content}
                 </div>
@@ -66,6 +66,7 @@ export function AiChatTranscript({
               <div
                 key={item.id}
                 data-transcript-item-kind='delegation'
+                data-transcript-item-id={item.id}
                 className='rounded-lg border border-border-subtle px-3 py-2 text-title text-foreground'
               >
                 <div>{item.label}</div>
@@ -94,6 +95,7 @@ export function AiChatTranscript({
             <div
               key={item.id}
               data-transcript-item-kind='activity'
+              data-transcript-item-id={item.id}
               className='rounded-lg bg-app-control-hover px-3 py-2 text-title text-foreground-secondary'
             >
               {item.label}
