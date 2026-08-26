@@ -22,10 +22,22 @@ export function createApiConversationRuntime(
   deleteSession: DeleteSessionClient = apiClient.ai.deleteConversationSession,
 ): ConversationRuntime {
   return {
-    async completeTurn({ signal, onAgentRunEvent, ...input }) {
+    async completeTurn({
+      signal,
+      onAgentRunEvent,
+      onCanvasWorkScopeOpened,
+      ...input
+    }) {
       const stream = await complete(input, signal ? { signal } : undefined);
       for await (const event of stream) {
         switch (event.kind) {
+          case 'canvas-work.scope-opened':
+            try {
+              onCanvasWorkScopeOpened?.(event);
+            } catch {
+              // A canvas rendezvous observer cannot own the durable provider turn.
+            }
+            break;
           case 'completed':
           case 'failed':
           case 'interrupted':

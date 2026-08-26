@@ -1,11 +1,6 @@
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import {
-  cleanup,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
@@ -48,6 +43,7 @@ function ActivityHarness({ olderTask }: { olderTask: AiTask }) {
     useState('older-chat');
   const persistence = useEditorConversationPersistence({
     workspaceId: 'workspace-1',
+    canvasTargetId: 'page-1',
     initialTasks: [olderTask, conversationToAiTask(CURRENT)],
     selectedConversationId,
   });
@@ -104,6 +100,7 @@ function PreloadWriteHarness({ olderTask }: { olderTask: AiTask }) {
   const [showHistory, setShowHistory] = useState(false);
   const persistence = useEditorConversationPersistence({
     workspaceId: 'workspace-1',
+    canvasTargetId: 'page-1',
     initialTasks: [olderTask],
     selectedConversationId: 'older-chat',
   });
@@ -127,6 +124,7 @@ function DeleteHistoryHarness({ task }: { task: AiTask }) {
   const conversations = useConversations();
   const persistence = useEditorConversationPersistence({
     workspaceId: 'workspace-1',
+    canvasTargetId: 'page-1',
     initialTasks: [task, conversationToAiTask(CURRENT)],
     selectedConversationId: task.id,
   });
@@ -151,6 +149,7 @@ function ActiveDeleteHistoryHarness({ task }: { task: AiTask }) {
   const conversations = useConversations();
   const persistence = useEditorConversationPersistence({
     workspaceId: 'workspace-1',
+    canvasTargetId: 'page-1',
     initialTasks: [task, conversationToAiTask(CURRENT)],
     selectedConversationId: task.id,
   });
@@ -226,8 +225,11 @@ describe('conversation activity UI cache', () => {
     await user.click(screen.getByRole('button', { name: 'Delete older chat' }));
 
     await waitFor(() => {
-      expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
-        .toEqual(['Current chat']);
+      expect(
+        within(order)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Current chat']);
     });
     await expect(application.read(OLDER.id)).resolves.toBeNull();
     releaseCleanup();
@@ -252,10 +254,11 @@ describe('conversation activity UI cache', () => {
           return new Promise((resolve) => {
             input.signal?.addEventListener(
               'abort',
-              () => resolve({
-                kind: 'interrupted',
-                continuationReference: 'older-reference',
-              }),
+              () =>
+                resolve({
+                  kind: 'interrupted',
+                  continuationReference: 'older-reference',
+                }),
               { once: true },
             );
           });
@@ -293,17 +296,25 @@ describe('conversation activity UI cache', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start active chat' }));
     await started;
-    await user.click(screen.getByRole('button', { name: 'Delete active chat' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Delete active chat' }),
+    );
 
     await waitFor(() => {
-      expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
-        .toEqual(['Current chat']);
+      expect(
+        within(order)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Current chat']);
     });
     await expect(application.read(OLDER.id)).resolves.toBeNull();
     releaseCleanup();
     await waitFor(() => {
-      expect(within(order).getAllByRole('listitem').map((item) => item.textContent))
-        .toEqual(['Current chat']);
+      expect(
+        within(order)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent),
+      ).toEqual(['Current chat']);
     });
   });
 

@@ -11,8 +11,8 @@ import {
 import {
   useLiveDraft,
   type LiveDraftDependenciesV1,
-  type StartLiveDraftWorkflowV1,
 } from '@/features/live-draft';
+import type { CanvasWorkExecutor } from '@/features/live-draft/canvasWorkClient';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import { renderWithDoc } from '../../_test-utils';
@@ -116,6 +116,25 @@ function Harness({
           >
             Start draft
           </button>
+          <button
+            type='button'
+            onClick={() => {
+              void draft.canvasWorkExecutor.execute({
+                invocationId: `canvas-${activeTask.id}`,
+                kind: 'canvas-generation',
+                prompt: 'Provider canvas request',
+                model: activeTask.selectedModel,
+                scope: {
+                  conversationId: activeTask.id,
+                  workspaceId: 'workspace-1',
+                  canvasTargetId: 'page-1',
+                  rootRunId: 'root-run-1',
+                },
+              });
+            }}
+          >
+            Start bridge draft
+          </button>
           <AiChatSpace
             key={activeTask.id}
             agentRun={undefined}
@@ -139,17 +158,17 @@ function Harness({
 
 function SubmissionHarness({
   persistence,
-  startCanvasWorkflow,
+  canvasWorkExecutor,
 }: Readonly<{
   persistence: EditorConversationPersistence;
-  startCanvasWorkflow: StartLiveDraftWorkflowV1;
+  canvasWorkExecutor: CanvasWorkExecutor;
 }>) {
   const workSpace = useWorkSpaceValue({
     open: true,
     toggle: () => undefined,
     availableModels: MODELS,
     conversationPersistence: persistence,
-    startCanvasWorkflow,
+    canvasWorkExecutor,
   });
 
   return (
@@ -170,7 +189,7 @@ function SubmissionHarness({
 afterEach(cleanup);
 
 describe('live draft task ownership', () => {
-  it('starts canvas only from the persisted Conversation acceptance callback', async () => {
+  it('does not start canvas from the persisted Conversation acceptance callback', async () => {
     const task: AiTask = {
       id: 'conversation-1',
       title: 'One flow',
@@ -214,14 +233,16 @@ describe('live draft task ownership', () => {
       rename: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
     };
-    const startCanvasWorkflow = vi.fn(() => {
-      order.push('canvas');
-      return true;
-    });
+    const executeCanvasWork = vi.fn();
+    const canvasWorkExecutor: CanvasWorkExecutor = {
+      execute: executeCanvasWork,
+      acknowledge: vi.fn(() => true),
+      terminate: vi.fn(() => true),
+    };
     const { user } = await renderWithDoc(
       <SubmissionHarness
         persistence={persistence}
-        startCanvasWorkflow={startCanvasWorkflow}
+        canvasWorkExecutor={canvasWorkExecutor}
       />,
     );
 
@@ -229,14 +250,9 @@ describe('live draft task ownership', () => {
       screen.getByRole('button', { name: 'Submit conversation' }),
     );
 
-    await waitFor(() =>
-      expect(startCanvasWorkflow).toHaveBeenCalledExactlyOnceWith({
-        taskId: task.id,
-        prompt: 'Build one canvas',
-        model: MODELS[0]!.id,
-      }),
-    );
-    expect(order).toEqual(['persisted', 'canvas', 'runtime']);
+    await waitFor(() => expect(persistence.completePrompt).toHaveBeenCalled());
+    expect(executeCanvasWork).not.toHaveBeenCalled();
+    expect(order).toEqual(['persisted', 'runtime']);
   });
 
   it('does not leak a failed draft into a new task and preserves task A when selected again', async () => {
@@ -302,6 +318,61 @@ describe('live draft task ownership', () => {
 
     await user.click(screen.getByRole('button', { name: 'Start draft' }));
     await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+  });
+
+  it('binds an admitted provider bridge draft to its conversation without transferring ownership on refusal', async () => {
+    const generate = vi.fn(async function* (
+      _prompt: string,
+      _model: string,
+      signal: AbortSignal,
+    ) {
+      await new Promise<void>((resolve) =>
+        signal.addEventListener('abort', () => resolve(), { once: true }),
+      );
+      yield {
+        kind: 'cancelled' as const,
+        runId: 'run-1',
+        seq: 1,
+        itemId: 'run-1:terminal',
+        provenance: 'host' as const,
+      };
+    });
+    const user = userEvent.setup();
+    render(
+      <Harness
+        draftDependencies={{
+          ...dependencies,
+          gateway: { generate },
+          getCommitTarget: () => ({
+            doc: { id: 'workspace-1' },
+            page: { id: 'page-1' },
+          }) as never,
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    const ownerButton = screen.getByRole('button', { name: /^Open task-/ });
+    await user.click(
+      screen.getByRole('button', { name: 'Start bridge draft' }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Cancel draft' })).toBeTruthy(),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    expect(screen.queryByRole('button', { name: 'Cancel draft' })).toBeNull();
+    await user.click(
+      screen.getByRole('button', { name: 'Start bridge draft' }),
+    );
+    expect(screen.queryByRole('button', { name: 'Cancel draft' })).toBeNull();
+
+    await user.click(ownerButton);
+    expect(screen.getByRole('button', { name: 'Cancel draft' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull(),
+    );
   });
 
   it('cancels the owned run and clears its task during an editor reset', async () => {

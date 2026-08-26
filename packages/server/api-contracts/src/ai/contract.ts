@@ -1,5 +1,6 @@
 import { eventIterator, oc } from '@orpc/contract'
 import { z } from 'zod'
+import { CanvasWorkScopeOpenedEventSchema } from '../canvas-work/contract'
 
 export const AgentModelSummarySchema = z
   .object({
@@ -157,7 +158,9 @@ export const AssistantTextPartSchema = z
 
 export const CompleteConversationTurnInputSchema = z
   .object({
+    conversationId: CrystalIdentitySchema,
     workspaceId: z.string().trim().min(1).max(512),
+    canvasTargetId: CrystalIdentitySchema,
     turnId: CrystalIdentitySchema,
     selectedModel: z.string().trim().min(1).max(128),
     continuationReference: OpaqueContinuationReferenceSchema.nullable(),
@@ -205,6 +208,7 @@ export type CompleteConversationTurnResult = z.infer<
 
 export const ConversationTurnEventSchema = z.union([
   AgentRunEventSchema,
+  CanvasWorkScopeOpenedEventSchema,
   CompleteConversationTurnResultSchema,
 ])
 

@@ -1,6 +1,7 @@
 import { captureContract } from './capture/contract'
 import { frontierDevContract } from './frontier-dev/contract'
 import { aiContract } from './ai/contract'
+import { canvasWorkContract } from './canvas-work/contract'
 
 export * from './web-import/layer-tree'
 export * from './capture/diagnostics'
@@ -20,6 +21,7 @@ export * from './ai/contract'
  */
 export const apiContract = {
   ai: aiContract,
+  canvasWork: canvasWorkContract,
   capture: captureContract,
   frontierDev: frontierDevContract,
 }

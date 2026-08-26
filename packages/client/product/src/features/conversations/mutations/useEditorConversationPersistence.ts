@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { AgentRunEvent } from '@repo/api-contracts';
+import type { CanvasWorkScopeOpenedEvent } from '@repo/api-contracts/canvas-work';
 import { useConversationService } from '../context/ConversationContext';
 import {
   compareConversationActivity,
@@ -20,6 +21,7 @@ export interface EditorConversationPersistence {
     text: string,
     onAccepted?: (task: AiTask) => void,
     onAgentRunEvent?: (event: AgentRunEvent) => void,
+    onCanvasWorkScopeOpened?: (event: CanvasWorkScopeOpenedEvent) => void,
   ): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
   delete(conversationId: string, onDeleted: () => void): Promise<void>;
@@ -27,10 +29,12 @@ export interface EditorConversationPersistence {
 
 export function useEditorConversationPersistence({
   workspaceId,
+  canvasTargetId,
   initialTasks,
   selectedConversationId,
 }: {
   workspaceId: string;
+  canvasTargetId: string | null;
   initialTasks: readonly AiTask[];
   selectedConversationId?: string;
 }): EditorConversationPersistence {
@@ -55,16 +59,18 @@ export function useEditorConversationPersistence({
   );
   const acceptFirstPrompt = useCallback(
     async (task: AiTask, text: string) => {
+      if (canvasTargetId === null) throw new Error('Canvas target unavailable');
       const accepted = await application.acceptFirstPrompt({
         conversationId: task.id,
         workspaceId,
+        canvasTargetId,
         selectedModel: task.selectedModel,
         text,
       });
       publishHistory(accepted);
       return conversationToAiTask(accepted, { pendingIsLive: true });
     },
-    [application, publishHistory, workspaceId],
+    [application, canvasTargetId, publishHistory, workspaceId],
   );
   const completePrompt = useCallback(
     async (
@@ -72,11 +78,14 @@ export function useEditorConversationPersistence({
       text: string,
       onAccepted?: (task: AiTask) => void,
       onAgentRunEvent?: (event: AgentRunEvent) => void,
+      onCanvasWorkScopeOpened?: (event: CanvasWorkScopeOpenedEvent) => void,
     ) => {
+      if (canvasTargetId === null) throw new Error('Canvas target unavailable');
       const completed = await application.submitPrompt(
         {
           conversationId: task.id,
           workspaceId,
+          canvasTargetId,
           selectedModel: task.selectedModel,
           text,
         },
@@ -88,12 +97,13 @@ export function useEditorConversationPersistence({
             );
           },
           ...(onAgentRunEvent ? { onAgentRunEvent } : {}),
+          ...(onCanvasWorkScopeOpened ? { onCanvasWorkScopeOpened } : {}),
         },
       );
       if (await application.read(completed.id)) publishHistory(completed);
       return conversationToAiTask(completed);
     },
-    [application, publishHistory, workspaceId],
+    [application, canvasTargetId, publishHistory, workspaceId],
   );
   const rename = useCallback(
     async (conversationId: string, title: string) => {

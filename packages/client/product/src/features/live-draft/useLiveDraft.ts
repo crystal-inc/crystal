@@ -6,6 +6,8 @@ import {
   type LiveDraftRunV1,
   type LiveDraftStateV1,
 } from './liveDraftRun';
+import { createCanvasWorkHost } from './canvasWorkHost';
+import type { CanvasWorkExecutor } from './canvasWorkClient';
 
 export interface LiveDraftStartRequestV1 {
   readonly taskId: string;
@@ -40,13 +42,38 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
   finish: () => void;
   cancel: () => void;
   cancelOwnedBy: (taskId: string) => void;
+  canvasWorkExecutor: CanvasWorkExecutor;
   reset: () => Promise<void>;
 }> {
   const [run] = useState<LiveDraftRunV1>(() =>
     createLiveDraftRun(dependencies),
   );
+  const [canvasWorkHost] = useState(() =>
+    createCanvasWorkHost({
+      run,
+      ownsTarget: (scope) => {
+        const target = dependencies.getCommitTarget();
+        return (
+          target?.doc.id === scope.workspaceId &&
+          target.page.id === scope.canvasTargetId
+        );
+      },
+    }),
+  );
   const [ownerTaskId, setOwnerTaskId] = useState<string | null>(null);
   const ownerTaskIdRef = useRef<string | null>(null);
+  const [canvasWorkExecutor] = useState<CanvasWorkExecutor>(() => ({
+    execute(request, signal) {
+      const result = canvasWorkHost.invoke(request, signal);
+      if (canvasWorkHost.ownsInvocation(request.invocationId)) {
+        ownerTaskIdRef.current = request.scope.conversationId;
+        setOwnerTaskId(request.scope.conversationId);
+      }
+      return result;
+    },
+    acknowledge: canvasWorkHost.acknowledge,
+    terminate: canvasWorkHost.terminate,
+  }));
 
   const runState = useSyncExternalStore(
     run.subscribe,
@@ -56,7 +83,10 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
 
   // The run holds an in-flight stream and an overlay projection; both are external to React and
   // both must be released when the surface goes away.
-  useMountEffect(() => () => run.dispose());
+  useMountEffect(() => () => {
+    canvasWorkHost.dispose();
+    run.dispose();
+  });
 
   const start = useCallback(
     ({ taskId, prompt, model }: LiveDraftStartRequestV1) => {
@@ -103,6 +133,7 @@ export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
     finish,
     cancel,
     cancelOwnedBy,
+    canvasWorkExecutor,
     reset,
   };
 }
