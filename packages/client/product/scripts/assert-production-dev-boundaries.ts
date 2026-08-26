@@ -35,13 +35,14 @@ export const forbiddenMarkers = [
   "Frontier blinded evaluator",
   "__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__",
   "__FRONTIER_DEV_PROMPT_TO_DESIGN_V1__",
-  // The live-draft status in the AI panel. The draft route answers 403 outside
-  // development, so the surface must not reach a shipped build.
-  "Planning your design",
-  "Draft progress",
   "Refresh E2E editor probe",
   "Apply E2E viewport",
   "E2E pending clipboard precondition",
+] as const;
+
+export const requiredProductFlowMarkers = [
+  "Planning your design",
+  "Draft progress",
 ] as const;
 
 interface PackageManagerRuntime {
@@ -168,6 +169,33 @@ export async function assertEmittedJavaScriptClean(
         `${targetName} production bundle contains development-only marker: ${marker}`,
       );
     }
+  }
+}
+
+export async function assertEmittedJavaScriptContainsProductFlow(
+  targetName: string,
+  outDir: string,
+): Promise<void> {
+  const javaScriptFiles = await listJavaScript(outDir);
+  if (javaScriptFiles.length === 0) {
+    throw new Error(
+      `${targetName} production bundle emitted no JavaScript files to scan`,
+    );
+  }
+
+  const missingMarkers = new Set<string>(requiredProductFlowMarkers);
+  for (const path of javaScriptFiles) {
+    const emittedJavaScript = await readFile(path, "utf8");
+    for (const marker of missingMarkers) {
+      if (emittedJavaScript.includes(marker)) missingMarkers.delete(marker);
+    }
+  }
+
+  const marker = missingMarkers.values().next().value;
+  if (marker !== undefined) {
+    throw new Error(
+      `${targetName} production bundle is missing Conversation canvas marker: ${marker}`,
+    );
   }
 }
 
@@ -401,7 +429,10 @@ export async function runProductionBoundary(): Promise<void> {
         coordinator.setCurrentBuild(null);
         if (coordinator.interruptedSignal) return;
         await assertEmittedJavaScriptClean(target.name, outDir);
-        console.log(`[production-dev-boundaries] ${target.name}: clean`);
+        await assertEmittedJavaScriptContainsProductFlow(target.name, outDir);
+        console.log(
+          `[production-dev-boundaries] ${target.name}: clean unified product flow`,
+        );
       } finally {
         coordinator.setCurrentBuild(null);
         await rm(outDir, { recursive: true, force: true });
