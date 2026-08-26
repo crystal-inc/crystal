@@ -50,6 +50,7 @@ import {
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import { createAiFlowDemoCanvasSession } from '@/features/editor/ai-chat/aiFlowDemoCanvas';
 import { useAiFlowDemo } from '@/features/editor/ai-chat/useAiFlowDemo';
+import { AiFlowDemoPresenceProvider } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
 import { liveDraftDependencies, useLiveDraft } from '@/features/live-draft';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
@@ -281,7 +282,8 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
         meta={{}}
       >
         <WorkSpaceContext value={workSpace}>
-          <AppShell.Frame aria-label='Editor shell'>
+          <AiFlowDemoPresenceProvider state={aiFlowDemo.state}>
+            <AppShell.Frame aria-label='Editor shell'>
             {/*
               One full-window renderer layer under the whole shell, never inside
               AppShell.Main, Editor.Content, or the work-surface frame. The
@@ -595,7 +597,8 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
             <RendererFatalOverlay />
-          </AppShell.Frame>
+            </AppShell.Frame>
+          </AiFlowDemoPresenceProvider>
         </WorkSpaceContext>
       </AppShell.Provider>
     </Editor.Provider>
