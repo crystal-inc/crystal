@@ -85,7 +85,7 @@ function Outcome({ state }: Readonly<{ state: LiveDraftStateV1 }>) {
     // Coloured, unlike the success line. On a surface whose whole premise is not overstating what
     // happened, a failure that reads exactly like a success is the same kind of small lie.
     return (
-      <p className='text-label text-danger' role='alert'>
+      <p className='text-center text-label text-danger' role='alert'>
         That draft could not be produced. Nothing was added to your canvas.
       </p>
     );

@@ -1,11 +1,21 @@
 import type { AgentModelSummary } from '@repo/api-contracts';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 
+export interface AiChatAgentActivity {
+  readonly kind: 'agent-progress';
+  readonly agents: readonly Readonly<{
+    id: string;
+    label: string;
+    status: 'working' | 'done' | 'stopped';
+  }>[];
+}
+
 export interface AiChatMessage {
   readonly id: string;
   readonly role: 'user' | 'assistant';
   readonly content: string;
   readonly attachments: ReadonlyArray<AiAttachmentRef>;
+  readonly activity?: AiChatAgentActivity;
 }
 
 export interface AiTask {

@@ -2,6 +2,7 @@ import type { Ref } from 'react';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import type { AiChatMessage } from '@/features/ai-agent/domain/aiTask';
 import { AiAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentPreview';
+import { AiAgentActivityCard } from './AiAgentActivityCard';
 
 export interface AiChatTranscriptProps {
   messages: ReadonlyArray<AiChatMessage>;
@@ -23,7 +24,7 @@ export function AiChatTranscript({ messages, endRef }: AiChatTranscriptProps) {
             data-message-role={message.role}
             className={
               message.role === 'user'
-                ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-[18px] rounded-br-md bg-app-control-hover px-3 py-2.5 text-title leading-relaxed text-foreground'
+                ? 'ml-auto max-w-[82%] whitespace-pre-wrap rounded-[18px] bg-[var(--panel-input-bg)] px-3 py-2.5 text-title leading-relaxed text-foreground'
                 : 'max-w-full whitespace-pre-wrap text-title leading-relaxed text-foreground'
             }
           >
@@ -37,7 +38,10 @@ export function AiChatTranscript({ messages, endRef }: AiChatTranscriptProps) {
                 ))}
               </div>
             ) : null}
-            {message.content}
+            {message.activity?.kind === 'agent-progress' ? (
+              <AiAgentActivityCard activity={message.activity} />
+            ) : null}
+            {message.content || null}
           </div>
         ))}
         <div ref={endRef} aria-hidden='true' />

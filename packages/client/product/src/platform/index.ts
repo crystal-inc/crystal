@@ -1,6 +1,7 @@
 export type {
   ClientHost,
   FileHost,
+  LocalFileDragEvent,
   LocalFileReference,
   NativeRenderCoreHost,
   NavigationHost,

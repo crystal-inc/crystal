@@ -225,6 +225,29 @@ afterEach(() => {
 });
 
 describe('editor work space', () => {
+  it('runs /ai-flow locally and exposes its live UI without starting a real draft', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      '/ai-flow{Enter}',
+    );
+
+    expect(liveDraft.start).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', { name: 'Stop generation' }),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Stop generation' }));
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Stopped. Changes already added to the canvas were kept.',
+      ),
+    ).toBeTruthy();
+  });
+
   it('shows only a contextual close control while Tokens or AI is open', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
@@ -371,7 +394,7 @@ describe('editor work space', () => {
   });
 
   /** The slot is shared, so the Tokens name must not survive the switch. */
-  it('replaces the Tokens name with the task title when the slot switches to chat', async () => {
+  it('uses a temporary New task title until the first prompt is sent', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -386,8 +409,22 @@ describe('editor work space', () => {
       screen.queryByRole('heading', { level: 2, name: 'Tokens' }),
     ).toBeNull();
     expect(
+      screen.getByRole('heading', { level: 2, name: 'New task' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build a settings screen{Enter}',
+    );
+
+    expect(
+      screen.queryByRole('heading', { level: 2, name: 'New task' }),
+    ).toBeNull();
+    expect(
       screen.getByRole('heading', { level: 2, name: 'Untitled task' }),
     ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Untitled task' })).toBeTruthy();
   });
 
   it('closes the space again from the same control', async () => {
@@ -421,13 +458,16 @@ describe('editor work space', () => {
     );
     const taskHeading = screen.getByRole('heading', {
       level: 2,
-      name: 'Untitled task',
+      name: 'New task',
     });
     const closeButton = screen.getByRole('button', { name: 'Close AI chat' });
 
     expect(workSpaceTitlebar).toBeTruthy();
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
     expect(workSpaceTitlebar?.contains(taskHeading)).toBe(true);
+    expect(
+      screen.queryByRole('button', { name: 'Actions for New task' }),
+    ).toBeNull();
     expect(closeButton.parentElement?.contains(taskHeading)).toBe(true);
     expect(closeButton.parentElement?.lastElementChild).toBe(closeButton);
     expect(chat.contains(taskHeading)).toBe(false);
@@ -445,6 +485,30 @@ describe('editor work space', () => {
 
     expect(chat.style.width).toBe('428px');
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
+  });
+
+  it('discards an unsent new task when leaving it', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Do not save this',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    expect(
+      (screen.getByRole('textbox', { name: 'Ask AI' }) as HTMLTextAreaElement)
+        .value,
+    ).toBe('');
+    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
   });
 
   it('reveals the work-space titlebar in sync with the opening panel', async () => {

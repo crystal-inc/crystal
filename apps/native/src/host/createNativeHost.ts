@@ -1,8 +1,10 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import type {
   ClientHost,
+  LocalFileDragEvent,
   LocalFileReference,
   NavigationHost,
   ToolbarGlassHost,
@@ -59,6 +61,22 @@ function localFileName(path: string): string {
   return path.split(/[/\\]/).at(-1) || path;
 }
 
+function localFileReference(path: string): LocalFileReference {
+  return {
+    path,
+    name: localFileName(path),
+    previewUrl: convertFileSrc(path),
+  };
+}
+
+function viewportPosition(position: Readonly<{ x: number; y: number }>) {
+  const scaleFactor = window.devicePixelRatio || 1;
+  return {
+    x: position.x / scaleFactor,
+    y: position.y / scaleFactor,
+  };
+}
+
 async function pickLocalFiles(): Promise<readonly LocalFileReference[]> {
   try {
     const selected = await open({
@@ -67,15 +85,34 @@ async function pickLocalFiles(): Promise<readonly LocalFileReference[]> {
     });
     if (selected === null) return [];
     const paths = Array.isArray(selected) ? selected : [selected];
-    return paths.map((path) => ({
-      path,
-      name: localFileName(path),
-      previewUrl: convertFileSrc(path),
-    }));
+    return paths.map(localFileReference);
   } catch (error) {
     console.error('Native file selection failed', error);
     return [];
   }
+}
+
+async function subscribeLocalFileDrag(
+  listener: (event: LocalFileDragEvent) => void,
+): Promise<() => void> {
+  return getCurrentWebview().onDragDropEvent(({ payload }) => {
+    if (payload.type === 'leave') {
+      listener({ type: 'leave' });
+      return;
+    }
+
+    const position = viewportPosition(payload.position);
+    if (payload.type === 'drop') {
+      listener({
+        type: 'drop',
+        position,
+        files: payload.paths.map(localFileReference),
+      });
+      return;
+    }
+
+    listener({ type: payload.type, position });
+  });
 }
 
 interface CreateNativeHostOptions {
@@ -87,6 +124,7 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
     navigation: createWebviewNavigation(),
     files: {
       pickLocalFiles,
+      subscribeLocalFileDrag,
       async save(data, filename) {
         try {
           const path = await save({ defaultPath: filename });

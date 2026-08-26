@@ -1,11 +1,15 @@
 import { useState } from 'react';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import type { LiveDraftStateV1 } from '@/features/live-draft';
-import { pickLocalFiles } from '../../_setup/clientHost';
+import {
+  emitLocalFileDrag,
+  pickLocalFiles,
+  resetLocalFileDrag,
+} from '../../_setup/clientHost';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -81,8 +85,23 @@ function HeaderHarness() {
   );
 }
 
+function setConversationPanelBounds(panel: HTMLElement): void {
+  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
+    x: 10,
+    y: 20,
+    left: 10,
+    top: 20,
+    right: 210,
+    bottom: 320,
+    width: 200,
+    height: 300,
+    toJSON: () => ({}),
+  } as DOMRect);
+}
+
 afterEach(() => {
   cleanup();
+  resetLocalFileDrag();
   pickLocalFiles.mockReset();
   pickLocalFiles.mockResolvedValue([]);
 });
@@ -117,6 +136,37 @@ describe('AiChatSpace', () => {
     expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page', []);
     expect(start).toHaveBeenCalledOnce();
     expect(start).toHaveBeenCalledWith('A pricing page', 'claude-sonnet');
+  });
+
+  it('runs the local /ai-flow command without starting a Frontier draft', async () => {
+    const user = userEvent.setup();
+    const startDraft = vi.fn(() => true);
+    const startDemo = vi.fn(() => true);
+    const onRecordPrompt = vi.fn();
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={onRecordPrompt}
+        demo={{ running: false, start: startDemo, cancel: vi.fn() }}
+        draft={{
+          state: { kind: 'idle' },
+          start: startDraft,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      '/ai-flow{Enter}',
+    );
+
+    expect(startDemo).toHaveBeenCalledOnce();
+    expect(startDraft).not.toHaveBeenCalled();
+    expect(onRecordPrompt).toHaveBeenCalledWith('/ai-flow', []);
   });
 
   it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {
@@ -263,14 +313,138 @@ describe('AiChatSpace', () => {
       expect.objectContaining({ path: '/tmp/hero.png', kind: 'image' }),
       expect.objectContaining({ path: '/tmp/brief.md', kind: 'file' }),
     ]);
-    expect(start).toHaveBeenCalledWith(
-      'Use these references',
-      'claude-sonnet',
-    );
+    expect(start).toHaveBeenCalledWith('Use these references', 'claude-sonnet');
     expect(start).not.toHaveBeenCalledWith(expect.stringContaining('/tmp/'));
     expect(input.value).toBe('');
     expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
     expect(screen.queryByText('brief.md')).toBeNull();
+  });
+
+  it('shows the drop affordance only while files are over the conversation panel', () => {
+    render(<Harness />);
+    const panel = screen.getByRole('region', { name: 'AI conversation' });
+    setConversationPanelBounds(panel);
+
+    act(() => {
+      emitLocalFileDrag({
+        type: 'enter',
+        position: { x: 40, y: 60 },
+      });
+    });
+    const dropAffordance = screen.getByRole('status', {
+      name: 'Drop files to attach',
+    });
+    expect(dropAffordance.classList.contains('border-[var(--app-ink)]')).toBe(
+      true,
+    );
+    expect(
+      dropAffordance.classList.contains('bg-[var(--app-surface-bg)]'),
+    ).toBe(true);
+    expect(dropAffordance.classList.contains('border-[var(--selection)]')).toBe(
+      false,
+    );
+    const dropLabel = within(dropAffordance).getByText('Drop files to attach');
+    expect(dropLabel.classList.contains('bg-app-inverted')).toBe(true);
+    expect(dropLabel.classList.contains('text-app-inverted-foreground')).toBe(
+      true,
+    );
+
+    act(() => {
+      emitLocalFileDrag({
+        type: 'over',
+        position: { x: 240, y: 60 },
+      });
+    });
+    expect(
+      screen.queryByRole('status', { name: 'Drop files to attach' }),
+    ).toBeNull();
+  });
+
+  it('adds images and files dropped anywhere inside the conversation panel', () => {
+    render(<Harness />);
+    const panel = screen.getByRole('region', { name: 'AI conversation' });
+    setConversationPanelBounds(panel);
+
+    act(() => {
+      emitLocalFileDrag({
+        type: 'drop',
+        position: { x: 240, y: 60 },
+        files: [
+          {
+            path: '/tmp/outside.png',
+            name: 'outside.png',
+            previewUrl: 'asset://outside',
+          },
+        ],
+      });
+    });
+    expect(screen.queryByRole('img', { name: 'outside.png' })).toBeNull();
+
+    act(() => {
+      emitLocalFileDrag({
+        type: 'drop',
+        position: { x: 40, y: 300 },
+        files: [
+          {
+            path: '/tmp/hero.png',
+            name: 'hero.png',
+            previewUrl: 'asset://hero',
+          },
+          { path: '/tmp/brief.md', name: 'brief.md' },
+          { path: '/tmp/hero.png', name: 'hero-copy.png' },
+        ],
+      });
+    });
+
+    expect(
+      screen.getByRole<HTMLImageElement>('img', { name: 'hero.png' }).src,
+    ).toBe('asset://hero');
+    expect(screen.getByText('brief.md')).toBeTruthy();
+    expect(screen.queryByText('hero-copy.png')).toBeNull();
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(false);
+  });
+
+  it('records and clears an image-only message', async () => {
+    const user = userEvent.setup();
+    const start = vi.fn(() => true);
+    const onRecordPrompt = vi.fn();
+    pickLocalFiles.mockResolvedValue([
+      {
+        path: '/tmp/hero.png',
+        name: 'hero.png',
+        previewUrl: 'asset://hero',
+      },
+    ]);
+    render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={onRecordPrompt}
+        draft={{
+          state: { kind: 'idle' },
+          start,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+    expect(send.disabled).toBe(false);
+
+    await user.click(send);
+
+    expect(start).toHaveBeenCalledWith('', 'claude-sonnet');
+    expect(onRecordPrompt).toHaveBeenCalledWith('', [
+      expect.objectContaining({ path: '/tmp/hero.png', kind: 'image' }),
+    ]);
+    expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
   });
 
   it('keeps the prompt and references when starting a draft is refused', async () => {
@@ -429,37 +603,38 @@ describe('AiChatSpace', () => {
     { kind: 'idle' } as const,
     { kind: 'failed' } as const,
     { kind: 'kept', rootIds: ['root-1'] } as const,
-  ])('keeps the composer editable in $kind state and enables Send for text', async (state) => {
-    const user = userEvent.setup();
-    render(
-      <Harness
-        draft={{
-          state,
-          start: () => true,
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
-      />,
-    );
+  ])(
+    'keeps the composer editable in $kind state and enables Send for text',
+    async (state) => {
+      const user = userEvent.setup();
+      render(
+        <Harness
+          draft={{
+            state,
+            start: () => true,
+            finish: vi.fn(),
+            cancel: vi.fn(),
+          }}
+        />,
+      );
 
-    expect(
-      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
-        .disabled,
-    ).toBe(false);
-    const send = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Send',
-    });
-    expect(send.disabled).toBe(true);
+      expect(
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+          .disabled,
+      ).toBe(false);
+      const send = screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Send',
+      });
+      expect(send.disabled).toBe(true);
 
-    await user.type(
-      screen.getByRole('textbox', { name: 'Ask AI' }),
-      'A real prompt',
-    );
+      await user.type(
+        screen.getByRole('textbox', { name: 'Ask AI' }),
+        'A real prompt',
+      );
 
-    expect(
-      send.disabled,
-    ).toBe(false);
-  });
+      expect(send.disabled).toBe(false);
+    },
+  );
 
   it('presents the transcript without repeating titlebar task controls', () => {
     render(<Harness />);
@@ -484,9 +659,13 @@ describe('AiChatSpace', () => {
         .closest('[data-message-role]')
         ?.getAttribute('data-message-role'),
     ).toBe('assistant');
-    expect(
-      userMessage.closest('[data-message-role]')?.classList.contains('ml-auto'),
-    ).toBe(true);
+    const userBubble = userMessage.closest('[data-message-role]');
+    expect(userBubble?.classList.contains('ml-auto')).toBe(true);
+    expect(userBubble?.classList.contains('bg-[var(--panel-input-bg)]')).toBe(
+      true,
+    );
+    expect(userBubble?.classList.contains('bg-app-control-hover')).toBe(false);
+    expect(userBubble?.classList.contains('rounded-br-md')).toBe(false);
     expect(
       assistantMessage
         .closest('[data-message-role]')
@@ -546,6 +725,75 @@ describe('AiChatSpace', () => {
     ).toBeNull();
   });
 
+  it('renders live subagent activity as part of the conversation', () => {
+    render(
+      <AiChatSpace
+        task={{
+          ...INITIAL_TASK,
+          messages: [
+            {
+              id: 'message-agent-progress',
+              role: 'assistant',
+              content: '',
+              attachments: [],
+              activity: {
+                kind: 'agent-progress',
+                agents: [
+                  { id: 'layout', label: 'Layout agent', status: 'working' },
+                  { id: 'content', label: 'Content agent', status: 'working' },
+                  { id: 'visual', label: 'Visual agent', status: 'working' },
+                ],
+              },
+            },
+          ],
+        }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={vi.fn()}
+      />,
+    );
+
+    const activity = screen.getByRole('status', {
+      name: '3 subagents working',
+    });
+    expect(within(activity).getByText('Layout agent')).toBeTruthy();
+    expect(within(activity).getByText('Content agent')).toBeTruthy();
+    expect(within(activity).getByText('Visual agent')).toBeTruthy();
+    expect(within(activity).getAllByText('Working')).toHaveLength(3);
+  });
+
+  it('shows cancelled subagent activity as stopped instead of finished', () => {
+    render(
+      <AiChatSpace
+        task={{
+          ...INITIAL_TASK,
+          messages: [
+            {
+              id: 'message-agent-progress',
+              role: 'assistant',
+              content: '',
+              attachments: [],
+              activity: {
+                kind: 'agent-progress',
+                agents: [
+                  { id: 'layout', label: 'Layout agent', status: 'stopped' },
+                  { id: 'content', label: 'Content agent', status: 'stopped' },
+                ],
+              },
+            },
+          ],
+        }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={vi.fn()}
+      />,
+    );
+
+    const activity = screen.getByRole('status', { name: 'Flow stopped' });
+    expect(within(activity).getAllByText('Stopped')).toHaveLength(2);
+    expect(within(activity).queryByText('Done')).toBeNull();
+  });
+
   it('appends a submitted user message and clears the shared composer', async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -592,6 +840,45 @@ describe('AiChatSpace', () => {
         HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
       }
     }
+  });
+
+  it('keeps newly arriving assistant messages in view', () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    const view = render(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={vi.fn()}
+      />,
+    );
+    scrollIntoView.mockClear();
+
+    view.rerender(
+      <AiChatSpace
+        task={{
+          ...INITIAL_TASK,
+          messages: [
+            ...INITIAL_TASK.messages,
+            {
+              id: 'message-live-update',
+              role: 'assistant',
+              content: 'The next stage is ready.',
+              attachments: [],
+            },
+          ],
+        }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onRecordPrompt={vi.fn()}
+      />,
+    );
+
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' });
   });
 
   it('renames the task through the actions menu', async () => {

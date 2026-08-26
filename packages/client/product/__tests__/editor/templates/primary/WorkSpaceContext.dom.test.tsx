@@ -18,7 +18,11 @@ const MODELS: readonly AgentModelSummary[] = [
   { id: 'claude-opus', displayName: 'Claude Opus' },
 ];
 
-function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] }) {
+function Harness({
+  models = MODELS,
+}: {
+  models?: readonly AgentModelSummary[];
+}) {
   const [open, setOpen] = useState(false);
   const value = useWorkSpaceValue({
     open,
@@ -30,11 +34,18 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
     activeTaskId === null
       ? null
       : (value.tasks.find((task) => task.id === activeTaskId) ?? null);
+  const selectedTaskId =
+    activeTask?.id ??
+    (value.view.kind === 'new-task' ? value.view.composerId : null);
+  const selectedModel =
+    activeTask?.selectedModel ??
+    (value.view.kind === 'new-task' ? value.view.selectedModel : '');
 
   return (
     <>
       <output aria-label='Panel open'>{String(value.open)}</output>
       <output aria-label='Workspace view'>{value.view.kind}</output>
+      <output aria-label='Task count'>{String(value.tasks.length)}</output>
       <output aria-label='Task title'>{activeTask?.title ?? ''}</output>
       <output aria-label='Message count'>
         {String(activeTask?.messages.length ?? 0)}
@@ -48,9 +59,13 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
       <output aria-label='Latest attachment name'>
         {activeTask?.messages.at(-1)?.attachments.at(-1)?.name ?? ''}
       </output>
-      <output aria-label='Selected model'>
-        {activeTask?.selectedModel ?? ''}
+      <output aria-label='Latest agent statuses'>
+        {activeTask?.messages
+          .at(-1)
+          ?.activity?.agents.map((agent) => agent.status)
+          .join(',') ?? ''}
       </output>
+      <output aria-label='Selected model'>{selectedModel}</output>
       <output aria-label='Task models'>
         {value.tasks.map((task) => task.selectedModel).join(',')}
       </output>
@@ -62,6 +77,12 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
         onClick={() => value.createTaskFromPrompt('Build from the canvas')}
       >
         New task from canvas
+      </button>
+      <button
+        type='button'
+        onClick={() => value.createTaskFromPrompt('', [ATTACHMENT])}
+      >
+        Send attachment only
       </button>
       <button type='button' onClick={value.showTokens}>
         Tokens
@@ -77,9 +98,11 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
       <button
         type='button'
         onClick={() => {
-          if (activeTask) {
-            value.recordPrompt(activeTask.id, 'Tighten spacing', [ATTACHMENT]);
+          if (!activeTask) {
+            value.createTaskFromPrompt('Tighten spacing');
+            return;
           }
+          value.recordPrompt(activeTask.id, 'Tighten spacing', [ATTACHMENT]);
         }}
       >
         Send
@@ -87,7 +110,8 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
       <button
         type='button'
         onClick={() => {
-          if (activeTask) value.selectTaskModel(activeTask.id, 'claude-opus');
+          if (selectedTaskId)
+            value.selectTaskModel(selectedTaskId, 'claude-opus');
         }}
       >
         Select Opus
@@ -95,7 +119,8 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
       <button
         type='button'
         onClick={() => {
-          if (activeTask) value.selectTaskModel(activeTask.id, 'claude-sonnet');
+          if (selectedTaskId)
+            value.selectTaskModel(selectedTaskId, 'claude-sonnet');
         }}
       >
         Select Sonnet
@@ -103,7 +128,8 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
       <button
         type='button'
         onClick={() => {
-          if (activeTask) value.selectTaskModel(activeTask.id, 'missing-model');
+          if (selectedTaskId)
+            value.selectTaskModel(selectedTaskId, 'missing-model');
         }}
       >
         Select unavailable
@@ -124,6 +150,37 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
       >
         Delete active
       </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (!activeTask) return;
+          value.recordAssistantMessage(activeTask.id, {
+            id: 'agent-progress',
+            content: '',
+            activity: {
+              kind: 'agent-progress',
+              agents: [
+                { id: 'layout', label: 'Layout agent', status: 'working' },
+                { id: 'visual', label: 'Visual agent', status: 'working' },
+              ],
+            },
+          });
+        }}
+      >
+        Post agent progress
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          if (!activeTask) return;
+          value.updateAgentActivity(activeTask.id, 'agent-progress', [
+            { id: 'layout', label: 'Layout agent', status: 'done' },
+            { id: 'visual', label: 'Visual agent', status: 'done' },
+          ]);
+        }}
+      >
+        Finish agents
+      </button>
     </>
   );
 }
@@ -131,6 +188,20 @@ function Harness({ models = MODELS }: { models?: readonly AgentModelSummary[] })
 afterEach(cleanup);
 
 describe('useWorkSpaceValue', () => {
+  it('opens an unsaved composer without adding a task', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+
+    expect(screen.getByLabelText('Panel open').textContent).toBe('true');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe(
+      'new-task',
+    );
+    expect(screen.getByLabelText('Task count').textContent).toBe('0');
+    expect(screen.getByLabelText('Task title').textContent).toBe('');
+  });
+
   it('creates a new task together with its submitted canvas prompt', async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -147,15 +218,47 @@ describe('useWorkSpaceValue', () => {
     );
   });
 
-  it('creates and opens a task, stores its message, then returns to Tokens', async () => {
+  it('creates a pending task when its first submission is only an attachment', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Send attachment only' }),
+    );
+
+    expect(screen.getByLabelText('Workspace view').textContent).toBe('chat');
+    expect(screen.getByLabelText('Task count').textContent).toBe('1');
+    expect(screen.getByLabelText('Message count').textContent).toBe('1');
+    expect(screen.getByLabelText('Latest message').textContent).toBe('');
+    expect(screen.getByLabelText('Latest attachment count').textContent).toBe(
+      '1',
+    );
+    expect(screen.getByLabelText('Latest attachment name').textContent).toBe(
+      'hero.png',
+    );
+  });
+
+  it('saves the pending composer with its first prompt, then returns to Tokens', async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
     expect(screen.getByLabelText('Panel open').textContent).toBe('true');
+    expect(screen.getByLabelText('Workspace view').textContent).toBe(
+      'new-task',
+    );
+    expect(screen.getByLabelText('Task count').textContent).toBe('0');
+
+    await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(screen.getByLabelText('Workspace view').textContent).toBe('chat');
+    expect(screen.getByLabelText('Task count').textContent).toBe('1');
     expect(screen.getByLabelText('Task title').textContent).toBe(
       'Untitled task',
+    );
+    expect(screen.getByLabelText('Message count').textContent).toBe('1');
+    expect(screen.getByLabelText('Latest message').textContent).toBe(
+      'Tighten spacing',
     );
 
     await user.click(screen.getByRole('button', { name: 'Rename active' }));
@@ -163,7 +266,7 @@ describe('useWorkSpaceValue', () => {
 
     // Recording a prompt only appends the user's request; Frontier owns the AI run.
     await user.click(screen.getByRole('button', { name: 'Send' }));
-    expect(screen.getByLabelText('Message count').textContent).toBe('1');
+    expect(screen.getByLabelText('Message count').textContent).toBe('2');
     expect(screen.getByLabelText('Latest message').textContent).toBe(
       'Tighten spacing',
     );
@@ -191,7 +294,9 @@ describe('useWorkSpaceValue', () => {
       'claude-sonnet',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Select unavailable' }));
+    await user.click(
+      screen.getByRole('button', { name: 'Select unavailable' }),
+    );
     expect(screen.getByLabelText('Selected model').textContent).toBe(
       'claude-sonnet',
     );
@@ -200,12 +305,12 @@ describe('useWorkSpaceValue', () => {
     expect(screen.getByLabelText('Selected model').textContent).toBe(
       'claude-opus',
     );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
     await user.click(screen.getByRole('button', { name: 'Duplicate active' }));
     expect(screen.getByLabelText('Task models').textContent).toBe(
       'claude-opus,claude-opus',
     );
 
-    await user.click(screen.getByRole('button', { name: 'Send' }));
     await user.click(screen.getByRole('button', { name: 'Select Sonnet' }));
     expect(screen.getByLabelText('Selected model').textContent).toBe(
       'claude-opus',
@@ -220,5 +325,27 @@ describe('useWorkSpaceValue', () => {
 
     expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
     expect(screen.getByLabelText('Task models').textContent).toBe('');
+  });
+
+  it('stores an assistant activity message and updates it in place', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(
+      screen.getByRole('button', { name: 'New task from canvas' }),
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Post agent progress' }),
+    );
+    expect(screen.getByLabelText('Message count').textContent).toBe('2');
+    expect(screen.getByLabelText('Latest agent statuses').textContent).toBe(
+      'working,working',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Finish agents' }));
+    expect(screen.getByLabelText('Message count').textContent).toBe('2');
+    expect(screen.getByLabelText('Latest agent statuses').textContent).toBe(
+      'done,done',
+    );
   });
 });

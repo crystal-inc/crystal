@@ -1,9 +1,54 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
 import type { SceneRasterizerHostFactoryV1 } from '@repo/renderer';
 import { createNativeHost } from '../../src/host/createNativeHost';
+
+type NativeDragDropPayload =
+  | {
+      type: 'enter';
+      paths: string[];
+      position: { x: number; y: number };
+    }
+  | { type: 'over'; position: { x: number; y: number } }
+  | {
+      type: 'drop';
+      paths: string[];
+      position: { x: number; y: number };
+    }
+  | { type: 'leave' };
+
+const nativeDragDrop = vi.hoisted(() => {
+  let handler:
+    | ((event: {
+        event: string;
+        id: number;
+        payload: NativeDragDropPayload;
+      }) => void)
+    | undefined;
+  const unlisten = vi.fn();
+  const onDragDropEvent = vi.fn(
+    async (nextHandler: NonNullable<typeof handler>) => {
+      handler = nextHandler;
+      return unlisten;
+    },
+  );
+
+  return {
+    onDragDropEvent,
+    unlisten,
+    emit(payload: NativeDragDropPayload) {
+      handler?.({ event: 'tauri://drag-drop', id: 1, payload });
+    },
+    reset() {
+      handler = undefined;
+      onDragDropEvent.mockClear();
+      unlisten.mockClear();
+    },
+  };
+});
 
 vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: vi.fn((path: string) => 'asset://' + path),
@@ -11,6 +56,11 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }));
 vi.mock('@tauri-apps/plugin-fs', () => ({ writeFile: vi.fn() }));
+vi.mock('@tauri-apps/api/webview', () => ({
+  getCurrentWebview: vi.fn(() => ({
+    onDragDropEvent: nativeDragDrop.onDragDropEvent,
+  })),
+}));
 
 describe('createNativeHost', () => {
   beforeEach(() => {
@@ -20,6 +70,8 @@ describe('createNativeHost', () => {
     vi.mocked(open).mockReset();
     vi.mocked(save).mockReset();
     vi.mocked(writeFile).mockReset();
+    vi.mocked(getCurrentWebview).mockClear();
+    nativeDragDrop.reset();
     window.history.replaceState(null, '', '/');
   });
 
@@ -124,6 +176,70 @@ describe('createNativeHost', () => {
   it('returns no references when selection is cancelled', async () => {
     vi.mocked(open).mockResolvedValue(null);
     await expect(createNativeHost().files.pickLocalFiles?.()).resolves.toEqual([]);
+  });
+
+  it('converts native file drag events into viewport-local references', async () => {
+    const devicePixelRatio = Object.getOwnPropertyDescriptor(
+      window,
+      'devicePixelRatio',
+    );
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      value: 2,
+    });
+    const listener = vi.fn();
+
+    try {
+      const unsubscribe = await createNativeHost().files.subscribeLocalFileDrag?.(
+        listener,
+      );
+
+      nativeDragDrop.emit({
+        type: 'enter',
+        paths: ['/Users/example/mockup.png'],
+        position: { x: 240, y: 120 },
+      });
+      nativeDragDrop.emit({
+        type: 'drop',
+        paths: [
+          '/Users/example/mockup.png',
+          '/Users/example/notes.md',
+        ],
+        position: { x: 260, y: 140 },
+      });
+      nativeDragDrop.emit({ type: 'leave' });
+
+      expect(listener).toHaveBeenNthCalledWith(1, {
+        type: 'enter',
+        position: { x: 120, y: 60 },
+      });
+      expect(listener).toHaveBeenNthCalledWith(2, {
+        type: 'drop',
+        position: { x: 130, y: 70 },
+        files: [
+          {
+            path: '/Users/example/mockup.png',
+            name: 'mockup.png',
+            previewUrl: 'asset:///Users/example/mockup.png',
+          },
+          {
+            path: '/Users/example/notes.md',
+            name: 'notes.md',
+            previewUrl: 'asset:///Users/example/notes.md',
+          },
+        ],
+      });
+      expect(listener).toHaveBeenNthCalledWith(3, { type: 'leave' });
+
+      unsubscribe?.();
+      expect(nativeDragDrop.unlisten).toHaveBeenCalledOnce();
+    } finally {
+      if (devicePixelRatio) {
+        Object.defineProperty(window, 'devicePixelRatio', devicePixelRatio);
+      } else {
+        Reflect.deleteProperty(window, 'devicePixelRatio');
+      }
+    }
   });
 
   it('uses webview history for product paths', () => {

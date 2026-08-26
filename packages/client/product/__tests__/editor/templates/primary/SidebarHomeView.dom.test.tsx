@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { sceneTargetKey } from '@repo/engine/scene';
@@ -47,7 +48,15 @@ function SidebarHarness({
 
   return (
     <WorkSpaceContext value={value}>
-      <SidebarHomeView />
+      <>
+        <SidebarHomeView />
+        <button
+          type='button'
+          onClick={() => value.createTaskFromPrompt('Seed saved task')}
+        >
+          Seed saved task
+        </button>
+      </>
     </WorkSpaceContext>
   );
 }
@@ -74,6 +83,12 @@ function renderEmptyView() {
       attachSceneGraph(page.sceneGraph);
     },
   });
+}
+
+async function seedSavedTask(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> {
+  await user.click(screen.getByRole('button', { name: 'Seed saved task' }));
 }
 
 describe('SidebarHomeView', () => {
@@ -142,7 +157,7 @@ describe('SidebarHomeView', () => {
       screen.getByRole('heading', { level: 2, name: 'Layers' }),
     ).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await seedSavedTask(user);
 
     expect(
       screen.getByRole('heading', { level: 2, name: 'Tasks' }),
@@ -216,7 +231,7 @@ describe('SidebarHomeView', () => {
     expect(useCanvasTokensStore.getState().requested).toBe(true);
   });
 
-  it('offers the empty Tasks section a `+` instead of a placeholder sentence', async () => {
+  it('keeps an unsent New task out of the Tasks section', async () => {
     const { user } = await renderView();
 
     expect(screen.queryByText('No tasks yet')).toBeNull();
@@ -224,9 +239,11 @@ describe('SidebarHomeView', () => {
     const add = screen.getByRole('button', { name: 'New task' });
     await user.click(add);
 
-    expect(screen.getByRole('button', { name: 'Untitled task' })).toBeTruthy();
-    // The `+` stays put once the section has content — it is the section's
-    // create affordance, not an empty state that disappears.
+    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
+    expect(
+      screen.queryByRole('heading', { level: 2, name: 'Tasks' }),
+    ).toBeNull();
+    // The create affordance remains available while its composer is pending.
     expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
   });
 
@@ -241,14 +258,14 @@ describe('SidebarHomeView', () => {
     expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
   });
 
-  it('does not render an empty Tasks section', async () => {
+  it('renders the Tasks section after the first prompt is saved', async () => {
     const { user } = await renderView();
 
     expect(
       screen.queryByRole('heading', { level: 2, name: 'Tasks' }),
     ).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await seedSavedTask(user);
 
     const row = screen.getByRole('heading', {
       level: 2,
@@ -260,7 +277,7 @@ describe('SidebarHomeView', () => {
   it('deletes a task through its context menu', async () => {
     const { user } = await renderView();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await seedSavedTask(user);
     const task = screen.getByRole('button', { name: 'Untitled task' });
 
     fireEvent.contextMenu(task);
@@ -272,7 +289,7 @@ describe('SidebarHomeView', () => {
   it('renames a task through its context menu', async () => {
     const { user } = await renderView();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await seedSavedTask(user);
 
     fireEvent.contextMenu(
       screen.getByRole('button', { name: 'Untitled task' }),
@@ -289,7 +306,7 @@ describe('SidebarHomeView', () => {
   it('runs actions, tasks and layer rows at one type scale and ink', async () => {
     const { user } = await renderView();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await seedSavedTask(user);
 
     const rows = [
       screen.getByRole('button', { name: 'New task' }),
@@ -307,7 +324,7 @@ describe('SidebarHomeView', () => {
   it('uses the layer selection surface for selected content rows', async () => {
     const { user } = await renderView();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await seedSavedTask(user);
 
     const rows = [screen.getByRole('button', { name: 'Untitled task' })];
 
@@ -350,7 +367,7 @@ describe('SidebarHomeView', () => {
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {
     const { user } = await renderView();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await seedSavedTask(user);
 
     const layersRegion = screen.getByRole('region', { name: 'Layers' });
     const newChat = screen.getByRole('button', { name: 'New task' });

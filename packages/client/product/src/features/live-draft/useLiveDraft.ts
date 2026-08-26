@@ -28,7 +28,7 @@ export function useLiveDraft(
   taskId: string | null,
 ): Readonly<{
   state: LiveDraftStateV1;
-  start: (prompt: string, model: string) => boolean;
+  start: (prompt: string, model: string, ownerTaskId?: string) => boolean;
   finish: () => void;
   cancel: () => void;
 }> {
@@ -44,9 +44,10 @@ export function useLiveDraft(
   useMountEffect(() => () => run.dispose());
 
   const start = useCallback(
-    (prompt: string, model: string) => {
-      if (taskId === null || !run.start(prompt, model)) return false;
-      setOwnerTaskId(taskId);
+    (prompt: string, model: string, explicitOwnerTaskId?: string) => {
+      const nextOwnerTaskId = explicitOwnerTaskId ?? taskId;
+      if (nextOwnerTaskId === null || !run.start(prompt, model)) return false;
+      setOwnerTaskId(nextOwnerTaskId);
       return true;
     },
     [run, taskId],

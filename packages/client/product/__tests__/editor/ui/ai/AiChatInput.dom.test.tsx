@@ -80,14 +80,25 @@ describe('AiChatInput', () => {
       />,
     );
 
+    const image = screen.getByRole<HTMLImageElement>('img', {
+      name: 'hero.png',
+    });
+    expect(image.src).toBe('asset://hero');
+    expect(image.classList.contains('size-[84px]')).toBe(true);
+    expect(image.parentElement?.classList.contains('border')).toBe(true);
     expect(
-      screen.getByRole<HTMLImageElement>('img', { name: 'hero.png' }).src,
-    ).toBe('asset://hero');
+      image.parentElement?.classList.contains('border-border/60'),
+    ).toBe(true);
     expect(screen.getByText('brief.md')).toBeTruthy();
     expect(
       screen
+        .getByLabelText('Attached files')
+        .classList.contains('h-[84px]'),
+    ).toBe(true);
+    expect(
+      screen
         .getByRole('region', { name: 'AI prompt' })
-        .classList.contains('h-[164px]'),
+        .classList.contains('h-[192px]'),
     ).toBe(true);
 
     await user.click(screen.getByRole('button', { name: 'Remove hero.png' }));
@@ -97,15 +108,45 @@ describe('AiChatInput', () => {
     expect(onAddAttachments).toHaveBeenCalledOnce();
   });
 
-  it('hides the picker and disables Send when attachments are the only content', () => {
-    render(<Harness onSubmit={vi.fn()} attachments={ATTACHMENTS} />);
+  it('renders a long file name as a square, single-line attachment tile', () => {
+    const longName = 'very-long-product-requirements-document.md';
+    render(
+      <Harness
+        onSubmit={vi.fn()}
+        attachments={[
+          {
+            id: 'attachment-long-file',
+            path: `/Users/test/Desktop/${longName}`,
+            name: longName,
+            kind: 'file',
+          },
+        ]}
+      />,
+    );
 
-    expect(
-      screen.queryByRole('button', { name: 'Add attachments' }),
-    ).toBeNull();
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
-    ).toBe(true);
+    const label = screen.getByText(longName);
+    const tile = label.parentElement;
+    expect(tile?.classList.contains('size-[84px]')).toBe(true);
+    expect(tile?.classList.contains('border')).toBe(true);
+    expect(tile?.classList.contains('border-border/60')).toBe(true);
+    expect(label.classList.contains('w-full')).toBe(true);
+    expect(label.classList.contains('truncate')).toBe(true);
+    expect(label.classList.contains('text-center')).toBe(true);
+  });
+
+  it('enables the primary Send action when attachments are the only content', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} attachments={ATTACHMENTS} />);
+
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+    expect(send.disabled).toBe(false);
+    expect(send.classList.contains('bg-app-inverted')).toBe(true);
+
+    await user.click(send);
+    expect(onSubmit).toHaveBeenCalledWith('');
   });
 
   it('does not render inactive attachment removal controls without a removal handler', () => {
@@ -127,12 +168,13 @@ describe('AiChatInput', () => {
     ).toBeTruthy();
   });
 
-  it('does not reserve add-attachment space when no picker is available', () => {
-    render(<Harness onSubmit={vi.fn()} />);
+  it('keeps the textarea padding-free when the attachment picker is available', () => {
+    render(<Harness onSubmit={vi.fn()} onAddAttachments={vi.fn()} />);
 
     const input = screen.getByRole('textbox', { name: 'Ask AI' });
     expect(input.classList.contains('pl-10')).toBe(false);
-    expect(input.classList.contains('pr-10')).toBe(true);
+    expect(input.classList.contains('pr-10')).toBe(false);
+    expect(input.classList.contains('pb-10')).toBe(false);
   });
 
   it('submits a trimmed prompt with Enter and lets the owner clear it', async () => {
@@ -201,31 +243,27 @@ describe('AiChatInput', () => {
     expect(input.value).toBe('');
   });
 
-  it.each([
-    ['without attachments', []],
-    ['with attachments', ATTACHMENTS],
-  ] as const)(
-    'disables Send for blank and whitespace-only prompts %s',
-    async (_label, attachments) => {
-      const user = userEvent.setup();
-      const onSubmit = vi.fn();
-      render(<Harness onSubmit={onSubmit} attachments={attachments} />);
-      const send = screen.getByRole<HTMLButtonElement>('button', {
-        name: 'Send',
-      });
+  it('disables Send for blank and whitespace-only prompts without attachments', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} />);
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
 
-      expect(send.disabled).toBe(true);
+    expect(send.disabled).toBe(true);
+    expect(send.classList.contains('disabled:opacity-50')).toBe(true);
+    expect(send.classList.contains('disabled:bg-app-control-hover')).toBe(
+      false,
+    );
+    expect(send.classList.contains('disabled:opacity-100')).toBe(false);
 
-      await user.type(
-        screen.getByRole('textbox', { name: 'Ask AI' }),
-        '   ',
-      );
+    await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), '   ');
 
-      expect(send.disabled).toBe(true);
-      await user.click(send);
-      expect(onSubmit).not.toHaveBeenCalled();
-    },
-  );
+    expect(send.disabled).toBe(true);
+    await user.click(send);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 
   it('enables Send after the prompt contains text', async () => {
     const user = userEvent.setup();

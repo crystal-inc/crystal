@@ -10,6 +10,7 @@ import type {
 } from '@repo/renderer';
 import type {
   ClientHost,
+  LocalFileDragEvent,
   WebRenderCoreLoadCallbacksV1,
   WebRenderCoreHostV1,
 } from '@repo/product/platform';
@@ -38,6 +39,32 @@ const requiredCapabilities = {
 };
 
 describe('ClientHost render capability contracts', () => {
+  it('exposes local file drag events in viewport coordinates', () => {
+    type ExpectedLocalFileDragEvent =
+      | {
+          readonly type: 'enter' | 'over';
+          readonly position: Readonly<{ x: number; y: number }>;
+        }
+      | {
+          readonly type: 'drop';
+          readonly position: Readonly<{ x: number; y: number }>;
+          readonly files: readonly {
+            readonly path: string;
+            readonly name: string;
+            readonly previewUrl?: string;
+          }[];
+        }
+      | { readonly type: 'leave' };
+
+    expectTypeOf<LocalFileDragEvent>().toEqualTypeOf<ExpectedLocalFileDragEvent>();
+    expectTypeOf<ClientHost['files']['subscribeLocalFileDrag']>().toEqualTypeOf<
+      | ((
+          listener: (event: LocalFileDragEvent) => void,
+        ) => Promise<() => void>)
+      | undefined
+    >();
+  });
+
   it('requires detached rendering and a concrete web loader', async () => {
     expectTypeOf<ClientHost['detachedRenderer']>().toEqualTypeOf<
       SceneRasterizerHostFactoryV1

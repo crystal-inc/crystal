@@ -12,6 +12,23 @@ export interface LocalFileReference {
   readonly previewUrl?: string;
 }
 
+interface LocalFileDragPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
+export type LocalFileDragEvent =
+  | {
+      readonly type: 'enter' | 'over';
+      readonly position: LocalFileDragPosition;
+    }
+  | {
+      readonly type: 'drop';
+      readonly position: LocalFileDragPosition;
+      readonly files: readonly LocalFileReference[];
+    }
+  | { readonly type: 'leave' };
+
 export interface NavigationHost {
   currentPath(): string;
   push(path: string): void;
@@ -29,6 +46,9 @@ export interface FileHost {
     mimeType: string,
   ): Promise<SaveResult>;
   pickLocalFiles?(): Promise<readonly LocalFileReference[]>;
+  subscribeLocalFileDrag?(
+    listener: (event: LocalFileDragEvent) => void,
+  ): Promise<() => void>;
 }
 
 export type ToolbarGlassRole = 'bar' | 'selection' | 'auxiliary' | 'tabBlur';

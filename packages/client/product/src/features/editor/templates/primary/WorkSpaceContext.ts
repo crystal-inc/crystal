@@ -5,6 +5,7 @@ import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment'
 import {
   createAiTask,
   selectAiTaskModel,
+  type AiChatAgentActivity,
   type AiChatMessage,
   type AiTask,
 } from '@/features/ai-agent/domain/aiTask';
@@ -15,6 +16,11 @@ import {
  */
 export type WorkSpaceView =
   | { readonly kind: 'tokens' }
+  | {
+      readonly kind: 'new-task';
+      readonly composerId: string;
+      readonly selectedModel: string;
+    }
   | { readonly kind: 'chat'; readonly taskId: string };
 
 export interface WorkSpaceValue {
@@ -23,7 +29,11 @@ export interface WorkSpaceValue {
   readonly tasks: ReadonlyArray<AiTask>;
   readonly canCreateTask: boolean;
   createTask(): void;
-  createTaskFromPrompt(content: string): void;
+  createTaskFromPrompt(
+    content: string,
+    attachments?: readonly AiAttachmentRef[],
+    taskId?: string,
+  ): void;
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
@@ -35,6 +45,19 @@ export interface WorkSpaceValue {
     taskId: string,
     content: string,
     attachments?: readonly AiAttachmentRef[],
+  ): void;
+  recordAssistantMessage(
+    taskId: string,
+    message: Readonly<
+      Pick<AiChatMessage, 'id' | 'content'> & {
+        activity?: AiChatAgentActivity;
+      }
+    >,
+  ): void;
+  updateAgentActivity(
+    taskId: string,
+    messageId: string,
+    agents: AiChatAgentActivity['agents'],
   ): void;
 }
 
@@ -59,13 +82,19 @@ export function useWorkSpaceValue({
   }, [open, toggle]);
 
   const openNewTask = useCallback(
-    (messages: ReadonlyArray<AiChatMessage>) => {
+    (
+      messages: ReadonlyArray<AiChatMessage>,
+      seed?: Readonly<{ id: string; selectedModel: string }>,
+    ) => {
       const task = createAiTask({
-        id: `task-${generateId()}`,
+        id: seed?.id ?? `task-${generateId()}`,
         availableModels,
       });
       if (task === null) return;
-      const startedTask: AiTask = { ...task, messages };
+      const selectedTask = seed
+        ? selectAiTaskModel(task, seed.selectedModel, availableModels)
+        : task;
+      const startedTask: AiTask = { ...selectedTask, messages };
       setTasks((current) => [startedTask, ...current]);
       setView({ kind: 'chat', taskId: startedTask.id });
       ensureOpen();
@@ -74,23 +103,45 @@ export function useWorkSpaceValue({
   );
 
   const createTask = useCallback(() => {
-    openNewTask([]);
-  }, [openNewTask]);
+    const selectedModel = availableModels[0]?.id;
+    if (!selectedModel) return;
+    setView({
+      kind: 'new-task',
+      composerId: `task-${generateId()}`,
+      selectedModel,
+    });
+    ensureOpen();
+  }, [availableModels, ensureOpen]);
 
   const createTaskFromPrompt = useCallback(
-    (initialPrompt: string) => {
+    (
+      initialPrompt: string,
+      attachments: readonly AiAttachmentRef[] = [],
+      taskId?: string,
+    ) => {
       const content = initialPrompt.trim();
-      if (!content) return;
-      openNewTask([
-        {
-          id: `message-${generateId()}`,
-          role: 'user',
-          content,
-          attachments: [],
-        },
-      ]);
+      if (!content && attachments.length === 0) return;
+      const requestedModel = availableModels[0]?.id;
+      openNewTask(
+        [
+          {
+            id: `message-${generateId()}`,
+            role: 'user',
+            content,
+            attachments: attachments.map((item) => ({ ...item })),
+          },
+        ],
+        view.kind === 'new-task'
+          ? {
+              id: view.composerId,
+              selectedModel: view.selectedModel,
+            }
+          : taskId && requestedModel
+            ? { id: taskId, selectedModel: requestedModel }
+            : undefined,
+      );
     },
-    [openNewTask],
+    [availableModels, openNewTask, view],
   );
 
   const selectTask = useCallback(
@@ -141,6 +192,12 @@ export function useWorkSpaceValue({
 
   const selectTaskModel = useCallback(
     (taskId: string, model: string) => {
+      if (view.kind === 'new-task' && view.composerId === taskId) {
+        if (!availableModels.some((available) => available.id === model))
+          return;
+        setView({ ...view, selectedModel: model });
+        return;
+      }
       setTasks((current) =>
         current.map((task) =>
           task.id === taskId
@@ -149,7 +206,7 @@ export function useWorkSpaceValue({
         ),
       );
     },
-    [availableModels],
+    [availableModels, view],
   );
 
   const removeTask = useCallback(
@@ -187,7 +244,11 @@ export function useWorkSpaceValue({
       attachments: readonly AiAttachmentRef[] = [],
     ) => {
       const nextContent = content.trim();
-      if (!nextContent || !tasks.some((task) => task.id === taskId)) return;
+      if (
+        (!nextContent && attachments.length === 0) ||
+        !tasks.some((task) => task.id === taskId)
+      )
+        return;
       appendMessage(taskId, {
         id: `message-${generateId()}`,
         role: 'user',
@@ -196,6 +257,62 @@ export function useWorkSpaceValue({
       });
     },
     [tasks, appendMessage],
+  );
+
+  const recordAssistantMessage = useCallback(
+    (
+      taskId: string,
+      message: Readonly<
+        Pick<AiChatMessage, 'id' | 'content'> & {
+          activity?: AiChatAgentActivity;
+        }
+      >,
+    ) => {
+      setTasks((current) => {
+        if (!current.some((task) => task.id === taskId)) return current;
+        const assistantMessage: AiChatMessage = {
+          ...message,
+          role: 'assistant',
+          attachments: [],
+        };
+        return current.map((task) =>
+          task.id === taskId
+            ? { ...task, messages: [...task.messages, assistantMessage] }
+            : task,
+        );
+      });
+    },
+    [],
+  );
+
+  const updateAgentActivity = useCallback(
+    (
+      taskId: string,
+      messageId: string,
+      agents: AiChatAgentActivity['agents'],
+    ) => {
+      setTasks((current) =>
+        current.map((task) =>
+          task.id !== taskId
+            ? task
+            : {
+                ...task,
+                messages: task.messages.map((message) =>
+                  message.id !== messageId || !message.activity
+                    ? message
+                    : {
+                        ...message,
+                        activity: {
+                          kind: 'agent-progress',
+                          agents: agents.map((agent) => ({ ...agent })),
+                        },
+                      },
+                ),
+              },
+        ),
+      );
+    },
+    [],
   );
 
   return useMemo(
@@ -213,6 +330,8 @@ export function useWorkSpaceValue({
       selectTaskModel,
       removeTask,
       recordPrompt,
+      recordAssistantMessage,
+      updateAgentActivity,
     }),
     [
       open,
@@ -228,6 +347,8 @@ export function useWorkSpaceValue({
       selectTaskModel,
       removeTask,
       recordPrompt,
+      recordAssistantMessage,
+      updateAgentActivity,
     ],
   );
 }
