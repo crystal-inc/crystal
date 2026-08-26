@@ -1,9 +1,30 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { LandingPage } from '../landing-page';
 import { landingCopy } from '../../content/landing-copy';
 
 describe('LandingPage', () => {
+  it('defines the complete binding palette with exact token values', () => {
+    const globalsCss = readFileSync(
+      resolve(process.cwd(), 'src/app/globals.css'),
+      'utf8',
+    );
+    const tokens = {
+      '--paper': '#F4F4F1',
+      '--surface': '#F4F4F1',
+      '--ink': '#11110F',
+      '--graphite': '#11110F',
+      '--signal': '#5367FF',
+      '--spectrum': '#5367FF',
+    };
+
+    for (const [token, value] of Object.entries(tokens)) {
+      expect(globalsCss).toContain(`${token}: ${value};`);
+    }
+  });
+
   it('renders one main landmark and the approved section hierarchy', () => {
     render(<LandingPage />);
 

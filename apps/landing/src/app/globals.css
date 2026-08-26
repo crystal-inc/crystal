@@ -1,7 +1,10 @@
 :root {
-  --paper: #f7f2ea;
-  --ink: #1b1b1b;
-  --signal: #ff3d00;
+  --paper: #F4F4F1;
+  --surface: #F4F4F1;
+  --ink: #11110F;
+  --graphite: #11110F;
+  --signal: #5367FF;
+  --spectrum: #5367FF;
 }
 
 *,
