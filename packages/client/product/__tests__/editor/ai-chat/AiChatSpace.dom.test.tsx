@@ -114,6 +114,35 @@ function Harness({
   );
 }
 
+function PresentationHarness({
+  agentRun,
+  draft,
+}: Readonly<{
+  agentRun: NonNullable<React.ComponentProps<typeof AiChatSpace>['agentRun']>;
+  draft: NonNullable<React.ComponentProps<typeof AiChatSpace>['draft']>;
+}>) {
+  const [showChat, setShowChat] = useState(true);
+  return (
+    <>
+      <button type='button' onClick={() => setShowChat((current) => !current)}>
+        {showChat ? 'Show Tokens' : 'Show AI chat'}
+      </button>
+      {showChat ? (
+        <AiChatSpace
+          task={{ ...INITIAL_TASK, messages: [] }}
+          availableModels={AVAILABLE_MODELS}
+          onSelectModel={vi.fn()}
+          onSubmitConversationPrompt={vi.fn()}
+          agentRun={agentRun}
+          draft={draft}
+        />
+      ) : (
+        <section aria-label='Tokens'>Tokens</section>
+      )}
+    </>
+  );
+}
+
 function HeaderHarness() {
   const [task, setTask] = useState<AiTask>(INITIAL_TASK);
 
@@ -1126,6 +1155,67 @@ describe('AiChatSpace', () => {
     expect(input.disabled).toBe(false);
     expect(send.disabled).toBe(false);
     view.unmount();
+    expect(stop).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(cancelDraft).not.toHaveBeenCalled();
+  });
+
+  it('remounts continued presentation state without emitting lifecycle callbacks', async () => {
+    const user = userEvent.setup();
+    const stop = vi.fn();
+    const reset = vi.fn();
+    const cancelDraft = vi.fn();
+    const controls = { stop, reset };
+    const draft = {
+      state: { kind: 'idle' as const },
+      finish: vi.fn(),
+      cancel: cancelDraft,
+    };
+    const rootNode = (content: string) =>
+      agentNode({
+        id: 'root-presentation',
+        parentId: null,
+        label: 'Root',
+        transcript: [
+          {
+            kind: 'message',
+            id: 'presentation-message',
+            role: 'assistant',
+            content,
+          },
+        ],
+      });
+    const view = await renderWithDoc(
+      <PresentationHarness
+        agentRun={runningAgentRun(
+          'root-presentation',
+          { 'root-presentation': rootNode('Before hide') },
+          controls,
+        )}
+        draft={draft}
+      />,
+    );
+
+    expect(screen.getByText('Before hide')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show Tokens' }));
+    expect(screen.queryByRole('log', { name: 'Conversation' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+
+    view.rerender(
+      <PresentationHarness
+        agentRun={runningAgentRun(
+          'root-presentation',
+          { 'root-presentation': rootNode('Continued while hidden') },
+          controls,
+        )}
+        draft={draft}
+      />,
+    );
+    expect(screen.queryByText('Continued while hidden')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show AI chat' }));
+    expect(screen.getByText('Continued while hidden')).toBeTruthy();
+    view.unmount();
+
     expect(stop).not.toHaveBeenCalled();
     expect(reset).not.toHaveBeenCalled();
     expect(cancelDraft).not.toHaveBeenCalled();
