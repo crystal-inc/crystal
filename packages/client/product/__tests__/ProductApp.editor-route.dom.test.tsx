@@ -108,7 +108,7 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
-  it('presents the workspace name on the current canvas surface', async () => {
+  it('presents the workspace as a lightweight canvas identity', async () => {
     useCanvasPreferencesStore.setState({
       background: { pattern: 'plain', color: '#d9e2ee' },
     });
@@ -119,30 +119,30 @@ describe('ProductApp editor route composition', () => {
     const cluster = pill?.parentElement;
 
     expect(cluster?.style.marginLeft).toBe('112px');
-    expect(pill?.classList.contains('h-[32px]')).toBe(true);
-    expect(pill?.classList.contains('min-w-[112px]')).toBe(true);
-    expect(pill?.classList.contains('rounded-[10px]')).toBe(true);
-    expect(name.classList.contains('rounded-[10px]')).toBe(true);
-    expect(name.classList.contains('w-full')).toBe(true);
-    expect(name.classList.contains('justify-center')).toBe(true);
-    expect(name.classList.contains('text-app-menu')).toBe(true);
-    expect(
-      name.classList.contains('text-foreground-secondary'),
-    ).toBe(false);
-    expect(pill?.style.backgroundColor).toBe('rgb(217, 226, 238)');
-    expect(pill?.style.boxShadow).toBe(
-      'var(--app-work-surface-inset-shadow)',
+    expect(pill?.classList.contains('h-[28px]')).toBe(true);
+    expect(pill?.classList.contains('min-w-[112px]')).toBe(false);
+    expect(pill?.classList.contains('rounded-[8px]')).toBe(true);
+    expect(pill?.classList.contains('hover:bg-[var(--page-tab-hover-bg)]')).toBe(
+      true,
     );
-    expect(
-      pill?.classList.contains('bg-[var(--page-tab-active-bg)]'),
-    ).toBe(false);
-    expect(pill?.classList.contains('bg-[var(--page-group-bg)]')).toBe(false);
+    expect(pill?.style.backgroundColor).toBe('');
+    expect(pill?.style.boxShadow).toBe('');
+    expect(name.classList.contains('rounded-[8px]')).toBe(true);
+    expect(name.classList.contains('w-full')).toBe(false);
+    expect(name.classList.contains('justify-center')).toBe(false);
+    expect(name.classList.contains('text-[#5f5f5f]')).toBe(true);
+    expect(name.classList.contains('font-[375]')).toBe(true);
     expect(name.classList.contains('text-label')).toBe(true);
     const folder = pill?.querySelector('svg');
     expect(folder).not.toBeNull();
     expect(pill?.firstElementChild).toBe(folder);
     expect(folder?.getAttribute('aria-hidden')).toBe('true');
-    expect(folder?.getAttribute('width')).toBe('15');
+    expect(folder?.getAttribute('width')).toBe('14');
+    const colorSwatch = pill?.lastElementChild as HTMLElement | undefined;
+    expect(colorSwatch?.tagName).toBe('SPAN');
+    expect(colorSwatch?.getAttribute('aria-hidden')).toBe('true');
+    expect(colorSwatch?.classList.contains('h-1.5')).toBe(true);
+    expect(colorSwatch?.style.backgroundColor).toBe('rgb(217, 226, 238)');
   });
 
   it('places the workspace pill after the back control', async () => {
@@ -157,7 +157,7 @@ describe('ProductApp editor route composition', () => {
     expect(cluster?.style.marginLeft).toBe('112px');
     expect(cluster?.firstElementChild).toBe(back);
     expect(pill?.classList.contains('ml-2')).toBe(true);
-    expect(pill?.lastElementChild?.getAttribute('role')).toBe('button');
+    expect(pill?.querySelector('[role="button"]')).toBeTruthy();
   });
 
   it('returns to the Agent dashboard from the editor titlebar', async () => {
@@ -179,17 +179,17 @@ describe('ProductApp editor route composition', () => {
     const field = await screen.findByRole('textbox', {
       name: 'Workspace name',
     });
-    expect(field.parentElement?.classList.contains('h-[32px]')).toBe(true);
-    expect(field.parentElement?.classList.contains('rounded-[10px]')).toBe(
+    expect(field.parentElement?.classList.contains('h-[28px]')).toBe(true);
+    expect(field.parentElement?.classList.contains('rounded-[8px]')).toBe(
       true,
     );
-    expect(field.classList.contains('min-w-[112px]')).toBe(true);
-    expect(field.classList.contains('rounded-[10px]')).toBe(true);
-    expect(field.classList.contains('text-center')).toBe(true);
+    expect(field.classList.contains('min-w-[72px]')).toBe(true);
+    expect(field.classList.contains('rounded-[8px]')).toBe(true);
+    expect(field.classList.contains('text-center')).toBe(false);
     expect(field.classList.contains('h-full')).toBe(true);
     expect(field.classList.contains('text-label')).toBe(true);
-    expect(field.classList.contains('text-app-menu')).toBe(true);
-    expect(field.classList.contains('text-foreground')).toBe(false);
+    expect(field.classList.contains('text-[#5f5f5f]')).toBe(true);
+    expect(field.classList.contains('font-[375]')).toBe(true);
     expect(field.classList.contains('bg-transparent')).toBe(true);
     await user.clear(field);
     await user.type(field, 'Renamed{Enter}');

@@ -11,16 +11,14 @@ import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
-/** Canvas-colored workspace capsule. The name, its editor, and the catalog
- *  fallback all occupy this one surface so the identity never changes shape
- *  when its content state changes. */
-const WORKSPACE_PILL_CLASS_NAME =
-  'relative ml-2 flex h-[32px] w-fit min-w-[112px] max-w-52 items-center rounded-[10px]';
+/** Lightweight workspace identity. The page tab owns the raised canvas shape;
+ *  this control stays quiet and carries the canvas color only as a swatch. */
+const WORKSPACE_IDENTITY_CLASS_NAME =
+  'group ml-2 flex h-[28px] w-fit min-w-0 max-w-52 items-center gap-1.5 rounded-[8px] px-2 transition-colors hover:bg-[var(--page-tab-hover-bg)]';
 
-/** Shared box inside the capsule, so the editable and read-only presentations
- *  keep the same type and inset as one replaces the other. */
+/** Shared name slot, so editable and read-only states keep the same metrics. */
 const NAME_SLOT =
-  'flex h-full w-full min-w-0 max-w-full items-center justify-center truncate rounded-[10px] px-8 text-label font-medium leading-[1.25]';
+  'flex h-full min-w-0 max-w-40 items-center truncate rounded-[8px] text-label font-[375] leading-[1.25] text-[#5f5f5f]';
 
 /** Left cluster of the canvas titlebar: the workspace name (inline-renameable).
  *  With no work-space open it reserves the native window controls. When a
@@ -55,18 +53,12 @@ export function TopBarWorkspace({
       >
         <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
       </button>
-      <div
-        className={WORKSPACE_PILL_CLASS_NAME}
-        style={{
-          backgroundColor: canvasBackground.color,
-          boxShadow: 'var(--app-work-surface-inset-shadow)',
-        }}
-      >
+      <div className={WORKSPACE_IDENTITY_CLASS_NAME}>
         <Folder
           aria-hidden='true'
-          size={15}
+          size={14}
           strokeWidth={1.5}
-          className='pointer-events-none absolute left-3 shrink-0 text-app-menu'
+          className='pointer-events-none shrink-0 text-[#5f5f5f]'
         />
         {availability === 'ready' ? (
           <EditableWorkspaceName
@@ -76,6 +68,11 @@ export function TopBarWorkspace({
         ) : (
           <UnnamedWorkspace availability={availability} />
         )}
+        <span
+          aria-hidden='true'
+          className='h-1.5 w-1.5 shrink-0 rounded-full [box-shadow:inset_0_0_0_1px_rgba(0,0,0,0.12)]'
+          style={{ backgroundColor: canvasBackground.color }}
+        />
       </div>
     </div>
   );
@@ -94,9 +91,9 @@ function EditableWorkspaceName({
       onRename={rename}
       displayClassName={cn(
         NAME_SLOT,
-        'text-app-menu transition-colors hover:bg-[var(--page-tab-hover-bg)] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
+        'transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]',
       )}
-      inputClassName='h-full min-w-[112px] max-w-full appearance-none rounded-[10px] border-0 bg-transparent px-8 text-center text-label font-medium leading-[1.25] text-app-menu outline-none [field-sizing:content]'
+      inputClassName='h-full min-w-[72px] max-w-40 appearance-none rounded-[8px] border-0 bg-transparent p-0 text-label font-[375] leading-[1.25] text-[#5f5f5f] outline-none [field-sizing:content]'
     />
   );
 }
@@ -119,7 +116,7 @@ function UnnamedWorkspace({
   return (
     <span
       role='status'
-      className={cn(NAME_SLOT, 'text-app-menu')}
+      className={NAME_SLOT}
       title={
         unavailable
           ? 'The workspace catalog could not be opened, so this workspace cannot be named or renamed here.'
