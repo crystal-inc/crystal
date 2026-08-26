@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { CSSProperties, MouseEvent } from 'react';
 import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { X } from '@repo/ui-kit/icons';
 import { useDraggable } from '@repo/ui-kit/list/drag';
@@ -49,8 +49,11 @@ export function PageTab({
   onEditComplete,
 }: PageTabProps) {
   const { ref, isDragging } = useDraggable(id);
-  const { candidateRef, connected } =
+  const { candidateRef, connected, canvasColor } =
     usePageTabWorkSurfaceCandidate(workSurfaceCandidate && !isDragging);
+  const wrapperStyle = connected
+    ? ({ '--page-tab-connected-bg': canvasColor } as CSSProperties)
+    : undefined;
   // Not while renaming: the field wants the whole tab, and a delete control
   // beside a half-typed name is an easy mis-click.
   const deletable = onDelete !== undefined && !editing;
@@ -63,8 +66,10 @@ export function PageTab({
         connected && 'z-10',
         isDragging && 'opacity-40',
       )}
+      style={wrapperStyle}
     >
       {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
+      {connected ? <ConnectedPageTabShoulders /> : null}
       {editing ? (
         <PageTabNameInput
           name={name}
@@ -144,6 +149,31 @@ export function PageTab({
       ) : null}
       {insertAfter ? <PageStripInsertionIndicator side='after' /> : null}
     </span>
+  );
+}
+
+function ConnectedPageTabShoulders() {
+  return (
+    <>
+      <span
+        aria-hidden='true'
+        data-page-tab-shoulder='left'
+        className='page-tab-shoulder-surface pointer-events-none absolute bottom-px left-[-10px] z-20 h-[10px] w-[11px]'
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at top left, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
+        }}
+      />
+      <span
+        aria-hidden='true'
+        data-page-tab-shoulder='right'
+        className='page-tab-shoulder-surface pointer-events-none absolute right-[-10px] bottom-px z-20 h-[10px] w-[11px]'
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at top right, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
+        }}
+      />
+    </>
   );
 }
 

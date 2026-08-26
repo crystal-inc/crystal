@@ -81,20 +81,14 @@ const neutralMix = (percentage: number) =>
   `color-mix(in srgb, var(--foreground) ${percentage}%, transparent)`;
 
 describe('page-strip visual tokens', () => {
-  it('confines the legacy 6px blur to the connected tab bottom band', () => {
-    const band = ruleDeclarations('.page-tab-connected-blur-band');
-    expect(band.get('backdrop-filter')).toBe('blur(6px)');
-    expect(band.get('-webkit-backdrop-filter')).toBe('blur(6px)');
-    expect(band.get('mask-image')).toBe(
-      'linear-gradient(to top,transparent,#000 6px)',
+  it('fades connected-tab shoulders into the work surface', () => {
+    const shoulder = ruleDeclarations('.page-tab-shoulder-surface');
+    expect(shoulder.get('mask-image')).toBe(
+      'linear-gradient(to top,transparent,#000)',
     );
-    expect(band.get('-webkit-mask-image')).toBe(
-      'linear-gradient(to top,transparent,#000 6px)',
+    expect(shoulder.get('-webkit-mask-image')).toBe(
+      'linear-gradient(to top,transparent,#000)',
     );
-
-    const connected = ruleDeclarations('.page-tab-connected-surface');
-    expect(connected.has('backdrop-filter')).toBe(false);
-    expect(connected.has('-webkit-backdrop-filter')).toBe(false);
   });
 
   it('reuses the SegmentedControl track and active-segment surfaces in both themes', () => {
