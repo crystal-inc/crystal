@@ -1,5 +1,12 @@
 import { createRef } from 'react';
 import { cleanup, render } from '@testing-library/react';
+import {
+  FrameAltEmpty,
+  Message,
+  Palette,
+  PlusCircle,
+  Text,
+} from 'iconoir-react';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as icons from '../../src/icons';
 
@@ -99,6 +106,14 @@ const VENDOR_ICON_EXPORTS = [
   'X',
 ] as const;
 
+const REQUESTED_ICON_MAPPINGS = [
+  ['Frame', icons.Frame, FrameAltEmpty],
+  ['Type', icons.Type, Text],
+  ['Comment', icons.Comment, Message],
+  ['ChatAdd', icons.ChatAdd, PlusCircle],
+  ['ColorsIcon', icons.ColorsIcon, Palette],
+] as const;
+
 afterEach(() => cleanup());
 
 describe('@repo/ui-kit/icons vendor adapter', () => {
@@ -155,4 +170,21 @@ describe('@repo/ui-kit/icons vendor adapter', () => {
     expect(svg.style.transform).toBe('rotate(90deg)');
     expect(svg.style.opacity).toBe('0.5');
   });
+
+  it.each(REQUESTED_ICON_MAPPINGS)(
+    '%s uses the requested Iconoir glyph',
+    (_name, AppIcon, IconoirIcon) => {
+      const { container } = render(
+        <>
+          <AppIcon />
+          <IconoirIcon />
+        </>,
+      );
+      const renderedSvgs = container.querySelectorAll('svg');
+      const appSvg = renderedSvgs[0]!;
+      const iconoirSvg = renderedSvgs[1]!;
+
+      expect(appSvg.innerHTML).toBe(iconoirSvg.innerHTML);
+    },
+  );
 });
