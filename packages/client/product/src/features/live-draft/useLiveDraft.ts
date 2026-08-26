@@ -23,13 +23,10 @@ import {
  * accessor that closes over per-render state; pass module- or store-level readers, not inline
  * closures over `useState` values.
  */
-export function useLiveDraft(
-  dependencies: LiveDraftDependenciesV1,
-  taskId: string | null,
-): Readonly<{
-  state: LiveDraftStateV1;
-  canStart: boolean;
-  start: (prompt: string, model: string) => boolean;
+export function useLiveDraft(dependencies: LiveDraftDependenciesV1): Readonly<{
+  stateFor(taskId: string | null): LiveDraftStateV1;
+  canStart(taskId: string | null): boolean;
+  start(taskId: string, prompt: string, model: string): boolean;
   finish: () => void;
   cancel: () => void;
   cancelOwnedBy: (taskId: string) => void;
@@ -52,13 +49,25 @@ export function useLiveDraft(
   useMountEffect(() => () => run.dispose());
 
   const start = useCallback(
-    (prompt: string, model: string) => {
-      if (taskId === null || !run.start(prompt, model)) return false;
+    (taskId: string, prompt: string, model: string) => {
+      if (!run.start(prompt, model)) return false;
       ownerTaskIdRef.current = taskId;
       setOwnerTaskId(taskId);
       return true;
     },
-    [run, taskId],
+    [run],
+  );
+  const stateFor = useCallback(
+    (taskId: string | null): LiveDraftStateV1 =>
+      ownerTaskId === taskId ? runState : ({ kind: 'idle' } as const),
+    [ownerTaskId, runState],
+  );
+  const canStart = useCallback(
+    (taskId: string | null) =>
+      taskId !== null &&
+      runState.kind !== 'drafting' &&
+      runState.kind !== 'ready',
+    [runState.kind],
   );
   const finish = useCallback(() => run.finish(), [run]);
   const cancel = useCallback(() => run.cancel(), [run]);
@@ -78,11 +87,8 @@ export function useLiveDraft(
   }, [run]);
 
   return {
-    state: ownerTaskId === taskId ? runState : ({ kind: 'idle' } as const),
-    canStart:
-      taskId !== null &&
-      runState.kind !== 'drafting' &&
-      runState.kind !== 'ready',
+    stateFor,
+    canStart,
     start,
     finish,
     cancel,

@@ -235,6 +235,7 @@ function PrimaryEditorBody({
   const canvasViewportRef = usePublishCanvasViewportRect(
     workSpacePanel.state.collapsed ? 0 : workSpacePanel.state.size,
   );
+  const liveDraft = useLiveDraft(liveDraftDependencies());
   // The space's own panel context is scoped to the work row. Chrome that lives
   // outside it (the left panel's nav) toggles the space through this value.
   const workSpace = useWorkSpaceValue({
@@ -243,6 +244,7 @@ function PrimaryEditorBody({
     availableModels,
     agentAvailabilityDiagnostics,
     conversationPersistence: persistedConversations,
+    startCanvasWorkflow: liveDraft.start,
   });
   const activeView = workSpace.view;
   const activeTask =
@@ -257,15 +259,8 @@ function PrimaryEditorBody({
    * user can still see. The hook owns that run under the task that started it, so
    * switching tasks keeps the run alive without showing its terminal state in an
    * unrelated conversation.
-   *
-   * DEV-only, like the editor devtools: the draft route answers 403 outside
-   * development by design, so offering generation in a shipped build would promise
-   * something that cannot happen. `AiChatSpace` renders chat alone without it.
    */
-  const liveDraft = useLiveDraft(
-    liveDraftDependencies(),
-    activeTask?.id ?? null,
-  );
+  const draftState = liveDraft.stateFor(activeTask?.id ?? null);
   useEditorTransientStateReset({
     resetDraft: liveDraft.reset,
     resetWorkspace: workSpace.reset,
@@ -274,7 +269,6 @@ function PrimaryEditorBody({
   const removeTask = (taskId: string) =>
     workSpace.removeTask(taskId, () => liveDraft.cancelOwnedBy(taskId));
   const ownedWorkSpace = { ...workSpace, removeTask };
-  const draft = import.meta.env.DEV ? liveDraft : undefined;
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
@@ -457,16 +451,11 @@ function PrimaryEditorBody({
                                 )
                               }
                               agentRun={workSpace.agentRun(activeTask.id)}
-                              draft={
-                                draft
-                                  ? {
-                                      state: draft.state,
-                                      start: draft.start,
-                                      finish: draft.finish,
-                                      cancel: draft.cancel,
-                                    }
-                                  : undefined
-                              }
+                              draft={{
+                                state: draftState,
+                                finish: liveDraft.finish,
+                                cancel: liveDraft.cancel,
+                              }}
                             />
                           ) : (
                             <WorkSpaceTokens />
