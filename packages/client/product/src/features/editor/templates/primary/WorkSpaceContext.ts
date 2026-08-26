@@ -7,6 +7,7 @@ import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
 import type { ConversationAgentRun } from '@/features/editor/ai-chat/useConversationAgentRuns';
+import type { StartLiveDraftWorkflowV1 } from '@/features/live-draft';
 
 const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] =
   [];
@@ -47,11 +48,7 @@ interface WorkSpacePanelControls {
   readonly agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
   toggle(): void;
   readonly conversationPersistence?: EditorConversationPersistence;
-  readonly startCanvasWorkflow?: (
-    taskId: string,
-    prompt: string,
-    model: string,
-  ) => boolean;
+  readonly startCanvasWorkflow?: StartLiveDraftWorkflowV1;
 }
 
 export const WorkSpaceContext = createContext<WorkSpaceValue | null>(null);

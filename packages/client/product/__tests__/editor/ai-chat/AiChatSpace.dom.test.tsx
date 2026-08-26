@@ -127,7 +127,6 @@ describe('AiChatSpace', () => {
   it('delegates only to the durable conversation owner when draft UI is present', async () => {
     const user = userEvent.setup();
     const onSubmitConversationPrompt = vi.fn(() => true);
-    const startDraft = vi.fn(() => true);
     await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
@@ -150,13 +149,11 @@ describe('AiChatSpace', () => {
 
     expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
     expect(onSubmitConversationPrompt).toHaveBeenCalledWith('A pricing page');
-    expect(startDraft).not.toHaveBeenCalled();
   });
 
   it('deduplicates durable and native prompt projections while rendering progressive lanes', async () => {
     const user = userEvent.setup();
     const onSubmitConversationPrompt = vi.fn(() => true);
-    const startDraft = vi.fn(() => true);
     const view = await renderWithDoc(
       <AiChatSpace
         task={{ ...INITIAL_TASK, messages: [] }}
@@ -181,7 +178,6 @@ describe('AiChatSpace', () => {
     expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
       'One durable canvas prompt',
     );
-    expect(startDraft).not.toHaveBeenCalled();
 
     view.rerender(
       <AiChatSpace
@@ -969,7 +965,6 @@ describe('AiChatSpace', () => {
 
   it('keeps the prompt editable and surfaces a persistence failure', async () => {
     const user = userEvent.setup();
-    const startDraft = vi.fn(() => true);
     const cancelDraft = vi.fn();
     await renderWithDoc(
       <AiChatSpace
@@ -998,7 +993,6 @@ describe('AiChatSpace', () => {
     );
     expect(input.value).toBe('Keep this prompt');
     expect(input.disabled).toBe(false);
-    expect(startDraft).not.toHaveBeenCalled();
     expect(cancelDraft).not.toHaveBeenCalled();
   });
 
