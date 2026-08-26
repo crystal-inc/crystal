@@ -45,6 +45,7 @@ type AiChatTasksAction =
   | {
       readonly type: 'observe-persisted';
       readonly tasks: readonly AiTask[];
+      readonly locallyOwnedTaskIds: ReadonlySet<string>;
     }
   | {
       readonly type: 'update-tasks';
@@ -58,12 +59,21 @@ function reconcilePersistedTasks(
   current: readonly AiTask[],
   currentPersistedIds: ReadonlySet<string>,
   observed: readonly AiTask[],
+  locallyOwnedTaskIds: ReadonlySet<string>,
 ): readonly AiTask[] {
+  const currentById = new Map(current.map((task) => [task.id, task]));
   const observedIds = new Set(observed.map((task) => task.id));
   const local = current.filter(
     (task) => !currentPersistedIds.has(task.id) && !observedIds.has(task.id),
   );
-  return [...local, ...observed];
+  return [
+    ...local,
+    ...observed.map((task) =>
+      locallyOwnedTaskIds.has(task.id)
+        ? (currentById.get(task.id) ?? task)
+        : task,
+    ),
+  ];
 }
 
 function reduceAiChatTasks(
@@ -77,6 +87,7 @@ function reduceAiChatTasks(
           state.tasks,
           state.persistedTaskIds,
           action.tasks,
+          action.locallyOwnedTaskIds,
         ),
         persistedTaskIds: new Set(action.tasks.map((task) => task.id)),
         observedPersistedTasks: action.tasks,
@@ -158,7 +169,11 @@ export function useAiChatTasks({
   const agentRuns = useConversationAgentRuns();
 
   if (taskState.observedPersistedTasks !== observedPersistedTasks) {
-    dispatchTasks({ type: 'observe-persisted', tasks: observedPersistedTasks });
+    dispatchTasks({
+      type: 'observe-persisted',
+      tasks: observedPersistedTasks,
+      locallyOwnedTaskIds: new Set(pendingPersistenceByTaskId.current.keys()),
+    });
   }
   const trackPersistence = useCallback(
     (
