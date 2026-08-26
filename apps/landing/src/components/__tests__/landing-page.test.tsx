@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
 import { LandingPage } from '../landing-page';
 import { landingCopy } from '../../content/landing-copy';
+
+afterEach(cleanup);
 
 describe('LandingPage', () => {
   it('defines the complete binding palette with exact token values', () => {
@@ -30,6 +32,27 @@ describe('LandingPage', () => {
 
     expect(screen.getByRole('main')).toBeTruthy();
     expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(4);
+  });
+
+  it('renders the visual thesis before the product proof', () => {
+    const { container } = render(<LandingPage />);
+    const hero = container.querySelector('[data-section="hero"]');
+    const demo = container.querySelector('[data-section="product-proof"]');
+
+    expect(hero).toBeTruthy();
+    expect(demo).toBeTruthy();
+    expect(
+      (hero?.compareDocumentPosition(demo as Node) ?? 0)
+        & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(container.querySelector('[data-visual="crystal-lens"]')).toBeTruthy();
+  });
+
+  it('exposes real navigation links with placeholder accessible names', () => {
+    render(<LandingPage />);
+
+    expect(screen.getByRole('navigation')).toBeTruthy();
+    expect(screen.getAllByRole('link')).toHaveLength(4);
   });
 
   it('keeps every visible string inside the lorem ipsum vocabulary', () => {

@@ -1,0 +1,317 @@
+.page {
+  min-width: 0;
+  overflow-x: clip;
+  isolation: isolate;
+}
+
+.navigation {
+  position: relative;
+  z-index: 10;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: center;
+  gap: clamp(0.75rem, 1.4vw, 1.5rem);
+  min-height: 5.5rem;
+  padding: 1.25rem clamp(1.25rem, 3.4vw, 3.75rem);
+  font-size: 0.75rem;
+  font-weight: 560;
+  letter-spacing: -0.015em;
+}
+
+.navigationMark {
+  grid-column: 1 / 2;
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.navigationLinks {
+  display: flex;
+  grid-column: 7 / 11;
+  align-items: center;
+  justify-content: flex-end;
+  gap: clamp(1rem, 2.4vw, 2.75rem);
+}
+
+.navigation a {
+  text-decoration: none;
+  transition: color 180ms ease;
+}
+
+.navigation a:hover {
+  color: var(--signal);
+}
+
+.navigationAction {
+  grid-column: 11 / -1;
+  justify-self: end;
+  padding: 0.75rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: clamp(1rem, 2vw, 2rem);
+  min-height: calc(100svh - 5.5rem);
+  padding: clamp(2.25rem, 6vh, 5.5rem) clamp(1.25rem, 3.4vw, 3.75rem)
+    clamp(2rem, 4vh, 3.75rem);
+  animation: hero-reveal 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.heroHeadline {
+  position: relative;
+  z-index: 2;
+  grid-column: 1 / -1;
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+  font-size: clamp(4.5rem, 11vw, 11.5rem);
+  font-weight: 590;
+  line-height: 0.84;
+  letter-spacing: -0.08em;
+  text-wrap: balance;
+}
+
+.heroHeadline span {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.heroHeadline span:last-child {
+  padding-left: 8.2vw;
+}
+
+.heroSupport {
+  z-index: 2;
+  grid-column: 1 / 5;
+  align-self: end;
+  max-width: 27rem;
+  margin: 0;
+  color: var(--graphite);
+  font-size: clamp(0.9rem, 1.15vw, 1.1rem);
+  line-height: 1.45;
+  letter-spacing: -0.025em;
+}
+
+.crystalLens {
+  position: absolute;
+  z-index: 3;
+  top: 19%;
+  right: clamp(1.5rem, 7vw, 8rem);
+  width: clamp(5rem, 10vw, 10.5rem);
+  height: clamp(20rem, 57vh, 39rem);
+  overflow: hidden;
+  border-radius: 55% 45% 48% 52% / 24% 32% 68% 76%;
+  transform: rotate(-12deg);
+  pointer-events: none;
+}
+
+.crystalLens span {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.crystalLens [data-lens-layer='core'] {
+  inset: 2% 17%;
+  border: 1px solid var(--surface);
+  border-radius: inherit;
+  background: var(--surface);
+  filter: blur(7px);
+  opacity: 0.58;
+}
+
+.crystalLens [data-lens-layer='cyan'] {
+  inset: 5% 4% 0 22%;
+  border-radius: 50%;
+  background: linear-gradient(180deg, var(--spectrum), var(--signal));
+  filter: blur(15px);
+  mix-blend-mode: multiply;
+  opacity: 0.72;
+}
+
+.crystalLens [data-lens-layer='violet'] {
+  inset: 0 28% 8% 0;
+  border-radius: 46%;
+  background: linear-gradient(180deg, var(--signal), var(--spectrum));
+  filter: blur(22px);
+  mix-blend-mode: multiply;
+  opacity: 0.48;
+}
+
+.productFragment {
+  position: relative;
+  z-index: 2;
+  grid-column: 9 / -1;
+  align-self: end;
+  width: min(100%, 27rem);
+  justify-self: end;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  box-shadow: 0 1.5rem 4rem color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.fragmentBar {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 2.5rem;
+  padding: 0 0.8rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--ink) 11%, transparent);
+  color: var(--graphite);
+  font-size: 0.64rem;
+}
+
+.fragmentMark {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: var(--ink);
+}
+
+.fragmentCanvas {
+  display: grid;
+  grid-template-columns: 0.7fr 1fr 0.8fr;
+  gap: 0.5rem;
+  height: clamp(5rem, 10vw, 7.5rem);
+  padding: 0.75rem;
+}
+
+.fragmentCanvas span {
+  display: block;
+  border-radius: 0.3rem;
+  background: var(--paper);
+}
+
+.fragmentCanvas span:nth-child(2) {
+  background: var(--spectrum);
+}
+
+.placeholder {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: start;
+  min-height: 55vh;
+  padding: clamp(4rem, 9vw, 9rem) clamp(1.25rem, 3.4vw, 3.75rem);
+}
+
+.placeholder h2 {
+  grid-column: 2 / 9;
+  margin: 0;
+  font-size: clamp(2rem, 4.5vw, 5.5rem);
+  font-weight: 540;
+  line-height: 0.98;
+  letter-spacing: -0.06em;
+}
+
+@keyframes hero-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 900px) {
+  .navigation {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    row-gap: 0.75rem;
+    padding-bottom: 1rem;
+  }
+
+  .navigationMark {
+    grid-column: 1 / 2;
+  }
+
+  .navigationLinks {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .navigationAction {
+    grid-row: 1;
+    grid-column: 4 / -1;
+  }
+
+  .heroSupport {
+    grid-column: 1 / 7;
+  }
+
+  .productFragment {
+    grid-column: 7 / -1;
+  }
+
+  .crystalLens {
+    top: 17%;
+    right: 4vw;
+    height: 48vh;
+  }
+}
+
+@media (max-width: 620px) {
+  .navigation {
+    min-height: 7rem;
+  }
+
+  .hero {
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    min-height: calc(100svh - 7rem);
+    padding-top: 1.75rem;
+  }
+
+  .heroHeadline {
+    align-self: start;
+    line-height: 0.88;
+  }
+
+  .heroHeadline span:last-child {
+    padding-left: 0;
+  }
+
+  .heroSupport,
+  .productFragment {
+    grid-column: 1 / -1;
+  }
+
+  .heroSupport {
+    max-width: 20rem;
+  }
+
+  .productFragment {
+    width: min(82vw, 22rem);
+  }
+
+  .crystalLens {
+    top: 12%;
+    right: 0.5rem;
+    width: 4.75rem;
+    height: 19rem;
+    opacity: 0.85;
+  }
+
+  .placeholder h2 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero {
+    animation: none;
+    transform: none;
+  }
+
+  .navigation a {
+    transition: none;
+  }
+}
