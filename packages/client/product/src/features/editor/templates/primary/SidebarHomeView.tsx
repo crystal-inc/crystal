@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { ChatAdd, ColorsIcon, Cursor } from '@repo/ui-kit/icons';
+import { ChatAdd, ColorsIcon } from '@repo/ui-kit/icons';
 import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import {
@@ -21,6 +21,8 @@ import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDe
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useAiFlowDemoPresence } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
+import { AiFlowCursorGlyph } from '@/features/editor/ai-chat/AiFlowCursorGlyph';
+import type { AiFlowSubagentPresence } from '@/features/editor/ai-chat/aiFlowDemoRun';
 import { useWorkSpace } from './WorkSpaceContext';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
@@ -261,18 +263,29 @@ const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 const ACTION_CONTROL_CLASS =
   'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
 
-function AiFlowTaskCursor({ color }: Readonly<{ color?: string }>) {
-  if (!color) return null;
+function AiFlowTaskCursorStack({
+  presences,
+}: Readonly<{
+  presences: readonly AiFlowSubagentPresence[];
+}>) {
+  if (presences.length === 0) return null;
 
   return (
-    <Cursor
+    <span
       aria-hidden='true'
-      data-ai-flow-task-cursor
-      size={14}
-      strokeWidth={2}
-      className='shrink-0'
-      style={{ color }}
-    />
+      data-ai-flow-task-cursor-stack
+      className='isolate flex shrink-0 -space-x-[5px]'
+    >
+      {presences.map((presence) => (
+        <AiFlowCursorGlyph
+          key={`${presence.taskId}:${presence.subagentId}`}
+          data-ai-flow-task-cursor={presence.subagentId}
+          color={presence.status === 'working' ? presence.color : '#A3A3A3'}
+          size={13}
+          className='relative shrink-0'
+        />
+      ))}
+    </span>
   );
 }
 
@@ -288,9 +301,14 @@ function AiFlowTaskCursor({ color }: Readonly<{ color?: string }>) {
 export function SidebarHomeView() {
   const workSpace = useWorkSpace();
   const aiFlowPresence = useAiFlowDemoPresence();
-  const aiFlowCursorColorByTask = new Map(
-    aiFlowPresence.runs.map((run) => [run.taskId, run.color] as const),
-  );
+  const aiFlowPresencesByTask = new Map<
+    string,
+    readonly AiFlowSubagentPresence[]
+  >();
+  for (const presence of aiFlowPresence.presences) {
+    const taskPresences = aiFlowPresencesByTask.get(presence.taskId) ?? [];
+    aiFlowPresencesByTask.set(presence.taskId, [...taskPresences, presence]);
+  }
   const rootLayerIds = useSceneRootIds();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -612,8 +630,10 @@ export function SidebarHomeView() {
                           onClick={() => workSpace.selectTask(task.id)}
                           onDoubleClick={() => setEditingTaskId(task.id)}
                         >
-                          <AiFlowTaskCursor
-                            color={aiFlowCursorColorByTask.get(task.id)}
+                          <AiFlowTaskCursorStack
+                            presences={
+                              aiFlowPresencesByTask.get(task.id) ?? []
+                            }
                           />
                           <span className='truncate'>{task.title}</span>
                         </AppShell.Menu.Button>

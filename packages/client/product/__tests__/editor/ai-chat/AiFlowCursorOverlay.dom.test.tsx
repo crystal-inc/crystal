@@ -7,13 +7,41 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
 const runningState: AiFlowDemoState = {
-  runs: [
+  runningTaskIds: ['task-1'],
+  presences: [
     {
       taskId: 'task-1',
-      color: '#ef4444',
+      subagentId: 'layout',
+      label: 'Layout agent',
+      color: '#2F6BFF',
+      status: 'working',
       cursor: {
         point: { x: 100, y: 100 },
+        phase: 'moving',
+        visible: true,
+      },
+    },
+    {
+      taskId: 'task-1',
+      subagentId: 'content',
+      label: 'Content agent',
+      color: '#8B5CF6',
+      status: 'working',
+      cursor: {
+        point: { x: 140, y: 90 },
         phase: 'dragging',
+        visible: true,
+      },
+    },
+    {
+      taskId: 'task-1',
+      subagentId: 'visual',
+      label: 'Visual agent',
+      color: '#F97316',
+      status: 'stopped',
+      cursor: {
+        point: { x: 200, y: 200 },
+        phase: 'moving',
         visible: true,
       },
     },
@@ -40,7 +68,7 @@ afterEach(() => {
 });
 
 describe('AiFlowCursorOverlay', () => {
-  it('projects a task cursor with its color and follows viewport changes', () => {
+  it('projects filled working collaborator cursors and follows viewport changes independently', () => {
     useCanvasViewportSizeStore.setState({
       width: 1_000,
       height: 700,
@@ -53,17 +81,45 @@ describe('AiFlowCursorOverlay', () => {
     const layer = container.querySelector<HTMLElement>(
       '[data-ai-flow-cursor-layer]',
     );
-    const cursor = container.querySelector<SVGElement>(
-      '[data-ai-flow-cursor="task-1"]',
+    const layout = container.querySelector<HTMLElement>(
+      '[data-ai-flow-cursor="layout"]',
     );
+    const content = container.querySelector<HTMLElement>(
+      '[data-ai-flow-cursor="content"]',
+    );
+    const layoutGlyph = layout?.querySelector<SVGElement>('svg');
+    const contentGlyph = content?.querySelector<SVGElement>('svg');
 
     expect(layer?.classList.contains('pointer-events-none')).toBe(true);
     expect(layer?.style.left).toBe('100px');
     expect(layer?.style.top).toBe('50px');
-    expect(cursor?.style.color).toBe('rgb(239, 68, 68)');
-    expect(cursor?.style.transform).toBe(
-      'translate3d(120px, 180px, 0) scale(0.92)',
+    expect(layout?.classList.contains('pointer-events-none')).toBe(true);
+    expect(content?.classList.contains('pointer-events-none')).toBe(true);
+    expect(layoutGlyph?.getAttribute('width')).toBe('20');
+    expect(contentGlyph?.getAttribute('height')).toBe('20');
+    expect(layoutGlyph?.style.color).toBe('rgb(47, 107, 255)');
+    expect(contentGlyph?.style.color).toBe('rgb(139, 92, 246)');
+    expect(layoutGlyph?.classList.contains('[&>path]:fill-current')).toBe(true);
+    expect(layoutGlyph?.classList.contains('[&>path]:stroke-white')).toBe(
+      true,
     );
+    expect(contentGlyph?.classList.contains('[&>path]:fill-current')).toBe(
+      true,
+    );
+    expect(contentGlyph?.classList.contains('[&>path]:stroke-white')).toBe(
+      true,
+    );
+    expect(layout?.style.transform).toBe(
+      'translate3d(120px, 180px, 0) scale(1)',
+    );
+    expect(content?.style.transform).toBe(
+      'translate3d(200px, 160px, 0) scale(0.92)',
+    );
+    expect(layout?.textContent).toContain('Layout agent');
+    expect(content?.textContent).toContain('Content agent');
+    expect(
+      container.querySelector('[data-ai-flow-cursor="visual"]'),
+    ).toBeNull();
 
     act(() => {
       useViewportStore
@@ -71,13 +127,16 @@ describe('AiFlowCursorOverlay', () => {
         .setViewport({ x: 40, y: 10, scale: 1.5 });
     });
 
-    expect(cursor?.style.transform).toBe(
-      'translate3d(90px, 110px, 0) scale(0.92)',
+    expect(layout?.style.transform).toBe(
+      'translate3d(90px, 110px, 0) scale(1)',
+    );
+    expect(content?.style.transform).toBe(
+      'translate3d(150px, 95px, 0) scale(0.92)',
     );
 
-    rerender(view({ runs: [] }));
+    rerender(view({ runningTaskIds: [], presences: [] }));
     expect(
-      container.querySelector('[data-ai-flow-cursor="task-1"]'),
+      container.querySelector('[data-ai-flow-cursor="layout"]'),
     ).toBeNull();
   });
 });

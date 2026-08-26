@@ -1,5 +1,5 @@
-import { Cursor } from '@repo/ui-kit/icons';
 import { useAiFlowDemoPresence } from './AiFlowDemoPresenceContext';
+import { AiFlowCursorGlyph } from './AiFlowCursorGlyph';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
@@ -9,7 +9,7 @@ function cursorScale(phase: string): number {
 
 /** Pointer-transparent task cursors projected over the renderer surface. */
 export function AiFlowCursorOverlay() {
-  const { runs } = useAiFlowDemoPresence();
+  const { presences } = useAiFlowDemoPresence();
   const surfaceWidth = useCanvasViewportSizeStore((state) => state.width);
   const surfaceHeight = useCanvasViewportSizeStore((state) => state.height);
   const visible = useCanvasViewportSizeStore((state) => state.visible);
@@ -33,27 +33,35 @@ export function AiFlowCursorOverlay() {
         height: clip.height,
       }}
     >
-      {runs.map((run) => {
-        const cursor = run.cursor;
-        if (!cursor?.visible) return null;
+      {presences.map((presence) => {
+        const cursor = presence.cursor;
+        if (presence.status !== 'working' || !cursor?.visible) return null;
         const x = cursor.point.x * viewportScale + viewportX - clip.x;
         const y = cursor.point.y * viewportScale + viewportY - clip.y;
         return (
-          <Cursor
-            key={run.taskId}
-            aria-hidden='true'
-            data-ai-flow-cursor={run.taskId}
+          <div
+            key={`${presence.taskId}:${presence.subagentId}`}
+            data-ai-flow-cursor={presence.subagentId}
             data-ai-flow-cursor-phase={cursor.phase}
-            size={20}
-            strokeWidth={2}
-            className='pointer-events-none absolute left-0 top-0 drop-shadow-sm'
+            className='pointer-events-none absolute left-0 top-0'
             style={{
-              color: run.color,
               transform: `translate3d(${x}px, ${y}px, 0) scale(${cursorScale(cursor.phase)})`,
               transformOrigin: '2px 2px',
               willChange: 'transform',
             }}
-          />
+          >
+            <AiFlowCursorGlyph
+              color={presence.color}
+              size={20}
+              className='block drop-shadow-sm'
+            />
+            <span
+              className='absolute left-3 top-3 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-none text-white shadow-sm'
+              style={{ backgroundColor: presence.color }}
+            >
+              {presence.label}
+            </span>
+          </div>
         );
       })}
     </div>

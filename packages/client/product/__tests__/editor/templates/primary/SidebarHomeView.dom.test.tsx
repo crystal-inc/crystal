@@ -50,11 +50,31 @@ function SidebarHarness({
   });
   const cursorTaskId = showAiCursor ? value.tasks[0]?.id : undefined;
   const aiFlowState = {
-    runs: cursorTaskId
+    runningTaskIds: cursorTaskId ? [cursorTaskId] : [],
+    presences: cursorTaskId
       ? [
           {
             taskId: cursorTaskId,
-            color: '#ef4444',
+            subagentId: 'layout',
+            label: 'Layout agent',
+            color: '#2F6BFF',
+            status: 'working',
+            cursor: null,
+          },
+          {
+            taskId: cursorTaskId,
+            subagentId: 'content',
+            label: 'Content agent',
+            color: '#8B5CF6',
+            status: 'working',
+            cursor: null,
+          },
+          {
+            taskId: cursorTaskId,
+            subagentId: 'visual',
+            label: 'Visual agent',
+            color: '#F97316',
+            status: 'stopped',
             cursor: null,
           },
         ]
@@ -296,20 +316,43 @@ describe('SidebarHomeView', () => {
     expect(row.classList.contains('py-2')).toBe(true);
   });
 
-  it('shows a task-colored cursor only beside the running AI flow task', async () => {
+  it('stacks every non-done subagent cursor only beside its task', async () => {
     const { user } = await renderView(undefined, true);
 
     await seedSavedTask(user);
     await seedSavedTask(user);
 
     const taskRows = screen.getAllByRole('button', { name: 'Untitled task' });
-    const cursors = taskRows.map((row) =>
-      row.querySelector<SVGElement>('[data-ai-flow-task-cursor]'),
+    const stack = taskRows[0]?.querySelector<HTMLElement>(
+      '[data-ai-flow-task-cursor-stack]',
+    );
+    const glyphs = stack?.querySelectorAll<SVGElement>(
+      '[data-ai-flow-task-cursor]',
     );
 
-    expect(cursors.filter(Boolean)).toHaveLength(1);
-    expect(cursors[0]?.style.color).toBe('rgb(239, 68, 68)');
-    expect(cursors[1]).toBeNull();
+    expect(stack?.getAttribute('aria-hidden')).toBe('true');
+    expect(stack?.classList.contains('isolate')).toBe(true);
+    expect(stack?.classList.contains('flex')).toBe(true);
+    expect(stack?.classList.contains('shrink-0')).toBe(true);
+    expect(stack?.classList.contains('-space-x-[5px]')).toBe(true);
+    expect(glyphs).toHaveLength(3);
+    expect(glyphs?.[0]?.getAttribute('data-ai-flow-task-cursor')).toBe(
+      'layout',
+    );
+    expect(glyphs?.[1]?.getAttribute('data-ai-flow-task-cursor')).toBe(
+      'content',
+    );
+    expect(glyphs?.[2]?.getAttribute('data-ai-flow-task-cursor')).toBe(
+      'visual',
+    );
+    expect(glyphs?.[0]?.getAttribute('width')).toBe('13');
+    expect(glyphs?.[0]?.getAttribute('height')).toBe('13');
+    expect(glyphs?.[0]?.style.color).toBe('rgb(47, 107, 255)');
+    expect(glyphs?.[1]?.style.color).toBe('rgb(139, 92, 246)');
+    expect(glyphs?.[2]?.style.color).toBe('rgb(163, 163, 163)');
+    expect(
+      taskRows[1]?.querySelector('[data-ai-flow-task-cursor-stack]'),
+    ).toBeNull();
     expect(taskRows[0]?.textContent).toBe('Untitled task');
   });
 
