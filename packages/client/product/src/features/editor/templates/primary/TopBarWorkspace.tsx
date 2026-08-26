@@ -5,13 +5,13 @@ import {
   useWorkspaceNameAvailability,
   type WorkspaceNameAvailability,
 } from '@/features/editor/core/hooks';
-import { useCanvasPreferences } from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
 import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
+import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
-/** Canvas-surface workspace capsule. The name, its editor, and the catalog
+/** Solid canvas-white workspace capsule. The name, its editor, and the catalog
  *  fallback all occupy this one surface so the identity never changes shape
  *  when its content state changes. */
 const WORKSPACE_PILL_CLASS_NAME =
@@ -33,7 +33,6 @@ export function TopBarWorkspace({
 }) {
   const { route, navigate } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
-  const { background: canvasBackground } = useCanvasPreferences();
   // The name lives in the workspace catalog, which the editor does NOT wait
   // for — the document opens from its own database. Splitting the two
   // presentations here is also what keeps `useWorkspaceName` mounted only where
@@ -58,7 +57,7 @@ export function TopBarWorkspace({
       <div
         className={WORKSPACE_PILL_CLASS_NAME}
         style={{
-          backgroundColor: canvasBackground.color,
+          backgroundColor: DEFAULT_WORK_SURFACE_COLOR,
           boxShadow: 'var(--app-work-surface-inset-shadow)',
         }}
       >

@@ -108,7 +108,7 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
-  it('presents the workspace name on the current canvas surface', async () => {
+  it('presents the workspace name on a solid canvas-white surface', async () => {
     useCanvasPreferencesStore.setState({
       background: { pattern: 'plain', color: '#d9e2ee' },
     });
@@ -125,7 +125,7 @@ describe('ProductApp editor route composition', () => {
     expect(name.classList.contains('rounded-[10px]')).toBe(true);
     expect(name.classList.contains('w-full')).toBe(true);
     expect(name.classList.contains('justify-center')).toBe(true);
-    expect(pill?.style.backgroundColor).toBe('rgb(217, 226, 238)');
+    expect(pill?.style.backgroundColor).toBe('rgb(250, 250, 250)');
     expect(pill?.style.boxShadow).toBe(
       'var(--app-work-surface-inset-shadow)',
     );
