@@ -48,6 +48,8 @@ describe('primary editor top-bar chrome', () => {
 
     expect(activePage.classList.contains('h-[28px]')).toBe(true);
     expect(activePage.classList.contains('rounded-[10px]')).toBe(true);
+    expect(activePage.classList.contains('font-[375]')).toBe(true);
+    expect(activePage.classList.contains('font-medium')).toBe(false);
     expect(
       activePage.classList.contains('bg-[var(--page-tab-active-bg)]'),
     ).toBe(true);
@@ -72,6 +74,8 @@ describe('primary editor top-bar chrome', () => {
 
     expect(editingSurface?.classList.contains('h-[28px]')).toBe(true);
     expect(pageName.classList.contains('rounded-[10px]')).toBe(true);
+    expect(pageName.classList.contains('font-[375]')).toBe(true);
+    expect(pageName.classList.contains('font-medium')).toBe(false);
     expect(
       editingSurface?.classList.contains('bg-[var(--page-tab-active-bg)]'),
     ).toBe(true);
