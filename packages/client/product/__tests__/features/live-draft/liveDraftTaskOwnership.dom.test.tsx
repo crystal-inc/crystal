@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentModelSummary } from '@repo/api-contracts';
+import { SpecializedWorkExecutorCapabilitySchema } from '@repo/api-contracts/specialized-work';
 import { AiChatSpace } from '@/features/editor/ai-chat';
 import {
   useWorkSpaceValue,
@@ -12,10 +13,28 @@ import {
   useLiveDraft,
   type LiveDraftDependenciesV1,
 } from '@/features/live-draft';
-import type { CanvasWorkExecutor } from '@/features/live-draft/canvasWorkClient';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import { renderWithDoc } from '../../_test-utils';
+
+const specializedWorkApi = vi.hoisted(() => ({
+  nextRequest: null as unknown,
+  observe: vi.fn(async () => (async function* () {
+    if (specializedWorkApi.nextRequest !== null) {
+      yield { kind: 'execute', request: specializedWorkApi.nextRequest };
+    }
+  })()),
+  settle: vi.fn(async () => false),
+  acknowledge: vi.fn(async () => true),
+}));
+
+vi.mock('@/shared/api/client', () => ({
+  apiClient: { specializedWork: specializedWorkApi },
+}));
+
+const EXECUTOR_CAPABILITY = SpecializedWorkExecutorCapabilitySchema.parse(
+  'executor-capability-12345678901234567890',
+);
 
 const MODELS: readonly AgentModelSummary[] = [
   { id: 'gpt-5.6-sol', displayName: 'GPT-5.6 Sol' },
@@ -71,8 +90,6 @@ function Harness({
       ? (workSpace.tasks.find((task) => task.id === view.taskId) ?? null)
       : null;
   const draft = useLiveDraft(draftDependencies);
-  const activeTaskId = activeTask?.id ?? null;
-
   return (
     <>
       <button type='button' onClick={workSpace.createTask}>
@@ -105,32 +122,28 @@ function Harness({
         <>
           <button
             type='button'
-            disabled={!draft.canStart(activeTaskId)}
-            onClick={() =>
-              draft.start({
-                taskId: activeTask.id,
-                prompt: 'Canvas request',
-                model: activeTask.selectedModel,
-              })
-            }
-          >
-            Start draft
-          </button>
-          <button
-            type='button'
             onClick={() => {
-              void draft.canvasWorkExecutor.execute({
+              const scope = {
+                conversationId: activeTask.id,
+                workspaceId: 'workspace-1',
+                rootRunId: 'root-run-1',
+                target: { kind: 'canvas' as const, canvasTargetId: 'page-1' },
+              };
+              specializedWorkApi.nextRequest = {
                 invocationId: `canvas-${activeTask.id}`,
                 kind: 'canvas-generation',
                 prompt: 'Provider canvas request',
                 model: activeTask.selectedModel,
-                scope: {
-                  conversationId: activeTask.id,
-                  workspaceId: 'workspace-1',
-                  canvasTargetId: 'page-1',
-                  rootRunId: 'root-run-1',
+                scope,
+              };
+              void draft.connectSpecializedWorkScope(
+                {
+                  kind: 'specialized-work.scope-opened',
+                  capability: EXECUTOR_CAPABILITY,
+                  scope,
                 },
-              });
+                new AbortController().signal,
+              );
             }}
           >
             Start bridge draft
@@ -158,17 +171,17 @@ function Harness({
 
 function SubmissionHarness({
   persistence,
-  canvasWorkExecutor,
+  connectSpecializedWorkScope,
 }: Readonly<{
   persistence: EditorConversationPersistence;
-  canvasWorkExecutor: CanvasWorkExecutor;
+  connectSpecializedWorkScope: () => Promise<void>;
 }>) {
   const workSpace = useWorkSpaceValue({
     open: true,
     toggle: () => undefined,
     availableModels: MODELS,
     conversationPersistence: persistence,
-    canvasWorkExecutor,
+    connectSpecializedWorkScope,
   });
 
   return (
@@ -233,16 +246,11 @@ describe('live draft task ownership', () => {
       rename: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
     };
-    const executeCanvasWork = vi.fn();
-    const canvasWorkExecutor: CanvasWorkExecutor = {
-      execute: executeCanvasWork,
-      acknowledge: vi.fn(() => true),
-      terminate: vi.fn(() => true),
-    };
+    const connectSpecializedWorkScope = vi.fn(async () => undefined);
     const { user } = await renderWithDoc(
       <SubmissionHarness
         persistence={persistence}
-        canvasWorkExecutor={canvasWorkExecutor}
+        connectSpecializedWorkScope={connectSpecializedWorkScope}
       />,
     );
 
@@ -251,74 +259,10 @@ describe('live draft task ownership', () => {
     );
 
     await waitFor(() => expect(persistence.completePrompt).toHaveBeenCalled());
-    expect(executeCanvasWork).not.toHaveBeenCalled();
+    expect(connectSpecializedWorkScope).not.toHaveBeenCalled();
     expect(order).toEqual(['persisted', 'runtime']);
   });
 
-  it('does not leak a failed draft into a new task and preserves task A when selected again', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    const taskAButton = screen.getByRole('button', { name: /^Open task-/ });
-    await user.click(screen.getByRole('button', { name: 'Start draft' }));
-    await waitFor(() =>
-      expect(
-        screen.getByRole('region', { name: 'Draft progress' }),
-      ).toBeTruthy(),
-    );
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-
-    expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull();
-    await user.click(taskAButton);
-
-    expect(screen.getByRole('region', { name: 'Draft progress' })).toBeTruthy();
-  });
-
-  it('blocks another task until deleting the owner releases the shared run', async () => {
-    const generate = vi.fn(async function* (
-      _prompt: string,
-      _model: string,
-      signal: AbortSignal,
-    ) {
-      await new Promise<void>((resolve) =>
-        signal.addEventListener('abort', () => resolve(), { once: true }),
-      );
-      yield { kind: 'failed' as const };
-    });
-    const projectionClear = vi.fn();
-    const draftDependencies: LiveDraftDependenciesV1 = {
-      ...dependencies,
-      gateway: { generate },
-      projection: { ...dependencies.projection, clear: projectionClear },
-    };
-    const user = userEvent.setup();
-    render(<Harness draftDependencies={draftDependencies} />);
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    const deleteOwner = screen.getByRole('button', { name: /^Delete task-/ });
-    await user.click(screen.getByRole('button', { name: 'Start draft' }));
-    await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Start draft' })
-        .disabled,
-    ).toBe(true);
-
-    await user.click(deleteOwner);
-    await waitFor(() => expect(projectionClear).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(
-        screen.getByRole<HTMLButtonElement>('button', { name: 'Start draft' })
-          .disabled,
-      ).toBe(false),
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Start draft' }));
-    await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
-  });
 
   it('binds an admitted provider bridge draft to its conversation without transferring ownership on refusal', async () => {
     const generate = vi.fn(async function* (
@@ -375,39 +319,4 @@ describe('live draft task ownership', () => {
     );
   });
 
-  it('cancels the owned run and clears its task during an editor reset', async () => {
-    const generate = vi.fn(async function* (
-      _prompt: string,
-      _model: string,
-      signal: AbortSignal,
-    ) {
-      await new Promise<void>((resolve) =>
-        signal.addEventListener('abort', () => resolve(), { once: true }),
-      );
-      yield { kind: 'failed' as const };
-    });
-    const projectionClear = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <Harness
-        draftDependencies={{
-          ...dependencies,
-          gateway: { generate },
-          projection: { ...dependencies.projection, clear: projectionClear },
-        }}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    await user.click(screen.getByRole('button', { name: 'Start draft' }));
-    await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
-
-    await user.click(
-      screen.getByRole('button', { name: 'Reset editor state' }),
-    );
-
-    await waitFor(() => expect(projectionClear).toHaveBeenCalled());
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Open task-/ })).toBeNull();
-  });
 });

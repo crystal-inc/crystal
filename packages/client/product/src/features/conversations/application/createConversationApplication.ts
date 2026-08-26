@@ -53,7 +53,7 @@ export interface SubmitPromptOptions {
   readonly signal?: AbortSignal;
   readonly onAccepted?: (conversation: Conversation) => void;
   readonly onAgentRunEvent?: (event: AgentRunEvent) => void;
-  readonly onCanvasWorkScopeOpened?: CompleteConversationTurnInput['onCanvasWorkScopeOpened'];
+  readonly onSpecializedWorkScopeOpened?: CompleteConversationTurnInput['onSpecializedWorkScopeOpened'];
 }
 
 export interface DeleteConversationOptions {
@@ -398,9 +398,9 @@ export function createConversationApplication(
             ...(options?.onAgentRunEvent
               ? { onAgentRunEvent: options.onAgentRunEvent }
               : {}),
-            ...(options?.onCanvasWorkScopeOpened
+            ...(options?.onSpecializedWorkScopeOpened
               ? {
-                  onCanvasWorkScopeOpened: options.onCanvasWorkScopeOpened,
+                  onSpecializedWorkScopeOpened: options.onSpecializedWorkScopeOpened,
                 }
               : {}),
           });

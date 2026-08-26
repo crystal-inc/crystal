@@ -2,7 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { AgentRunEvent } from '@repo/api-contracts';
-import type { CanvasWorkScopeOpenedEvent } from '@repo/api-contracts/canvas-work';
+import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 import { useConversationService } from '../context/ConversationContext';
 import {
   compareConversationActivity,
@@ -21,7 +21,7 @@ export interface EditorConversationPersistence {
     text: string,
     onAccepted?: (task: AiTask) => void,
     onAgentRunEvent?: (event: AgentRunEvent) => void,
-    onCanvasWorkScopeOpened?: (event: CanvasWorkScopeOpenedEvent) => void,
+    onSpecializedWorkScopeOpened?: (event: SpecializedWorkScopeOpenedEvent) => void,
   ): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
   delete(conversationId: string, onDeleted: () => void): Promise<void>;
@@ -78,7 +78,7 @@ export function useEditorConversationPersistence({
       text: string,
       onAccepted?: (task: AiTask) => void,
       onAgentRunEvent?: (event: AgentRunEvent) => void,
-      onCanvasWorkScopeOpened?: (event: CanvasWorkScopeOpenedEvent) => void,
+      onSpecializedWorkScopeOpened?: (event: SpecializedWorkScopeOpenedEvent) => void,
     ) => {
       if (canvasTargetId === null) throw new Error('Canvas target unavailable');
       const completed = await application.submitPrompt(
@@ -97,7 +97,7 @@ export function useEditorConversationPersistence({
             );
           },
           ...(onAgentRunEvent ? { onAgentRunEvent } : {}),
-          ...(onCanvasWorkScopeOpened ? { onCanvasWorkScopeOpened } : {}),
+          ...(onSpecializedWorkScopeOpened ? { onSpecializedWorkScopeOpened } : {}),
         },
       );
       if (await application.read(completed.id)) publishHistory(completed);

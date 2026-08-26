@@ -1,20 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  CanvasWorkExecutorEvent,
-  CanvasWorkExecutionRequest,
-  CanvasWorkScopeOpenedEvent,
-} from '@repo/api-contracts/canvas-work';
 import {
-  runCanvasWorkClient,
-  type CanvasWorkClientTransport,
-} from '@/features/live-draft/canvasWorkClient';
+  SpecializedWorkExecutorCapabilitySchema,
+  type SpecializedWorkExecutorEvent,
+  type SpecializedWorkExecutionRequest,
+  type SpecializedWorkScopeOpenedEvent,
+} from '@repo/api-contracts/specialized-work';
+import {
+  runSpecializedWorkClient,
+  type SpecializedWorkClientTransport,
+} from '@/features/live-draft/specializedWorkClient';
 import { createCanvasWorkHost } from '@/features/live-draft/canvasWorkHost';
 import type {
   LiveDraftRunV1,
   LiveDraftStateV1,
 } from '@/features/live-draft/liveDraftRun';
 
-async function* requests(items: readonly CanvasWorkExecutorEvent[]) {
+const EXECUTOR_CAPABILITY = SpecializedWorkExecutorCapabilitySchema.parse(
+  'executor-capability-12345678901234567890',
+);
+
+async function* requests(items: readonly SpecializedWorkExecutorEvent[]) {
   yield* items;
 }
 
@@ -83,17 +88,17 @@ function mountedHost(readyOnStart = false) {
 
 describe('canvas work client transport', () => {
   it('connects a server-issued scope to one client execution and settles its terminal', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
@@ -110,11 +115,12 @@ describe('canvas work client transport', () => {
         revisionDigest: 'digest-1',
       },
     }));
-    const transport: CanvasWorkClientTransport = {
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async () =>
         requests([{ kind: 'execute', request }]),
       ),
       settle: vi.fn(async () => true),
+      acknowledge: vi.fn(async () => true),
     };
     const executor = {
       execute,
@@ -123,10 +129,10 @@ describe('canvas work client transport', () => {
     };
     const signal = new AbortController().signal;
 
-    await runCanvasWorkClient(opened, executor, signal, transport);
+    await runSpecializedWorkClient(opened, executor, signal, transport);
 
     expect(transport.observe).toHaveBeenCalledExactlyOnceWith(
-      'opaque-capability',
+      EXECUTOR_CAPABILITY,
       expect.any(AbortSignal),
     );
     expect(execute).toHaveBeenCalledExactlyOnceWith(
@@ -134,38 +140,314 @@ describe('canvas work client transport', () => {
       expect.any(AbortSignal),
     );
     expect(transport.settle).toHaveBeenCalledExactlyOnceWith(
-      'opaque-capability',
+      EXECUTOR_CAPABILITY,
       await execute.mock.results[0]!.value,
       expect.any(AbortSignal),
     );
     expect(executor.acknowledge).toHaveBeenCalledExactlyOnceWith(
       'invocation-1',
     );
+    expect(transport.acknowledge).toHaveBeenCalledExactlyOnceWith(
+      EXECUTOR_CAPABILITY,
+      'invocation-1',
+      expect.any(AbortSignal),
+    );
   });
 
-  it('settles failed when the client execution boundary rejects', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+  it('keeps the acknowledged preview when root closure loses the executor acknowledgement response', async () => {
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
       model: 'frontier-model',
       scope: opened.scope,
     };
-    const transport: CanvasWorkClientTransport = {
+    const mounted = mountedHost(true);
+    const connection = new AbortController();
+    const acknowledgementStarted = deferred();
+    let attempts = 0;
+    const transport: SpecializedWorkClientTransport = {
+      observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
+      settle: vi.fn(async () => true),
+      acknowledge: vi.fn(async () => {
+        attempts += 1;
+        acknowledgementStarted.resolve();
+        if (attempts === 1) {
+          throw new Error('response lost after server acceptance');
+        }
+        return true;
+      }),
+    };
+
+    const running = runSpecializedWorkClient(
+      opened,
+      mounted.executor,
+      connection.signal,
+      transport,
+    );
+    await acknowledgementStarted.promise;
+    connection.abort('root-closed');
+    await running;
+
+    expect(transport.acknowledge).toHaveBeenCalledTimes(2);
+    expect(mounted.run.cancel).not.toHaveBeenCalled();
+  });
+
+  it('preserves the post-disconnect replay budget after the connected budget is consumed', async () => {
+    vi.useFakeTimers();
+    try {
+      const opened: SpecializedWorkScopeOpenedEvent = {
+        kind: 'specialized-work.scope-opened',
+        capability: EXECUTOR_CAPABILITY,
+        scope: {
+          conversationId: 'conversation-1',
+          workspaceId: 'workspace-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
+          rootRunId: 'run-1',
+        },
+      };
+      const request: SpecializedWorkExecutionRequest = {
+        invocationId: 'invocation-1',
+        kind: 'canvas-generation',
+        prompt: 'Design a launch page',
+        model: 'frontier-model',
+        scope: opened.scope,
+      };
+      const mounted = mountedHost(true);
+      const connection = new AbortController();
+      const acceptedResponseLost = deferred();
+      let attempts = 0;
+      const transport: SpecializedWorkClientTransport = {
+        observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
+        settle: vi.fn(async () => true),
+        acknowledge: vi.fn(async () => {
+          attempts += 1;
+          if (attempts < 64) throw new Error('server unavailable');
+          if (attempts === 64) {
+            acceptedResponseLost.resolve();
+            return new Promise<boolean>((_resolve, reject) =>
+              connection.signal.addEventListener(
+                'abort',
+                () => reject(new Error('accepted response lost')),
+                { once: true },
+              ),
+            );
+          }
+          return true;
+        }),
+      };
+      const running = runSpecializedWorkClient(
+        opened,
+        mounted.executor,
+        connection.signal,
+        transport,
+      );
+
+      await vi.advanceTimersByTimeAsync(6_400);
+      await acceptedResponseLost.promise;
+      connection.abort('root-closed');
+      await vi.runAllTimersAsync();
+      await running;
+
+      expect(transport.acknowledge).toHaveBeenCalledTimes(65);
+      expect(mounted.run.cancel).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('retires the executor channel before reconciling a quickly lost final connected response', async () => {
+    vi.useFakeTimers();
+    try {
+      const opened: SpecializedWorkScopeOpenedEvent = {
+        kind: 'specialized-work.scope-opened',
+        capability: EXECUTOR_CAPABILITY,
+        scope: {
+          conversationId: 'conversation-1',
+          workspaceId: 'workspace-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
+          rootRunId: 'run-1',
+        },
+      };
+      const request: SpecializedWorkExecutionRequest = {
+        invocationId: 'invocation-1',
+        kind: 'canvas-generation',
+        prompt: 'Design a launch page',
+        model: 'frontier-model',
+        scope: opened.scope,
+      };
+      const mounted = mountedHost(true);
+      let attempts = 0;
+      const transport: SpecializedWorkClientTransport = {
+        observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
+        settle: vi.fn(async () => true),
+        acknowledge: vi.fn(async () => {
+          attempts += 1;
+          if (attempts <= 64) throw new Error('accepted response lost');
+          return true;
+        }),
+      };
+      const running = runSpecializedWorkClient(
+        opened,
+        mounted.executor,
+        new AbortController().signal,
+        transport,
+      );
+
+      await vi.runAllTimersAsync();
+      await running;
+
+      expect(transport.acknowledge).toHaveBeenCalledTimes(65);
+      expect(mounted.run.cancel).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('disconnects the executor channel when the proposed preview disappears before local commit', async () => {
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
+      scope: {
+        conversationId: 'conversation-1',
+        workspaceId: 'workspace-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
+        rootRunId: 'run-1',
+      },
+    };
+    const request: SpecializedWorkExecutionRequest = {
+      invocationId: 'invocation-1',
+      kind: 'canvas-generation',
+      prompt: 'Design a launch page',
+      model: 'frontier-model',
+      scope: opened.scope,
+    };
+    const mounted = mountedHost(true);
+    let observationSignal!: AbortSignal;
+    const transport: SpecializedWorkClientTransport = {
+      observe: vi.fn(async (_capability, signal) => {
+        observationSignal = signal;
+        return requests([{ kind: 'execute', request }]);
+      }),
+      settle: vi.fn(async () => {
+        mounted.run.cancel();
+        return true;
+      }),
+      acknowledge: vi.fn(async () => true),
+    };
+
+    await runSpecializedWorkClient(
+      opened,
+      mounted.executor,
+      new AbortController().signal,
+      transport,
+    );
+
+    expect(observationSignal.aborted).toBe(true);
+    expect(transport.acknowledge).not.toHaveBeenCalled();
+  });
+
+  it('aborts the executor channel when acknowledgement reconciliation exhausts', async () => {
+    vi.useFakeTimers();
+    try {
+      const opened: SpecializedWorkScopeOpenedEvent = {
+        kind: 'specialized-work.scope-opened',
+        capability: EXECUTOR_CAPABILITY,
+        scope: {
+          conversationId: 'conversation-1',
+          workspaceId: 'workspace-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
+          rootRunId: 'run-1',
+        },
+      };
+      const request: SpecializedWorkExecutionRequest = {
+        invocationId: 'invocation-1',
+        kind: 'canvas-generation',
+        prompt: 'Design a launch page',
+        model: 'frontier-model',
+        scope: opened.scope,
+      };
+      const mounted = mountedHost(true);
+      const connection = new AbortController();
+      const acknowledgementStarted = deferred();
+      const forceObserverClose = deferred();
+      let observationSignal!: AbortSignal;
+      const transport: SpecializedWorkClientTransport = {
+        observe: vi.fn(async (_capability, signal) => {
+          observationSignal = signal;
+          return (async function* () {
+            yield { kind: 'execute' as const, request };
+            await Promise.race([
+              new Promise<void>((resolve) =>
+                signal.addEventListener('abort', () => resolve(), {
+                  once: true,
+                }),
+              ),
+              forceObserverClose.promise,
+            ]);
+          })();
+        }),
+        settle: vi.fn(async () => true),
+        acknowledge: vi.fn(async () => {
+          acknowledgementStarted.resolve();
+          throw new Error('server unavailable');
+        }),
+      };
+      const running = runSpecializedWorkClient(
+        opened,
+        mounted.executor,
+        connection.signal,
+        transport,
+      );
+      await acknowledgementStarted.promise;
+
+      await vi.runAllTimersAsync();
+      const closedFromExhaustion = observationSignal.aborted;
+      if (!closedFromExhaustion) forceObserverClose.resolve();
+      await running;
+
+      expect(closedFromExhaustion).toBe(true);
+      expect(transport.acknowledge).toHaveBeenCalledTimes(72);
+      expect(mounted.run.cancel).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('settles failed when the client execution boundary rejects', async () => {
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
+      scope: {
+        conversationId: 'conversation-1',
+        workspaceId: 'workspace-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
+        rootRunId: 'run-1',
+      },
+    };
+    const request: SpecializedWorkExecutionRequest = {
+      invocationId: 'invocation-1',
+      kind: 'canvas-generation',
+      prompt: 'Design a launch page',
+      model: 'frontier-model',
+      scope: opened.scope,
+    };
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async () =>
         requests([{ kind: 'execute', request }]),
       ),
       settle: vi.fn(async () => true),
+      acknowledge: vi.fn(async () => true),
     };
     const executor = {
       execute: vi.fn(async () =>
@@ -175,7 +457,7 @@ describe('canvas work client transport', () => {
       terminate: vi.fn(() => true),
     };
 
-    await runCanvasWorkClient(
+    await runSpecializedWorkClient(
       opened,
       executor,
       new AbortController().signal,
@@ -183,24 +465,24 @@ describe('canvas work client transport', () => {
     );
 
     expect(transport.settle).toHaveBeenCalledExactlyOnceWith(
-      'opaque-capability',
+      EXECUTOR_CAPABILITY,
       { kind: 'failed', invocationId: 'invocation-1' },
       expect.any(AbortSignal),
     );
   });
 
   it('cancels the correlated mounted executor when the server sends a forced terminal', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
@@ -218,7 +500,7 @@ describe('canvas work client transport', () => {
         return true;
       }),
     };
-    const transport: CanvasWorkClientTransport = {
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async () => requests([
         { kind: 'execute', request },
         {
@@ -228,9 +510,10 @@ describe('canvas work client transport', () => {
         },
       ])),
       settle: vi.fn(async () => false),
+      acknowledge: vi.fn(async () => true),
     };
 
-    await runCanvasWorkClient(
+    await runSpecializedWorkClient(
       opened,
       executor,
       new AbortController().signal,
@@ -244,17 +527,17 @@ describe('canvas work client transport', () => {
   });
 
   it('rolls back a ready preview when server settlement is not acknowledged', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
@@ -277,7 +560,7 @@ describe('canvas work client transport', () => {
     };
     const connection = new AbortController();
     let attempts = 0;
-    const transport: CanvasWorkClientTransport = {
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async () =>
         requests([{ kind: 'execute', request }]),
       ),
@@ -286,10 +569,11 @@ describe('canvas work client transport', () => {
         if (attempts === 2) connection.abort('disconnected');
         return Promise.reject(new Error('disconnected'));
       }),
+      acknowledge: vi.fn(async () => true),
     };
 
     await expect(
-      runCanvasWorkClient(
+      runSpecializedWorkClient(
         opened,
         executor,
         connection.signal,
@@ -306,17 +590,17 @@ describe('canvas work client transport', () => {
   it.each(['failed', 'timed-out', 'cancelled', 'disconnected'] as const)(
     'cancels the exact mounted LiveDraftRun for a server %s control',
     async (terminal) => {
-      const opened: CanvasWorkScopeOpenedEvent = {
-        kind: 'canvas-work.scope-opened',
-        capability: 'opaque-capability',
+      const opened: SpecializedWorkScopeOpenedEvent = {
+        kind: 'specialized-work.scope-opened',
+        capability: EXECUTOR_CAPABILITY,
         scope: {
           conversationId: 'conversation-1',
           workspaceId: 'workspace-1',
-          canvasTargetId: 'page-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
           rootRunId: 'run-1',
         },
       };
-      const request: CanvasWorkExecutionRequest = {
+      const request: SpecializedWorkExecutionRequest = {
         invocationId: 'invocation-1',
         kind: 'canvas-generation',
         prompt: 'Design a launch page',
@@ -324,7 +608,7 @@ describe('canvas work client transport', () => {
         scope: opened.scope,
       };
       const mounted = mountedHost();
-      const transport: CanvasWorkClientTransport = {
+      const transport: SpecializedWorkClientTransport = {
         observe: vi.fn(async () => requests([
           { kind: 'execute', request },
           {
@@ -334,9 +618,10 @@ describe('canvas work client transport', () => {
           },
         ])),
         settle: vi.fn(async () => false),
+        acknowledge: vi.fn(async () => true),
       };
 
-      await runCanvasWorkClient(
+      await runSpecializedWorkClient(
         opened,
         mounted.executor,
         new AbortController().signal,
@@ -344,22 +629,21 @@ describe('canvas work client transport', () => {
       );
 
       expect(mounted.run.cancel).toHaveBeenCalledOnce();
-      expect(mounted.host.hasActiveInvocation()).toBe(false);
     },
   );
 
   it('removes a real ready preview when its server settlement rejects', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
@@ -369,7 +653,7 @@ describe('canvas work client transport', () => {
     const mounted = mountedHost(true);
     const connection = new AbortController();
     let attempts = 0;
-    const transport: CanvasWorkClientTransport = {
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async () =>
         requests([{ kind: 'execute', request }]),
       ),
@@ -378,10 +662,11 @@ describe('canvas work client transport', () => {
         if (attempts === 2) connection.abort('disconnected');
         return Promise.reject(new Error('disconnected'));
       }),
+      acknowledge: vi.fn(async () => true),
     };
 
     await expect(
-      runCanvasWorkClient(
+      runSpecializedWorkClient(
         opened,
         mounted.executor,
         connection.signal,
@@ -389,21 +674,20 @@ describe('canvas work client transport', () => {
       ),
     ).rejects.toThrow('disconnected');
     expect(mounted.run.cancel).toHaveBeenCalledOnce();
-    expect(mounted.host.hasActiveInvocation()).toBe(false);
   });
 
   it('retries an uncertain ready settlement and keeps the preview when the server replays acceptance', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
@@ -415,12 +699,13 @@ describe('canvas work client transport', () => {
       .mockRejectedValueOnce(new Error('response lost after acceptance'))
       .mockRejectedValueOnce(new Error('reconnect response also lost'))
       .mockResolvedValueOnce(true);
-    const transport: CanvasWorkClientTransport = {
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async () => requests([{ kind: 'execute', request }])),
       settle,
+      acknowledge: vi.fn(async () => true),
     };
 
-    await runCanvasWorkClient(
+    await runSpecializedWorkClient(
       opened,
       mounted.executor,
       new AbortController().signal,
@@ -429,21 +714,20 @@ describe('canvas work client transport', () => {
 
     expect(settle).toHaveBeenCalledTimes(3);
     expect(mounted.run.cancel).not.toHaveBeenCalled();
-    expect(mounted.host.hasActiveInvocation()).toBe(false);
   });
 
   it('closes a long-lived observer immediately when settlement reconciliation fails', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
@@ -453,7 +737,7 @@ describe('canvas work client transport', () => {
     let observationSignal!: AbortSignal;
     const connection = new AbortController();
     let attempts = 0;
-    const transport: CanvasWorkClientTransport = {
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async (_capability, signal) => {
         observationSignal = signal;
         return (async function* () {
@@ -468,6 +752,7 @@ describe('canvas work client transport', () => {
         if (attempts === 2) connection.abort('disconnected');
         return Promise.reject(new Error('offline'));
       }),
+      acknowledge: vi.fn(async () => true),
     };
     const executor = {
       execute: vi.fn(async () => ({
@@ -479,7 +764,7 @@ describe('canvas work client transport', () => {
     };
 
     await expect(
-      runCanvasWorkClient(
+      runSpecializedWorkClient(
         opened,
         executor,
         connection.signal,
@@ -491,17 +776,17 @@ describe('canvas work client transport', () => {
   });
 
   it('aborts a hanging settlement when the server terminates its invocation', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
@@ -510,7 +795,7 @@ describe('canvas work client transport', () => {
     };
     const started = deferred();
     let settlementSignal!: AbortSignal;
-    const transport: CanvasWorkClientTransport = {
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async () => (async function* () {
         yield { kind: 'execute' as const, request };
         await started.promise;
@@ -531,6 +816,7 @@ describe('canvas work client transport', () => {
           ),
         );
       }),
+      acknowledge: vi.fn(async () => true),
     };
     const executor = {
       execute: vi.fn(async () => ({
@@ -541,7 +827,7 @@ describe('canvas work client transport', () => {
       terminate: vi.fn(() => true),
     };
 
-    await runCanvasWorkClient(
+    await runSpecializedWorkClient(
       opened,
       executor,
       new AbortController().signal,
@@ -556,17 +842,17 @@ describe('canvas work client transport', () => {
   });
 
   it('aborts a hanging settlement when the owning connection disconnects', async () => {
-    const opened: CanvasWorkScopeOpenedEvent = {
-      kind: 'canvas-work.scope-opened',
-      capability: 'opaque-capability',
+    const opened: SpecializedWorkScopeOpenedEvent = {
+      kind: 'specialized-work.scope-opened',
+      capability: EXECUTOR_CAPABILITY,
       scope: {
         conversationId: 'conversation-1',
         workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
+        target: { kind: 'canvas', canvasTargetId: 'page-1' },
         rootRunId: 'run-1',
       },
     };
-    const request: CanvasWorkExecutionRequest = {
+    const request: SpecializedWorkExecutionRequest = {
       invocationId: 'invocation-1',
       kind: 'canvas-generation',
       prompt: 'Design a launch page',
@@ -576,7 +862,7 @@ describe('canvas work client transport', () => {
     const started = deferred();
     const connection = new AbortController();
     let settlementSignal!: AbortSignal;
-    const transport: CanvasWorkClientTransport = {
+    const transport: SpecializedWorkClientTransport = {
       observe: vi.fn(async (_capability, signal) => (async function* () {
         yield { kind: 'execute' as const, request };
         await new Promise<void>((resolve) =>
@@ -594,6 +880,7 @@ describe('canvas work client transport', () => {
           ),
         );
       }),
+      acknowledge: vi.fn(async () => true),
     };
     const executor = {
       execute: vi.fn(async () => ({
@@ -603,7 +890,7 @@ describe('canvas work client transport', () => {
       acknowledge: vi.fn(() => true),
       terminate: vi.fn(() => true),
     };
-    const running = runCanvasWorkClient(
+    const running = runSpecializedWorkClient(
       opened,
       executor,
       connection.signal,

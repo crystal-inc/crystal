@@ -5,13 +5,13 @@ import type {
   DeleteConversationSessionInput,
   DeleteConversationSessionResult,
 } from '@repo/api-contracts';
-import type { CanvasWorkScopeOpenedEvent } from '@repo/api-contracts/canvas-work';
+import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 
 export interface CompleteConversationTurnInput extends RuntimeTurnInput {
   readonly signal?: AbortSignal;
   readonly onAgentRunEvent?: (event: AgentRunEvent) => void;
-  readonly onCanvasWorkScopeOpened?: (
-    event: CanvasWorkScopeOpenedEvent,
+  readonly onSpecializedWorkScopeOpened?: (
+    event: SpecializedWorkScopeOpenedEvent,
   ) => void;
 }
 

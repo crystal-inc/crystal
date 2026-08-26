@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type {
-  CanvasWorkExecutionRequest,
-  CanvasWorkTerminalResult,
-} from '@repo/api-contracts/canvas-work';
+  SpecializedWorkExecutionRequest,
+  SpecializedWorkTerminalResult,
+} from '@repo/api-contracts/specialized-work';
 import {
   createCanvasWorkHost,
   type CanvasWorkDeadlineScheduler,
@@ -12,7 +12,7 @@ import type {
   LiveDraftStateV1,
 } from '@/features/live-draft/liveDraftRun';
 
-const request = (invocationId: string): CanvasWorkExecutionRequest => ({
+const request = (invocationId: string): SpecializedWorkExecutionRequest => ({
   invocationId,
   kind: 'canvas-generation',
   prompt: `Design ${invocationId}`,
@@ -20,7 +20,7 @@ const request = (invocationId: string): CanvasWorkExecutionRequest => ({
   scope: {
     conversationId: 'conversation-1',
     workspaceId: 'workspace-1',
-    canvasTargetId: 'page-1',
+    target: { kind: 'canvas', canvasTargetId: 'page-1' },
     rootRunId: 'root-run-1',
   },
 });
@@ -63,10 +63,10 @@ function createHost(run: LiveDraftRunV1) {
   return createCanvasWorkHost({ run, ownsTarget: () => true });
 }
 
-function expectKind<Kind extends CanvasWorkTerminalResult['kind']>(
-  result: CanvasWorkTerminalResult,
+function expectKind<Kind extends SpecializedWorkTerminalResult['kind']>(
+  result: SpecializedWorkTerminalResult,
   kind: Kind,
-): asserts result is Extract<CanvasWorkTerminalResult, { kind: Kind }> {
+): asserts result is Extract<SpecializedWorkTerminalResult, { kind: Kind }> {
   expect(result.kind).toBe(kind);
 }
 
@@ -114,7 +114,6 @@ describe('canvas work host', () => {
     } as const;
     await expect(first).resolves.toEqual(expected);
     await expect(duplicate).resolves.toEqual(expected);
-    expect(host.hasActiveInvocation()).toBe(true);
     expect(host.acknowledge('invocation-1')).toBe(true);
     await expect(host.invoke(request('invocation-1'))).resolves.toEqual(
       expected,
@@ -151,7 +150,37 @@ describe('canvas work host', () => {
 
     expect(host.terminate('invocation-1', 'disconnected')).toBe(true);
     expect(draft.run.cancel).toHaveBeenCalledOnce();
-    expect(host.hasActiveInvocation()).toBe(false);
+  });
+
+  it('refuses acknowledgement when the published preview is no longer the renderable revision', async () => {
+    const draft = createRun();
+    const host = createHost(draft.run);
+    const outcome = host.invoke(request('invocation-1'));
+
+    draft.setState({
+      kind: 'ready',
+      candidate: {
+        kind: 'candidate',
+        candidateId: 'candidate-1',
+        rootIds: ['root-1'],
+        operations: [],
+        snapshot: {},
+        resources: {},
+      },
+      projection: {
+        runId: 'run-1',
+        candidateId: 'candidate-1',
+        revision: 1,
+        revisionDigest: 'digest-1',
+      },
+      committing: false,
+      timeline: [],
+    });
+    await outcome;
+    draft.setState({ kind: 'idle' });
+
+    expect(host.acknowledge('invocation-1')).toBe(false);
+    expect(draft.run.cancel).toHaveBeenCalledOnce();
   });
 
   it('refuses a different active invocation instead of queueing or retargeting it', async () => {
@@ -202,7 +231,6 @@ describe('canvas work host', () => {
         invocationId: 'invocation-1',
       });
       expect(draft.run.cancel).toHaveBeenCalledTimes(1);
-      expect(host.hasActiveInvocation()).toBe(false);
     },
   );
 
@@ -217,7 +245,6 @@ describe('canvas work host', () => {
       kind: 'cancelled',
       invocationId: 'invocation-1',
     });
-    expect(host.hasActiveInvocation()).toBe(false);
   });
 
   it.each([
@@ -238,7 +265,6 @@ describe('canvas work host', () => {
         invocationId: 'invocation-1',
       });
       expect(draft.run.cancel).toHaveBeenCalledTimes(1);
-      expect(host.hasActiveInvocation()).toBe(false);
     },
   );
 
@@ -270,7 +296,6 @@ describe('canvas work host', () => {
       expect.any(Function),
     );
     expect(draft.run.cancel).toHaveBeenCalledTimes(1);
-    expect(host.hasActiveInvocation()).toBe(false);
   });
 
   it('does not let a reused invocation id change its work payload', async () => {
@@ -296,7 +321,7 @@ describe('canvas work host', () => {
     const draft = createRun();
     const host = createCanvasWorkHost({
       run: draft.run,
-      ownsTarget: (scope) => scope.canvasTargetId === 'page-2',
+      ownsTarget: (scope) => scope.target.canvasTargetId === 'page-2',
     });
 
     await expect(host.invoke(request('invocation-1'))).resolves.toEqual({
@@ -304,5 +329,92 @@ describe('canvas work host', () => {
       invocationId: 'invocation-1',
     });
     expect(draft.run.start).not.toHaveBeenCalled();
+  });
+
+  it('bounds retained duplicate replay by entry and prompt-byte budgets', async () => {
+    const draft = createRun();
+    const host = createCanvasWorkHost({
+      run: draft.run,
+      ownsTarget: () => true,
+      replay: { maxEntries: 2, maxBytes: 40 },
+    });
+    for (const invocationId of ['invocation-1', 'invocation-2', 'invocation-3']) {
+      const outcome = host.invoke(request(invocationId));
+      draft.setState({ kind: 'failed' });
+      await outcome;
+    }
+    expect(draft.run.start).toHaveBeenCalledTimes(3);
+
+    const evicted = host.invoke(request('invocation-1'));
+    draft.setState({ kind: 'failed' });
+    await evicted;
+
+    expect(draft.run.start).toHaveBeenCalledTimes(4);
+  });
+
+  it('releases a rolled-back candidate from the replay byte budget', async () => {
+    const draft = createRun();
+    const firstRequest = request('invocation-1');
+    const host = createCanvasWorkHost({
+      run: draft.run,
+      ownsTarget: () => true,
+      replay: {
+        maxEntries: 2,
+        maxBytes: new TextEncoder().encode(JSON.stringify(firstRequest))
+          .byteLength,
+      },
+    });
+    const first = host.invoke(firstRequest);
+    draft.setState({
+      kind: 'ready',
+      candidate: {
+        kind: 'candidate',
+        candidateId: 'candidate-1',
+        rootIds: ['root-1'],
+        operations: [],
+        snapshot: {},
+        resources: {},
+      },
+      projection: {
+        runId: 'run-1',
+        candidateId: 'candidate-1',
+        revision: 1,
+        revisionDigest: 'digest-1',
+      },
+      committing: false,
+      timeline: [],
+    });
+    await first;
+    expect(host.acknowledge('invocation-1')).toBe(true);
+    expect(host.terminate('invocation-1', 'disconnected')).toBe(true);
+
+    const secondRequest = request('invocation-2');
+    const second = host.invoke(secondRequest);
+    draft.setState({ kind: 'failed' });
+    await second;
+    const replayed = host.invoke(secondRequest);
+    draft.setState({ kind: 'failed' });
+    await expect(replayed).resolves.toEqual({
+      kind: 'failed',
+      invocationId: 'invocation-2',
+    });
+
+    expect(draft.run.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears replay ownership and refuses new work when disposed', async () => {
+    const draft = createRun();
+    const host = createHost(draft.run);
+    const outcome = host.invoke(request('invocation-1'));
+    draft.setState({ kind: 'failed' });
+    await outcome;
+
+    host.dispose();
+
+    await expect(host.invoke(request('invocation-1'))).resolves.toEqual({
+      kind: 'disconnected',
+      invocationId: 'invocation-1',
+    });
+    expect(draft.run.start).toHaveBeenCalledTimes(1);
   });
 });

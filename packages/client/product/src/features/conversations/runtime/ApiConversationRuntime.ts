@@ -25,15 +25,15 @@ export function createApiConversationRuntime(
     async completeTurn({
       signal,
       onAgentRunEvent,
-      onCanvasWorkScopeOpened,
+      onSpecializedWorkScopeOpened,
       ...input
     }) {
       const stream = await complete(input, signal ? { signal } : undefined);
       for await (const event of stream) {
         switch (event.kind) {
-          case 'canvas-work.scope-opened':
+          case 'specialized-work.scope-opened':
             try {
-              onCanvasWorkScopeOpened?.(event);
+              onSpecializedWorkScopeOpened?.(event);
             } catch {
               // A canvas rendezvous observer cannot own the durable provider turn.
             }

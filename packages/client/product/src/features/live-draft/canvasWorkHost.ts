@@ -1,9 +1,8 @@
 import {
-  CANVAS_WORK_TIMEOUT_MS,
-  type CanvasWorkExecutionRequest,
-  type CanvasWorkForcedTerminal,
-  type CanvasWorkTerminalResult,
-} from '@repo/api-contracts/canvas-work';
+  type SpecializedWorkExecutionRequest,
+  type SpecializedWorkForcedTerminal,
+  type SpecializedWorkTerminalResult,
+} from '@repo/api-contracts/specialized-work';
 import type { LiveDraftRunV1, LiveDraftStateV1 } from './liveDraftRun';
 
 export interface CanvasWorkDeadlineScheduler {
@@ -12,31 +11,31 @@ export interface CanvasWorkDeadlineScheduler {
 
 export interface CanvasWorkHost {
   invoke(
-    request: CanvasWorkExecutionRequest,
+    request: SpecializedWorkExecutionRequest,
     signal?: AbortSignal,
-  ): Promise<CanvasWorkTerminalResult>;
+  ): Promise<SpecializedWorkTerminalResult>;
   acknowledge(invocationId: string): boolean;
-  terminate(invocationId: string, terminal: CanvasWorkForcedTerminal): boolean;
+  terminate(invocationId: string, terminal: SpecializedWorkForcedTerminal): boolean;
   ownsInvocation(invocationId: string): boolean;
-  hasActiveInvocation(): boolean;
   dispose(): void;
 }
 
 export interface CanvasWorkHostDependencies {
   readonly run: LiveDraftRunV1;
-  readonly ownsTarget: (scope: CanvasWorkExecutionRequest['scope']) => boolean;
+  readonly ownsTarget: (scope: SpecializedWorkExecutionRequest['scope']) => boolean;
   readonly timeoutMs?: number;
   readonly scheduler?: CanvasWorkDeadlineScheduler;
+  readonly replay?: Readonly<{ maxEntries: number; maxBytes: number }>;
 }
 
 interface Invocation {
-  readonly request: CanvasWorkExecutionRequest;
-  readonly result: Promise<CanvasWorkTerminalResult>;
-  readonly resolve: (result: CanvasWorkTerminalResult) => void;
+  readonly request: SpecializedWorkExecutionRequest;
+  readonly result: Promise<SpecializedWorkTerminalResult>;
+  readonly resolve: (result: SpecializedWorkTerminalResult) => void;
   readonly unsubscribe: () => void;
   readonly stopListeningSignal: () => void;
   readonly cancelDeadline: () => void;
-  published: CanvasWorkTerminalResult | null;
+  published: SpecializedWorkTerminalResult | null;
 }
 
 const defaultScheduler: CanvasWorkDeadlineScheduler = {
@@ -46,9 +45,12 @@ const defaultScheduler: CanvasWorkDeadlineScheduler = {
   },
 };
 
+const DEFAULT_CANVAS_WORK_TIMEOUT_MS = 15 * 60_000;
+const DEFAULT_REPLAY_BUDGET = { maxEntries: 64, maxBytes: 4_000_000 } as const;
+
 function sameRequest(
-  left: CanvasWorkExecutionRequest,
-  right: CanvasWorkExecutionRequest,
+  left: SpecializedWorkExecutionRequest,
+  right: SpecializedWorkExecutionRequest,
 ): boolean {
   return (
     left.invocationId === right.invocationId &&
@@ -57,7 +59,7 @@ function sameRequest(
     left.model === right.model &&
     left.scope.conversationId === right.scope.conversationId &&
     left.scope.workspaceId === right.scope.workspaceId &&
-    left.scope.canvasTargetId === right.scope.canvasTargetId &&
+    left.scope.target.canvasTargetId === right.scope.target.canvasTargetId &&
     left.scope.rootRunId === right.scope.rootRunId
   );
 }
@@ -65,7 +67,7 @@ function sameRequest(
 function terminalFromState(
   invocationId: string,
   state: LiveDraftStateV1,
-): CanvasWorkTerminalResult | null {
+): SpecializedWorkTerminalResult | null {
   if (state.kind === 'failed') return { kind: 'failed', invocationId };
   if (state.kind === 'idle') return { kind: 'cancelled', invocationId };
   if (state.kind !== 'ready' || state.committing) return null;
@@ -81,6 +83,21 @@ function terminalFromState(
   };
 }
 
+function isSameCandidate(
+  left: SpecializedWorkTerminalResult,
+  right: SpecializedWorkTerminalResult | null,
+): boolean {
+  return (
+    left.kind === 'candidate-ready' &&
+    right?.kind === 'candidate-ready' &&
+    left.invocationId === right.invocationId &&
+    left.candidate.runId === right.candidate.runId &&
+    left.candidate.candidateId === right.candidate.candidateId &&
+    left.candidate.revision === right.candidate.revision &&
+    left.candidate.revisionDigest === right.candidate.revisionDigest
+  );
+}
+
 /**
  * Client-owned execution half of the canvas-work bridge.
  *
@@ -93,32 +110,57 @@ export function createCanvasWorkHost(
   dependencies: CanvasWorkHostDependencies,
 ): CanvasWorkHost {
   const scheduler = dependencies.scheduler ?? defaultScheduler;
-  const timeoutMs = dependencies.timeoutMs ?? CANVAS_WORK_TIMEOUT_MS;
+  const timeoutMs = dependencies.timeoutMs ?? DEFAULT_CANVAS_WORK_TIMEOUT_MS;
+  const replay = dependencies.replay ?? DEFAULT_REPLAY_BUDGET;
   const completed = new Map<
     string,
     Readonly<{
-      request: CanvasWorkExecutionRequest;
-      result: CanvasWorkTerminalResult;
+      request: SpecializedWorkExecutionRequest;
+      result: SpecializedWorkTerminalResult;
     }>
   >();
+  let completedBytes = 0;
   let active: Invocation | null = null;
+  let disposed = false;
 
-  const finish = (result: CanvasWorkTerminalResult): boolean => {
+  const requestBytes = (request: SpecializedWorkExecutionRequest): number =>
+    new TextEncoder().encode(JSON.stringify(request)).byteLength;
+  const forget = (invocationId: string) => {
+    const previous = completed.get(invocationId);
+    if (previous === undefined) return;
+    completedBytes -= requestBytes(previous.request);
+    completed.delete(invocationId);
+  };
+  const remember = (
+    request: SpecializedWorkExecutionRequest,
+    result: SpecializedWorkTerminalResult,
+  ) => {
+    forget(request.invocationId);
+    completed.set(request.invocationId, { request, result });
+    completedBytes += requestBytes(request);
+    while (
+      completed.size > replay.maxEntries ||
+      completedBytes > replay.maxBytes
+    ) {
+      const oldestId = completed.keys().next().value;
+      if (oldestId === undefined) break;
+      forget(oldestId);
+    }
+  };
+
+  const finish = (result: SpecializedWorkTerminalResult): boolean => {
     if (active?.request.invocationId !== result.invocationId) return false;
     const invocation = active;
     active = null;
     invocation.unsubscribe();
     invocation.stopListeningSignal();
     invocation.cancelDeadline();
-    completed.set(result.invocationId, {
-      request: invocation.request,
-      result,
-    });
+    remember(invocation.request, result);
     invocation.resolve(result);
     return true;
   };
 
-  const publishCandidate = (result: CanvasWorkTerminalResult): boolean => {
+  const publishCandidate = (result: SpecializedWorkTerminalResult): boolean => {
     if (
       result.kind !== 'candidate-ready' ||
       active?.request.invocationId !== result.invocationId ||
@@ -132,16 +174,22 @@ export function createCanvasWorkHost(
     return true;
   };
 
-  const settle = (result: CanvasWorkTerminalResult): boolean =>
+  const settle = (result: SpecializedWorkTerminalResult): boolean =>
     result.kind === 'candidate-ready'
       ? publishCandidate(result)
       : finish(result);
 
   const terminate = (
     invocationId: string,
-    terminal: CanvasWorkForcedTerminal,
+    terminal: SpecializedWorkForcedTerminal,
   ): boolean => {
-    if (active?.request.invocationId !== invocationId) return false;
+    if (active?.request.invocationId !== invocationId) {
+      const prior = completed.get(invocationId);
+      if (prior?.result.kind !== 'candidate-ready') return false;
+      forget(invocationId);
+      dependencies.run.cancel();
+      return true;
+    }
     const didSettle = finish({ kind: terminal, invocationId });
     if (didSettle) dependencies.run.cancel();
     return didSettle;
@@ -149,6 +197,12 @@ export function createCanvasWorkHost(
 
   return {
     invoke(request, signal) {
+      if (disposed) {
+        return Promise.resolve({
+          kind: 'disconnected',
+          invocationId: request.invocationId,
+        });
+      }
       const prior = completed.get(request.invocationId);
       if (prior !== undefined) {
         return Promise.resolve(
@@ -177,12 +231,12 @@ export function createCanvasWorkHost(
           kind: 'failed' as const,
           invocationId: request.invocationId,
         };
-        completed.set(request.invocationId, { request, result: failed });
+        remember(request, failed);
         return Promise.resolve(failed);
       }
 
-      let resolve!: (result: CanvasWorkTerminalResult) => void;
-      const result = new Promise<CanvasWorkTerminalResult>((next) => {
+      let resolve!: (result: SpecializedWorkTerminalResult) => void;
+      const result = new Promise<SpecializedWorkTerminalResult>((next) => {
         resolve = next;
       });
       const observeTerminal = () => {
@@ -194,7 +248,7 @@ export function createCanvasWorkHost(
       };
       const unsubscribe = dependencies.run.subscribe(observeTerminal);
       const abortFromExecutor = () => {
-        const terminal: CanvasWorkForcedTerminal =
+        const terminal: SpecializedWorkForcedTerminal =
           signal?.reason === 'timed-out' || signal?.reason === 'cancelled'
             ? signal.reason
             : 'disconnected';
@@ -216,7 +270,7 @@ export function createCanvasWorkHost(
       };
 
       if (signal?.aborted) {
-        const terminal: CanvasWorkForcedTerminal =
+        const terminal: SpecializedWorkForcedTerminal =
           signal.reason === 'timed-out' || signal.reason === 'cancelled'
             ? signal.reason
             : 'disconnected';
@@ -240,21 +294,35 @@ export function createCanvasWorkHost(
       return result;
     },
     acknowledge(invocationId) {
+      const invocation = active;
       if (
-        active?.request.invocationId !== invocationId ||
-        active.published?.kind !== 'candidate-ready'
+        invocation?.request.invocationId !== invocationId ||
+        invocation.published?.kind !== 'candidate-ready'
       ) {
         return false;
       }
-      return finish(active.published);
+      const current = terminalFromState(
+        invocationId,
+        dependencies.run.getState(),
+      );
+      if (
+        !dependencies.ownsTarget(invocation.request.scope) ||
+        !isSameCandidate(invocation.published, current)
+      ) {
+        terminate(invocationId, 'disconnected');
+        return false;
+      }
+      return finish(invocation.published);
     },
     ownsInvocation: (invocationId) =>
       active?.request.invocationId === invocationId,
     terminate,
-    hasActiveInvocation: () => active !== null,
     dispose() {
       if (active !== null)
         terminate(active.request.invocationId, 'disconnected');
+      completed.clear();
+      completedBytes = 0;
+      disposed = true;
     },
   };
 }

@@ -1,8 +1,7 @@
 import { useCallback, useReducer, useRef, type SetStateAction } from 'react';
 import { generateId } from '@repo/shared';
 import type { AgentModelSummary } from '@repo/api-contracts';
-import type { CanvasWorkExecutor } from '@/features/live-draft/canvasWorkClient';
-import { runCanvasWorkClient } from '@/features/live-draft/canvasWorkClient';
+import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 import {
   createAiTask,
   selectAiTaskModel,
@@ -131,11 +130,14 @@ function initialAiChatTasksState(
 export function useAiChatTasks({
   availableModels,
   conversationPersistence,
-  canvasWorkExecutor,
+  connectSpecializedWorkScope,
 }: {
   availableModels: readonly AgentModelSummary[];
   conversationPersistence?: EditorConversationPersistence;
-  canvasWorkExecutor?: CanvasWorkExecutor;
+  connectSpecializedWorkScope?: (
+    opened: SpecializedWorkScopeOpenedEvent,
+    signal: AbortSignal,
+  ) => Promise<void>;
 }): AiChatTaskCollection {
   const observedPersistedTasks =
     conversationPersistence?.initialTasks ?? EMPTY_PERSISTED_TASKS;
@@ -298,8 +300,8 @@ export function useAiChatTasks({
       });
       const operation = (async () => {
         let sawTerminalEvent = false;
-        const canvasConnection = new AbortController();
-        const canvasConnectionTasks = new Set<Promise<void>>();
+        const specializedWorkConnection = new AbortController();
+        const specializedWorkConnectionTasks = new Set<Promise<void>>();
         agentRuns.begin(taskId);
         try {
           const completedTask = await conversationPersistence.completePrompt(
@@ -321,17 +323,16 @@ export function useAiChatTasks({
             (opened) => {
               if (
                 opened.scope.conversationId !== taskId ||
-                canvasWorkExecutor === undefined
+                connectSpecializedWorkScope === undefined
               ) {
                 return;
               }
-              const task = runCanvasWorkClient(
+              const task = connectSpecializedWorkScope(
                 opened,
-                canvasWorkExecutor,
-                canvasConnection.signal,
+                specializedWorkConnection.signal,
               ).catch(() => undefined);
-              canvasConnectionTasks.add(task);
-              void task.finally(() => canvasConnectionTasks.delete(task));
+              specializedWorkConnectionTasks.add(task);
+              void task.finally(() => specializedWorkConnectionTasks.delete(task));
             },
           );
           setTasks((current) =>
@@ -357,8 +358,8 @@ export function useAiChatTasks({
           );
           throw error;
         } finally {
-          canvasConnection.abort('disconnected');
-          await Promise.allSettled(canvasConnectionTasks);
+          specializedWorkConnection.abort('disconnected');
+          await Promise.allSettled(specializedWorkConnectionTasks);
         }
       })();
       return trackPersistence(taskId, local, operation);
@@ -367,7 +368,7 @@ export function useAiChatTasks({
       agentRuns,
       conversationPersistence,
       setTasks,
-      canvasWorkExecutor,
+      connectSpecializedWorkScope,
       tasks,
       trackPersistence,
     ],
