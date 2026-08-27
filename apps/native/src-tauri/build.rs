@@ -7,9 +7,6 @@ fn main() {
     println!("cargo:rerun-if-env-changed=CRYSTAL_E2E_BUNDLE_ID");
     println!("cargo:rustc-env=CRYSTAL_APP_BUNDLE_ID={app_bundle_id}");
     println!("cargo:rustc-env=CRYSTAL_PLUGIN_HOST_BUNDLE_ID={plugin_host_bundle_id}");
-    println!(
-        "cargo:rustc-env=CRYSTAL_PLUGIN_HOST_SIGNING_REQUIREMENT=identifier \"{plugin_host_bundle_id}\""
-    );
     #[cfg(target_os = "macos")]
     build_macos_plugin_host(&plugin_host_bundle_id);
     tauri_build::build()
