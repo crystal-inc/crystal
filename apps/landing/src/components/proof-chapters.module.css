@@ -1,0 +1,224 @@
+.section {
+  width: min(100%, 1280px);
+  padding: 0 32px 192px;
+  margin: 0 auto;
+  scroll-margin-top: 72px;
+}
+
+.chapter {
+  position: relative;
+  min-width: 0;
+  padding: 160px 0 176px;
+  border-top: 1px solid var(--line);
+}
+
+.chapter header {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+  align-items: end;
+  gap: 8.333%;
+  margin-bottom: 80px;
+}
+
+.chapter h2 {
+  max-width: 800px;
+  margin: 0;
+  font-size: clamp(50px, 5vw, 70px);
+  font-weight: 560;
+  letter-spacing: -0.056em;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+.chapter p {
+  max-width: 340px;
+  margin: 0 0 5px;
+  color: var(--secondary);
+  font-size: 15px;
+  letter-spacing: -0.012em;
+  line-height: 1.55;
+}
+
+.visual {
+  position: relative;
+  min-height: 620px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.visual img {
+  object-fit: cover;
+}
+
+.gridOverlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.chapter:nth-child(1) .visual {
+  display: grid;
+  min-height: 540px;
+  align-items: center;
+  padding: 9% 4%;
+  background: var(--soft);
+}
+
+.chapter:nth-child(1) .visual img {
+  inset: 24% 3% !important;
+  width: 94% !important;
+  height: 52% !important;
+  border: 1px solid #D8D8D4;
+  box-shadow: 0 28px 62px rgb(0 0 0 / 10%);
+}
+
+.chapter:nth-child(1) .gridOverlay {
+  inset: 14% 6%;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background:
+    linear-gradient(90deg, transparent 32.9%, var(--line) 33%, transparent 33.1%),
+    linear-gradient(90deg, transparent 65.9%, var(--line) 66%, transparent 66.1%);
+}
+
+.chapter:nth-child(2) {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.28fr);
+  align-items: stretch;
+  gap: 7.5%;
+}
+
+.chapter:nth-child(2) header {
+  display: flex;
+  min-height: 700px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 48px;
+  padding: 24px 0 20px;
+  margin: 0;
+}
+
+.chapter:nth-child(2) h2 {
+  font-size: clamp(48px, 4.6vw, 66px);
+}
+
+.chapter:nth-child(2) .visual {
+  min-height: 700px;
+}
+
+.chapter:nth-child(2) .gridOverlay {
+  background:
+    linear-gradient(90deg, rgb(255 255 255 / 5%), transparent 28%),
+    linear-gradient(0deg, rgb(11 11 11 / 12%), transparent 34%);
+}
+
+.chapter:nth-child(3) {
+  padding-bottom: 0;
+}
+
+.chapter:nth-child(3) header {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+}
+
+.chapter:nth-child(3) h2,
+.chapter:nth-child(3) p {
+  max-width: 760px;
+}
+
+.chapter:nth-child(3) .visual {
+  min-height: 820px;
+  border-radius: 2px;
+  background: #DDE7FF;
+}
+
+.chapter:nth-child(3) .gridOverlay {
+  background:
+    linear-gradient(rgb(11 11 11 / 8%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(11 11 11 / 8%) 1px, transparent 1px),
+    radial-gradient(circle at 72% 24%, rgb(221 231 255 / 74%), transparent 32%),
+    linear-gradient(180deg, transparent 58%, rgb(11 11 11 / 22%));
+  background-size: 72px 72px, 72px 72px, auto, auto;
+  box-shadow: inset 0 0 0 28px rgb(255 255 255 / 12%);
+}
+
+@media (max-width: 900px) {
+  .section {
+    padding: 0 20px 152px;
+  }
+
+  .chapter {
+    padding: 128px 0 144px;
+  }
+
+  .chapter header {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 30px;
+    margin-bottom: 64px;
+  }
+
+  .chapter h2 {
+    font-size: clamp(46px, 9vw, 64px);
+  }
+
+  .chapter:nth-child(2) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 64px;
+  }
+
+  .chapter:nth-child(2) header {
+    display: grid;
+    min-height: 0;
+    gap: 30px;
+    padding: 0;
+  }
+
+  .chapter:nth-child(2) .visual,
+  .chapter:nth-child(3) .visual {
+    min-height: 680px;
+  }
+}
+
+@media (max-width: 620px) {
+  .section {
+    padding: 0 16px 128px;
+  }
+
+  .chapter {
+    padding: 112px 0 128px;
+  }
+
+  .chapter h2,
+  .chapter:nth-child(2) h2 {
+    font-size: 44px;
+  }
+
+  .visual,
+  .chapter:nth-child(1) .visual,
+  .chapter:nth-child(2) .visual,
+  .chapter:nth-child(3) .visual {
+    min-height: 520px;
+  }
+
+  .chapter:nth-child(1) .visual img {
+    inset: 19% -14% !important;
+    width: 128% !important;
+    height: 62% !important;
+  }
+
+  .chapter:nth-child(1) .gridOverlay {
+    inset: 10% 4%;
+  }
+
+  .chapter:nth-child(2) {
+    gap: 48px;
+  }
+
+  .chapter:nth-child(3) .gridOverlay {
+    background-size: 44px 44px, 44px 44px, auto, auto;
+    box-shadow: inset 0 0 0 16px rgb(255 255 255 / 12%);
+  }
+}
