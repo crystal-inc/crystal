@@ -1,11 +1,10 @@
 :root {
-  --paper: #F4F4F1;
-  --surface: #FCFCFA;
-  --ink: #11110F;
-  --graphite: #777772;
-  --signal: #5367FF;
-  --spectrum: #C9D4FF;
-  --text-readable: color-mix(in srgb, var(--ink) 78%, var(--graphite));
+  --white: #FFFFFF;
+  --ink: #0A0A0A;
+  --secondary: #666666;
+  --line: #EAEAEA;
+  --soft: #F7F7F7;
+  --focus: #4F65FF;
 }
 
 *,
@@ -21,14 +20,15 @@ html {
 body {
   min-height: 100vh;
   margin: 0;
-  background: var(--paper);
+  background: var(--white);
   color: var(--ink);
   font-family: var(--font-inter), sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
-  background: var(--signal);
-  color: var(--paper);
+  background: var(--ink);
+  color: var(--white);
 }
 
 a {
@@ -36,6 +36,6 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid var(--signal);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }

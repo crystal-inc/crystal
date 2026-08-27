@@ -12,18 +12,23 @@ const navigationLinks = [
 
 export function Navigation(): JSX.Element {
   return (
-    <nav className={styles.navigation}>
-      <CrystalMark className={styles.navigationMark} />
-      <div className={styles.navigationLinks}>
-        {navigationLinks.map((link) => (
-          <Fragment key={link.href}>
-            <a href={link.href}>{link.label}</a>{' '}
-          </Fragment>
-        ))}
-      </div>{' '}
-      <a className={styles.navigationAction} href="#closing-field">
-        {landingCopy.action}
-      </a>
+    <nav aria-label={landingCopy.navigationLabel} className={styles.navigation}>
+      <div className={styles.navigationInner}>
+        <div className={styles.navigationBrand}>
+          <CrystalMark className={styles.navigationMark} />
+          <span>{landingCopy.brandName}</span>
+        </div>
+        <div className={styles.navigationLinks}>
+          {navigationLinks.map((link) => (
+            <Fragment key={link.href}>
+              <a href={link.href}>{link.label}</a>
+            </Fragment>
+          ))}
+        </div>
+        <a className={styles.navigationAction} href="#closing-field">
+          {landingCopy.action}
+        </a>
+      </div>
     </nav>
   );
 }

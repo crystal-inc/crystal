@@ -1,58 +1,58 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { LandingPage } from '../landing-page';
 import { landingCopy } from '../../content/landing-copy';
+import { LandingPage } from '../landing-page';
 
 afterEach(cleanup);
 
 describe('LandingPage', () => {
-  it('defines the complete binding palette with exact token values', () => {
-    const globalsCss = readFileSync(
-      resolve(process.cwd(), 'src/app/globals.css'),
-      'utf8',
+  it('uses the official two-part Crystal mark in the navigation', () => {
+    const { container } = render(<LandingPage />);
+    const navigation = screen.getByRole('navigation');
+    const mark = navigation.querySelector('[data-brand-mark="crystal"]');
+
+    expect(mark?.getAttribute('viewBox')).toBe('-32 -32 452 450');
+    expect(mark?.querySelectorAll('path')).toHaveLength(2);
+    expect(mark?.querySelector('circle')).toBeNull();
+    expect(within(navigation).getByText('Crystal')).toBeTruthy();
+    expect(container.querySelectorAll('[data-brand-mark="crystal"]')).toHaveLength(1);
+  });
+
+  it('presents one authentic product screenshot instead of a simulated demo', () => {
+    const { container } = render(<LandingPage />);
+    const screenshot = screen.getByRole('img', {
+      name: landingCopy.productAlt,
+    });
+
+    expect(screenshot.getAttribute('src')).toContain(
+      'url=%2Fcrystal-agent.png',
     );
-    const tokens = {
-      '--paper': '#F4F4F1',
-      '--surface': '#FCFCFA',
-      '--ink': '#11110F',
-      '--graphite': '#777772',
-      '--signal': '#5367FF',
-      '--spectrum': '#C9D4FF',
-    };
-
-    for (const [token, value] of Object.entries(tokens)) {
-      expect(globalsCss).toContain(`${token}: ${value};`);
-    }
+    expect(container.querySelectorAll('img')).toHaveLength(1);
+    expect(container.querySelector('[data-demo-placement]')).toBeNull();
+    expect(container.querySelector('[data-visual="crystal-lens"]')).toBeNull();
   });
 
-  it('renders one main landmark and the approved section hierarchy', () => {
-    render(<LandingPage />);
-
-    expect(screen.getByRole('main')).toBeTruthy();
-    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(4);
-  });
-
-  it('renders the visual thesis before the product proof', () => {
+  it('keeps a concise centered hero before the product evidence', () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-section="hero"]');
-    const demo = container.querySelector('[data-section="product-proof"]');
+    const proof = container.querySelector('[data-section="product-proof"]');
 
-    expect(hero).toBeTruthy();
-    expect(demo).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      landingCopy.hero,
+    );
+    expect(hero?.querySelectorAll('a')).toHaveLength(2);
     expect(
-      (hero?.compareDocumentPosition(demo as Node) ?? 0)
+      (hero?.compareDocumentPosition(proof as Node) ?? 0)
         & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(container.querySelector('[data-visual="crystal-lens"]')).toBeTruthy();
   });
 
-  it('renders the approved narrative sequence', () => {
+  it('uses a restrained editorial sequence without decorative cards', () => {
     const { container } = render(<LandingPage />);
-    const sections = Array.from(
-      container.querySelectorAll('[data-section]'),
-    ).map((node) => node.getAttribute('data-section'));
+    const sections = Array.from(container.querySelectorAll('[data-section]')).map(
+      (node) => node.getAttribute('data-section'),
+    );
 
     expect(sections).toEqual([
       'hero',
@@ -61,63 +61,9 @@ describe('LandingPage', () => {
       'feature-chapters',
       'closing-field',
     ]);
-  });
-
-  it('keeps decorative optics out of the accessibility tree', () => {
-    const { container } = render(<LandingPage />);
-    const lenses = container.querySelectorAll('[data-visual="crystal-lens"]');
-
-    expect(lenses.length).toBeGreaterThan(0);
-    for (const lens of lenses) {
-      expect(lens.getAttribute('aria-hidden')).toBe('true');
-    }
-  });
-
-  it('ties the optical field to the explicit selected-agent state', () => {
-    const { container } = render(<LandingPage />);
-    const hero = container.querySelector('[data-section="hero"]');
-    const lens = hero?.querySelector('[data-visual="crystal-lens"]');
-    const selectedFragment = hero?.querySelector(
-      '[data-fragment-cell="selected-agent"]',
-    );
-    const agentState = 'agent-active';
-
-    expect(hero?.getAttribute('data-agent-state')).toBe(agentState);
-    expect(lens?.getAttribute('data-agent-state')).toBe(agentState);
-    expect(selectedFragment?.getAttribute('data-agent-state')).toBe(agentState);
-  });
-
-  it('places a localized displacement copy inside the hero lens', () => {
-    const { container } = render(<LandingPage />);
-    const hero = container.querySelector('[data-section="hero"]');
-    const lens = hero?.querySelector('[data-visual="crystal-lens"]');
-    const displacement = lens?.querySelector(
-      '[data-lens-layer="displacement"]',
-    );
-
-    expect(lens?.getAttribute('data-lens-phase')).toBe('separate-resolve');
-    expect(displacement?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      landingCopy.hero,
-    );
-  });
-
-  it('renders three distinct focused product operations in compact chapters', () => {
-    const { container } = render(<LandingPage />);
-    const chapters = Array.from(
-      container.querySelectorAll('[data-feature-index]'),
-    );
-
-    expect(chapters).toHaveLength(3);
-    expect(
-      chapters.map((chapter) =>
-        chapter.querySelector('[data-demo-focus]')?.getAttribute('data-demo-focus'),
-      ),
-    ).toEqual(['selection', 'variants', 'agent']);
-    expect(
-      chapters.map((chapter) =>
-        chapter.querySelector('[data-demo-focus]')?.getAttribute('data-compact'),
-      ),
-    ).toEqual(['true', 'true', 'true']);
+    expect(container.querySelectorAll('[data-feature-chapter]')).toHaveLength(3);
+    expect(container.querySelector('[data-marketing-card]')).toBeNull();
+    expect(container.querySelectorAll('button')).toHaveLength(0);
   });
 
   it('starts keyboard navigation with a centralized skip link', () => {
@@ -129,60 +75,64 @@ describe('LandingPage', () => {
     expect(container.querySelector('main')?.id).toBe('main-content');
   });
 
-  it('marks normal support copy for readable text contrast', () => {
-    const { container } = render(<LandingPage />);
-    const readableCopy = container.querySelectorAll(
-      '[data-text-contrast="aa"]',
-    );
-
-    expect(readableCopy.length).toBeGreaterThanOrEqual(2);
-    expect(
-      Array.from(readableCopy).every((node) => node.textContent?.trim()),
-    ).toBe(true);
-  });
-
-  it('exposes real navigation links with placeholder accessible names', () => {
+  it('exposes the compact navigation contract', () => {
     render(<LandingPage />);
     const navigation = screen.getByRole('navigation');
 
     expect(within(navigation).getAllByRole('link')).toHaveLength(4);
     expect(
-      within(navigation)
-        .getByRole('link', { name: /^Lorem ipsum$/ })
-        .getAttribute('href'),
+      within(navigation).getByRole('link', { name: landingCopy.navA }).getAttribute(
+        'href',
+      ),
     ).toBe('#product-proof');
     expect(
-      within(navigation)
-        .getByRole('link', { name: /^Dolor sit$/ })
-        .getAttribute('href'),
+      within(navigation).getByRole('link', { name: landingCopy.navB }).getAttribute(
+        'href',
+      ),
     ).toBe('#editorial-statement');
     expect(
-      within(navigation)
-        .getByRole('link', {
-          name: /^Amet consectetur$/,
-        })
-        .getAttribute('href'),
+      within(navigation).getByRole('link', { name: landingCopy.navC }).getAttribute(
+        'href',
+      ),
     ).toBe('#feature-chapters');
     expect(
       within(navigation)
-        .getByRole('link', {
-          name: /^Lorem ipsum dolor$/,
-        })
+        .getByRole('link', { name: landingCopy.action })
         .getAttribute('href'),
     ).toBe('#closing-field');
   });
 
-  it('keeps every visible string inside the lorem ipsum vocabulary', () => {
+  it('keeps placeholder copy centralized while allowing the Crystal brand name', () => {
     const { container } = render(<LandingPage />);
     const vocabulary = new Set([
-      'lorem', 'ipsum', 'dolor', 'sit', 'amet', 'consectetur',
-      'adipiscing', 'elit', 'sed', 'do', 'eiusmod', 'tempor',
-      'incididunt', 'ut', 'labore', 'et', 'dolore', 'magna', 'aliqua',
+      'crystal',
+      'lorem',
+      'ipsum',
+      'dolor',
+      'sit',
+      'amet',
+      'consectetur',
+      'adipiscing',
+      'elit',
+      'sed',
+      'do',
+      'eiusmod',
+      'tempor',
+      'incididunt',
+      'ut',
+      'labore',
+      'et',
+      'dolore',
+      'magna',
+      'aliqua',
     ]);
     const copyValues = Object.values(landingCopy).flatMap((value) =>
       Array.isArray(value) ? value : [value],
     );
-    const tokens = [container.textContent ?? '', ...copyValues].flatMap(
+    const renderedStrings = Array.from(container.querySelectorAll('*'))
+      .filter((node) => node.children.length === 0 && node.textContent?.trim())
+      .map((node) => node.textContent ?? '');
+    const tokens = [...renderedStrings, ...copyValues].flatMap(
       (value) => value.toLowerCase().match(/[a-z]+/g) ?? [],
     );
 
