@@ -352,14 +352,17 @@ describe('AiChatSpace', () => {
     expect(onSendMessage).toHaveBeenCalledWith('Continue the discussion');
   });
 
-  it('disables a second send while the accepted turn is nonterminal', async () => {
+  it('unlocks active root input before the accepted turn is terminal', async () => {
     const user = userEvent.setup();
-    let finishSubmission!: () => void;
-    const submissionPending = new Promise<boolean>((resolve) => {
-      finishSubmission = () => resolve(true);
+    let finishInitialSubmission!: () => void;
+    const initialSubmissionPending = new Promise<boolean>((resolve) => {
+      finishInitialSubmission = () => resolve(true);
     });
-    const onSendMessage = vi.fn(() => submissionPending);
-    await renderWithDoc(
+    const onSendMessage = vi
+      .fn()
+      .mockImplementationOnce(() => initialSubmissionPending)
+      .mockResolvedValueOnce(true);
+    const view = await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
@@ -374,16 +377,38 @@ describe('AiChatSpace', () => {
       name: 'Send',
     });
 
-    await user.type(input, 'Only one active turn');
+    await user.type(input, 'Start one active turn');
     await user.click(send);
 
     expect(onSendMessage).toHaveBeenCalledOnce();
     expect(input.disabled).toBe(true);
     expect(send.disabled).toBe(true);
-    await user.click(send);
-    expect(onSendMessage).toHaveBeenCalledOnce();
 
-    finishSubmission();
+    view.rerender(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, conversationCanSubmit: false }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={onSendMessage}
+        agentRun={runningAgentRun('root-steerable', {
+          'root-steerable': agentNode({
+            id: 'root-steerable',
+            parentId: null,
+            label: 'Root',
+            directInput: true,
+          }),
+        })}
+      />,
+    );
+
+    expect(input.disabled).toBe(false);
+    expect(send.disabled).toBe(false);
+    await user.type(input, 'Steer the active root');
+    await user.click(send);
+    expect(onSendMessage).toHaveBeenCalledTimes(2);
+    expect(onSendMessage).toHaveBeenLastCalledWith('Steer the active root');
+
+    finishInitialSubmission();
     await waitFor(() => expect(input.disabled).toBe(false));
   });
 
