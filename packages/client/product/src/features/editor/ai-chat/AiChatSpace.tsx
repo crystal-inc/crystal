@@ -17,7 +17,7 @@ export interface AiChatSpaceProps {
   task: AiTask;
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
-  onSubmitConversationPrompt(content: string): Promise<boolean> | boolean;
+  onSendMessage(content: string): Promise<boolean> | boolean;
   readonly agentRun?:
     | Readonly<{
         state: LiveAgentRunState;
@@ -68,7 +68,7 @@ export function AiChatSpace({
   task,
   availableModels,
   onSelectModel,
-  onSubmitConversationPrompt,
+  onSendMessage,
   agentRun,
   draft,
 }: AiChatSpaceProps) {
@@ -98,8 +98,13 @@ export function AiChatSpace({
       )
     : [];
   const runStarted = agentRun?.state.kind === 'running';
+  const activeRootCanDirectInput =
+    runStarted && rootNode?.capabilities.directInput === true;
   const submissionDisabled =
-    submitting || task.conversationCanSubmit === false || runStarted;
+    submitting ||
+    (runStarted
+      ? !activeRootCanDirectInput
+      : task.conversationCanSubmit === false);
   const modelSelectionDisabled =
     availableModels.length === 0 ||
     task.messages.length > 0 ||
@@ -126,7 +131,7 @@ export function AiChatSpace({
     setSubmitting(true);
     setSubmissionError(null);
     try {
-      const accepted = await onSubmitConversationPrompt(content);
+      const accepted = await onSendMessage(content);
       if (accepted === false) {
         return;
       }
@@ -256,7 +261,6 @@ export function AiChatSpace({
           onValueChange={setValue}
           onSubmit={handleSubmit}
           disabled={submissionDisabled || childSelected}
-          sendDisabled={runStarted}
           autoFocus
         />
         <ActiveAgentList

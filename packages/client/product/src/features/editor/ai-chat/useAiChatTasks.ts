@@ -24,7 +24,7 @@ interface AiChatTaskCollection {
     taskId: string,
     onRemoved: (fallbackTaskId: string | null) => void,
   ): Promise<boolean>;
-  submitConversationPrompt(taskId: string, content: string): Promise<boolean>;
+  sendMessage(taskId: string, content: string): Promise<boolean>;
   agentRun(taskId: string): ConversationAgentRun;
   reset(): void;
 }
@@ -181,6 +181,7 @@ export function useAiChatTasks({
       local: Promise<void>,
       operation: Promise<boolean>,
     ): Promise<boolean> => {
+      if (pendingPersistenceByTaskId.current.has(taskId)) return operation;
       const tracked = operation.finally(() => {
         if (
           pendingPersistenceByTaskId.current.get(taskId)?.operation === tracked
@@ -304,7 +305,7 @@ export function useAiChatTasks({
     [agentRuns, conversationPersistence, persistedTaskIds, tasks],
   );
 
-  const submitConversationPrompt = useCallback(
+  const sendMessage = useCallback(
     async (taskId: string, content: string) => {
       const nextContent = content.trim();
       const task = tasks.find((candidate) => candidate.id === taskId);
@@ -317,12 +318,14 @@ export function useAiChatTasks({
         let sawTerminalEvent = false;
         const specializedWorkConnection = new AbortController();
         const specializedWorkConnectionTasks = new Set<Promise<void>>();
-        agentRuns.begin(taskId);
+        let acceptedNewTurn = false;
         try {
-          const completedTask = await conversationPersistence.completePrompt(
+          const completedTask = await conversationPersistence.sendMessage(
             task,
             nextContent,
             (acceptedTask) => {
+              acceptedNewTurn = true;
+              agentRuns.begin(taskId);
               setTasks((current) =>
                 current.map((candidate) =>
                   candidate.id === taskId ? acceptedTask : candidate,
@@ -347,15 +350,43 @@ export function useAiChatTasks({
                 specializedWorkConnection.signal,
               ).catch(() => undefined);
               specializedWorkConnectionTasks.add(task);
-              void task.finally(() => specializedWorkConnectionTasks.delete(task));
+              void task.finally(() =>
+                specializedWorkConnectionTasks.delete(task),
+              );
             },
           );
           setTasks((current) =>
-            current.map((candidate) =>
-              candidate.id === taskId ? completedTask : candidate,
-            ),
+            current.map((candidate) => {
+              if (candidate.id !== taskId) return candidate;
+              if (acceptedNewTurn) {
+                const completedMessageIds = new Set(
+                  completedTask.messages.map((message) => message.id),
+                );
+                return {
+                  ...completedTask,
+                  messages: [
+                    ...completedTask.messages,
+                    ...candidate.messages.filter(
+                      (message) => !completedMessageIds.has(message.id),
+                    ),
+                  ],
+                };
+              }
+              return {
+                ...candidate,
+                messages: [
+                  ...candidate.messages,
+                  {
+                    id: `message-${generateId()}`,
+                    turnId: `active-input-${generateId()}`,
+                    role: 'user' as const,
+                    content: nextContent,
+                  },
+                ],
+              };
+            }),
           );
-          if (!sawTerminalEvent) {
+          if (acceptedNewTurn && !sawTerminalEvent) {
             agentRuns.fail(
               taskId,
               'Agent run ended without a terminal lifecycle event.',
@@ -365,12 +396,14 @@ export function useAiChatTasks({
           return true;
         } catch (error) {
           resolveLocal();
-          agentRuns.fail(
-            taskId,
-            error instanceof Error
-              ? error.message
-              : 'Agent run failed. Try again.',
-          );
+          if (acceptedNewTurn) {
+            agentRuns.fail(
+              taskId,
+              error instanceof Error
+                ? error.message
+                : 'Agent run failed. Try again.',
+            );
+          }
           throw error;
         } finally {
           specializedWorkConnection.abort('disconnected');
@@ -402,7 +435,7 @@ export function useAiChatTasks({
     duplicate,
     selectModel,
     remove,
-    submitConversationPrompt,
+    sendMessage,
     agentRun: agentRuns.get,
     reset,
   };

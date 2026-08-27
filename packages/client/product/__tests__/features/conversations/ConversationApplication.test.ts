@@ -70,7 +70,7 @@ it('carries the accepted durable turn identity through the API runtime stream', 
     },
   );
 
-  const conversation = await application.submitPrompt(FIRST_PROMPT, {
+  const conversation = await application.sendMessage(FIRST_PROMPT, {
     onAgentRunEvent: projected,
   });
 
@@ -284,7 +284,7 @@ describe('durable conversation runtime lifecycle', () => {
     });
 
     await expect(
-      application.submitPrompt({
+      application.sendMessage({
         ...FIRST_PROMPT,
         text: 'p'.repeat(1_000_001),
       }),
@@ -521,7 +521,7 @@ describe('durable conversation runtime lifecycle', () => {
       now: () => times.shift() ?? 500,
     });
 
-    const first = await firstApplication.submitPrompt(FIRST_PROMPT);
+    const first = await firstApplication.sendMessage(FIRST_PROMPT);
 
     expect(calls[0]).toEqual({
       conversationId: 'conversation-1',
@@ -532,6 +532,7 @@ describe('durable conversation runtime lifecycle', () => {
       continuationReference: null,
       text: 'Design a calm onboarding flow with a concise first step.',
       signal: expect.any(AbortSignal),
+      onAgentRunEvent: expect.any(Function),
     });
     expect(first.continuationReference).toBe('opaque-session-reference');
     expect(first.turns[0]).toEqual(
@@ -572,7 +573,7 @@ describe('durable conversation runtime lifecycle', () => {
       first,
     );
 
-    const resumed = await freshApplication.submitPrompt({
+    const resumed = await freshApplication.sendMessage({
       ...FIRST_PROMPT,
       text: 'Make the final step even shorter.',
     });
@@ -586,6 +587,7 @@ describe('durable conversation runtime lifecycle', () => {
       continuationReference: 'opaque-session-reference',
       text: 'Make the final step even shorter.',
       signal: expect.any(AbortSignal),
+      onAgentRunEvent: expect.any(Function),
     });
     expect(calls[1]).not.toHaveProperty('messages');
     expect(resumed.turns).toHaveLength(2);
@@ -646,7 +648,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     });
 
-    await expect(application.submitPrompt(FIRST_PROMPT)).rejects.toThrow(
+    await expect(application.sendMessage(FIRST_PROMPT)).rejects.toThrow(
       'terminal storage failure',
     );
 
@@ -680,7 +682,7 @@ describe('durable conversation runtime lifecycle', () => {
         },
       },
     });
-    const submission = application.submitPrompt(FIRST_PROMPT);
+    const submission = application.sendMessage(FIRST_PROMPT);
     await vi.waitFor(async () => {
       expect((await repository.read('conversation-1'))?.turns[0]?.status).toBe(
         'pending',
@@ -731,7 +733,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     );
 
-    await expect(application.submitPrompt(FIRST_PROMPT)).rejects.toThrow(
+    await expect(application.sendMessage(FIRST_PROMPT)).rejects.toThrow(
       'conversation storage unavailable',
     );
     expect(runtimeCalls).toBe(0);
@@ -751,7 +753,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     });
 
-    const failed = await application.submitPrompt(FIRST_PROMPT);
+    const failed = await application.sendMessage(FIRST_PROMPT);
 
     expect(failed.turns[0]).toEqual(
       expect.objectContaining({
@@ -762,7 +764,7 @@ describe('durable conversation runtime lifecycle', () => {
     );
     expect(JSON.stringify(failed)).not.toContain('provider');
     await expect(
-      application.submitPrompt({ ...FIRST_PROMPT, text: 'Try again' }),
+      application.sendMessage({ ...FIRST_PROMPT, text: 'Try again' }),
     ).rejects.toThrow('Conversation continuation is unavailable');
     expect(runtimeCalls).toBe(1);
   });
@@ -784,7 +786,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     );
 
-    const interrupted = await application.submitPrompt(FIRST_PROMPT);
+    const interrupted = await application.sendMessage(FIRST_PROMPT);
 
     expect(interrupted.turns[0]).toEqual(
       expect.objectContaining({
@@ -836,7 +838,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     });
 
-    const unavailable = await application.submitPrompt({
+    const unavailable = await application.sendMessage({
       ...FIRST_PROMPT,
       text: 'Try while logged out',
     });
@@ -850,7 +852,7 @@ describe('durable conversation runtime lifecycle', () => {
     );
 
     await expect(
-      application.submitPrompt({ ...FIRST_PROMPT, text: 'Try after login' }),
+      application.sendMessage({ ...FIRST_PROMPT, text: 'Try after login' }),
     ).resolves.toEqual(
       expect.objectContaining({
         lifecycle: 'active',
@@ -878,7 +880,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     );
 
-    const unavailable = await application.submitPrompt(FIRST_PROMPT);
+    const unavailable = await application.sendMessage(FIRST_PROMPT);
 
     expect(unavailable).toEqual(
       expect.objectContaining({
@@ -896,7 +898,7 @@ describe('durable conversation runtime lifecycle', () => {
       unavailable,
     );
     await expect(
-      application.submitPrompt({ ...FIRST_PROMPT, text: 'Do not recreate it' }),
+      application.sendMessage({ ...FIRST_PROMPT, text: 'Do not recreate it' }),
     ).rejects.toThrow('Conversation continuation is unavailable');
     expect(runtimeCalls).toBe(1);
   });
@@ -931,7 +933,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     });
 
-    const unavailable = await application.submitPrompt({
+    const unavailable = await application.sendMessage({
       ...FIRST_PROMPT,
       text: 'Do not replay this',
     });
@@ -951,7 +953,7 @@ describe('durable conversation runtime lifecycle', () => {
       unavailable,
     );
     await expect(
-      application.submitPrompt({ ...FIRST_PROMPT, text: 'Never recreate it' }),
+      application.sendMessage({ ...FIRST_PROMPT, text: 'Never recreate it' }),
     ).rejects.toThrow('Conversation continuation is unavailable');
     expect(runtimeCalls).toBe(1);
   });
@@ -970,7 +972,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     });
 
-    const uncertain = await application.submitPrompt(FIRST_PROMPT);
+    const uncertain = await application.sendMessage(FIRST_PROMPT);
 
     expect(uncertain.turns[0]).toEqual(
       expect.objectContaining({
@@ -982,41 +984,75 @@ describe('durable conversation runtime lifecycle', () => {
     await Promise.resolve();
     expect(runtimeCalls).toBe(1);
     await expect(
-      application.submitPrompt({ ...FIRST_PROMPT, text: 'Do not replay it' }),
+      application.sendMessage({ ...FIRST_PROMPT, text: 'Do not replay it' }),
     ).rejects.toThrow('Conversation already has a nonterminal turn');
     expect(runtimeCalls).toBe(1);
   });
 
-  it('rejects a second submission while one turn owns the runtime', async () => {
-    let releaseRuntime!: () => void;
+  it('routes a second message to the direct-input root without creating another durable turn', async () => {
+    let markRuntimeStarted!: () => void;
     const runtimeStarted = new Promise<void>((resolve) => {
+      markRuntimeStarted = resolve;
+    });
+    let releaseRuntime!: () => void;
+    const runtimePending = new Promise<void>((resolve) => {
       releaseRuntime = resolve;
     });
     let runtimeCalls = 0;
+    const sendMessage = vi.fn<NonNullable<ConversationRuntime['sendMessage']>>(
+      async () => ({ kind: 'accepted' }),
+    );
     const application = createConversationApplication(
       new InMemoryConversationRepository(),
       {
         now: () => 100,
         generateId: () => `id-${crypto.randomUUID()}`,
         runtime: {
-          async completeTurn() {
+          async completeTurn(input) {
             runtimeCalls += 1;
-            await runtimeStarted;
+            input.onAgentRunEvent?.({
+              kind: 'run.opened',
+              runId: 'run-1',
+              rootNodeId: 'root-1',
+            });
+            input.onAgentRunEvent?.({
+              kind: 'agent.discovered',
+              runId: 'run-1',
+              node: {
+                id: 'root-1',
+                parentId: null,
+                label: 'Codex',
+                status: 'running',
+                capabilities: { directInput: true, targetedStop: true },
+              },
+            });
+            markRuntimeStarted();
+            await runtimePending;
             return {
               kind: 'completed',
               continuationReference: 'opaque-reference',
               parts: [{ kind: 'text', phase: 'final', text: 'Answer' }],
             };
           },
+          sendMessage,
         },
       },
     );
-    const first = application.submitPrompt(FIRST_PROMPT);
-    await vi.waitFor(() => expect(runtimeCalls).toBe(1));
+    const first = application.sendMessage(FIRST_PROMPT);
+    await runtimeStarted;
 
-    await expect(
-      application.submitPrompt({ ...FIRST_PROMPT, text: 'Queued prompt' }),
-    ).rejects.toThrow('Conversation already has a nonterminal turn');
+    const steered = await application.sendMessage({
+      ...FIRST_PROMPT,
+      text: 'First fix the tests',
+    });
+
+    expect(sendMessage).toHaveBeenCalledWith({
+      runId: 'run-1',
+      nodeId: 'root-1',
+      clientMessageId: expect.any(String),
+      text: 'First fix the tests',
+    });
+    expect(steered.turns).toHaveLength(1);
     expect(runtimeCalls).toBe(1);
 
     releaseRuntime();
@@ -1064,7 +1100,7 @@ describe('durable conversation runtime lifecycle', () => {
         deleteSession,
       },
     });
-    const submission = application.submitPrompt(FIRST_PROMPT);
+    const submission = application.sendMessage(FIRST_PROMPT);
     await started;
 
     const deletion = application.delete(FIRST_PROMPT.conversationId, {
@@ -1120,7 +1156,7 @@ describe('durable conversation runtime lifecycle', () => {
         },
       },
     );
-    const submission = application.submitPrompt(FIRST_PROMPT);
+    const submission = application.sendMessage(FIRST_PROMPT);
     await started;
 
     await expect(
@@ -1173,7 +1209,7 @@ describe('durable conversation runtime lifecycle', () => {
         },
       },
     });
-    const submission = application.submitPrompt(FIRST_PROMPT);
+    const submission = application.sendMessage(FIRST_PROMPT);
     await started;
 
     const deletion = application.delete(FIRST_PROMPT.conversationId);
@@ -1240,7 +1276,7 @@ describe('durable conversation runtime lifecycle', () => {
       },
     });
 
-    const submission = application.submitPrompt(
+    const submission = application.sendMessage(
       { ...FIRST_PROMPT, text: 'Move this chat now' },
       {
         onAccepted: (accepted) => {
@@ -1297,7 +1333,7 @@ describe('durable conversation runtime lifecycle', () => {
     );
 
     await expect(
-      application.submitPrompt(FIRST_PROMPT, {
+      application.sendMessage(FIRST_PROMPT, {
         onAccepted: () => {
           throw new Error('UI cache observer failed');
         },

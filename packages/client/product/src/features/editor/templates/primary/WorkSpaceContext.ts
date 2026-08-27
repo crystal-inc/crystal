@@ -34,10 +34,7 @@ export interface WorkSpaceValue {
   duplicateTask(taskId: string): void;
   selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string, onLocalDeleted?: () => void): Promise<boolean>;
-  submitConversationPrompt(
-    taskId: string,
-    content: string,
-  ): Promise<boolean> | boolean;
+  sendMessage(taskId: string, content: string): Promise<boolean> | boolean;
   agentRun(taskId: string): ConversationAgentRun;
   reset(): void;
 }
@@ -140,7 +137,7 @@ export function useWorkSpaceValue({
       duplicateTask: chatTasks.duplicate,
       selectTaskModel: chatTasks.selectModel,
       removeTask,
-      submitConversationPrompt: chatTasks.submitConversationPrompt,
+      sendMessage: chatTasks.sendMessage,
       agentRun: chatTasks.agentRun,
       reset,
     }),

@@ -61,10 +61,7 @@ function ActivityHarness({ olderTask }: { olderTask: AiTask }) {
       <button
         type='button'
         onClick={() => {
-          void persistence.completePrompt(
-            olderTask,
-            'Accepted in the background',
-          );
+          void persistence.sendMessage(olderTask, 'Accepted in the background');
           setSelectedConversationId('current-chat');
         }}
       >
@@ -73,7 +70,7 @@ function ActivityHarness({ olderTask }: { olderTask: AiTask }) {
       <button
         type='button'
         onClick={() =>
-          void persistence.completePrompt(
+          void persistence.sendMessage(
             conversationToAiTask(CURRENT),
             'Finish the selected chat first',
           )
@@ -109,7 +106,7 @@ function PreloadWriteHarness({ olderTask }: { olderTask: AiTask }) {
       <button
         type='button'
         onClick={async () => {
-          await persistence.completePrompt(olderTask, 'Write before listing');
+          await persistence.sendMessage(olderTask, 'Write before listing');
           setShowHistory(true);
         }}
       >
@@ -162,7 +159,7 @@ function ActiveDeleteHistoryHarness({ task }: { task: AiTask }) {
       </ol>
       <button
         type='button'
-        onClick={() => void persistence.completePrompt(task, 'Active prompt')}
+        onClick={() => void persistence.sendMessage(task, 'Active prompt')}
       >
         Start active chat
       </button>

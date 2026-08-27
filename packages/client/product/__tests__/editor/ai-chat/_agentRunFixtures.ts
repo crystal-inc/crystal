@@ -11,6 +11,7 @@ export function agentNode({
   label,
   status = 'running',
   transcript = [],
+  directInput = false,
   targetedStop = parentId !== null,
   transcriptTurnIdByItemId = {},
 }: Readonly<{
@@ -19,6 +20,7 @@ export function agentNode({
   label: string;
   status?: AgentRunNodeProjection['status'];
   transcript?: readonly AgentTranscriptItem[];
+  directInput?: boolean;
   targetedStop?: boolean;
   transcriptTurnIdByItemId?: Readonly<Record<string, string>>;
 }>): AgentRunNodeProjection {
@@ -27,7 +29,7 @@ export function agentNode({
     parentId,
     label,
     status,
-    capabilities: { directInput: false, targetedStop },
+    capabilities: { directInput, targetedStop },
     transcript,
     transcriptTurnIdByItemId,
   };
