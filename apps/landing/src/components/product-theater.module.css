@@ -1,7 +1,7 @@
 .section {
   width: min(100%, 1600px);
   margin: 0 auto;
-  padding: 0 32px 112px;
+  padding: 0 32px 80px;
   scroll-margin-top: 64px;
 }
 
@@ -22,6 +22,27 @@
   inset: 0;
   background: radial-gradient(circle at 71% 38%, #DCEAFF 0, #EAF3FF 22%, transparent 58%);
   opacity: 0.62;
+  transform: none;
+}
+
+@keyframes theater-focus {
+  from {
+    opacity: 0.42;
+    transform: translate3d(-4%, 2%, 0) scale(0.96);
+  }
+
+  to {
+    opacity: 0.62;
+    transform: translate3d(3%, -1%, 0) scale(1.02);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  .focusField {
+    animation: theater-focus 1ms linear both;
+    animation-range: entry 2% cover 42%;
+    animation-timeline: view();
+  }
 }
 
 .editorFrame,
@@ -85,7 +106,7 @@
 
 @media (max-width: 800px) {
   .section {
-    padding-bottom: 84px;
+    padding-bottom: 64px;
   }
 
   .stage {
@@ -133,6 +154,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .focusField {
+    opacity: 0.62;
+    transform: none;
+  }
+
   .agentFrame {
     transform: none;
   }

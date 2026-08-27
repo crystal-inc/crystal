@@ -1,8 +1,8 @@
 .footer {
   display: grid;
   width: min(100%, 1280px);
-  min-height: 320px;
-  padding: 72px 32px 88px;
+  min-height: 240px;
+  padding: 64px 32px 72px;
   margin: 0 auto;
   border-top: 1px solid var(--line);
   grid-template-columns: minmax(220px, 1fr) minmax(0, 1.35fr);

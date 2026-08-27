@@ -25,6 +25,7 @@ export function LandingPage(): JSX.Element {
         <ArtifactGallery />
         <section
           className={styles.proofSection}
+          data-motion-surface
           data-section='proof'
           id='proof'
         >
