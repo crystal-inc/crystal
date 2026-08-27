@@ -1,5 +1,4 @@
 import type { JSX } from 'react';
-import Image from 'next/image';
 import { landingCopy } from '../content/landing-copy';
 import { ClosingField } from './closing-field';
 import { EditorialStatement } from './editorial-statement';
@@ -7,6 +6,7 @@ import { FeatureChapter } from './feature-chapter';
 import { Hero } from './hero';
 import styles from './landing-page.module.css';
 import { Navigation } from './navigation';
+import { ProductShowcase } from './product-showcase';
 
 export function LandingPage(): JSX.Element {
   return (
@@ -17,24 +17,7 @@ export function LandingPage(): JSX.Element {
       <Navigation />
       <main id="main-content">
         <Hero />
-        <section
-          className={styles.productProof}
-          data-section="product-proof"
-          id="product-proof"
-        >
-          <div className={styles.productRail} aria-hidden="true" />
-          <h2 className={styles.visuallyHidden}>{landingCopy.productHeading}</h2>
-          <figure className={styles.productFrame}>
-            <Image
-              alt={landingCopy.productAlt}
-              height="720"
-              priority
-              sizes="(max-width: 480px) calc(100vw - 32px), (max-width: 800px) calc(100vw - 40px), 1280px"
-              src="/crystal-agent.png"
-              width="1280"
-            />
-          </figure>
-        </section>
+        <ProductShowcase />
         <EditorialStatement />
         <section
           className={styles.featureChapters}

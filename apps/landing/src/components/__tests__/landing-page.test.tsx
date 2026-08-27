@@ -27,16 +27,18 @@ describe('LandingPage', () => {
     expect(mark?.getAttribute('stroke')).toBe('none');
   });
 
-  it('presents one authentic product screenshot instead of a simulated demo', () => {
+  it('presents the real editor inside the pinned wallpaper showcase', () => {
     const { container } = render(<LandingPage />);
     const screenshot = screen.getByRole('img', {
       name: landingCopy.productAlt,
     });
 
     expect(screenshot.getAttribute('src')).toContain(
-      'url=%2Fcrystal-agent.png',
+      'url=%2Fcrystal-editor.png',
     );
     expect(container.querySelectorAll('img')).toHaveLength(1);
+    expect(container.querySelector('[data-showcase-wallpaper]')).toBeTruthy();
+    expect(container.querySelector('[data-product-pin]')).toBeTruthy();
     expect(container.querySelector('[data-demo-placement]')).toBeNull();
     expect(container.querySelector('[data-visual="crystal-lens"]')).toBeNull();
   });
