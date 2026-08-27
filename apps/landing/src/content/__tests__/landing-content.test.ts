@@ -30,6 +30,11 @@ describe('landing content contract', () => {
     for (const token of tokens) expect(vocabulary.has(token), token).toBe(true);
   });
 
+  it('enumerates and deeply freezes the long-form copy contract', () => {
+    expect(Object.keys(landingCopy)).toContain('framer');
+    expect(Object.isFrozen(landingCopy.framer.workflow.chapters[0])).toBe(true);
+  });
+
   it('uses only approved truthful product sources', () => {
     const visuals = [
       ...workflowVisuals,
