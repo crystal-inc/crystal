@@ -4,6 +4,10 @@
   color: var(--ink);
 }
 
+.page main {
+  scroll-margin-top: 64px;
+}
+
 .closingLink {
   display: inline-flex;
   align-items: center;

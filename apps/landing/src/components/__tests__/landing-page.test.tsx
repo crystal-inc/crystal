@@ -47,6 +47,7 @@ describe('LandingPage', () => {
       ]),
     );
     expect(theater?.querySelector('button')).toBeNull();
+    expect(theater?.querySelector('span')).toBeNull();
   });
 
   it('uses a restrained editorial sequence without decorative cards', () => {
@@ -79,8 +80,20 @@ describe('LandingPage', () => {
   it('matches the compact navigation contract', () => {
     render(<LandingPage />);
     const navigation = screen.getByRole('navigation');
+    const hrefs = within(navigation)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'));
 
     expect(within(navigation).getAllByRole('link')).toHaveLength(7);
+    expect(hrefs).toEqual([
+      '#main-content',
+      '#workflow',
+      '#platform',
+      '#gallery',
+      '#proof',
+      '#proof',
+      '#closing',
+    ]);
     expect(within(navigation).getByText('Crystal')).toBeTruthy();
   });
 

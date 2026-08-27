@@ -32,9 +32,6 @@ export function ProductTheater(): JSX.Element {
             src="/crystal-agent.png"
           />
         </figure>
-        <span aria-hidden="true" className={styles.playIndicator}>
-          ▶
-        </span>
       </div>
     </section>
   );

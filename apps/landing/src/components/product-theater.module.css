@@ -1,7 +1,8 @@
 .section {
-  width: min(100%, 1280px);
+  width: min(100%, 1600px);
   margin: 0 auto;
   padding: 0 32px 112px;
+  scroll-margin-top: 64px;
 }
 
 .stage {
@@ -63,24 +64,6 @@
   object-position: center;
 }
 
-.playIndicator {
-  position: absolute;
-  right: 26px;
-  bottom: 24px;
-  z-index: 3;
-  display: grid;
-  width: 46px;
-  height: 46px;
-  padding-left: 2px;
-  border: 1px solid rgb(255 255 255 / 42%);
-  border-radius: 50%;
-  background: rgb(10 10 10 / 88%);
-  color: var(--white);
-  font-size: 12px;
-  line-height: 1;
-  place-items: center;
-}
-
 .visuallyHidden {
   position: absolute;
   width: 1px;
@@ -93,9 +76,16 @@
   border: 0;
 }
 
+@media (max-width: 1023px) {
+  .section {
+    padding-right: 20px;
+    padding-left: 20px;
+  }
+}
+
 @media (max-width: 800px) {
   .section {
-    padding: 0 12px 84px;
+    padding-bottom: 84px;
   }
 
   .stage {
@@ -118,12 +108,12 @@
     border-radius: 12px;
     transform: none;
   }
+}
 
-  .playIndicator {
-    right: 10px;
-    bottom: 12px;
-    width: 40px;
-    height: 40px;
+@media (max-width: 640px) {
+  .section {
+    padding-right: 16px;
+    padding-left: 16px;
   }
 }
 
