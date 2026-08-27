@@ -63,6 +63,16 @@ describe('LandingPage', () => {
     expect(workflow?.querySelectorAll('button,input,form')).toHaveLength(0);
   });
 
+  it('renders the ten-tile non-claiming platform grid', () => {
+    const { container } = render(<LandingPage />);
+    const platform = container.querySelector('[data-section="platform"]');
+
+    expect(platform?.querySelectorAll('[data-platform-tile]')).toHaveLength(10);
+    expect(platform?.querySelectorAll('[data-product-crop]')).toHaveLength(5);
+    expect(platform?.querySelectorAll('[data-abstract-graphic]')).toHaveLength(5);
+    expect(platform?.querySelectorAll('button,input,form')).toHaveLength(0);
+  });
+
   it('uses a restrained editorial sequence without decorative cards', () => {
     const { container } = render(<LandingPage />);
     const sections = Array.from(container.querySelectorAll('[data-section]')).map(
@@ -74,6 +84,7 @@ describe('LandingPage', () => {
       'product-theater',
       'trust-band',
       'workflow',
+      'platform',
       'editorial-statement',
       'feature-chapters',
       'closing-field',
