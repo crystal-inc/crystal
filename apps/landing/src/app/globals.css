@@ -5,6 +5,7 @@
   --graphite: #777772;
   --signal: #5367FF;
   --spectrum: #C9D4FF;
+  --text-readable: color-mix(in srgb, var(--ink) 78%, var(--graphite));
 }
 
 *,

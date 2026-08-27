@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import localFont from 'next/font/local';
+import { landingCopy } from '../content/landing-copy';
 import './globals.css';
 
 const inter = localFont({
@@ -9,8 +10,8 @@ const inter = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'Lorem ipsum',
-  description: 'Lorem ipsum dolor sit amet',
+  title: landingCopy.metadataTitle,
+  description: landingCopy.metadataDescription,
 };
 
 export default function RootLayout({

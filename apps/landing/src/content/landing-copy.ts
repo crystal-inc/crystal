@@ -1,4 +1,7 @@
 export const landingCopy = Object.freeze({
+  metadataTitle: 'Lorem ipsum',
+  metadataDescription: 'Lorem ipsum dolor sit amet',
+  skipLink: 'Lorem ipsum dolor sit',
   navA: 'Lorem ipsum',
   navB: 'Dolor sit',
   navC: 'Amet consectetur',

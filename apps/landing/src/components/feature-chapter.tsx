@@ -8,6 +8,8 @@ type FeatureChapterProps = {
   mirrored?: boolean;
 };
 
+const chapterFocus = ['selection', 'variants', 'agent'] as const;
+
 export function FeatureChapter({
   index,
   mirrored = false,
@@ -22,7 +24,7 @@ export function FeatureChapter({
         <h3>{landingCopy.features[index]}</h3>{' '}
       </div>{' '}
       <div className={styles.featureChapterDemo}>
-        <ProductDemo compact />
+        <ProductDemo compact focus={chapterFocus[index]} />
       </div>
     </article>
   );
