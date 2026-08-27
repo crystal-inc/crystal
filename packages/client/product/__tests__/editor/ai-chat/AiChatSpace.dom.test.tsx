@@ -354,14 +354,18 @@ describe('AiChatSpace', () => {
 
   it('unlocks active root input before the accepted turn is terminal', async () => {
     const user = userEvent.setup();
-    let finishInitialSubmission!: () => void;
-    const initialSubmissionPending = new Promise<boolean>((resolve) => {
-      finishInitialSubmission = () => resolve(true);
+    let failInitialSubmission!: (error: Error) => void;
+    const initialSubmissionPending = new Promise<boolean>((_resolve, reject) => {
+      failInitialSubmission = reject;
+    });
+    let finishActiveSubmission!: () => void;
+    const activeSubmissionPending = new Promise<boolean>((resolve) => {
+      finishActiveSubmission = () => resolve(true);
     });
     const onSendMessage = vi
       .fn()
       .mockImplementationOnce(() => initialSubmissionPending)
-      .mockResolvedValueOnce(true);
+      .mockImplementationOnce(() => activeSubmissionPending);
     const view = await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
@@ -407,8 +411,17 @@ describe('AiChatSpace', () => {
     await user.click(send);
     expect(onSendMessage).toHaveBeenCalledTimes(2);
     expect(onSendMessage).toHaveBeenLastCalledWith('Steer the active root');
+    expect(input.disabled).toBe(true);
+    expect(send.disabled).toBe(true);
 
-    finishInitialSubmission();
+    failInitialSubmission(new Error('Stale initial persistence failure'));
+    await initialSubmissionPending.catch(() => undefined);
+    await Promise.resolve();
+    expect(screen.queryByText('Stale initial persistence failure')).toBeNull();
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(true);
+
+    finishActiveSubmission();
     await waitFor(() => expect(input.disabled).toBe(false));
   });
 
