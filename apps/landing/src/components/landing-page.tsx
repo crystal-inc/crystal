@@ -1,5 +1,8 @@
 import type { JSX } from 'react';
 import { landingCopy } from '../content/landing-copy';
+import { ClosingField } from './closing-field';
+import { EditorialStatement } from './editorial-statement';
+import { FeatureChapter } from './feature-chapter';
 import { Hero } from './hero';
 import styles from './landing-page.module.css';
 import { Navigation } from './navigation';
@@ -19,15 +22,18 @@ export function LandingPage(): JSX.Element {
           <h2>{landingCopy.demoLabel}</h2>
           <ProductDemo />
         </section>{' '}
-        <section className={styles.placeholder} id="editorial-statement">
-          <h2>{landingCopy.statement}</h2>
+        <EditorialStatement />{' '}
+        <section
+          className={styles.featureChapters}
+          data-section="feature-chapters"
+          id="feature-chapters"
+        >
+          <h2>{landingCopy.demoLabel}</h2>{' '}
+          <FeatureChapter index={0} />{' '}
+          <FeatureChapter index={1} mirrored />{' '}
+          <FeatureChapter index={2} />
         </section>{' '}
-        <section className={styles.placeholder} id="feature-chapters">
-          <h2>{landingCopy.features[0]}</h2>
-        </section>{' '}
-        <section className={styles.placeholder} id="closing-field">
-          <h2>{landingCopy.closing}</h2>
-        </section>
+        <ClosingField />
       </main>
     </div>
   );
