@@ -140,7 +140,8 @@ describe('LandingPage', () => {
       'magna',
       'aliqua',
     ]);
-    const copyValues = Object.values(landingCopy).flatMap((value) =>
+    const { framer: _framer, ...flatLandingCopy } = landingCopy;
+    const copyValues = Object.values(flatLandingCopy).flatMap((value) =>
       Array.isArray(value) ? value : [value],
     );
     const renderedStrings = Array.from(container.querySelectorAll('*'))
