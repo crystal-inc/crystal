@@ -12,7 +12,6 @@ import {
   useConversations,
   useEditorConversationPersistence,
   type Conversation,
-  type ConversationApplication,
 } from '@/features/conversations';
 import { renderWithDoc } from '../../_test-utils';
 
@@ -215,57 +214,76 @@ afterEach(cleanup);
 
 describe('conversation activity UI cache', () => {
   it('never lets a late active-input acknowledgement replace terminal cache truth', async () => {
-    const pending: Conversation = {
-      ...OLDER,
-      turns: [
-        {
-          id: 'turn-1',
-          status: 'pending',
-          createdAt: 30,
-          entries: [
-            {
-              kind: 'user-message',
-              id: 'user-1',
-              createdAt: 30,
-              text: 'Start turn',
-            },
-          ],
-        },
-      ],
-    };
-    const completed: Conversation = {
-      ...pending,
-      continuationReference: 'continued-reference',
-      turns: pending.turns.map((turn) => ({ ...turn, status: 'completed' })),
-    };
-    let finishDurable!: () => void;
+    const stored = new InMemoryConversationRepository([OLDER]);
+    let releaseDurable!: () => void;
     const durablePending = new Promise<void>((resolve) => {
-      finishDurable = resolve;
+      releaseDurable = resolve;
     });
-    let acknowledgeActive!: () => void;
-    const activePending = new Promise<void>((resolve) => {
-      acknowledgeActive = resolve;
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
     });
-    let calls = 0;
-    let stored = pending;
-    const application: ConversationApplication = {
-      acceptFirstPrompt: async () => pending,
-      async sendMessage(_input, options) {
-        calls += 1;
-        if (calls === 1) {
-          options?.onAccepted?.(pending);
-          await durablePending;
-          stored = completed;
-          return completed;
+    let markTerminalPersisted!: () => void;
+    const terminalPersisted = new Promise<void>((resolve) => {
+      markTerminalPersisted = resolve;
+    });
+    let releaseOnNextRead = false;
+    const repository = {
+      create: (conversation: Conversation) => stored.create(conversation),
+      async read(conversationId: string) {
+        const snapshot = await stored.read(conversationId);
+        if (releaseOnNextRead) {
+          releaseOnNextRead = false;
+          releaseDurable();
+          await terminalPersisted;
+          await new Promise<void>((resolve) => setImmediate(resolve));
         }
-        await activePending;
-        return pending;
+        return snapshot;
       },
-      read: async () => stored,
-      list: async () => [stored],
-      rename: async () => stored,
-      delete: async () => ({ kind: 'deleted' }),
+      list: () => stored.list(),
+      async replace(conversation: Conversation) {
+        await stored.replace(conversation);
+        if (conversation.turns.at(-1)?.status === 'completed') {
+          markTerminalPersisted();
+        }
+      },
+      delete: (conversationId: string) => stored.delete(conversationId),
     };
+    const application = createConversationApplication(repository, {
+      now: () => 30,
+      generateId: () => crypto.randomUUID(),
+      runtime: {
+        async completeTurn(input) {
+          input.onAgentRunEvent?.({
+            kind: 'run.opened',
+            runId: 'run-1',
+            rootNodeId: 'root-1',
+          });
+          input.onAgentRunEvent?.({
+            kind: 'agent.discovered',
+            runId: 'run-1',
+            node: {
+              id: 'root-1',
+              parentId: null,
+              label: 'Root',
+              status: 'running',
+              capabilities: { directInput: true, targetedStop: true },
+            },
+          });
+          runtimeStarted();
+          await durablePending;
+          return {
+            kind: 'completed',
+            continuationReference: 'older-reference',
+            parts: [{ kind: 'text', phase: 'final', text: 'Completed' }],
+          };
+        },
+        async sendMessage() {
+          releaseOnNextRead = true;
+          return { kind: 'accepted' };
+        },
+      },
+    });
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -283,7 +301,7 @@ describe('conversation activity UI cache', () => {
             },
           }}
         >
-          <ActiveInputCacheRaceHarness task={conversationToAiTask(pending)} />
+          <ActiveInputCacheRaceHarness task={conversationToAiTask(OLDER)} />
         </ConversationProvider>
       </QueryClientProvider>,
     );
@@ -291,14 +309,13 @@ describe('conversation activity UI cache', () => {
     await user.click(
       screen.getByRole('button', { name: 'Start durable turn' }),
     );
+    await started;
     await user.click(screen.getByRole('button', { name: 'Send active input' }));
-    finishDurable();
     await waitFor(() =>
       expect(
         screen.getByRole('status', { name: 'Latest turn status' }).textContent,
       ).toBe('completed'),
     );
-    acknowledgeActive();
     await waitFor(() =>
       expect(
         screen.getByRole('status', { name: 'Active input status' }).textContent,
