@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { landingCopy } from '../landing-copy';
+import {
+  galleryVisuals,
+  platformVisuals,
+  proofVisuals,
+  workflowVisuals,
+} from '../landing-visuals';
+
+const vocabulary = new Set([
+  'crystal', 'lorem', 'ipsum', 'dolor', 'sit', 'amet', 'consectetur',
+  'adipiscing', 'elit', 'sed', 'do', 'eiusmod', 'tempor', 'incididunt',
+  'ut', 'labore', 'et', 'dolore', 'magna', 'aliqua',
+]);
+
+function collectStrings(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(collectStrings);
+  if (value && typeof value === 'object') {
+    return Object.values(value).flatMap(collectStrings);
+  }
+  return [];
+}
+
+describe('landing content contract', () => {
+  it('keeps every DOM-copy token inside the approved vocabulary', () => {
+    const tokens = collectStrings(landingCopy).flatMap(
+      (value) => value.toLowerCase().match(/[a-z]+/g) ?? [],
+    );
+    for (const token of tokens) expect(vocabulary.has(token), token).toBe(true);
+  });
+
+  it('uses only approved truthful product sources', () => {
+    const visuals = [
+      ...workflowVisuals,
+      ...platformVisuals,
+      ...galleryVisuals.filter((item) => item.kind === 'product'),
+      ...proofVisuals,
+    ];
+    for (const visual of visuals) {
+      expect(['/crystal-editor.png', '/crystal-agent.png']).toContain(visual.src);
+    }
+  });
+
+  it('defines the complete page data shape', () => {
+    expect(landingCopy.framer.wordmarks).toHaveLength(8);
+    expect(landingCopy.framer.workflow.chapters).toHaveLength(4);
+    expect(landingCopy.framer.platform.tiles).toHaveLength(10);
+    expect(landingCopy.framer.gallery.tiles).toHaveLength(8);
+    expect(landingCopy.framer.proof.chapters).toHaveLength(3);
+  });
+});
