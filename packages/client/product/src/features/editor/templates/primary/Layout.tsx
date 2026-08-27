@@ -445,11 +445,8 @@ function PrimaryEditorBody({
                               onSelectModel={(model) =>
                                 workSpace.selectTaskModel(activeTask.id, model)
                               }
-                              onSubmitConversationPrompt={(content) =>
-                                workSpace.submitConversationPrompt(
-                                  activeTask.id,
-                                  content,
-                                )
+                              onSendMessage={(content) =>
+                                workSpace.sendMessage(activeTask.id, content)
                               }
                               agentRun={workSpace.agentRun(activeTask.id)}
                               draft={{

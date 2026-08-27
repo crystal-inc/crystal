@@ -80,20 +80,32 @@ function Harness({
   return (
     <>
       <output>{completed}</output>
+      <output aria-label='agent run'>
+        {tasks.agentRun(initialTask.id).state.kind}
+      </output>
+      <output aria-label='messages'>
+        {tasks.tasks
+          .find((task) => task.id === initialTask.id)
+          ?.messages.map((message) => message.content)
+          .join('|')}
+      </output>
       <button
         type='button'
         onClick={async () => {
           if (
-            await tasks.submitConversationPrompt(
-              initialTask.id,
-              `Prompt ${completed + 1}`,
-            )
+            await tasks.sendMessage(initialTask.id, `Prompt ${completed + 1}`)
           ) {
             setCompleted((current) => current + 1);
           }
         }}
       >
         Submit durable prompt
+      </button>
+      <button
+        type='button'
+        onClick={() => void tasks.sendMessage(initialTask.id, 'Steer message')}
+      >
+        Steer active root
       </button>
     </>
   );
@@ -108,8 +120,7 @@ describe('useAiChatTasks ready-preview admission', () => {
     const persistence: EditorConversationPersistence = {
       initialTasks: [initialTask],
       selectedConversationId: initialTask.id,
-      acceptFirstPrompt: vi.fn(async () => initialTask),
-      completePrompt: vi.fn(
+      sendMessage: vi.fn(
         async (_task, text, onAccepted, onEvent, onScopeOpened) => {
           const turn = ++completedTurns;
           const accepted: AiTask = {
@@ -178,8 +189,113 @@ describe('useAiChatTasks ready-preview admission', () => {
     );
     await waitFor(() => expect(screen.getByText('2')).toBeTruthy());
 
-    expect(persistence.completePrompt).toHaveBeenCalledTimes(2);
+    expect(persistence.sendMessage).toHaveBeenCalledTimes(2);
     expect(connectSpecializedWorkScope).toHaveBeenCalledTimes(2);
     expect(previewReady).toBe(true);
+  });
+
+  it('keeps the active projection and local input when a root message arrives mid-run', async () => {
+    let releaseFirst!: () => void;
+    const firstPending = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let calls = 0;
+    const persistence: EditorConversationPersistence = {
+      initialTasks: [initialTask],
+      selectedConversationId: initialTask.id,
+      sendMessage: vi.fn(async (_task, text, onAccepted, onEvent) => {
+        calls += 1;
+        if (calls === 2) return initialTask;
+        const accepted = {
+          ...initialTask,
+          messages: [
+            {
+              id: 'user-1',
+              turnId: 'turn-1',
+              role: 'user' as const,
+              content: text,
+            },
+          ],
+        };
+        onAccepted?.(accepted);
+        onEvent?.({
+          kind: 'run.opened',
+          runId: 'run-active' as never,
+          rootNodeId: 'root-active' as never,
+        });
+        onEvent?.({
+          kind: 'agent.discovered',
+          runId: 'run-active' as never,
+          node: {
+            id: 'root-active' as never,
+            parentId: null,
+            label: 'Root',
+            status: 'running',
+            capabilities: { directInput: true, targetedStop: true },
+          },
+        });
+        await firstPending;
+        onEvent?.({
+          kind: 'turn.terminal',
+          runId: 'run-active' as never,
+          nodeId: 'root-active' as never,
+          turnId: 'turn-1' as never,
+          outcome: 'completed',
+        });
+        onEvent?.({
+          kind: 'run.terminal',
+          runId: 'run-active' as never,
+          outcome: 'completed',
+        });
+        return {
+          ...accepted,
+          messages: [
+            ...accepted.messages,
+            {
+              id: 'assistant-1',
+              turnId: 'turn-1',
+              role: 'assistant' as const,
+              content: 'Done',
+            },
+          ],
+        };
+      }),
+      rename: vi.fn(async () => undefined),
+      delete: vi.fn(async () => undefined),
+    };
+    const { user } = await renderWithDoc(
+      <Harness
+        persistence={persistence}
+        connectSpecializedWorkScope={vi.fn(async () => undefined)}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Submit durable prompt' }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'agent run' }).textContent,
+      ).toBe('running'),
+    );
+    await user.click(screen.getByRole('button', { name: 'Steer active root' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'messages' }).textContent,
+      ).toContain('Steer message'),
+    );
+    expect(screen.getByRole('status', { name: 'agent run' }).textContent).toBe(
+      'running',
+    );
+
+    releaseFirst();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'agent run' }).textContent,
+      ).toBe('terminal'),
+    );
+    expect(
+      screen.getByRole('status', { name: 'messages' }).textContent,
+    ).toContain('Steer message');
   });
 });

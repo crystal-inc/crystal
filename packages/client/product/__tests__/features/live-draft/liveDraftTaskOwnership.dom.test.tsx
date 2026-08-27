@@ -159,7 +159,7 @@ function Harness({
             onSelectModel={(model) =>
               workSpace.selectTaskModel(activeTask.id, model)
             }
-            onSubmitConversationPrompt={() => false}
+            onSendMessage={() => false}
             draft={{
               state: draft.stateFor(activeTask.id),
               finish: draft.finish,
@@ -191,10 +191,7 @@ function SubmissionHarness({
     <button
       type='button'
       onClick={() =>
-        void workSpace.submitConversationPrompt(
-          'conversation-1',
-          'Build one canvas',
-        )
+        void workSpace.sendMessage('conversation-1', 'Build one canvas')
       }
     >
       Submit conversation
@@ -239,8 +236,7 @@ describe('live draft task ownership', () => {
     const persistence: EditorConversationPersistence = {
       initialTasks: [task],
       selectedConversationId: task.id,
-      acceptFirstPrompt: vi.fn(async () => accepted),
-      completePrompt: vi.fn(async (_task, _text, onAccepted) => {
+      sendMessage: vi.fn(async (_task, _text, onAccepted) => {
         order.push('persisted');
         onAccepted?.(accepted);
         order.push('runtime');
@@ -261,7 +257,7 @@ describe('live draft task ownership', () => {
       screen.getByRole('button', { name: 'Submit conversation' }),
     );
 
-    await waitFor(() => expect(persistence.completePrompt).toHaveBeenCalled());
+    await waitFor(() => expect(persistence.sendMessage).toHaveBeenCalled());
     expect(connectSpecializedWorkScope).not.toHaveBeenCalled();
     expect(order).toEqual(['persisted', 'runtime']);
   });

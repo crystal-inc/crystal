@@ -563,7 +563,7 @@ describe('descriptor-backed live draft vertical', () => {
         },
       );
 
-      const conversation = conversationApplication.submitPrompt(
+      const conversation = conversationApplication.sendMessage(
         {
           conversationId: 'conversation-integrated',
           workspaceId,

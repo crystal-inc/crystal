@@ -226,6 +226,28 @@ export const StopAgentNodeInputSchema = z
 
 export type StopAgentNodeInput = z.infer<typeof StopAgentNodeInputSchema>
 
+export const SendConversationMessageInputSchema = z
+  .object({
+    runId: CrystalIdentitySchema,
+    nodeId: CrystalIdentitySchema,
+    clientMessageId: CrystalIdentitySchema,
+    text: z.string().trim().min(1).max(1_000_000),
+  })
+  .strict()
+
+export const SendConversationMessageResultSchema = z
+  .object({
+    kind: z.enum(['accepted', 'not-active', 'unsupported', 'uncertain']),
+  })
+  .strict()
+
+export type SendConversationMessageInput = z.infer<
+  typeof SendConversationMessageInputSchema
+>
+export type SendConversationMessageResult = z.infer<
+  typeof SendConversationMessageResultSchema
+>
+
 export const DeleteConversationSessionInputSchema = z
   .object({
     workspaceId: z.string().trim().min(1).max(512),
@@ -253,6 +275,9 @@ export const aiContract = {
     .input(CompleteConversationTurnInputSchema)
     .output(eventIterator(ConversationTurnEventSchema)),
   stopNode: oc.input(StopAgentNodeInputSchema).output(z.boolean()),
+  sendMessage: oc
+    .input(SendConversationMessageInputSchema)
+    .output(SendConversationMessageResultSchema),
   deleteConversationSession: oc
     .input(DeleteConversationSessionInputSchema)
     .output(DeleteConversationSessionResultSchema),
