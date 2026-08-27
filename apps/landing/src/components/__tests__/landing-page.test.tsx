@@ -8,19 +8,25 @@ afterEach(cleanup);
 describe('LandingPage', () => {
   it('uses the official two-part Crystal mark in the navigation', () => {
     render(<LandingPage />);
-    const navigation = screen.getByRole('navigation');
+    const navigation = screen.getByRole('navigation', {
+      name: landingCopy.navigationLabel,
+    });
     const mark = navigation.querySelector('[data-brand-mark="crystal"]');
 
     expect(mark?.getAttribute('viewBox')).toBe('-32 -32 452 450');
     expect(mark?.querySelectorAll('path')).toHaveLength(2);
     expect(mark?.querySelector('circle')).toBeNull();
     expect(within(navigation).getByText('Crystal')).toBeTruthy();
-    expect(navigation.querySelectorAll('[data-brand-mark="crystal"]')).toHaveLength(1);
+    expect(
+      navigation.querySelectorAll('[data-brand-mark="crystal"]'),
+    ).toHaveLength(1);
   });
 
   it('renders the navigation mark as a solid foreground shape', () => {
     render(<LandingPage />);
-    const navigation = screen.getByRole('navigation');
+    const navigation = screen.getByRole('navigation', {
+      name: landingCopy.navigationLabel,
+    });
     const mark = navigation.querySelector('[data-brand-mark="crystal"]');
 
     expect(mark?.getAttribute('fill')).toBe('currentColor');
@@ -57,9 +63,13 @@ describe('LandingPage', () => {
     const workflowImages = Array.from(workflow?.querySelectorAll('img') ?? []);
 
     expect(band?.querySelectorAll('[data-wordmark]')).toHaveLength(8);
-    expect(workflow?.querySelectorAll('[data-workflow-chapter]')).toHaveLength(4);
+    expect(workflow?.querySelectorAll('[data-workflow-chapter]')).toHaveLength(
+      4,
+    );
     expect(workflowImages).toHaveLength(4);
-    expect(workflowImages.every((image) => image.style.transform === '')).toBe(true);
+    expect(workflowImages.every((image) => image.style.transform === '')).toBe(
+      true,
+    );
     expect(workflow?.querySelectorAll('button,input,form')).toHaveLength(0);
   });
 
@@ -69,14 +79,18 @@ describe('LandingPage', () => {
 
     expect(platform?.querySelectorAll('[data-platform-tile]')).toHaveLength(10);
     expect(platform?.querySelectorAll('[data-product-crop]')).toHaveLength(5);
-    expect(platform?.querySelectorAll('[data-abstract-graphic]')).toHaveLength(5);
+    expect(platform?.querySelectorAll('[data-abstract-graphic]')).toHaveLength(
+      5,
+    );
     expect(platform?.querySelectorAll('button,input,form')).toHaveLength(0);
   });
 
   it('places product crops in the hierarchy-defining platform tiles', () => {
     const { container } = render(<LandingPage />);
     const tiles = Array.from(
-      container.querySelectorAll('[data-section="platform"] [data-platform-tile]'),
+      container.querySelectorAll(
+        '[data-section="platform"] [data-platform-tile]',
+      ),
     );
     const kinds = tiles.map((tile) =>
       tile.querySelector('[data-product-crop]') ? 'product' : 'abstract',
@@ -108,11 +122,11 @@ describe('LandingPage', () => {
     expect(container.querySelector('[data-metric]')).toBeNull();
   });
 
-  it('uses a restrained editorial sequence without decorative cards', () => {
+  it('renders the complete approved section order', () => {
     const { container } = render(<LandingPage />);
-    const sections = Array.from(container.querySelectorAll('[data-section]')).map(
-      (node) => node.getAttribute('data-section'),
-    );
+    const sections = Array.from(
+      container.querySelectorAll('[data-section]'),
+    ).map((node) => node.getAttribute('data-section'));
 
     expect(sections).toEqual([
       'hero',
@@ -122,13 +136,21 @@ describe('LandingPage', () => {
       'platform',
       'gallery',
       'proof',
-      'editorial-statement',
-      'feature-chapters',
-      'closing-field',
+      'closing',
     ]);
-    expect(container.querySelectorAll('[data-feature-chapter]')).toHaveLength(3);
-    expect(container.querySelector('[data-marketing-card]')).toBeNull();
-    expect(container.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('keeps the closing composer visual and non-submitting', () => {
+    const { container } = render(<LandingPage />);
+    const closing = container.querySelector('[data-section="closing"]');
+
+    expect(closing?.querySelector('[data-inert-composer]')).toBeTruthy();
+    expect(
+      closing?.querySelectorAll('form,input,textarea,button'),
+    ).toHaveLength(0);
+    expect(
+      screen.getByRole('contentinfo', { name: landingCopy.brandName }),
+    ).toBeTruthy();
   });
 
   it('starts keyboard navigation with a centralized skip link', () => {
@@ -142,7 +164,9 @@ describe('LandingPage', () => {
 
   it('matches the compact navigation contract', () => {
     render(<LandingPage />);
-    const navigation = screen.getByRole('navigation');
+    const navigation = screen.getByRole('navigation', {
+      name: landingCopy.navigationLabel,
+    });
     const hrefs = within(navigation)
       .getAllByRole('link')
       .map((link) => link.getAttribute('href'));
