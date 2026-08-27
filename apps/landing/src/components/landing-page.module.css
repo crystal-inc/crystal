@@ -183,39 +183,88 @@
   font-size: 13px;
 }
 
-.productProof {
+.productShowcase {
   position: relative;
-  width: min(100%, 1344px);
-  margin: 0 auto;
-  padding: 0 32px 160px;
+  height: 190svh;
+  view-timeline: --crystal-showcase block;
 }
 
-.productRail {
+.productPin {
+  position: sticky;
+  top: 72px;
+  display: grid;
+  height: calc(100svh - 72px);
+  padding: 16px;
+  overflow: hidden;
+  place-items: center;
+}
+
+.showcaseWallpaper {
+  position: relative;
+  display: grid;
+  width: min(calc(100vw - 32px), 1680px);
+  height: min(calc(100svh - 104px), 900px);
+  overflow: hidden;
+  place-items: center;
+  border: 1px solid #E3E3E0;
+  border-radius: 28px;
+  background: #F2F2EF;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 72%),
+    0 20px 52px rgb(0 0 0 / 4%);
+}
+
+.wallpaperArtwork {
   position: absolute;
-  inset: -72px 32px 0;
-  border-right: 1px solid var(--line);
-  border-left: 1px solid var(--line);
-  pointer-events: none;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: scale(1.02);
 }
 
-.productFrame {
+.wallpaperContours {
+  fill: none;
+  stroke: #D8D8D3;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.wallpaperGlyph {
+  fill: #E8E8E4;
+}
+
+.editorFrame {
   position: relative;
   z-index: 1;
+  width: min(82%, 1120px);
   margin: 0;
   overflow: hidden;
-  border: 1px solid #DEDEDE;
-  border-radius: 15px;
-  background: var(--soft);
+  border: 1px solid #DADAD7;
+  border-radius: 18px;
+  background: var(--white);
   box-shadow:
-    0 34px 82px rgb(0 0 0 / 7%),
-    0 2px 8px rgb(0 0 0 / 4%);
-  animation: product-enter 680ms 100ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    0 36px 90px rgb(0 0 0 / 10%),
+    0 3px 10px rgb(0 0 0 / 5%);
 }
 
-.productFrame img {
+.editorFrame img {
   display: block;
   width: 100%;
   height: auto;
+}
+
+@supports (animation-timeline: view()) {
+  .showcaseWallpaper {
+    animation: showcase-expand 1ms linear both;
+    animation-range: entry 18% entry 100%;
+    animation-timeline: --crystal-showcase;
+  }
+
+  .wallpaperArtwork {
+    animation: wallpaper-settle 1ms linear both;
+    animation-range: entry 18% entry 100%;
+    animation-timeline: --crystal-showcase;
+  }
 }
 
 .visuallyHidden {
@@ -368,15 +417,41 @@
   }
 }
 
-@keyframes product-enter {
+@keyframes showcase-expand {
   from {
-    opacity: 0;
-    transform: translateY(18px);
+    width: min(calc(100vw - 96px), 1120px);
+    height: min(68svh, 680px);
+    border-radius: 32px;
   }
 
   to {
-    opacity: 1;
-    transform: translateY(0);
+    width: min(calc(100vw - 32px), 1680px);
+    height: min(calc(100svh - 104px), 900px);
+    border-radius: 28px;
+  }
+}
+
+@keyframes wallpaper-settle {
+  from {
+    transform: translateY(2%) scale(1.12);
+  }
+
+  to {
+    transform: translateY(0) scale(1.02);
+  }
+}
+
+@keyframes mobile-showcase-expand {
+  from {
+    width: calc(100vw - 52px);
+    height: 60svh;
+    border-radius: 26px;
+  }
+
+  to {
+    width: calc(100vw - 24px);
+    height: 72svh;
+    border-radius: 22px;
   }
 }
 
@@ -398,12 +473,21 @@
     font-size: clamp(48px, 11vw, 68px);
   }
 
-  .productProof {
-    padding: 0 20px 112px;
+  .productShowcase {
+    height: 165svh;
   }
 
-  .productRail {
-    inset: -54px 20px 0;
+  .productPin {
+    padding: 12px;
+  }
+
+  .showcaseWallpaper {
+    border-radius: 24px;
+  }
+
+  .editorFrame {
+    width: calc(100% - 56px);
+    border-radius: 14px;
   }
 
   .editorialStatement {
@@ -496,27 +580,39 @@
     margin-top: 30px;
   }
 
-  .productProof {
-    padding-right: 16px;
-    padding-bottom: 92px;
-    padding-left: 16px;
+  .productShowcase {
+    height: 145svh;
   }
 
-  .productRail {
-    right: 16px;
-    left: 16px;
+  .productPin {
+    top: 64px;
+    height: calc(100svh - 64px);
+    padding: 12px;
   }
 
-  .productFrame {
+  .showcaseWallpaper {
+    width: calc(100vw - 24px);
+    height: 72svh;
+    border-radius: 22px;
+  }
+
+  .editorFrame {
+    width: calc(100% - 24px);
     aspect-ratio: 4 / 3;
-    border-radius: 11px;
+    border-radius: 12px;
   }
 
-  .productFrame img {
+  .editorFrame img {
     width: 100%;
     height: 100%;
     object-fit: cover;
-    object-position: 63% center;
+    object-position: center;
+  }
+
+  @supports (animation-timeline: view()) {
+    .showcaseWallpaper {
+      animation-name: mobile-showcase-expand;
+    }
   }
 
   .editorialStatement h2 {
