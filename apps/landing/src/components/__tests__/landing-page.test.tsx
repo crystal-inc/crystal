@@ -54,10 +54,12 @@ describe('LandingPage', () => {
     const { container } = render(<LandingPage />);
     const band = container.querySelector('[data-section="trust-band"]');
     const workflow = container.querySelector('[data-section="workflow"]');
+    const workflowImages = Array.from(workflow?.querySelectorAll('img') ?? []);
 
     expect(band?.querySelectorAll('[data-wordmark]')).toHaveLength(8);
     expect(workflow?.querySelectorAll('[data-workflow-chapter]')).toHaveLength(4);
-    expect(workflow?.querySelectorAll('img')).toHaveLength(4);
+    expect(workflowImages).toHaveLength(4);
+    expect(workflowImages.every((image) => image.style.transform === '')).toBe(true);
     expect(workflow?.querySelectorAll('button,input,form')).toHaveLength(0);
   });
 
