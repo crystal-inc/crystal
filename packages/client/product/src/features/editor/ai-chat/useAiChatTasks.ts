@@ -389,6 +389,9 @@ export function useAiChatTasks({
             nextContent,
             (acceptedTask) => {
               acceptedNewTurn = true;
+              if (clientMessageId) {
+                removePendingMessage(taskId, clientMessageId);
+              }
               agentRuns.begin(taskId);
               setTasks((current) =>
                 current.map((candidate) =>

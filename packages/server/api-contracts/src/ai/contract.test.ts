@@ -126,6 +126,19 @@ describe('provider-neutral conversation turn contract', () => {
     }).success).toBe(false)
   })
 
+  it('does not reject a valid conversation because its display title is long', () => {
+    expect(CompleteConversationTurnInputSchema.safeParse({
+      conversationId: 'conversation-1',
+      conversationTitle: 'A'.repeat(256),
+      workspaceId: 'workspace-1',
+      canvasTargetId: 'page-1',
+      turnId: 'durable-turn-1',
+      selectedModel: 'model-1',
+      continuationReference: null,
+      text: 'Continue',
+    }).success).toBe(true)
+  })
+
   it('returns only semantic text parts and an opaque continuation', () => {
     expect(CompleteConversationTurnResultSchema.parse({
       kind: 'completed',
