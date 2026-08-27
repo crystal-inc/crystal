@@ -1,0 +1,294 @@
+.section {
+  width: min(100%, 1280px);
+  padding: 160px 32px 176px;
+  margin: 0 auto;
+  scroll-margin-top: 72px;
+}
+
+.heading {
+  display: grid;
+  min-height: 330px;
+  align-items: start;
+  padding-bottom: 104px;
+}
+
+.heading h2 {
+  max-width: 900px;
+  margin: 0;
+  font-size: clamp(54px, 5.4vw, 76px);
+  font-weight: 560;
+  letter-spacing: -0.058em;
+  line-height: 0.99;
+  text-wrap: balance;
+}
+
+.grid {
+  display: grid;
+  grid-auto-rows: 236px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+}
+
+.tile {
+  position: relative;
+  grid-column: span 3;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--soft);
+}
+
+.tile:nth-child(1),
+.tile:nth-child(8) {
+  grid-column: span 7;
+  grid-row: span 2;
+}
+
+.tile:nth-child(2),
+.tile:nth-child(3),
+.tile:nth-child(7),
+.tile:nth-child(9) {
+  grid-column: span 5;
+}
+
+.tile:nth-child(4),
+.tile:nth-child(5),
+.tile:nth-child(6) {
+  grid-column: span 4;
+}
+
+.tile:nth-child(10) {
+  grid-column: 1 / -1;
+}
+
+.tile h3 {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+  z-index: 2;
+  max-width: calc(100% - 40px);
+  padding: 8px 11px;
+  margin: 0;
+  border: 1px solid rgb(228 228 225 / 84%);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 90%);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  backdrop-filter: blur(12px);
+}
+
+.crop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--panel, #F1F1EF);
+}
+
+.crop img {
+  object-fit: cover;
+}
+
+.abstract {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--soft);
+}
+
+.abstract span {
+  position: absolute;
+  display: block;
+}
+
+.tile:nth-child(6) .abstract {
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-position: center;
+  background-size: 30px 30px;
+}
+
+.tile:nth-child(6) .abstract span {
+  width: 12px;
+  height: 12px;
+  border: 1px solid #AFAFAC;
+  border-radius: 50%;
+  background: var(--white);
+}
+
+.tile:nth-child(6) .abstract span:nth-child(1) { top: 34%; left: 25%; }
+.tile:nth-child(6) .abstract span:nth-child(2) { top: 58%; left: 45%; }
+.tile:nth-child(6) .abstract span:nth-child(3) { top: 29%; left: 68%; }
+.tile:nth-child(6) .abstract span:nth-child(4) { top: 66%; left: 78%; }
+
+.tile:nth-child(7) .abstract {
+  background: var(--white);
+}
+
+.tile:nth-child(7) .abstract span {
+  top: 58%;
+  left: 50%;
+  width: min(24vw, 260px);
+  height: min(24vw, 260px);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.tile:nth-child(7) .abstract span:nth-child(2) { width: 72%; height: 72%; }
+.tile:nth-child(7) .abstract span:nth-child(3) { width: 44%; height: 44%; background: var(--soft); }
+.tile:nth-child(7) .abstract span:nth-child(4) { width: 14%; height: 14%; background: var(--ink); }
+
+.tile:nth-child(8) .abstract {
+  background:
+    linear-gradient(135deg, transparent 49.9%, var(--line) 50%, transparent 50.2%),
+    var(--white);
+}
+
+.tile:nth-child(8) .abstract span {
+  border: 1px solid #D7D7D3;
+  border-radius: 50%;
+}
+
+.tile:nth-child(8) .abstract span:nth-child(1) { top: 22%; left: 12%; width: 190px; height: 190px; }
+.tile:nth-child(8) .abstract span:nth-child(2) { right: 11%; bottom: 13%; width: 280px; height: 280px; }
+.tile:nth-child(8) .abstract span:nth-child(3) { top: 43%; left: 46%; width: 76px; height: 76px; background: #DDE7FF; }
+.tile:nth-child(8) .abstract span:nth-child(4) { right: 23%; bottom: 27%; width: 18px; height: 18px; background: var(--ink); }
+
+.tile:nth-child(9) .abstract {
+  background: var(--panel, #F1F1EF);
+}
+
+.tile:nth-child(9) .abstract span {
+  top: 26%;
+  bottom: 26%;
+  width: 1px;
+  background: #CACAC6;
+}
+
+.tile:nth-child(9) .abstract span:nth-child(1) { left: 20%; }
+.tile:nth-child(9) .abstract span:nth-child(2) { left: 40%; }
+.tile:nth-child(9) .abstract span:nth-child(3) { left: 60%; }
+.tile:nth-child(9) .abstract span:nth-child(4) { left: 80%; }
+
+.tile:nth-child(10) .abstract {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-items: center;
+  padding: 40px 6%;
+  background: var(--white);
+}
+
+.tile:nth-child(10) .abstract::before {
+  position: absolute;
+  right: 6%;
+  left: 6%;
+  height: 1px;
+  background: var(--ink);
+  content: '';
+}
+
+.tile:nth-child(10) .abstract span {
+  position: relative;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  justify-self: center;
+  border: 4px solid var(--white);
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+@media (max-width: 900px) {
+  .section {
+    padding: 120px 20px 136px;
+  }
+
+  .heading {
+    min-height: 0;
+    padding-bottom: 76px;
+  }
+
+  .heading h2 {
+    font-size: clamp(46px, 10vw, 64px);
+  }
+
+  .grid {
+    grid-auto-rows: 300px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tile,
+  .tile:nth-child(1),
+  .tile:nth-child(2),
+  .tile:nth-child(3),
+  .tile:nth-child(4),
+  .tile:nth-child(5),
+  .tile:nth-child(6),
+  .tile:nth-child(7),
+  .tile:nth-child(8),
+  .tile:nth-child(9) {
+    grid-column: span 1;
+    grid-row: span 1;
+  }
+
+  .tile:nth-child(1),
+  .tile:nth-child(8),
+  .tile:nth-child(10) {
+    grid-column: 1 / -1;
+  }
+
+  .tile:nth-child(1),
+  .tile:nth-child(8) {
+    grid-row: span 2;
+  }
+}
+
+@media (max-width: 620px) {
+  .section {
+    padding: 104px 16px 120px;
+  }
+
+  .heading {
+    padding-bottom: 64px;
+  }
+
+  .heading h2 {
+    font-size: 46px;
+  }
+
+  .grid {
+    grid-auto-rows: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tile,
+  .tile:nth-child(1),
+  .tile:nth-child(2),
+  .tile:nth-child(3),
+  .tile:nth-child(4),
+  .tile:nth-child(5),
+  .tile:nth-child(6),
+  .tile:nth-child(7),
+  .tile:nth-child(8),
+  .tile:nth-child(9),
+  .tile:nth-child(10) {
+    min-height: 280px;
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .tile:has([data-product-crop]) {
+    min-height: 400px;
+  }
+
+  .tile:nth-child(7) .abstract span {
+    width: min(62vw, 250px);
+    height: min(62vw, 250px);
+  }
+}

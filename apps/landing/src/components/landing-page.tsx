@@ -6,6 +6,7 @@ import { FeatureChapter } from './feature-chapter';
 import { Hero } from './hero';
 import styles from './landing-page.module.css';
 import { Navigation } from './navigation';
+import { PlatformGrid } from './platform-grid';
 import { ProductTheater } from './product-theater';
 import { TrustBand } from './trust-band';
 import { WorkflowSection } from './workflow-section';
@@ -19,6 +20,7 @@ export function LandingPage(): JSX.Element {
         <ProductTheater />
         <TrustBand />
         <WorkflowSection />
+        <PlatformGrid />
         <EditorialStatement />
         <section
           className={styles.featureChapters}
