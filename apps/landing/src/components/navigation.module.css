@@ -32,7 +32,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  width: min(100%, 1376px);
+  width: min(100%, 1600px);
   height: 100%;
   margin: 0 auto;
   padding: 0 32px;
@@ -108,22 +108,26 @@
   transform: translateY(-1px);
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1023px) {
   .inner {
     padding: 0 20px;
   }
+}
 
+@media (max-width: 960px) {
   .links {
     display: none;
   }
 }
 
-@media (max-width: 560px) {
+@media (max-width: 640px) {
   .inner {
     grid-template-columns: 1fr auto;
     padding: 0 16px;
   }
+}
 
+@media (max-width: 560px) {
   .secondary {
     display: none;
   }
