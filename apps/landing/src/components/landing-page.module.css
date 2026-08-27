@@ -35,7 +35,7 @@
 
 .navigationInner {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto 1fr auto;
   align-items: center;
   width: min(100%, 1376px);
   height: 100%;
@@ -68,7 +68,9 @@
 .navigationLinks {
   display: flex;
   align-items: center;
+  justify-self: start;
   gap: 30px;
+  margin-left: clamp(36px, 4vw, 60px);
   color: var(--secondary);
   font-size: 14px;
 }
@@ -116,39 +118,32 @@
 }
 
 .hero {
-  display: grid;
   min-height: 570px;
-  place-items: center;
-  padding: 128px 24px 104px;
-  text-align: center;
+  padding: 0;
+  text-align: left;
 }
 
 .heroInner {
-  width: min(100%, 940px);
+  width: min(100%, 1376px);
+  min-height: 570px;
+  margin: 0 auto;
+  padding: 108px clamp(20px, 3.3vw, 48px) 82px;
   animation: hero-enter 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.heroEyebrow {
-  margin: 0 0 24px;
-  color: var(--secondary);
-  font-size: 14px;
-  font-weight: 520;
-  letter-spacing: -0.01em;
-}
-
 .heroHeadline {
-  max-width: 940px;
+  max-width: 650px;
   margin: 0;
-  font-size: clamp(56px, 6.4vw, 84px);
+  font-size: clamp(54px, 5vw, 70px);
   font-weight: 570;
-  letter-spacing: -0.058em;
-  line-height: 0.98;
+  letter-spacing: -0.055em;
+  line-height: 1.01;
   text-wrap: balance;
 }
 
 .heroSupport {
-  max-width: 590px;
-  margin: 30px auto 0;
+  max-width: 540px;
+  margin: 42px 0 0;
   color: var(--secondary);
   font-size: 18px;
   letter-spacing: -0.018em;
@@ -159,28 +154,39 @@
 .heroActions {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: 22px;
-  margin-top: 34px;
+  justify-content: flex-start;
+  gap: 14px;
+  margin-top: 46px;
 }
 
 .primaryAction {
-  min-height: 46px;
-  padding: 0 19px;
+  min-height: 48px;
+  padding: 0 20px;
 }
 
 .secondaryAction {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  color: var(--secondary);
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--white);
+  color: var(--ink);
   font-size: 14px;
-  font-weight: 520;
+  font-weight: 560;
+  line-height: 1;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
 }
 
-.secondaryAction span {
-  color: var(--ink);
-  font-size: 13px;
+.secondaryAction:hover {
+  border-color: #D5D5D5;
+  background: var(--soft);
+  transform: translateY(-1px);
 }
 
 .productShowcase {
@@ -194,7 +200,7 @@
   top: 72px;
   display: grid;
   height: calc(100svh - 72px);
-  padding: 16px;
+  padding: 0 16px;
   overflow: hidden;
   place-items: center;
 }
@@ -203,7 +209,7 @@
   position: relative;
   display: grid;
   width: min(calc(100vw - 32px), 1680px);
-  height: min(calc(100svh - 104px), 900px);
+  height: 100%;
   overflow: hidden;
   place-items: center;
   border: 1px solid #E3E3E0;
@@ -419,14 +425,12 @@
 
 @keyframes showcase-expand {
   from {
-    width: min(calc(100vw - 96px), 1120px);
-    height: min(68svh, 680px);
+    width: min(calc(100vw - 48px), 1680px);
     border-radius: 32px;
   }
 
   to {
     width: min(calc(100vw - 32px), 1680px);
-    height: min(calc(100svh - 104px), 900px);
     border-radius: 28px;
   }
 }
@@ -443,14 +447,12 @@
 
 @keyframes mobile-showcase-expand {
   from {
-    width: calc(100vw - 52px);
-    height: 60svh;
+    width: calc(100vw - 36px);
     border-radius: 26px;
   }
 
   to {
     width: calc(100vw - 24px);
-    height: 72svh;
     border-radius: 22px;
   }
 }
@@ -466,11 +468,16 @@
 
   .hero {
     min-height: 520px;
-    padding: 106px 20px 86px;
+  }
+
+  .heroInner {
+    min-height: 520px;
+    padding: 92px 20px 72px;
   }
 
   .heroHeadline {
-    font-size: clamp(48px, 11vw, 68px);
+    max-width: 620px;
+    font-size: clamp(48px, 9vw, 64px);
   }
 
   .productShowcase {
@@ -478,7 +485,7 @@
   }
 
   .productPin {
-    padding: 12px;
+    padding: 0 12px;
   }
 
   .showcaseWallpaper {
@@ -556,16 +563,15 @@
 
   .hero {
     min-height: 500px;
-    padding: 96px 18px 76px;
   }
 
-  .heroEyebrow {
-    margin-bottom: 20px;
-    font-size: 13px;
+  .heroInner {
+    min-height: 500px;
+    padding: 82px 18px 64px;
   }
 
   .heroHeadline {
-    font-size: clamp(44px, 13.8vw, 58px);
+    font-size: clamp(44px, 13vw, 56px);
     letter-spacing: -0.06em;
   }
 
@@ -575,9 +581,9 @@
   }
 
   .heroActions {
-    flex-direction: column;
-    gap: 18px;
-    margin-top: 30px;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 34px;
   }
 
   .productShowcase {
@@ -592,7 +598,7 @@
 
   .showcaseWallpaper {
     width: calc(100vw - 24px);
-    height: 72svh;
+    height: 100%;
     border-radius: 22px;
   }
 
