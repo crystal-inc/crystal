@@ -74,7 +74,11 @@ export function AiChatSpace({
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [submissionKind, setSubmissionKind] = useState<
+    'initial' | 'active' | null
+  >(null);
+  const nextSubmissionId = useRef(0);
+  const activeSubmissionId = useRef<number | null>(null);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const projection =
@@ -101,7 +105,8 @@ export function AiChatSpace({
   const activeRootCanDirectInput =
     runStarted && rootNode?.capabilities.directInput === true;
   const submissionDisabled =
-    submitting ||
+    submissionKind === 'active' ||
+    (submissionKind === 'initial' && !activeRootCanDirectInput) ||
     (runStarted
       ? !activeRootCanDirectInput
       : task.conversationCanSubmit === false);
@@ -128,25 +133,42 @@ export function AiChatSpace({
       : (selectedNode?.transcript ?? localMessageItems);
 
   const handleSubmit = async (content: string) => {
-    setSubmitting(true);
+    const nextSubmissionKind = activeRootCanDirectInput ? 'active' : 'initial';
+    const submissionId = ++nextSubmissionId.current;
+    activeSubmissionId.current = submissionId;
+    setSubmissionKind(nextSubmissionKind);
     setSubmissionError(null);
+    setValue('');
+    let restoreSubmittedContent = false;
+    let nextSubmissionError: string | null = null;
     try {
       const accepted = await onSendMessage(content);
       if (accepted === false) {
+        restoreSubmittedContent = true;
         return;
       }
-      setValue('');
       requestAnimationFrame(() => {
         bottomRef.current?.scrollIntoView?.({ block: 'end' });
       });
     } catch (error) {
-      setSubmissionError(
+      restoreSubmittedContent = true;
+      nextSubmissionError =
         error instanceof Error
           ? error.message
-          : 'Conversation could not be saved',
-      );
+          : 'Conversation could not be saved';
     } finally {
-      setSubmitting(false);
+      if (activeSubmissionId.current === submissionId) {
+        activeSubmissionId.current = null;
+        if (restoreSubmittedContent) {
+          setValue((currentValue) =>
+            currentValue.length === 0 ? content : currentValue,
+          );
+        }
+        if (nextSubmissionError !== null) {
+          setSubmissionError(nextSubmissionError);
+        }
+        setSubmissionKind(null);
+      }
     }
   };
 
