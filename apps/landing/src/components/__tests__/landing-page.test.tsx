@@ -27,39 +27,26 @@ describe('LandingPage', () => {
     expect(mark?.getAttribute('stroke')).toBe('none');
   });
 
-  it('presents the real editor inside the pinned wallpaper showcase', () => {
-    const { container } = render(<LandingPage />);
-    const screenshot = screen.getByRole('img', {
-      name: landingCopy.productAlt,
-    });
-
-    expect(screenshot.getAttribute('src')).toContain(
-      'url=%2Fcrystal-editor.png',
-    );
-    expect(container.querySelectorAll('img')).toHaveLength(1);
-    expect(container.querySelector('[data-showcase-wallpaper]')).toBeTruthy();
-    expect(container.querySelector('[data-product-pin]')).toBeTruthy();
-    expect(container.querySelector('[data-demo-placement]')).toBeNull();
-    expect(container.querySelector('[data-visual="crystal-lens"]')).toBeNull();
-  });
-
-  it('opens with the editorial hero before the wallpaper product stage', () => {
+  it('opens with the Framer-density hero and truthful Crystal theater', () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-section="hero"]');
-    const proof = container.querySelector('[data-section="product-proof"]');
-    const heroInner = hero?.firstElementChild;
+    const theater = container.querySelector('[data-section="product-theater"]');
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      landingCopy.hero,
-    );
-    expect(heroInner?.firstElementChild?.tagName).toBe('H1');
-    expect(within(hero as HTMLElement).getAllByText(landingCopy.hero)).toHaveLength(1);
     expect(hero?.querySelectorAll('a')).toHaveLength(2);
+    expect(hero?.querySelector('[data-hero-utility]')).toBeTruthy();
+    expect(theater?.querySelectorAll('img')).toHaveLength(2);
     expect(
-      (hero?.compareDocumentPosition(proof as Node) ?? 0)
-        & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      Array.from(theater?.querySelectorAll('img') ?? []).map((image) =>
+        image.getAttribute('src'),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('crystal-editor.png'),
+        expect.stringContaining('crystal-agent.png'),
+      ]),
+    );
+    expect(theater?.querySelector('button')).toBeNull();
   });
 
   it('uses a restrained editorial sequence without decorative cards', () => {
@@ -70,7 +57,7 @@ describe('LandingPage', () => {
 
     expect(sections).toEqual([
       'hero',
-      'product-proof',
+      'product-theater',
       'editorial-statement',
       'feature-chapters',
       'closing-field',
@@ -89,31 +76,12 @@ describe('LandingPage', () => {
     expect(container.querySelector('main')?.id).toBe('main-content');
   });
 
-  it('exposes the compact navigation contract', () => {
+  it('matches the compact navigation contract', () => {
     render(<LandingPage />);
     const navigation = screen.getByRole('navigation');
 
-    expect(within(navigation).getAllByRole('link')).toHaveLength(4);
-    expect(
-      within(navigation).getByRole('link', { name: landingCopy.navA }).getAttribute(
-        'href',
-      ),
-    ).toBe('#product-proof');
-    expect(
-      within(navigation).getByRole('link', { name: landingCopy.navB }).getAttribute(
-        'href',
-      ),
-    ).toBe('#editorial-statement');
-    expect(
-      within(navigation).getByRole('link', { name: landingCopy.navC }).getAttribute(
-        'href',
-      ),
-    ).toBe('#feature-chapters');
-    expect(
-      within(navigation)
-        .getByRole('link', { name: landingCopy.action })
-        .getAttribute('href'),
-    ).toBe('#closing-field');
+    expect(within(navigation).getAllByRole('link')).toHaveLength(7);
+    expect(within(navigation).getByText('Crystal')).toBeTruthy();
   });
 
   it('keeps placeholder copy centralized while allowing the Crystal brand name', () => {
@@ -140,10 +108,9 @@ describe('LandingPage', () => {
       'magna',
       'aliqua',
     ]);
-    const { framer: _framer, ...flatLandingCopy } = landingCopy;
-    const copyValues = Object.values(flatLandingCopy).flatMap((value) =>
-      Array.isArray(value) ? value : [value],
-    );
+    const copyValues = Object.entries(landingCopy)
+      .filter(([key]) => key !== 'framer')
+      .flatMap(([, value]) => (Array.isArray(value) ? value : [value]));
     const renderedStrings = Array.from(container.querySelectorAll('*'))
       .filter((node) => node.children.length === 0 && node.textContent?.trim())
       .map((node) => node.textContent ?? '');

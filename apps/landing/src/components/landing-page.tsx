@@ -6,18 +6,15 @@ import { FeatureChapter } from './feature-chapter';
 import { Hero } from './hero';
 import styles from './landing-page.module.css';
 import { Navigation } from './navigation';
-import { ProductShowcase } from './product-showcase';
+import { ProductTheater } from './product-theater';
 
 export function LandingPage(): JSX.Element {
   return (
     <div className={styles.page}>
-      <a className={styles.skipLink} href="#main-content">
-        {landingCopy.skipLink}
-      </a>
       <Navigation />
       <main id="main-content">
         <Hero />
-        <ProductShowcase />
+        <ProductTheater />
         <EditorialStatement />
         <section
           className={styles.featureChapters}
