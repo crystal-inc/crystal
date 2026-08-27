@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LandingPage } from '../landing-page';
 import { landingCopy } from '../../content/landing-copy';
@@ -48,6 +48,31 @@ describe('LandingPage', () => {
     expect(container.querySelector('[data-visual="crystal-lens"]')).toBeTruthy();
   });
 
+  it('renders the approved narrative sequence', () => {
+    const { container } = render(<LandingPage />);
+    const sections = Array.from(
+      container.querySelectorAll('[data-section]'),
+    ).map((node) => node.getAttribute('data-section'));
+
+    expect(sections).toEqual([
+      'hero',
+      'product-proof',
+      'editorial-statement',
+      'feature-chapters',
+      'closing-field',
+    ]);
+  });
+
+  it('keeps decorative optics out of the accessibility tree', () => {
+    const { container } = render(<LandingPage />);
+    const lenses = container.querySelectorAll('[data-visual="crystal-lens"]');
+
+    expect(lenses.length).toBeGreaterThan(0);
+    for (const lens of lenses) {
+      expect(lens.getAttribute('aria-hidden')).toBe('true');
+    }
+  });
+
   it('ties the optical field to the explicit selected-agent state', () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-section="hero"]');
@@ -64,9 +89,33 @@ describe('LandingPage', () => {
 
   it('exposes real navigation links with placeholder accessible names', () => {
     render(<LandingPage />);
+    const navigation = screen.getByRole('navigation');
 
-    expect(screen.getByRole('navigation')).toBeTruthy();
-    expect(screen.getAllByRole('link')).toHaveLength(4);
+    expect(within(navigation).getAllByRole('link')).toHaveLength(4);
+    expect(
+      within(navigation)
+        .getByRole('link', { name: /^Lorem ipsum$/ })
+        .getAttribute('href'),
+    ).toBe('#product-proof');
+    expect(
+      within(navigation)
+        .getByRole('link', { name: /^Dolor sit$/ })
+        .getAttribute('href'),
+    ).toBe('#editorial-statement');
+    expect(
+      within(navigation)
+        .getByRole('link', {
+          name: /^Amet consectetur$/,
+        })
+        .getAttribute('href'),
+    ).toBe('#feature-chapters');
+    expect(
+      within(navigation)
+        .getByRole('link', {
+          name: /^Lorem ipsum dolor$/,
+        })
+        .getAttribute('href'),
+    ).toBe('#closing-field');
   });
 
   it('keeps every visible string inside the lorem ipsum vocabulary', () => {
@@ -84,7 +133,7 @@ describe('LandingPage', () => {
     );
 
     for (const token of tokens) {
-      expect(vocabulary.has(token)).toBe(true);
+      expect(vocabulary.has(token), token).toBe(true);
     }
   });
 });
