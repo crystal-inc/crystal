@@ -10,20 +10,20 @@
 
 .proofSection {
   width: min(100%, 1280px);
-  padding: 0 32px 192px;
+  padding: 0 32px 112px;
   margin: 0 auto;
   scroll-margin-top: 72px;
 }
 
 @media (max-width: 900px) {
   .proofSection {
-    padding: 0 20px 152px;
+    padding: 0 20px 96px;
   }
 }
 
 @media (max-width: 620px) {
   .proofSection {
-    padding: 0 16px 128px;
+    padding: 0 16px 80px;
   }
 }
 

@@ -39,3 +39,43 @@ a {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
+
+@keyframes surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-motion-surface] {
+  opacity: 1;
+  transform: none;
+}
+
+@supports (animation-timeline: view()) {
+  [data-motion-surface] {
+    animation: surface-enter 1ms linear both;
+    animation-range: entry 8% cover 26%;
+    animation-timeline: view();
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+
+  [data-motion-surface] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

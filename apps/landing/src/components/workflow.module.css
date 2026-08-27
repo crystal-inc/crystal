@@ -1,6 +1,6 @@
 .workflow {
   width: min(100%, 1280px);
-  padding: 152px 32px 176px;
+  padding: 96px 32px 112px;
   margin: 0 auto;
   scroll-margin-top: 72px;
 }
@@ -38,14 +38,14 @@
 
 .chapters {
   display: grid;
-  gap: 56px;
-  margin-top: 112px;
+  gap: 32px;
+  margin-top: 64px;
 }
 
 .chapter {
   display: grid;
-  height: clamp(680px, 55vw, 760px);
-  min-height: 700px;
+  height: 680px;
+  min-height: 680px;
   grid-template-rows: minmax(0, 1fr) auto;
   overflow: hidden;
   border: 1px solid var(--line);
@@ -174,7 +174,7 @@
 
 @media (max-width: 800px) {
   .workflow {
-    padding: 104px 20px 120px;
+    padding: 88px 20px 96px;
   }
 
   .heading {
@@ -189,13 +189,13 @@
 
   .chapters {
     gap: 32px;
-    margin-top: 76px;
+    margin-top: 64px;
   }
 
   .chapter {
-    height: auto;
-    min-height: 0;
-    grid-template-rows: minmax(500px, 62vh) auto;
+    height: 700px;
+    min-height: 680px;
+    grid-template-rows: minmax(0, 1fr) auto;
     border-radius: 22px;
   }
 
@@ -242,7 +242,8 @@
   }
 
   .chapter {
-    grid-template-rows: 440px auto;
+    height: 700px;
+    grid-template-rows: minmax(0, 1fr) auto;
     border-radius: 18px;
   }
 

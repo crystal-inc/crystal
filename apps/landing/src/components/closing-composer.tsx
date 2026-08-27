@@ -5,7 +5,7 @@ import styles from './closing-composer.module.css';
 export function ClosingComposer(): JSX.Element {
   return (
     <section className={styles.section} data-section='closing' id='closing'>
-      <div className={styles.inner}>
+      <div className={styles.inner} data-motion-surface>
         <h2>{landingCopy.framer.closing.title}</h2>
         <div
           aria-label={landingCopy.framer.closing.prompt}

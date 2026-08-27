@@ -8,7 +8,7 @@
 .chapter {
   position: relative;
   min-width: 0;
-  padding: 160px 0 176px;
+  padding: 80px 0 88px;
   border-top: 1px solid var(--line);
 }
 
@@ -17,7 +17,7 @@
   grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
   align-items: end;
   gap: 8.333%;
-  margin-bottom: 80px;
+  margin-bottom: 44px;
 }
 
 .chapter h2 {
@@ -59,7 +59,7 @@
 
 .chapter:nth-child(1) .visual {
   display: grid;
-  min-height: 540px;
+  min-height: 420px;
   align-items: center;
   padding: 9% 4%;
   background: var(--soft);
@@ -91,7 +91,7 @@
 
 .chapter:nth-child(2) header {
   display: flex;
-  min-height: 700px;
+  min-height: 520px;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
@@ -105,7 +105,7 @@
 }
 
 .chapter:nth-child(2) .visual {
-  min-height: 700px;
+  min-height: 520px;
 }
 
 .chapter:nth-child(2) .gridOverlay {
@@ -130,7 +130,7 @@
 }
 
 .chapter:nth-child(3) .visual {
-  min-height: 820px;
+  min-height: 600px;
   border-radius: 2px;
   background: #DDE7FF;
 }
@@ -151,13 +151,13 @@
   }
 
   .chapter {
-    padding: 128px 0 144px;
+    padding: 80px 0 88px;
   }
 
   .chapter header {
     grid-template-columns: minmax(0, 1fr);
     gap: 30px;
-    margin-bottom: 64px;
+    margin-bottom: 48px;
   }
 
   .chapter h2 {
@@ -178,7 +178,7 @@
 
   .chapter:nth-child(2) .visual,
   .chapter:nth-child(3) .visual {
-    min-height: 680px;
+    min-height: 600px;
   }
 }
 
@@ -188,7 +188,7 @@
   }
 
   .chapter {
-    padding: 112px 0 128px;
+    padding: 72px 0 80px;
   }
 
   .chapter h2,

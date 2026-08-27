@@ -13,7 +13,7 @@ export function ProductTheater(): JSX.Element {
       <h2 className={styles.visuallyHidden}>
         {landingCopy.framer.hero.theaterHeading}
       </h2>
-      <div className={styles.stage}>
+      <div className={styles.stage} data-motion-surface>
         <div aria-hidden="true" className={styles.focusField} />
         <figure className={styles.editorFrame}>
           <Image

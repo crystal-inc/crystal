@@ -20,7 +20,7 @@ const visualIndexByTile = [
 export function PlatformGrid(): JSX.Element {
   return (
     <section className={styles.section} data-section="platform" id="platform">
-      <div className={styles.heading}>
+      <div className={styles.heading} data-motion-surface>
         <h2>{landingCopy.framer.platform.title}</h2>
       </div>
       <div className={styles.grid}>

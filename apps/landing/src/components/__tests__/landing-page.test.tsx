@@ -140,6 +140,12 @@ describe('LandingPage', () => {
     ]);
   });
 
+  it('marks every orchestrated motion surface for the shared reduced-motion policy', () => {
+    const { container } = render(<LandingPage />);
+
+    expect(container.querySelectorAll('[data-motion-surface]')).toHaveLength(8);
+  });
+
   it('keeps the closing composer visual and non-submitting', () => {
     const { container } = render(<LandingPage />);
     const closing = container.querySelector('[data-section="closing"]');

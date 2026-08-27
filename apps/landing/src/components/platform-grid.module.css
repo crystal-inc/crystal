@@ -1,15 +1,15 @@
 .section {
   width: min(100%, 1280px);
-  padding: 160px 32px 176px;
+  padding: 120px 32px 136px;
   margin: 0 auto;
   scroll-margin-top: 72px;
 }
 
 .heading {
   display: grid;
-  min-height: 330px;
+  min-height: 260px;
   align-items: start;
-  padding-bottom: 104px;
+  padding-bottom: 80px;
 }
 
 .heading h2 {
@@ -24,7 +24,7 @@
 
 .grid {
   display: grid;
-  grid-auto-rows: 236px;
+  grid-auto-rows: 226px;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   border-top: 1px solid var(--line);
   border-left: 1px solid var(--line);
@@ -206,12 +206,12 @@
 
 @media (max-width: 900px) {
   .section {
-    padding: 120px 20px 136px;
+    padding: 104px 20px 112px;
   }
 
   .heading {
     min-height: 0;
-    padding-bottom: 76px;
+    padding-bottom: 64px;
   }
 
   .heading h2 {
@@ -219,7 +219,7 @@
   }
 
   .grid {
-    grid-auto-rows: 300px;
+    grid-auto-rows: 280px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -251,11 +251,11 @@
 
 @media (max-width: 620px) {
   .section {
-    padding: 104px 16px 120px;
+    padding: 88px 16px 96px;
   }
 
   .heading {
-    padding-bottom: 64px;
+    padding-bottom: 56px;
   }
 
   .heading h2 {

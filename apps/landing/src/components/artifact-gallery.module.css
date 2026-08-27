@@ -1,6 +1,6 @@
 .section {
   width: min(100%, 1280px);
-  padding: 176px 32px 184px;
+  padding: 96px 32px 112px;
   margin: 0 auto;
   scroll-margin-top: 72px;
   border-top: 1px solid var(--line);
@@ -8,11 +8,11 @@
 
 .heading {
   display: flex;
-  min-height: 236px;
+  min-height: 180px;
   align-items: flex-start;
   justify-content: space-between;
   gap: 48px;
-  padding-bottom: 88px;
+  padding-bottom: 56px;
 }
 
 .heading h2 {
@@ -56,7 +56,7 @@
 .mosaic {
   display: grid;
   grid-auto-flow: dense;
-  grid-auto-rows: 330px;
+  grid-auto-rows: 250px;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 8px;
 }
@@ -234,14 +234,53 @@
   display: none;
 }
 
+@keyframes gallery-tile-enter {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  .mosaic figure {
+    animation: gallery-tile-enter 1ms linear both;
+    animation-range: entry 6% cover 22%;
+    animation-timeline: view();
+  }
+
+  .mosaic figure:nth-child(2),
+  .mosaic figure:nth-child(6) {
+    animation-delay: 0.08ms;
+  }
+
+  .mosaic figure:nth-child(3),
+  .mosaic figure:nth-child(7) {
+    animation-delay: 0.16ms;
+  }
+
+  .mosaic figure:nth-child(4),
+  .mosaic figure:nth-child(8) {
+    animation-delay: 0.24ms;
+  }
+
+  .mosaic figure:nth-child(5) {
+    animation-delay: 0.32ms;
+  }
+}
+
 @media (max-width: 900px) {
   .section {
-    padding: 136px 20px 152px;
+    padding: 104px 20px 112px;
   }
 
   .heading {
     min-height: 0;
-    padding-bottom: 72px;
+    padding-bottom: 56px;
   }
 
   .heading h2 {
@@ -250,7 +289,7 @@
 
   .mosaic {
     grid-auto-flow: row;
-    grid-auto-rows: 360px;
+    grid-auto-rows: 330px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -280,14 +319,14 @@
 
 @media (max-width: 620px) {
   .section {
-    padding: 112px 16px 128px;
+    padding: 88px 16px 96px;
   }
 
   .heading {
     display: grid;
     gap: 34px;
     justify-items: start;
-    padding-bottom: 64px;
+    padding-bottom: 52px;
   }
 
   .heading h2 {

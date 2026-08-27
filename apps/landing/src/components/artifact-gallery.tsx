@@ -8,11 +8,11 @@ import { CrystalMark } from './crystal-mark';
 export function ArtifactGallery(): JSX.Element {
   return (
     <section className={styles.section} data-section="gallery" id="gallery">
-      <header className={styles.heading}>
+      <header className={styles.heading} data-motion-surface>
         <h2>{landingCopy.framer.gallery.title}</h2>
         <a href="#closing">{landingCopy.framer.gallery.action}</a>
       </header>
-      <div className={styles.mosaic}>
+      <div className={styles.mosaic} data-motion-surface>
         {galleryVisuals.map((visual, index) => {
           const label = landingCopy.framer.gallery.tiles[index];
 

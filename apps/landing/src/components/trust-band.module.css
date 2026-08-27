@@ -1,8 +1,8 @@
 .band {
   display: grid;
   width: min(100%, 1280px);
-  min-height: 280px;
-  padding: 46px 32px;
+  min-height: 260px;
+  padding: 40px 32px;
   margin: 0 auto;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -45,8 +45,8 @@
 
 @media (max-width: 800px) {
   .band {
-    min-height: 360px;
-    padding: 48px 20px;
+    min-height: 320px;
+    padding: 40px 20px;
   }
 
   .grid {
