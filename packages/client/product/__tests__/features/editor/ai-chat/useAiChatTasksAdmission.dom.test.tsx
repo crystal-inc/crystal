@@ -341,4 +341,89 @@ describe('useAiChatTasks ready-preview admission', () => {
       ).toBe('terminal'),
     );
   });
+
+  it('removes the pending steer when the run boundary admits it as a durable turn', async () => {
+    let releaseFirst!: () => void;
+    const firstPending = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let calls = 0;
+    const persistence: EditorConversationPersistence = {
+      initialTasks: [initialTask],
+      selectedConversationId: initialTask.id,
+      sendMessage: vi.fn(async (
+        _task,
+        text,
+        onAccepted,
+        onEvent,
+        _onScopeOpened,
+        clientMessageId,
+      ) => {
+        calls += 1;
+        const accepted: AiTask = {
+          ...initialTask,
+          messages: [
+            {
+              id: calls === 1 ? 'user-1' : 'user-2',
+              turnId: calls === 1 ? 'turn-1' : 'turn-2',
+              role: 'user',
+              content: text,
+            },
+          ],
+        };
+        onAccepted?.(accepted);
+        if (calls === 2) {
+          expect(clientMessageId).toMatch(/^message-/);
+          return accepted;
+        }
+        onEvent?.({
+          kind: 'run.opened',
+          runId: 'run-active' as never,
+          rootNodeId: 'root-active' as never,
+        });
+        onEvent?.({
+          kind: 'agent.discovered',
+          runId: 'run-active' as never,
+          node: {
+            id: 'root-active' as never,
+            parentId: null,
+            label: 'Root',
+            status: 'running',
+            capabilities: { directInput: true, targetedStop: true },
+          },
+        });
+        await firstPending;
+        return accepted;
+      }),
+      rename: vi.fn(async () => undefined),
+      delete: vi.fn(async () => undefined),
+    };
+    const { user } = await renderWithDoc(
+      <Harness
+        persistence={persistence}
+        connectSpecializedWorkScope={vi.fn(async () => undefined)}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Submit durable prompt' }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: 'agent run' }).textContent).toBe(
+        'running',
+      ),
+    );
+    await user.click(screen.getByRole('button', { name: 'Steer active root' }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'pending messages' }).textContent,
+      ).toBe(''),
+    );
+    expect(screen.getByRole('status', { name: 'messages' }).textContent).toBe(
+      'Steer message',
+    );
+
+    releaseFirst();
+  });
 });

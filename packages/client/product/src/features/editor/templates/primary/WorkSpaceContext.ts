@@ -6,9 +6,11 @@ import type {
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
-import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
+import {
+  useAiChatTasks,
+  type PendingAgentMessage,
+} from '@/features/editor/ai-chat/useAiChatTasks';
 import type { ConversationAgentRun } from '@/features/editor/ai-chat/useConversationAgentRuns';
-import type { PendingAgentMessage } from '@/features/editor/ai-chat/useAiChatTasks';
 
 const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] =
   [];
