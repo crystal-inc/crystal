@@ -73,6 +73,29 @@ describe('LandingPage', () => {
     expect(platform?.querySelectorAll('button,input,form')).toHaveLength(0);
   });
 
+  it('places product crops in the hierarchy-defining platform tiles', () => {
+    const { container } = render(<LandingPage />);
+    const tiles = Array.from(
+      container.querySelectorAll('[data-section="platform"] [data-platform-tile]'),
+    );
+    const kinds = tiles.map((tile) =>
+      tile.querySelector('[data-product-crop]') ? 'product' : 'abstract',
+    );
+
+    expect(kinds).toEqual([
+      'product',
+      'product',
+      'product',
+      'abstract',
+      'abstract',
+      'abstract',
+      'product',
+      'product',
+      'abstract',
+      'abstract',
+    ]);
+  });
+
   it('uses a restrained editorial sequence without decorative cards', () => {
     const { container } = render(<LandingPage />);
     const sections = Array.from(container.querySelectorAll('[data-section]')).map(
