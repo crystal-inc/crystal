@@ -61,10 +61,7 @@ function ActivityHarness({ olderTask }: { olderTask: AiTask }) {
       <button
         type='button'
         onClick={() => {
-          void persistence.completePrompt(
-            olderTask,
-            'Accepted in the background',
-          );
+          void persistence.sendMessage(olderTask, 'Accepted in the background');
           setSelectedConversationId('current-chat');
         }}
       >
@@ -73,7 +70,7 @@ function ActivityHarness({ olderTask }: { olderTask: AiTask }) {
       <button
         type='button'
         onClick={() =>
-          void persistence.completePrompt(
+          void persistence.sendMessage(
             conversationToAiTask(CURRENT),
             'Finish the selected chat first',
           )
@@ -109,7 +106,7 @@ function PreloadWriteHarness({ olderTask }: { olderTask: AiTask }) {
       <button
         type='button'
         onClick={async () => {
-          await persistence.completePrompt(olderTask, 'Write before listing');
+          await persistence.sendMessage(olderTask, 'Write before listing');
           setShowHistory(true);
         }}
       >
@@ -162,7 +159,7 @@ function ActiveDeleteHistoryHarness({ task }: { task: AiTask }) {
       </ol>
       <button
         type='button'
-        onClick={() => void persistence.completePrompt(task, 'Active prompt')}
+        onClick={() => void persistence.sendMessage(task, 'Active prompt')}
       >
         Start active chat
       </button>
@@ -176,9 +173,159 @@ function ActiveDeleteHistoryHarness({ task }: { task: AiTask }) {
   );
 }
 
+function ActiveInputCacheRaceHarness({ task }: { task: AiTask }) {
+  const conversations = useConversations();
+  const [activeFinished, setActiveFinished] = useState(false);
+  const persistence = useEditorConversationPersistence({
+    workspaceId: 'workspace-1',
+    canvasTargetId: 'page-1',
+    initialTasks: [task],
+    selectedConversationId: task.id,
+  });
+  return (
+    <>
+      <output aria-label='Latest turn status'>
+        {conversations.data?.[0]?.turns.at(-1)?.status ?? 'missing'}
+      </output>
+      <output aria-label='Active input status'>
+        {activeFinished ? 'finished' : 'pending'}
+      </output>
+      <button
+        type='button'
+        onClick={() => void persistence.sendMessage(task, 'Start turn')}
+      >
+        Start durable turn
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          void persistence.sendMessage(task, 'Steer turn').then(() => {
+            setActiveFinished(true);
+          });
+        }}
+      >
+        Send active input
+      </button>
+    </>
+  );
+}
+
 afterEach(cleanup);
 
 describe('conversation activity UI cache', () => {
+  it('never lets a late active-input acknowledgement replace terminal cache truth', async () => {
+    const stored = new InMemoryConversationRepository([OLDER]);
+    let releaseDurable!: () => void;
+    const durablePending = new Promise<void>((resolve) => {
+      releaseDurable = resolve;
+    });
+    let runtimeStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runtimeStarted = resolve;
+    });
+    let markTerminalPersisted!: () => void;
+    const terminalPersisted = new Promise<void>((resolve) => {
+      markTerminalPersisted = resolve;
+    });
+    let releaseOnNextRead = false;
+    const repository = {
+      create: (conversation: Conversation) => stored.create(conversation),
+      async read(conversationId: string) {
+        const snapshot = await stored.read(conversationId);
+        if (releaseOnNextRead) {
+          releaseOnNextRead = false;
+          releaseDurable();
+          await terminalPersisted;
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+        return snapshot;
+      },
+      list: () => stored.list(),
+      async replace(conversation: Conversation) {
+        await stored.replace(conversation);
+        if (conversation.turns.at(-1)?.status === 'completed') {
+          markTerminalPersisted();
+        }
+      },
+      delete: (conversationId: string) => stored.delete(conversationId),
+    };
+    const application = createConversationApplication(repository, {
+      now: () => 30,
+      generateId: () => crypto.randomUUID(),
+      runtime: {
+        async completeTurn(input) {
+          input.onAgentRunEvent?.({
+            kind: 'run.opened',
+            runId: 'run-1',
+            rootNodeId: 'root-1',
+          });
+          input.onAgentRunEvent?.({
+            kind: 'agent.discovered',
+            runId: 'run-1',
+            node: {
+              id: 'root-1',
+              parentId: null,
+              label: 'Root',
+              status: 'running',
+              capabilities: { directInput: true, targetedStop: true },
+            },
+          });
+          runtimeStarted();
+          await durablePending;
+          return {
+            kind: 'completed',
+            continuationReference: 'older-reference',
+            parts: [{ kind: 'text', phase: 'final', text: 'Completed' }],
+          };
+        },
+        async sendMessage() {
+          releaseOnNextRead = true;
+          return { kind: 'accepted' };
+        },
+      },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    await renderWithDoc(
+      <QueryClientProvider client={queryClient}>
+        <ConversationProvider
+          service={{
+            application,
+            queryOptions: {
+              networkMode: 'always',
+              staleTime: Infinity,
+              refetchOnWindowFocus: false,
+              retry: false,
+            },
+          }}
+        >
+          <ActiveInputCacheRaceHarness task={conversationToAiTask(OLDER)} />
+        </ConversationProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Start durable turn' }),
+    );
+    await started;
+    await user.click(screen.getByRole('button', { name: 'Send active input' }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'Latest turn status' }).textContent,
+      ).toBe('completed'),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'Active input status' }).textContent,
+      ).toBe('finished'),
+    );
+    expect(
+      screen.getByRole('status', { name: 'Latest turn status' }).textContent,
+    ).toBe('completed');
+  });
+
   it('removes deleted history after local persistence without waiting for native cleanup', async () => {
     let releaseCleanup!: () => void;
     const cleanupPending = new Promise<void>((resolve) => {

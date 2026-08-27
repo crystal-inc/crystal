@@ -15,13 +15,14 @@ import { conversationToAiTask } from '../ui/conversationToAiTask';
 export interface EditorConversationPersistence {
   initialTasks: readonly AiTask[];
   selectedConversationId?: string;
-  acceptFirstPrompt(task: AiTask, text: string): Promise<AiTask>;
-  completePrompt(
+  sendMessage(
     task: AiTask,
     text: string,
     onAccepted?: (task: AiTask) => void,
     onAgentRunEvent?: (event: AgentRunEvent) => void,
-    onSpecializedWorkScopeOpened?: (event: SpecializedWorkScopeOpenedEvent) => void,
+    onSpecializedWorkScopeOpened?: (
+      event: SpecializedWorkScopeOpenedEvent,
+    ) => void,
   ): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
   delete(conversationId: string, onDeleted: () => void): Promise<void>;
@@ -57,31 +58,19 @@ export function useEditorConversationPersistence({
     },
     [queryClient],
   );
-  const acceptFirstPrompt = useCallback(
-    async (task: AiTask, text: string) => {
-      if (canvasTargetId === null) throw new Error('Canvas target unavailable');
-      const accepted = await application.acceptFirstPrompt({
-        conversationId: task.id,
-        workspaceId,
-        canvasTargetId,
-        selectedModel: task.selectedModel,
-        text,
-      });
-      publishHistory(accepted);
-      return conversationToAiTask(accepted, { pendingIsLive: true });
-    },
-    [application, canvasTargetId, publishHistory, workspaceId],
-  );
-  const completePrompt = useCallback(
+  const sendMessage = useCallback(
     async (
       task: AiTask,
       text: string,
       onAccepted?: (task: AiTask) => void,
       onAgentRunEvent?: (event: AgentRunEvent) => void,
-      onSpecializedWorkScopeOpened?: (event: SpecializedWorkScopeOpenedEvent) => void,
+      onSpecializedWorkScopeOpened?: (
+        event: SpecializedWorkScopeOpenedEvent,
+      ) => void,
     ) => {
       if (canvasTargetId === null) throw new Error('Canvas target unavailable');
-      const completed = await application.submitPrompt(
+      let acceptedNewTurn = false;
+      const completed = await application.sendMessage(
         {
           conversationId: task.id,
           workspaceId,
@@ -91,16 +80,21 @@ export function useEditorConversationPersistence({
         },
         {
           onAccepted: (accepted) => {
+            acceptedNewTurn = true;
             publishHistory(accepted);
             onAccepted?.(
               conversationToAiTask(accepted, { pendingIsLive: true }),
             );
           },
           ...(onAgentRunEvent ? { onAgentRunEvent } : {}),
-          ...(onSpecializedWorkScopeOpened ? { onSpecializedWorkScopeOpened } : {}),
+          ...(onSpecializedWorkScopeOpened
+            ? { onSpecializedWorkScopeOpened }
+            : {}),
         },
       );
-      if (await application.read(completed.id)) publishHistory(completed);
+      if (acceptedNewTurn && (await application.read(completed.id))) {
+        publishHistory(completed);
+      }
       return conversationToAiTask(completed);
     },
     [application, canvasTargetId, publishHistory, workspaceId],
@@ -133,18 +127,10 @@ export function useEditorConversationPersistence({
     () => ({
       initialTasks,
       selectedConversationId,
-      acceptFirstPrompt,
-      completePrompt,
+      sendMessage,
       rename,
       delete: remove,
     }),
-    [
-      initialTasks,
-      selectedConversationId,
-      acceptFirstPrompt,
-      completePrompt,
-      rename,
-      remove,
-    ],
+    [initialTasks, selectedConversationId, sendMessage, rename, remove],
   );
 }

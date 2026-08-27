@@ -126,20 +126,8 @@ function PersistedHarness({
   const persistence: EditorConversationPersistence = {
     initialTasks,
     selectedConversationId,
-    acceptFirstPrompt: async (task, text) => {
-      const accepted = await application.acceptFirstPrompt({
-        conversationId: task.id,
-        workspaceId: 'workspace-1',
-        canvasTargetId: 'page-1',
-        selectedModel: task.selectedModel,
-        text,
-      });
-      onPublished?.(accepted);
-      await changed();
-      return conversationToAiTask(accepted);
-    },
-    completePrompt: async (task, text, onAccepted) => {
-      const completed = await application.submitPrompt(
+    sendMessage: async (task, text, onAccepted) => {
+      const completed = await application.sendMessage(
         {
           conversationId: task.id,
           workspaceId: 'workspace-1',
@@ -219,10 +207,7 @@ function PersistedHarness({
         type='button'
         onClick={() => {
           if (activeTask)
-            void value.submitConversationPrompt(
-              activeTask.id,
-              'Text chat prompt',
-            );
+            void value.sendMessage(activeTask.id, 'Text chat prompt');
         }}
       >
         Complete text prompt
@@ -801,9 +786,8 @@ describe('useWorkSpaceValue', () => {
         '',
       ),
     );
-    const noticeWhileRunning = screen.getByLabelText(
-      'Persisted notices',
-    ).textContent;
+    const noticeWhileRunning =
+      screen.getByLabelText('Persisted notices').textContent;
 
     releaseRuntime();
     await waitFor(() =>

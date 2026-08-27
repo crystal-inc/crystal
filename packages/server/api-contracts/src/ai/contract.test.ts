@@ -7,8 +7,38 @@ import {
   CompleteConversationTurnResultSchema,
   DeleteConversationSessionInputSchema,
   DeleteConversationSessionResultSchema,
+  SendConversationMessageInputSchema,
+  SendConversationMessageResultSchema,
 } from './contract'
 
+describe('provider-neutral conversation input contract', () => {
+  it('contains only Crystal identities and the user message', () => {
+    expect(SendConversationMessageInputSchema.parse({
+      runId: 'run-1',
+      nodeId: 'root-1',
+      clientMessageId: 'message-2',
+      text: 'First fix the tests',
+    })).toEqual({
+      runId: 'run-1',
+      nodeId: 'root-1',
+      clientMessageId: 'message-2',
+      text: 'First fix the tests',
+    })
+    expect(SendConversationMessageInputSchema.safeParse({
+      runId: 'run-1',
+      nodeId: 'root-1',
+      clientMessageId: 'message-2',
+      text: 'First fix the tests',
+      providerTurnId: 'provider-private',
+    }).success).toBe(false)
+    expect(SendConversationMessageResultSchema.parse({
+      kind: 'accepted',
+    })).toEqual({ kind: 'accepted' })
+    expect(SendConversationMessageResultSchema.parse({
+      kind: 'not-active',
+    })).toEqual({ kind: 'not-active' })
+  })
+})
 describe('public agent model summary', () => {
   it('contains only the stable id and display name needed by the selector', () => {
     expect(AgentModelSummarySchema.parse({

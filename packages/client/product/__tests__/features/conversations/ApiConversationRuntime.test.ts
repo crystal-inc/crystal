@@ -7,6 +7,30 @@ async function* events(items: readonly ConversationTurnEvent[]) {
 }
 
 describe('API conversation runtime', () => {
+  it('sends one provider-neutral message to the exact active root', async () => {
+    const send = vi.fn(async () => ({ kind: 'accepted' as const }));
+    const runtime = createApiConversationRuntime(
+      async () => events([]),
+      vi.fn(),
+      send,
+    );
+
+    await expect(
+      runtime.sendMessage?.({
+        runId: 'run-1',
+        nodeId: 'root-1',
+        clientMessageId: 'message-2',
+        text: 'First fix the tests',
+      }),
+    ).resolves.toEqual({ kind: 'accepted' });
+    expect(send).toHaveBeenCalledWith({
+      runId: 'run-1',
+      nodeId: 'root-1',
+      clientMessageId: 'message-2',
+      text: 'First fix the tests',
+    });
+  });
+
   it('projects native run events while returning exactly one durable terminal result', async () => {
     const projected = vi.fn();
     const complete = vi.fn(async () =>
