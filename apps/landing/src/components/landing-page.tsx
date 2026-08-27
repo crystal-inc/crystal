@@ -7,6 +7,8 @@ import { Hero } from './hero';
 import styles from './landing-page.module.css';
 import { Navigation } from './navigation';
 import { ProductTheater } from './product-theater';
+import { TrustBand } from './trust-band';
+import { WorkflowSection } from './workflow-section';
 
 export function LandingPage(): JSX.Element {
   return (
@@ -15,6 +17,8 @@ export function LandingPage(): JSX.Element {
       <main id="main-content">
         <Hero />
         <ProductTheater />
+        <TrustBand />
+        <WorkflowSection />
         <EditorialStatement />
         <section
           className={styles.featureChapters}
