@@ -43,15 +43,18 @@ describe('LandingPage', () => {
     expect(container.querySelector('[data-visual="crystal-lens"]')).toBeNull();
   });
 
-  it('keeps a concise centered hero before the product evidence', () => {
+  it('opens with the editorial hero before the wallpaper product stage', () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-section="hero"]');
     const proof = container.querySelector('[data-section="product-proof"]');
+    const heroInner = hero?.firstElementChild;
 
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       landingCopy.hero,
     );
+    expect(heroInner?.firstElementChild?.tagName).toBe('H1');
+    expect(within(hero as HTMLElement).getAllByText(landingCopy.hero)).toHaveLength(1);
     expect(hero?.querySelectorAll('a')).toHaveLength(2);
     expect(
       (hero?.compareDocumentPosition(proof as Node) ?? 0)

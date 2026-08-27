@@ -6,7 +6,6 @@ export function Hero(): JSX.Element {
   return (
     <section className={styles.hero} data-section="hero">
       <div className={styles.heroInner}>
-        <p className={styles.heroEyebrow}>{landingCopy.heroEyebrow}</p>
         <h1 className={styles.heroHeadline}>{landingCopy.hero}</h1>
         <p className={styles.heroSupport}>{landingCopy.heroSupport}</p>
         <div className={styles.heroActions}>
@@ -15,7 +14,6 @@ export function Hero(): JSX.Element {
           </a>
           <a className={styles.secondaryAction} href="#product-proof">
             {landingCopy.heroSecondary}
-            <span aria-hidden="true">↘</span>
           </a>
         </div>
       </div>
