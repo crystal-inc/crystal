@@ -109,7 +109,7 @@ function Harness({
       onSelectModel={(selectedModel) =>
         setTask((current) => ({ ...current, selectedModel }))
       }
-      onSubmitConversationPrompt={recordPrompt}
+      onSendMessage={recordPrompt}
     />
   );
 }
@@ -132,7 +132,7 @@ function PresentationHarness({
           task={{ ...INITIAL_TASK, messages: [] }}
           availableModels={AVAILABLE_MODELS}
           onSelectModel={vi.fn()}
-          onSubmitConversationPrompt={vi.fn()}
+          onSendMessage={vi.fn()}
           agentRun={agentRun}
           draft={draft}
         />
@@ -161,13 +161,13 @@ afterEach(cleanup);
 describe('AiChatSpace', () => {
   it('delegates only to the durable conversation owner when draft UI is present', async () => {
     const user = userEvent.setup();
-    const onSubmitConversationPrompt = vi.fn(() => true);
+    const onSendMessage = vi.fn(() => true);
     await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        onSendMessage={onSendMessage}
         draft={{
           state: { kind: 'idle' },
           finish: () => undefined,
@@ -182,19 +182,19 @@ describe('AiChatSpace', () => {
     );
     await user.click(screen.getByRole('button', { name: /send/i }));
 
-    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
-    expect(onSubmitConversationPrompt).toHaveBeenCalledWith('A pricing page');
+    expect(onSendMessage).toHaveBeenCalledOnce();
+    expect(onSendMessage).toHaveBeenCalledWith('A pricing page');
   });
 
   it('deduplicates durable and native prompt projections while rendering progressive lanes', async () => {
     const user = userEvent.setup();
-    const onSubmitConversationPrompt = vi.fn(() => true);
+    const onSendMessage = vi.fn(() => true);
     const view = await renderWithDoc(
       <AiChatSpace
         task={{ ...INITIAL_TASK, messages: [] }}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        onSendMessage={onSendMessage}
         draft={{
           state: { kind: 'idle' },
           finish: vi.fn(),
@@ -209,10 +209,8 @@ describe('AiChatSpace', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
-    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
-    expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
-      'One durable canvas prompt',
-    );
+    expect(onSendMessage).toHaveBeenCalledOnce();
+    expect(onSendMessage).toHaveBeenCalledWith('One durable canvas prompt');
 
     view.rerender(
       <AiChatSpace
@@ -229,7 +227,7 @@ describe('AiChatSpace', () => {
         }}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        onSendMessage={onSendMessage}
         agentRun={{
           state: {
             kind: 'running',
@@ -334,13 +332,13 @@ describe('AiChatSpace', () => {
 
   it('submits a text-chat prompt through the same durable owner', async () => {
     const user = userEvent.setup();
-    const onSubmitConversationPrompt = vi.fn(() => true);
+    const onSendMessage = vi.fn(() => true);
     await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        onSendMessage={onSendMessage}
       />,
     );
 
@@ -350,10 +348,8 @@ describe('AiChatSpace', () => {
     );
     await user.click(screen.getByRole('button', { name: /send/i }));
 
-    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
-    expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
-      'Continue the discussion',
-    );
+    expect(onSendMessage).toHaveBeenCalledOnce();
+    expect(onSendMessage).toHaveBeenCalledWith('Continue the discussion');
   });
 
   it('disables a second send while the accepted turn is nonterminal', async () => {
@@ -362,13 +358,13 @@ describe('AiChatSpace', () => {
     const submissionPending = new Promise<boolean>((resolve) => {
       finishSubmission = () => resolve(true);
     });
-    const onSubmitConversationPrompt = vi.fn(() => submissionPending);
+    const onSendMessage = vi.fn(() => submissionPending);
     await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        onSendMessage={onSendMessage}
       />,
     );
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
@@ -381,25 +377,61 @@ describe('AiChatSpace', () => {
     await user.type(input, 'Only one active turn');
     await user.click(send);
 
-    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
+    expect(onSendMessage).toHaveBeenCalledOnce();
     expect(input.disabled).toBe(true);
     expect(send.disabled).toBe(true);
     await user.click(send);
-    expect(onSubmitConversationPrompt).toHaveBeenCalledOnce();
+    expect(onSendMessage).toHaveBeenCalledOnce();
 
     finishSubmission();
     await waitFor(() => expect(input.disabled).toBe(false));
   });
 
+  it('sends another message to an active root that advertises direct input', async () => {
+    const user = userEvent.setup();
+    const sendMessage = vi.fn(() => true);
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, conversationCanSubmit: false }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={sendMessage}
+        agentRun={runningAgentRun('root-steerable', {
+          'root-steerable': agentNode({
+            id: 'root-steerable',
+            parentId: null,
+            label: 'Root',
+            directInput: true,
+          }),
+        })}
+      />,
+    );
+
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+    expect(input.disabled).toBe(false);
+    expect(send.disabled).toBe(false);
+
+    await user.type(input, 'First fix the tests');
+    await user.click(send);
+
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(sendMessage).toHaveBeenCalledWith('First fix the tests');
+  });
+
   it('still records the durable prompt while another draft is active', async () => {
     const user = userEvent.setup();
-    const onSubmitConversationPrompt = vi.fn(() => true);
+    const onSendMessage = vi.fn(() => true);
     await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        onSendMessage={onSendMessage}
         draft={{
           state: { kind: 'drafting', slots: [], timeline: [] },
           finish: () => undefined,
@@ -418,9 +450,7 @@ describe('AiChatSpace', () => {
     expect(send.disabled).toBe(false);
     await user.click(send);
 
-    expect(onSubmitConversationPrompt).toHaveBeenCalledWith(
-      'Record this request',
-    );
+    expect(onSendMessage).toHaveBeenCalledWith('Record this request');
     expect(input.value).toBe('');
     expect(input.disabled).toBe(false);
   });
@@ -762,7 +792,7 @@ describe('AiChatSpace', () => {
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
         agentRun={{
           state: {
             kind: 'running',
@@ -816,7 +846,7 @@ describe('AiChatSpace', () => {
         task={{ ...INITIAL_TASK, messages: [] }}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
         agentRun={runningAgentRun('root-semantic-parity', {
           'root-semantic-parity': agentNode({
             id: 'root-semantic-parity',
@@ -968,7 +998,7 @@ describe('AiChatSpace', () => {
         task={{ ...INITIAL_TASK, messages: [] }}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
         agentRun={runningAgentRun('root', {
           root: agentNode({
             id: 'root',
@@ -1079,7 +1109,7 @@ describe('AiChatSpace', () => {
 
   it('preserves the exact root draft in child presentation without lifecycle callbacks', async () => {
     const user = userEvent.setup();
-    const onSubmitConversationPrompt = vi.fn(() => true);
+    const onSendMessage = vi.fn(() => true);
     const stop = vi.fn();
     const reset = vi.fn();
     const cancelDraft = vi.fn();
@@ -1088,7 +1118,7 @@ describe('AiChatSpace', () => {
         task={{ ...INITIAL_TASK, messages: [] }}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={onSubmitConversationPrompt}
+        onSendMessage={onSendMessage}
         agentRun={terminalAgentRun(
           'root-draft-preservation',
           {
@@ -1148,7 +1178,7 @@ describe('AiChatSpace', () => {
     expect(input.disabled).toBe(true);
     expect(send.disabled).toBe(true);
     await user.click(send);
-    expect(onSubmitConversationPrompt).not.toHaveBeenCalled();
+    expect(onSendMessage).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Back to Root' }));
     expect(input.value).toBe(exactDraft);
@@ -1238,7 +1268,7 @@ describe('AiChatSpace', () => {
         }}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
         agentRun={terminalAgentRun('root-canvas-boundary', {
           'root-canvas-boundary': agentNode({
             id: 'root-canvas-boundary',
@@ -1353,7 +1383,7 @@ describe('AiChatSpace', () => {
         task={repeatedTask}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
         agentRun={{
           state: {
             kind: 'running',
@@ -1418,7 +1448,7 @@ describe('AiChatSpace', () => {
         task={completedTask}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
         agentRun={{
           state: {
             kind: 'terminal',
@@ -1527,7 +1557,7 @@ describe('AiChatSpace', () => {
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onSubmitConversationPrompt={async () => {
+        onSendMessage={async () => {
           throw new Error('Conversation storage is unavailable');
         }}
         draft={{

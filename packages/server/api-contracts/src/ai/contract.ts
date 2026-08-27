@@ -1,15 +1,15 @@
-import { eventIterator, oc } from '@orpc/contract'
-import { z } from 'zod'
-import { SpecializedWorkScopeOpenedEventSchema } from '../specialized-work/contract'
+import { eventIterator, oc } from '@orpc/contract';
+import { z } from 'zod';
+import { SpecializedWorkScopeOpenedEventSchema } from '../specialized-work/contract';
 
 export const AgentModelSummarySchema = z
   .object({
     id: z.string().min(1),
     displayName: z.string().min(1),
   })
-  .strict()
+  .strict();
 
-export type AgentModelSummary = z.infer<typeof AgentModelSummarySchema>
+export type AgentModelSummary = z.infer<typeof AgentModelSummarySchema>;
 
 export const AgentAvailabilityDiagnosticSchema = z
   .object({
@@ -21,21 +21,21 @@ export const AgentAvailabilityDiagnosticSchema = z
     ]),
     message: z.string().min(1),
   })
-  .strict()
+  .strict();
 
 export const AgentModelDiscoverySchema = z
   .object({
     models: z.array(AgentModelSummarySchema).readonly(),
     diagnostics: z.array(AgentAvailabilityDiagnosticSchema).readonly(),
   })
-  .strict()
+  .strict();
 
 export type AgentAvailabilityDiagnostic = z.infer<
   typeof AgentAvailabilityDiagnosticSchema
->
-export type AgentModelDiscovery = z.infer<typeof AgentModelDiscoverySchema>
+>;
+export type AgentModelDiscovery = z.infer<typeof AgentModelDiscoverySchema>;
 
-const CrystalIdentitySchema = z.string().min(1)
+const CrystalIdentitySchema = z.string().min(1);
 
 export const AgentNodeStatusSchema = z.enum([
   'pending',
@@ -45,7 +45,7 @@ export const AgentNodeStatusSchema = z.enum([
   'interrupted',
   'closed',
   'needs-attention',
-])
+]);
 
 export const AgentNodeSchema = z
   .object({
@@ -60,7 +60,7 @@ export const AgentNodeSchema = z
       })
       .strict(),
   })
-  .strict()
+  .strict();
 
 const AgentMessageItemSchema = z
   .object({
@@ -69,7 +69,7 @@ const AgentMessageItemSchema = z
     role: z.enum(['user', 'assistant']),
     content: z.string(),
   })
-  .strict()
+  .strict();
 
 const AgentDelegationItemSchema = z
   .object({
@@ -79,7 +79,7 @@ const AgentDelegationItemSchema = z
     label: z.string().min(1),
     status: z.enum(['in-progress', 'completed', 'failed']),
   })
-  .strict()
+  .strict();
 
 const AgentActivityItemSchema = z
   .object({
@@ -88,66 +88,80 @@ const AgentActivityItemSchema = z
     label: z.string().min(1),
     status: z.enum(['in-progress', 'completed', 'failed']),
   })
-  .strict()
+  .strict();
 
 export const AgentTranscriptItemSchema = z.discriminatedUnion('kind', [
   AgentMessageItemSchema,
   AgentDelegationItemSchema,
   AgentActivityItemSchema,
-])
+]);
 
 export const AgentRunEventSchema = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('run.opened'),
-    runId: CrystalIdentitySchema,
-    rootNodeId: CrystalIdentitySchema,
-  }).strict(),
-  z.object({
-    kind: z.literal('agent.discovered'),
-    runId: CrystalIdentitySchema,
-    node: AgentNodeSchema,
-  }).strict(),
-  z.object({
-    kind: z.literal('node.status.changed'),
-    runId: CrystalIdentitySchema,
-    nodeId: CrystalIdentitySchema,
-    status: AgentNodeStatusSchema,
-  }).strict(),
-  z.object({
-    kind: z.literal('transcript.upserted'),
-    runId: CrystalIdentitySchema,
-    nodeId: CrystalIdentitySchema,
-    turnId: CrystalIdentitySchema,
-    phase: z.enum(['optimistic', 'final']),
-    item: AgentTranscriptItemSchema,
-  }).strict(),
-  z.object({
-    kind: z.literal('turn.terminal'),
-    runId: CrystalIdentitySchema,
-    nodeId: CrystalIdentitySchema,
-    turnId: CrystalIdentitySchema,
-    outcome: z.enum(['completed', 'failed', 'interrupted']),
-  }).strict(),
-  z.object({
-    kind: z.literal('run.terminal'),
-    runId: CrystalIdentitySchema,
-    outcome: z.enum(['completed', 'failed', 'interrupted']),
-  }).strict(),
-  z.object({
-    kind: z.literal('diagnostic'),
-    runId: CrystalIdentitySchema,
-    level: z.enum(['info', 'warning', 'error']),
-    code: z.string().min(1),
-    message: z.string().min(1),
-  }).strict(),
-])
+  z
+    .object({
+      kind: z.literal('run.opened'),
+      runId: CrystalIdentitySchema,
+      rootNodeId: CrystalIdentitySchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('agent.discovered'),
+      runId: CrystalIdentitySchema,
+      node: AgentNodeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('node.status.changed'),
+      runId: CrystalIdentitySchema,
+      nodeId: CrystalIdentitySchema,
+      status: AgentNodeStatusSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('transcript.upserted'),
+      runId: CrystalIdentitySchema,
+      nodeId: CrystalIdentitySchema,
+      turnId: CrystalIdentitySchema,
+      phase: z.enum(['optimistic', 'final']),
+      item: AgentTranscriptItemSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('turn.terminal'),
+      runId: CrystalIdentitySchema,
+      nodeId: CrystalIdentitySchema,
+      turnId: CrystalIdentitySchema,
+      outcome: z.enum(['completed', 'failed', 'interrupted']),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('run.terminal'),
+      runId: CrystalIdentitySchema,
+      outcome: z.enum(['completed', 'failed', 'interrupted']),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('diagnostic'),
+      runId: CrystalIdentitySchema,
+      level: z.enum(['info', 'warning', 'error']),
+      code: z.string().min(1),
+      message: z.string().min(1),
+    })
+    .strict(),
+]);
 
-export type AgentNodeStatus = z.infer<typeof AgentNodeStatusSchema>
-export type AgentNode = z.infer<typeof AgentNodeSchema>
-export type AgentTranscriptItem = z.infer<typeof AgentTranscriptItemSchema>
-export type AgentRunEvent = z.infer<typeof AgentRunEventSchema>
+export type AgentNodeStatus = z.infer<typeof AgentNodeStatusSchema>;
+export type AgentNode = z.infer<typeof AgentNodeSchema>;
+export type AgentTranscriptItem = z.infer<typeof AgentTranscriptItemSchema>;
+export type AgentRunEvent = z.infer<typeof AgentRunEventSchema>;
 
-const OpaqueContinuationReferenceSchema = z.string().trim().min(1).max(512)
+const OpaqueContinuationReferenceSchema = z.string().trim().min(1).max(512);
 
 export const AssistantTextPartSchema = z
   .object({
@@ -155,7 +169,7 @@ export const AssistantTextPartSchema = z
     phase: z.enum(['commentary', 'final', 'unknown']),
     text: z.string().refine((value) => value.trim().length > 0),
   })
-  .strict()
+  .strict();
 
 export const CompleteConversationTurnInputSchema = z
   .object({
@@ -167,7 +181,7 @@ export const CompleteConversationTurnInputSchema = z
     continuationReference: OpaqueContinuationReferenceSchema.nullable(),
     text: z.string().trim().min(1).max(1_000_000),
   })
-  .strict()
+  .strict();
 
 export const CompleteConversationTurnResultSchema = z.discriminatedUnion(
   'kind',
@@ -198,33 +212,53 @@ export const CompleteConversationTurnResultSchema = z.discriminatedUnion(
       })
       .strict(),
   ],
-)
+);
 
 export type CompleteConversationTurnInput = z.infer<
   typeof CompleteConversationTurnInputSchema
->
+>;
 export type CompleteConversationTurnResult = z.infer<
   typeof CompleteConversationTurnResultSchema
->
+>;
 
 export const ConversationTurnEventSchema = z.union([
   AgentRunEventSchema,
   SpecializedWorkScopeOpenedEventSchema,
   CompleteConversationTurnResultSchema,
-])
+]);
 
-export type ConversationTurnEvent = z.infer<
-  typeof ConversationTurnEventSchema
->
+export type ConversationTurnEvent = z.infer<typeof ConversationTurnEventSchema>;
 
 export const StopAgentNodeInputSchema = z
   .object({
     runId: CrystalIdentitySchema,
     nodeId: CrystalIdentitySchema,
   })
-  .strict()
+  .strict();
 
-export type StopAgentNodeInput = z.infer<typeof StopAgentNodeInputSchema>
+export type StopAgentNodeInput = z.infer<typeof StopAgentNodeInputSchema>;
+
+export const SendConversationMessageInputSchema = z
+  .object({
+    runId: CrystalIdentitySchema,
+    nodeId: CrystalIdentitySchema,
+    clientMessageId: CrystalIdentitySchema,
+    text: z.string().trim().min(1).max(1_000_000),
+  })
+  .strict();
+
+export const SendConversationMessageResultSchema = z
+  .object({
+    kind: z.enum(['accepted', 'not-active', 'unsupported', 'uncertain']),
+  })
+  .strict();
+
+export type SendConversationMessageInput = z.infer<
+  typeof SendConversationMessageInputSchema
+>;
+export type SendConversationMessageResult = z.infer<
+  typeof SendConversationMessageResultSchema
+>;
 
 export const DeleteConversationSessionInputSchema = z
   .object({
@@ -232,20 +266,20 @@ export const DeleteConversationSessionInputSchema = z
     selectedModel: z.string().trim().min(1).max(128),
     continuationReference: OpaqueContinuationReferenceSchema,
   })
-  .strict()
+  .strict();
 
 export const DeleteConversationSessionResultSchema = z
   .object({
     kind: z.enum(['deleted', 'unsupported', 'temporarily-unavailable']),
   })
-  .strict()
+  .strict();
 
 export type DeleteConversationSessionInput = z.infer<
   typeof DeleteConversationSessionInputSchema
->
+>;
 export type DeleteConversationSessionResult = z.infer<
   typeof DeleteConversationSessionResultSchema
->
+>;
 
 export const aiContract = {
   listModels: oc.output(AgentModelDiscoverySchema),
@@ -253,7 +287,10 @@ export const aiContract = {
     .input(CompleteConversationTurnInputSchema)
     .output(eventIterator(ConversationTurnEventSchema)),
   stopNode: oc.input(StopAgentNodeInputSchema).output(z.boolean()),
+  sendMessage: oc
+    .input(SendConversationMessageInputSchema)
+    .output(SendConversationMessageResultSchema),
   deleteConversationSession: oc
     .input(DeleteConversationSessionInputSchema)
     .output(DeleteConversationSessionResultSchema),
-}
+};

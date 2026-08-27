@@ -62,7 +62,7 @@ export interface DeleteConversationOptions {
 
 export interface ConversationApplication {
   acceptFirstPrompt(input: FirstPromptInput): Promise<Conversation>;
-  submitPrompt(
+  sendMessage(
     input: FirstPromptInput,
     options?: SubmitPromptOptions,
   ): Promise<Conversation>;
@@ -86,6 +86,11 @@ interface ActiveSubmission {
   readonly completion: Promise<void>;
   readonly abortController: AbortController;
   continuationReference: string | null;
+  directInputTarget: Readonly<{
+    runId: string;
+    nodeId: string;
+    supported: boolean;
+  }> | null;
 }
 
 const defaultDependencies: ConversationApplicationDependencies = {
@@ -192,6 +197,45 @@ export function createConversationApplication(
     };
     await repository.replace(accepted);
     return accepted;
+  }
+
+  async function sendActiveMessage(
+    input: FirstPromptInput,
+    active: ActiveSubmission,
+  ): Promise<Conversation> {
+    if (!runtime?.sendMessage) {
+      throw new Error('Active conversation input is unsupported');
+    }
+    const conversation = await repository.read(input.conversationId);
+    if (!conversation) {
+      throw new Error(`Conversation not found: ${input.conversationId}`);
+    }
+    const validated = validatedPromptInput(input, active.continuationReference);
+    if (
+      conversation.workspaceId !== validated.workspaceId ||
+      conversation.selectedModel !== validated.selectedModel
+    ) {
+      throw new Error('Conversation workspace and model cannot be changed');
+    }
+    const target = active.directInputTarget;
+    if (!target?.supported) {
+      throw new Error('Active conversation input is unsupported');
+    }
+    const result = await runtime.sendMessage({
+      runId: target.runId,
+      nodeId: target.nodeId,
+      clientMessageId: generateId(),
+      text: validated.text,
+    });
+    if (result.kind === 'accepted') return conversation;
+    if (result.kind === 'not-active') {
+      // A future release may dispatch this same message as a normal new turn.
+      throw new Error('Active conversation input is no longer available');
+    }
+    if (result.kind === 'unsupported') {
+      throw new Error('Active conversation input is unsupported');
+    }
+    throw new Error('Crystal could not confirm whether the message was sent');
   }
 
   function projectTerminalResult(
@@ -337,8 +381,10 @@ export function createConversationApplication(
       return conversation;
     },
 
-    async submitPrompt(input, options) {
+    async sendMessage(input, options) {
       if (!runtime) throw new Error('Conversation runtime is unavailable');
+      const active = activeSubmissions.get(input.conversationId);
+      if (active) return sendActiveMessage(input, active);
       const validated = validatedPromptInput(input, null);
       if (deletingConversationIds.has(validated.conversationId)) {
         throw new Error('Conversation is being deleted');
@@ -368,6 +414,7 @@ export function createConversationApplication(
         completion: submissionCompletion,
         abortController,
         continuationReference: null,
+        directInputTarget: null,
       };
       activeSubmissions.set(validated.conversationId, activeSubmission);
       try {
@@ -395,12 +442,35 @@ export function createConversationApplication(
             continuationReference: accepted.continuationReference,
             text: userEntry.text,
             signal: abortController.signal,
-            ...(options?.onAgentRunEvent
-              ? { onAgentRunEvent: options.onAgentRunEvent }
-              : {}),
+            onAgentRunEvent: (event) => {
+              if (event.kind === 'run.opened') {
+                activeSubmission.directInputTarget = {
+                  runId: event.runId,
+                  nodeId: event.rootNodeId,
+                  supported: false,
+                };
+              } else if (
+                event.kind === 'agent.discovered' &&
+                event.node.parentId === null &&
+                activeSubmission.directInputTarget?.runId === event.runId &&
+                activeSubmission.directInputTarget.nodeId === event.node.id
+              ) {
+                activeSubmission.directInputTarget = {
+                  runId: event.runId,
+                  nodeId: event.node.id,
+                  supported: event.node.capabilities.directInput,
+                };
+              }
+              try {
+                options?.onAgentRunEvent?.(event);
+              } catch {
+                // A live projection observer cannot own provider input admission.
+              }
+            },
             ...(options?.onSpecializedWorkScopeOpened
               ? {
-                  onSpecializedWorkScopeOpened: options.onSpecializedWorkScopeOpened,
+                  onSpecializedWorkScopeOpened:
+                    options.onSpecializedWorkScopeOpened,
                 }
               : {}),
           });

@@ -4,6 +4,8 @@ import type {
   AgentRunEvent,
   DeleteConversationSessionInput,
   DeleteConversationSessionResult,
+  SendConversationMessageInput,
+  SendConversationMessageResult,
 } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
 
@@ -20,6 +22,9 @@ export interface ConversationRuntime {
   completeTurn(
     input: CompleteConversationTurnInput,
   ): Promise<CompleteConversationTurnResult>;
+  sendMessage?(
+    input: SendConversationMessageInput,
+  ): Promise<SendConversationMessageResult>;
   deleteSession?(
     input: DeleteConversationSessionInput,
   ): Promise<DeleteConversationSessionResult>;
