@@ -11,8 +11,11 @@ import { ProductDemo } from './product-demo';
 export function LandingPage(): JSX.Element {
   return (
     <div className={styles.page}>
+      <a className={styles.skipLink} href="#main-content">
+        {landingCopy.skipLink}
+      </a>{' '}
       <Navigation />{' '}
-      <main>
+      <main id="main-content">
         <Hero />{' '}
         <section
           className={styles.productProof}

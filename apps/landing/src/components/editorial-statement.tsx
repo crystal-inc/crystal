@@ -10,7 +10,7 @@ export function EditorialStatement(): JSX.Element {
       id="editorial-statement"
     >
       <h2>{landingCopy.statement}</h2>{' '}
-      <p>{landingCopy.statementSupport}</p>
+      <p data-text-contrast="aa">{landingCopy.statementSupport}</p>
     </section>
   );
 }

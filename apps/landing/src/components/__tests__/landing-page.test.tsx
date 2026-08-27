@@ -87,6 +87,60 @@ describe('LandingPage', () => {
     expect(selectedFragment?.getAttribute('data-agent-state')).toBe(agentState);
   });
 
+  it('places a localized displacement copy inside the hero lens', () => {
+    const { container } = render(<LandingPage />);
+    const hero = container.querySelector('[data-section="hero"]');
+    const lens = hero?.querySelector('[data-visual="crystal-lens"]');
+    const displacement = lens?.querySelector(
+      '[data-lens-layer="displacement"]',
+    );
+
+    expect(lens?.getAttribute('data-lens-phase')).toBe('separate-resolve');
+    expect(displacement?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      landingCopy.hero,
+    );
+  });
+
+  it('renders three distinct focused product operations in compact chapters', () => {
+    const { container } = render(<LandingPage />);
+    const chapters = Array.from(
+      container.querySelectorAll('[data-feature-index]'),
+    );
+
+    expect(chapters).toHaveLength(3);
+    expect(
+      chapters.map((chapter) =>
+        chapter.querySelector('[data-demo-focus]')?.getAttribute('data-demo-focus'),
+      ),
+    ).toEqual(['selection', 'variants', 'agent']);
+    expect(
+      chapters.map((chapter) =>
+        chapter.querySelector('[data-demo-focus]')?.getAttribute('data-compact'),
+      ),
+    ).toEqual(['true', 'true', 'true']);
+  });
+
+  it('starts keyboard navigation with a centralized skip link', () => {
+    const { container } = render(<LandingPage />);
+    const firstLink = container.querySelector('a');
+
+    expect(firstLink?.textContent).toBe(landingCopy.skipLink);
+    expect(firstLink?.getAttribute('href')).toBe('#main-content');
+    expect(container.querySelector('main')?.id).toBe('main-content');
+  });
+
+  it('marks normal support copy for readable text contrast', () => {
+    const { container } = render(<LandingPage />);
+    const readableCopy = container.querySelectorAll(
+      '[data-text-contrast="aa"]',
+    );
+
+    expect(readableCopy.length).toBeGreaterThanOrEqual(2);
+    expect(
+      Array.from(readableCopy).every((node) => node.textContent?.trim()),
+    ).toBe(true);
+  });
+
   it('exposes real navigation links with placeholder accessible names', () => {
     render(<LandingPage />);
     const navigation = screen.getByRole('navigation');

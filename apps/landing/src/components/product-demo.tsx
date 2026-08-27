@@ -6,7 +6,10 @@ import styles from './landing-page.module.css';
 
 type ProductDemoProps = {
   compact?: boolean;
+  focus?: ProductDemoFocus;
 };
+
+export type ProductDemoFocus = 'selection' | 'variants' | 'agent' | 'resolved';
 
 const agentState: CrystalLensState = 'agent-active';
 const toolMarks = landingCopy.demoTools;
@@ -34,7 +37,10 @@ const artboardBlocks = [
   },
 ] as const;
 
-export function ProductDemo({ compact = false }: ProductDemoProps): JSX.Element {
+export function ProductDemo({
+  compact = false,
+  focus = 'resolved',
+}: ProductDemoProps): JSX.Element {
   const demoClassName = compact
     ? `${styles.productDemo} ${styles.productDemoCompact}`
     : `${styles.productDemo} ${styles.productDemoFull}`;
@@ -45,6 +51,8 @@ export function ProductDemo({ compact = false }: ProductDemoProps): JSX.Element 
       className={demoClassName}
       data-agent-state={agentState}
       data-compact={compact ? 'true' : 'false'}
+      data-demo-focus={focus}
+      data-demo-placement={compact ? 'compact' : 'full'}
     >
       {' '}
       <div className={styles.demoToolbar} data-demo-part="toolbar">
@@ -170,12 +178,14 @@ export function ProductDemo({ compact = false }: ProductDemoProps): JSX.Element 
             className={styles.variantRail}
             data-agent-state={agentState}
             data-demo-part="variants"
+            data-lens-phase="separate-resolve"
           >
             <CrystalLens className={styles.demoLens} state={agentState} />
             {variantLabels.map((variant, index) => (
               <div
                 className={styles.variantCard}
                 data-agent-state={index === 1 ? agentState : undefined}
+                data-variant-index={index}
                 key={variant}
               >
                 <span>{variant} </span>

@@ -18,14 +18,22 @@ export function Hero(): JSX.Element {
       data-agent-state={agentState}
       data-section="hero"
     >
-      <h1 aria-label={landingCopy.hero} className={styles.heroHeadline}>
-        <span aria-hidden="true">{heroLines[0]}</span>{' '}
-        <span aria-hidden="true">{heroLines[1]}</span>
-      </h1>{' '}
-      <p className={styles.heroSupport}>{landingCopy.heroSupport}</p>{' '}
-      <CrystalLens className={styles.crystalLens} state={agentState} />
+      <div className={styles.heroHeadlineStage}>
+        <h1 aria-label={landingCopy.hero} className={styles.heroHeadline}>
+          <span aria-hidden="true">{heroLines[0]}</span>{' '}
+          <span aria-hidden="true">{heroLines[1]}</span>
+        </h1>{' '}
+        <CrystalLens
+          className={styles.crystalLens}
+          displacementText={heroLines}
+          state={agentState}
+        />
+      </div>{' '}
+      <p className={styles.heroSupport} data-text-contrast="aa">
+        {landingCopy.heroSupport}
+      </p>{' '}
       <div className={styles.heroDemo}>
-        <ProductDemo compact />
+        <ProductDemo compact focus="agent" />
       </div>
     </section>
   );
