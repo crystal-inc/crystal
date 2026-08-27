@@ -7,7 +7,7 @@ afterEach(cleanup);
 
 describe('LandingPage', () => {
   it('uses the official two-part Crystal mark in the navigation', () => {
-    const { container } = render(<LandingPage />);
+    render(<LandingPage />);
     const navigation = screen.getByRole('navigation');
     const mark = navigation.querySelector('[data-brand-mark="crystal"]');
 
@@ -15,7 +15,7 @@ describe('LandingPage', () => {
     expect(mark?.querySelectorAll('path')).toHaveLength(2);
     expect(mark?.querySelector('circle')).toBeNull();
     expect(within(navigation).getByText('Crystal')).toBeTruthy();
-    expect(container.querySelectorAll('[data-brand-mark="crystal"]')).toHaveLength(1);
+    expect(navigation.querySelectorAll('[data-brand-mark="crystal"]')).toHaveLength(1);
   });
 
   it('renders the navigation mark as a solid foreground shape', () => {
@@ -96,6 +96,18 @@ describe('LandingPage', () => {
     ]);
   });
 
+  it('renders an eight-tile artifact mosaic and three proof chapters without endorsements', () => {
+    const { container } = render(<LandingPage />);
+    const gallery = container.querySelector('[data-section="gallery"]');
+    const proof = container.querySelector('[data-section="proof"]');
+
+    expect(gallery?.querySelectorAll('[data-gallery-tile]')).toHaveLength(8);
+    expect(proof?.querySelectorAll('[data-proof-chapter]')).toHaveLength(3);
+    expect(container.querySelector('[data-testimonial]')).toBeNull();
+    expect(container.querySelector('[data-customer-logo]')).toBeNull();
+    expect(container.querySelector('[data-metric]')).toBeNull();
+  });
+
   it('uses a restrained editorial sequence without decorative cards', () => {
     const { container } = render(<LandingPage />);
     const sections = Array.from(container.querySelectorAll('[data-section]')).map(
@@ -108,6 +120,8 @@ describe('LandingPage', () => {
       'trust-band',
       'workflow',
       'platform',
+      'gallery',
+      'proof',
       'editorial-statement',
       'feature-chapters',
       'closing-field',
