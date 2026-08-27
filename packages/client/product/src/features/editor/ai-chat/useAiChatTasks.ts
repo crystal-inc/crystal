@@ -1,4 +1,10 @@
-import { useCallback, useReducer, useRef, type SetStateAction } from 'react';
+import {
+  useCallback,
+  useReducer,
+  useRef,
+  useState,
+  type SetStateAction,
+} from 'react';
 import { generateId } from '@repo/shared';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
@@ -25,8 +31,15 @@ interface AiChatTaskCollection {
     onRemoved: (fallbackTaskId: string | null) => void,
   ): Promise<boolean>;
   sendMessage(taskId: string, content: string): Promise<boolean>;
+  pendingMessages(taskId: string): readonly PendingAgentMessage[];
   agentRun(taskId: string): ConversationAgentRun;
   reset(): void;
+}
+
+export interface PendingAgentMessage {
+  readonly id: string;
+  readonly role: 'user';
+  readonly content: string;
 }
 
 interface PendingTaskPersistence {
@@ -166,7 +179,30 @@ export function useAiChatTasks({
   const pendingPersistenceByTaskId = useRef(
     new Map<string, PendingTaskPersistence>(),
   );
+  const [pendingMessagesByTaskId, setPendingMessagesByTaskId] = useState<
+    Readonly<Record<string, readonly PendingAgentMessage[]>>
+  >({});
   const agentRuns = useConversationAgentRuns();
+  const removePendingMessage = useCallback(
+    (taskId: string, messageId: string) => {
+      setPendingMessagesByTaskId((current) => {
+        const messages = current[taskId];
+        if (!messages?.some((message) => message.id === messageId)) {
+          return current;
+        }
+        const remaining = messages.filter(
+          (message) => message.id !== messageId,
+        );
+        if (remaining.length > 0) {
+          return { ...current, [taskId]: remaining };
+        }
+        const next = { ...current };
+        delete next[taskId];
+        return next;
+      });
+    },
+    [],
+  );
 
   if (taskState.observedPersistedTasks !== observedPersistedTasks) {
     dispatchTasks({
@@ -289,6 +325,12 @@ export function useAiChatTasks({
       if (pendingPersistence) await pendingPersistence.local;
       const removeProjection = () => {
         agentRuns.remove(taskId);
+        setPendingMessagesByTaskId((current) => {
+          if (!(taskId in current)) return current;
+          const next = { ...current };
+          delete next[taskId];
+          return next;
+        });
         dispatchTasks({ type: 'remove-task', taskId });
         onRemoved(fallbackTaskId);
       };
@@ -310,6 +352,28 @@ export function useAiChatTasks({
       const nextContent = content.trim();
       const task = tasks.find((candidate) => candidate.id === taskId);
       if (!nextContent || !task || !conversationPersistence) return false;
+      const liveState = agentRuns.get(taskId).state;
+      const liveRoot =
+        liveState.kind === 'running' && liveState.projection !== null
+          ? liveState.projection.nodes[liveState.projection.rootNodeId]
+          : undefined;
+      const clientMessageId =
+        liveRoot?.capabilities.directInput === true
+          ? `message-${generateId()}`
+          : undefined;
+      if (clientMessageId) {
+        setPendingMessagesByTaskId((current) => ({
+          ...current,
+          [taskId]: [
+            ...(current[taskId] ?? []),
+            {
+              id: clientMessageId,
+              role: 'user',
+              content: nextContent,
+            },
+          ],
+        }));
+      }
       let resolveLocal!: () => void;
       const local = new Promise<void>((resolve) => {
         resolveLocal = resolve;
@@ -337,6 +401,15 @@ export function useAiChatTasks({
             (event) => {
               if (event.kind === 'run.terminal') sawTerminalEvent = true;
               agentRuns.observe(taskId, event);
+              if (
+                clientMessageId &&
+                event.kind === 'transcript.upserted' &&
+                event.item.kind === 'message' &&
+                event.item.role === 'user' &&
+                event.item.id === clientMessageId
+              ) {
+                removePendingMessage(taskId, clientMessageId);
+              }
             },
             (opened) => {
               if (
@@ -354,6 +427,7 @@ export function useAiChatTasks({
                 specializedWorkConnectionTasks.delete(task),
               );
             },
+            clientMessageId,
           );
           setTasks((current) =>
             current.map((candidate) => {
@@ -372,18 +446,7 @@ export function useAiChatTasks({
                   ],
                 };
               }
-              return {
-                ...candidate,
-                messages: [
-                  ...candidate.messages,
-                  {
-                    id: `message-${generateId()}`,
-                    turnId: `active-input-${generateId()}`,
-                    role: 'user' as const,
-                    content: nextContent,
-                  },
-                ],
-              };
+              return candidate;
             }),
           );
           if (acceptedNewTurn && !sawTerminalEvent) {
@@ -396,6 +459,7 @@ export function useAiChatTasks({
           return true;
         } catch (error) {
           resolveLocal();
+          if (clientMessageId) removePendingMessage(taskId, clientMessageId);
           if (acceptedNewTurn) {
             agentRuns.fail(
               taskId,
@@ -417,6 +481,7 @@ export function useAiChatTasks({
       conversationPersistence,
       setTasks,
       connectSpecializedWorkScope,
+      removePendingMessage,
       tasks,
       trackPersistence,
     ],
@@ -425,7 +490,13 @@ export function useAiChatTasks({
   const reset = useCallback(() => {
     dispatchTasks({ type: 'reset' });
     agentRuns.resetAll();
+    setPendingMessagesByTaskId({});
   }, [agentRuns]);
+
+  const pendingMessages = useCallback(
+    (taskId: string) => pendingMessagesByTaskId[taskId] ?? [],
+    [pendingMessagesByTaskId],
+  );
 
   return {
     tasks,
@@ -436,6 +507,7 @@ export function useAiChatTasks({
     selectModel,
     remove,
     sendMessage,
+    pendingMessages,
     agentRun: agentRuns.get,
     reset,
   };

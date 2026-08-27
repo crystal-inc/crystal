@@ -18,6 +18,7 @@ import type {
 const TITLE_LIMIT = 72;
 const ConversationPromptInputSchema = CompleteConversationTurnInputSchema.omit({
   conversationId: true,
+  conversationTitle: true,
   canvasTargetId: true,
   turnId: true,
 });
@@ -51,6 +52,7 @@ function validatedPromptInput(
 
 export interface SubmitPromptOptions {
   readonly signal?: AbortSignal;
+  readonly clientMessageId?: string;
   readonly onAccepted?: (conversation: Conversation) => void;
   readonly onAgentRunEvent?: (event: AgentRunEvent) => void;
   readonly onSpecializedWorkScopeOpened?: CompleteConversationTurnInput['onSpecializedWorkScopeOpened'];
@@ -202,6 +204,7 @@ export function createConversationApplication(
   async function sendActiveMessage(
     input: FirstPromptInput,
     active: ActiveSubmission,
+    clientMessageId?: string,
   ): Promise<Conversation> {
     if (!runtime?.sendMessage) {
       throw new Error('Active conversation input is unsupported');
@@ -224,7 +227,7 @@ export function createConversationApplication(
     const result = await runtime.sendMessage({
       runId: target.runId,
       nodeId: target.nodeId,
-      clientMessageId: generateId(),
+      clientMessageId: clientMessageId ?? generateId(),
       text: validated.text,
     });
     if (result.kind === 'accepted') {
@@ -390,7 +393,8 @@ export function createConversationApplication(
     async sendMessage(input, options) {
       if (!runtime) throw new Error('Conversation runtime is unavailable');
       const active = activeSubmissions.get(input.conversationId);
-      if (active) return sendActiveMessage(input, active);
+      if (active)
+        return sendActiveMessage(input, active, options?.clientMessageId);
       const validated = validatedPromptInput(input, null);
       if (deletingConversationIds.has(validated.conversationId)) {
         throw new Error('Conversation is being deleted');
@@ -441,6 +445,7 @@ export function createConversationApplication(
         try {
           result = await runtime.completeTurn({
             conversationId: accepted.id,
+            conversationTitle: accepted.title,
             workspaceId: accepted.workspaceId,
             canvasTargetId: validated.canvasTargetId,
             turnId: turn.id,

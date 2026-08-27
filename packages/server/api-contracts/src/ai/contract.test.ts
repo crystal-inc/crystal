@@ -99,6 +99,7 @@ describe('provider-neutral conversation turn contract', () => {
   it('accepts the durable Crystal turn identity with the new input and opaque continuation', () => {
     expect(CompleteConversationTurnInputSchema.parse({
       conversationId: 'conversation-1',
+      conversationTitle: 'Netflix canvas',
       workspaceId: 'workspace-1',
       canvasTargetId: 'page-1',
       turnId: 'durable-turn-1',
@@ -107,6 +108,7 @@ describe('provider-neutral conversation turn contract', () => {
       text: 'Only this new prompt',
     })).toEqual({
       conversationId: 'conversation-1',
+      conversationTitle: 'Netflix canvas',
       workspaceId: 'workspace-1',
       canvasTargetId: 'page-1',
       turnId: 'durable-turn-1',

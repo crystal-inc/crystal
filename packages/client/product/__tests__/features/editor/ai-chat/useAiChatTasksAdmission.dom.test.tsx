@@ -89,6 +89,12 @@ function Harness({
           ?.messages.map((message) => message.content)
           .join('|')}
       </output>
+      <output aria-label='pending messages'>
+        {tasks
+          .pendingMessages(initialTask.id)
+          .map((message) => `${message.id}:${message.content}`)
+          .join('|')}
+      </output>
       <button
         type='button'
         onClick={async () => {
@@ -200,12 +206,41 @@ describe('useAiChatTasks ready-preview admission', () => {
       releaseFirst = resolve;
     });
     let calls = 0;
+    let releaseSteer!: () => void;
+    const steerPending = new Promise<void>((resolve) => {
+      releaseSteer = resolve;
+    });
+    let steerClientMessageId = '';
     const persistence: EditorConversationPersistence = {
       initialTasks: [initialTask],
       selectedConversationId: initialTask.id,
-      sendMessage: vi.fn(async (_task, text, onAccepted, onEvent) => {
+      sendMessage: vi.fn(async (
+        _task,
+        text,
+        onAccepted,
+        onEvent,
+        _onScopeOpened,
+        clientMessageId,
+      ) => {
         calls += 1;
-        if (calls === 2) return initialTask;
+        if (calls === 2) {
+          steerClientMessageId = clientMessageId ?? '';
+          await steerPending;
+          onEvent?.({
+            kind: 'transcript.upserted',
+            runId: 'run-active' as never,
+            nodeId: 'root-active' as never,
+            turnId: 'turn-1' as never,
+            phase: 'final',
+            item: {
+              kind: 'message',
+              id: steerClientMessageId,
+              role: 'user',
+              content: text,
+            },
+          });
+          return initialTask;
+        }
         const accepted = {
           ...initialTask,
           messages: [
@@ -281,11 +316,22 @@ describe('useAiChatTasks ready-preview admission', () => {
     await user.click(screen.getByRole('button', { name: 'Steer active root' }));
     await waitFor(() =>
       expect(
-        screen.getByRole('status', { name: 'messages' }).textContent,
+        screen.getByRole('status', { name: 'pending messages' }).textContent,
       ).toContain('Steer message'),
     );
+    expect(steerClientMessageId).not.toBe('');
+    expect(
+      screen.getByRole('status', { name: 'messages' }).textContent,
+    ).not.toContain('Steer message');
     expect(screen.getByRole('status', { name: 'agent run' }).textContent).toBe(
       'running',
+    );
+
+    releaseSteer();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'pending messages' }).textContent,
+      ).toBe(''),
     );
 
     releaseFirst();
@@ -294,8 +340,5 @@ describe('useAiChatTasks ready-preview admission', () => {
         screen.getByRole('status', { name: 'agent run' }).textContent,
       ).toBe('terminal'),
     );
-    expect(
-      screen.getByRole('status', { name: 'messages' }).textContent,
-    ).toContain('Steer message');
   });
 });

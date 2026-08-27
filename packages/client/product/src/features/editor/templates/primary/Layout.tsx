@@ -448,6 +448,9 @@ function PrimaryEditorBody({
                               onSendMessage={(content) =>
                                 workSpace.sendMessage(activeTask.id, content)
                               }
+                              pendingMessages={workSpace.pendingMessages(
+                                activeTask.id,
+                              )}
                               agentRun={workSpace.agentRun(activeTask.id)}
                               draft={{
                                 state: draftState,

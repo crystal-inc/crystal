@@ -877,6 +877,70 @@ describe('AiChatSpace', () => {
     ).toBeTruthy();
   });
 
+  it('keeps a pending root steer below the transcript that was already streamed', async () => {
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        pendingMessages={[
+          {
+            id: 'steer-pending',
+            role: 'user',
+            content: 'Use blue instead of black',
+          },
+        ]}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-1',
+              rootNodeId: 'root-1',
+              diagnostics: [],
+              nodes: {
+                'root-1': {
+                  id: 'root-1',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: true, targetedStop: true },
+                  transcript: [
+                    {
+                      kind: 'activity',
+                      id: 'reasoning-before-steer',
+                      label: 'Reasoning',
+                      status: 'in-progress',
+                    },
+                    {
+                      kind: 'message',
+                      id: 'answer-before-steer',
+                      role: 'assistant',
+                      content: 'I am preparing the first version.',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'reasoning-before-steer': 'turn-1',
+                    'answer-before-steer': 'turn-1',
+                  },
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      transcriptItemIds(screen.getByRole('log', { name: 'Conversation' })),
+    ).toEqual([
+      'reasoning-before-steer',
+      'answer-before-steer',
+      'steer-pending',
+    ]);
+  });
+
   it('replaces root with child semantic activity in the same stable transcript renderer', async () => {
     const user = userEvent.setup();
     await renderWithDoc(
