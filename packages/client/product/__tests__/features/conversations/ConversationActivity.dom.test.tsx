@@ -12,6 +12,7 @@ import {
   useConversations,
   useEditorConversationPersistence,
   type Conversation,
+  type ConversationApplication,
 } from '@/features/conversations';
 import { renderWithDoc } from '../../_test-utils';
 
@@ -173,9 +174,141 @@ function ActiveDeleteHistoryHarness({ task }: { task: AiTask }) {
   );
 }
 
+function ActiveInputCacheRaceHarness({ task }: { task: AiTask }) {
+  const conversations = useConversations();
+  const [activeFinished, setActiveFinished] = useState(false);
+  const persistence = useEditorConversationPersistence({
+    workspaceId: 'workspace-1',
+    canvasTargetId: 'page-1',
+    initialTasks: [task],
+    selectedConversationId: task.id,
+  });
+  return (
+    <>
+      <output aria-label='Latest turn status'>
+        {conversations.data?.[0]?.turns.at(-1)?.status ?? 'missing'}
+      </output>
+      <output aria-label='Active input status'>
+        {activeFinished ? 'finished' : 'pending'}
+      </output>
+      <button
+        type='button'
+        onClick={() => void persistence.sendMessage(task, 'Start turn')}
+      >
+        Start durable turn
+      </button>
+      <button
+        type='button'
+        onClick={() => {
+          void persistence.sendMessage(task, 'Steer turn').then(() => {
+            setActiveFinished(true);
+          });
+        }}
+      >
+        Send active input
+      </button>
+    </>
+  );
+}
+
 afterEach(cleanup);
 
 describe('conversation activity UI cache', () => {
+  it('never lets a late active-input acknowledgement replace terminal cache truth', async () => {
+    const pending: Conversation = {
+      ...OLDER,
+      turns: [
+        {
+          id: 'turn-1',
+          status: 'pending',
+          createdAt: 30,
+          entries: [
+            {
+              kind: 'user-message',
+              id: 'user-1',
+              createdAt: 30,
+              text: 'Start turn',
+            },
+          ],
+        },
+      ],
+    };
+    const completed: Conversation = {
+      ...pending,
+      continuationReference: 'continued-reference',
+      turns: pending.turns.map((turn) => ({ ...turn, status: 'completed' })),
+    };
+    let finishDurable!: () => void;
+    const durablePending = new Promise<void>((resolve) => {
+      finishDurable = resolve;
+    });
+    let acknowledgeActive!: () => void;
+    const activePending = new Promise<void>((resolve) => {
+      acknowledgeActive = resolve;
+    });
+    let calls = 0;
+    let stored = pending;
+    const application: ConversationApplication = {
+      acceptFirstPrompt: async () => pending,
+      async sendMessage(_input, options) {
+        calls += 1;
+        if (calls === 1) {
+          options?.onAccepted?.(pending);
+          await durablePending;
+          stored = completed;
+          return completed;
+        }
+        await activePending;
+        return pending;
+      },
+      read: async () => stored,
+      list: async () => [stored],
+      rename: async () => stored,
+      delete: async () => ({ kind: 'deleted' }),
+    };
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    await renderWithDoc(
+      <QueryClientProvider client={queryClient}>
+        <ConversationProvider
+          service={{
+            application,
+            queryOptions: {
+              networkMode: 'always',
+              staleTime: Infinity,
+              refetchOnWindowFocus: false,
+              retry: false,
+            },
+          }}
+        >
+          <ActiveInputCacheRaceHarness task={conversationToAiTask(pending)} />
+        </ConversationProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Start durable turn' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Send active input' }));
+    finishDurable();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'Latest turn status' }).textContent,
+      ).toBe('completed'),
+    );
+    acknowledgeActive();
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'Active input status' }).textContent,
+      ).toBe('finished'),
+    );
+    expect(
+      screen.getByRole('status', { name: 'Latest turn status' }).textContent,
+    ).toBe('completed');
+  });
+
   it('removes deleted history after local persistence without waiting for native cleanup', async () => {
     let releaseCleanup!: () => void;
     const cleanupPending = new Promise<void>((resolve) => {

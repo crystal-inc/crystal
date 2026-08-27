@@ -69,6 +69,7 @@ export function useEditorConversationPersistence({
       ) => void,
     ) => {
       if (canvasTargetId === null) throw new Error('Canvas target unavailable');
+      let acceptedNewTurn = false;
       const completed = await application.sendMessage(
         {
           conversationId: task.id,
@@ -79,6 +80,7 @@ export function useEditorConversationPersistence({
         },
         {
           onAccepted: (accepted) => {
+            acceptedNewTurn = true;
             publishHistory(accepted);
             onAccepted?.(
               conversationToAiTask(accepted, { pendingIsLive: true }),
@@ -90,7 +92,9 @@ export function useEditorConversationPersistence({
             : {}),
         },
       );
-      if (await application.read(completed.id)) publishHistory(completed);
+      if (acceptedNewTurn && (await application.read(completed.id))) {
+        publishHistory(completed);
+      }
       return conversationToAiTask(completed);
     },
     [application, canvasTargetId, publishHistory, workspaceId],
