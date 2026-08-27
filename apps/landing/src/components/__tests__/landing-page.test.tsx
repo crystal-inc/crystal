@@ -50,6 +50,17 @@ describe('LandingPage', () => {
     expect(theater?.querySelector('span')).toBeNull();
   });
 
+  it('renders a neutral wordmark band and four truthful workflow chapters', () => {
+    const { container } = render(<LandingPage />);
+    const band = container.querySelector('[data-section="trust-band"]');
+    const workflow = container.querySelector('[data-section="workflow"]');
+
+    expect(band?.querySelectorAll('[data-wordmark]')).toHaveLength(8);
+    expect(workflow?.querySelectorAll('[data-workflow-chapter]')).toHaveLength(4);
+    expect(workflow?.querySelectorAll('img')).toHaveLength(4);
+    expect(workflow?.querySelectorAll('button,input,form')).toHaveLength(0);
+  });
+
   it('uses a restrained editorial sequence without decorative cards', () => {
     const { container } = render(<LandingPage />);
     const sections = Array.from(container.querySelectorAll('[data-section]')).map(
@@ -59,6 +70,8 @@ describe('LandingPage', () => {
     expect(sections).toEqual([
       'hero',
       'product-theater',
+      'trust-band',
+      'workflow',
       'editorial-statement',
       'feature-chapters',
       'closing-field',
