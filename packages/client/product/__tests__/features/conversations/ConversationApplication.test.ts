@@ -525,6 +525,8 @@ describe('durable conversation runtime lifecycle', () => {
 
     expect(calls[0]).toEqual({
       conversationId: 'conversation-1',
+      conversationTitle:
+        'Design a calm onboarding flow with a concise first step.',
       workspaceId: 'workspace-1',
       canvasTargetId: 'page-1',
       turnId: 'turn-1',
@@ -580,6 +582,8 @@ describe('durable conversation runtime lifecycle', () => {
 
     expect(calls[1]).toEqual({
       conversationId: 'conversation-1',
+      conversationTitle:
+        'Design a calm onboarding flow with a concise first step.',
       workspaceId: 'workspace-1',
       canvasTargetId: 'page-1',
       turnId: 'turn-2',

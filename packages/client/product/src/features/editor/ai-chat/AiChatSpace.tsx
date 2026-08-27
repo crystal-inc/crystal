@@ -12,9 +12,11 @@ import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
 import { ActiveAgentList } from './ActiveAgentList';
+import type { PendingAgentMessage } from './useAiChatTasks';
 
 export interface AiChatSpaceProps {
   task: AiTask;
+  readonly pendingMessages?: readonly PendingAgentMessage[];
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
   onSendMessage(content: string): Promise<boolean> | boolean;
@@ -66,6 +68,7 @@ function overlayNativeTranscript(
 
 export function AiChatSpace({
   task,
+  pendingMessages = [],
   availableModels,
   onSelectModel,
   onSendMessage,
@@ -122,15 +125,21 @@ export function AiChatSpace({
       content: message.content,
     }),
   );
-  const transcriptItems =
-    selectedNode && selectedNode.id === projection?.rootNodeId
+  const transcriptItems = [
+    ...(selectedNode && selectedNode.id === projection?.rootNodeId
       ? overlayNativeTranscript(
           localMessageItems,
           selectedNode.transcript,
           task.messages,
           selectedNode.transcriptTurnIdByItemId,
         )
-      : (selectedNode?.transcript ?? localMessageItems);
+      : (selectedNode?.transcript ?? localMessageItems)),
+    ...(childSelected
+      ? []
+      : pendingMessages.map(
+          (message): AgentTranscriptItem => ({ kind: 'message', ...message }),
+        )),
+  ];
 
   const handleSubmit = async (content: string) => {
     const nextSubmissionKind = activeRootCanDirectInput ? 'active' : 'initial';

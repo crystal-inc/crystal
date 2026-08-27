@@ -59,6 +59,7 @@ describe('API conversation runtime', () => {
     await expect(
       runtime.completeTurn({
         conversationId: 'conversation-1',
+        conversationTitle: 'Netflix canvas',
         workspaceId: 'workspace-1',
         canvasTargetId: 'page-1',
         turnId: 'durable-turn-1',
@@ -79,6 +80,7 @@ describe('API conversation runtime', () => {
     expect(complete).toHaveBeenCalledWith(
       {
         conversationId: 'conversation-1',
+        conversationTitle: 'Netflix canvas',
         workspaceId: 'workspace-1',
         canvasTargetId: 'page-1',
         turnId: 'durable-turn-1',
@@ -100,6 +102,7 @@ describe('API conversation runtime', () => {
     await expect(
       runtime.completeTurn({
         conversationId: 'conversation-1',
+        conversationTitle: 'Netflix canvas',
         workspaceId: 'workspace-1',
         canvasTargetId: 'page-1',
         turnId: 'durable-turn-1',

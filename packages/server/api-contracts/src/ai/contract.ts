@@ -160,6 +160,7 @@ export const AssistantTextPartSchema = z
 export const CompleteConversationTurnInputSchema = z
   .object({
     conversationId: CrystalIdentitySchema,
+    conversationTitle: z.string().trim().min(1).max(72),
     workspaceId: z.string().trim().min(1).max(512),
     canvasTargetId: CrystalIdentitySchema,
     turnId: CrystalIdentitySchema,

@@ -8,6 +8,7 @@ import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import { useAiChatTasks } from '@/features/editor/ai-chat/useAiChatTasks';
 import type { ConversationAgentRun } from '@/features/editor/ai-chat/useConversationAgentRuns';
+import type { PendingAgentMessage } from '@/features/editor/ai-chat/useAiChatTasks';
 
 const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic[] =
   [];
@@ -35,6 +36,7 @@ export interface WorkSpaceValue {
   selectTaskModel(taskId: string, model: string): void;
   removeTask(taskId: string, onLocalDeleted?: () => void): Promise<boolean>;
   sendMessage(taskId: string, content: string): Promise<boolean> | boolean;
+  pendingMessages(taskId: string): readonly PendingAgentMessage[];
   agentRun(taskId: string): ConversationAgentRun;
   reset(): void;
 }
@@ -138,6 +140,7 @@ export function useWorkSpaceValue({
       selectTaskModel: chatTasks.selectModel,
       removeTask,
       sendMessage: chatTasks.sendMessage,
+      pendingMessages: chatTasks.pendingMessages,
       agentRun: chatTasks.agentRun,
       reset,
     }),
