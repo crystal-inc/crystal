@@ -999,8 +999,15 @@ describe('durable conversation runtime lifecycle', () => {
       releaseRuntime = resolve;
     });
     let runtimeCalls = 0;
+    let acceptActiveMessage!: () => void;
+    const activeMessagePending = new Promise<void>((resolve) => {
+      acceptActiveMessage = resolve;
+    });
     const sendMessage = vi.fn<NonNullable<ConversationRuntime['sendMessage']>>(
-      async () => ({ kind: 'accepted' }),
+      async () => {
+        await activeMessagePending;
+        return { kind: 'accepted' };
+      },
     );
     const application = createConversationApplication(
       new InMemoryConversationRepository(),
@@ -1041,10 +1048,15 @@ describe('durable conversation runtime lifecycle', () => {
     const first = application.sendMessage(FIRST_PROMPT);
     await runtimeStarted;
 
-    const steered = await application.sendMessage({
+    const steered = application.sendMessage({
       ...FIRST_PROMPT,
       text: 'First fix the tests',
     });
+
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1));
+    releaseRuntime();
+    const completed = await first;
+    acceptActiveMessage();
 
     expect(sendMessage).toHaveBeenCalledWith({
       runId: 'run-1',
@@ -1052,11 +1064,11 @@ describe('durable conversation runtime lifecycle', () => {
       clientMessageId: expect.any(String),
       text: 'First fix the tests',
     });
-    expect(steered.turns).toHaveLength(1);
+    await expect(steered).resolves.toEqual(completed);
+    expect(completed.turns).toEqual([
+      expect.objectContaining({ status: 'completed' }),
+    ]);
     expect(runtimeCalls).toBe(1);
-
-    releaseRuntime();
-    await first;
   });
 
   it('deletes immediately, aborts active work, and cleans an exact continuation observed during interruption', async () => {

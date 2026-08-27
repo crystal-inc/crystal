@@ -227,7 +227,13 @@ export function createConversationApplication(
       clientMessageId: generateId(),
       text: validated.text,
     });
-    if (result.kind === 'accepted') return conversation;
+    if (result.kind === 'accepted') {
+      const latest = await repository.read(input.conversationId);
+      if (!latest) {
+        throw new Error(`Conversation not found: ${input.conversationId}`);
+      }
+      return latest;
+    }
     if (result.kind === 'not-active') {
       // A future release may dispatch this same message as a normal new turn.
       throw new Error('Active conversation input is no longer available');
