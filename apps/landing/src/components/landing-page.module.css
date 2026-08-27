@@ -47,15 +47,22 @@
   display: inline-flex;
   align-items: center;
   justify-self: start;
-  gap: 10px;
-  font-size: 15px;
-  font-weight: 620;
-  letter-spacing: -0.02em;
+  gap: 9px;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.035em;
 }
 
 .navigationMark {
-  width: 22px;
-  height: 22px;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.navigationBrand span {
+  transform: translateY(-0.25px);
 }
 
 .navigationLinks {

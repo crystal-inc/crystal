@@ -15,7 +15,7 @@ export function Navigation(): JSX.Element {
     <nav aria-label={landingCopy.navigationLabel} className={styles.navigation}>
       <div className={styles.navigationInner}>
         <div className={styles.navigationBrand}>
-          <CrystalMark className={styles.navigationMark} />
+          <CrystalMark className={styles.navigationMark} solid />
           <span>{landingCopy.brandName}</span>
         </div>
         <div className={styles.navigationLinks}>

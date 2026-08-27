@@ -18,6 +18,15 @@ describe('LandingPage', () => {
     expect(container.querySelectorAll('[data-brand-mark="crystal"]')).toHaveLength(1);
   });
 
+  it('renders the navigation mark as a solid foreground shape', () => {
+    render(<LandingPage />);
+    const navigation = screen.getByRole('navigation');
+    const mark = navigation.querySelector('[data-brand-mark="crystal"]');
+
+    expect(mark?.getAttribute('fill')).toBe('currentColor');
+    expect(mark?.getAttribute('stroke')).toBe('none');
+  });
+
   it('presents one authentic product screenshot instead of a simulated demo', () => {
     const { container } = render(<LandingPage />);
     const screenshot = screen.getByRole('img', {
