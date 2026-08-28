@@ -1,185 +1,277 @@
-import { useEffect, useRef, useState } from 'react';
-import type { AgentModelSummary } from '@repo/api-contracts';
-import { useMountEffect } from '@repo/shared/react';
+import { useRef, useState } from 'react';
+import type {
+  AgentModelSummary,
+  AgentTranscriptItem,
+} from '@repo/api-contracts';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { getClientHost } from '@/platform/clientHostRegistry';
-import type { LocalFileReference } from '@/platform/ClientHost';
-import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+import { ArrowLeft } from '@repo/ui-kit/icons';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import type { LiveAgentRunState } from '@/features/ai-agent/agentRunState';
+import { isAgentNodeTerminal } from '@/features/ai-agent/agentRunProjection';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
-import { attachmentFromLocalFile, mergeAttachments } from './attachmentModel';
-
-function containsViewportPosition(
-  element: HTMLElement | null,
-  position: Readonly<{ x: number; y: number }>,
-): boolean {
-  if (!element) return false;
-  const bounds = element.getBoundingClientRect();
-  return (
-    position.x >= bounds.left &&
-    position.x <= bounds.right &&
-    position.y >= bounds.top &&
-    position.y <= bounds.bottom
-  );
-}
+import { ActiveAgentList } from './ActiveAgentList';
+import type { PendingAgentMessage } from './useAiChatTasks';
 
 export interface AiChatSpaceProps {
   task: AiTask;
+  readonly pendingMessages?: readonly PendingAgentMessage[];
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
-  onRecordPrompt(
-    content: string,
-    attachments: readonly AiAttachmentRef[],
-  ): void;
+  onSendMessage(content: string): Promise<boolean> | boolean;
+  readonly agentRun?:
+    | Readonly<{
+        state: LiveAgentRunState;
+        reset(): void;
+        stop?(nodeId: string): boolean | Promise<boolean>;
+      }>
+    | undefined;
   /**
-   * The live draft, when this build can run one. Absent means the panel is chat only — the draft
-   * route answers 403 outside development, so a production surface that offered generation would be
-   * promising something that cannot happen.
-   *
-   * Passed in rather than started here: the run must outlive both this component (which is keyed by
-   * task id, so switching tasks remounts it) and the panel being closed. A draft projects onto the
-   * CANVAS, so it has to keep going while the user looks at their document.
+   * The canvas projection owned by the editor shell. Prompt submission is deliberately absent: the
+   * durable Conversation owner starts this workflow only after it has persisted the accepted turn.
+   * The run still outlives this task-keyed panel and remains visible while the user inspects canvas.
    */
   readonly draft?: Readonly<{
     state: LiveDraftStateV1;
-    start(prompt: string, model: string): boolean;
     finish(): void;
     cancel(): void;
   }>;
-  readonly demo?: Readonly<{
-    running: boolean;
-    start(onAccepted: () => void): boolean;
-    cancel(): void;
-  }>;
+}
+
+function overlayNativeTranscript(
+  localItems: readonly AgentTranscriptItem[],
+  streamedItems: readonly AgentTranscriptItem[],
+  durableMessages: AiTask['messages'],
+  streamedTurnIdByItemId: Readonly<Record<string, string>>,
+): readonly AgentTranscriptItem[] {
+  const durableRolesByTurnId = new Map<string, Set<'user' | 'assistant'>>();
+  for (const message of durableMessages) {
+    const roles =
+      durableRolesByTurnId.get(message.turnId) ??
+      new Set<'user' | 'assistant'>();
+    roles.add(message.role);
+    durableRolesByTurnId.set(message.turnId, roles);
+  }
+  return [
+    ...localItems,
+    ...streamedItems.filter((item) => {
+      if (item.kind !== 'message') return true;
+      const turnId = streamedTurnIdByItemId[item.id];
+      return (
+        turnId === undefined ||
+        !durableRolesByTurnId.get(turnId)?.has(item.role)
+      );
+    }),
+  ];
 }
 
 export function AiChatSpace({
   task,
+  pendingMessages = [],
   availableModels,
   onSelectModel,
-  onRecordPrompt,
+  onSendMessage,
+  agentRun,
   draft,
-  demo,
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
-  const [attachments, setAttachments] = useState<readonly AiAttachmentRef[]>(
-    [],
-  );
-  const [dropActive, setDropActive] = useState(false);
-  const panelRef = useRef<HTMLElement>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [submissionKind, setSubmissionKind] = useState<
+    'initial' | 'active' | null
+  >(null);
+  const nextSubmissionId = useRef(0);
+  const activeSubmissionId = useRef<number | null>(null);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const drafting = draft?.state.kind === 'drafting';
-  const demoRunning = demo?.running === true;
-  const ready = draft?.state.kind === 'ready';
-  const fileHost = getClientHost().files;
-  const pickLocalFiles = fileHost.pickLocalFiles;
+  const projection =
+    agentRun?.state.kind === 'running' ||
+    agentRun?.state.kind === 'terminal' ||
+    agentRun?.state.kind === 'failed'
+      ? agentRun.state.projection
+      : null;
+  const rootNode = projection?.nodes[projection.rootNodeId];
+  const selectedNode =
+    projection?.nodes[selectedNodeId ?? projection.rootNodeId] ?? rootNode;
+  const parentNode = selectedNode?.parentId
+    ? projection?.nodes[selectedNode.parentId]
+    : undefined;
+  const childSelected = selectedNode?.parentId != null;
+  const activeChildren = selectedNode
+    ? Object.values(projection?.nodes ?? {}).filter(
+        (node) =>
+          node.parentId === selectedNode.id &&
+          !isAgentNodeTerminal(node.status),
+      )
+    : [];
+  const runStarted = agentRun?.state.kind === 'running';
+  const activeRootCanDirectInput =
+    runStarted && rootNode?.capabilities.directInput === true;
+  const submissionDisabled =
+    submissionKind === 'active' ||
+    (submissionKind === 'initial' && !activeRootCanDirectInput) ||
+    (runStarted
+      ? !activeRootCanDirectInput
+      : task.conversationCanSubmit === false);
   const modelSelectionDisabled =
     availableModels.length === 0 ||
     task.messages.length > 0 ||
-    drafting ||
-    demoRunning ||
-    ready;
+    submissionDisabled;
+  const localMessageItems: readonly AgentTranscriptItem[] = task.messages.map(
+    (message) => ({
+      kind: 'message',
+      id: message.id,
+      role: message.role,
+      content: message.content,
+    }),
+  );
+  const transcriptItems = [
+    ...(selectedNode && selectedNode.id === projection?.rootNodeId
+      ? overlayNativeTranscript(
+          localMessageItems,
+          selectedNode.transcript,
+          task.messages,
+          selectedNode.transcriptTurnIdByItemId,
+        )
+      : (selectedNode?.transcript ?? localMessageItems)),
+    ...(childSelected
+      ? []
+      : pendingMessages.map(
+          (message): AgentTranscriptItem => ({ kind: 'message', ...message }),
+        )),
+  ];
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView?.({ block: 'end' });
-  }, [task.messages]);
-
-  const addLocalFiles = (files: readonly LocalFileReference[]) => {
-    const selected = files.map(attachmentFromLocalFile);
-    setAttachments((current) => mergeAttachments(current, selected));
-  };
-
-  useMountEffect(() => {
-    if (!fileHost.subscribeLocalFileDrag) return;
-    let active = true;
-    let unsubscribe: (() => void) | undefined;
-
-    void fileHost
-      .subscribeLocalFileDrag((event) => {
-        if (!active) return;
-        if (event.type === 'leave') {
-          setDropActive(false);
-          return;
-        }
-
-        const inside = containsViewportPosition(
-          panelRef.current,
-          event.position,
-        );
-        if (event.type === 'drop') {
-          setDropActive(false);
-          if (inside) addLocalFiles(event.files);
-          return;
-        }
-
-        setDropActive(inside);
-      })
-      .then(
-        (stop) => {
-          if (active) unsubscribe = stop;
-          else stop();
-        },
-        () => undefined,
-      );
-
-    return () => {
-      active = false;
-      unsubscribe?.();
-    };
-  });
-
-  const handleAddAttachments = async () => {
-    if (!pickLocalFiles) return;
-    try {
-      addLocalFiles(await pickLocalFiles());
-    } catch {
-      // Closing or failing the native picker leaves the composer untouched.
-    }
-  };
-
-  const handleRemoveAttachment = (attachmentId: string) => {
-    setAttachments((current) =>
-      current.filter((attachment) => attachment.id !== attachmentId),
-    );
-  };
-
-  const handleSubmit = (content: string) => {
-    if (content.trim() === '/ai-flow' && demo) {
-      if (!demo.start(() => onRecordPrompt(content, attachments))) return;
-    } else {
-      const accepted = draft?.start(content, task.selectedModel) ?? true;
-      if (!accepted) return;
-      onRecordPrompt(content, attachments);
-    }
+  const handleSubmit = async (content: string) => {
+    const nextSubmissionKind = activeRootCanDirectInput ? 'active' : 'initial';
+    const submissionId = ++nextSubmissionId.current;
+    activeSubmissionId.current = submissionId;
+    setSubmissionKind(nextSubmissionKind);
+    setSubmissionError(null);
     setValue('');
-    setAttachments([]);
-    requestAnimationFrame(() => {
-      bottomRef.current?.scrollIntoView?.({ block: 'end' });
-    });
+    let restoreSubmittedContent = false;
+    let nextSubmissionError: string | null = null;
+    try {
+      const accepted = await onSendMessage(content);
+      if (accepted === false) {
+        restoreSubmittedContent = true;
+        return;
+      }
+      requestAnimationFrame(() => {
+        bottomRef.current?.scrollIntoView?.({ block: 'end' });
+      });
+    } catch (error) {
+      restoreSubmittedContent = true;
+      nextSubmissionError =
+        error instanceof Error
+          ? error.message
+          : 'Conversation could not be saved';
+    } finally {
+      if (activeSubmissionId.current === submissionId) {
+        activeSubmissionId.current = null;
+        if (restoreSubmittedContent) {
+          setValue((currentValue) =>
+            currentValue.length === 0 ? content : currentValue,
+          );
+        }
+        if (nextSubmissionError !== null) {
+          setSubmissionError(nextSubmissionError);
+        }
+        setSubmissionKind(null);
+      }
+    }
   };
 
   return (
-    <section
-      ref={panelRef}
-      aria-label='AI conversation'
-      className='relative flex h-full min-h-0 flex-col bg-app-surface'
-    >
-      <AiChatTranscript messages={task.messages} endRef={bottomRef} />
+    <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
+      <AiChatTranscript
+        items={transcriptItems}
+        notices={task.conversationNotices}
+        nodeLabel={(nodeId) => projection?.nodes[nodeId]?.label ?? 'Agent'}
+        onOpenNode={setSelectedNodeId}
+        endRef={bottomRef}
+      />
       <div className='shrink-0 px-3 pb-3 pt-2'>
-        {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
-            reference live, so the status UI would ship to production even though it
-            could never render. As a build-time constant the branch is unreachable
-            and Rollup drops the component. */}
-        {import.meta.env.DEV && draft ? (
+        {selectedNode ? (
+          <div className='mb-2 flex items-center justify-between gap-2'>
+            {parentNode ? (
+              <button
+                type='button'
+                className='flex items-center gap-1 text-title text-foreground-secondary'
+                aria-label={`Back to ${parentNode.label}`}
+                onClick={() =>
+                  setSelectedNodeId(
+                    parentNode.id === projection?.rootNodeId
+                      ? null
+                      : parentNode.id,
+                  )
+                }
+              >
+                <ArrowLeft aria-hidden='true' size={14} />
+                {parentNode.label}
+              </button>
+            ) : (
+              <span />
+            )}
+            <button
+              type='button'
+              className='text-label text-foreground-secondary disabled:opacity-50'
+              aria-label={`Stop ${selectedNode.label}`}
+              disabled={
+                agentRun?.state.kind !== 'running' ||
+                isAgentNodeTerminal(selectedNode.status) ||
+                !selectedNode.capabilities.targetedStop ||
+                agentRun?.stop === undefined
+              }
+              onClick={() => agentRun?.stop?.(selectedNode.id)}
+            >
+              Stop
+            </button>
+          </div>
+        ) : null}
+        {draft ? (
           <div className='pb-2'>
+            {draft.state.kind === 'drafting' ? (
+              <p className='pb-2 text-title text-foreground-secondary'>
+                Editing canvas
+              </p>
+            ) : null}
             <LiveDraftStatus
               state={draft.state}
               onFinish={draft.finish}
               onCancel={draft.cancel}
             />
           </div>
+        ) : null}
+        {projection && projection.diagnostics.length > 0 ? (
+          <div
+            role='status'
+            aria-label='Agent diagnostics'
+            className='mb-2 max-h-40 space-y-1 overflow-y-auto rounded-md bg-app-control-hover px-3 py-2 text-title text-foreground-secondary'
+          >
+            {projection.diagnostics.map((diagnostic, index) => (
+              <p key={`${diagnostic.code}:${index}`}>{diagnostic.message}</p>
+            ))}
+          </div>
+        ) : null}
+        {agentRun?.state.kind === 'failed' ? (
+          <div
+            role='alert'
+            className='mb-2 flex items-center justify-between gap-2 rounded-md bg-app-control-hover px-3 py-2 text-title text-foreground-secondary'
+          >
+            <span>{agentRun.state.message}</span>
+            <button
+              type='button'
+              className='text-foreground underline'
+              onClick={agentRun.reset}
+            >
+              Try again
+            </button>
+          </div>
+        ) : null}
+        {submissionError ? (
+          <p role='alert' className='pb-2 text-section-label text-danger'>
+            {submissionError}
+          </p>
         ) : null}
         <div className='pb-2'>
           <Select
@@ -199,27 +291,14 @@ export function AiChatSpace({
           value={value}
           onValueChange={setValue}
           onSubmit={handleSubmit}
-          action={drafting || demoRunning ? 'stop' : 'send'}
-          onStop={demoRunning ? demo?.cancel : draft?.cancel}
-          inputDisabled={ready}
-          submitDisabled={ready}
-          attachments={attachments}
-          onAddAttachments={pickLocalFiles ? handleAddAttachments : undefined}
-          onRemoveAttachment={handleRemoveAttachment}
+          disabled={submissionDisabled || childSelected}
           autoFocus
         />
+        <ActiveAgentList
+          agents={activeChildren}
+          onOpenNode={setSelectedNodeId}
+        />
       </div>
-      {dropActive ? (
-        <div
-          role='status'
-          aria-label='Drop files to attach'
-          className='pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-[var(--app-ink)] bg-[var(--app-surface-bg)]'
-        >
-          <span className='rounded-full bg-app-inverted px-4 py-2 text-title font-medium text-app-inverted-foreground'>
-            Drop files to attach
-          </span>
-        </div>
-      ) : null}
-    </section>
+    </div>
   );
 }

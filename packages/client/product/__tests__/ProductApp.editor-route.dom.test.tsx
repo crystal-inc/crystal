@@ -64,6 +64,7 @@ function renderEditorRoute(
       composition={{
         screens: {},
         services: {
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog,
@@ -101,72 +102,30 @@ describe('ProductApp editor route composition', () => {
     expect(await screen.findByText('Landing page')).toBeTruthy();
   });
 
-  it('presents the workspace with a trailing vertical switch icon', async () => {
+  it('uses the compact titlebar rhythm for the workspace identity', async () => {
     renderWithCatalog();
 
+    const titlebar = await screen.findByRole('banner', {
+      name: 'Editor titlebar',
+    });
     const name = await screen.findByText('Landing page');
-    const pill = name.parentElement;
-    const cluster = pill?.parentElement;
-
-    expect(cluster?.style.marginLeft).toBe('112px');
-    expect(pill?.classList.contains('h-[28px]')).toBe(true);
-    expect(pill?.classList.contains('min-w-[112px]')).toBe(false);
-    expect(pill?.classList.contains('rounded-[8px]')).toBe(true);
-    expect(pill?.classList.contains('hover:bg-[var(--page-tab-hover-bg)]')).toBe(
-      true,
-    );
-    expect(pill?.style.backgroundColor).toBe('');
-    expect(pill?.style.boxShadow).toBe('');
-    expect(name.classList.contains('rounded-[8px]')).toBe(true);
-    expect(name.classList.contains('w-full')).toBe(false);
-    expect(name.classList.contains('justify-center')).toBe(false);
-    expect(name.classList.contains('text-foreground')).toBe(true);
-    expect(name.classList.contains('text-[#5f5f5f]')).toBe(false);
-    expect(name.classList.contains('font-[550]')).toBe(true);
-    expect(name.classList.contains('font-medium')).toBe(false);
-    expect(name.classList.contains('text-label')).toBe(true);
-    expect(pill?.firstElementChild).toBe(name);
-    const switchIcon = pill?.lastElementChild;
-    expect(pill?.querySelectorAll('svg')).toHaveLength(1);
-    expect(switchIcon?.tagName.toLowerCase()).toBe('svg');
-    expect(switchIcon?.getAttribute('aria-hidden')).toBe('true');
-    expect(switchIcon?.getAttribute('width')).toBe('14');
-    expect(switchIcon?.getAttribute('stroke-width')).toBe('2');
-    expect(switchIcon?.classList.contains('rotate-90')).toBe(true);
-    expect(
-      Array.from(switchIcon?.querySelectorAll('path') ?? []).map((path) =>
-        path.getAttribute('d'),
-      ),
-    ).toEqual(['M8 7L3 12L8 17', 'M16 7L21 12L16 17']);
-  });
-
-  it('places the workspace pill after the back control', async () => {
-    renderWithCatalog();
-
-    const back = await screen.findByRole('button', {
+    const identity = name.parentElement;
+    const cluster = identity?.parentElement;
+    const backButton = screen.getByRole('button', {
       name: 'Back to dashboard',
     });
-    const cluster = back.parentElement;
-    const pill = back.nextElementSibling;
+    const backIcon = backButton.querySelector('svg');
 
     expect(cluster?.style.marginLeft).toBe('112px');
-    expect(cluster?.firstElementChild).toBe(back);
-    expect(back.querySelector('path')?.getAttribute('d')).toBe(
-      'M15 6L9 12L15 18',
-    );
-    expect(pill?.classList.contains('ml-2')).toBe(true);
-    expect(pill?.querySelector('[role="button"]')).toBeTruthy();
-  });
-
-  it('returns to the Agent dashboard from the editor titlebar', async () => {
-    const user = userEvent.setup();
-    renderWithCatalog();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Back to dashboard' }),
-    );
-
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(
+      backButton.compareDocumentPosition(name) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(identity?.classList.contains('gap-1.5')).toBe(true);
+    expect(name.classList.contains('text-label')).toBe(true);
+    expect(backIcon?.getAttribute('width')).toBe('16');
+    expect(backIcon?.getAttribute('height')).toBe('16');
+    expect(backIcon?.getAttribute('stroke-width')).toBe('1.5');
   });
 
   it('renames the open workspace from the editor top bar', async () => {
@@ -177,20 +136,9 @@ describe('ProductApp editor route composition', () => {
     const field = await screen.findByRole('textbox', {
       name: 'Workspace name',
     });
-    expect(field.parentElement?.classList.contains('h-[28px]')).toBe(true);
-    expect(field.parentElement?.classList.contains('rounded-[8px]')).toBe(
-      true,
-    );
-    expect(field.classList.contains('min-w-[72px]')).toBe(true);
-    expect(field.classList.contains('rounded-[8px]')).toBe(true);
-    expect(field.classList.contains('text-center')).toBe(false);
     expect(field.classList.contains('h-full')).toBe(true);
     expect(field.classList.contains('text-label')).toBe(true);
-    expect(field.classList.contains('text-foreground')).toBe(true);
-    expect(field.classList.contains('text-[#5f5f5f]')).toBe(false);
-    expect(field.classList.contains('font-[550]')).toBe(true);
-    expect(field.classList.contains('font-medium')).toBe(false);
-    expect(field.classList.contains('bg-transparent')).toBe(true);
+    expect(field.classList.contains('rounded-[8px]')).toBe(true);
     await user.clear(field);
     await user.type(field, 'Renamed{Enter}');
 

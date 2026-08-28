@@ -1,8 +1,8 @@
 import {
   cleanup,
   fireEvent,
-  render,
   screen,
+  waitForElementToBeRemoved,
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -11,6 +11,9 @@ import type { ProjectId } from '@repo/workspace';
 import type { Route } from '@/navigation/routes';
 import { WorkspaceSidebar } from '@/features/workspace-dashboard';
 import { AppShell } from '@/shared/app-shell';
+import { createLocalProductServices } from '@/createLocalProductServices';
+import { RequireWorkspaceCatalog } from '@/features/workspace-catalog';
+import { renderWithProductData } from '../../../_test-utils';
 
 const navigation = vi.hoisted(() => ({
   route: { screen: 'agent' } as Route,
@@ -37,26 +40,38 @@ vi.mock('@/navigation/RouterProvider', () => ({
   }),
 }));
 
-vi.mock('@/features/workspace-catalog', () => ({
+vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/workspace-catalog')>()),
   useCurrentTeam: () => currentTeam.result,
 }));
 
-function renderSidebar(route: Route) {
+async function renderSidebar(route: Route) {
   navigation.route = route;
-  return render(
-    <AppShell.Provider
-      state={{ leftCollapsed: false, rightCollapsed: false }}
-      actions={{
-        toggleLeft,
-        toggleRight: vi.fn(),
-        back: navigation.back,
-        forward: navigation.forward,
-      }}
-      meta={{}}
+  const view = await renderWithProductData(
+    <RequireWorkspaceCatalog
+      pending={<p role='status'>Loading workspace catalog…</p>}
     >
-      <WorkspaceSidebar />
-    </AppShell.Provider>,
+      <AppShell.Provider
+        state={{ leftCollapsed: false, rightCollapsed: false }}
+        actions={{
+          toggleLeft,
+          toggleRight: vi.fn(),
+          back: navigation.back,
+          forward: navigation.forward,
+        }}
+        meta={{}}
+      >
+        <WorkspaceSidebar />
+      </AppShell.Provider>
+    </RequireWorkspaceCatalog>,
+    {
+      workspaceCatalogService: createLocalProductServices().workspaceCatalog,
+    },
   );
+  await waitForElementToBeRemoved(() =>
+    screen.queryByText('Loading workspace catalog…'),
+  );
+  return view;
 }
 
 afterEach(() => {
@@ -74,7 +89,7 @@ afterEach(() => {
 describe('WorkspaceSidebar', () => {
   it('renders one flat navigation in product order', async () => {
     const user = userEvent.setup();
-    renderSidebar({ screen: 'agent' });
+    await renderSidebar({ screen: 'agent' });
 
     expect(screen.getByText('Default', { selector: 'span' })).toBeTruthy();
     expect(
@@ -113,8 +128,8 @@ describe('WorkspaceSidebar', () => {
     expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'recent' });
   });
 
-  it('renders the shared AI history without chats outside a project', () => {
-    renderSidebar({ screen: 'agent' });
+  it('renders empty durable AI history without fixture chats', async () => {
+    await renderSidebar({ screen: 'agent' });
 
     const history = screen.getByRole('navigation', {
       name: 'AI history navigation',
@@ -123,14 +138,14 @@ describe('WorkspaceSidebar', () => {
     expect(
       within(history).getByRole('heading', { name: 'Projects' }),
     ).toBeTruthy();
-    expect(within(history).getByText('Refactor button tokens')).toBeTruthy();
+    expect(within(history).getByText('No project chats yet')).toBeTruthy();
     expect(within(history).queryByRole('heading', { name: 'Chats' })).toBeNull();
     expect(within(history).queryByText('Continue canvas testing')).toBeNull();
     expect(within(history).queryByText('Landing page exploration')).toBeNull();
   });
 
-  it('leaves modified link clicks to the host navigation', () => {
-    renderSidebar({ screen: 'agent' });
+  it('leaves modified link clicks to the host navigation', async () => {
+    await renderSidebar({ screen: 'agent' });
     const recentLink = screen.getByRole('link', { name: 'Recent' });
     const preventHostNavigation = (event: MouseEvent) => {
       event.preventDefault();
@@ -145,8 +160,8 @@ describe('WorkspaceSidebar', () => {
     recentLink.removeEventListener('click', preventHostNavigation);
   });
 
-  it('derives the active item from the current route', () => {
-    renderSidebar({ screen: 'drafts' });
+  it('derives the active item from the current route', async () => {
+    await renderSidebar({ screen: 'drafts' });
 
     expect(
       screen.getByRole('link', { name: 'Drafts' }).getAttribute('aria-current'),
@@ -156,8 +171,11 @@ describe('WorkspaceSidebar', () => {
     ).toBeNull();
   });
 
-  it('maps project detail routes to All projects navigation', () => {
-    renderSidebar({ screen: 'project', projectId: 'project-1' as ProjectId });
+  it('maps project detail routes to All projects navigation', async () => {
+    await renderSidebar({
+      screen: 'project',
+      projectId: 'project-1' as ProjectId,
+    });
 
     expect(
       screen
@@ -169,8 +187,8 @@ describe('WorkspaceSidebar', () => {
   // The team still gates which links exist, so the query stays. What must not
   // survive is any trace of it on screen — the sidebar names workspaces, never
   // the team that scopes them.
-  it('never names the team, however the query resolves', () => {
-    renderSidebar({ screen: 'agent' });
+  it('never names the team, however the query resolves', async () => {
+    await renderSidebar({ screen: 'agent' });
     expect(screen.queryByText(/team/i)).toBeNull();
 
     cleanup();
@@ -180,7 +198,7 @@ describe('WorkspaceSidebar', () => {
       isError: false,
       refetch: vi.fn(),
     };
-    renderSidebar({ screen: 'agent' });
+    await renderSidebar({ screen: 'agent' });
     expect(screen.queryByText(/team/i)).toBeNull();
 
     cleanup();
@@ -190,11 +208,11 @@ describe('WorkspaceSidebar', () => {
       isError: true,
       refetch: vi.fn(),
     };
-    renderSidebar({ screen: 'agent' });
+    await renderSidebar({ screen: 'agent' });
     expect(screen.queryByText(/team/i)).toBeNull();
   });
 
-  it('announces the pending navigation state', () => {
+  it('announces the pending navigation state', async () => {
     currentTeam.result = {
       data: undefined,
       isPending: true,
@@ -202,7 +220,7 @@ describe('WorkspaceSidebar', () => {
       refetch: vi.fn(),
     };
 
-    renderSidebar({ screen: 'agent' });
+    await renderSidebar({ screen: 'agent' });
 
     expect(screen.getByRole('status').textContent).toBe('Loading…');
   });
@@ -222,7 +240,7 @@ describe('WorkspaceSidebar', () => {
         refetch,
       };
 
-      renderSidebar({ screen: 'agent' });
+      await renderSidebar({ screen: 'agent' });
 
       expect(screen.getByRole('alert').textContent).toContain(
         'Couldn’t load navigation.',
@@ -234,7 +252,7 @@ describe('WorkspaceSidebar', () => {
 
   it('exposes the shared left-panel collapse control', async () => {
     const user = userEvent.setup();
-    renderSidebar({ screen: 'agent' });
+    await renderSidebar({ screen: 'agent' });
 
     await user.click(screen.getByRole('button', { name: 'Hide sidebar' }));
 
@@ -243,7 +261,7 @@ describe('WorkspaceSidebar', () => {
 
   it('uses the shared history navigation controls', async () => {
     const user = userEvent.setup();
-    renderSidebar({ screen: 'agent' });
+    await renderSidebar({ screen: 'agent' });
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: 'Forward' }));

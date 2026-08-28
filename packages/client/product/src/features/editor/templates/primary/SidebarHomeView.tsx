@@ -549,6 +549,22 @@ export function SidebarHomeView() {
               New task
             </span>
           </button>
+          {!workSpace.canCreateTask &&
+          workSpace.agentAvailabilityDiagnostics.length > 0 ? (
+            <div
+              role='status'
+              aria-label='Agent availability'
+              className='max-w-44 text-section-label leading-tight text-foreground-secondary'
+            >
+              {workSpace.agentAvailabilityDiagnostics.map(
+                (diagnostic, index) => (
+                  <p key={`${diagnostic.code}:${index}`}>
+                    {diagnostic.message}
+                  </p>
+                ),
+              )}
+            </div>
+          ) : null}
         </div>
 
         {hasTasks ? (

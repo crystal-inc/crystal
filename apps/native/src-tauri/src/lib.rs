@@ -9,8 +9,12 @@
 //! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
+mod build_identity;
 mod commands;
 mod detached_renderer;
+mod dev_runtime;
+#[cfg(feature = "e2e-runtime")]
+mod e2e_runtime;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
@@ -158,15 +162,11 @@ pub fn run() {
     // build takes the context unchanged.
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
+    #[cfg(all(debug_assertions, target_os = "macos"))]
+    dev_runtime::validate_identifier(&context.config().identifier)
+        .unwrap_or_else(|message| panic!("{message}"));
     #[cfg(feature = "e2e-runtime")]
-    for window in &mut context.config_mut().app.windows {
-        // A packaged E2E build changes frequently while keeping the production
-        // bundle identifier. A non-persistent store makes each launched test
-        // process read the assets embedded in that exact binary instead of a
-        // prior WKWebView network cache. Product builds retain their normal
-        // persistent store and application data.
-        window.incognito = true;
-    }
+    e2e_runtime::make_windows_incognito(&mut context);
 
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e-webdriver")]

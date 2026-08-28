@@ -89,8 +89,15 @@ const UNLABELLED_SECTION_NAME = 'Planned section';
  * is the same slot, redrawn). The `draft-slot:` prefix cannot collide with `generateId()`'s
  * counter ids, so a ghost is never mistaken for a committed node.
  */
-const slotFrameId = (sectionId: string) => `draft-slot:${sectionId}`;
-const slotLabelId = (sectionId: string) => `draft-slot-label:${sectionId}`;
+export function draftSlotNodeIds(sectionId: string): Readonly<{
+  frameId: string;
+  labelId: string;
+}> {
+  return {
+    frameId: `draft-slot:${sectionId}`,
+    labelId: `draft-slot-label:${sectionId}`,
+  };
+}
 
 function labelDoc(intent: string) {
   // An empty run is not a legal ProseMirror text node, and an intent CAN be empty — a paragraph
@@ -144,6 +151,7 @@ export function buildSlotNodes(
   placement: DraftSlotPlacementV1,
 ): readonly BaseNode[] {
   return slots.flatMap((slot, index) => {
+    const { frameId, labelId } = draftSlotNodeIds(slot.sectionId);
     const opacity = slot.complete ? COMPLETE_OPACITY : PENDING_OPACITY;
     const frame: BaseNode = {
       ...createNode('frame', {
@@ -178,7 +186,7 @@ export function buildSlotNodes(
           ],
         },
       }),
-      id: slotFrameId(slot.sectionId),
+      id: frameId,
       name: slot.intent.length === 0 ? UNLABELLED_SECTION_NAME : slot.intent,
     };
 
@@ -202,7 +210,7 @@ export function buildSlotNodes(
           doc: labelDoc(slot.intent),
         },
       }),
-      id: slotLabelId(slot.sectionId),
+      id: labelId,
       name: LABEL_NODE_NAME,
       parentId: frame.id,
     };

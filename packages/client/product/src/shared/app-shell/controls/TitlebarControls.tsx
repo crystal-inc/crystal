@@ -1,6 +1,5 @@
 import type { ComponentPropsWithoutRef } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
   PanelLeftClose,
   PanelLeftOpen,
@@ -13,6 +12,7 @@ import {
   TRAFFIC_LIGHT_RESERVE,
 } from '../metrics';
 import { TitlebarButton } from './TitlebarButton';
+import { BackButton } from './BackButton';
 
 type TitlebarControlsProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'>;
 
@@ -52,9 +52,7 @@ export function TitlebarControls({
           <PanelLeftClose aria-hidden='true' size={16} strokeWidth={1.5} />
         )}
       </TitlebarButton>
-      <TitlebarButton label='Back' onClick={back}>
-        <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
-      </TitlebarButton>
+      <BackButton onClick={back} />
       <TitlebarButton label='Forward' onClick={forward}>
         <ArrowRight aria-hidden='true' size={16} strokeWidth={1.5} />
       </TitlebarButton>

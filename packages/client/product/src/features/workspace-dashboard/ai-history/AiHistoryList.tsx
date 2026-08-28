@@ -1,16 +1,14 @@
-import type { TeamId } from '@repo/workspace';
 import { ProjectHistorySection } from './components/ProjectHistorySection';
 import type { AiHistoryProjectGroup } from './types';
 
 interface AiHistoryListProps {
-  teamId: TeamId;
   projectGroups: readonly AiHistoryProjectGroup[];
 }
 
-export function AiHistoryList({ teamId, projectGroups }: AiHistoryListProps) {
+export function AiHistoryList({ projectGroups }: AiHistoryListProps) {
   return (
     <nav aria-label='AI history navigation'>
-      <ProjectHistorySection teamId={teamId} projectGroups={projectGroups} />
+      <ProjectHistorySection projectGroups={projectGroups} />
     </nav>
   );
 }

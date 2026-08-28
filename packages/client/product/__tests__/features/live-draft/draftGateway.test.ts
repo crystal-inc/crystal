@@ -6,9 +6,7 @@ import {
   type DraftTransportV1,
   type DraftViewEventV1,
 } from '@/features/live-draft';
-// Not from the barrel: the schema is internal to the feature, and this file is the one caller with a
-// reason to see it — the strip it performs is a layer the gateway's own tests cannot isolate.
-import { DraftViewEventSchema } from '@/features/live-draft/contract';
+import { FrontierDraftProjectionEventSchema } from '@repo/api-contracts';
 import { createRpcDraftTransport } from '@/features/live-draft/draftGateway';
 
 /**
@@ -18,6 +16,10 @@ import { createRpcDraftTransport } from '@/features/live-draft/draftGateway';
  */
 const PLANNED_ON_THE_WIRE = {
   kind: 'planned',
+  runId: 'run-1',
+  seq: 1,
+  itemId: 'run-1:activity:planning',
+  provenance: 'host',
   screenName: 'Pricing',
   sections: [
     { id: 's1', intent: 'Hero with the headline offer' },
@@ -27,13 +29,28 @@ const PLANNED_ON_THE_WIRE = {
 
 const SECTION_COMPLETE_ON_THE_WIRE = {
   kind: 'section-complete',
+  runId: 'run-1',
+  seq: 2,
+  itemId: 'run-1:section:s1',
+  provenance: 'host',
   sectionId: 's1',
   ordinal: 0,
+} as const;
+
+const MODEL_OUTPUT_ENDED_ON_THE_WIRE = {
+  kind: 'model-output-ended',
+  runId: 'run-1',
+  seq: 3,
+  itemId: 'run-1:activity:model-output-ended',
+  provenance: 'host',
 } as const;
 
 const CANDIDATE_READY_ON_THE_WIRE = {
   kind: 'candidate-ready',
   runId: 'run-1',
+  seq: 4,
+  itemId: 'run-1:terminal',
+  provenance: 'host',
   candidateId: 'candidate-1',
   revision: 2,
   revisionDigest: `sha256:${'b'.repeat(64)}`,
@@ -42,11 +59,25 @@ const CANDIDATE_READY_ON_THE_WIRE = {
 const CANDIDATE_REVISION_ON_THE_WIRE = {
   kind: 'candidate-revision',
   runId: 'run-1',
+  seq: 3,
+  itemId: 'run-1:artifact:candidate-1',
+  provenance: 'model',
   candidateId: 'candidate-1',
   revision: 2,
   baseRevision: 1,
   sourceHash: `sha256:${'a'.repeat(64)}`,
   revisionDigest: `sha256:${'b'.repeat(64)}`,
+  plannedSectionCount: 2,
+  sectionPreviews: [
+    {
+      sectionId: 's2',
+      ordinal: 1,
+      attemptId: 'attempt-s2-1',
+      fragmentHash: `sha256:${'c'.repeat(64)}`,
+      rootNodeId: 'root-1',
+      sectionComplete: false,
+    },
+  ],
   rootIds: ['root-1'],
   operations: [{ kind: 'insertNode' }],
   snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -121,6 +152,7 @@ describe('draft gateway', () => {
     const { transport, record } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield SECTION_COMPLETE_ON_THE_WIRE;
+      yield MODEL_OUTPUT_ENDED_ON_THE_WIRE;
       yield CANDIDATE_READY_ON_THE_WIRE;
     });
     const gateway = createDraftGateway(transport);
@@ -136,12 +168,24 @@ describe('draft gateway', () => {
     expect(received).toEqual([
       {
         kind: 'planned',
+        runId: 'run-1',
+        seq: 1,
+        itemId: 'run-1:activity:planning',
+        provenance: 'host',
         sections: [
           { id: 's1', intent: 'Hero with the headline offer' },
           { id: 's2', intent: 'Three plan cards' },
         ],
       },
-      { kind: 'section-complete', sectionId: 's1' },
+      {
+        kind: 'section-complete',
+        runId: 'run-1',
+        seq: 2,
+        itemId: 'run-1:section:s1',
+        provenance: 'host',
+        sectionId: 's1',
+      },
+      MODEL_OUTPUT_ENDED_ON_THE_WIRE,
       CANDIDATE_READY_ON_THE_WIRE,
     ]);
     expect(record.prompt).toBe('a pricing page');
@@ -165,11 +209,25 @@ describe('draft gateway', () => {
       {
         kind: 'candidate-revision',
         runId: 'run-1',
+        seq: 3,
+        itemId: 'run-1:artifact:candidate-1',
+        provenance: 'model',
         candidateId: 'candidate-1',
         revision: 2,
         baseRevision: 1,
         sourceHash: `sha256:${'a'.repeat(64)}`,
         revisionDigest: `sha256:${'b'.repeat(64)}`,
+        plannedSectionCount: 2,
+        sectionPreviews: [
+          {
+            sectionId: 's2',
+            ordinal: 1,
+            attemptId: 'attempt-s2-1',
+            fragmentHash: `sha256:${'c'.repeat(64)}`,
+            rootNodeId: 'root-1',
+            sectionComplete: false,
+          },
+        ],
         rootIds: ['root-1'],
         operations: [{ kind: 'insertNode' }],
         snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -185,7 +243,14 @@ describe('draft gateway', () => {
 
     for (const stage of stages) {
       const { transport } = stubTransport(async function* () {
-        yield { kind: 'failed', stage };
+        yield {
+          kind: 'failed',
+          runId: 'run-1',
+          seq: 1,
+          itemId: 'run-1:terminal',
+          provenance: 'host',
+          stage,
+        };
       });
 
       const received = await collect(
@@ -196,8 +261,15 @@ describe('draft gateway', () => {
         ),
       );
 
-      expect(received).toEqual([{ kind: 'failed' }]);
-      expect(Object.keys(received[0] ?? {})).toEqual(['kind']);
+      expect(received).toEqual([
+        {
+          kind: 'failed',
+          runId: 'run-1',
+          seq: 1,
+          itemId: 'run-1:terminal',
+          provenance: 'host',
+        },
+      ]);
     }
   });
 
@@ -215,11 +287,22 @@ describe('draft gateway', () => {
       ),
     );
 
-    expect(Object.keys(received[0] ?? {}).sort()).toEqual(['kind', 'sections']);
+    expect(Object.keys(received[0] ?? {}).sort()).toEqual([
+      'itemId',
+      'kind',
+      'provenance',
+      'runId',
+      'sections',
+      'seq',
+    ]);
     expect('screenName' in (received[0] ?? {})).toBe(false);
     expect(Object.keys(received[1] ?? {}).sort()).toEqual([
+      'itemId',
       'kind',
+      'provenance',
+      'runId',
       'sectionId',
+      'seq',
     ]);
     expect('ordinal' in (received[1] ?? {})).toBe(false);
   });
@@ -427,10 +510,8 @@ describe('draft gateway', () => {
   });
 
   it('warns with the parse error when a known event kind arrives misshapen', async () => {
-    // `contract.ts` is a hand-maintained second opinion about the server's wire format, and this
-    // branch is the only place a drift between them shows up. The `ZodError` is the whole
-    // description of what moved; without it the duplication breaks silently rather than merely at
-    // runtime.
+    // The `ZodError` is the whole description of which field violated the shared projection
+    // contract. Without it the protocol failure would surface only as an unexplained failed draft.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { transport } = stubTransport(async function* () {
       yield { kind: 'section-complete' };
@@ -477,13 +558,21 @@ describe('draft gateway', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('skips an event kind it has never heard of', async () => {
+  it('preserves unknown event sequence identity while hiding its payload', async () => {
     // Client and server ship independently, so an additive server change must not regress a client
     // that is already loaded: the unknown event is passed over and the run reaches its candidate.
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
-      yield CANDIDATE_REVISION_ON_THE_WIRE;
-      yield { kind: 'section-started', sectionId: 's1', ordinal: 0 };
+      yield { ...CANDIDATE_REVISION_ON_THE_WIRE, seq: 2 };
+      yield {
+        kind: 'section-started',
+        runId: 'run-1',
+        seq: 3,
+        itemId: 'run-1:section:s1',
+        provenance: 'host',
+        sectionId: 's1',
+        ordinal: 0,
+      };
       yield CANDIDATE_READY_ON_THE_WIRE;
     });
 
@@ -498,18 +587,27 @@ describe('draft gateway', () => {
     expect(received.map((event) => event.kind)).toEqual([
       'planned',
       'candidate-revision',
+      'unsupported',
       'candidate-ready',
     ]);
   });
 });
 
-describe('draft view event schema', () => {
+describe('frontier draft projection consumer contract', () => {
   it('strips a server field the client view does not carry', () => {
     // The gateway rebuilds each event member by member, which would drop `screenName` even if the
     // schema kept it — so the strip needs a test of its own or it is only ever tested by proxy.
-    const parsed = DraftViewEventSchema.parse(PLANNED_ON_THE_WIRE);
+    const parsed =
+      FrontierDraftProjectionEventSchema.parse(PLANNED_ON_THE_WIRE);
 
-    expect(Object.keys(parsed).sort()).toEqual(['kind', 'sections']);
+    expect(Object.keys(parsed).sort()).toEqual([
+      'itemId',
+      'kind',
+      'provenance',
+      'runId',
+      'sections',
+      'seq',
+    ]);
     expect('screenName' in parsed).toBe(false);
   });
 
@@ -521,12 +619,18 @@ describe('draft view event schema', () => {
     const { snapshot: _dropped, ...withoutSnapshot } =
       CANDIDATE_REVISION_ON_THE_WIRE;
 
-    expect(DraftViewEventSchema.safeParse(withNullSnapshot).success).toBe(true);
-    expect(DraftViewEventSchema.safeParse(withoutSnapshot).success).toBe(false);
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(withNullSnapshot).success,
+    ).toBe(true);
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(withoutSnapshot).success,
+    ).toBe(false);
   });
 
   it('strips a server-only field from a candidate revision', () => {
-    const parsed = DraftViewEventSchema.parse(CANDIDATE_REVISION_ON_THE_WIRE);
+    const parsed = FrontierDraftProjectionEventSchema.parse(
+      CANDIDATE_REVISION_ON_THE_WIRE,
+    );
 
     expect('serverOnlyTraceId' in parsed).toBe(false);
   });
@@ -537,12 +641,13 @@ describe('draft view event schema', () => {
     const { revisionDigest: _readyDigest, ...readyWithoutDigest } =
       CANDIDATE_READY_ON_THE_WIRE;
 
-    expect(DraftViewEventSchema.safeParse(revisionWithoutDigest).success).toBe(
-      false,
-    );
-    expect(DraftViewEventSchema.safeParse(readyWithoutDigest).success).toBe(
-      false,
-    );
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(revisionWithoutDigest)
+        .success,
+    ).toBe(false);
+    expect(
+      FrontierDraftProjectionEventSchema.safeParse(readyWithoutDigest).success,
+    ).toBe(false);
   });
 
   it('accepts every positive revision with a smaller or null base revision', () => {
@@ -556,7 +661,7 @@ describe('draft view event schema', () => {
 
     fc.assert(
       fc.property(validLineage, ({ revision, baseRevision }) => {
-        const parsed = DraftViewEventSchema.parse({
+        const parsed = FrontierDraftProjectionEventSchema.parse({
           ...CANDIDATE_REVISION_ON_THE_WIRE,
           revision,
           baseRevision,
@@ -579,7 +684,7 @@ describe('draft view event schema', () => {
     fc.assert(
       fc.property(invalidLineage, ({ revision, baseRevision }) => {
         expect(
-          DraftViewEventSchema.safeParse({
+          FrontierDraftProjectionEventSchema.safeParse({
             ...CANDIDATE_REVISION_ON_THE_WIRE,
             revision,
             baseRevision,

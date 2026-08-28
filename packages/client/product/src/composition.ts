@@ -4,6 +4,17 @@ import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from './features/workspace-preview/generation/types';
+import type { ConversationService } from './features/conversations/service';
+import type {
+  ProductMutationOptions,
+  ProductQueryOptions,
+} from './shared/types/productDataOptions';
+
+export type { ConversationService } from './features/conversations/service';
+export type {
+  ProductMutationOptions,
+  ProductQueryOptions,
+} from './shared/types/productDataOptions';
 
 export type ProductScreen<Props> =
   | ComponentType<Props>
@@ -11,23 +22,11 @@ export type ProductScreen<Props> =
 
 export interface EditorScreenProps {
   workspaceId: string;
+  conversationId?: string;
 }
 
 export interface ProductScreens {
   editor?: ProductScreen<EditorScreenProps>;
-}
-
-/** Data-layer policy a host injects; identical for every product service. */
-export interface ProductQueryOptions {
-  networkMode: 'online' | 'always' | 'offlineFirst';
-  staleTime: number;
-  refetchOnWindowFocus: boolean;
-  retry: boolean | number;
-}
-
-export interface ProductMutationOptions {
-  networkMode: 'online' | 'always' | 'offlineFirst';
-  retry: boolean | number;
 }
 
 export interface WorkspaceCatalogService {
@@ -50,6 +49,7 @@ export interface WorkspacePreviewService {
 export interface ProductServices {
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
+  conversations: ConversationService;
 }
 
 /**

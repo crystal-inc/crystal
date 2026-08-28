@@ -1,15 +1,21 @@
 import { useState } from 'react';
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import {
+  conversationToAiTask,
+  type Conversation,
+} from '@/features/conversations';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
 import type { LiveDraftStateV1 } from '@/features/live-draft';
+import { renderWithDoc } from '../../_test-utils';
 import {
-  emitLocalFileDrag,
-  pickLocalFiles,
-  resetLocalFileDrag,
-} from '../../_setup/clientHost';
+  agentNode,
+  runningAgentRun,
+  terminalAgentRun,
+  transcriptItemIds,
+} from './_agentRunFixtures';
 
 const INITIAL_TASK: AiTask = {
   id: 'task-1',
@@ -18,15 +24,15 @@ const INITIAL_TASK: AiTask = {
   messages: [
     {
       id: 'message-user',
+      turnId: 'turn-initial',
       role: 'user',
       content: 'Make the toolbar tighter',
-      attachments: [],
     },
     {
       id: 'message-assistant',
+      turnId: 'turn-initial',
       role: 'assistant',
       content: 'I adjusted the spacing.',
-      attachments: [],
     },
   ],
 };
@@ -37,6 +43,40 @@ const AVAILABLE_MODELS = [
   { id: 'gpt-5.6-terra', displayName: 'GPT-5.6 Terra' },
 ] as const;
 
+function reopenedTask(input: {
+  status: 'pending' | 'failed' | 'interrupted' | 'unknown';
+  error?: string;
+  lifecycle?: Conversation['lifecycle'];
+}): AiTask {
+  return conversationToAiTask({
+    version: 1,
+    id: 'reopened-chat',
+    workspaceId: 'workspace-1',
+    title: 'Reopened chat',
+    selectedModel: 'claude-sonnet',
+    createdAt: 1,
+    lastActivityAt: 2,
+    lifecycle: input.lifecycle ?? 'active',
+    continuationReference: 'opaque-reference',
+    turns: [
+      {
+        id: 'turn-1',
+        status: input.status,
+        createdAt: 2,
+        entries: [
+          {
+            kind: 'user-message',
+            id: 'message-1',
+            createdAt: 2,
+            text: 'Persisted prompt',
+          },
+        ],
+        ...(input.error ? { error: input.error } : {}),
+      },
+    ],
+  });
+}
+
 function Harness({
   draft,
   initialTask = INITIAL_TASK,
@@ -45,6 +85,21 @@ function Harness({
   initialTask?: AiTask;
 }> = {}) {
   const [task, setTask] = useState<AiTask>(initialTask);
+  const recordPrompt = (content: string) => {
+    setTask((current) => ({
+      ...current,
+      messages: [
+        ...current.messages,
+        {
+          id: `message-${current.messages.length + 1}`,
+          turnId: `turn-${current.messages.length + 1}`,
+          role: 'user',
+          content,
+        },
+      ],
+    }));
+    return true;
+  };
 
   return (
     <AiChatSpace
@@ -54,21 +109,37 @@ function Harness({
       onSelectModel={(selectedModel) =>
         setTask((current) => ({ ...current, selectedModel }))
       }
-      onRecordPrompt={(content) =>
-        setTask((current) => ({
-          ...current,
-          messages: [
-            ...current.messages,
-            {
-              id: `message-${current.messages.length + 1}`,
-              role: 'user',
-              content,
-              attachments: [],
-            },
-          ],
-        }))
-      }
+      onSendMessage={recordPrompt}
     />
+  );
+}
+
+function PresentationHarness({
+  agentRun,
+  draft,
+}: Readonly<{
+  agentRun: NonNullable<React.ComponentProps<typeof AiChatSpace>['agentRun']>;
+  draft: NonNullable<React.ComponentProps<typeof AiChatSpace>['draft']>;
+}>) {
+  const [showChat, setShowChat] = useState(true);
+  return (
+    <>
+      <button type='button' onClick={() => setShowChat((current) => !current)}>
+        {showChat ? 'Show Tokens' : 'Show AI chat'}
+      </button>
+      {showChat ? (
+        <AiChatSpace
+          task={{ ...INITIAL_TASK, messages: [] }}
+          availableModels={AVAILABLE_MODELS}
+          onSelectModel={vi.fn()}
+          onSendMessage={vi.fn()}
+          agentRun={agentRun}
+          draft={draft}
+        />
+      ) : (
+        <section aria-label='Tokens'>Tokens</section>
+      )}
+    </>
   );
 }
 
@@ -85,41 +156,20 @@ function HeaderHarness() {
   );
 }
 
-function setConversationPanelBounds(panel: HTMLElement): void {
-  vi.spyOn(panel, 'getBoundingClientRect').mockReturnValue({
-    x: 10,
-    y: 20,
-    left: 10,
-    top: 20,
-    right: 210,
-    bottom: 320,
-    width: 200,
-    height: 300,
-    toJSON: () => ({}),
-  } as DOMRect);
-}
-
-afterEach(() => {
-  cleanup();
-  resetLocalFileDrag();
-  pickLocalFiles.mockReset();
-  pickLocalFiles.mockResolvedValue([]);
-});
+afterEach(cleanup);
 
 describe('AiChatSpace', () => {
-  it('records the prompt and starts exactly one Frontier draft', async () => {
+  it('delegates only to the durable conversation owner when draft UI is present', async () => {
     const user = userEvent.setup();
-    const start = vi.fn(() => true);
-    const onRecordPrompt = vi.fn();
-    render(
+    const onSendMessage = vi.fn(() => true);
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
+        onSendMessage={onSendMessage}
         draft={{
           state: { kind: 'idle' },
-          start,
           finish: () => undefined,
           cancel: () => undefined,
         }}
@@ -132,30 +182,21 @@ describe('AiChatSpace', () => {
     );
     await user.click(screen.getByRole('button', { name: /send/i }));
 
-    expect(onRecordPrompt).toHaveBeenCalledOnce();
-    expect(onRecordPrompt).toHaveBeenCalledWith('A pricing page', []);
-    expect(start).toHaveBeenCalledOnce();
-    expect(start).toHaveBeenCalledWith('A pricing page', 'claude-sonnet');
+    expect(onSendMessage).toHaveBeenCalledOnce();
+    expect(onSendMessage).toHaveBeenCalledWith('A pricing page');
   });
 
-  it('runs the local /ai-flow command without starting a Frontier draft', async () => {
+  it('deduplicates durable and native prompt projections while rendering progressive lanes', async () => {
     const user = userEvent.setup();
-    const startDraft = vi.fn(() => true);
-    const startDemo = vi.fn((onAccepted: () => void) => {
-      onAccepted();
-      return true;
-    });
-    const onRecordPrompt = vi.fn();
-    render(
+    const onSendMessage = vi.fn(() => true);
+    const view = await renderWithDoc(
       <AiChatSpace
-        task={INITIAL_TASK}
+        task={{ ...INITIAL_TASK, messages: [] }}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
-        demo={{ running: false, start: startDemo, cancel: vi.fn() }}
+        onSendMessage={onSendMessage}
         draft={{
           state: { kind: 'idle' },
-          start: startDraft,
           finish: vi.fn(),
           cancel: vi.fn(),
         }}
@@ -164,65 +205,275 @@ describe('AiChatSpace', () => {
 
     await user.type(
       screen.getByRole('textbox', { name: 'Ask AI' }),
-      '/ai-flow{Enter}',
+      'One durable canvas prompt',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSendMessage).toHaveBeenCalledOnce();
+    expect(onSendMessage).toHaveBeenCalledWith('One durable canvas prompt');
+
+    view.rerender(
+      <AiChatSpace
+        task={{
+          ...INITIAL_TASK,
+          messages: [
+            {
+              id: 'durable-canvas-prompt',
+              turnId: 'turn-integrated',
+              role: 'user',
+              content: 'One durable canvas prompt',
+            },
+          ],
+        }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={onSendMessage}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-integrated',
+              rootNodeId: 'root-integrated',
+              diagnostics: [],
+              nodes: {
+                'root-integrated': {
+                  id: 'root-integrated',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [
+                    {
+                      kind: 'message',
+                      id: 'native-prompt-echo',
+                      role: 'user',
+                      content: 'One durable canvas prompt',
+                    },
+                    {
+                      kind: 'message',
+                      id: 'native-root-delta',
+                      role: 'assistant',
+                      content: 'I delegated the canvas work.',
+                    },
+                    {
+                      kind: 'delegation',
+                      id: 'native-delegation',
+                      childNodeIds: ['canvas-child'],
+                      label: 'Delegated work',
+                      status: 'in-progress',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'native-prompt-echo': 'turn-integrated',
+                    'native-root-delta': 'turn-integrated',
+                    'native-delegation': 'turn-integrated',
+                  },
+                },
+                'canvas-child': {
+                  id: 'canvas-child',
+                  parentId: 'root-integrated',
+                  label: 'Canvas child',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: true },
+                  transcript: [],
+                  transcriptTurnIdByItemId: {},
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
+        draft={{
+          state: {
+            kind: 'drafting',
+            slots: [
+              { sectionId: 'hero', intent: 'Hero', complete: true },
+              { sectionId: 'pricing', intent: 'Pricing', complete: false },
+            ],
+            timeline: [
+              {
+                itemId: 'draft-message',
+                seq: 1,
+                kind: 'message',
+                provenance: 'model',
+                status: 'active',
+                text: 'Building the next canvas revision',
+              },
+              {
+                itemId: 'draft-activity',
+                seq: 2,
+                kind: 'activity',
+                provenance: 'host',
+                status: 'active',
+                text: 'Validating the draft',
+              },
+            ],
+          },
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
     );
 
-    expect(startDemo).toHaveBeenCalledOnce();
-    expect(startDraft).not.toHaveBeenCalled();
-    expect(onRecordPrompt).toHaveBeenCalledWith('/ai-flow', []);
+    const transcript = screen.getByRole('log', { name: 'Conversation' });
+    expect(
+      within(transcript).getAllByText('One durable canvas prompt'),
+    ).toHaveLength(1);
+    expect(
+      within(transcript).getByText('I delegated the canvas work.'),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Open Canvas child' }),
+    ).toBeTruthy();
+    expect(screen.getByText('Building the next canvas revision')).toBeTruthy();
+    expect(screen.getByText(/Validating the draft/)).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Planned sections' })).toBeTruthy();
   });
 
-  it('keeps a duplicate /ai-flow command intact when the runtime rejects a stale-looking active run', async () => {
+  it('submits a text-chat prompt through the same durable owner', async () => {
     const user = userEvent.setup();
-    const startDemo = vi.fn((_onAccepted: () => void) => false);
-    const onRecordPrompt = vi.fn();
-    const requestFrame = vi
-      .spyOn(window, 'requestAnimationFrame')
-      .mockImplementation(() => 1);
-    render(
+    const onSendMessage = vi.fn(() => true);
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
-        demo={{ running: false, start: startDemo, cancel: vi.fn() }}
+        onSendMessage={onSendMessage}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Continue the discussion',
+    );
+    await user.click(screen.getByRole('button', { name: /send/i }));
+
+    expect(onSendMessage).toHaveBeenCalledOnce();
+    expect(onSendMessage).toHaveBeenCalledWith('Continue the discussion');
+  });
+
+  it('unlocks active root input before the accepted turn is terminal', async () => {
+    const user = userEvent.setup();
+    let failInitialSubmission!: (error: Error) => void;
+    const initialSubmissionPending = new Promise<boolean>((_resolve, reject) => {
+      failInitialSubmission = reject;
+    });
+    let finishActiveSubmission!: () => void;
+    const activeSubmissionPending = new Promise<boolean>((resolve) => {
+      finishActiveSubmission = () => resolve(true);
+    });
+    const onSendMessage = vi
+      .fn()
+      .mockImplementationOnce(() => initialSubmissionPending)
+      .mockImplementationOnce(() => activeSubmissionPending);
+    const view = await renderWithDoc(
+      <AiChatSpace
+        task={INITIAL_TASK}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={onSendMessage}
       />,
     );
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
       name: 'Ask AI',
     });
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
 
-    await user.type(input, '/ai-flow{Enter}');
+    await user.type(input, 'Start one active turn');
+    await user.click(send);
 
-    expect(startDemo).toHaveBeenCalledOnce();
-    expect(onRecordPrompt).not.toHaveBeenCalled();
-    expect(input.value).toBe('/ai-flow');
-    expect(requestFrame).not.toHaveBeenCalled();
+    expect(onSendMessage).toHaveBeenCalledOnce();
+    expect(input.disabled).toBe(true);
+    expect(send.disabled).toBe(true);
+
+    view.rerender(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, conversationCanSubmit: false }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={onSendMessage}
+        agentRun={runningAgentRun('root-steerable', {
+          'root-steerable': agentNode({
+            id: 'root-steerable',
+            parentId: null,
+            label: 'Root',
+            directInput: true,
+          }),
+        })}
+      />,
+    );
+
+    expect(input.disabled).toBe(false);
+    expect(send.disabled).toBe(true);
+    await user.type(input, 'Steer the active root');
+    expect(send.disabled).toBe(false);
+    await user.click(send);
+    expect(onSendMessage).toHaveBeenCalledTimes(2);
+    expect(onSendMessage).toHaveBeenLastCalledWith('Steer the active root');
+    expect(input.disabled).toBe(true);
+    expect(send.disabled).toBe(true);
+
+    failInitialSubmission(new Error('Stale initial persistence failure'));
+    await initialSubmissionPending.catch(() => undefined);
+    await Promise.resolve();
+    expect(screen.queryByText('Stale initial persistence failure')).toBeNull();
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(true);
+
+    finishActiveSubmission();
+    await waitFor(() => expect(input.disabled).toBe(false));
   });
 
-  it('does not record, clear, scroll, or start a second gateway run when start refuses an active run', async () => {
+  it('sends another message to an active root that advertises direct input', async () => {
     const user = userEvent.setup();
-    const gatewayRun = vi.fn((_prompt: string) => undefined);
-    gatewayRun('already running');
-    const start = vi.fn((_prompt: string, _model: string) => false);
-    const onRecordPrompt = vi.fn();
-    const requestFrame = vi
-      .spyOn(window, 'requestAnimationFrame')
-      .mockImplementation(() => 1);
-    render(
+    const sendMessage = vi.fn(() => true);
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, conversationCanSubmit: false }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={sendMessage}
+        agentRun={runningAgentRun('root-steerable', {
+          'root-steerable': agentNode({
+            id: 'root-steerable',
+            parentId: null,
+            label: 'Root',
+            directInput: true,
+          }),
+        })}
+      />,
+    );
+
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+    expect(input.disabled).toBe(false);
+    expect(send.disabled).toBe(true);
+
+    await user.type(input, 'First fix the tests');
+    expect(send.disabled).toBe(false);
+    await user.click(send);
+
+    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(sendMessage).toHaveBeenCalledWith('First fix the tests');
+  });
+
+  it('still records the durable prompt while another draft is active', async () => {
+    const user = userEvent.setup();
+    const onSendMessage = vi.fn(() => true);
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
+        onSendMessage={onSendMessage}
         draft={{
-          // The run is authoritative even if React has not painted its latest state yet.
-          state: { kind: 'idle' },
-          start: (prompt, model) => {
-            const accepted = start(prompt, model);
-            if (accepted) gatewayRun(prompt);
-            return accepted;
-          },
+          state: { kind: 'drafting', slots: [], timeline: [] },
           finish: () => undefined,
           cancel: () => undefined,
         }}
@@ -232,37 +483,33 @@ describe('AiChatSpace', () => {
       name: 'Ask AI',
     });
 
-    await user.type(input, 'A second request');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+    await user.type(input, 'Record this request');
+    expect(send.disabled).toBe(false);
+    await user.click(send);
 
-    expect(start).toHaveBeenCalledOnce();
-    expect(gatewayRun).toHaveBeenCalledOnce();
-    expect(onRecordPrompt).not.toHaveBeenCalled();
-    expect(input.value).toBe('A second request');
-    expect(requestFrame).not.toHaveBeenCalled();
+    expect(onSendMessage).toHaveBeenCalledWith('Record this request');
+    expect(input.value).toBe('');
+    expect(input.disabled).toBe(false);
   });
 
-  it('keeps the drafting composer ready for the next prompt and cancels from its Stop control', async () => {
+  it('reports the planned sections and lets a running draft be cancelled', async () => {
     const user = userEvent.setup();
     const cancel = vi.fn();
-    const start = vi.fn(() => false);
-    const onRecordPrompt = vi.fn();
     const drafting: LiveDraftStateV1 = {
       kind: 'drafting',
       slots: [
         { sectionId: 's1', intent: 'Hero', complete: true },
         { sectionId: 's2', intent: 'Pricing table', complete: false },
       ],
+      timeline: [],
     };
-    render(
-      <AiChatSpace
-        task={INITIAL_TASK}
-        availableModels={AVAILABLE_MODELS}
-        onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
+    await renderWithDoc(
+      <Harness
         draft={{
           state: drafting,
-          start,
           finish: vi.fn(),
           cancel,
         }}
@@ -276,272 +523,19 @@ describe('AiChatSpace', () => {
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .disabled,
     ).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
-
-    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
-      name: 'Ask AI',
-    });
-    await user.type(input, 'A next prompt{Enter}');
-
-    expect(start).not.toHaveBeenCalled();
-    expect(onRecordPrompt).not.toHaveBeenCalled();
-    expect(input.value).toBe('A next prompt');
-
-    await user.click(screen.getByRole('button', { name: 'Stop generation' }));
-    expect(cancel).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('button', { name: 'Cancel draft' })).toBeNull();
-  });
-
-  it('records selected local references with an accepted prompt without sending paths to the draft', async () => {
-    const user = userEvent.setup();
-    const start = vi.fn(() => true);
-    const onRecordPrompt = vi.fn();
-    pickLocalFiles.mockResolvedValue([
-      {
-        path: '/tmp/hero.png',
-        name: 'hero.png',
-        previewUrl: 'asset://hero',
-      },
-      {
-        path: '/tmp/hero.png',
-        name: 'duplicate-hero.png',
-        previewUrl: 'asset://duplicate-hero',
-      },
-      { path: '/tmp/brief.md', name: 'brief.md' },
-    ]);
-    render(
-      <AiChatSpace
-        task={INITIAL_TASK}
-        availableModels={AVAILABLE_MODELS}
-        onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
-        draft={{
-          state: { kind: 'idle' },
-          start,
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
-
-    expect(
-      screen.getByRole<HTMLImageElement>('img', { name: 'hero.png' }).src,
-    ).toBe('asset://hero');
-    expect(screen.getByText('brief.md')).toBeTruthy();
-    expect(
-      screen.queryByRole('img', { name: 'duplicate-hero.png' }),
-    ).toBeNull();
-
-    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
-      name: 'Ask AI',
-    });
-    await user.type(input, 'Use these references');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-
-    expect(onRecordPrompt).toHaveBeenCalledWith('Use these references', [
-      expect.objectContaining({ path: '/tmp/hero.png', kind: 'image' }),
-      expect.objectContaining({ path: '/tmp/brief.md', kind: 'file' }),
-    ]);
-    expect(start).toHaveBeenCalledWith('Use these references', 'claude-sonnet');
-    expect(start).not.toHaveBeenCalledWith(expect.stringContaining('/tmp/'));
-    expect(input.value).toBe('');
-    expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
-    expect(screen.queryByText('brief.md')).toBeNull();
-  });
-
-  it('shows the drop affordance only while files are over the conversation panel', () => {
-    render(<Harness />);
-    const panel = screen.getByRole('region', { name: 'AI conversation' });
-    setConversationPanelBounds(panel);
-
-    act(() => {
-      emitLocalFileDrag({
-        type: 'enter',
-        position: { x: 40, y: 60 },
-      });
-    });
-    const dropAffordance = screen.getByRole('status', {
-      name: 'Drop files to attach',
-    });
-    expect(dropAffordance.classList.contains('border-[var(--app-ink)]')).toBe(
-      true,
-    );
-    expect(
-      dropAffordance.classList.contains('bg-[var(--app-surface-bg)]'),
-    ).toBe(true);
-    expect(dropAffordance.classList.contains('border-[var(--selection)]')).toBe(
-      false,
-    );
-    const dropLabel = within(dropAffordance).getByText('Drop files to attach');
-    expect(dropLabel.classList.contains('bg-app-inverted')).toBe(true);
-    expect(dropLabel.classList.contains('text-app-inverted-foreground')).toBe(
-      true,
-    );
-
-    act(() => {
-      emitLocalFileDrag({
-        type: 'over',
-        position: { x: 240, y: 60 },
-      });
-    });
-    expect(
-      screen.queryByRole('status', { name: 'Drop files to attach' }),
-    ).toBeNull();
-  });
-
-  it('adds images and files dropped anywhere inside the conversation panel', () => {
-    render(<Harness />);
-    const panel = screen.getByRole('region', { name: 'AI conversation' });
-    setConversationPanelBounds(panel);
-
-    act(() => {
-      emitLocalFileDrag({
-        type: 'drop',
-        position: { x: 240, y: 60 },
-        files: [
-          {
-            path: '/tmp/outside.png',
-            name: 'outside.png',
-            previewUrl: 'asset://outside',
-          },
-        ],
-      });
-    });
-    expect(screen.queryByRole('img', { name: 'outside.png' })).toBeNull();
-
-    act(() => {
-      emitLocalFileDrag({
-        type: 'drop',
-        position: { x: 40, y: 300 },
-        files: [
-          {
-            path: '/tmp/hero.png',
-            name: 'hero.png',
-            previewUrl: 'asset://hero',
-          },
-          { path: '/tmp/brief.md', name: 'brief.md' },
-          { path: '/tmp/hero.png', name: 'hero-copy.png' },
-        ],
-      });
-    });
-
-    expect(
-      screen.getByRole<HTMLImageElement>('img', { name: 'hero.png' }).src,
-    ).toBe('asset://hero');
-    expect(screen.getByText('brief.md')).toBeTruthy();
-    expect(screen.queryByText('hero-copy.png')).toBeNull();
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
-    ).toBe(false);
-  });
+    ).toBe(true);
 
-  it('records and clears an image-only message', async () => {
-    const user = userEvent.setup();
-    const start = vi.fn(() => true);
-    const onRecordPrompt = vi.fn();
-    pickLocalFiles.mockResolvedValue([
-      {
-        path: '/tmp/hero.png',
-        name: 'hero.png',
-        previewUrl: 'asset://hero',
-      },
-    ]);
-    render(
-      <AiChatSpace
-        task={INITIAL_TASK}
-        availableModels={AVAILABLE_MODELS}
-        onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
-        draft={{
-          state: { kind: 'idle' },
-          start,
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
-    const send = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'Send',
-    });
-    expect(send.disabled).toBe(false);
-
-    await user.click(send);
-
-    expect(start).toHaveBeenCalledWith('', 'claude-sonnet');
-    expect(onRecordPrompt).toHaveBeenCalledWith('', [
-      expect.objectContaining({ path: '/tmp/hero.png', kind: 'image' }),
-    ]);
-    expect(screen.queryByRole('img', { name: 'hero.png' })).toBeNull();
-  });
-
-  it('keeps the prompt and references when starting a draft is refused', async () => {
-    const user = userEvent.setup();
-    const onRecordPrompt = vi.fn();
-    pickLocalFiles.mockResolvedValue([
-      { path: '/tmp/brief.md', name: 'brief.md' },
-    ]);
-    render(
-      <AiChatSpace
-        task={INITIAL_TASK}
-        availableModels={AVAILABLE_MODELS}
-        onSelectModel={vi.fn()}
-        onRecordPrompt={onRecordPrompt}
-        draft={{
-          state: { kind: 'idle' },
-          start: () => false,
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
-      />,
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
-    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
-      name: 'Ask AI',
-    });
-    await user.type(input, 'Retry this prompt');
-    await user.click(screen.getByRole('button', { name: 'Send' }));
-
-    expect(onRecordPrompt).not.toHaveBeenCalled();
-    expect(input.value).toBe('Retry this prompt');
-    expect(screen.getByText('brief.md')).toBeTruthy();
-  });
-
-  it('keeps the existing prompt and references when the native picker rejects', async () => {
-    const user = userEvent.setup();
-    const unhandled = vi.fn();
-    window.addEventListener('unhandledrejection', unhandled);
-    pickLocalFiles.mockResolvedValueOnce([
-      { path: '/tmp/brief.md', name: 'brief.md' },
-    ]);
-    pickLocalFiles.mockRejectedValueOnce(new Error('Native picker closed'));
-    render(<Harness />);
-
-    try {
-      await user.click(screen.getByRole('button', { name: 'Add attachments' }));
-      const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
-        name: 'Ask AI',
-      });
-      await user.type(input, 'Keep this prompt');
-      await user.click(screen.getByRole('button', { name: 'Add attachments' }));
-
-      await new Promise<void>((resolve) => queueMicrotask(resolve));
-
-      expect(unhandled).not.toHaveBeenCalled();
-      expect(input.value).toBe('Keep this prompt');
-      expect(screen.getByText('brief.md')).toBeTruthy();
-    } finally {
-      window.removeEventListener('unhandledrejection', unhandled);
-    }
+    await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it('offers only available models and changes the selection before work begins', async () => {
     const user = userEvent.setup();
-    render(<Harness initialTask={{ ...INITIAL_TASK, messages: [] }} />);
+    await renderWithDoc(
+      <Harness initialTask={{ ...INITIAL_TASK, messages: [] }} />,
+    );
 
     const modelSelect = screen.getByRole('combobox', { name: 'AI model' });
     expect(modelSelect.textContent).toContain('Claude Sonnet');
@@ -554,8 +548,8 @@ describe('AiChatSpace', () => {
     expect(modelSelect.textContent).toContain('GPT-5.6 Terra');
   });
 
-  it('locks model selection after a message exists', () => {
-    render(<Harness />);
+  it('locks model selection after a message exists', async () => {
+    await renderWithDoc(<Harness />);
 
     expect(
       screen
@@ -564,13 +558,158 @@ describe('AiChatSpace', () => {
     ).toBe('true');
   });
 
-  it('retains the selected model when the draft reports a provider failure', () => {
-    render(
+  it('keeps a reopened nonterminal turn uncertain and disables another send', async () => {
+    await renderWithDoc(
+      <Harness initialTask={reopenedTask({ status: 'pending' })} />,
+    );
+
+    expect(screen.getByRole('status').textContent).toBe(
+      'Crystal could not confirm how this turn ended',
+    );
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(true);
+  });
+
+  it.each([
+    {
+      name: 'failed',
+      task: reopenedTask({
+        status: 'failed',
+        error: 'The agent could not complete this turn',
+      }),
+      message: 'The agent could not complete this turn',
+      disabled: false,
+    },
+    {
+      name: 'interrupted',
+      task: reopenedTask({
+        status: 'interrupted',
+        error: 'The agent turn was interrupted',
+      }),
+      message: 'The agent turn was interrupted',
+      disabled: false,
+    },
+    {
+      name: 'unknown',
+      task: reopenedTask({
+        status: 'unknown',
+        error: 'Crystal could not confirm how this turn ended',
+      }),
+      message: 'Crystal could not confirm how this turn ended',
+      disabled: true,
+    },
+    {
+      name: 'continuation unavailable',
+      task: reopenedTask({
+        status: 'failed',
+        lifecycle: 'unavailable',
+        error: 'The native conversation is unavailable',
+      }),
+      message: 'The native conversation is unavailable',
+      disabled: true,
+    },
+  ])(
+    'restores a $name turn without changing its retry truth',
+    async ({ task, message, disabled }) => {
+      await renderWithDoc(<Harness initialTask={task} />);
+
+      expect(screen.getByRole('alert').textContent).toBe(message);
+      expect(
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+          .disabled,
+      ).toBe(disabled);
+    },
+  );
+
+  it.each([
+    {
+      status: 'failed' as const,
+      message: 'The agent could not complete this turn',
+    },
+    {
+      status: 'interrupted' as const,
+      message: 'The agent turn was interrupted',
+    },
+  ])(
+    'keeps an earlier $status turn visible after a later successful turn',
+    async ({ status, message }) => {
+      const task = conversationToAiTask({
+        version: 1,
+        id: 'reopened-chat',
+        workspaceId: 'workspace-1',
+        title: 'Reopened chat',
+        selectedModel: 'claude-sonnet',
+        createdAt: 1,
+        lastActivityAt: 4,
+        lifecycle: 'active',
+        continuationReference: 'opaque-reference',
+        turns: [
+          {
+            id: 'turn-1',
+            status,
+            createdAt: 2,
+            entries: [
+              {
+                kind: 'user-message',
+                id: 'message-1',
+                createdAt: 2,
+                text: 'Persisted prompt',
+              },
+            ],
+            error: message,
+          },
+          {
+            id: 'turn-2',
+            status: 'completed',
+            createdAt: 3,
+            entries: [
+              {
+                kind: 'user-message',
+                id: 'message-2',
+                createdAt: 3,
+                text: 'Retry safely',
+              },
+              {
+                kind: 'assistant-message',
+                id: 'message-3',
+                createdAt: 4,
+                parts: [
+                  { kind: 'text', phase: 'final', text: 'Completed later' },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      await renderWithDoc(<Harness initialTask={task} />);
+
+      const transcript = screen.getByRole('log', { name: 'Conversation' });
+      const notice = within(transcript).getByRole('alert');
+      expect(notice.textContent).toBe(message);
+      expect(notice.previousElementSibling?.textContent).toBe(
+        'Persisted prompt',
+      );
+      expect(notice.nextElementSibling?.textContent).toBe('Retry safely');
+      expect(within(transcript).getByText('Completed later')).toBeTruthy();
+      expect(
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+          .disabled,
+      ).toBe(false);
+    },
+  );
+
+  it('retains the selected model when the draft reports a provider failure', async () => {
+    await renderWithDoc(
       <Harness
         initialTask={{ ...INITIAL_TASK, selectedModel: 'claude-opus' }}
         draft={{
           state: { kind: 'failed' },
-          start: () => true,
           finish: vi.fn(),
           cancel: vi.fn(),
         }}
@@ -602,13 +741,13 @@ describe('AiChatSpace', () => {
         revisionDigest: `sha256:${'1'.repeat(64)}`,
       },
       committing: false,
+      timeline: [],
     };
 
-    render(
+    await renderWithDoc(
       <Harness
         draft={{
           state: ready,
-          start: vi.fn(() => false),
           finish,
           cancel: vi.fn(),
         }}
@@ -618,13 +757,13 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .disabled,
-    ).toBe(true);
+    ).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Keep draft' }));
     expect(finish).toHaveBeenCalledOnce();
   });
 
-  it('is chat only when the build cannot run a draft', () => {
-    render(<Harness />);
+  it('is chat only when the build cannot run a draft', async () => {
+    await renderWithDoc(<Harness />);
 
     expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
@@ -634,41 +773,33 @@ describe('AiChatSpace', () => {
     { kind: 'idle' } as const,
     { kind: 'failed' } as const,
     { kind: 'kept', rootIds: ['root-1'] } as const,
-  ])(
-    'keeps the composer editable in $kind state and enables Send for text',
-    async (state) => {
-      const user = userEvent.setup();
-      render(
-        <Harness
-          draft={{
-            state,
-            start: () => true,
-            finish: vi.fn(),
-            cancel: vi.fn(),
-          }}
-        />,
-      );
+  ])('keeps submission enabled in $kind state', async (state) => {
+    const user = userEvent.setup();
+    await renderWithDoc(
+      <Harness
+        draft={{
+          state,
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
 
-      expect(
-        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
-          .disabled,
-      ).toBe(false);
-      const send = screen.getByRole<HTMLButtonElement>('button', {
-        name: 'Send',
-      });
-      expect(send.disabled).toBe(true);
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(false);
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Continue the conversation',
+    );
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
+    ).toBe(false);
+  });
 
-      await user.type(
-        screen.getByRole('textbox', { name: 'Ask AI' }),
-        'A real prompt',
-      );
-
-      expect(send.disabled).toBe(false);
-    },
-  );
-
-  it('presents the transcript without repeating titlebar task controls', () => {
-    render(<Harness />);
+  it('presents the transcript without repeating titlebar task controls', async () => {
+    await renderWithDoc(<Harness />);
 
     expect(screen.queryByRole('heading', { level: 2 })).toBeNull();
     expect(screen.queryByRole('button', { name: /Actions for/ })).toBeNull();
@@ -690,13 +821,9 @@ describe('AiChatSpace', () => {
         .closest('[data-message-role]')
         ?.getAttribute('data-message-role'),
     ).toBe('assistant');
-    const userBubble = userMessage.closest('[data-message-role]');
-    expect(userBubble?.classList.contains('ml-auto')).toBe(true);
-    expect(userBubble?.classList.contains('bg-[var(--panel-input-bg)]')).toBe(
-      true,
-    );
-    expect(userBubble?.classList.contains('bg-app-control-hover')).toBe(false);
-    expect(userBubble?.classList.contains('rounded-br-md')).toBe(false);
+    expect(
+      userMessage.closest('[data-message-role]')?.classList.contains('ml-auto'),
+    ).toBe(true);
     expect(
       assistantMessage
         .closest('[data-message-role]')
@@ -704,130 +831,788 @@ describe('AiChatSpace', () => {
     ).toBe(false);
   });
 
-  it('shows user attachment references without exposing their local paths', () => {
-    render(
+  it('overlays the native root transcript without hiding durable conversation messages', async () => {
+    await renderWithDoc(
       <AiChatSpace
-        task={{
-          ...INITIAL_TASK,
-          messages: [
-            {
-              id: 'message-with-attachments',
-              role: 'user',
-              content: 'Use these as the visual direction.',
-              attachments: [
-                {
-                  id: 'attachment-image',
-                  path: '/Users/test/Desktop/hero.png',
-                  name: 'hero.png',
-                  kind: 'image',
-                  previewUrl: 'asset://hero',
-                },
-                {
-                  id: 'attachment-file',
-                  path: '/Users/test/Documents/brief.md',
-                  name: 'brief.md',
-                  kind: 'file',
-                },
-              ],
-            },
-          ],
-        }}
+        task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-1',
+              rootNodeId: 'root-1',
+              diagnostics: [],
+              nodes: {
+                'root-1': {
+                  id: 'root-1',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [
+                    {
+                      kind: 'message',
+                      id: 'streamed-answer',
+                      role: 'assistant',
+                      content: 'I am working on the next turn.',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'streamed-answer': 'turn-next',
+                  },
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
       />,
     );
 
     const transcript = screen.getByRole('log', { name: 'Conversation' });
     expect(
-      within(transcript).getByRole<HTMLImageElement>('img', {
-        name: 'hero.png',
-      }).src,
-    ).toBe('asset://hero');
-    expect(within(transcript).getByText('brief.md')).toBeTruthy();
-    expect(
-      within(transcript).getByText('Use these as the visual direction.'),
+      within(transcript).getByText('Make the toolbar tighter'),
     ).toBeTruthy();
     expect(
-      within(transcript).queryByText('/Users/test/Desktop/hero.png'),
+      within(transcript).getByText('I adjusted the spacing.'),
+    ).toBeTruthy();
+    expect(
+      within(transcript).getByText('I am working on the next turn.'),
+    ).toBeTruthy();
+  });
+
+  it('keeps a pending root steer below the transcript that was already streamed', async () => {
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        pendingMessages={[
+          {
+            id: 'steer-pending',
+            role: 'user',
+            content: 'Use blue instead of black',
+          },
+        ]}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-1',
+              rootNodeId: 'root-1',
+              diagnostics: [],
+              nodes: {
+                'root-1': {
+                  id: 'root-1',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: true, targetedStop: true },
+                  transcript: [
+                    {
+                      kind: 'activity',
+                      id: 'reasoning-before-steer',
+                      label: 'Reasoning',
+                      status: 'in-progress',
+                    },
+                    {
+                      kind: 'message',
+                      id: 'answer-before-steer',
+                      role: 'assistant',
+                      content: 'I am preparing the first version.',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'reasoning-before-steer': 'turn-1',
+                    'answer-before-steer': 'turn-1',
+                  },
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(
+      transcriptItemIds(screen.getByRole('log', { name: 'Conversation' })),
+    ).toEqual([
+      'reasoning-before-steer',
+      'answer-before-steer',
+      'steer-pending',
+    ]);
+  });
+
+  it('replaces root with child semantic activity in the same stable transcript renderer', async () => {
+    const user = userEvent.setup();
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={runningAgentRun('root-semantic-parity', {
+          'root-semantic-parity': agentNode({
+            id: 'root-semantic-parity',
+            parentId: null,
+            label: 'Root agent',
+            transcript: [
+              {
+                kind: 'message',
+                id: 'root-message',
+                role: 'assistant',
+                content: 'Root is delegating the canvas work.',
+              },
+              {
+                kind: 'activity',
+                id: 'root-command',
+                label: 'Running root command',
+                status: 'completed',
+              },
+              {
+                kind: 'delegation',
+                id: 'root-delegation',
+                childNodeIds: ['codex-child', 'claude-child'],
+                label: 'Canvas implementation',
+                status: 'in-progress',
+              },
+            ],
+          }),
+          'codex-child': agentNode({
+            id: 'codex-child',
+            parentId: 'root-semantic-parity',
+            label: 'Codex child',
+            transcript: [
+              {
+                kind: 'message',
+                id: 'codex-message',
+                role: 'assistant',
+                content: 'Codex is editing the canvas.',
+              },
+              {
+                kind: 'activity',
+                id: 'codex-command',
+                label: 'Running command',
+                status: 'completed',
+              },
+              {
+                kind: 'activity',
+                id: 'codex-search',
+                label: 'Searching the web',
+                status: 'completed',
+              },
+              {
+                kind: 'activity',
+                id: 'codex-tool',
+                label: 'Using canvas tool',
+                status: 'in-progress',
+              },
+              {
+                kind: 'activity',
+                id: 'codex-file-change',
+                label: 'Changing canvas file',
+                status: 'completed',
+              },
+            ],
+          }),
+          'claude-child': agentNode({
+            id: 'claude-child',
+            parentId: 'root-semantic-parity',
+            label: 'Claude child',
+            transcript: [
+              {
+                kind: 'message',
+                id: 'claude-message',
+                role: 'assistant',
+                content: 'Claude is editing the canvas.',
+              },
+              {
+                kind: 'activity',
+                id: 'claude-tool',
+                label: 'Using Claude canvas tool',
+                status: 'in-progress',
+              },
+            ],
+          }),
+        })}
+      />,
+    );
+
+    const transcript = screen.getByRole('log', { name: 'Conversation' });
+    expect(transcriptItemIds(transcript)).toEqual([
+      'root-message',
+      'root-command',
+      'root-delegation',
+    ]);
+
+    await user.click(
+      within(transcript).getByRole('button', { name: 'Open Codex child' }),
+    );
+
+    expect(screen.getByRole('log', { name: 'Conversation' })).toBe(transcript);
+    expect(
+      within(transcript).queryByText('Root is delegating the canvas work.'),
     ).toBeNull();
     expect(
-      within(transcript).queryByText('/Users/test/Documents/brief.md'),
+      within(transcript).getByText('Codex is editing the canvas.'),
+    ).toBeTruthy();
+    expect(within(transcript).getByText('Running command')).toBeTruthy();
+    expect(within(transcript).getByText('Searching the web')).toBeTruthy();
+    expect(within(transcript).getByText('Using canvas tool')).toBeTruthy();
+    expect(within(transcript).getByText('Changing canvas file')).toBeTruthy();
+    expect(transcriptItemIds(transcript)).toEqual([
+      'codex-message',
+      'codex-command',
+      'codex-search',
+      'codex-tool',
+      'codex-file-change',
+    ]);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Back to Root agent' }),
+    );
+
+    expect(
+      within(transcript).getByText('Root is delegating the canvas work.'),
+    ).toBeTruthy();
+    expect(
+      within(transcript).queryByText('Codex is editing the canvas.'),
+    ).toBeNull();
+
+    await user.click(
+      within(transcript).getByRole('button', { name: 'Open Claude child' }),
+    );
+    expect(screen.getByRole('log', { name: 'Conversation' })).toBe(transcript);
+    expect(
+      within(transcript).getByText('Claude is editing the canvas.'),
+    ).toBeTruthy();
+    expect(
+      within(transcript).getByText('Using Claude canvas tool'),
+    ).toBeTruthy();
+    expect(transcriptItemIds(transcript)).toEqual([
+      'claude-message',
+      'claude-tool',
+    ]);
+  });
+
+  it('navigates recursive children while listing only active direct children', async () => {
+    const user = userEvent.setup();
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={runningAgentRun('root', {
+          root: agentNode({
+            id: 'root',
+            parentId: null,
+            label: 'Root',
+            transcript: [
+              {
+                kind: 'delegation',
+                id: 'delegation-active-child',
+                childNodeIds: ['active-child'],
+                label: 'Active child work',
+                status: 'in-progress',
+              },
+              {
+                kind: 'delegation',
+                id: 'delegation-completed-child',
+                childNodeIds: ['completed-child'],
+                label: 'Completed child work',
+                status: 'completed',
+              },
+            ],
+          }),
+          'active-child': agentNode({
+            id: 'active-child',
+            parentId: 'root',
+            label: 'Active child',
+            transcript: [
+              {
+                kind: 'delegation',
+                id: 'delegation-grandchild',
+                childNodeIds: ['grandchild'],
+                label: 'Grandchild work',
+                status: 'in-progress',
+              },
+            ],
+          }),
+          'completed-child': agentNode({
+            id: 'completed-child',
+            parentId: 'root',
+            label: 'Completed child',
+            status: 'completed',
+            targetedStop: false,
+            transcript: [
+              {
+                kind: 'message',
+                id: 'completed-child-final',
+                role: 'assistant',
+                content: 'Completed child final',
+              },
+            ],
+          }),
+          grandchild: agentNode({
+            id: 'grandchild',
+            parentId: 'active-child',
+            label: 'Grandchild',
+            transcript: [
+              {
+                kind: 'message',
+                id: 'grandchild-progress',
+                role: 'assistant',
+                content: 'Grandchild progress',
+              },
+            ],
+          }),
+        })}
+      />,
+    );
+
+    const rootActiveAgents = screen.getByRole('list', {
+      name: 'Active agents',
+    });
+    expect(
+      within(rootActiveAgents).getByRole('button', {
+        name: 'Open active agent Active child',
+      }),
+    ).toBeTruthy();
+    expect(
+      within(rootActiveAgents).queryByRole('button', {
+        name: 'Open active agent Completed child',
+      }),
+    ).toBeNull();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Open Completed child' }),
+    );
+    expect(screen.getByText('Completed child final')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back to Root' }));
+
+    await user.click(screen.getByRole('button', { name: 'Open Active child' }));
+    const childActiveAgents = screen.getByRole('list', {
+      name: 'Active agents',
+    });
+    expect(
+      within(childActiveAgents).getByRole('button', {
+        name: 'Open active agent Grandchild',
+      }),
+    ).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Open Grandchild' }));
+    expect(screen.getByText('Grandchild progress')).toBeTruthy();
+    await user.click(
+      screen.getByRole('button', { name: 'Back to Active child' }),
+    );
+    expect(screen.getByText('Grandchild work')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Back to Root' }));
+    expect(screen.getByText('Active child work')).toBeTruthy();
+  });
+
+  it('preserves the exact root draft in child presentation without lifecycle callbacks', async () => {
+    const user = userEvent.setup();
+    const onSendMessage = vi.fn(() => true);
+    const stop = vi.fn();
+    const reset = vi.fn();
+    const cancelDraft = vi.fn();
+    const view = await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={onSendMessage}
+        agentRun={terminalAgentRun(
+          'root-draft-preservation',
+          {
+            'root-draft-preservation': agentNode({
+              id: 'root-draft-preservation',
+              parentId: null,
+              label: 'Root',
+              status: 'completed',
+              targetedStop: false,
+              transcript: [
+                {
+                  kind: 'delegation',
+                  id: 'delegation-draft-child',
+                  childNodeIds: ['draft-child'],
+                  label: 'Finished child work',
+                  status: 'completed',
+                },
+              ],
+            }),
+            'draft-child': agentNode({
+              id: 'draft-child',
+              parentId: 'root-draft-preservation',
+              label: 'Draft child',
+              status: 'completed',
+              targetedStop: false,
+              transcript: [
+                {
+                  kind: 'message',
+                  id: 'draft-child-final',
+                  role: 'assistant',
+                  content: 'Child finished without accepting user input.',
+                },
+              ],
+            }),
+          },
+          { reset, stop },
+        )}
+        draft={{
+          state: { kind: 'idle' },
+          finish: vi.fn(),
+          cancel: cancelDraft,
+        }}
+      />,
+    );
+
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+    const send = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Send',
+    });
+    const exactDraft = 'Keep this exact unsent root draft';
+    await user.type(input, exactDraft);
+
+    await user.click(screen.getByRole('button', { name: 'Open Draft child' }));
+    expect(input.value).toBe(exactDraft);
+    expect(input.disabled).toBe(true);
+    expect(send.disabled).toBe(true);
+    await user.click(send);
+    expect(onSendMessage).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Back to Root' }));
+    expect(input.value).toBe(exactDraft);
+    expect(input.disabled).toBe(false);
+    expect(send.disabled).toBe(false);
+    view.unmount();
+    expect(stop).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(cancelDraft).not.toHaveBeenCalled();
+  });
+
+  it('remounts continued presentation state without emitting lifecycle callbacks', async () => {
+    const user = userEvent.setup();
+    const stop = vi.fn();
+    const reset = vi.fn();
+    const cancelDraft = vi.fn();
+    const controls = { stop, reset };
+    const draft = {
+      state: { kind: 'idle' as const },
+      finish: vi.fn(),
+      cancel: cancelDraft,
+    };
+    const rootNode = (content: string) =>
+      agentNode({
+        id: 'root-presentation',
+        parentId: null,
+        label: 'Root',
+        transcript: [
+          {
+            kind: 'message',
+            id: 'presentation-message',
+            role: 'assistant',
+            content,
+          },
+        ],
+      });
+    const view = await renderWithDoc(
+      <PresentationHarness
+        agentRun={runningAgentRun(
+          'root-presentation',
+          { 'root-presentation': rootNode('Before hide') },
+          controls,
+        )}
+        draft={draft}
+      />,
+    );
+
+    expect(screen.getByText('Before hide')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Show Tokens' }));
+    expect(screen.queryByRole('log', { name: 'Conversation' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+
+    view.rerender(
+      <PresentationHarness
+        agentRun={runningAgentRun(
+          'root-presentation',
+          { 'root-presentation': rootNode('Continued while hidden') },
+          controls,
+        )}
+        draft={draft}
+      />,
+    );
+    expect(screen.queryByText('Continued while hidden')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Show AI chat' }));
+    expect(screen.getByText('Continued while hidden')).toBeTruthy();
+    view.unmount();
+
+    expect(stop).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(cancelDraft).not.toHaveBeenCalled();
+  });
+
+  it('labels canvas work without leaking internal or child text into root history', async () => {
+    const user = userEvent.setup();
+    await renderWithDoc(
+      <AiChatSpace
+        task={{
+          ...INITIAL_TASK,
+          messages: [
+            {
+              id: 'durable-root-final',
+              turnId: 'turn-root-final',
+              role: 'assistant',
+              content: 'Root authored final response',
+            },
+          ],
+        }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={terminalAgentRun('root-canvas-boundary', {
+          'root-canvas-boundary': agentNode({
+            id: 'root-canvas-boundary',
+            parentId: null,
+            label: 'Root',
+            status: 'completed',
+            targetedStop: false,
+            transcript: [
+              {
+                kind: 'message',
+                id: 'native-root-final',
+                role: 'assistant',
+                content: 'Root authored final response',
+              },
+              {
+                kind: 'delegation',
+                id: 'canvas-delegation',
+                childNodeIds: ['canvas-worker'],
+                label: 'Canvas work',
+                status: 'completed',
+              },
+            ],
+            transcriptTurnIdByItemId: {
+              'native-root-final': 'turn-root-final',
+            },
+          }),
+          'canvas-worker': agentNode({
+            id: 'canvas-worker',
+            parentId: 'root-canvas-boundary',
+            label: 'Canvas worker',
+            status: 'completed',
+            targetedStop: false,
+            transcript: [
+              {
+                kind: 'message',
+                id: 'child-final',
+                role: 'assistant',
+                content: 'Internal child final',
+              },
+            ],
+          }),
+        })}
+        draft={{
+          state: {
+            kind: 'drafting',
+            slots: [
+              { sectionId: 'hero', intent: 'Hero section', complete: false },
+            ],
+            timeline: [
+              {
+                itemId: 'frontier-internal',
+                seq: 1,
+                kind: 'message',
+                provenance: 'model',
+                status: 'active',
+                text: 'Internal Frontier section text',
+              },
+            ],
+          },
+          finish: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(screen.getByText('Editing canvas')).toBeTruthy();
+    const rootTranscript = screen.getByRole('log', { name: 'Conversation' });
+    expect(
+      within(rootTranscript).getAllByText('Root authored final response'),
+    ).toHaveLength(1);
+    expect(
+      within(rootTranscript).queryByText('Internal child final'),
+    ).toBeNull();
+    expect(
+      within(rootTranscript).queryByText('Internal Frontier section text'),
+    ).toBeNull();
+    expect(screen.getByText('Internal Frontier section text')).toBeTruthy();
+
+    await user.click(
+      within(rootTranscript).getByRole('button', {
+        name: 'Open Canvas worker',
+      }),
+    );
+    expect(
+      within(rootTranscript).getByText('Internal child final'),
+    ).toBeTruthy();
+    expect(
+      within(rootTranscript).queryByText('Root authored final response'),
     ).toBeNull();
   });
 
-  it('renders live subagent activity as part of the conversation', () => {
-    render(
+  it('keeps repeated equal durable messages by identity when a native echo arrives', async () => {
+    const repeatedTask: AiTask = {
+      ...INITIAL_TASK,
+      messages: [
+        {
+          id: 'durable-first',
+          turnId: 'turn-first',
+          role: 'user',
+          content: 'Repeat this',
+        },
+        {
+          id: 'durable-second',
+          turnId: 'turn-second',
+          role: 'user',
+          content: 'Repeat this',
+        },
+      ],
+    };
+    await renderWithDoc(
       <AiChatSpace
-        task={{
-          ...INITIAL_TASK,
-          messages: [
-            {
-              id: 'message-agent-progress',
-              role: 'assistant',
-              content: '',
-              attachments: [],
-              activity: {
-                kind: 'agent-progress',
-                agents: [
-                  { id: 'layout', label: 'Layout agent', status: 'working' },
-                  { id: 'content', label: 'Content agent', status: 'working' },
-                  { id: 'visual', label: 'Visual agent', status: 'working' },
-                ],
-              },
-            },
-          ],
-        }}
+        task={repeatedTask}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-repeat',
+              rootNodeId: 'root-repeat',
+              diagnostics: [],
+              nodes: {
+                'root-repeat': {
+                  id: 'root-repeat',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'running',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [
+                    {
+                      kind: 'message',
+                      id: 'streamed-second',
+                      role: 'user',
+                      content: 'Repeat this',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'streamed-second': 'turn-second',
+                  },
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
       />,
     );
 
-    const activity = screen.getByRole('status', {
-      name: '3 subagents working',
-    });
-    expect(within(activity).getByText('Layout agent')).toBeTruthy();
-    expect(within(activity).getByText('Content agent')).toBeTruthy();
-    expect(within(activity).getByText('Visual agent')).toBeTruthy();
-    expect(within(activity).getAllByText('Working')).toHaveLength(3);
+    expect(
+      within(screen.getByRole('log', { name: 'Conversation' }))
+        .getAllByText('Repeat this')
+        .map((message) => message.getAttribute('data-transcript-item-id')),
+    ).toEqual(['durable-first', 'durable-second']);
   });
 
-  it('shows cancelled subagent activity as stopped instead of finished', () => {
-    render(
+  it('keeps one canonical durable assistant message over native multipart output', async () => {
+    const completedTask: AiTask = {
+      ...INITIAL_TASK,
+      messages: [
+        {
+          id: 'durable-user',
+          turnId: 'turn-complete',
+          role: 'user',
+          content: 'Finish it',
+        },
+        {
+          id: 'durable-assistant',
+          turnId: 'turn-complete',
+          role: 'assistant',
+          content: 'First part\nSecond part',
+        },
+      ],
+    };
+    await renderWithDoc(
       <AiChatSpace
-        task={{
-          ...INITIAL_TASK,
-          messages: [
-            {
-              id: 'message-agent-progress',
-              role: 'assistant',
-              content: '',
-              attachments: [],
-              activity: {
-                kind: 'agent-progress',
-                agents: [
-                  { id: 'layout', label: 'Layout agent', status: 'stopped' },
-                  { id: 'content', label: 'Content agent', status: 'stopped' },
-                ],
-              },
-            },
-          ],
-        }}
+        task={completedTask}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'terminal',
+            outcome: 'completed',
+            projection: {
+              runId: 'run-complete',
+              rootNodeId: 'root-complete',
+              diagnostics: [],
+              nodes: {
+                'root-complete': {
+                  id: 'root-complete',
+                  parentId: null,
+                  label: 'Root',
+                  status: 'completed',
+                  capabilities: { directInput: false, targetedStop: false },
+                  transcript: [
+                    {
+                      kind: 'message',
+                      id: 'streamed-part-one',
+                      role: 'assistant',
+                      content: 'First part',
+                    },
+                    {
+                      kind: 'message',
+                      id: 'streamed-part-two',
+                      role: 'assistant',
+                      content: 'Second part',
+                    },
+                  ],
+                  transcriptTurnIdByItemId: {
+                    'streamed-part-one': 'turn-complete',
+                    'streamed-part-two': 'turn-complete',
+                  },
+                },
+              },
+            },
+          },
+          reset: vi.fn(),
+        }}
       />,
     );
 
-    const activity = screen.getByRole('status', { name: 'Flow stopped' });
-    expect(within(activity).getAllByText('Stopped')).toHaveLength(2);
-    expect(within(activity).queryByText('Done')).toBeNull();
+    const assistantMessages = screen
+      .getByRole('log', { name: 'Conversation' })
+      .querySelectorAll('[data-message-role="assistant"]');
+    expect(assistantMessages).toHaveLength(1);
+    expect(assistantMessages[0]?.getAttribute('data-transcript-item-id')).toBe(
+      'durable-assistant',
+    );
+    expect(assistantMessages[0]?.textContent).toBe('First part\nSecond part');
   });
 
   it('appends a submitted user message and clears the shared composer', async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    await renderWithDoc(<Harness />);
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
       name: 'Ask AI',
     });
@@ -852,7 +1637,7 @@ describe('AiChatSpace', () => {
     });
 
     try {
-      render(<Harness />);
+      await renderWithDoc(<Harness />);
       const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
         name: 'Ask AI',
       });
@@ -873,48 +1658,42 @@ describe('AiChatSpace', () => {
     }
   });
 
-  it('keeps newly arriving assistant messages in view', () => {
-    const scrollIntoView = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-      configurable: true,
-      value: scrollIntoView,
-    });
-    const view = render(
+  it('keeps the prompt editable and surfaces a persistence failure', async () => {
+    const user = userEvent.setup();
+    const cancelDraft = vi.fn();
+    await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
-        onRecordPrompt={vi.fn()}
-      />,
-    );
-    scrollIntoView.mockClear();
-
-    view.rerender(
-      <AiChatSpace
-        task={{
-          ...INITIAL_TASK,
-          messages: [
-            ...INITIAL_TASK.messages,
-            {
-              id: 'message-live-update',
-              role: 'assistant',
-              content: 'The next stage is ready.',
-              attachments: [],
-            },
-          ],
+        onSendMessage={async () => {
+          throw new Error('Conversation storage is unavailable');
         }}
-        availableModels={AVAILABLE_MODELS}
-        onSelectModel={vi.fn()}
-        onRecordPrompt={vi.fn()}
+        draft={{
+          state: { kind: 'idle' },
+          finish: vi.fn(),
+          cancel: cancelDraft,
+        }}
       />,
     );
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
 
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' });
+    await user.type(input, 'Keep this prompt');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Conversation storage is unavailable',
+    );
+    expect(input.value).toBe('Keep this prompt');
+    expect(input.disabled).toBe(false);
+    expect(cancelDraft).not.toHaveBeenCalled();
   });
 
   it('renames the task through the actions menu', async () => {
     const user = userEvent.setup();
-    render(<HeaderHarness />);
+    await renderWithDoc(<HeaderHarness />);
 
     await user.click(
       screen.getByRole('button', { name: 'Actions for Untitled task' }),

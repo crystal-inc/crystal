@@ -1,7 +1,7 @@
 import {
+  act,
   cleanup,
   fireEvent,
-  render,
   screen,
   within,
 } from '@testing-library/react';
@@ -9,6 +9,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import { resetCurrentEditorTransientState } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import { renderWithProductData } from '../../../_test-utils';
 
 const bootstrap = vi.hoisted(() => ({
   current: {
@@ -67,7 +69,10 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
 
 vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
   useAvailableAgentModels: () => ({
-    data: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+    data: {
+      models: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+      diagnostics: [],
+    },
   }),
 }));
 
@@ -288,7 +293,7 @@ describe('editor work space', () => {
 
   it('shows only a contextual close control while Tokens or AI is open', async () => {
     const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Forward' })).toBeNull();
@@ -309,7 +314,7 @@ describe('editor work space', () => {
     expect(screen.getByRole('button', { name: 'Close AI chat' })).toBeTruthy();
   });
 
-  it('layers the first-use mark over a pristine page and forces its AI input open', () => {
+  it('layers the first-use mark over a pristine page and forces its AI input open', async () => {
     pageView.current = {
       pages: [
         {
@@ -321,7 +326,9 @@ describe('editor work space', () => {
       activePageId: 'page-1',
     };
 
-    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+    const view = await renderWithProductData(
+      <PrimaryLayout workspaceId='workspace-1' />,
+    );
 
     expect(document.querySelector('[data-empty-canvas-intro]')).toBeTruthy();
     expect(
@@ -375,7 +382,7 @@ describe('editor work space', () => {
 
   it('opens tokens beside the canvas and below the shared top bar', async () => {
     const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
 
@@ -407,7 +414,7 @@ describe('editor work space', () => {
    */
   it('names the Tokens surface in the work-space titlebar, beside the close control', async () => {
     const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
     // Closed: the titlebar slot is not rendered at all, so no name is claimed.
     expect(
@@ -434,7 +441,7 @@ describe('editor work space', () => {
   /** The slot is shared, so the Tokens name must not survive the switch. */
   it('uses a temporary New task title until the first prompt is sent', async () => {
     const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     expect(
@@ -467,7 +474,7 @@ describe('editor work space', () => {
 
   it('closes the space again from the same control', async () => {
     const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
@@ -477,7 +484,7 @@ describe('editor work space', () => {
 
   it('opens a new task as AI chat in the existing work-space slot', async () => {
     const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
 
@@ -574,7 +581,7 @@ describe('editor work space', () => {
       value: vi.fn(),
     });
     const user = userEvent.setup();
-    render(<PrimaryLayout workspaceId='workspace-1' />);
+    await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
     await user.click(screen.getByRole('button', { name: 'New task' }));
     await user.type(
@@ -592,9 +599,47 @@ describe('editor work space', () => {
     ).toBeNull();
     expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Untitled task' }));
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
-    expect(screen.getByText('Keep this message')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Keep this message' }));
+    const restoredChat = screen.getByRole('region', { name: 'AI chat' });
+    expect(restoredChat).toBeTruthy();
+    expect(
+      within(restoredChat).getByText('Keep this message', {
+        selector: '[data-message-role="user"]',
+      }),
+    ).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
+
+  it.each([
+    ['Tokens', 'Tokens'],
+    ['AI chat', 'New task'],
+  ] as const)(
+    'resets an open %s workspace in the mounted editor',
+    async (_surface, openControl) => {
+      const user = userEvent.setup();
+      await renderWithProductData(
+        <PrimaryLayout workspaceId='workspace-1' />,
+      );
+
+      await user.click(screen.getByRole('button', { name: openControl }));
+      const region = screen.getByRole('region', { name: _surface });
+      within(region).getByRole('separator', { name: 'Resize panel' }).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(region.style.width).toBe('428px');
+
+      await act(async () => {
+        await resetCurrentEditorTransientState();
+      });
+
+      expect(screen.queryByRole('region', { name: _surface })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: 'Untitled task' }),
+      ).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'Tokens' }));
+      expect(screen.getByRole('region', { name: 'Tokens' }).style.width).toBe(
+        '420px',
+      );
+    },
+  );
 });

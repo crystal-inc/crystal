@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
-import type userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { sceneTargetKey } from '@repo/engine/scene';
@@ -18,8 +17,6 @@ import {
   WorkSpaceContext,
   useWorkSpaceValue,
 } from '@/features/editor/templates/primary/WorkSpaceContext';
-import { AiFlowDemoPresenceProvider } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
-import type { AiFlowDemoState } from '@/features/editor/ai-chat/aiFlowDemoRun';
 
 afterEach(() => {
   cleanup();
@@ -38,61 +35,25 @@ function SidebarHarness({
   availableModels = [
     { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
   ],
-  showAiCursor = false,
+  agentAvailabilityDiagnostics = [],
 }: Readonly<{
   availableModels?: readonly { id: string; displayName: string }[];
-  showAiCursor?: boolean;
+  agentAvailabilityDiagnostics?: readonly {
+    code: 'agent.executable-missing';
+    message: string;
+  }[];
 }>) {
   const [open, setOpen] = useState(false);
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
     availableModels,
+    agentAvailabilityDiagnostics,
   });
-  const cursorTaskId = showAiCursor ? value.tasks[0]?.id : undefined;
-  const aiFlowState: AiFlowDemoState = {
-    runningTaskIds: cursorTaskId ? [cursorTaskId] : [],
-    presences: cursorTaskId
-      ? [
-          {
-            taskId: cursorTaskId,
-            subagentId: 'layout',
-            label: 'Layout agent',
-            color: '#2F6BFF',
-            status: 'working',
-            cursor: null,
-          },
-          {
-            taskId: cursorTaskId,
-            subagentId: 'content',
-            label: 'Content agent',
-            color: '#8B5CF6',
-            status: 'working',
-            cursor: null,
-          },
-          {
-            taskId: cursorTaskId,
-            subagentId: 'visual',
-            label: 'Visual agent',
-            color: '#F97316',
-            status: 'stopped',
-            cursor: null,
-          },
-        ]
-      : [],
-  };
 
   return (
     <WorkSpaceContext value={value}>
-      <AiFlowDemoPresenceProvider state={aiFlowState}>
-        <SidebarHomeView />
-        <button
-          type='button'
-          onClick={() => value.createTaskFromPrompt('Seed saved task')}
-        >
-          Seed saved task
-        </button>
-      </AiFlowDemoPresenceProvider>
+      <SidebarHomeView />
     </WorkSpaceContext>
   );
 }
@@ -100,21 +61,24 @@ function SidebarHarness({
 /** Renders the view over a page holding a few layers, so the tree has content. */
 function renderView(
   availableModels?: readonly { id: string; displayName: string }[],
-  showAiCursor = false,
+  agentAvailabilityDiagnostics?: readonly {
+    code: 'agent.executable-missing';
+    message: string;
+  }[],
 ) {
   return renderWithDoc(
     <SidebarHarness
       availableModels={availableModels}
-      showAiCursor={showAiCursor}
+      agentAvailabilityDiagnostics={agentAvailabilityDiagnostics}
     />,
     {
-      setup: (doc) => {
-        const page = doc.getPages()[0];
-        attachSceneGraph(page.sceneGraph);
-        for (const name of ['Rect A', 'Rect B', 'Rect C']) {
-          page.sceneGraph.addNode({ ...createTestNode('rect'), name });
-        }
-      },
+    setup: (doc) => {
+      const page = doc.getPages()[0];
+      attachSceneGraph(page.sceneGraph);
+      for (const name of ['Rect A', 'Rect B', 'Rect C']) {
+        page.sceneGraph.addNode({ ...createTestNode('rect'), name });
+      }
+    },
     },
   );
 }
@@ -126,12 +90,6 @@ function renderEmptyView() {
       attachSceneGraph(page.sceneGraph);
     },
   });
-}
-
-async function seedSavedTask(
-  user: ReturnType<typeof userEvent.setup>,
-): Promise<void> {
-  await user.click(screen.getByRole('button', { name: 'Seed saved task' }));
 }
 
 describe('SidebarHomeView', () => {
@@ -154,8 +112,8 @@ describe('SidebarHomeView', () => {
     const tokens = screen.getByRole('button', { name: 'Tokens' });
     const paths = tokens.querySelectorAll('svg path');
 
-    expect(paths).toHaveLength(6);
-    expect(paths[0]?.getAttribute('d')).toContain('M20.5096 9.54');
+    expect(paths).toHaveLength(1);
+    expect(paths[0]?.getAttribute('d')).toContain('M17.5798 9.71016');
   });
 
   it('matches the New task label tone to the zoom percentage', async () => {
@@ -200,7 +158,7 @@ describe('SidebarHomeView', () => {
       screen.getByRole('heading', { level: 2, name: 'Layers' }),
     ).toBeTruthy();
 
-    await seedSavedTask(user);
+    await user.click(screen.getByRole('button', { name: 'New task' }));
 
     expect(
       screen.getByRole('heading', { level: 2, name: 'Tasks' }),
@@ -274,7 +232,7 @@ describe('SidebarHomeView', () => {
     expect(useCanvasTokensStore.getState().requested).toBe(true);
   });
 
-  it('keeps an unsent New task out of the Tasks section', async () => {
+  it('offers the empty Tasks section a `+` instead of a placeholder sentence', async () => {
     const { user } = await renderView();
 
     expect(screen.queryByText('No tasks yet')).toBeNull();
@@ -282,33 +240,37 @@ describe('SidebarHomeView', () => {
     const add = screen.getByRole('button', { name: 'New task' });
     await user.click(add);
 
-    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
-    expect(
-      screen.queryByRole('heading', { level: 2, name: 'Tasks' }),
-    ).toBeNull();
-    // The create affordance remains available while its composer is pending.
+    expect(screen.getByRole('button', { name: 'Untitled task' })).toBeTruthy();
+    // The `+` stays put once the section has content — it is the section's
+    // create affordance, not an empty state that disappears.
     expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
   });
 
   it('disables New task while no model is available', async () => {
-    const { user } = await renderView([]);
+    const { user } = await renderView([], [{
+      code: 'agent.executable-missing',
+      message: 'Install a supported agent provider CLI, then reopen Crystal.',
+    }]);
     const add = screen.getByRole<HTMLButtonElement>('button', {
       name: 'New task',
     });
 
     expect(add.disabled).toBe(true);
+    expect(
+      screen.getByRole('status', { name: 'Agent availability' }).textContent,
+    ).toBe('Install a supported agent provider CLI, then reopen Crystal.');
     await user.click(add);
     expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
   });
 
-  it('renders the Tasks section after the first prompt is saved', async () => {
+  it('does not render an empty Tasks section', async () => {
     const { user } = await renderView();
 
     expect(
       screen.queryByRole('heading', { level: 2, name: 'Tasks' }),
     ).toBeNull();
 
-    await seedSavedTask(user);
+    await user.click(screen.getByRole('button', { name: 'New task' }));
 
     const row = screen.getByRole('heading', {
       level: 2,
@@ -317,50 +279,10 @@ describe('SidebarHomeView', () => {
     expect(row.classList.contains('py-2')).toBe(true);
   });
 
-  it('stacks every non-done subagent cursor only beside its task', async () => {
-    const { user } = await renderView(undefined, true);
-
-    await seedSavedTask(user);
-    await seedSavedTask(user);
-
-    const taskRows = screen.getAllByRole('button', { name: 'Untitled task' });
-    const stack = taskRows[0]?.querySelector<HTMLElement>(
-      '[data-ai-flow-task-cursor-stack]',
-    );
-    const glyphs = stack?.querySelectorAll<SVGElement>(
-      '[data-ai-flow-task-cursor]',
-    );
-
-    expect(stack?.getAttribute('aria-hidden')).toBe('true');
-    expect(stack?.classList.contains('isolate')).toBe(true);
-    expect(stack?.classList.contains('flex')).toBe(true);
-    expect(stack?.classList.contains('shrink-0')).toBe(true);
-    expect(stack?.classList.contains('-space-x-[5px]')).toBe(true);
-    expect(glyphs).toHaveLength(3);
-    expect(glyphs?.[0]?.getAttribute('data-ai-flow-task-cursor')).toBe(
-      'layout',
-    );
-    expect(glyphs?.[1]?.getAttribute('data-ai-flow-task-cursor')).toBe(
-      'content',
-    );
-    expect(glyphs?.[2]?.getAttribute('data-ai-flow-task-cursor')).toBe(
-      'visual',
-    );
-    expect(glyphs?.[0]?.getAttribute('width')).toBe('13');
-    expect(glyphs?.[0]?.getAttribute('height')).toBe('13');
-    expect(glyphs?.[0]?.style.color).toBe('rgb(47, 107, 255)');
-    expect(glyphs?.[1]?.style.color).toBe('rgb(139, 92, 246)');
-    expect(glyphs?.[2]?.style.color).toBe('rgb(163, 163, 163)');
-    expect(
-      taskRows[1]?.querySelector('[data-ai-flow-task-cursor-stack]'),
-    ).toBeNull();
-    expect(taskRows[0]?.textContent).toBe('Untitled task');
-  });
-
   it('deletes a task through its context menu', async () => {
     const { user } = await renderView();
 
-    await seedSavedTask(user);
+    await user.click(screen.getByRole('button', { name: 'New task' }));
     const task = screen.getByRole('button', { name: 'Untitled task' });
 
     fireEvent.contextMenu(task);
@@ -372,7 +294,7 @@ describe('SidebarHomeView', () => {
   it('renames a task through its context menu', async () => {
     const { user } = await renderView();
 
-    await seedSavedTask(user);
+    await user.click(screen.getByRole('button', { name: 'New task' }));
 
     fireEvent.contextMenu(
       screen.getByRole('button', { name: 'Untitled task' }),
@@ -389,7 +311,7 @@ describe('SidebarHomeView', () => {
   it('runs actions, tasks and layer rows at one type scale and ink', async () => {
     const { user } = await renderView();
 
-    await seedSavedTask(user);
+    await user.click(screen.getByRole('button', { name: 'New task' }));
 
     const rows = [
       screen.getByRole('button', { name: 'New task' }),
@@ -407,7 +329,7 @@ describe('SidebarHomeView', () => {
   it('uses the layer selection surface for selected content rows', async () => {
     const { user } = await renderView();
 
-    await seedSavedTask(user);
+    await user.click(screen.getByRole('button', { name: 'New task' }));
 
     const rows = [screen.getByRole('button', { name: 'Untitled task' })];
 
@@ -423,7 +345,7 @@ describe('SidebarHomeView', () => {
     }
   });
 
-  it('gives root layer rows the same panel inset as task rows', async () => {
+  it('aligns root layer content with the Layers heading', async () => {
     await renderView();
 
     const heading = screen.getByRole('heading', {
@@ -434,23 +356,23 @@ describe('SidebarHomeView', () => {
     const firstRoot = screen.getByRole('treeitem', { name: 'Rect A' });
 
     expect(heading.classList.contains('px-2')).toBe(true);
-    expect(rootRows?.classList.contains('px-1')).toBe(true);
-    expect(rootRows?.classList.contains('px-2')).toBe(false);
-    // The list wrapper matches Tasks' `px-1`, while the disclosure column and
-    // depth-specific padding remain the tree's own concern.
+    expect(rootRows?.classList.contains('px-2')).toBe(true);
+    // A root row starts where the dashboard's and the Tokens panel's rows do,
+    // less the air its own disclosure column already carries — see
+    // `layerRowMetrics`. It used to sit flush against the panel edge.
     expect(firstRoot.style.paddingLeft).toBe(`${layerRowIndent(0)}px`);
-    // This fixture's root is a leaf, so it has only the grouped type icon and
-    // name — no trailing disclosure control or space reserved for one.
-    expect(firstRoot.ariaExpanded).toBeNull();
-    expect(firstRoot.children).toHaveLength(1);
-    expect(firstRoot.firstElementChild?.children).toHaveLength(2);
-    expect(firstRoot.firstElementChild?.querySelector('svg')).not.toBeNull();
+    // The row LEADS with its disclosure column, rendered whether or not this
+    // row has an arrow to put in it — that reservation is what keeps a leaf's
+    // icon in the same column as a frame's. So the icon is no longer the first
+    // child; it is the one after the slot.
+    expect(firstRoot.firstElementChild).not.toBeNull();
+    expect(firstRoot.querySelector('svg')).not.toBeNull();
   });
 
   it('scrolls the layer tree only — the actions and tasks stay put', async () => {
     const { user } = await renderView();
 
-    await seedSavedTask(user);
+    await user.click(screen.getByRole('button', { name: 'New task' }));
 
     const layersRegion = screen.getByRole('region', { name: 'Layers' });
     const newChat = screen.getByRole('button', { name: 'New task' });

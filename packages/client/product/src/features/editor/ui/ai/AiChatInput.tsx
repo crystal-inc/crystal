@@ -13,6 +13,7 @@ export interface AiChatInputProps {
   onSubmit?(value: string): void;
   autoFocus?: boolean;
   disabled?: boolean;
+  sendDisabled?: boolean;
   action?: 'send' | 'stop';
   inputDisabled?: boolean;
   submitDisabled?: boolean;
@@ -30,6 +31,7 @@ export function AiChatInput({
   onSubmit,
   autoFocus = false,
   disabled = false,
+  sendDisabled = false,
   action = 'send',
   inputDisabled = disabled,
   submitDisabled = disabled,
@@ -38,12 +40,19 @@ export function AiChatInput({
   onAddAttachments,
   onRemoveAttachment,
 }: AiChatInputProps) {
-  const sendDisabled =
+  const actionDisabled =
     submitDisabled ||
-    (action === 'send' && !value.trim() && attachments.length === 0);
+    (action === 'send' &&
+      (sendDisabled || (!value.trim() && attachments.length === 0)));
 
   const submit = () => {
-    if (action === 'stop' || inputDisabled) return;
+    if (
+      action === 'stop' ||
+      inputDisabled ||
+      submitDisabled ||
+      sendDisabled
+    )
+      return;
     const content = value.trim();
     if (content || attachments.length > 0) onSubmit?.(content);
   };
@@ -113,7 +122,7 @@ export function AiChatInput({
           type='button'
           aria-label={action === 'stop' ? 'Stop generation' : 'Send'}
           title={action === 'stop' ? 'Stop generation' : 'Send'}
-          disabled={sendDisabled}
+          disabled={actionDisabled}
           onClick={action === 'stop' ? onStop : submit}
           className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-app-inverted text-app-inverted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-app-inverted disabled:cursor-not-allowed disabled:opacity-50'
         >

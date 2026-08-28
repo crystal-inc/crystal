@@ -9,6 +9,10 @@ describe('test-only embedded WebDriver', () => {
   it('keeps the complete E2E plugin stack optional, feature-gated, and absent by default', () => {
     const cargo = readFileSync(resolve(tauriRoot, 'Cargo.toml'), 'utf8');
     const lib = readFileSync(resolve(tauriRoot, 'src/lib.rs'), 'utf8');
+    const e2eRuntime = readFileSync(
+      resolve(tauriRoot, 'src/e2e_runtime.rs'),
+      'utf8',
+    );
     const main = readFileSync(resolve(nativeRoot, 'src/main.tsx'), 'utf8');
     const packageJson: unknown = JSON.parse(
       readFileSync(resolve(nativeRoot, 'package.json'), 'utf8'),
@@ -75,9 +79,7 @@ describe('test-only embedded WebDriver', () => {
       /import\.meta\.env\.MODE\s*===\s*['"]e2e['"][\s\S]*import\(['"]@wdio\/tauri-plugin['"]\)/,
     );
     expect(main).not.toMatch(/^import\s+['"]@wdio\/tauri-plugin['"]/m);
-    expect(lib).toMatch(
-      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*config_mut\(\)[\s\S]*\.incognito\s*=\s*true/,
-    );
+    expect(e2eRuntime).toMatch(/config_mut\(\)[\s\S]*\.incognito\s*=\s*true/);
     expect(e2eConfig).not.toHaveProperty('app.windows');
     expect(e2eConfig).toEqual({
       app: {
@@ -120,12 +122,8 @@ describe('test-only embedded WebDriver', () => {
     expect(cargo).toMatch(
       /\[workspace\][\s\S]*members\s*=\s*\[\s*"plugins\/tauri-plugin-crystal-e2e-runtime",?\s*\]/,
     );
-    expect(pluginCargo).toContain(
-      'name = "tauri-plugin-crystal-e2e-runtime"',
-    );
-    expect(pluginCargo).toContain(
-      'links = "tauri-plugin-crystal-e2e-runtime"',
-    );
+    expect(pluginCargo).toContain('name = "tauri-plugin-crystal-e2e-runtime"');
+    expect(pluginCargo).toContain('links = "tauri-plugin-crystal-e2e-runtime"');
     expect(build).toMatch(
       /const COMMANDS:\s*&\[&str\]\s*=\s*&\[[\s\S]*"runtime_identity",[\s\S]*"capabilities",[\s\S]*"perform",[\s\S]*"release_all",?[\s\S]*\]/,
     );
