@@ -1,3 +1,4 @@
+import { useReducer } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -5,6 +6,24 @@ import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
+import {
+  resetCurrentEditorToolbarTransientState,
+  useEditorTransientStateReset,
+} from '@/features/editor/lifecycle/useEditorTransientStateReset';
+
+function ResettablePrimaryToolbar({ forceAiOpen }: { forceAiOpen: boolean }) {
+  const [resetVersion, resetToolbar] = useReducer(
+    (version: number) => version + 1,
+    0,
+  );
+  useEditorTransientStateReset({
+    resetDraft: async () => undefined,
+    resetWorkspace: () => undefined,
+    resetPanel: () => undefined,
+    resetToolbar,
+  });
+  return <PrimaryToolbar key={resetVersion} forceAiOpen={forceAiOpen} />;
+}
 
 function selectionBubbles(container: HTMLElement) {
   return container.querySelectorAll('[data-toolbar-selection-bubble]');
@@ -102,6 +121,18 @@ describe('PrimaryToolbar', () => {
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
+  it('clears toolbar-local intro state during the editor transient reset', async () => {
+    const view = render(<ResettablePrimaryToolbar forceAiOpen />);
+    view.rerender(<ResettablePrimaryToolbar forceAiOpen={false} />);
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+
+    await act(async () => {
+      resetCurrentEditorToolbarTransientState();
+    });
+
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+  });
+
   it('resets the toolbar-local AI draft when AI mode closes', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
@@ -149,6 +180,23 @@ describe('PrimaryToolbar', () => {
         ?.nextElementSibling,
     ).toBe(toolbar);
     expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  });
+
+  it('keeps the tools above the inspector while the taller AI prompt stays below it', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Crystal' }));
+
+    const promptSurface = screen
+      .getByRole('textbox', { name: 'Ask AI' })
+      .closest<HTMLElement>('[data-floating-container]');
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+
+    expect(promptSurface?.classList.contains('relative')).toBe(true);
+    expect(promptSurface?.classList.contains('z-30')).toBe(true);
+    expect(toolbar.classList.contains('relative')).toBe(true);
+    expect(toolbar.classList.contains('z-50')).toBe(true);
   });
 
   it('names every icon-only menu so tools are reachable without sighted queries', () => {

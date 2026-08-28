@@ -1,16 +1,23 @@
-import { statSync } from "node:fs";
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import {
   assertNativeE2EArtifact,
   resolveNativeE2EArtifact,
   type NativeE2EArtifactValidationDeps,
-} from "../../apps/native/scripts/native.ts";
+} from '../../apps/native/scripts/native.ts';
 
-import { repoRoot } from "./paths.ts";
+import { repoRoot } from './paths.ts';
 
 export const NATIVE_E2E_ARTIFACT = resolveNativeE2EArtifact(repoRoot);
 export const NATIVE_E2E_PROFILE = NATIVE_E2E_ARTIFACT.profile;
 export const NATIVE_E2E_APP_BUNDLE_PATH = NATIVE_E2E_ARTIFACT.appBundlePath;
+export const NATIVE_E2E_APP_EXECUTABLE_PATH = resolve(
+  NATIVE_E2E_APP_BUNDLE_PATH,
+  'Contents',
+  'MacOS',
+  'Crystal',
+);
 
 interface NativeArtifactStat {
   readonly isFile: () => boolean;

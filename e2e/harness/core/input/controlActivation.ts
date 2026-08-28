@@ -1,21 +1,22 @@
-import { browser } from "@wdio/globals";
+import { browser } from '@wdio/globals';
 
-import type { InputAdapterKey } from "../runtime/adapters.ts";
-import { inputAdapterKey } from "../runtime/adapters.ts";
-import type { AutomationProfile } from "../runtime/automationProfile.ts";
-import type { E2ETarget } from "../runtime/target.ts";
-import { domElementBounds } from "../accessibility/element.ts";
-import { clickGesture, rightClickGesture } from "./gesture.ts";
-import { clickMac2ControlById } from "./transport/mac2.ts";
-import type { InputBinding } from "./binding.ts";
-import type { InputProgramExecutor } from "./composer.ts";
+import type { InputAdapterKey } from '../runtime/adapters.ts';
+import { inputAdapterKey } from '../runtime/adapters.ts';
+import type { AutomationProfile } from '../runtime/automationProfile.ts';
+import type { E2ETarget } from '../runtime/target.ts';
+import { domElementBounds } from '../accessibility/element.ts';
+import { clickGesture, rightClickGesture } from './gesture.ts';
+import { clickMac2ControlById } from './transport/mac2.ts';
+import type { InputBinding } from './binding.ts';
+import type { InputProgramExecutor } from './composer.ts';
 import {
   encodeW3cInputProgram,
   type W3cPointerInputSource,
-} from "./encoding/w3c.ts";
-import type { InputProgram } from "./program.ts";
-import { pointInBounds } from "./geometry.ts";
-import { observedValue, waitUntilValue } from "../wait.ts";
+} from './encoding/w3c.ts';
+import type { InputProgram } from './program.ts';
+import { pointInBounds } from './geometry.ts';
+import { observedValue, waitUntilValue } from '../wait.ts';
+import { requireNativeRuntimeCommand } from '../../../services/nativeRuntime/runtimeCommands.ts';
 
 interface PreparedControlActivation {
   activate(): Promise<void>;
@@ -40,7 +41,7 @@ export interface ControlActivationOptions {
    *
    * On Mac2 a control is normally activated through the accessibility bridge by
    * naming it, which asks nothing of its reported geometry — see the handler
-   * table below for why that matters. Two kinds of control are not reachable
+   * table below for why that matters. Four kinds of control are not reachable
    * that way, and each says which it is:
    *
    * - `'takes-focus'` — typing follows the click. Naming activates a web input
@@ -49,11 +50,17 @@ export interface ControlActivationOptions {
    *   measured, the menu stayed open and the item never fired.
    * - `'opens-menu'` — a web button must dispatch a real pointer click so its
    *   portalled menu is reliably mounted before the option lookup begins.
+   * - `'requires-pointer-event'` — the native accessibility action is accepted
+   *   but the WebKit control does not receive the pointer event it handles.
    *
    * Either way the click is aimed at a point instead, which is only sound where
    * the reported geometry is the control's own.
    */
-  readonly mustBeAimed?: 'takes-focus' | 'menu-item' | 'opens-menu';
+  readonly mustBeAimed?:
+    | 'takes-focus'
+    | 'menu-item'
+    | 'opens-menu'
+    | 'requires-pointer-event';
 }
 
 export interface ControlElement {
@@ -93,7 +100,7 @@ type ActivationHandlerFactory = (options: {
 
 function requireProgram(program: InputProgram | undefined): InputProgram {
   if (program === undefined) {
-    throw new Error("This control activation aims at a point and has none");
+    throw new Error('This control activation aims at a point and has none');
   }
   return program;
 }
@@ -101,14 +108,14 @@ function requireProgram(program: InputProgram | undefined): InputProgram {
 function requirePointerSource(program: InputProgram): W3cPointerInputSource {
   const sources = encodeW3cInputProgram(program);
   const [source] = sources;
-  if (sources.length !== 1 || source?.type !== "pointer") {
-    throw new Error("Control activation requires one pointer source");
+  if (sources.length !== 1 || source?.type !== 'pointer') {
+    throw new Error('Control activation requires one pointer source');
   }
   return source;
 }
 
 const ACTIVATION_HANDLERS = Object.freeze({
-  "web-bidi":
+  'web-bidi':
     ({ executeProgram }) =>
     async ({ program }) => {
       await executeProgram(requireProgram(program));
@@ -127,7 +134,7 @@ const ACTIVATION_HANDLERS = Object.freeze({
   // control that must end up holding keyboard focus is AIMED AT, because naming
   // one activates it without moving focus into a web input, and those controls
   // (value fields, rename boxes) are ones whose reported geometry is right.
-  "macos-w3c":
+  'macos-w3c':
     ({ driver, executeProgram }) =>
     async ({ elementId, program, aimed }) => {
       if (aimed) {
@@ -136,15 +143,15 @@ const ACTIVATION_HANDLERS = Object.freeze({
       }
       await clickMac2ControlById(driver, elementId);
     },
-  "macos-native-pointer":
+  'macos-native-pointer':
     ({ executeProgram }) =>
     async ({ program }) => {
       await executeProgram(requireProgram(program));
     },
-  "appium-touch": ({ touchBinding }) => {
+  'appium-touch': ({ touchBinding }) => {
     if (touchBinding === undefined) {
       throw new Error(
-        "appium-touch control activation requires its input binding",
+        'appium-touch control activation requires its input binding',
       );
     }
     return async ({ elementId, program }) => {
@@ -157,14 +164,11 @@ const ACTIVATION_HANDLERS = Object.freeze({
 } satisfies Record<InputAdapterKey, ActivationHandlerFactory>);
 
 const CONTROL_BOUNDS_RESOLVERS = {
-  "web-bidi": (element) =>
+  'web-bidi': (element) => domElementBounds(element as WebdriverIO.Element),
+  'macos-native-pointer': (element) =>
     domElementBounds(element as WebdriverIO.Element),
-  "macos-native-pointer": (element) =>
-    domElementBounds(element as WebdriverIO.Element),
-  "macos-w3c": (element, driver) =>
-    driver.getElementRect(element.elementId),
-  "appium-touch": (element, driver) =>
-    driver.getElementRect(element.elementId),
+  'macos-w3c': (element, driver) => driver.getElementRect(element.elementId),
+  'appium-touch': (element, driver) => driver.getElementRect(element.elementId),
 } satisfies Record<InputAdapterKey, BoundsResolver>;
 
 /**
@@ -234,14 +238,14 @@ interface PointerAimMiss {
  */
 async function scrollControlIntoView(
   element: WebdriverIO.Element,
-  block: "nearest" | "center",
+  block: 'nearest' | 'center',
 ): Promise<void> {
   await browser.execute(
-    (target: HTMLElement, blockOption: "nearest" | "center") => {
+    (target: HTMLElement, blockOption: 'nearest' | 'center') => {
       target.scrollIntoView({
         block: blockOption,
-        inline: "nearest",
-        behavior: "instant",
+        inline: 'nearest',
+        behavior: 'instant',
       });
     },
     element as unknown as HTMLElement,
@@ -286,7 +290,10 @@ async function firstReachableAim(
 }
 
 type AimOutcome =
-  | { readonly reached: Readonly<{ x: number; y: number }>; readonly miss?: undefined }
+  | {
+      readonly reached: Readonly<{ x: number; y: number }>;
+      readonly miss?: undefined;
+    }
   | { readonly reached?: undefined; readonly miss: PointerAimMiss | null };
 
 /**
@@ -303,13 +310,13 @@ async function prepareControlForPointer(
   key: InputAdapterKey,
   element: ControlElement,
 ): Promise<Readonly<{ x: number; y: number }> | null> {
-  if (key !== "web-bidi" && key !== "macos-native-pointer") return null;
+  if (key !== 'web-bidi' && key !== 'macos-native-pointer') return null;
   const domElement = element as WebdriverIO.Element;
-  await scrollControlIntoView(domElement, "nearest");
+  await scrollControlIntoView(domElement, 'nearest');
   const near = await firstReachableAim(domElement);
   if (near.reached !== undefined) return near.reached;
 
-  await scrollControlIntoView(domElement, "center");
+  await scrollControlIntoView(domElement, 'center');
   let settled: Readonly<{ x: number; y: number }> | null = null;
   await waitUntilValue(
     async () => {
@@ -337,7 +344,7 @@ async function prepareControlForPointer(
 const POINTER_AIM_TIMEOUT_MS = 5000;
 
 /** What the wait settles ON — an aim that is the control's own. */
-const POINTER_AIM_REACHED = "the control itself";
+const POINTER_AIM_REACHED = 'the control itself';
 
 /**
  * The aim in one sentence, so the harness's own timeout message carries the
@@ -359,39 +366,41 @@ function describeMiss(miss: PointerAimMiss | null): string {
  * which only by the function it carries. Naming the question is what lets a fake
  * DOM answer the one it was asked instead of returning its bounds to both.
  */
-export const POINTER_AIM_QUESTION = "pointer-aim";
+export const POINTER_AIM_QUESTION = 'pointer-aim';
 
 /** The aim the DOM reports, or `null` when the point is the control's own. */
 async function describePointerAimMiss(
   element: WebdriverIO.Element,
   relative: Readonly<{ x: number; y: number }> = { x: 0.5, y: 0.5 },
 ): Promise<PointerAimMiss | null> {
-  const serialized = await element.execute((domElement, _question: string, at: { x: number; y: number }) => {
-    const rect = domElement.getBoundingClientRect();
-    const point = { x: rect.x + rect.width * at.x, y: rect.y + rect.height * at.y };
-    const hit = document.elementFromPoint(point.x, point.y);
-    if (hit !== null && domElement.contains(hit)) return "null";
-    return JSON.stringify({
-      point,
-      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-      viewport: { width: window.innerWidth, height: window.innerHeight },
-      hit:
-        hit === null
-          ? null
-          : `<${hit.localName}${hit.getAttribute("aria-label") === null ? "" : ` aria-label=${JSON.stringify(hit.getAttribute("aria-label"))}`}>`,
-    });
-  }, POINTER_AIM_QUESTION, relative);
+  const serialized = await element.execute(
+    (domElement, _question: string, at: { x: number; y: number }) => {
+      const rect = domElement.getBoundingClientRect();
+      const point = {
+        x: rect.x + rect.width * at.x,
+        y: rect.y + rect.height * at.y,
+      };
+      const hit = document.elementFromPoint(point.x, point.y);
+      if (hit !== null && domElement.contains(hit)) return 'null';
+      return JSON.stringify({
+        point,
+        rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        viewport: { width: window.innerWidth, height: window.innerHeight },
+        hit:
+          hit === null
+            ? null
+            : `<${hit.localName}${hit.getAttribute('aria-label') === null ? '' : ` aria-label=${JSON.stringify(hit.getAttribute('aria-label'))}`}>`,
+      });
+    },
+    POINTER_AIM_QUESTION,
+    relative,
+  );
   const parsed: unknown = JSON.parse(serialized);
   return parsed === null ? null : (parsed as PointerAimMiss);
 }
 
-const MAC2_SCROLL_ATTEMPTS = 4;
-const MAC2_SCROLL_CONTAINER_INSET = 16;
+const MAC2_AIMED_CONTROL_BOTTOM_EDGE_FRACTION = 0.2;
 const MAC2_MENU_ITEM_INSET = 12;
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
-}
 
 function mac2MenuItemPoint(bounds: ElementBounds) {
   // A submenu trigger can report bounds containing its open submenu. Its
@@ -404,16 +413,14 @@ function mac2MenuItemPoint(bounds: ElementBounds) {
 }
 
 /**
- * Bring a control inside the scroll container the CALLER NAMED, and return the
- * bounds the loop last measured.
+ * Bring a control inside the scroll container the CALLER NAMED, and return its
+ * settled bounds.
  *
- * Only a named container is scrolled, and that is the whole rule. A wheel event
- * is dispatched at a POINT, so scrolling "the window" means firing one wherever
- * the control happens to be — over the document, for anything the window cannot
- * scroll. The document scrolls: a control in the application's own chrome could
- * never be brought into the band, so four wheel events went into the document
- * instead and moved what the test was about to measure. A caller that knows its
- * control lives in a scrollable region names it; nothing else is guessed at.
+ * Mac2 cannot execute browser JavaScript, and XCTest scroll gestures against a
+ * WebKit AX group are accepted without moving its DOM scroll region. The fixed
+ * native page-runtime operation supplies that missing deterministic
+ * precondition: scroll the exact accessible control into view, then let XCTest
+ * perform the real click.
  *
  * Returning the bounds keeps activation to the geometry the control exposed
  * before the click gesture begins.
@@ -422,39 +429,52 @@ async function scrollMac2ControlIntoView(
   element: ControlElement,
   driver: WebdriverIO.Browser,
   scrollContainer: ControlElement,
-  reach: 'must-be-reachable' | 'reach-if-possible',
+  aimed: boolean,
 ): Promise<ElementBounds> {
   const viewport = await driver.getElementRect(scrollContainer.elementId);
-  const top = viewport.y + MAC2_SCROLL_CONTAINER_INSET;
-  const bottom = viewport.y + viewport.height - MAC2_SCROLL_CONTAINER_INSET;
-  const left = viewport.x + MAC2_SCROLL_CONTAINER_INSET;
-  const right = viewport.x + viewport.width - MAC2_SCROLL_CONTAINER_INSET;
-
-  for (let attempt = 0; attempt < MAC2_SCROLL_ATTEMPTS; attempt += 1) {
-    const bounds = await driver.getElementRect(element.elementId);
-    const centerX = bounds.x + bounds.width / 2;
-    const centerY = bounds.y + bounds.height / 2;
-    if (centerY >= top && centerY <= bottom) {
-      return bounds;
+  const aimedBottom =
+    viewport.y +
+    viewport.height * (1 - MAC2_AIMED_CONTROL_BOTTOM_EDGE_FRACTION);
+  const isVisible = (bounds: ElementBounds): boolean => {
+    if (aimed) {
+      const centerY = bounds.y + bounds.height / 2;
+      return centerY >= viewport.y && centerY <= aimedBottom;
     }
-
-    // Dispatch the wheel inside the container, at the edge the control is
-    // hiding beyond, so the event reaches the container's own scroller.
-    const targetY = centerY < top ? top : bottom;
-    await driver.execute('macos: scroll', {
-      x: Math.round(clamp(centerX, left, right)),
-      y: Math.round(targetY),
-      deltaX: 0,
-      deltaY: Math.round(targetY - centerY),
-    });
+    return (
+      bounds.y >= viewport.y &&
+      bounds.y + bounds.height <= viewport.y + viewport.height
+    );
+  };
+  const initialBounds = await driver.getElementRect(element.elementId);
+  const initialCenterX = initialBounds.x + initialBounds.width / 2;
+  if (
+    initialCenterX < viewport.x ||
+    initialCenterX > viewport.x + viewport.width
+  ) {
+    return initialBounds;
   }
+  if (isVisible(initialBounds)) return initialBounds;
+
+  const controlName = await driver.getElementAttribute(
+    element.elementId,
+    'title',
+  );
+  if (typeof controlName !== 'string' || controlName.trim().length === 0) {
+    throw new Error(
+      `Mac2 control ${JSON.stringify(element.elementId)} has no accessible title for page-runtime scrolling`,
+    );
+  }
+  requireNativeRuntimeCommand(driver, 'crystalScrollAccessibleControlIntoView');
+  await driver.crystalScrollAccessibleControlIntoView({
+    controlName,
+    x: initialBounds.x + initialBounds.width / 2,
+    y: initialBounds.y + initialBounds.height / 2,
+  });
 
   const bounds = await driver.getElementRect(element.elementId);
-  if (reach === 'reach-if-possible') {
-    return bounds;
-  }
+  if (isVisible(bounds)) return bounds;
   throw new Error(
-    `Mac2 control ${JSON.stringify(element.elementId)} remained outside its scroll container after ${MAC2_SCROLL_ATTEMPTS} scroll attempts: ${JSON.stringify(bounds)}`,
+    `Mac2 control ${JSON.stringify(element.elementId)} remained outside its scroll container after page-runtime scrolling: ${JSON.stringify(bounds)}`,
   );
 }
 
@@ -463,7 +483,7 @@ export function createControlActivation(
   automationProfile: Readonly<AutomationProfile>,
   options: Parameters<ActivationHandlerFactory>[0],
 ): ControlActivation {
-  const key = inputAdapterKey(target, automationProfile, "pointer");
+  const key = inputAdapterKey(target, automationProfile, 'pointer');
   const activate = ACTIVATION_HANDLERS[key](options);
   const resolveBounds = CONTROL_BOUNDS_RESOLVERS[key];
   return Object.freeze({
@@ -473,10 +493,7 @@ export function createControlActivation(
     ): Promise<PreparedControlActivation> {
       const verifiedAim = await prepareControlForPointer(key, element);
       // Scrolling happens only inside a container the caller named — see
-      // `scrollMac2ControlIntoView` for why nothing else is scrolled. Failing to
-      // get the control there is an ERROR only when a point will be aimed at it,
-      // since a point can only be aimed where the control actually is; a named
-      // control is clicked wherever it sits.
+      // `scrollMac2ControlIntoView` for why nothing else is scrolled.
       const aimed =
         activationOptions.mustBeAimed !== undefined ||
         activationOptions.button === 'secondary';
@@ -487,7 +504,7 @@ export function createControlActivation(
               element,
               options.driver,
               scrollContainer,
-              aimed ? 'must-be-reachable' : 'reach-if-possible',
+              aimed,
             )
           : undefined;
       // A named click needs no point, so it reads no geometry: an Appium
@@ -503,16 +520,15 @@ export function createControlActivation(
             ? mac2MenuItemPoint(bounds)
             : pointInBounds(
                 bounds,
-                // Left of centre on Mac2: a property row's control sits at the
-                // start of its row, and the row is what the tree names.
-                //
-                // Everywhere else the aim comes from `prepareControlForPointer`,
-                // which just PROVED the pointer reaches the control there. The
-                // two must be the same point or the proof is about somewhere
-                // else — see that function.
-                key === 'macos-w3c'
-                  ? { x: 0.25, y: 0.5 }
-                  : (verifiedAim ?? undefined),
+                // Mac2's aimed controls expose their own geometry. Aim at its
+                // centre: sourceable property inputs share a row with a scrub
+                // label and affordance, so an arbitrary left-side fraction can
+                // hit the neighbouring interaction instead of the text field.
+                // Everywhere else the aim comes from
+                // `prepareControlForPointer`, which just PROVED the pointer
+                // reaches the control there. The two must be the same point or
+                // the proof is about somewhere else — see that function.
+                key === 'macos-w3c' ? undefined : (verifiedAim ?? undefined),
               );
         program =
           activationOptions.button === 'secondary'

@@ -1,47 +1,49 @@
-import type { AppiumServiceConfig } from "@wdio/appium-service";
+import type { AppiumServiceConfig } from '@wdio/appium-service';
 
 import {
   configureTarget,
   MACOS_TARGET,
-} from "../../harness/core/runtime/target.ts";
-import { configureExecution } from "../../harness/core/runtime/execution.ts";
+} from '../../harness/core/runtime/target.ts';
+import { configureExecution } from '../../harness/core/runtime/execution.ts';
 import {
   configureAutomationProfile,
   MACOS_MAC2_PROFILE,
-} from "../../harness/core/runtime/automationProfile.ts";
+} from '../../harness/core/runtime/automationProfile.ts';
 import {
   artifactPath,
   createWdioConfig,
   E2E_TEST_TIMEOUT_MS,
-} from "../createWdioConfig.ts";
+} from '../createWdioConfig.ts';
 import {
   createExecutionContext,
   createTargetExecutionProfile,
-} from "../executionProfile.ts";
+} from '../executionProfile.ts';
 import {
   composeSessionConfig,
   resolveRemoteSession,
-} from "../remoteProvider.ts";
-import { parseProfileScope } from "../profileScope.ts";
-import { CrystalNativeRuntimeService } from "../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
+} from '../remoteProvider.ts';
+import { parseProfileScope } from '../profileScope.ts';
+import { CrystalNativeRuntimeService } from '../../services/nativeRuntime/CrystalNativeRuntimeService.ts';
 import {
   MAC2_NATIVE_RUNTIME_PORT,
   mac2NativeRuntimeBaseUrl,
-} from "../../services/nativeRuntime/directEval.ts";
+} from '../../services/nativeRuntime/directEval.ts';
 import {
   assertPackagedNativeBundle,
   NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_APP_EXECUTABLE_PATH,
   NATIVE_E2E_PROFILE,
-} from "../nativeE2EArtifact.ts";
+} from '../nativeE2EArtifact.ts';
+import { terminateExactExecutableProcesses } from '../nativeAppProcess.ts';
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
-  "appium:appPath": string;
-  "appium:automationName": "Mac2";
-  "appium:bundleId": string;
-  "appium:noReset": boolean;
-  "appium:showServerLogs": boolean;
-  "appium:arguments": readonly string[];
-  "appium:environment": {
+  'appium:appPath': string;
+  'appium:automationName': 'Mac2';
+  'appium:bundleId': string;
+  'appium:noReset': boolean;
+  'appium:showServerLogs': boolean;
+  'appium:arguments': readonly string[];
+  'appium:environment': {
     readonly TAURI_WEBDRIVER_PORT: string;
   };
 }
@@ -54,15 +56,15 @@ const automationProfile = configureAutomationProfile(
 const remote = resolveRemoteSession();
 if (remote !== null) {
   throw new Error(
-    "Remote macos-mac2 execution is unavailable because the native E2E runtime side-channel is loopback-only; configure an explicit remote side-channel before enabling this profile",
+    'Remote macos-mac2 execution is unavailable because the native E2E runtime side-channel is loopback-only; configure an explicit remote side-channel before enabling this profile',
   );
 }
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
-      deviceName: process.env.CRYSTAL_MACOS_DEVICE ?? "Local Mac",
-      osVersion: process.env.CRYSTAL_MACOS_VERSION ?? "managed",
-      execution: remote === null ? "local" : "remote",
+      deviceName: process.env.CRYSTAL_MACOS_DEVICE ?? 'Local Mac',
+      osVersion: process.env.CRYSTAL_MACOS_VERSION ?? 'managed',
+      execution: remote === null ? 'local' : 'remote',
     }),
   ),
 );
@@ -74,35 +76,39 @@ const baseConfig = createWdioConfig(
   profileScope,
 );
 const appiumServiceConfig = {
-  command: "appium",
-  logPath: artifactPath(execution, "appium"),
+  command: 'appium',
+  logPath: artifactPath(execution, 'appium'),
 } satisfies AppiumServiceConfig;
 const capabilities = {
-  platformName: "Mac",
-  "appium:automationName": "Mac2",
-  "appium:bundleId": NATIVE_E2E_PROFILE.identifier,
-  "appium:appPath": NATIVE_E2E_APP_BUNDLE_PATH,
-  "appium:noReset": false,
-  "appium:showServerLogs": true,
-  "appium:arguments": ["-ApplePersistenceIgnoreState", "YES"],
-  "appium:environment": {
+  platformName: 'Mac',
+  'appium:automationName': 'Mac2',
+  'appium:bundleId': NATIVE_E2E_PROFILE.identifier,
+  'appium:appPath': NATIVE_E2E_APP_BUNDLE_PATH,
+  'appium:noReset': false,
+  'appium:showServerLogs': true,
+  'appium:arguments': ['-ApplePersistenceIgnoreState', 'YES'],
+  'appium:environment': {
     TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
   },
 } satisfies Mac2Capabilities;
 export const session = composeSessionConfig({
   remote,
   capabilities,
-  localServices: [["appium", appiumServiceConfig]],
-  localOnPrepare: () => {
+  localServices: [['appium', appiumServiceConfig]],
+  localOnPrepare: async () => {
     assertPackagedNativeBundle();
+    await terminateExactExecutableProcesses(NATIVE_E2E_APP_EXECUTABLE_PATH);
   },
-  appCapability: "appium:appPath",
+  appCapability: 'appium:appPath',
 });
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
   ...session.connection,
   ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
+  async onComplete(): Promise<void> {
+    await terminateExactExecutableProcesses(NATIVE_E2E_APP_EXECUTABLE_PATH);
+  },
   mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
   services: [
     ...(baseConfig.services ?? []),

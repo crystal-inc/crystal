@@ -1,29 +1,29 @@
-import { resolve } from "node:path";
-
 import {
   configureTarget,
   MACOS_TARGET,
-} from "../../harness/core/runtime/target.ts";
-import { configureExecution } from "../../harness/core/runtime/execution.ts";
+} from '../../harness/core/runtime/target.ts';
+import { configureExecution } from '../../harness/core/runtime/execution.ts';
 import {
   configureAutomationProfile,
   MACOS_EMBEDDED_PROFILE,
-} from "../../harness/core/runtime/automationProfile.ts";
-import { createWdioConfig, E2E_TEST_TIMEOUT_MS } from "../createWdioConfig.ts";
+} from '../../harness/core/runtime/automationProfile.ts';
+import { createWdioConfig, E2E_TEST_TIMEOUT_MS } from '../createWdioConfig.ts';
 import {
   createExecutionContext,
   createTargetExecutionProfile,
-} from "../executionProfile.ts";
-import { CrystalNativeRuntimeService } from "../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
-import { parseProfileScope } from "../profileScope.ts";
+} from '../executionProfile.ts';
+import { CrystalNativeRuntimeService } from '../../services/nativeRuntime/CrystalNativeRuntimeService.ts';
+import { parseProfileScope } from '../profileScope.ts';
 import {
   assertPackagedNativeBundle,
   NATIVE_E2E_APP_BUNDLE_PATH,
-} from "../nativeE2EArtifact.ts";
+  NATIVE_E2E_APP_EXECUTABLE_PATH,
+} from '../nativeE2EArtifact.ts';
+import { terminateExactExecutableProcesses } from '../nativeAppProcess.ts';
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
-  browserName: "tauri";
-  "tauri:options": {
+  browserName: 'tauri';
+  'tauri:options': {
     application: string;
   };
 }
@@ -36,9 +36,9 @@ const automationProfile = configureAutomationProfile(
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, automationProfile, {
-      deviceName: process.env.CRYSTAL_MACOS_DEVICE ?? "Local Mac",
-      osVersion: process.env.CRYSTAL_MACOS_VERSION ?? "managed",
-      execution: "local",
+      deviceName: process.env.CRYSTAL_MACOS_DEVICE ?? 'Local Mac',
+      osVersion: process.env.CRYSTAL_MACOS_VERSION ?? 'managed',
+      execution: 'local',
     }),
   ),
 );
@@ -49,15 +49,9 @@ const baseConfig = createWdioConfig(
   execution,
   profileScope,
 );
-const application = resolve(
-  NATIVE_E2E_APP_BUNDLE_PATH,
-  "Contents",
-  "MacOS",
-  "Crystal",
-);
 const capabilities = {
-  browserName: "tauri",
-  "tauri:options": { application },
+  browserName: 'tauri',
+  'tauri:options': { application: NATIVE_E2E_APP_EXECUTABLE_PATH },
 } satisfies TauriEmbeddedCapabilities;
 export const config: WebdriverIO.Config = {
   ...baseConfig,
@@ -71,10 +65,11 @@ export const config: WebdriverIO.Config = {
   mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS, retries: 0 },
   services: [
     [
-      "tauri",
+      'tauri',
       {
-        appArgs: ["-ApplePersistenceIgnoreState", "YES"],
-        driverProvider: "embedded",
+        appArgs: ['-ApplePersistenceIgnoreState', 'YES'],
+        captureBackendLogs: true,
+        driverProvider: 'embedded',
       },
     ],
     [
@@ -83,7 +78,11 @@ export const config: WebdriverIO.Config = {
     ],
   ],
   capabilities: [capabilities],
-  onPrepare(): void {
+  async onPrepare(): Promise<void> {
     assertPackagedNativeBundle();
+    await terminateExactExecutableProcesses(NATIVE_E2E_APP_EXECUTABLE_PATH);
+  },
+  async onComplete(): Promise<void> {
+    await terminateExactExecutableProcesses(NATIVE_E2E_APP_EXECUTABLE_PATH);
   },
 };

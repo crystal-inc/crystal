@@ -89,7 +89,9 @@ export class IndexedDbConversationRepository implements ConversationRepository {
   }
 
   #database(): Promise<IDBDatabase> {
-    this.#databasePromise ??= new Promise((resolve, reject) => {
+    if (this.#databasePromise !== null) return this.#databasePromise;
+
+    const databasePromise = new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(this.#databaseName, DATABASE_VERSION);
       request.onupgradeneeded = () => {
         const database = request.result;
@@ -97,12 +99,26 @@ export class IndexedDbConversationRepository implements ConversationRepository {
           database.createObjectStore(CONVERSATION_STORE, { keyPath: 'id' });
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () =>
+      request.onsuccess = () => {
+        const database = request.result;
+        database.onversionchange = () => {
+          database.close();
+          if (this.#databasePromise === databasePromise) {
+            this.#databasePromise = null;
+          }
+        };
+        resolve(database);
+      };
+      request.onerror = () => {
+        if (this.#databasePromise === databasePromise) {
+          this.#databasePromise = null;
+        }
         reject(
           request.error ?? new Error('Conversation database failed to open'),
         );
+      };
     });
-    return this.#databasePromise;
+    this.#databasePromise = databasePromise;
+    return databasePromise;
   }
 }

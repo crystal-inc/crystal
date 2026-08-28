@@ -1,34 +1,39 @@
 export type NativePageRuntimeOperation =
-  | "document-identity"
-  | "reload-main-webview"
-  | "activate-accessible-control"
-  | "read-accessible-control-value"
-  | "get-session-storage-item"
-  | "set-session-storage-item"
-  | "remove-session-storage-item"
-  | "enable-session-storage-faults"
-  | "restore-session-storage-faults";
+  | 'document-identity'
+  | 'reload-main-webview'
+  | 'activate-accessible-control'
+  | 'scroll-accessible-control-into-view'
+  | 'read-accessible-control-value'
+  | 'get-session-storage-item'
+  | 'set-session-storage-item'
+  | 'remove-session-storage-item'
+  | 'enable-session-storage-faults'
+  | 'restore-session-storage-faults';
 
 export type NativePageRuntimeResult =
-  | Readonly<{ kind: "document-identity"; id: string }>
-  | Readonly<{ kind: "reload-scheduled" }>
+  | Readonly<{ kind: 'document-identity'; id: string }>
+  | Readonly<{ kind: 'reload-scheduled' }>
   | Readonly<{
-      kind: "accessible-control-activated";
+      kind: 'accessible-control-activated';
       controlName: string;
     }>
   | Readonly<{
-      kind: "accessible-control-value";
+      kind: 'accessible-control-scrolled';
+      controlName: string;
+    }>
+  | Readonly<{
+      kind: 'accessible-control-value';
       controlName: string;
       value: string;
     }>
   | Readonly<{
-      kind: "session-storage-value";
+      kind: 'session-storage-value';
       key: string;
       value: string | null;
     }>
-  | Readonly<{ kind: "session-storage-mutated" }>
+  | Readonly<{ kind: 'session-storage-mutated' }>
   | Readonly<{
-      kind: "session-storage-faults";
+      kind: 'session-storage-faults';
       read: boolean;
       write: boolean;
     }>;
@@ -61,12 +66,11 @@ const __requireKey = () => {
   return __payload.key;
 };
 
-const __findUniqueByAccessibleName = (__name) => {
-  const __normalizeText = (__value) =>
-    typeof __value === "string"
-      ? __value.trim().replace(/\\s+/g, " ")
-      : "";
-  const __accessibleName = (__element) => {
+const __normalizeText = (__value) =>
+  typeof __value === "string"
+    ? __value.trim().replace(/\\s+/g, " ")
+    : "";
+const __accessibleName = (__element) => {
     const __ariaLabel = __element.getAttribute("aria-label");
     if (__ariaLabel !== null) return __normalizeText(__ariaLabel);
 
@@ -95,12 +99,15 @@ const __findUniqueByAccessibleName = (__name) => {
       return __normalizeText(__element.textContent);
     }
     return "";
-  };
-  const __matches = Array.from(
+};
+const __findAllByAccessibleName = (__name) =>
+  Array.from(
     document.querySelectorAll(
       "[aria-label],[aria-labelledby],[title],input,select,textarea,button",
     ),
   ).filter((__element) => __accessibleName(__element) === __name);
+const __findUniqueByAccessibleName = (__name) => {
+  const __matches = __findAllByAccessibleName(__name);
   if (__matches.length !== 1) {
     throw new Error(
       "Native page runtime expected one accessible name " +
@@ -157,6 +164,59 @@ if (__operation === "activate-accessible-control") {
   __control.click();
   return {
     kind: "accessible-control-activated",
+    controlName: __payload.controlName,
+  };
+}
+
+if (__operation === "scroll-accessible-control-into-view") {
+  if (
+    !__payload ||
+    typeof __payload.controlName !== "string" ||
+    __payload.controlName.trim().length === 0 ||
+    typeof __payload.x !== "number" ||
+    !Number.isFinite(__payload.x) ||
+    typeof __payload.y !== "number" ||
+    !Number.isFinite(__payload.y)
+  ) {
+    throw new Error(
+      "Native page runtime requires an accessible control name to scroll",
+    );
+  }
+  const __matches = __findAllByAccessibleName(__payload.controlName).filter(
+    (__candidate) => __candidate instanceof HTMLElement,
+  );
+  if (__matches.length === 0) {
+    throw new Error(
+      "Native page runtime found no HTML scroll target for accessible name " +
+        JSON.stringify(__payload.controlName),
+    );
+  }
+  const __distance = (__candidate) => {
+    const __rect = __candidate.getBoundingClientRect();
+    const __dx = __rect.x + __rect.width / 2 - __payload.x;
+    const __dy = __rect.y + __rect.height / 2 - __payload.y;
+    return __dx * __dx + __dy * __dy;
+  };
+  const __ranked = __matches
+    .map((__candidate) => ({ candidate: __candidate, distance: __distance(__candidate) }))
+    .sort((__left, __right) => __left.distance - __right.distance);
+  if (
+    __ranked.length > 1 &&
+    __ranked[0].distance === __ranked[1].distance
+  ) {
+    throw new Error(
+      "Native page runtime found equally near scroll targets for accessible name " +
+        JSON.stringify(__payload.controlName),
+    );
+  }
+  const __control = __ranked[0].candidate;
+  __control.scrollIntoView({
+    block: "center",
+    inline: "nearest",
+    behavior: "instant",
+  });
+  return {
+    kind: "accessible-control-scrolled",
     controlName: __payload.controlName,
   };
 }
@@ -297,8 +357,8 @@ export function directEvalPageRuntimeScript(
 ): string {
   const encodedPayload = Buffer.from(
     JSON.stringify(payload ?? {}),
-    "utf8",
-  ).toString("base64");
+    'utf8',
+  ).toString('base64');
   return `
 var __cb = arguments[arguments.length - 1];
 (async () => {
@@ -326,8 +386,8 @@ function fail(path: string, message: string): never {
 }
 
 function record(value: unknown): UnknownRecord {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    fail("result", "expected an object");
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    fail('result', 'expected an object');
   }
   return value as UnknownRecord;
 }
@@ -338,10 +398,10 @@ function exactKeys(
 ): void {
   const keys = new Set(expected);
   for (const key of Object.keys(candidate)) {
-    if (!keys.has(key)) fail(`result.${key}`, "unexpected field");
+    if (!keys.has(key)) fail(`result.${key}`, 'unexpected field');
   }
   for (const key of expected) {
-    if (!Object.hasOwn(candidate, key)) fail(`result.${key}`, "missing field");
+    if (!Object.hasOwn(candidate, key)) fail(`result.${key}`, 'missing field');
   }
 }
 
@@ -350,99 +410,118 @@ export function parseNativePageRuntimeResult(
   value: unknown,
 ): NativePageRuntimeResult {
   const candidate = record(value);
-  if (operation === "document-identity") {
-    exactKeys(candidate, ["kind", "id"]);
-    if (candidate.kind !== "document-identity") {
-      fail("result.kind", "expected document-identity");
+  if (operation === 'document-identity') {
+    exactKeys(candidate, ['kind', 'id']);
+    if (candidate.kind !== 'document-identity') {
+      fail('result.kind', 'expected document-identity');
     }
-    if (typeof candidate.id !== "string" || candidate.id.trim().length === 0) {
-      fail("result.id", "expected a non-empty string");
+    if (typeof candidate.id !== 'string' || candidate.id.trim().length === 0) {
+      fail('result.id', 'expected a non-empty string');
     }
-    return { kind: "document-identity", id: candidate.id };
+    return { kind: 'document-identity', id: candidate.id };
   }
-  if (operation === "reload-main-webview") {
-    exactKeys(candidate, ["kind"]);
-    if (candidate.kind !== "reload-scheduled") {
-      fail("result.kind", "expected reload-scheduled");
+  if (operation === 'reload-main-webview') {
+    exactKeys(candidate, ['kind']);
+    if (candidate.kind !== 'reload-scheduled') {
+      fail('result.kind', 'expected reload-scheduled');
     }
-    return { kind: "reload-scheduled" };
+    return { kind: 'reload-scheduled' };
   }
-  if (operation === "activate-accessible-control") {
-    exactKeys(candidate, ["kind", "controlName"]);
-    if (candidate.kind !== "accessible-control-activated") {
-      fail("result.kind", "expected accessible-control-activated");
+  if (operation === 'activate-accessible-control') {
+    exactKeys(candidate, ['kind', 'controlName']);
+    if (candidate.kind !== 'accessible-control-activated') {
+      fail('result.kind', 'expected accessible-control-activated');
     }
     if (
-      typeof candidate.controlName !== "string" ||
+      typeof candidate.controlName !== 'string' ||
       candidate.controlName.trim().length === 0
     ) {
-      fail("result.controlName", "expected a non-empty string");
+      fail('result.controlName', 'expected a non-empty string');
     }
     return {
-      kind: "accessible-control-activated",
+      kind: 'accessible-control-activated',
       controlName: candidate.controlName,
     };
   }
-  if (operation === "read-accessible-control-value") {
-    exactKeys(candidate, ["kind", "controlName", "value"]);
-    if (candidate.kind !== "accessible-control-value") {
-      fail("result.kind", "expected accessible-control-value");
+  if (operation === 'scroll-accessible-control-into-view') {
+    exactKeys(candidate, ['kind', 'controlName']);
+    if (candidate.kind !== 'accessible-control-scrolled') {
+      fail('result.kind', 'expected accessible-control-scrolled');
     }
     if (
-      typeof candidate.controlName !== "string" ||
+      typeof candidate.controlName !== 'string' ||
       candidate.controlName.trim().length === 0
     ) {
-      fail("result.controlName", "expected a non-empty string");
-    }
-    if (typeof candidate.value !== "string") {
-      fail("result.value", "expected a string");
+      fail('result.controlName', 'expected a non-empty string');
     }
     return {
-      kind: "accessible-control-value",
+      kind: 'accessible-control-scrolled',
+      controlName: candidate.controlName,
+    };
+  }
+  if (operation === 'read-accessible-control-value') {
+    exactKeys(candidate, ['kind', 'controlName', 'value']);
+    if (candidate.kind !== 'accessible-control-value') {
+      fail('result.kind', 'expected accessible-control-value');
+    }
+    if (
+      typeof candidate.controlName !== 'string' ||
+      candidate.controlName.trim().length === 0
+    ) {
+      fail('result.controlName', 'expected a non-empty string');
+    }
+    if (typeof candidate.value !== 'string') {
+      fail('result.value', 'expected a string');
+    }
+    return {
+      kind: 'accessible-control-value',
       controlName: candidate.controlName,
       value: candidate.value,
     };
   }
-  if (operation === "get-session-storage-item") {
-    exactKeys(candidate, ["kind", "key", "value"]);
-    if (candidate.kind !== "session-storage-value") {
-      fail("result.kind", "expected session-storage-value");
+  if (operation === 'get-session-storage-item') {
+    exactKeys(candidate, ['kind', 'key', 'value']);
+    if (candidate.kind !== 'session-storage-value') {
+      fail('result.kind', 'expected session-storage-value');
     }
-    if (typeof candidate.key !== "string" || candidate.key.trim().length === 0) {
-      fail("result.key", "expected a non-empty string");
+    if (
+      typeof candidate.key !== 'string' ||
+      candidate.key.trim().length === 0
+    ) {
+      fail('result.key', 'expected a non-empty string');
     }
-    if (candidate.value !== null && typeof candidate.value !== "string") {
-      fail("result.value", "expected a string or null");
+    if (candidate.value !== null && typeof candidate.value !== 'string') {
+      fail('result.value', 'expected a string or null');
     }
     return {
-      kind: "session-storage-value",
+      kind: 'session-storage-value',
       key: candidate.key,
       value: candidate.value,
     };
   }
   if (
-    operation === "set-session-storage-item" ||
-    operation === "remove-session-storage-item"
+    operation === 'set-session-storage-item' ||
+    operation === 'remove-session-storage-item'
   ) {
-    exactKeys(candidate, ["kind"]);
-    if (candidate.kind !== "session-storage-mutated") {
-      fail("result.kind", "expected session-storage-mutated");
+    exactKeys(candidate, ['kind']);
+    if (candidate.kind !== 'session-storage-mutated') {
+      fail('result.kind', 'expected session-storage-mutated');
     }
-    return { kind: "session-storage-mutated" };
+    return { kind: 'session-storage-mutated' };
   }
 
-  exactKeys(candidate, ["kind", "read", "write"]);
-  if (candidate.kind !== "session-storage-faults") {
-    fail("result.kind", "expected session-storage-faults");
+  exactKeys(candidate, ['kind', 'read', 'write']);
+  if (candidate.kind !== 'session-storage-faults') {
+    fail('result.kind', 'expected session-storage-faults');
   }
-  if (typeof candidate.read !== "boolean") {
-    fail("result.read", "expected a boolean");
+  if (typeof candidate.read !== 'boolean') {
+    fail('result.read', 'expected a boolean');
   }
-  if (typeof candidate.write !== "boolean") {
-    fail("result.write", "expected a boolean");
+  if (typeof candidate.write !== 'boolean') {
+    fail('result.write', 'expected a boolean');
   }
   return {
-    kind: "session-storage-faults",
+    kind: 'session-storage-faults',
     read: candidate.read,
     write: candidate.write,
   };

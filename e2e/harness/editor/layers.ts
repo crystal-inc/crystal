@@ -29,8 +29,8 @@ export type LayerPath = readonly [string, ...string[]];
 
 const LAYER_EXPANSION_ACTIVATION = {
   'web-bidi': 'focused-keyboard',
-  'macos-native-pointer': 'visible-chevron',
-  'macos-w3c': 'visible-chevron',
+  'macos-native-pointer': 'focused-keyboard',
+  'macos-w3c': 'focused-keyboard',
   'appium-touch': 'visible-chevron',
 } as const satisfies Record<
   InputAdapterKey,
@@ -265,11 +265,7 @@ async function expandLayerRow(
     );
     return;
   }
-  const bounds = await accessibleElementBounds(
-    target,
-    automationProfile,
-    row,
-  );
+  const bounds = await accessibleElementBounds(target, automationProfile, row);
   const chevronCenter = Math.min(
     ((parentLevel - 1) * 16 + 11) / bounds.width,
     0.5,

@@ -74,7 +74,7 @@ export function PrimaryToolbar({ forceAiOpen = false }: PrimaryToolbarProps) {
         <div
           role='toolbar'
           aria-label='Editor tools'
-          className='flex items-center gap-2'
+          className='relative z-50 flex items-center gap-2'
         >
           <Toolbar.Bar className='gap-1'>
             <Toolbar.Menu
