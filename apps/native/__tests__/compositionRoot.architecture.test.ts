@@ -25,7 +25,10 @@ const appTsconfig = JSON.parse(
 ) as { compilerOptions: { moduleSuffixes?: string[]; paths?: Record<string, string[]> } };
 const nodeTsconfig = JSON.parse(
   readFileSync(join(process.cwd(), 'tsconfig.node.json'), 'utf8'),
-) as { compilerOptions: { tsBuildInfoFile?: string } };
+) as {
+  compilerOptions: { tsBuildInfoFile?: string };
+  include?: string[];
+};
 const packageJson = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
 ) as { scripts: Record<string, string> };
@@ -85,7 +88,10 @@ describe('native composition root', () => {
     expect(nodeTsconfig.compilerOptions.tsBuildInfoFile).toBe(
       './node_modules/.tmp/tsconfig.node.tsbuildinfo',
     );
-    expect(existsSync(join(process.cwd(), 'tsconfig.node.tsbuildinfo'))).toBe(false);
+    expect(nodeTsconfig.include).toContain('scripts/**/*.ts');
+    expect(existsSync(join(process.cwd(), 'tsconfig.node.tsbuildinfo'))).toBe(
+      false,
+    );
     expect(existsSync(join(process.cwd(), 'tsconfig.macos.json'))).toBe(false);
     expect(existsSync(join(process.cwd(), 'tsconfig.ios.json'))).toBe(false);
   });
@@ -117,9 +123,26 @@ describe('native composition root', () => {
     },
   );
 
-  it.each(['macos', 'ios'])('routes the root native %s build through Turbo', (os) => {
-    expect(rootPackageJson.scripts[`native:build:${os}`]).toBe(
-      `turbo run native#build:${os}`,
+  it('routes native macOS dev, E2E, and release through one lifecycle script', () => {
+    expect(packageJson.scripts.native).toBe(
+      'node --import tsx scripts/native.ts',
+    );
+    expect(packageJson.scripts['dev:native']).toBe('pnpm native dev');
+    expect(packageJson.scripts['build:native']).toBe('pnpm build:macos');
+    expect(packageJson.scripts['build:e2e:native']).toBe('pnpm native e2e');
+    expect(packageJson.scripts.build).toBe('pnpm build:frontend');
+    expect(packageJson.scripts['build:macos']).toBe('pnpm native release');
+    expect(rootPackageJson.scripts['native:build:macos']).toBe(
+      'turbo run native#build:macos',
+    );
+    expect(rootPackageJson.scripts['e2e:build:macos']).toBe(
+      'pnpm --filter native build:e2e:native',
+    );
+  });
+
+  it('routes the root native iOS build through Turbo', () => {
+    expect(rootPackageJson.scripts['native:build:ios']).toBe(
+      'turbo run native#build:ios',
     );
   });
 
@@ -162,9 +185,13 @@ describe('native composition root', () => {
   it('uses the same frontend config for macOS and iOS commands', () => {
     expect(packageJson.scripts['dev:macos']).toBe(packageJson.scripts['dev:ios']);
     expect(packageJson.scripts['dev:macos']).toBe('vite');
-    expect(packageJson.scripts['build:macos']).toBe(packageJson.scripts['build:ios']);
-    expect(packageJson.scripts['build:macos']).toContain('tsc -b');
-    expect(packageJson.scripts['test:macos']).toBe(packageJson.scripts['test:ios']);
+    expect(packageJson.scripts['build:frontend']).toBe(
+      packageJson.scripts['build:ios'],
+    );
+    expect(packageJson.scripts['build:frontend']).toContain('tsc -b');
+    expect(packageJson.scripts['test:macos']).toBe(
+      packageJson.scripts['test:ios'],
+    );
     expect(packageJson.scripts['check-types:macos']).toBe(
       packageJson.scripts['check-types:ios'],
     );

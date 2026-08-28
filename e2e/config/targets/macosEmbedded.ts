@@ -9,10 +9,7 @@ import {
   configureAutomationProfile,
   MACOS_EMBEDDED_PROFILE,
 } from "../../harness/core/runtime/automationProfile.ts";
-import {
-  createWdioConfig,
-  E2E_TEST_TIMEOUT_MS,
-} from "../createWdioConfig.ts";
+import { createWdioConfig, E2E_TEST_TIMEOUT_MS } from "../createWdioConfig.ts";
 import {
   createExecutionContext,
   createTargetExecutionProfile,
@@ -22,8 +19,7 @@ import { parseProfileScope } from "../profileScope.ts";
 import {
   assertPackagedNativeBundle,
   NATIVE_E2E_APP_BUNDLE_PATH,
-  NATIVE_E2E_PROFILE,
-} from "../nativeAppBundle.ts";
+} from "../nativeE2EArtifact.ts";
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
   browserName: "tauri";
@@ -88,9 +84,6 @@ export const config: WebdriverIO.Config = {
   ],
   capabilities: [capabilities],
   onPrepare(): void {
-    assertPackagedNativeBundle(
-      NATIVE_E2E_APP_BUNDLE_PATH,
-      NATIVE_E2E_PROFILE,
-    );
+    assertPackagedNativeBundle();
   },
 };
