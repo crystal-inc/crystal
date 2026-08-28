@@ -10,7 +10,7 @@ import {
 const vocabulary = new Set([
   'crystal', 'lorem', 'ipsum', 'dolor', 'sit', 'amet', 'consectetur',
   'adipiscing', 'elit', 'sed', 'do', 'eiusmod', 'tempor', 'incididunt',
-  'ut', 'labore', 'et', 'dolore', 'magna', 'aliqua',
+  'ut', 'labore', 'et', 'dolore', 'magna', 'aliqua', 'join', 'waitlist',
 ]);
 
 function collectStrings(value: unknown): string[] {
@@ -67,6 +67,10 @@ describe('landing content contract', () => {
       'framer',
     ]);
     expect(landingCopy.framer.wordmarks).toHaveLength(8);
+    expect(landingCopy.framer.navigation).toEqual({
+      secondary: 'Lorem ipsum',
+      action: 'Join waitlist',
+    });
     expect(landingCopy.framer.workflow.chapters).toHaveLength(4);
     expect(landingCopy.framer.platform.tiles).toHaveLength(10);
     expect(landingCopy.framer.gallery.tiles).toHaveLength(8);
