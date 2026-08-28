@@ -1,0 +1,82 @@
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  nativeDevProfileFromConfig,
+  type NativeDevProfile,
+} from '../../scripts/native-dev-profile.ts';
+
+export const E2E_WORKSPACE_DIGEST_PLIST_KEY = 'CrystalE2EWorkspaceDigest';
+
+interface NativeBundleDeps {
+  readonly readFile?: (path: string) => string;
+}
+
+function plistValue(plist: string, key: string): string | undefined {
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return new RegExp(
+    `<key>\\s*${escapedKey}\\s*</key>\\s*<string>\\s*([^<]+?)\\s*</string>`,
+    'u',
+  ).exec(plist)?.[1];
+}
+
+export function nativeE2EInfoPlist(
+  profile: Readonly<NativeDevProfile>,
+): string {
+  return [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0"><dict>',
+    '<key>CFBundleIconName</key><string>CrystalIcon</string>',
+    `<key>${E2E_WORKSPACE_DIGEST_PLIST_KEY}</key><string>${profile.workspaceDigest}</string>`,
+    '</dict></plist>',
+    '',
+  ].join('\n');
+}
+
+export function nativeE2EAppBundlePath(
+  profile: Readonly<NativeDevProfile>,
+): string {
+  return join(
+    resolve(tmpdir(), 'crystal-e2e-app-bundles'),
+    profile.workspaceDigest,
+    'Crystal.app',
+  );
+}
+
+export function assertPackagedNativeBundle(
+  appBundlePath: string,
+  profile: Readonly<NativeDevProfile>,
+  deps: Readonly<NativeBundleDeps> = {},
+): void {
+  const infoPlistPath = join(appBundlePath, 'Contents', 'Info.plist');
+  let plist: string;
+  try {
+    plist = (deps.readFile ?? ((path) => readFileSync(path, 'utf8')))(
+      infoPlistPath,
+    );
+  } catch {
+    throw new Error(
+      `Native E2E bundle cannot be verified; rebuild with pnpm e2e:build:macos (${infoPlistPath})`,
+    );
+  }
+  if (
+    plistValue(plist, 'CFBundleIdentifier') !== profile.identifier ||
+    plistValue(plist, E2E_WORKSPACE_DIGEST_PLIST_KEY) !==
+      profile.workspaceDigest
+  ) {
+    throw new Error(
+      `Native E2E bundle is stale or belongs to another worktree; rebuild with pnpm e2e:build:macos (${infoPlistPath})`,
+    );
+  }
+}
+
+const currentRepoRoot = resolve(
+  fileURLToPath(new URL('../..', import.meta.url)),
+);
+
+export const NATIVE_E2E_PROFILE = nativeDevProfileFromConfig(currentRepoRoot);
+export const NATIVE_E2E_APP_BUNDLE_PATH =
+  nativeE2EAppBundlePath(NATIVE_E2E_PROFILE);

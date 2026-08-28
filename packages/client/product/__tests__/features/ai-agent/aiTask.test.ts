@@ -36,12 +36,7 @@ describe('AI task model selection', () => {
     const started = {
       ...selected,
       messages: [
-        {
-          id: 'message-1',
-          role: 'user',
-          content: 'Start',
-          attachments: [],
-        },
+        { id: 'message-1', turnId: 'turn-1', role: 'user', content: 'Start' },
       ] as const,
     };
     expect(selectAiTaskModel(started, 'claude-sonnet', models)).toBe(started);

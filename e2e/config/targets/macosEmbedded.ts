@@ -1,9 +1,8 @@
+import { resolve } from "node:path";
+
 import {
   configureTarget,
   MACOS_TARGET,
-  packagedAppPath,
-  packagedMacosExecutablePath,
-  requirePackagedApp,
 } from "../../harness/core/runtime/target.ts";
 import { configureExecution } from "../../harness/core/runtime/execution.ts";
 import {
@@ -20,6 +19,11 @@ import {
 } from "../executionProfile.ts";
 import { CrystalNativeRuntimeService } from "../../services/nativeRuntime/CrystalNativeRuntimeService.ts";
 import { parseProfileScope } from "../profileScope.ts";
+import {
+  assertPackagedNativeBundle,
+  NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_PROFILE,
+} from "../nativeAppBundle.ts";
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
   browserName: "tauri";
@@ -49,13 +53,16 @@ const baseConfig = createWdioConfig(
   execution,
   profileScope,
 );
-const application = packagedMacosExecutablePath({ mode: "debug" });
-const applicationBundle = packagedAppPath(target, { mode: "debug" });
+const application = resolve(
+  NATIVE_E2E_APP_BUNDLE_PATH,
+  "Contents",
+  "MacOS",
+  "Crystal",
+);
 const capabilities = {
   browserName: "tauri",
   "tauri:options": { application },
 } satisfies TauriEmbeddedCapabilities;
-
 export const config: WebdriverIO.Config = {
   ...baseConfig,
   maxInstances: 1,
@@ -74,10 +81,16 @@ export const config: WebdriverIO.Config = {
         driverProvider: "embedded",
       },
     ],
-    [CrystalNativeRuntimeService, { applicationPath: applicationBundle }],
+    [
+      CrystalNativeRuntimeService,
+      { applicationPath: NATIVE_E2E_APP_BUNDLE_PATH },
+    ],
   ],
   capabilities: [capabilities],
   onPrepare(): void {
-    requirePackagedApp(target, { mode: "debug" });
+    assertPackagedNativeBundle(
+      NATIVE_E2E_APP_BUNDLE_PATH,
+      NATIVE_E2E_PROFILE,
+    );
   },
 };

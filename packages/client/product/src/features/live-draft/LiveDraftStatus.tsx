@@ -1,5 +1,6 @@
 import type { DraftSlotSpecV1 } from './draftSlots';
 import type { LiveDraftStateV1 } from './liveDraftRun';
+import type { DraftTimelineItemV1 } from './draftRunTimeline';
 
 /**
  * What a running draft is doing, for the left panel's AI space.
@@ -80,6 +81,39 @@ function PlanningStatus() {
   );
 }
 
+function RunTimeline({
+  items,
+}: Readonly<{ items: readonly DraftTimelineItemV1[] }>) {
+  const visible = items.filter(
+    (item) => item.kind === 'message' || item.kind === 'activity',
+  );
+  if (visible.length === 0) return null;
+
+  return (
+    <ol
+      aria-label='Generation timeline'
+      className='m-0 list-none space-y-1 p-0'
+    >
+      {visible.map((item) => (
+        <li
+          className={
+            item.provenance === 'model'
+              ? 'text-body text-foreground'
+              : 'text-label text-foreground-muted'
+          }
+          data-provenance={item.provenance}
+          key={item.itemId}
+        >
+          {item.provenance === 'host' ? (
+            <span className='sr-only'>Crystal activity: </span>
+          ) : null}
+          {item.text}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Outcome({ state }: Readonly<{ state: LiveDraftStateV1 }>) {
   if (state.kind === 'failed') {
     // Coloured, unlike the success line. On a surface whose whole premise is not overstating what
@@ -124,9 +158,11 @@ export function LiveDraftStatus({
   if (state.kind === 'idle') return null;
   const drafting = state.kind === 'drafting';
   const ready = state.kind === 'ready';
+  const timeline = drafting || ready ? state.timeline : [];
 
   return (
     <section aria-label='Draft progress' className='flex flex-col gap-2'>
+      <RunTimeline items={timeline} />
       {drafting && state.slots.length === 0 ? <PlanningStatus /> : null}
       {drafting && state.slots.length > 0 ? (
         <PlannedSections slots={state.slots} />

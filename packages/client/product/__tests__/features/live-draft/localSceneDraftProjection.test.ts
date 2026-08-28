@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { getWorldTransform } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import {
   createCandidateResourceManifest,
@@ -11,6 +12,7 @@ import { sha256Bytes } from '@repo/shared';
 import {
   createLocalSceneDraftProjection,
   createCandidateResourcePreparer,
+  buildSlotNodes,
   type CandidateRevisionV1,
 } from '@/features/live-draft';
 import type { DraftSlotPlacementV1 } from '@/features/live-draft/draftSlots';
@@ -202,10 +204,24 @@ function revision(
   const draft = {
     kind: 'candidate-revision',
     runId: 'run-1',
+    seq: 1,
+    itemId: 'run-1:artifact:candidate-1',
+    provenance: 'model',
     candidateId: 'candidate-1',
     revision: revisionNumber,
     baseRevision: revisionNumber === 1 ? null : revisionNumber - 1,
     sourceHash: `sha256:${String(revisionNumber).repeat(64)}`,
+    plannedSectionCount: 1,
+    sectionPreviews: [
+      {
+        sectionId: 'section-1',
+        ordinal: 0,
+        attemptId: 'attempt-section-1',
+        fragmentHash: `sha256:${String(revisionNumber).repeat(64)}`,
+        rootNodeId: 'draft:root',
+        sectionComplete: true,
+      },
+    ],
     rootIds: ['draft:root'],
     operations,
     snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -222,6 +238,110 @@ function revision(
 }
 
 describe('LocalScene draft projection', () => {
+  it('anchors an out-of-order section preview to its real planned slot', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-ordinal-placement-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
+        resourcePreparer,
+      });
+      const sectionAwareRevision = {
+        ...revision(1, [
+          insertNode('draft:root', null, 10),
+          insertNode('draft:section-three', 'draft:root', 12),
+        ]),
+        plannedSectionCount: 3,
+        sectionPreviews: [
+          {
+            sectionId: 'section-three',
+            ordinal: 2,
+            attemptId: 'attempt-3',
+            fragmentHash: `sha256:${'3'.repeat(64)}`,
+            rootNodeId: 'draft:section-three',
+            sectionComplete: false,
+          },
+        ],
+      } as CandidateRevisionV1;
+      const plannedSlots = buildSlotNodes(
+        [
+          { sectionId: 'section-one', intent: 'Hero', complete: false },
+          { sectionId: 'section-two', intent: 'Features', complete: false },
+          { sectionId: 'section-three', intent: 'Footer', complete: false },
+        ],
+        placement,
+      );
+      const thirdSlot = plannedSlots.find(
+        (node) => node.id === 'draft-slot:section-three',
+      );
+      if (thirdSlot === undefined)
+        throw new Error('missing third planned slot');
+
+      await projection.show({
+        revision: sectionAwareRevision,
+        placement,
+        sectionPreviewAnchors: [
+          {
+            rootNodeId: 'draft:section-three',
+            x: thirdSlot.components.transform.x,
+            y: thirdSlot.components.transform.y,
+          },
+        ],
+        signal: new AbortController().signal,
+      });
+
+      const effective = createStandaloneSceneGraph();
+      const projectedRoot = localScene.getEffectiveNode('draft:root');
+      const projectedSection = localScene.getEffectiveNode(
+        'draft:section-three',
+      );
+      if (projectedRoot === undefined || projectedSection === undefined) {
+        throw new Error('missing projected section hierarchy');
+      }
+      effective.addNode(projectedRoot, null);
+      effective.addNode(projectedSection, projectedRoot.id);
+      expect(getWorldTransform(effective, projectedSection.id).y).toBe(
+        thirdSlot.components.transform.y,
+      );
+      expect(page.sceneGraph.getNode('draft:section-three')).toBeUndefined();
+    } finally {
+      await doc.destroy();
+    }
+  });
+
+  it('rejects a section preview anchor outside the materialized candidate', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: `draft-missing-anchor-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = doc.getPages()[0]!;
+      const localScene = new LocalScene(page.sceneGraph);
+      const projection = createLocalSceneDraftProjection({
+        getTarget: () => ({ doc, localScene, sourcePage: page }),
+        subscribeTarget,
+        resourcePreparer,
+      });
+
+      await expect(
+        projection.show({
+          revision: revision(1, [insertNode('draft:root', null, 10)]),
+          placement,
+          sectionPreviewAnchors: [
+            { rootNodeId: 'draft:missing', x: 120, y: 240 },
+          ],
+          signal: new AbortController().signal,
+        }),
+      ).rejects.toThrow('section preview anchor');
+      expect(localScene.size().ghosts).toBe(0);
+    } finally {
+      await doc.destroy();
+    }
+  });
+
   it('atomically replaces complete revisions without mutating the persisted scene', async () => {
     const doc = await WorkspaceTesting.open({
       workspaceId: `draft-projection-${crypto.randomUUID()}`,

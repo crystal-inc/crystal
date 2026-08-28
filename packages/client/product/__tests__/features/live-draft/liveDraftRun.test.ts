@@ -135,6 +135,7 @@ function spyOnGraphMutations(graph: SceneGraph) {
  */
 function createEventChannel() {
   const queue: DraftViewEventV1[] = [];
+  let seq = 0;
   let closed = false;
   let wake: (() => void) | null = null;
   const nudge = () => {
@@ -143,6 +144,13 @@ function createEventChannel() {
   };
   return {
     push(event: DraftViewEventV1) {
+      if ('runId' in event) {
+        Object.assign(event, { seq: (seq += 1) });
+      }
+      queue.push(event);
+      nudge();
+    },
+    pushExact(event: DraftViewEventV1) {
       queue.push(event);
       nudge();
     },
@@ -209,11 +217,19 @@ const planned = (
   ...sections: readonly (readonly [string, string])[]
 ): DraftViewEventV1 => ({
   kind: 'planned',
+  runId: 'run-1',
+  seq: 0,
+  itemId: 'run-1:activity:planning',
+  provenance: 'host',
   sections: sections.map(([id, intent]) => ({ id, intent })),
 });
 
 const sectionComplete = (sectionId: string): DraftViewEventV1 => ({
   kind: 'section-complete',
+  runId: 'run-1',
+  seq: 0,
+  itemId: `run-1:section:${sectionId}`,
+  provenance: 'host',
   sectionId,
 });
 
@@ -241,11 +257,25 @@ const revision = ({
   return {
     kind: 'candidate-revision',
     runId,
+    seq: 0,
+    itemId: `${runId}:artifact:${candidateId}`,
+    provenance: 'model',
     candidateId,
     revision: number,
     baseRevision: number === 1 ? null : number - 1,
     sourceHash: source,
     revisionDigest: digest ?? prepared.revisionDigest,
+    plannedSectionCount: 1,
+    sectionPreviews: [
+      {
+        sectionId: 's1',
+        ordinal: 0,
+        attemptId: 'attempt-s1',
+        fragmentHash: source,
+        rootNodeId: prepared.payload.rootIds[0] ?? 'draft:s1',
+        sectionComplete: true,
+      },
+    ],
     ...prepared.payload,
     diagnostics: [],
   };
@@ -286,11 +316,25 @@ const projectableRevision = (): CandidateRevisionV1 => {
   return {
     kind: 'candidate-revision',
     runId: 'run-1',
+    seq: 0,
+    itemId: 'run-1:artifact:cand-1',
+    provenance: 'model',
     candidateId: 'cand-1',
     revision: 1,
     baseRevision: null,
     sourceHash: sourceHash('1'),
     revisionDigest: prepared.revisionDigest,
+    plannedSectionCount: 1,
+    sectionPreviews: [
+      {
+        sectionId: 'section-1',
+        ordinal: 0,
+        attemptId: 'attempt-section-1',
+        fragmentHash: sourceHash('1'),
+        rootNodeId: 'draft:root',
+        sectionComplete: true,
+      },
+    ],
     ...prepared.payload,
     diagnostics: [],
   };
@@ -299,9 +343,20 @@ const projectableRevision = (): CandidateRevisionV1 => {
 const terminalFrom = (revision: CandidateRevisionV1): CandidateReadyV1 => ({
   kind: 'candidate-ready',
   runId: revision.runId,
+  seq: 0,
+  itemId: `${revision.runId}:terminal`,
+  provenance: 'host',
   candidateId: revision.candidateId,
   revision: revision.revision,
   revisionDigest: revision.revisionDigest,
+});
+
+const modelOutputEnded = (): DraftViewEventV1 => ({
+  kind: 'model-output-ended',
+  runId: 'run-1',
+  seq: 0,
+  itemId: 'run-1:activity:model-output-ended',
+  provenance: 'host',
 });
 
 const projectionFrom = (revision: CandidateRevisionV1) => ({
@@ -324,10 +379,8 @@ const candidateFrom = (
   resources: projected.resources,
 });
 
-const drafting = (slots: readonly DraftSlotSpecV1[]): LiveDraftStateV1 => ({
-  kind: 'drafting',
-  slots,
-});
+const drafting = (slots: readonly DraftSlotSpecV1[]) =>
+  expect.objectContaining({ kind: 'drafting', slots });
 
 const slot = (
   sectionId: string,
@@ -564,6 +617,388 @@ afterEach(async () => {
 });
 
 describe('useLiveDraft run', () => {
+  it('accepts duplicates idempotently, rejects stale events, and keeps one run timeline', async () => {
+    const harness = await createHarness();
+    const plan = { ...planned(['s1', 'Hero']), seq: 1 } as DraftViewEventV1;
+    const activity = {
+      kind: 'activity',
+      runId: 'run-1',
+      seq: 2,
+      itemId: 'run-1:activity:validation',
+      provenance: 'host',
+      activityId: 'run-1:activity:validation',
+      phase: 'started',
+      label: 'Validating the draft',
+    } as const satisfies DraftViewEventV1;
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact(plan);
+    harness.channel.pushExact(plan);
+    harness.channel.pushExact(activity);
+    harness.channel.pushExact({
+      ...activity,
+      seq: 1,
+      itemId: 'stale-activity',
+      activityId: 'stale-activity',
+      label: 'This stale activity must stay invisible',
+    });
+    await settle();
+
+    const state = harness.run.getState();
+    expect(state.kind).toBe('drafting');
+    if (state.kind !== 'drafting') return;
+    expect(state.timeline.map(({ itemId }) => itemId)).toEqual([
+      'run-1:activity:planning',
+      'run-1:activity:validation',
+    ]);
+  });
+
+  it.each([
+    ['a sequence gap', { ...planned(['s1', 'Hero']), seq: 2 }],
+    [
+      'a cross-run event',
+      {
+        ...planned(['s1', 'Hero']),
+        runId: 'run-2',
+        seq: 2,
+      },
+    ],
+  ] as const)('fails closed on %s', async (_label, invalid) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = await createHarness();
+    harness.run.start('a pricing page', 'claude-sonnet');
+    if ('runId' in invalid && invalid.runId === 'run-2') {
+      harness.channel.pushExact({
+        ...planned(['s1', 'Hero']),
+        seq: 1,
+      } as DraftViewEventV1);
+    }
+    harness.channel.pushExact(invalid as DraftViewEventV1);
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+  });
+
+  it('continues presenting model text while ordered canvas projection is pending', async () => {
+    const harness = await createHarness();
+    const projected = projectableRevision();
+    const showImplementation = harness.projection.show.getMockImplementation();
+    if (showImplementation === undefined)
+      throw new Error('missing projection double');
+    const pendingProjection =
+      deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
+    harness.projection.show.mockImplementationOnce(
+      () => pendingProjection.promise,
+    );
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact({ ...projected, seq: 1 });
+    await settle();
+    expect(harness.projection.show).toHaveBeenCalledOnce();
+
+    harness.channel.pushExact({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 2,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'delta',
+      text: 'Building your pricing page',
+    });
+    await settle();
+
+    const whileCanvasPending = harness.run.getState();
+    expect(whileCanvasPending.kind).toBe('drafting');
+    if (whileCanvasPending.kind !== 'drafting') return;
+    expect(
+      whileCanvasPending.timeline.find(({ itemId }) => itemId === 'message-1'),
+    ).toMatchObject({
+      kind: 'message',
+      provenance: 'model',
+      text: 'Building your pricing page',
+    });
+
+    const [showInput] = harness.projection.show.mock.calls[0]!;
+    pendingProjection.resolve(await showImplementation(showInput));
+    harness.channel.pushExact({ ...terminalFrom(projected), seq: 3 });
+    await settle();
+
+    expect(harness.run.getState()).toMatchObject({ kind: 'ready' });
+  });
+
+  it('independently accounts presentation and every ordered canvas revision while projection is delayed', async () => {
+    const harness = await createHarness();
+    const showImplementation = harness.projection.show.getMockImplementation();
+    if (showImplementation === undefined)
+      throw new Error('missing projection double');
+    const pendingProjection =
+      deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
+    harness.projection.show.mockImplementationOnce(
+      () => pendingProjection.promise,
+    );
+    const revisions = [1, 2, 3].map((number) => revision({ revision: number }));
+
+    harness.run.start('a large pricing page', 'claude-sonnet');
+    harness.channel.push(revisions[0]!);
+    harness.channel.push(revisions[1]!);
+    harness.channel.push({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 0,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'delta',
+      text: 'Text remains live.',
+    });
+    harness.channel.push({
+      kind: 'activity',
+      runId: 'run-1',
+      seq: 0,
+      itemId: 'activity-1',
+      provenance: 'host',
+      activityId: 'activity-1',
+      phase: 'started',
+      label: 'Validating',
+    });
+    harness.channel.push(revisions[2]!);
+    harness.channel.push(terminalFrom(revisions[2]!));
+    await settle();
+
+    expect(harness.run.getSchedulingState()).toMatchObject({
+      textActivity: {
+        accepted: 2,
+        queued: 0,
+        processing: 0,
+        visiblyApplied: 2,
+      },
+      canvas: {
+        accepted: 3,
+        queued: 2,
+        processing: 1,
+        visiblyApplied: 0,
+        retained: 3,
+      },
+    });
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'drafting',
+      timeline: expect.arrayContaining([
+        expect.objectContaining({
+          itemId: 'message-1',
+          text: 'Text remains live.',
+        }),
+        expect.objectContaining({ itemId: 'activity-1', text: 'Validating' }),
+      ]),
+    });
+    const whileBlocked = harness.run.getState();
+    if (whileBlocked.kind !== 'drafting') return;
+    expect(whileBlocked.timeline.map(({ kind }) => kind)).toEqual([
+      'artifact',
+      'message',
+      'activity',
+    ]);
+
+    const [firstInput] = harness.projection.show.mock.calls[0]!;
+    pendingProjection.resolve(await showImplementation(firstInput));
+    await expect.poll(() => harness.projection.show.mock.calls.length).toBe(3);
+    expect(
+      harness.projection.show.mock.calls.map(
+        ([input]) => input.revision.revision,
+      ),
+    ).toEqual([1, 2, 3]);
+    await expect.poll(() => harness.run.getState().kind).toBe('ready');
+
+    expect(harness.run.getSchedulingState()).toMatchObject({
+      canvas: {
+        accepted: 3,
+        queued: 0,
+        processing: 0,
+        visiblyApplied: 3,
+        retained: 0,
+      },
+    });
+    expect(harness.run.getMetrics()).toMatchObject({
+      runId: 'run-1',
+      artifactIds: ['cand-1'],
+      lanes: {
+        textActivity: { accepted: 2, visiblyApplied: 2 },
+        canvas: { accepted: 3, visiblyApplied: 3, maxRetained: 3 },
+      },
+      previewFrequency: { count: 3 },
+      terminalReconcileMismatch: false,
+    });
+    expect(JSON.stringify(harness.run.getMetrics())).not.toContain(
+      'a large pricing page',
+    );
+  });
+
+  it('treats provider message completion as non-terminal until exact canvas readiness', async () => {
+    const harness = await createHarness();
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 1,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'delta',
+      text: 'Building your pricing page',
+    });
+    harness.channel.pushExact({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 2,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'complete',
+      text: '',
+    });
+    await settle();
+
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'drafting',
+      timeline: [
+        expect.objectContaining({
+          itemId: 'message-1',
+          status: 'complete',
+          text: 'Building your pricing page',
+        }),
+      ],
+    });
+
+    harness.channel.pushExact({ ...projected, seq: 3 });
+    await settle();
+    harness.channel.pushExact({ ...terminalFrom(projected), seq: 4 });
+    await settle();
+
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      timeline: expect.arrayContaining([
+        expect.objectContaining({ itemId: 'message-1', status: 'complete' }),
+      ]),
+    });
+  });
+
+  it('reconciles interrupted prose and active host work before publishing partial readiness', async () => {
+    const harness = await createHarness();
+    const projected = projectableRevision();
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 1,
+      itemId: 'message-interrupted',
+      provenance: 'model',
+      messageId: 'message-interrupted',
+      phase: 'delta',
+      text: 'The comparison stream stopped here.',
+      sectionId: 'section-two',
+      attemptId: 'attempt-two',
+    });
+    harness.channel.pushExact({
+      kind: 'activity',
+      runId: 'run-1',
+      seq: 2,
+      itemId: 'activity-layout',
+      provenance: 'host',
+      activityId: 'activity-layout',
+      phase: 'started',
+      label: 'Laying out surviving sections',
+    });
+    harness.channel.pushExact({ ...modelOutputEnded(), seq: 3 });
+    harness.channel.pushExact({
+      kind: 'partial',
+      runId: 'run-1',
+      seq: 4,
+      itemId: 'run-1:activity:partial',
+      provenance: 'host',
+      droppedSectionIds: ['section-two'],
+    });
+    harness.channel.pushExact({ ...projected, seq: 5 });
+    harness.channel.pushExact({ ...terminalFrom(projected), seq: 6 });
+
+    await expect.poll(() => harness.run.getState().kind).toBe('ready');
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      timeline: expect.arrayContaining([
+        expect.objectContaining({
+          itemId: 'message-interrupted',
+          status: 'complete',
+        }),
+        expect.objectContaining({
+          itemId: 'activity-layout',
+          status: 'complete',
+        }),
+        expect.objectContaining({
+          itemId: 'run-1:activity:partial',
+          status: 'failed',
+        }),
+        expect.objectContaining({
+          itemId: 'run-1:terminal',
+          status: 'complete',
+        }),
+      ]),
+    });
+  });
+
+  it('measures final canvas lag from run output end, not the first parallel section completion', async () => {
+    let now = 0;
+    const harness = await createHarness({ now: () => now });
+    const showImplementation = harness.projection.show.getMockImplementation();
+    if (showImplementation === undefined)
+      throw new Error('missing projection double');
+    const pendingProjection =
+      deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
+    harness.projection.show.mockImplementationOnce(
+      () => pendingProjection.promise,
+    );
+    const projected = revision({ revision: 1 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(projected);
+    now = 10;
+    harness.channel.push({
+      kind: 'model-message',
+      contentKind: 'assistant-text',
+      runId: 'run-1',
+      seq: 0,
+      itemId: 'message-1',
+      provenance: 'model',
+      messageId: 'message-1',
+      phase: 'complete',
+      text: '',
+      sectionId: 'section-1',
+      attemptId: 'attempt-1',
+    });
+    await settle();
+    now = 50;
+    harness.channel.push(modelOutputEnded());
+    await settle();
+    harness.channel.push(terminalFrom(projected));
+    await settle();
+
+    expect(harness.run.getState().kind).toBe('drafting');
+    now = 90;
+    const [showInput] = harness.projection.show.mock.calls[0]!;
+    pendingProjection.resolve(await showImplementation(showInput));
+    await expect.poll(() => harness.run.getState().kind).toBe('ready');
+
+    expect(harness.run.getMetrics()).toMatchObject({
+      modelEndedToFinalVisibleMs: 40,
+    });
+  });
+
   it('never writes to the committed scene graph while drafting', async () => {
     const harness = await createHarness();
     const mutations = spyOnGraphMutations(harness.graph);
@@ -593,6 +1028,53 @@ describe('useLiveDraft run', () => {
     expect(mutations.calls()).toEqual([]);
     expect(harness.graph.getAllNodes().size).toBe(nodesBefore);
     expect(harness.graph.getVersion()).toBe(versionBefore);
+  });
+
+  it('restores pending slots when the local scene mounts before a later preview', async () => {
+    let currentScene: LocalScene | null = null;
+    const harness = await createHarness({
+      getLocalScene: () => currentScene,
+    });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(
+      planned(['s1', 'Hero'], ['s2', 'Plans'], ['s3', 'Footer']),
+    );
+    await settle();
+
+    expect(harness.run.getState()).toEqual(
+      drafting([slot('s1', 'Hero'), slot('s2', 'Plans'), slot('s3', 'Footer')]),
+    );
+    expect(harness.localScene.size().ghosts).toBe(0);
+
+    currentScene = harness.localScene;
+    harness.channel.push({
+      ...revision({ revision: 1 }),
+      plannedSectionCount: 3,
+      sectionPreviews: [
+        {
+          sectionId: 's3',
+          ordinal: 2,
+          attemptId: 'attempt-3',
+          fragmentHash: sourceHash('3'),
+          rootNodeId: 'draft:s3',
+          sectionComplete: false,
+        },
+      ],
+    } as CandidateRevisionV1);
+    await settle();
+
+    expect([...harness.localScene.ghostIds()]).toEqual(
+      expect.arrayContaining([
+        'draft-slot:s1',
+        'draft-slot-label:s1',
+        'draft-slot:s2',
+        'draft-slot-label:s2',
+      ]),
+    );
+    expect([...harness.localScene.ghostIds()]).not.toEqual(
+      expect.arrayContaining(['draft-slot:s3', 'draft-slot-label:s3']),
+    );
   });
 
   it('marks a slot complete when its section completes', async () => {
@@ -633,9 +1115,181 @@ describe('useLiveDraft run', () => {
     await settle();
 
     expect(
-      harness.projection.show.mock.calls.map(([input]) => input.revision),
-    ).toEqual([first, newest]);
+      harness.projection.show.mock.calls.map(
+        ([input]) => input.revision.revision,
+      ),
+    ).toEqual([1, 2]);
     expect(harness.getProjectedRevision()).toEqual(newest);
+  });
+
+  it('keeps missing earlier sections pending when a later preview arrives first', async () => {
+    const harness = await createHarness();
+    const laterOnly = {
+      ...revision({ revision: 1 }),
+      plannedSectionCount: 3,
+      sectionPreviews: [
+        {
+          sectionId: 's3',
+          ordinal: 2,
+          attemptId: 'attempt-3',
+          fragmentHash: sourceHash('3'),
+          rootNodeId: 'draft:s3',
+          sectionComplete: false,
+        },
+      ],
+    } as CandidateRevisionV1;
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(
+      planned(['s1', 'Hero'], ['s2', 'Plans'], ['s3', 'Footer']),
+    );
+    await settle();
+    harness.channel.push(laterOnly);
+    await settle();
+
+    expect(harness.getProjectedRevision()).toEqual(laterOnly);
+    expect([...harness.localScene.ghostIds()]).toEqual(
+      expect.arrayContaining([
+        'draft-slot:s1',
+        'draft-slot-label:s1',
+        'draft-slot:s2',
+        'draft-slot-label:s2',
+      ]),
+    );
+    expect([...harness.localScene.ghostIds()]).not.toEqual(
+      expect.arrayContaining(['draft-slot:s3', 'draft-slot-label:s3']),
+    );
+    expect(harness.run.getState()).toEqual(
+      drafting([slot('s1', 'Hero'), slot('s2', 'Plans'), slot('s3', 'Footer')]),
+    );
+    const thirdSlot = buildSlotNodes(
+      [slot('s1', 'Hero'), slot('s2', 'Plans'), slot('s3', 'Footer')],
+      PLACEMENT,
+    ).find((node) => node.id === 'draft-slot:s3');
+    if (thirdSlot === undefined) throw new Error('missing third planned slot');
+    expect(harness.projection.show.mock.calls[0]?.[0]).toMatchObject({
+      sectionPreviewAnchors: [
+        {
+          rootNodeId: 'draft:s3',
+          x: thirdSlot.components.transform.x,
+          y: thirdSlot.components.transform.y,
+        },
+      ],
+    });
+
+    const strict = {
+      ...revision({ revision: 2 }),
+      plannedSectionCount: 3,
+      sectionPreviews: ['s1', 's2', 's3'].map((sectionId, ordinal) => ({
+        sectionId,
+        ordinal,
+        attemptId: `attempt-${ordinal + 1}`,
+        fragmentHash: sourceHash(String(ordinal + 4)),
+        rootNodeId: `draft:${sectionId}`,
+        sectionComplete: true,
+      })),
+    } as CandidateRevisionV1;
+    harness.channel.push(strict);
+    await settle();
+    harness.channel.push(terminalFrom(strict));
+    await settle();
+
+    expect(harness.projection.show.mock.calls[1]?.[0]).not.toHaveProperty(
+      'sectionPreviewAnchors',
+    );
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      projection: projectionFrom(strict),
+    });
+  });
+
+  it('removes speculative alignment from a partial strict terminal', async () => {
+    const harness = await createHarness();
+    const partialStrict = {
+      ...revision({ revision: 1 }),
+      plannedSectionCount: 3,
+      sectionPreviews: [
+        {
+          sectionId: 's2',
+          ordinal: 1,
+          attemptId: 'attempt-2',
+          fragmentHash: sourceHash('2'),
+          rootNodeId: 'draft:s2',
+          sectionComplete: true,
+        },
+      ],
+    } as CandidateRevisionV1;
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(
+      planned(['s1', 'Hero'], ['s2', 'Plans'], ['s3', 'Footer']),
+    );
+    await settle();
+    harness.channel.push({
+      kind: 'partial',
+      runId: 'run-1',
+      seq: 0,
+      itemId: 'run-1:partial',
+      provenance: 'host',
+      droppedSectionIds: ['s1', 's3'],
+    });
+    harness.channel.push(partialStrict);
+    await settle();
+
+    expect(harness.projection.show.mock.calls[0]?.[0]).toHaveProperty(
+      'sectionPreviewAnchors',
+    );
+
+    harness.channel.push(terminalFrom(partialStrict));
+    await settle();
+
+    expect(harness.projection.show).toHaveBeenCalledTimes(2);
+    expect(harness.projection.show.mock.calls[1]?.[0]).not.toHaveProperty(
+      'sectionPreviewAnchors',
+    );
+    expect(harness.localScene.size().ghosts).toBe(0);
+    expect(harness.run.getState()).toMatchObject({
+      kind: 'ready',
+      candidate: candidateFrom(partialStrict),
+      projection: projectionFrom(partialStrict),
+    });
+  });
+
+  it('records an authoritative terminal projection failure distinctly from reconcile mismatch', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const harness = await createHarness();
+    const partialStrict = {
+      ...revision({ revision: 1 }),
+      plannedSectionCount: 2,
+      sectionPreviews: [
+        {
+          sectionId: 's2',
+          ordinal: 1,
+          attemptId: 'attempt-2',
+          fragmentHash: sourceHash('2'),
+          rootNodeId: 'draft:s2',
+          sectionComplete: true,
+        },
+      ],
+    } as CandidateRevisionV1;
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(planned(['s1', 'Hero'], ['s2', 'Plans']));
+    harness.channel.push(partialStrict);
+    await settle();
+    harness.projection.show.mockRejectedValueOnce(
+      new Error('terminal projection failed'),
+    );
+
+    harness.channel.push(modelOutputEnded());
+    harness.channel.push(terminalFrom(partialStrict));
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(harness.run.getMetrics()).toMatchObject({
+      terminalReconcileMismatch: false,
+      terminalProjectionFailures: 1,
+    });
   });
 
   it('fails closed on a revision gap', async () => {
@@ -717,7 +1371,7 @@ describe('useLiveDraft run', () => {
     await settle();
 
     expect(harness.projection.show).toHaveBeenCalledOnce();
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(first),
       projection: projectionFrom(first),
@@ -833,6 +1487,17 @@ describe('useLiveDraft run', () => {
       );
       await settle();
       expect(harness.run.getState()).toEqual({ kind: 'failed' });
+      expect(harness.run.getMetrics()).toMatchObject(
+        terminal === 'latest'
+          ? {
+              terminalReconcileMismatch: false,
+              terminalProjectionFailures: 1,
+            }
+          : {
+              terminalReconcileMismatch: true,
+              terminalProjectionFailures: 0,
+            },
+      );
 
       harness.run.finish();
       await settle();
@@ -890,7 +1555,7 @@ describe('useLiveDraft run', () => {
       'Draft revision could not be projected',
       failure,
     );
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(revisions[4]!),
       projection: projectionFrom(revisions[4]!),
@@ -1056,6 +1721,60 @@ describe('useLiveDraft run', () => {
     expect(clear).toHaveBeenCalledOnce();
     expect(harness.focusBounds).not.toHaveBeenCalled();
     expect(harness.run.getState()).toEqual({ kind: 'idle' });
+    expect(harness.run.getSchedulingState()).toMatchObject({
+      canvas: {
+        accepted: 2,
+        queued: 0,
+        processing: 0,
+        visiblyApplied: 0,
+        discarded: 2,
+        retained: 0,
+        state: 'closed',
+      },
+    });
+  });
+
+  it('ignores a queued projection that resolves after terminal failure', async () => {
+    const pending = deferred<Awaited<ReturnType<DraftProjectionV1['show']>>>();
+    const show = vi.fn(() => pending.promise);
+    const clear = vi.fn();
+    const harness = await createHarness({ projection: { show, clear } });
+    const first = revision({ revision: 1 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.pushExact({ ...first, seq: 1 });
+    await settle();
+    expect(show).toHaveBeenCalledOnce();
+    harness.channel.pushExact({
+      kind: 'failed',
+      runId: first.runId,
+      seq: 2,
+      itemId: `${first.runId}:terminal`,
+      provenance: 'host',
+    });
+    await settle();
+
+    const preparedResources = disposablePreparedResources();
+    pending.resolve({
+      bounds: { x: 0, y: 0, width: 960, height: 640 },
+      rootIds: first.rootIds,
+      target: { doc: harness.doc, page: harness.doc.getPages()[0]! },
+      lease: alwaysValidLease(),
+      preparedResources,
+      preparedCandidate: prepareDraftCandidate({
+        candidate: first,
+        placement: PLACEMENT,
+        preparedResources,
+      }),
+      documentRevision: harness.doc.getRevision(),
+    });
+    await settle();
+
+    expect(harness.run.getState()).toEqual({ kind: 'failed' });
+    expect(show).toHaveBeenCalledOnce();
+    expect(clear).toHaveBeenCalledOnce();
+    expect(preparedResources.dispose).toHaveBeenCalledOnce();
+    expect(harness.applyCandidate).not.toHaveBeenCalled();
   });
 
   it('becomes ready with the final candidate without applying it', async () => {
@@ -1068,7 +1787,7 @@ describe('useLiveDraft run', () => {
     harness.channel.push(CANDIDATE);
     await settle();
 
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(projected),
       projection: projectionFrom(projected),
@@ -1284,14 +2003,13 @@ describe('useLiveDraft run', () => {
 
     harness.channel.push(CANDIDATE);
     await settle();
-    expect(harness.trace).toEqual(['focusBounds', 'focusBounds']);
+    expect(harness.trace).toEqual(['focusBounds']);
     expect(harness.getProjectedRevision()).toEqual(projected);
 
     harness.run.finish();
     await settle();
 
     expect(harness.trace).toEqual([
-      'focusBounds',
       'focusBounds',
       'apply(ghosts=0)',
       'select(applied-root)',
@@ -1651,7 +2369,7 @@ describe('useLiveDraft run', () => {
     expect(harness.localScene.size().ghosts).toBe(0);
   });
 
-  it('says it is committing, and refuses a cancel, once the applier is running', async () => {
+  it('refuses cancellation and keeps reset pending until the active commit settles', async () => {
     const pending = deferred<readonly string[]>();
     const projected = revision({ revision: 1 });
     const harness = await createHarness({
@@ -1668,7 +2386,7 @@ describe('useLiveDraft run', () => {
     harness.channel.push(CANDIDATE);
     await settle();
 
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(projected),
       projection: projectionFrom(projected),
@@ -1679,7 +2397,7 @@ describe('useLiveDraft run', () => {
     await settle();
 
     // The surface needs this to disable both acceptance affordances: the write is already under way.
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(projected),
       projection: projectionFrom(projected),
@@ -1687,17 +2405,25 @@ describe('useLiveDraft run', () => {
     });
 
     harness.run.cancel();
-    expect(harness.run.getState()).toEqual({
+    expect(harness.run.getState()).toMatchObject({
       kind: 'ready',
       candidate: candidateFrom(projected),
       projection: projectionFrom(projected),
       committing: true,
     });
 
-    pending.resolve(['applied-root']);
+    let resetSettled = false;
+    const reset = harness.run.reset().then(() => {
+      resetSettled = true;
+    });
     await settle();
+    expect(resetSettled).toBe(false);
 
-    // The cancel changed nothing: the document was written, so the run says so.
+    pending.resolve(['applied-root']);
+    await reset;
+
+    // Neither cancellation nor reset interrupted the write: reset only settles once the run can no
+    // longer mutate the document behind the next scenario.
     expect(harness.run.getState()).toEqual({
       kind: 'kept',
       rootIds: ['applied-root'],
@@ -1780,12 +2506,13 @@ describe('useLiveDraft run', () => {
       drafting([]),
       drafting([slot('s1', 'Hero')]),
       drafting([slot('s1', 'Hero', true)]),
-      {
+      drafting([slot('s1', 'Hero', true)]),
+      expect.objectContaining({
         kind: 'ready',
         candidate: candidateFrom(projected),
         projection: projectionFrom(projected),
         committing: false,
-      },
+      }),
     ]);
 
     harness.run.finish();
@@ -1795,18 +2522,19 @@ describe('useLiveDraft run', () => {
       drafting([]),
       drafting([slot('s1', 'Hero')]),
       drafting([slot('s1', 'Hero', true)]),
-      {
+      drafting([slot('s1', 'Hero', true)]),
+      expect.objectContaining({
         kind: 'ready',
         candidate: candidateFrom(projected),
         projection: projectionFrom(projected),
         committing: false,
-      },
-      {
+      }),
+      expect.objectContaining({
         kind: 'ready',
         candidate: candidateFrom(projected),
         projection: projectionFrom(projected),
         committing: true,
-      },
+      }),
       { kind: 'kept', rootIds: ['applied-root'] },
     ]);
   });
@@ -1871,6 +2599,24 @@ describe('useLiveDraft run', () => {
 
     expect(harness.focusBounds).toHaveBeenCalledTimes(1);
     expect(harness.focusBounds.mock.calls[0]![0]).toEqual(expected);
+  });
+
+  it('keeps the planned camera focus stable across speculative and terminal projections', async () => {
+    const harness = await createHarness();
+    const first = revision({ revision: 1 });
+    const terminal = revision({ revision: 2 });
+
+    harness.run.start('a pricing page', 'claude-sonnet');
+    harness.channel.push(planned(['s1', 'Hero']));
+    await settle();
+    harness.channel.push(first);
+    harness.channel.push(terminal);
+    await settle();
+    harness.channel.push(terminalFrom(terminal));
+    await vi.waitFor(() => expect(harness.run.getState().kind).toBe('ready'));
+
+    expect(harness.projection.show).toHaveBeenCalledTimes(2);
+    expect(harness.focusBounds).toHaveBeenCalledTimes(1);
   });
 
   it('keeps drafting after the overlay is rebound under it', async () => {

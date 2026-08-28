@@ -1,4 +1,5 @@
 import { nodeSceneTargets } from '@repo/engine/scene';
+import { devTrace } from '@repo/shared';
 import {
   getCurrentDoc,
   subscribeCurrentDoc,
@@ -93,6 +94,9 @@ function buildLiveDraftDependencies(): LiveDraftDependenciesV1 {
     // `focusBounds` covers the projected slots, whose ids the committed graph has never seen.
     focus: focusNodes,
     focusBounds,
+    now: () => performance.now(),
+    observeMetrics: (snapshot) =>
+      devTrace('live-draft.metrics', () => ({ ...snapshot })),
   };
 }
 

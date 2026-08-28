@@ -1,6 +1,44 @@
 import { describe, expect, it } from 'vitest'
-import { AgentModelSummarySchema } from './contract'
+import {
+  AgentModelSummarySchema,
+  AgentModelDiscoverySchema,
+  ConversationTurnEventSchema,
+  CompleteConversationTurnInputSchema,
+  CompleteConversationTurnResultSchema,
+  DeleteConversationSessionInputSchema,
+  DeleteConversationSessionResultSchema,
+  SendConversationMessageInputSchema,
+  SendConversationMessageResultSchema,
+} from './contract'
 
+describe('provider-neutral conversation input contract', () => {
+  it('contains only Crystal identities and the user message', () => {
+    expect(SendConversationMessageInputSchema.parse({
+      runId: 'run-1',
+      nodeId: 'root-1',
+      clientMessageId: 'message-2',
+      text: 'First fix the tests',
+    })).toEqual({
+      runId: 'run-1',
+      nodeId: 'root-1',
+      clientMessageId: 'message-2',
+      text: 'First fix the tests',
+    })
+    expect(SendConversationMessageInputSchema.safeParse({
+      runId: 'run-1',
+      nodeId: 'root-1',
+      clientMessageId: 'message-2',
+      text: 'First fix the tests',
+      providerTurnId: 'provider-private',
+    }).success).toBe(false)
+    expect(SendConversationMessageResultSchema.parse({
+      kind: 'accepted',
+    })).toEqual({ kind: 'accepted' })
+    expect(SendConversationMessageResultSchema.parse({
+      kind: 'not-active',
+    })).toEqual({ kind: 'not-active' })
+  })
+})
 describe('public agent model summary', () => {
   it('contains only the stable id and display name needed by the selector', () => {
     expect(AgentModelSummarySchema.parse({
@@ -17,4 +55,159 @@ describe('public agent model summary', () => {
       provider: 'claude-code',
     }).success).toBe(false)
   })
+
+  it('keeps availability diagnostics provider-neutral and actionable', () => {
+    expect(AgentModelDiscoverySchema.parse({
+      models: [],
+      diagnostics: [{
+        code: 'agent.unsupported-version',
+        message: 'Update the provider CLI to the supported version.',
+      }],
+    })).toEqual({
+      models: [],
+      diagnostics: [{
+        code: 'agent.unsupported-version',
+        message: 'Update the provider CLI to the supported version.',
+      }],
+    })
+  })
+})
+
+describe('provider-neutral conversation turn contract', () => {
+  it('carries native root/child projection and durable terminal results on one stream', () => {
+    expect(ConversationTurnEventSchema.parse({
+      kind: 'agent.discovered',
+      runId: 'run-1',
+      node: {
+        id: 'child-1',
+        parentId: 'root-1',
+        label: 'Canvas child',
+        status: 'running',
+        capabilities: { directInput: false, targetedStop: true },
+      },
+    })).toMatchObject({
+      kind: 'agent.discovered',
+      node: { parentId: 'root-1', capabilities: { targetedStop: true } },
+    })
+    expect(ConversationTurnEventSchema.parse({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'final', text: 'Root answer' }],
+    })).toMatchObject({ kind: 'completed', continuationReference: 'opaque-reference' })
+  })
+
+  it('accepts the durable Crystal turn identity with the new input and opaque continuation', () => {
+    expect(CompleteConversationTurnInputSchema.parse({
+      conversationId: 'conversation-1',
+      conversationTitle: 'Netflix canvas',
+      workspaceId: 'workspace-1',
+      canvasTargetId: 'page-1',
+      turnId: 'durable-turn-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      text: 'Only this new prompt',
+    })).toEqual({
+      conversationId: 'conversation-1',
+      conversationTitle: 'Netflix canvas',
+      workspaceId: 'workspace-1',
+      canvasTargetId: 'page-1',
+      turnId: 'durable-turn-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      text: 'Only this new prompt',
+    })
+    expect(CompleteConversationTurnInputSchema.safeParse({
+      workspaceId: 'workspace-1',
+      turnId: 'durable-turn-1',
+      selectedModel: 'model-1',
+      continuationReference: null,
+      text: 'New prompt',
+      messages: [{ role: 'assistant', content: 'replayed transcript' }],
+    }).success).toBe(false)
+  })
+
+  it('does not reject a valid conversation because its display title is long', () => {
+    expect(CompleteConversationTurnInputSchema.safeParse({
+      conversationId: 'conversation-1',
+      conversationTitle: 'A'.repeat(256),
+      workspaceId: 'workspace-1',
+      canvasTargetId: 'page-1',
+      turnId: 'durable-turn-1',
+      selectedModel: 'model-1',
+      continuationReference: null,
+      text: 'Continue',
+    }).success).toBe(true)
+  })
+
+  it('returns only semantic text parts and an opaque continuation', () => {
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'unknown', text: 'Visible answer' }],
+    })).toEqual({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'unknown', text: 'Visible answer' }],
+    })
+    expect(CompleteConversationTurnResultSchema.safeParse({
+      kind: 'completed',
+      continuationReference: 'opaque-reference',
+      parts: [{ kind: 'text', phase: 'final', text: 'Visible answer' }],
+      usage: { totalTokens: 9 },
+    }).success).toBe(false)
+
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'failed',
+      continuationReference: null,
+    })).toEqual({ kind: 'failed', continuationReference: null })
+
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'unavailable',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      kind: 'unavailable',
+      continuationReference: 'opaque-reference',
+    })
+    expect(CompleteConversationTurnResultSchema.parse({
+      kind: 'continuation-unavailable',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      kind: 'continuation-unavailable',
+      continuationReference: 'opaque-reference',
+    })
+  })
+})
+
+describe('provider-neutral conversation deletion contract', () => {
+  it('routes only the persisted model, workspace, and opaque continuation', () => {
+    expect(DeleteConversationSessionInputSchema.parse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+    })).toEqual({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+    })
+    expect(DeleteConversationSessionInputSchema.safeParse({
+      workspaceId: 'workspace-1',
+      selectedModel: 'model-1',
+      continuationReference: 'opaque-reference',
+      provider: 'openai',
+      threadId: 'provider-thread',
+    }).success).toBe(false)
+  })
+
+  it.each(['deleted', 'unsupported', 'temporarily-unavailable'] as const)(
+    'returns the sanitized %s outcome without provider metadata',
+    (kind) => {
+      expect(DeleteConversationSessionResultSchema.parse({ kind })).toEqual({
+        kind,
+      })
+      expect(DeleteConversationSessionResultSchema.safeParse({
+        kind,
+        provider: 'openai',
+      }).success).toBe(false)
+    },
+  )
 })

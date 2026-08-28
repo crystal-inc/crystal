@@ -12,10 +12,18 @@ export interface AiChatAgentActivity {
 
 export interface AiChatMessage {
   readonly id: string;
+  readonly turnId: string;
   readonly role: 'user' | 'assistant';
   readonly content: string;
   readonly attachments: ReadonlyArray<AiAttachmentRef>;
   readonly activity?: AiChatAgentActivity;
+}
+
+export interface AiConversationNotice {
+  readonly id: string;
+  readonly afterMessageId: string;
+  readonly kind: 'pending' | 'failed' | 'interrupted' | 'unknown';
+  readonly message: string;
 }
 
 export interface AiTask {
@@ -23,6 +31,8 @@ export interface AiTask {
   readonly title: string;
   readonly messages: ReadonlyArray<AiChatMessage>;
   readonly selectedModel: string;
+  readonly conversationNotices?: ReadonlyArray<AiConversationNotice>;
+  readonly conversationCanSubmit?: boolean;
 }
 
 export function createAiTask(input: {

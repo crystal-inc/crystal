@@ -20,13 +20,17 @@ function isServiceTuple(value: unknown): value is readonly [unknown, unknown] {
   return Array.isArray(value) && value.length === 2;
 }
 
-test("Mac2 relaunches the E2E app with the one native E2E runtime side-channel port", () => {
+test("Mac2 relaunches the worktree-profile app with one runtime side-channel port", () => {
   const capability = singleCapability();
 
   assert.equal(capability["appium:noReset"], false);
   assert.deepEqual(capability["appium:environment"], {
     TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
   });
+  assert.deepEqual(capability["appium:arguments"], [
+    "-ApplePersistenceIgnoreState",
+    "YES",
+  ]);
 });
 
 test("Mac2 composes Appium with one direct-eval native E2E runtime service", () => {
