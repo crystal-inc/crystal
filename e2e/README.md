@@ -81,6 +81,11 @@ pnpm e2e:macos --profile embedded
 pnpm e2e:macos --profile mac2
 ```
 
+The native E2E build uses the same persistent application profile as ordinary
+development in its current Git worktree (`com.crystal.design.dev.w<digest>`).
+Its WebView is still incognito, so browser storage starts clean without a
+second native application-data override.
+
 `embedded` drives the application's WebView and can use the test-build native
 pointer plugin. `mac2` drives the outer application through Appium Mac2. A spec
 is assigned to one or both profiles by the execution plan; profiles are run

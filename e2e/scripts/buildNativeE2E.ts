@@ -11,13 +11,9 @@ import { resolve } from 'node:path';
 import {
   assertPackagedNativeBundle,
   nativeE2EInfoPlist,
-  NATIVE_APP_BUNDLE_ID,
   NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_PROFILE,
 } from '../config/nativeAppBundle.ts';
-import {
-  assertNativeAppDataIsolation,
-  NATIVE_E2E_APP_DATA,
-} from '../config/nativeAppDataIsolation.ts';
 import {
   packagedAppPath,
   MACOS_TARGET,
@@ -41,7 +37,6 @@ function run(command: string, args: readonly string[], cwd: string): void {
   }
 }
 
-assertNativeAppDataIsolation(NATIVE_E2E_APP_DATA);
 const appBundlePath = packagedAppPath(MACOS_TARGET, { mode: 'debug' });
 const pluginHostBundlePath = resolve(
   NATIVE_E2E_APP_BUNDLE_PATH,
@@ -60,9 +55,10 @@ const pluginHostEntitlements = resolve(
 const generatedRoot = resolve(tauriRoot, 'target', 'e2e');
 const e2eInfoPlist = resolve(generatedRoot, 'Info.plist');
 mkdirSync(generatedRoot, { recursive: true });
-writeFileSync(e2eInfoPlist, nativeE2EInfoPlist(NATIVE_E2E_APP_DATA));
+writeFileSync(e2eInfoPlist, nativeE2EInfoPlist(NATIVE_E2E_PROFILE));
 const nativeE2EConfig = {
   ...e2eOverlay,
+  ...NATIVE_E2E_PROFILE.configOverlay,
   bundle: {
     ...(e2eOverlay.bundle as Record<string, unknown> | undefined),
     macOS: {
@@ -127,6 +123,5 @@ run(
 );
 assertPackagedNativeBundle(
   NATIVE_E2E_APP_BUNDLE_PATH,
-  NATIVE_APP_BUNDLE_ID,
-  NATIVE_E2E_APP_DATA,
+  NATIVE_E2E_PROFILE,
 );

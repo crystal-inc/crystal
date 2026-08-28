@@ -47,10 +47,9 @@ import {
   mac2NativeRuntimeBaseUrl,
 } from "../../../../services/nativeRuntime/directEval.ts";
 import {
-  NATIVE_APP_BUNDLE_ID,
   NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_PROFILE,
 } from "../../../../config/nativeAppBundle.ts";
-import { NATIVE_E2E_APP_DATA } from "../../../../config/nativeAppDataIsolation.ts";
 
 function artifactStat(kind: "file" | "directory") {
   return {
@@ -633,16 +632,11 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
     {
       platformName: "Mac",
       "appium:automationName": "Mac2",
-      "appium:bundleId": NATIVE_APP_BUNDLE_ID,
+      "appium:bundleId": NATIVE_E2E_PROFILE.identifier,
       "appium:appPath": NATIVE_E2E_APP_BUNDLE_PATH,
       "appium:noReset": false,
       "appium:showServerLogs": true,
-      "appium:arguments": [
-        "-ApplePersistenceIgnoreState",
-        "YES",
-        "--crystal-e2e-app-data-dir",
-        NATIVE_E2E_APP_DATA.appDataPath,
-      ],
+      "appium:arguments": ["-ApplePersistenceIgnoreState", "YES"],
       "appium:environment": {
         TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
       },

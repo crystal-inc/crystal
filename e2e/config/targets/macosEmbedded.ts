@@ -21,13 +21,9 @@ import { CrystalNativeRuntimeService } from "../../services/nativeRuntime/Crysta
 import { parseProfileScope } from "../profileScope.ts";
 import {
   assertPackagedNativeBundle,
-  NATIVE_APP_BUNDLE_ID,
   NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_PROFILE,
 } from "../nativeAppBundle.ts";
-import {
-  assertNativeAppDataIsolation,
-  NATIVE_E2E_APP_DATA,
-} from "../nativeAppDataIsolation.ts";
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
   browserName: "tauri";
@@ -67,8 +63,6 @@ const capabilities = {
   browserName: "tauri",
   "tauri:options": { application },
 } satisfies TauriEmbeddedCapabilities;
-assertNativeAppDataIsolation(NATIVE_E2E_APP_DATA);
-
 export const config: WebdriverIO.Config = {
   ...baseConfig,
   maxInstances: 1,
@@ -83,12 +77,7 @@ export const config: WebdriverIO.Config = {
     [
       "tauri",
       {
-        appArgs: [
-          "-ApplePersistenceIgnoreState",
-          "YES",
-          "--crystal-e2e-app-data-dir",
-          NATIVE_E2E_APP_DATA.appDataPath,
-        ],
+        appArgs: ["-ApplePersistenceIgnoreState", "YES"],
         driverProvider: "embedded",
       },
     ],
@@ -101,8 +90,7 @@ export const config: WebdriverIO.Config = {
   onPrepare(): void {
     assertPackagedNativeBundle(
       NATIVE_E2E_APP_BUNDLE_PATH,
-      NATIVE_APP_BUNDLE_ID,
-      NATIVE_E2E_APP_DATA,
+      NATIVE_E2E_PROFILE,
     );
   },
 };

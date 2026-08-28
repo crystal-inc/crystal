@@ -1,6 +1,6 @@
 import { browser } from "@wdio/globals";
 
-import { NATIVE_APP_BUNDLE_ID } from "../../config/nativeAppBundle.ts";
+import { NATIVE_E2E_PROFILE } from "../../config/nativeAppBundle.ts";
 import { createControlActivation } from "../core/input/controlActivation.ts";
 import type { InputProgramExecutor } from "../core/input/composer.ts";
 import { createInputProgramTransport } from "../core/input/transport/transport.ts";
@@ -115,7 +115,7 @@ export function createMacOsShell(
     async reopenWindow(): Promise<void> {
       requireMacOsCapability(target, automationProfile, "nativeWindow");
       await browser.execute("macos: activateApp", {
-        bundleId: NATIVE_APP_BUNDLE_ID,
+        bundleId: NATIVE_E2E_PROFILE.identifier,
       });
     },
     async windowTitle(): Promise<string> {
@@ -162,7 +162,7 @@ export function createMacOsShell(
       requireMacOsCapability(target, automationProfile, "deepLink");
       await browser.execute("macos: deepLink", {
         url,
-        bundleId: NATIVE_APP_BUNDLE_ID,
+        bundleId: NATIVE_E2E_PROFILE.identifier,
       });
     },
     async acceptPermissionPrompt(): Promise<void> {

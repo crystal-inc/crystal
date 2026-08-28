@@ -1,7 +1,4 @@
-#[cfg(any(
-    test,
-    all(debug_assertions, target_os = "macos", not(feature = "e2e-runtime"))
-))]
+#[cfg(any(test, all(debug_assertions, target_os = "macos")))]
 pub(crate) fn validate_identifier(actual_identifier: &str) -> Result<(), String> {
     let expected_identifier = format!(
         "{}.dev.w{}",
