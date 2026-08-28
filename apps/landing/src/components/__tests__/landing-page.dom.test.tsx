@@ -35,7 +35,7 @@ describe('LandingPage', () => {
     expect(mark?.getAttribute('stroke')).toBe('none');
   });
 
-  it('opens with the Framer-density hero and truthful Crystal theater', () => {
+  it('opens with the hero and one unframed Crystal editor screen', () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-section="hero"]');
     const theater = container.querySelector('[data-section="product-theater"]');
@@ -43,24 +43,19 @@ describe('LandingPage', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(hero?.querySelectorAll('a')).toHaveLength(2);
     expect(hero?.querySelector('[data-hero-utility]')).toBeTruthy();
-    expect(theater?.querySelectorAll('img')).toHaveLength(2);
-    expect(
-      Array.from(theater?.querySelectorAll('img') ?? []).map((image) =>
-        image.getAttribute('src'),
-      ),
-    ).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining('crystal-editor.png'),
-        expect.stringContaining('crystal-agent.png'),
-      ]),
+    expect(theater?.querySelectorAll('figure')).toHaveLength(1);
+    expect(theater?.querySelectorAll('img')).toHaveLength(1);
+    expect(theater?.querySelector('[data-product-screen]')).toBeTruthy();
+    expect(theater?.querySelector('img')?.getAttribute('src')).toContain(
+      'crystal-editor.png',
     );
+    expect(theater?.querySelector('img[src*="crystal-agent"]')).toBeNull();
     expect(theater?.querySelector('button')).toBeNull();
     expect(theater?.querySelector('span')).toBeNull();
 
-    const agentImage = Array.from(theater?.querySelectorAll('img') ?? []).find(
-      (image) => image.getAttribute('src')?.includes('crystal-agent.png'),
+    expect(theater?.querySelector('img')?.getAttribute('loading')).not.toBe(
+      'lazy',
     );
-    expect(agentImage?.getAttribute('loading')).not.toBe('lazy');
   });
 
   it('renders a neutral wordmark band and four truthful workflow chapters', () => {

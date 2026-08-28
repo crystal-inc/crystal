@@ -14,23 +14,14 @@ export function ProductTheater(): JSX.Element {
         {landingCopy.framer.hero.theaterHeading}
       </h2>
       <div className={styles.stage} data-motion-surface>
-        <div aria-hidden="true" className={styles.focusField} />
-        <figure className={styles.editorFrame}>
+        <figure className={styles.screen} data-product-screen>
           <Image
             alt={landingCopy.framer.hero.editorAlt}
-            fill
+            height={900}
             priority
-            sizes="(max-width: 800px) 120vw, 1180px"
+            sizes="(max-width: 640px) calc(100vw - 32px), (max-width: 1023px) calc(100vw - 40px), 1536px"
             src="/crystal-editor.png"
-          />
-        </figure>
-        <figure className={styles.agentFrame}>
-          <Image
-            alt={landingCopy.framer.hero.agentAlt}
-            fill
-            priority
-            sizes="(max-width: 800px) 90vw, 720px"
-            src="/crystal-agent.png"
+            width={1440}
           />
         </figure>
       </div>
