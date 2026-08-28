@@ -104,7 +104,7 @@
   display: block;
 }
 
-.tile:nth-child(6) .abstract {
+.motifGrid {
   background-image:
     linear-gradient(var(--line) 1px, transparent 1px),
     linear-gradient(90deg, var(--line) 1px, transparent 1px);
@@ -112,7 +112,7 @@
   background-size: 30px 30px;
 }
 
-.tile:nth-child(6) .abstract span {
+.motifGrid span {
   width: 12px;
   height: 12px;
   border: 1px solid #AFAFAC;
@@ -120,16 +120,25 @@
   background: var(--white);
 }
 
-.tile:nth-child(6) .abstract span:nth-child(1) { top: 34%; left: 25%; }
-.tile:nth-child(6) .abstract span:nth-child(2) { top: 58%; left: 45%; }
-.tile:nth-child(6) .abstract span:nth-child(3) { top: 29%; left: 68%; }
-.tile:nth-child(6) .abstract span:nth-child(4) { top: 66%; left: 78%; }
+.motifGrid span:nth-child(1) { top: 34%; left: 25%; }
+.motifGrid span:nth-child(2) { top: 58%; left: 45%; }
+.motifGrid span:nth-child(3) { top: 29%; left: 68%; }
+.motifGrid span:nth-child(4) { top: 66%; left: 78%; }
 
-.tile:nth-child(7) .abstract {
-  background: var(--white);
+.motifRadial {
+  background-color: var(--canvas);
+  background-image: radial-gradient(
+    circle at 50% 58%,
+    var(--panel) 0 12%,
+    transparent 12.3% 25%,
+    var(--line) 25.3% 25.8%,
+    transparent 26.1% 39%,
+    var(--line) 39.3% 39.8%,
+    transparent 40.1%
+  );
 }
 
-.tile:nth-child(7) .abstract span {
+.motifRadial span {
   top: 58%;
   left: 50%;
   width: min(24vw, 260px);
@@ -139,43 +148,45 @@
   transform: translate(-50%, -50%);
 }
 
-.tile:nth-child(7) .abstract span:nth-child(2) { width: 72%; height: 72%; }
-.tile:nth-child(7) .abstract span:nth-child(3) { width: 44%; height: 44%; background: var(--soft); }
-.tile:nth-child(7) .abstract span:nth-child(4) { width: 14%; height: 14%; background: var(--ink); }
+.motifRadial span:nth-child(2) { width: 72%; height: 72%; }
+.motifRadial span:nth-child(3) { width: 44%; height: 44%; background: var(--soft); }
+.motifRadial span:nth-child(4) { width: 14%; height: 14%; background: var(--ink); }
 
-.tile:nth-child(8) .abstract {
-  background:
-    linear-gradient(135deg, transparent 49.9%, var(--line) 50%, transparent 50.2%),
-    var(--white);
+.motifContour {
+  background-color: var(--canvas);
+  background-image:
+    radial-gradient(ellipse at 18% 92%, transparent 0 23%, var(--line) 23.2% 23.7%, transparent 23.9% 34%, var(--line) 34.2% 34.7%, transparent 34.9%),
+    linear-gradient(135deg, transparent 49.9%, var(--line) 50%, transparent 50.2%);
 }
 
-.tile:nth-child(8) .abstract span {
+.motifContour span {
   border: 1px solid #D7D7D3;
   border-radius: 50%;
 }
 
-.tile:nth-child(8) .abstract span:nth-child(1) { top: 22%; left: 12%; width: 190px; height: 190px; }
-.tile:nth-child(8) .abstract span:nth-child(2) { right: 11%; bottom: 13%; width: 280px; height: 280px; }
-.tile:nth-child(8) .abstract span:nth-child(3) { top: 43%; left: 46%; width: 76px; height: 76px; background: #DDE7FF; }
-.tile:nth-child(8) .abstract span:nth-child(4) { right: 23%; bottom: 27%; width: 18px; height: 18px; background: var(--ink); }
+.motifContour span:nth-child(1) { top: 22%; left: 12%; width: 190px; height: 190px; }
+.motifContour span:nth-child(2) { right: 11%; bottom: 13%; width: 280px; height: 280px; }
+.motifContour span:nth-child(3) { top: 43%; left: 46%; width: 76px; height: 76px; background: #DDE7FF; }
+.motifContour span:nth-child(4) { right: 23%; bottom: 27%; width: 18px; height: 18px; background: var(--ink); }
 
-.tile:nth-child(9) .abstract {
+.motifType {
   background: var(--panel, #F1F1EF);
 }
 
-.tile:nth-child(9) .abstract span {
-  top: 26%;
-  bottom: 26%;
-  width: 1px;
-  background: #CACAC6;
+.motifType span {
+  left: 15%;
+  height: 18px;
+  border-left: 4px solid var(--ink);
+  background: var(--canvas);
+  box-shadow: inset 0 -1px var(--line);
 }
 
-.tile:nth-child(9) .abstract span:nth-child(1) { left: 20%; }
-.tile:nth-child(9) .abstract span:nth-child(2) { left: 40%; }
-.tile:nth-child(9) .abstract span:nth-child(3) { left: 60%; }
-.tile:nth-child(9) .abstract span:nth-child(4) { left: 80%; }
+.motifType span:nth-child(1) { top: 31%; width: 68%; }
+.motifType span:nth-child(2) { top: 43%; width: 52%; }
+.motifType span:nth-child(3) { top: 55%; width: 61%; }
+.motifType span:nth-child(4) { top: 67%; width: 39%; }
 
-.tile:nth-child(10) .abstract {
+.motifTimeline {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   align-items: center;
@@ -183,7 +194,7 @@
   background: var(--white);
 }
 
-.tile:nth-child(10) .abstract::before {
+.motifTimeline::before {
   position: absolute;
   right: 6%;
   left: 6%;
@@ -192,7 +203,7 @@
   content: '';
 }
 
-.tile:nth-child(10) .abstract span {
+.motifTimeline span {
   position: relative;
   z-index: 1;
   width: 14px;
@@ -287,7 +298,7 @@
     min-height: 400px;
   }
 
-  .tile:nth-child(7) .abstract span {
+  .motifRadial span {
     width: min(62vw, 250px);
     height: min(62vw, 250px);
   }

@@ -60,10 +60,75 @@
   background: #F1F1F1;
 }
 
-.visual img {
+.visual > img {
   object-fit: cover;
   transform: scale(var(--workflow-scale, 1));
 }
+
+.connectionFrames {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+  align-items: center;
+  gap: 56px;
+  padding: 52px 72px;
+  background:
+    linear-gradient(90deg, transparent 49.95%, var(--line) 50%, transparent 50.05%),
+    var(--panel);
+}
+
+.connectionFrames figure {
+  position: relative;
+  min-width: 0;
+  height: min(68%, 390px);
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #D8D8D4;
+  border-radius: 14px;
+  background: var(--canvas);
+  box-shadow: 0 24px 54px rgb(11 11 11 / 11%);
+}
+
+.connectionFrames figure:first-child {
+  transform: translateY(-22px);
+}
+
+.connectionFrames figure:last-child {
+  transform: translateY(22px);
+}
+
+.connectionFrames img {
+  object-fit: cover;
+  transform: scale(var(--connection-scale, 1));
+}
+
+.connectionFrames > span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  width: 76px;
+  height: 1px;
+  background: var(--ink);
+  transform: translate(-50%, -50%);
+}
+
+.connectionFrames > span::before,
+.connectionFrames > span::after {
+  position: absolute;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--ink);
+  content: '';
+  transform: translateY(-50%);
+}
+
+.connectionFrames > span::before { left: -2px; }
+.connectionFrames > span::after { right: -2px; }
 
 .annotationRail {
   position: absolute;
@@ -199,12 +264,38 @@
     border-radius: 22px;
   }
 
-  .visual img {
+  .visual > img {
     right: auto !important;
     left: -18% !important;
     width: 136% !important;
     max-width: none !important;
     transform: none;
+  }
+
+  .connectionFrames {
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding: 36px 54px;
+  }
+
+  .connectionFrames figure {
+    width: 100%;
+    height: auto;
+    min-height: 190px;
+  }
+
+  .connectionFrames figure:first-child {
+    transform: translateX(-4%);
+  }
+
+  .connectionFrames figure:last-child {
+    transform: translateX(4%);
+  }
+
+  .connectionFrames > span {
+    width: 1px;
+    height: 54px;
   }
 
   .annotationRail {
@@ -248,9 +339,13 @@
     border-radius: 18px;
   }
 
-  .visual img {
+  .visual > img {
     left: -22% !important;
     width: 142% !important;
+  }
+
+  .connectionFrames {
+    padding: 30px 42px;
   }
 
   .annotationRail {

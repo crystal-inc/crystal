@@ -28,6 +28,7 @@ export function ProductTheater(): JSX.Element {
           <Image
             alt={landingCopy.framer.hero.agentAlt}
             fill
+            priority
             sizes="(max-width: 800px) 90vw, 720px"
             src="/crystal-agent.png"
           />

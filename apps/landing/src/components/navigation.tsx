@@ -15,7 +15,7 @@ export function Navigation(): JSX.Element {
         {landingCopy.skipLink}
       </a>
       <nav aria-label={landingCopy.navigationLabel} className={styles.navigation}>
-        <div className={styles.inner}>
+        <div className={styles.inner} data-load-motion="navigation">
           <a className={styles.brand} href="#main-content">
             <CrystalMark className={styles.mark} solid />
             <span>{landingCopy.brandName}</span>
