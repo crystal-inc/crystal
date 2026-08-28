@@ -126,6 +126,8 @@ export function createAppearanceCollectionControl(
           automationProfile,
           input,
           fieldName(position, field),
+          undefined,
+          field === 'details' ? 'requires-pointer-event' : undefined,
         );
       },
       async remove(): Promise<void> {

@@ -1,12 +1,13 @@
 import type {
   NativeRuntimeAck,
   NativeAccessibleControlActivationRequest,
+  NativeAccessibleControlScrollRequest,
   NativeAccessibleControlValue,
   NativeRuntimeIdentity,
   NativeSessionStorageFaultRequest,
   NativeSessionStorageFaults,
   NativeSessionStorageValue,
-} from "./runtimeProtocol.ts";
+} from './runtimeProtocol.ts';
 
 export interface NativeRendererPixel {
   readonly r: number;
@@ -21,6 +22,9 @@ export interface NativeRuntimeCommands {
   crystalActivateAccessibleControl(
     request: NativeAccessibleControlActivationRequest,
   ): Promise<NativeRuntimeAck>;
+  crystalScrollAccessibleControlIntoView(
+    request: NativeAccessibleControlScrollRequest,
+  ): Promise<NativeRuntimeAck>;
   crystalReadAccessibleControlValue(
     name: string,
   ): Promise<NativeAccessibleControlValue>;
@@ -34,7 +38,10 @@ export interface NativeRuntimeCommands {
     faults: NativeSessionStorageFaultRequest,
   ): Promise<NativeSessionStorageFaults>;
   crystalRestoreSessionStorageFaults(): Promise<NativeSessionStorageFaults>;
-  crystalSampleRendererPixel(x: number, y: number): Promise<NativeRendererPixel>;
+  crystalSampleRendererPixel(
+    x: number,
+    y: number,
+  ): Promise<NativeRendererPixel>;
 }
 
 export function requireNativeRuntimeCommand<
@@ -45,7 +52,7 @@ export function requireNativeRuntimeCommand<
   name: Name,
 ): asserts driver is Driver & Pick<NativeRuntimeCommands, Name> {
   const command: unknown = Reflect.get(driver, name);
-  if (typeof command !== "function") {
+  if (typeof command !== 'function') {
     throw new Error(`macOS E2E runtime driver is missing ${name}`);
   }
 }

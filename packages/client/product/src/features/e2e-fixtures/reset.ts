@@ -9,7 +9,10 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCanvasEngine';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { resetCurrentEditorTransientState } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import {
+  resetCurrentEditorToolbarTransientState,
+  resetCurrentEditorTransientState,
+} from '@/features/editor/lifecycle/useEditorTransientStateReset';
 import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 import {
   clearLocalPresence,
@@ -131,6 +134,8 @@ async function resetTransientState(
   setInternalClipboard([]);
   clearE2EExternalClipboardPayload();
   doc.undo.clear();
+  resetCurrentEditorToolbarTransientState();
+  await nextFrame();
 }
 
 function resetSelectionState(): void {

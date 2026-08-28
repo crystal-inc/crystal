@@ -38,6 +38,25 @@ describe('IndexedDbConversationRepository', () => {
     await expect(reopened.list()).resolves.toEqual([]);
   });
 
+  it('releases an open connection when the database is deleted and reopens on later use', async () => {
+    const databaseName = `crystal-conversation-reset-${crypto.randomUUID()}`;
+    const repository = new IndexedDbConversationRepository({ databaseName });
+    await repository.list();
+
+    const deletion = indexedDB.deleteDatabase(databaseName);
+    await expect(
+      new Promise<void>((resolve, reject) => {
+        deletion.onsuccess = () => resolve();
+        deletion.onerror = () =>
+          reject(deletion.error ?? new Error('database deletion failed'));
+        deletion.onblocked = () =>
+          reject(new Error('database deletion was blocked'));
+      }),
+    ).resolves.toBeUndefined();
+
+    await expect(repository.list()).resolves.toEqual([]);
+  });
+
   it('fails safely when a persisted record is malformed', async () => {
     const databaseName = `crystal-conversation-malformed-${crypto.randomUUID()}`;
     const repository = new IndexedDbConversationRepository({ databaseName });
@@ -89,7 +108,10 @@ describe('IndexedDbConversationRepository', () => {
     ['a native session path', { sessionPath: '/private/provider/history' }],
     ['a padded persisted identifier', { id: ' conversation-1 ' }],
     ['a whitespace-only title', { title: '   ' }],
-    ['a whitespace-only continuation reference', { continuationReference: ' ' }],
+    [
+      'a whitespace-only continuation reference',
+      { continuationReference: ' ' },
+    ],
   ])('rejects %s at the stored DTO boundary', async (_name, extra) => {
     const repository = new IndexedDbConversationRepository({
       databaseName: `crystal-conversation-untrusted-${crypto.randomUUID()}`,

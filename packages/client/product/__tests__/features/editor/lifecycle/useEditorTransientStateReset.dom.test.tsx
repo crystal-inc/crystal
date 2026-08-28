@@ -1,6 +1,7 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  resetCurrentEditorToolbarTransientState,
   resetCurrentEditorTransientState,
   useEditorTransientStateReset,
 } from '@/features/editor/lifecycle/useEditorTransientStateReset';
@@ -10,17 +11,20 @@ function Harness({
   resetAgentRun,
   resetWorkspace,
   resetPanel,
+  resetToolbar,
 }: Readonly<{
   resetDraft(): Promise<void>;
   resetAgentRun(): void;
   resetWorkspace(): void;
   resetPanel(): void;
+  resetToolbar(): void;
 }>) {
   useEditorTransientStateReset({
     resetDraft,
     resetAgentRun,
     resetWorkspace,
     resetPanel,
+    resetToolbar,
   });
   return null;
 }
@@ -44,6 +48,7 @@ describe('editor transient-state reset', () => {
         resetAgentRun={() => trace.push('agent-run')}
         resetWorkspace={() => trace.push('workspace')}
         resetPanel={() => trace.push('panel')}
+        resetToolbar={() => trace.push('toolbar')}
       />,
     );
 
@@ -60,5 +65,8 @@ describe('editor transient-state reset', () => {
       'workspace',
       'panel',
     ]);
+
+    resetCurrentEditorToolbarTransientState();
+    expect(trace.at(-1)).toBe('toolbar');
   });
 });
