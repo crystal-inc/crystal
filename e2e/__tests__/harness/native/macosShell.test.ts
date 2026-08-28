@@ -9,7 +9,7 @@ import {
   MACOS_MAC2_PROFILE,
 } from "../../../harness/core/runtime/automationProfile.ts";
 import { MACOS_TARGET } from "../../../harness/core/runtime/target.ts";
-import { NATIVE_E2E_PROFILE } from "../../../config/nativeAppBundle.ts";
+import { NATIVE_E2E_PROFILE } from "../../../config/nativeE2EArtifact.ts";
 
 test("embedded automation rejects direct macOS shell use before a driver command", async () => {
   let driverCommands = 0;

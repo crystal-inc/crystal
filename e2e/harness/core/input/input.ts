@@ -1,6 +1,6 @@
 import { browser } from "@wdio/globals";
 
-import { NATIVE_E2E_PROFILE } from "../../../config/nativeAppBundle.ts";
+import { NATIVE_E2E_PROFILE } from "../../../config/nativeE2EArtifact.ts";
 
 import { actionFailure, recordAction } from "./actionTrace.ts";
 import { inputAdapterKey, type InputAdapterKey } from "../runtime/adapters.ts";

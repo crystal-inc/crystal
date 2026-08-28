@@ -1,6 +1,6 @@
 import { browser } from "@wdio/globals";
 
-import { NATIVE_E2E_PROFILE } from "../../config/nativeAppBundle.ts";
+import { NATIVE_E2E_PROFILE } from "../../config/nativeE2EArtifact.ts";
 import { createControlActivation } from "../core/input/controlActivation.ts";
 import type { InputProgramExecutor } from "../core/input/composer.ts";
 import { createInputProgramTransport } from "../core/input/transport/transport.ts";
