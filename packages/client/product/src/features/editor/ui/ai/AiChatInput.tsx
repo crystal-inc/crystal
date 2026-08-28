@@ -9,6 +9,7 @@ export interface AiChatInputProps {
   onSubmit?(value: string): void;
   autoFocus?: boolean;
   disabled?: boolean;
+  sendDisabled?: boolean;
 }
 
 /** Multiline AI prompt surface shown above the toolbar while AI mode is on. */
@@ -19,9 +20,10 @@ export function AiChatInput({
   onSubmit,
   autoFocus = false,
   disabled = false,
+  sendDisabled = false,
 }: AiChatInputProps) {
   const submit = () => {
-    if (disabled) return;
+    if (disabled || sendDisabled) return;
     const content = value.trim();
     if (content) onSubmit?.(content);
   };
@@ -58,7 +60,7 @@ export function AiChatInput({
           type='button'
           aria-label='Send'
           title='Send'
-          disabled={disabled}
+          disabled={disabled || sendDisabled}
           onClick={submit}
           className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-[#1A1C1F] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F] disabled:cursor-not-allowed disabled:opacity-50'
         >

@@ -1,5 +1,6 @@
 import { AppShell } from '@/shared/app-shell';
-import type { TeamId } from '@repo/workspace';
+import { useNavigation } from '@/navigation/RouterProvider';
+import type { AiHistoryChat } from '../types';
 
 /**
  * Left padding that puts a chat's title on the same axis as its project's name.
@@ -18,19 +19,40 @@ import type { TeamId } from '@repo/workspace';
 const CHAT_TITLE_INSET = 18;
 
 export function HistoryRow({
-  title,
+  chat,
   selected = false,
 }: {
-  teamId: TeamId;
-  title: string;
+  chat: AiHistoryChat;
   selected?: boolean;
 }) {
+  const { navigate } = useNavigation();
+
+  if (!chat.workspaceAvailable) {
+    return (
+      <AppShell.Menu.Disabled title='This conversation workspace is unavailable'>
+        <span
+          className='min-w-0 flex-1 truncate'
+          style={{ paddingLeft: CHAT_TITLE_INSET - 8 }}
+        >
+          {chat.title}
+        </span>
+      </AppShell.Menu.Disabled>
+    );
+  }
+
   return (
     <AppShell.Menu.Button
       pressed={selected}
       style={{ paddingLeft: CHAT_TITLE_INSET }}
+      onClick={() =>
+        navigate({
+          screen: 'editor',
+          workspaceId: chat.workspaceId,
+          conversationId: chat.id,
+        })
+      }
     >
-      <span className='min-w-0 flex-1 truncate'>{title}</span>
+      <span className='min-w-0 flex-1 truncate'>{chat.title}</span>
     </AppShell.Menu.Button>
   );
 }

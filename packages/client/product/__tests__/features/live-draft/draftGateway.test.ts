@@ -16,6 +16,10 @@ import { createRpcDraftTransport } from '@/features/live-draft/draftGateway';
  */
 const PLANNED_ON_THE_WIRE = {
   kind: 'planned',
+  runId: 'run-1',
+  seq: 1,
+  itemId: 'run-1:activity:planning',
+  provenance: 'host',
   screenName: 'Pricing',
   sections: [
     { id: 's1', intent: 'Hero with the headline offer' },
@@ -25,13 +29,28 @@ const PLANNED_ON_THE_WIRE = {
 
 const SECTION_COMPLETE_ON_THE_WIRE = {
   kind: 'section-complete',
+  runId: 'run-1',
+  seq: 2,
+  itemId: 'run-1:section:s1',
+  provenance: 'host',
   sectionId: 's1',
   ordinal: 0,
+} as const;
+
+const MODEL_OUTPUT_ENDED_ON_THE_WIRE = {
+  kind: 'model-output-ended',
+  runId: 'run-1',
+  seq: 3,
+  itemId: 'run-1:activity:model-output-ended',
+  provenance: 'host',
 } as const;
 
 const CANDIDATE_READY_ON_THE_WIRE = {
   kind: 'candidate-ready',
   runId: 'run-1',
+  seq: 4,
+  itemId: 'run-1:terminal',
+  provenance: 'host',
   candidateId: 'candidate-1',
   revision: 2,
   revisionDigest: `sha256:${'b'.repeat(64)}`,
@@ -40,11 +59,25 @@ const CANDIDATE_READY_ON_THE_WIRE = {
 const CANDIDATE_REVISION_ON_THE_WIRE = {
   kind: 'candidate-revision',
   runId: 'run-1',
+  seq: 3,
+  itemId: 'run-1:artifact:candidate-1',
+  provenance: 'model',
   candidateId: 'candidate-1',
   revision: 2,
   baseRevision: 1,
   sourceHash: `sha256:${'a'.repeat(64)}`,
   revisionDigest: `sha256:${'b'.repeat(64)}`,
+  plannedSectionCount: 2,
+  sectionPreviews: [
+    {
+      sectionId: 's2',
+      ordinal: 1,
+      attemptId: 'attempt-s2-1',
+      fragmentHash: `sha256:${'c'.repeat(64)}`,
+      rootNodeId: 'root-1',
+      sectionComplete: false,
+    },
+  ],
   rootIds: ['root-1'],
   operations: [{ kind: 'insertNode' }],
   snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -119,6 +152,7 @@ describe('draft gateway', () => {
     const { transport, record } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
       yield SECTION_COMPLETE_ON_THE_WIRE;
+      yield MODEL_OUTPUT_ENDED_ON_THE_WIRE;
       yield CANDIDATE_READY_ON_THE_WIRE;
     });
     const gateway = createDraftGateway(transport);
@@ -134,12 +168,24 @@ describe('draft gateway', () => {
     expect(received).toEqual([
       {
         kind: 'planned',
+        runId: 'run-1',
+        seq: 1,
+        itemId: 'run-1:activity:planning',
+        provenance: 'host',
         sections: [
           { id: 's1', intent: 'Hero with the headline offer' },
           { id: 's2', intent: 'Three plan cards' },
         ],
       },
-      { kind: 'section-complete', sectionId: 's1' },
+      {
+        kind: 'section-complete',
+        runId: 'run-1',
+        seq: 2,
+        itemId: 'run-1:section:s1',
+        provenance: 'host',
+        sectionId: 's1',
+      },
+      MODEL_OUTPUT_ENDED_ON_THE_WIRE,
       CANDIDATE_READY_ON_THE_WIRE,
     ]);
     expect(record.prompt).toBe('a pricing page');
@@ -163,11 +209,25 @@ describe('draft gateway', () => {
       {
         kind: 'candidate-revision',
         runId: 'run-1',
+        seq: 3,
+        itemId: 'run-1:artifact:candidate-1',
+        provenance: 'model',
         candidateId: 'candidate-1',
         revision: 2,
         baseRevision: 1,
         sourceHash: `sha256:${'a'.repeat(64)}`,
         revisionDigest: `sha256:${'b'.repeat(64)}`,
+        plannedSectionCount: 2,
+        sectionPreviews: [
+          {
+            sectionId: 's2',
+            ordinal: 1,
+            attemptId: 'attempt-s2-1',
+            fragmentHash: `sha256:${'c'.repeat(64)}`,
+            rootNodeId: 'root-1',
+            sectionComplete: false,
+          },
+        ],
         rootIds: ['root-1'],
         operations: [{ kind: 'insertNode' }],
         snapshot: { schemaVersion: 4, nodes: [], rootIds: [] },
@@ -183,7 +243,14 @@ describe('draft gateway', () => {
 
     for (const stage of stages) {
       const { transport } = stubTransport(async function* () {
-        yield { kind: 'failed', stage };
+        yield {
+          kind: 'failed',
+          runId: 'run-1',
+          seq: 1,
+          itemId: 'run-1:terminal',
+          provenance: 'host',
+          stage,
+        };
       });
 
       const received = await collect(
@@ -194,8 +261,15 @@ describe('draft gateway', () => {
         ),
       );
 
-      expect(received).toEqual([{ kind: 'failed' }]);
-      expect(Object.keys(received[0] ?? {})).toEqual(['kind']);
+      expect(received).toEqual([
+        {
+          kind: 'failed',
+          runId: 'run-1',
+          seq: 1,
+          itemId: 'run-1:terminal',
+          provenance: 'host',
+        },
+      ]);
     }
   });
 
@@ -213,11 +287,22 @@ describe('draft gateway', () => {
       ),
     );
 
-    expect(Object.keys(received[0] ?? {}).sort()).toEqual(['kind', 'sections']);
+    expect(Object.keys(received[0] ?? {}).sort()).toEqual([
+      'itemId',
+      'kind',
+      'provenance',
+      'runId',
+      'sections',
+      'seq',
+    ]);
     expect('screenName' in (received[0] ?? {})).toBe(false);
     expect(Object.keys(received[1] ?? {}).sort()).toEqual([
+      'itemId',
       'kind',
+      'provenance',
+      'runId',
       'sectionId',
+      'seq',
     ]);
     expect('ordinal' in (received[1] ?? {})).toBe(false);
   });
@@ -473,13 +558,21 @@ describe('draft gateway', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('skips an event kind it has never heard of', async () => {
+  it('preserves unknown event sequence identity while hiding its payload', async () => {
     // Client and server ship independently, so an additive server change must not regress a client
     // that is already loaded: the unknown event is passed over and the run reaches its candidate.
     const { transport } = stubTransport(async function* () {
       yield PLANNED_ON_THE_WIRE;
-      yield CANDIDATE_REVISION_ON_THE_WIRE;
-      yield { kind: 'section-started', sectionId: 's1', ordinal: 0 };
+      yield { ...CANDIDATE_REVISION_ON_THE_WIRE, seq: 2 };
+      yield {
+        kind: 'section-started',
+        runId: 'run-1',
+        seq: 3,
+        itemId: 'run-1:section:s1',
+        provenance: 'host',
+        sectionId: 's1',
+        ordinal: 0,
+      };
       yield CANDIDATE_READY_ON_THE_WIRE;
     });
 
@@ -494,6 +587,7 @@ describe('draft gateway', () => {
     expect(received.map((event) => event.kind)).toEqual([
       'planned',
       'candidate-revision',
+      'unsupported',
       'candidate-ready',
     ]);
   });
@@ -506,7 +600,14 @@ describe('frontier draft projection consumer contract', () => {
     const parsed =
       FrontierDraftProjectionEventSchema.parse(PLANNED_ON_THE_WIRE);
 
-    expect(Object.keys(parsed).sort()).toEqual(['kind', 'sections']);
+    expect(Object.keys(parsed).sort()).toEqual([
+      'itemId',
+      'kind',
+      'provenance',
+      'runId',
+      'sections',
+      'seq',
+    ]);
     expect('screenName' in parsed).toBe(false);
   });
 

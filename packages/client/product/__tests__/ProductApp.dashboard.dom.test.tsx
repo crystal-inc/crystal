@@ -29,6 +29,7 @@ function renderProduct(path: string) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,

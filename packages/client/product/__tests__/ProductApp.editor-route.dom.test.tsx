@@ -64,6 +64,7 @@ function renderEditorRoute(
       composition={{
         screens: {},
         services: {
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog,
@@ -110,8 +111,13 @@ describe('ProductApp editor route composition', () => {
     const name = await screen.findByText('Landing page');
     const cluster = name.parentElement;
     const folder = titlebar.querySelector('svg');
+    const backButton = screen.getByRole('button', { name: 'Back' });
 
     expect(cluster?.style.marginLeft).toBe('112px');
+    expect(
+      backButton.compareDocumentPosition(name) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(cluster?.classList.contains('gap-1.5')).toBe(true);
     expect(name.classList.contains('text-label')).toBe(true);
     expect(folder?.getAttribute('width')).toBe('16');

@@ -1,4 +1,10 @@
-import { getUnionWorldBounds, type Bounds } from '@repo/engine/geometry';
+import {
+  getUnionWorldBounds,
+  invertAffine,
+  mapAffinePoint,
+  nodeWorldAffine,
+  type Bounds,
+} from '@repo/engine/geometry';
 import { cloneNode, type BaseNode } from '@repo/engine/nodes';
 import {
   decodeNativeSceneSnapshot,
@@ -26,6 +32,7 @@ import type {
 import type { CandidateRevisionV1 } from './contract';
 import type {
   DraftProjectionLeaseV1,
+  DraftSectionPreviewAnchorV1,
   DraftProjectionV1,
 } from './draftProjection';
 import type { DraftSlotPlacementV1 } from './draftSlots';
@@ -121,7 +128,14 @@ function createLease(): LeaseController {
 function copyProjection(
   graph: ReturnType<typeof decodeNativeSceneSnapshot>,
   rootIds: readonly string[],
+  sectionPreviewAnchors: readonly DraftSectionPreviewAnchorV1[],
 ): readonly ProjectedGhost[] {
+  const anchors = new Map(
+    sectionPreviewAnchors.map((anchor) => [anchor.rootNodeId, anchor] as const),
+  );
+  if (anchors.size !== sectionPreviewAnchors.length) {
+    throw new Error('Draft section preview anchors must identify unique nodes');
+  }
   const ghosts: ProjectedGhost[] = [];
   const walk = (nodeId: string, parentId: string | null): void => {
     const node = graph.getNode(nodeId);
@@ -131,12 +145,34 @@ function copyProjection(
     const entry = graph
       .getChildEntries(parentId)
       .find((candidate) => candidate.id === nodeId);
+    let projected = cloneNode(node, 'variant');
+    const anchor = anchors.get(nodeId);
+    if (anchor !== undefined) {
+      anchors.delete(nodeId);
+      const { width, height } = projected.components.transform;
+      const parentPoint =
+        parentId === null
+          ? { x: anchor.x + width / 2, y: anchor.y + height / 2 }
+          : mapAffinePoint(invertAffine(nodeWorldAffine(graph, parentId)), {
+              x: anchor.x + width / 2,
+              y: anchor.y + height / 2,
+            });
+      projected = {
+        ...projected,
+        components: {
+          ...projected.components,
+          transform: {
+            ...projected.components.transform,
+            x: parentPoint.x - width / 2,
+            y: parentPoint.y - height / 2,
+          },
+        },
+      };
+    }
     ghosts.push(
       Object.freeze({
         node:
-          parentId === node.parentId
-            ? cloneNode(node, 'variant')
-            : { ...cloneNode(node, 'variant'), parentId },
+          parentId === node.parentId ? projected : { ...projected, parentId },
         parentId,
         index: entry?.index,
       }),
@@ -146,6 +182,11 @@ function copyProjection(
     }
   };
   for (const rootId of rootIds) walk(rootId, null);
+  if (anchors.size > 0) {
+    throw new Error(
+      'Draft section preview anchor is outside the materialized candidate',
+    );
+  }
   return Object.freeze(ghosts);
 }
 
@@ -154,6 +195,7 @@ async function materializeRevision(input: {
   readonly placement: DraftSlotPlacementV1;
   readonly sourcePage: Pick<WorkspacePage, 'sceneGraph'>;
   readonly resourcePreparer: CandidateResourcePreparerV1;
+  readonly sectionPreviewAnchors: readonly DraftSectionPreviewAnchorV1[];
   readonly signal: AbortSignal;
 }): Promise<MaterializedRevision> {
   const preparedResources = await input.resourcePreparer.prepare(
@@ -204,7 +246,11 @@ async function materializeRevision(input: {
 
     const detached = decodeNativeSceneSnapshot(encoded);
     try {
-      const ghosts = copyProjection(detached, rootIds);
+      const ghosts = copyProjection(
+        detached,
+        rootIds,
+        input.sectionPreviewAnchors,
+      );
       handedOff = true;
       return Object.freeze({
         bounds,
@@ -275,7 +321,12 @@ export function createLocalSceneDraftProjection(
   };
 
   return {
-    show: async ({ revision, placement, signal }) => {
+    show: async ({
+      revision,
+      placement,
+      sectionPreviewAnchors = [],
+      signal,
+    }) => {
       const currentRequest = ++request;
       const target = dependencies.getTarget();
       if (target === null) {
@@ -294,6 +345,7 @@ export function createLocalSceneDraftProjection(
           placement,
           sourcePage,
           resourcePreparer: dependencies.resourcePreparer,
+          sectionPreviewAnchors,
           signal,
         });
       } finally {

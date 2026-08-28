@@ -5,9 +5,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 
 const listModels = vi.hoisted(() =>
-  vi.fn(async () => [
-    { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
-  ]),
+  vi.fn(async () => ({
+    models: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+    diagnostics: [],
+  })),
 );
 
 vi.mock('@/shared/api/orpc', () => ({
@@ -41,8 +42,9 @@ describe('available agent models query', () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(listModels).toHaveBeenCalledOnce();
-    expect(result.current.data).toEqual([
-      { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
-    ]);
+    expect(result.current.data).toEqual({
+      models: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
+      diagnostics: [],
+    });
   });
 });

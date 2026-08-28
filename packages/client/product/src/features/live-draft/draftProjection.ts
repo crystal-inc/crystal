@@ -32,11 +32,19 @@ export interface DraftProjectionResultV1 {
   readonly documentRevision: string;
 }
 
+/** UI-only target for one speculative section root; never enters the candidate payload. */
+export interface DraftSectionPreviewAnchorV1 {
+  readonly rootNodeId: string;
+  readonly x: number;
+  readonly y: number;
+}
+
 /** The engine-facing projection port. Its implementation remains a client detail. */
 export interface DraftProjectionV1 {
   show(input: {
     readonly revision: CandidateRevisionV1;
     readonly placement: DraftSlotPlacementV1;
+    readonly sectionPreviewAnchors?: readonly DraftSectionPreviewAnchorV1[];
     readonly signal: AbortSignal;
   }): Promise<Readonly<DraftProjectionResultV1>>;
   clear(): void;
