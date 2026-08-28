@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { nativeWorktreeIdentity } from '../../scripts/native-worktree-identity.ts';
 
 const PRIVATE_APP_DATA_ROOT = resolve(tmpdir(), 'crystal-e2e-app-data');
 
@@ -13,15 +13,6 @@ export interface NativeAppDataIsolation {
 
 interface NativeAppDataIsolationDeps {
   readonly realpath?: (path: string) => string;
-}
-
-function worktreeSlug(workspaceRoot: string): string {
-  const slug = basename(resolve(workspaceRoot))
-    .toLowerCase()
-    .replace(/[^a-z0-9-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40);
-  return slug === '' ? 'worktree' : slug;
 }
 
 export function assertNativeAppDataIsolation(
@@ -62,20 +53,14 @@ export function nativeAppDataIsolation(
   workspaceRoot: string,
   deps: Readonly<NativeAppDataIsolationDeps> = {},
 ): NativeAppDataIsolation {
-  const normalizedRoot = (deps.realpath ?? realpathSync.native)(
-    resolve(workspaceRoot),
-  );
-  const workspaceDigest = createHash('sha256')
-    .update(normalizedRoot)
-    .digest('hex')
-    .slice(0, 12);
+  const identity = nativeWorktreeIdentity(workspaceRoot, deps);
   const isolation = {
     appDataPath: join(
       PRIVATE_APP_DATA_ROOT,
-      worktreeSlug(normalizedRoot),
-      workspaceDigest,
+      identity.workspaceSlug,
+      identity.workspaceDigest,
     ),
-    workspaceDigest,
+    workspaceDigest: identity.workspaceDigest,
   } satisfies NativeAppDataIsolation;
   assertNativeAppDataIsolation(isolation);
   return isolation;

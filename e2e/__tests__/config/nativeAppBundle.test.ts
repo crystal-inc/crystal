@@ -6,11 +6,11 @@ import test from 'node:test';
 import {
   assertPackagedNativeBundle,
   E2E_WORKSPACE_DIGEST_PLIST_KEY,
-  nativeAppBundleIdentifier,
   nativeE2EAppBundlePath,
   nativeE2EInfoPlist,
 } from '../../config/nativeAppBundle.ts';
 import { nativeAppDataIsolation } from '../../config/nativeAppDataIsolation.ts';
+import { canonicalNativeBundleIdentifier } from '../../../scripts/native-bundle-identifier.ts';
 
 const testIsolation = () =>
   nativeAppDataIsolation('/workspace', { realpath: (path) => path });
@@ -29,7 +29,7 @@ function infoPlist(bundleId: string, workspaceDigest: string): string {
 
 test('reads the one native bundle identifier from the Tauri config', () => {
   assert.equal(
-    nativeAppBundleIdentifier('/workspace', {
+    canonicalNativeBundleIdentifier('/workspace', {
       readFile: () => JSON.stringify({ identifier: 'com.crystal.design' }),
     }),
     'com.crystal.design',

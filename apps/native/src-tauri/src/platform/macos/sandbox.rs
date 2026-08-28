@@ -227,7 +227,10 @@ mod tests {
     fn derives_the_plugin_host_identity_from_the_native_app_config() {
         assert_eq!(
             PLUGIN_HOST_SERVICE_NAME,
-            format!("{}.plugin-host", crate::build_identity::APP_BUNDLE_ID)
+            format!(
+                "{}.plugin-host",
+                crate::build_identity::CANONICAL_APP_BUNDLE_ID
+            )
         );
     }
 
