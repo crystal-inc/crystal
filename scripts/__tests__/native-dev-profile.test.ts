@@ -17,7 +17,6 @@ test('canonicalizes one worktree into a stable native identity', () => {
   assert.deepEqual(identity, {
     normalizedRoot: '/canonical/worktree',
     workspaceDigest: '898c3b4ab794',
-    workspaceSlug: 'worktree',
   });
 });
 

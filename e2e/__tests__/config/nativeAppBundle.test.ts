@@ -9,11 +9,13 @@ import {
   nativeE2EAppBundlePath,
   nativeE2EInfoPlist,
 } from '../../config/nativeAppBundle.ts';
-import { nativeAppDataIsolation } from '../../config/nativeAppDataIsolation.ts';
 import { canonicalNativeBundleIdentifier } from '../../../scripts/native-bundle-identifier.ts';
+import { nativeDevProfile } from '../../../scripts/native-dev-profile.ts';
 
-const testIsolation = () =>
-  nativeAppDataIsolation('/workspace', { realpath: (path) => path });
+const testProfile = () =>
+  nativeDevProfile('/workspace', 'com.crystal.design', {
+    realpath: (path) => path,
+  });
 
 function infoPlist(bundleId: string, workspaceDigest: string): string {
   return [
@@ -37,76 +39,60 @@ test('reads the one native bundle identifier from the Tauri config', () => {
 });
 
 test('rejects a packaged native bundle with a different identity', () => {
-  const isolation = testIsolation();
+  const profile = testProfile();
 
   assert.throws(
     () =>
-      assertPackagedNativeBundle(
-        '/workspace/Crystal.app',
-        'com.crystal.design',
-        isolation,
-        {
-          readFile: () =>
-            infoPlist('com.crystal.old-build', isolation.workspaceDigest),
-        },
-      ),
+      assertPackagedNativeBundle('/workspace/Crystal.app', profile, {
+        readFile: () =>
+          infoPlist('com.crystal.old-build', profile.workspaceDigest),
+      }),
     /rebuild with pnpm e2e:build:macos/,
   );
 });
 
 test('rejects a packaged native bundle from another worktree', () => {
-  const isolation = testIsolation();
+  const profile = testProfile();
 
   assert.throws(
     () =>
-      assertPackagedNativeBundle(
-        '/workspace/Crystal.app',
-        'com.crystal.design',
-        isolation,
-        {
-          readFile: () => infoPlist('com.crystal.design', '000000000000'),
-        },
-      ),
+      assertPackagedNativeBundle('/workspace/Crystal.app', profile, {
+        readFile: () => infoPlist(profile.identifier, '000000000000'),
+      }),
     /stale or belongs to another worktree/,
   );
 });
 
 test('accepts the configured identity and exact worktree marker', () => {
-  const isolation = testIsolation();
+  const profile = testProfile();
 
   assert.doesNotThrow(() =>
-    assertPackagedNativeBundle(
-      '/workspace/Crystal.app',
-      'com.crystal.design',
-      isolation,
-      {
-        readFile: () =>
-          infoPlist('com.crystal.design', isolation.workspaceDigest),
-      },
-    ),
+    assertPackagedNativeBundle('/workspace/Crystal.app', profile, {
+      readFile: () => infoPlist(profile.identifier, profile.workspaceDigest),
+    }),
   );
 });
 
 test('generates the worktree marker as E2E-only Info.plist input', () => {
-  const isolation = testIsolation();
-  const plist = nativeE2EInfoPlist(isolation);
+  const profile = testProfile();
+  const plist = nativeE2EInfoPlist(profile);
 
   assert.match(
     plist,
     /<key>CFBundleIconName<\/key><string>CrystalIcon<\/string>/,
   );
-  assert.match(plist, new RegExp(isolation.workspaceDigest, 'u'));
+  assert.match(plist, new RegExp(profile.workspaceDigest, 'u'));
 });
 
 test('places the signed E2E bundle outside file-provider workspaces', () => {
-  const isolation = testIsolation();
+  const profile = testProfile();
 
   assert.equal(
-    nativeE2EAppBundlePath(isolation),
+    nativeE2EAppBundlePath(profile),
     join(
       tmpdir(),
       'crystal-e2e-app-bundles',
-      isolation.workspaceDigest,
+      profile.workspaceDigest,
       'Crystal.app',
     ),
   );

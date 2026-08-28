@@ -30,13 +30,9 @@ import {
 } from "../../services/nativeRuntime/directEval.ts";
 import {
   assertPackagedNativeBundle,
-  NATIVE_APP_BUNDLE_ID,
   NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_PROFILE,
 } from "../nativeAppBundle.ts";
-import {
-  assertNativeAppDataIsolation,
-  NATIVE_E2E_APP_DATA,
-} from "../nativeAppDataIsolation.ts";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -84,21 +80,15 @@ const appiumServiceConfig = {
 const capabilities = {
   platformName: "Mac",
   "appium:automationName": "Mac2",
-  "appium:bundleId": NATIVE_APP_BUNDLE_ID,
+  "appium:bundleId": NATIVE_E2E_PROFILE.identifier,
   "appium:appPath": NATIVE_E2E_APP_BUNDLE_PATH,
   "appium:noReset": false,
   "appium:showServerLogs": true,
-  "appium:arguments": [
-    "-ApplePersistenceIgnoreState",
-    "YES",
-    "--crystal-e2e-app-data-dir",
-    NATIVE_E2E_APP_DATA.appDataPath,
-  ],
+  "appium:arguments": ["-ApplePersistenceIgnoreState", "YES"],
   "appium:environment": {
     TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
   },
 } satisfies Mac2Capabilities;
-assertNativeAppDataIsolation(NATIVE_E2E_APP_DATA);
 export const session = composeSessionConfig({
   remote,
   capabilities,
@@ -106,8 +96,7 @@ export const session = composeSessionConfig({
   localOnPrepare: () => {
     assertPackagedNativeBundle(
       NATIVE_E2E_APP_BUNDLE_PATH,
-      NATIVE_APP_BUNDLE_ID,
-      NATIVE_E2E_APP_DATA,
+      NATIVE_E2E_PROFILE,
     );
   },
   appCapability: "appium:appPath",

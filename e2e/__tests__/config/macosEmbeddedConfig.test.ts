@@ -8,7 +8,6 @@ import test from "node:test";
 import { repoRoot } from "../../config/createWdioConfig.ts";
 import { config } from "../../config/targets/macosEmbedded.ts";
 import { NATIVE_E2E_APP_BUNDLE_PATH } from "../../config/nativeAppBundle.ts";
-import { NATIVE_E2E_APP_DATA } from "../../config/nativeAppDataIsolation.ts";
 import { createTargetExecutionPlan } from "../../config/executionPlan.ts";
 import {
   e2eSpec,
@@ -184,12 +183,7 @@ test("macOS embedded services use the WDIO runtime-compatible tuple form", () =>
 
 test("macOS embedded ignores persisted AppKit window state", () => {
   assert.deepEqual(findTauriServiceOptions(config.services ?? []), {
-    appArgs: [
-      "-ApplePersistenceIgnoreState",
-      "YES",
-      "--crystal-e2e-app-data-dir",
-      NATIVE_E2E_APP_DATA.appDataPath,
-    ],
+    appArgs: ["-ApplePersistenceIgnoreState", "YES"],
     driverProvider: "embedded",
   });
 });

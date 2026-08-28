@@ -162,7 +162,7 @@ pub fn run() {
     // build takes the context unchanged.
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
-    #[cfg(all(debug_assertions, target_os = "macos", not(feature = "e2e-runtime")))]
+    #[cfg(all(debug_assertions, target_os = "macos"))]
     dev_runtime::validate_identifier(&context.config().identifier)
         .unwrap_or_else(|message| panic!("{message}"));
     #[cfg(feature = "e2e-runtime")]
@@ -189,9 +189,6 @@ pub fn run() {
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
         })
         .setup(|app| {
-            #[cfg(feature = "e2e-runtime")]
-            let plugin_artifact_store_root = e2e_runtime::app_data_dir()?.join("plugins");
-            #[cfg(not(feature = "e2e-runtime"))]
             let plugin_artifact_store_root = app.path().app_data_dir()?.join("plugins");
             let plugin_artifact_store =
                 plugin_artifact_store::FileSystemPluginArtifactStore::open_or_create(
