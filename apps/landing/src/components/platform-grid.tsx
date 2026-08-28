@@ -2,20 +2,16 @@ import Image from 'next/image';
 import type { JSX } from 'react';
 import { landingCopy } from '../content/landing-copy';
 import { platformVisuals } from '../content/landing-visuals';
+import type { PlatformMotif } from '../content/landing-types';
 import styles from './platform-grid.module.css';
 
-const visualIndexByTile = [
-  0,
-  1,
-  2,
-  undefined,
-  undefined,
-  undefined,
-  3,
-  4,
-  undefined,
-  undefined,
-] as const;
+const motifClassName: Readonly<Record<PlatformMotif, string>> = {
+  type: styles.motifType,
+  grid: styles.motifGrid,
+  radial: styles.motifRadial,
+  contour: styles.motifContour,
+  timeline: styles.motifTimeline,
+};
 
 export function PlatformGrid(): JSX.Element {
   return (
@@ -25,31 +21,32 @@ export function PlatformGrid(): JSX.Element {
       </div>
       <div className={styles.grid}>
         {landingCopy.framer.platform.tiles.map((label, index) => {
-          const visualIndex = visualIndexByTile[index];
-          const visual =
-            visualIndex === undefined ? undefined : platformVisuals[visualIndex];
+          const visual = platformVisuals[index];
+
+          if (!visual) throw new RangeError(`Unknown platform tile: ${index}`);
 
           return (
             <article className={styles.tile} data-platform-tile key={label}>
               <h3>{label}</h3>
-              {visual ? (
+              {visual.kind === 'product' ? (
                 <div className={styles.crop} data-product-crop>
                   <Image
                     alt={label}
                     fill
                     sizes="(max-width: 900px) 100vw, 58vw"
-                    src={visual.src}
+                    src={visual.crop.src}
                     style={{
-                      objectPosition: visual.position,
-                      transform: `scale(${visual.scale})`,
+                      objectPosition: visual.crop.position,
+                      transform: `scale(${visual.crop.scale})`,
                     }}
                   />
                 </div>
               ) : (
                 <div
                   aria-hidden="true"
-                  className={styles.abstract}
+                  className={`${styles.abstract} ${motifClassName[visual.motif]}`}
                   data-abstract-graphic
+                  data-abstract-motif={visual.motif}
                 >
                   <span />
                   <span />

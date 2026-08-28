@@ -37,10 +37,20 @@ describe('landing content contract', () => {
 
   it('uses only approved truthful product sources', () => {
     const visuals = [
-      ...workflowVisuals,
-      ...platformVisuals,
+      ...workflowVisuals.flatMap((visual) =>
+        visual.kind === 'single'
+          ? [visual.crop]
+          : [visual.editor, visual.agent],
+      ),
+      ...platformVisuals.flatMap((visual) =>
+        visual.kind === 'product' ? [visual.crop] : [],
+      ),
       ...galleryVisuals.filter((item) => item.kind === 'product'),
-      ...proofVisuals,
+      ...proofVisuals.flatMap((visual) => {
+        if (visual.kind === 'process') return visual.states;
+        if (visual.kind === 'professional') return [visual.crop];
+        return visual.fragments;
+      }),
     ];
     for (const visual of visuals) {
       expect(['/crystal-editor.png', '/crystal-agent.png']).toContain(visual.src);
@@ -48,10 +58,42 @@ describe('landing content contract', () => {
   });
 
   it('defines the complete page data shape', () => {
+    expect(Object.keys(landingCopy)).toEqual([
+      'brandName',
+      'metadataTitle',
+      'metadataDescription',
+      'navigationLabel',
+      'skipLink',
+      'framer',
+    ]);
     expect(landingCopy.framer.wordmarks).toHaveLength(8);
     expect(landingCopy.framer.workflow.chapters).toHaveLength(4);
     expect(landingCopy.framer.platform.tiles).toHaveLength(10);
     expect(landingCopy.framer.gallery.tiles).toHaveLength(8);
     expect(landingCopy.framer.proof.chapters).toHaveLength(3);
+    expect(landingCopy.framer.proof.sequenceCaptions).toHaveLength(3);
+    expect(workflowVisuals.map((visual) => visual.kind)).toEqual([
+      'single',
+      'single',
+      'single',
+      'connection',
+    ]);
+    expect(platformVisuals.map((visual) => visual.kind)).toEqual([
+      'product',
+      'product',
+      'product',
+      'abstract',
+      'abstract',
+      'abstract',
+      'product',
+      'product',
+      'abstract',
+      'abstract',
+    ]);
+    expect(proofVisuals.map((visual) => visual.kind)).toEqual([
+      'process',
+      'professional',
+      'community',
+    ]);
   });
 });

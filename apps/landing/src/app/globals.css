@@ -1,9 +1,13 @@
 :root {
+  --canvas: #FFFFFF;
   --white: #FFFFFF;
-  --ink: #0A0A0A;
-  --secondary: #666666;
-  --line: #EAEAEA;
-  --soft: #F7F7F7;
+  --ink: #0B0B0B;
+  --secondary: #737373;
+  --readable-secondary: #626262;
+  --line: #E4E4E1;
+  --soft: #F7F7F5;
+  --panel: #F1F1EF;
+  --signal: #DDE7FF;
   --focus: #4F65FF;
 }
 
@@ -52,16 +56,60 @@ a {
   }
 }
 
-[data-motion-surface] {
+@keyframes load-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes workflow-enter {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+[data-motion-surface],
+[data-load-motion],
+[data-workflow-reveal] {
   opacity: 1;
   transform: none;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  [data-load-motion] {
+    animation: load-enter 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  [data-load-motion='hero'] {
+    animation-delay: 60ms;
+  }
+}
+
 @supports (animation-timeline: view()) {
-  [data-motion-surface] {
-    animation: surface-enter 1ms linear both;
-    animation-range: entry 8% cover 26%;
-    animation-timeline: view();
+  @media (prefers-reduced-motion: no-preference) {
+    [data-motion-surface]:not([data-load-motion]) {
+      animation: surface-enter 1ms linear both;
+      animation-range: entry 8% cover 26%;
+      animation-timeline: view();
+    }
+
+    [data-workflow-reveal] {
+      animation: workflow-enter 1ms linear both;
+      animation-range: entry 6% cover 24%;
+      animation-timeline: view();
+    }
   }
 }
 
@@ -74,7 +122,9 @@ a {
     transition: none !important;
   }
 
-  [data-motion-surface] {
+  [data-motion-surface],
+  [data-load-motion],
+  [data-workflow-reveal] {
     opacity: 1 !important;
     transform: none !important;
   }

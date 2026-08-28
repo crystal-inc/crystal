@@ -5,7 +5,11 @@ import styles from './hero.module.css';
 export function Hero(): JSX.Element {
   return (
     <section className={styles.hero} data-section="hero">
-      <div className={styles.inner} data-motion-surface>
+      <div
+        className={styles.inner}
+        data-load-motion="hero"
+        data-motion-surface
+      >
         <h1>{landingCopy.framer.hero.title}</h1>
         <div className={styles.bottomRow}>
           <div className={styles.actions}>

@@ -53,26 +53,37 @@
 .chapter:nth-child(1) .visual {
   display: grid;
   min-height: 420px;
-  align-items: center;
-  padding: 9% 4%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+  padding: 44px 36px;
   background: var(--soft);
 }
 
-.chapter:nth-child(1) .visual img {
-  inset: 24% 3% !important;
-  width: 94% !important;
-  height: 52% !important;
-  border: 1px solid #D8D8D4;
-  box-shadow: 0 28px 62px rgb(0 0 0 / 10%);
+.chapter:nth-child(1) figure {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: minmax(0, 1fr) auto;
+  margin: 0;
+  background: var(--canvas);
+  box-shadow: 0 24px 52px rgb(11 11 11 / 8%);
 }
 
-.chapter:nth-child(1) .gridOverlay {
-  inset: 14% 6%;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  background:
-    linear-gradient(90deg, transparent 32.9%, var(--line) 33%, transparent 33.1%),
-    linear-gradient(90deg, transparent 65.9%, var(--line) 66%, transparent 66.1%);
+.chapter:nth-child(1) figure > div {
+  position: relative;
+  min-height: 286px;
+  overflow: hidden;
+  border: 1px solid #D8D8D4;
+}
+
+.chapter:nth-child(1) figcaption {
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-top: 0;
+  color: var(--secondary);
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: -0.01em;
 }
 
 .chapter:nth-child(2) {
@@ -125,17 +136,85 @@
 .chapter:nth-child(3) .visual {
   min-height: 600px;
   border-radius: 2px;
-  background: #DDE7FF;
+  background: var(--panel);
 }
 
-.chapter:nth-child(3) .gridOverlay {
-  background:
-    linear-gradient(rgb(11 11 11 / 8%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(11 11 11 / 8%) 1px, transparent 1px),
-    radial-gradient(circle at 72% 24%, rgb(221 231 255 / 74%), transparent 32%),
-    linear-gradient(180deg, transparent 58%, rgb(11 11 11 / 22%));
-  background-size: 72px 72px, 72px 72px, auto, auto;
-  box-shadow: inset 0 0 0 28px rgb(255 255 255 / 12%);
+.communityMosaic {
+  isolation: isolate;
+}
+
+.markStudy {
+  position: absolute;
+  top: 54px;
+  left: 5%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  color: var(--ink);
+}
+
+.markStudy svg:first-child {
+  width: 96px;
+  height: 96px;
+}
+
+.markStudy svg:last-child {
+  width: 54px;
+  height: 54px;
+  color: var(--canvas);
+  filter: drop-shadow(0 8px 18px rgb(11 11 11 / 18%));
+}
+
+.gridArtwork {
+  position: absolute;
+  inset: 0 0 0 48%;
+  z-index: -1;
+  background-color: var(--signal);
+  background-image:
+    linear-gradient(rgb(11 11 11 / 9%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(11 11 11 / 9%) 1px, transparent 1px);
+  background-size: 54px 54px;
+}
+
+.contourArtwork {
+  position: absolute;
+  bottom: -24%;
+  left: -8%;
+  z-index: -1;
+  width: 58%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background-image: repeating-radial-gradient(
+    circle,
+    transparent 0 26px,
+    var(--line) 27px 28px
+  );
+}
+
+.communityMosaic figure {
+  position: absolute;
+  z-index: 2;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid #D4D4D0;
+  background: var(--canvas);
+  box-shadow: 0 30px 62px rgb(11 11 11 / 14%);
+}
+
+.communityMosaic figure:nth-of-type(1) {
+  right: 7%;
+  bottom: 42px;
+  width: 49%;
+  height: 58%;
+}
+
+.communityMosaic figure:nth-of-type(2) {
+  bottom: 60px;
+  left: 8%;
+  width: 34%;
+  height: 38%;
+  transform: rotate(-1.4deg);
 }
 
 @media (max-width: 900px) {
@@ -169,6 +248,14 @@
   .chapter:nth-child(3) .visual {
     min-height: 600px;
   }
+
+  .chapter:nth-child(1) .visual {
+    padding: 32px 24px;
+  }
+
+  .chapter:nth-child(1) figure > div {
+    min-height: 230px;
+  }
 }
 
 @media (max-width: 620px) {
@@ -188,22 +275,52 @@
     min-height: 520px;
   }
 
-  .chapter:nth-child(1) .visual img {
-    inset: 19% -14% !important;
-    width: 128% !important;
-    height: 62% !important;
+  .chapter:nth-child(1) .visual {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    padding: 24px 18px;
   }
 
-  .chapter:nth-child(1) .gridOverlay {
-    inset: 10% 4%;
+  .chapter:nth-child(1) figure > div {
+    min-height: 300px;
   }
 
   .chapter:nth-child(2) {
     gap: 48px;
   }
 
-  .chapter:nth-child(3) .gridOverlay {
-    background-size: 44px 44px, 44px 44px, auto, auto;
-    box-shadow: inset 0 0 0 16px rgb(255 255 255 / 12%);
+  .markStudy {
+    top: 34px;
+    left: 24px;
+  }
+
+  .markStudy svg:first-child {
+    width: 70px;
+    height: 70px;
+  }
+
+  .gridArtwork {
+    inset: 0 0 46% 32%;
+    background-size: 38px 38px;
+  }
+
+  .contourArtwork {
+    bottom: -4%;
+    left: -26%;
+    width: 96%;
+  }
+
+  .communityMosaic figure:nth-of-type(1) {
+    right: -15%;
+    bottom: 32px;
+    width: 84%;
+    height: 52%;
+  }
+
+  .communityMosaic figure:nth-of-type(2) {
+    bottom: 56px;
+    left: 18px;
+    width: 48%;
+    height: 32%;
   }
 }

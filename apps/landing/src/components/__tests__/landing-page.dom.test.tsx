@@ -55,6 +55,11 @@ describe('LandingPage', () => {
     );
     expect(theater?.querySelector('button')).toBeNull();
     expect(theater?.querySelector('span')).toBeNull();
+
+    const agentImage = Array.from(theater?.querySelectorAll('img') ?? []).find(
+      (image) => image.getAttribute('src')?.includes('crystal-agent.png'),
+    );
+    expect(agentImage?.getAttribute('loading')).not.toBe('lazy');
   });
 
   it('renders a neutral wordmark band and four truthful workflow chapters', () => {
@@ -67,11 +72,26 @@ describe('LandingPage', () => {
     expect(workflow?.querySelectorAll('[data-workflow-chapter]')).toHaveLength(
       4,
     );
-    expect(workflowImages).toHaveLength(4);
+    expect(workflowImages).toHaveLength(5);
     expect(workflowImages.every((image) => image.style.transform === '')).toBe(
       true,
     );
     expect(workflow?.querySelectorAll('button,input,form')).toHaveLength(0);
+
+    const chapters = workflow?.querySelectorAll('[data-workflow-chapter]');
+    const connectionChapter = chapters?.item(3);
+    expect(connectionChapter?.querySelectorAll('img')).toHaveLength(2);
+    expect(
+      Array.from(connectionChapter?.querySelectorAll('img') ?? []).map((image) =>
+        image.getAttribute('src'),
+      ),
+    ).toEqual([
+      expect.stringContaining('crystal-editor.png'),
+      expect.stringContaining('crystal-agent.png'),
+    ]);
+    expect(
+      connectionChapter?.querySelector('[data-workflow-connection]'),
+    ).toBeTruthy();
   });
 
   it('renders the ten-tile non-claiming platform grid', () => {
@@ -93,22 +113,31 @@ describe('LandingPage', () => {
         '[data-section="platform"] [data-platform-tile]',
       ),
     );
-    const kinds = tiles.map((tile) =>
-      tile.querySelector('[data-product-crop]') ? 'product' : 'abstract',
-    );
+    const kinds = tiles.map((tile) => {
+      if (tile.querySelector('[data-product-crop]')) return 'product';
+      return tile
+        .querySelector('[data-abstract-graphic]')
+        ?.getAttribute('data-abstract-motif');
+    });
 
     expect(kinds).toEqual([
       'product',
       'product',
       'product',
-      'abstract',
-      'abstract',
-      'abstract',
+      'type',
+      'grid',
+      'radial',
       'product',
       'product',
-      'abstract',
-      'abstract',
+      'contour',
+      'timeline',
     ]);
+
+    for (const abstract of container.querySelectorAll(
+      '[data-section="platform"] [data-abstract-graphic]',
+    )) {
+      expect(abstract.children.length).toBeGreaterThan(0);
+    }
   });
 
   it('renders an eight-tile artifact mosaic and three proof chapters without endorsements', () => {
@@ -121,6 +150,46 @@ describe('LandingPage', () => {
     expect(container.querySelector('[data-testimonial]')).toBeNull();
     expect(container.querySelector('[data-customer-logo]')).toBeNull();
     expect(container.querySelector('[data-metric]')).toBeNull();
+  });
+
+  it('renders distinct process, professional, and community proof modes', () => {
+    const { container } = render(<LandingPage />);
+    const chapters = Array.from(
+      container.querySelectorAll('[data-proof-chapter]'),
+    );
+
+    expect(chapters.map((chapter) => chapter.getAttribute('data-proof-mode'))).toEqual(
+      ['process', 'professional', 'community'],
+    );
+
+    const process = chapters[0];
+    expect(process?.querySelector('[data-proof-sequence]')).toBeTruthy();
+    expect(process?.querySelectorAll('[data-proof-state]')).toHaveLength(3);
+    expect(
+      Array.from(process?.querySelectorAll('img') ?? []).map((image) =>
+        image.getAttribute('src'),
+      ),
+    ).toEqual([
+      expect.stringContaining('crystal-editor.png'),
+      expect.stringContaining('crystal-agent.png'),
+      expect.stringContaining('crystal-editor.png'),
+    ]);
+    expect(process?.querySelectorAll('figcaption')).toHaveLength(3);
+
+    const professional = chapters[1];
+    expect(professional?.querySelector('[data-proof-product-copy]')).toBeTruthy();
+    expect(professional?.querySelectorAll('img')).toHaveLength(1);
+
+    const community = chapters[2];
+    expect(community?.querySelector('[data-proof-mosaic]')).toBeTruthy();
+    expect(
+      community?.querySelectorAll('[data-brand-mark="crystal"]'),
+    ).toHaveLength(2);
+    expect(community?.querySelector('[data-proof-grid]')).toBeTruthy();
+    expect(community?.querySelector('[data-proof-contour]')).toBeTruthy();
+    expect(community?.querySelectorAll('[data-product-fragment] img')).toHaveLength(
+      2,
+    );
   });
 
   it('renders the complete approved section order', () => {
@@ -145,6 +214,22 @@ describe('LandingPage', () => {
     const { container } = render(<LandingPage />);
 
     expect(container.querySelectorAll('[data-motion-surface]')).toHaveLength(8);
+    expect(
+      Array.from(container.querySelectorAll('[data-load-motion]')).map((node) =>
+        node.getAttribute('data-load-motion'),
+      ),
+    ).toEqual(['navigation', 'hero']);
+    expect(container.querySelectorAll('[data-workflow-reveal]')).toHaveLength(4);
+    expect(
+      container.querySelector(
+        '[data-load-motion="hero"][data-motion-surface]',
+      ),
+    ).toBeTruthy();
+
+    for (const reveal of container.querySelectorAll('[data-workflow-reveal]')) {
+      expect(reveal.querySelector('img')).toBeTruthy();
+      expect(reveal.querySelector('aside')).toBeTruthy();
+    }
   });
 
   it('keeps the closing composer visual and non-submitting', () => {
