@@ -25,13 +25,14 @@ export function LandingPage(): JSX.Element {
         <ArtifactGallery />
         <section
           className={styles.proofSection}
-          data-motion-surface
           data-section='proof'
           id='proof'
         >
-          {landingCopy.framer.proof.chapters.map((chapter, index) => (
-            <ProofChapter index={index} key={chapter.title} />
-          ))}
+          <div data-motion-surface>
+            {landingCopy.framer.proof.chapters.map((chapter, index) => (
+              <ProofChapter index={index} key={chapter.title} />
+            ))}
+          </div>
         </section>
         <ClosingComposer />
       </main>

@@ -2,6 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { landingCopy } from '../../content/landing-copy';
 import { LandingPage } from '../landing-page';
+import navigationStyles from '../navigation.module.css';
 
 afterEach(cleanup);
 
@@ -162,21 +163,40 @@ describe('LandingPage', () => {
   it('starts keyboard navigation with a centralized skip link', () => {
     const { container } = render(<LandingPage />);
     const firstLink = container.querySelector('a');
+    const navigation = screen.getByRole('navigation', {
+      name: landingCopy.navigationLabel,
+    });
 
     expect(firstLink?.textContent).toBe(landingCopy.skipLink);
     expect(firstLink?.getAttribute('href')).toBe('#main-content');
+    expect(navigation.contains(firstLink)).toBe(false);
+    expect(firstLink?.closest('nav')).toBeNull();
     expect(container.querySelector('main')?.id).toBe('main-content');
   });
 
   it('matches the compact navigation contract', () => {
-    render(<LandingPage />);
+    const { container } = render(<LandingPage />);
     const navigation = screen.getByRole('navigation', {
       name: landingCopy.navigationLabel,
     });
+    const links = navigation.querySelector(`.${navigationStyles.links}`);
+    const actions = navigation.querySelector(`.${navigationStyles.actions}`);
     const hrefs = within(navigation)
       .getAllByRole('link')
       .map((link) => link.getAttribute('href'));
 
+    expect(links).toBeTruthy();
+    expect(actions).toBeTruthy();
+    expect(
+      within(links as HTMLElement)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['#workflow', '#platform', '#gallery', '#proof']);
+    expect(
+      within(actions as HTMLElement)
+        .getAllByRole('link')
+        .map((link) => link.getAttribute('href')),
+    ).toEqual(['#proof', '#closing']);
     expect(within(navigation).getAllByRole('link')).toHaveLength(7);
     expect(hrefs).toEqual([
       '#main-content',
@@ -187,6 +207,13 @@ describe('LandingPage', () => {
       '#proof',
       '#closing',
     ]);
+    for (const href of new Set(hrefs)) {
+      const target = container.querySelector(href as string);
+      expect(target, href as string).toBeTruthy();
+      expect(target?.hasAttribute('data-motion-surface'), href as string).toBe(
+        false,
+      );
+    }
     expect(within(navigation).getByText('Crystal')).toBeTruthy();
   });
 
