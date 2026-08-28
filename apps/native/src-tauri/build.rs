@@ -1,19 +1,55 @@
-use std::{env, path::PathBuf, process::Command};
+use std::{env, fs, path::PathBuf, process::Command};
+
+use sha2::{Digest, Sha256};
 
 fn main() {
     watch_frontend_dist();
     let app_bundle_id = app_bundle_id();
     let plugin_host_bundle_id = format!("{app_bundle_id}.plugin-host");
-    println!("cargo:rerun-if-env-changed=CRYSTAL_E2E_BUNDLE_ID");
-    println!("cargo:rustc-env=CRYSTAL_APP_BUNDLE_ID={app_bundle_id}");
-    println!("cargo:rustc-env=CRYSTAL_PLUGIN_HOST_BUNDLE_ID={plugin_host_bundle_id}");
+    write_build_identity(&app_bundle_id, &plugin_host_bundle_id);
     #[cfg(target_os = "macos")]
     build_macos_plugin_host(&plugin_host_bundle_id);
     tauri_build::build()
 }
 
+fn write_build_identity(app_bundle_id: &str, plugin_host_bundle_id: &str) {
+    let workspace_root = manifest_dir()
+        .join("../../..")
+        .canonicalize()
+        .expect("canonical native workspace root");
+    let workspace_digest = format!(
+        "{:x}",
+        Sha256::digest(workspace_root.as_os_str().as_encoded_bytes())
+    );
+    let plugin_host_code_signing_requirement = format!("identifier \"{plugin_host_bundle_id}\"");
+    let generated = format!(
+        "#[cfg(test)]\n\
+         pub const APP_BUNDLE_ID: &str = {app_bundle_id:?};\n\
+         #[cfg(target_os = \"macos\")]\n\
+         pub const PLUGIN_HOST_BUNDLE_ID: &str = {plugin_host_bundle_id:?};\n\
+         #[cfg(target_os = \"macos\")]\n\
+         pub const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str = {plugin_host_code_signing_requirement:?};\n\
+         #[cfg(feature = \"e2e-runtime\")]\n\
+         pub const E2E_WORKSPACE_DIGEST: &str = {:?};\n",
+        &workspace_digest[..12],
+    );
+    let output = PathBuf::from(env::var_os("OUT_DIR").expect("build output directory"))
+        .join("native_build_identity.rs");
+    fs::write(output, generated).expect("write native build identity");
+}
+
 fn app_bundle_id() -> String {
-    env::var("CRYSTAL_E2E_BUNDLE_ID").unwrap_or_else(|_| "com.crystal.design".to_owned())
+    let config_path = manifest_dir().join("tauri.conf.json");
+    println!("cargo:rerun-if-changed={}", config_path.display());
+    let config: serde_json::Value =
+        serde_json::from_slice(&fs::read(&config_path).expect("read native Tauri config"))
+            .expect("parse native Tauri config");
+    config
+        .get("identifier")
+        .and_then(serde_json::Value::as_str)
+        .filter(|identifier| !identifier.is_empty())
+        .expect("native Tauri config requires an identifier")
+        .to_owned()
 }
 
 fn manifest_dir() -> PathBuf {
@@ -61,4 +97,15 @@ fn build_macos_plugin_host(plugin_host_bundle_id: &str) {
         .status()
         .expect("launch macOS plugin host build");
     assert!(status.success(), "macOS plugin host build failed");
+
+    // File-provider workspaces can attach Finder metadata to the generated XPC
+    // directory. macOS codesign rejects those attributes when Tauri embeds and
+    // signs the app, so normalize this exact build artifact before bundling.
+    let xpc_bundle = out_dir.join("CrystalPluginHost.xpc");
+    let status = Command::new("xattr")
+        .args(["-c", "-r"])
+        .arg(&xpc_bundle)
+        .status()
+        .expect("sanitize generated macOS plugin host metadata");
+    assert!(status.success(), "sanitize macOS plugin host failed");
 }

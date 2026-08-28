@@ -15,11 +15,9 @@ const MAX_EXECUTION_REQUEST_BYTES: usize = 20 * 1024 * 1024;
 
 /// The bundled XPC service's identity — this app's values, derived from its bundle id
 /// and passed to the crate's `build-macos-host.sh` in `build.rs`.
-const PLUGIN_HOST_SERVICE_NAME: &str = env!("CRYSTAL_PLUGIN_HOST_BUNDLE_ID");
-
-fn plugin_host_code_signing_requirement(service_name: &str) -> String {
-    format!("identifier \"{service_name}\"")
-}
+const PLUGIN_HOST_SERVICE_NAME: &str = crate::build_identity::PLUGIN_HOST_BUNDLE_ID;
+const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str =
+    crate::build_identity::PLUGIN_HOST_CODE_SIGNING_REQUIREMENT;
 
 pub(crate) struct PlatformSandboxState {
     launcher: Result<PluginSandboxLauncher<MacOsIsolationAdapter, OsSecretSource>, String>,
@@ -29,9 +27,7 @@ impl PlatformSandboxState {
     pub(crate) fn new(resource_dir: &Path) -> Self {
         let config = MacOsSandboxConfig {
             service_name: PLUGIN_HOST_SERVICE_NAME.to_owned(),
-            code_signing_requirement: plugin_host_code_signing_requirement(
-                PLUGIN_HOST_SERVICE_NAME,
-            ),
+            code_signing_requirement: PLUGIN_HOST_CODE_SIGNING_REQUIREMENT.to_owned(),
         };
         Self {
             launcher: MacOsIsolationAdapter::new(config, resource_dir)
@@ -224,25 +220,22 @@ fn parse_digest(value: &str) -> Option<[u8; 32]> {
 #[cfg(test)]
 mod tests {
     use super::{
-        plugin_host_code_signing_requirement, SandboxExecuteCommand, PLUGIN_HOST_SERVICE_NAME,
+        SandboxExecuteCommand, PLUGIN_HOST_CODE_SIGNING_REQUIREMENT, PLUGIN_HOST_SERVICE_NAME,
     };
 
     #[test]
-    fn derives_the_service_name_from_the_optional_app_bundle_id() {
-        let app_bundle_id = std::env::var("CRYSTAL_E2E_BUNDLE_ID")
-            .unwrap_or_else(|_| "com.crystal.design".to_owned());
-
+    fn derives_the_plugin_host_identity_from_the_native_app_config() {
         assert_eq!(
             PLUGIN_HOST_SERVICE_NAME,
-            format!("{app_bundle_id}.plugin-host")
+            format!("{}.plugin-host", crate::build_identity::APP_BUNDLE_ID)
         );
     }
 
     #[test]
     fn derives_the_signing_requirement_from_the_service_name() {
         assert_eq!(
-            plugin_host_code_signing_requirement("com.crystal.test.plugin-host"),
-            "identifier \"com.crystal.test.plugin-host\""
+            PLUGIN_HOST_CODE_SIGNING_REQUIREMENT,
+            format!("identifier \"{PLUGIN_HOST_SERVICE_NAME}\"")
         );
     }
 

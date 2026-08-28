@@ -7,7 +7,8 @@ import test from "node:test";
 
 import { repoRoot } from "../../config/createWdioConfig.ts";
 import { config } from "../../config/targets/macosEmbedded.ts";
-import { NATIVE_E2E_ISOLATION } from "../../config/nativeAppIsolation.ts";
+import { NATIVE_E2E_APP_BUNDLE_PATH } from "../../config/nativeAppBundle.ts";
+import { NATIVE_E2E_APP_DATA } from "../../config/nativeAppDataIsolation.ts";
 import { createTargetExecutionPlan } from "../../config/executionPlan.ts";
 import {
   e2eSpec,
@@ -17,8 +18,6 @@ import {
 import { MACOS_EMBEDDED_PROFILE } from "../../harness/core/runtime/automationProfile.ts";
 import {
   MACOS_TARGET,
-  packagedAppPath,
-  packagedMacosExecutablePath,
 } from "../../harness/core/runtime/target.ts";
 
 const EMBEDDED_EDITOR_SPECS = [
@@ -189,7 +188,7 @@ test("macOS embedded ignores persisted AppKit window state", () => {
       "-ApplePersistenceIgnoreState",
       "YES",
       "--crystal-e2e-app-data-dir",
-      NATIVE_E2E_ISOLATION.appDataPath,
+      NATIVE_E2E_APP_DATA.appDataPath,
     ],
     driverProvider: "embedded",
   });
@@ -197,7 +196,7 @@ test("macOS embedded ignores persisted AppKit window state", () => {
 
 test("macOS embedded activates the same packaged app used by Tauri", () => {
   assert.deepEqual(findNativeRuntimeServiceOptions(config.services ?? []), {
-    applicationPath: packagedAppPath(MACOS_TARGET, { mode: "debug" }),
+    applicationPath: NATIVE_E2E_APP_BUNDLE_PATH,
   });
 });
 
@@ -206,7 +205,12 @@ test("macOS embedded execution points Tauri at the packaged debug app", () => {
     {
       browserName: "tauri",
       "tauri:options": {
-        application: packagedMacosExecutablePath({ mode: "debug" }),
+        application: resolve(
+          NATIVE_E2E_APP_BUNDLE_PATH,
+          "Contents",
+          "MacOS",
+          "Crystal",
+        ),
       },
     },
   ]);

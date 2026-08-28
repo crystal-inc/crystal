@@ -57,12 +57,12 @@ import {
   type NativePointerProgramRequest,
 } from "../../../../services/nativeRuntime/pointerProtocol.ts";
 import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from './_fakeInput.ts';
-import { NATIVE_E2E_ISOLATION } from '../../../../config/nativeAppIsolation.ts';
+import { NATIVE_APP_BUNDLE_ID } from '../../../../config/nativeAppBundle.ts';
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const ACTIVATE_CRYSTAL = Object.freeze({
   command: "macos: activateApp",
-  parameters: Object.freeze({ bundleId: NATIVE_E2E_ISOLATION.bundleId }),
+  parameters: Object.freeze({ bundleId: NATIVE_APP_BUNDLE_ID }),
 });
 const TARGET = Object.freeze({
   async bounds() {
