@@ -4,15 +4,15 @@ use sha2::{Digest, Sha256};
 
 fn main() {
     watch_frontend_dist();
-    let app_bundle_id = app_bundle_id();
-    let plugin_host_bundle_id = format!("{app_bundle_id}.plugin-host");
-    write_build_identity(&app_bundle_id, &plugin_host_bundle_id);
+    let canonical_app_bundle_id = canonical_app_bundle_id();
+    let plugin_host_bundle_id = format!("{canonical_app_bundle_id}.plugin-host");
+    write_build_identity(&canonical_app_bundle_id, &plugin_host_bundle_id);
     #[cfg(target_os = "macos")]
     build_macos_plugin_host(&plugin_host_bundle_id);
     tauri_build::build()
 }
 
-fn write_build_identity(app_bundle_id: &str, plugin_host_bundle_id: &str) {
+fn write_build_identity(canonical_app_bundle_id: &str, plugin_host_bundle_id: &str) {
     let workspace_root = manifest_dir()
         .join("../../..")
         .canonicalize()
@@ -23,14 +23,14 @@ fn write_build_identity(app_bundle_id: &str, plugin_host_bundle_id: &str) {
     );
     let plugin_host_code_signing_requirement = format!("identifier \"{plugin_host_bundle_id}\"");
     let generated = format!(
-        "#[cfg(test)]\n\
-         pub const APP_BUNDLE_ID: &str = {app_bundle_id:?};\n\
+        "#[cfg(any(test, all(debug_assertions, target_os = \"macos\", not(feature = \"e2e-runtime\"))))]\n\
+         pub const CANONICAL_APP_BUNDLE_ID: &str = {canonical_app_bundle_id:?};\n\
+         #[cfg(any(test, feature = \"e2e-runtime\", all(debug_assertions, target_os = \"macos\")))]\n\
+         pub const WORKSPACE_DIGEST: &str = {:?};\n\
          #[cfg(target_os = \"macos\")]\n\
          pub const PLUGIN_HOST_BUNDLE_ID: &str = {plugin_host_bundle_id:?};\n\
          #[cfg(target_os = \"macos\")]\n\
-         pub const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str = {plugin_host_code_signing_requirement:?};\n\
-         #[cfg(feature = \"e2e-runtime\")]\n\
-         pub const E2E_WORKSPACE_DIGEST: &str = {:?};\n",
+         pub const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str = {plugin_host_code_signing_requirement:?};\n",
         &workspace_digest[..12],
     );
     let output = PathBuf::from(env::var_os("OUT_DIR").expect("build output directory"))
@@ -38,7 +38,7 @@ fn write_build_identity(app_bundle_id: &str, plugin_host_bundle_id: &str) {
     fs::write(output, generated).expect("write native build identity");
 }
 
-fn app_bundle_id() -> String {
+fn canonical_app_bundle_id() -> String {
     let config_path = manifest_dir().join("tauri.conf.json");
     println!("cargo:rerun-if-changed={}", config_path.display());
     let config: serde_json::Value =

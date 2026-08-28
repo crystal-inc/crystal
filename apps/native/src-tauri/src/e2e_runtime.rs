@@ -19,7 +19,7 @@ pub(crate) fn app_data_dir() -> Result<PathBuf, std::io::Error> {
             break;
         }
     }
-    choose_app_data_dir(from_arguments, crate::build_identity::E2E_WORKSPACE_DIGEST)
+    choose_app_data_dir(from_arguments, crate::build_identity::WORKSPACE_DIGEST)
 }
 
 fn choose_app_data_dir(

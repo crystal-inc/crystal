@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { canonicalNativeBundleIdentifier } from '../../scripts/native-bundle-identifier.ts';
 import {
   NATIVE_E2E_APP_DATA,
   type NativeAppDataIsolation,
@@ -20,29 +21,6 @@ function plistValue(plist: string, key: string): string | undefined {
     `<key>\\s*${escapedKey}\\s*</key>\\s*<string>\\s*([^<]+?)\\s*</string>`,
     'u',
   ).exec(plist)?.[1];
-}
-
-export function nativeAppBundleIdentifier(
-  workspaceRoot: string,
-  deps: Readonly<NativeBundleDeps> = {},
-): string {
-  const configPath = join(
-    resolve(workspaceRoot),
-    'apps',
-    'native',
-    'src-tauri',
-    'tauri.conf.json',
-  );
-  const config = JSON.parse(
-    (deps.readFile ?? ((path) => readFileSync(path, 'utf8')))(configPath),
-  ) as { readonly identifier?: unknown };
-  if (
-    typeof config.identifier !== 'string' ||
-    !/^[a-z][a-z0-9-]*(?:\.[a-z0-9-]+)+$/u.test(config.identifier)
-  ) {
-    throw new Error('Native Tauri config requires a valid bundle identifier');
-  }
-  return config.identifier;
 }
 
 export function nativeE2EInfoPlist(
@@ -101,6 +79,7 @@ const currentRepoRoot = resolve(
   fileURLToPath(new URL('../..', import.meta.url)),
 );
 
-export const NATIVE_APP_BUNDLE_ID = nativeAppBundleIdentifier(currentRepoRoot);
+export const NATIVE_APP_BUNDLE_ID =
+  canonicalNativeBundleIdentifier(currentRepoRoot);
 export const NATIVE_E2E_APP_BUNDLE_PATH =
   nativeE2EAppBundlePath(NATIVE_E2E_APP_DATA);

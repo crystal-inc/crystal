@@ -35,6 +35,13 @@ pnpm native:build:macos
 pnpm native:build:ios
 ```
 
+`pnpm native:dev` derives a persistent macOS development profile from the
+current Git worktree. The checked-in `com.crystal.design` identity remains the
+release and E2E identity; each ordinary dev worktree receives
+`com.crystal.design.dev.w<digest>` so its IndexedDB, localStorage, and Tauri
+application data cannot overlap another worktree or the normal Crystal profile.
+Use this command instead of invoking `cargo tauri dev` directly.
+
 Endpoint commands:
 
 ```bash

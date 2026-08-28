@@ -12,6 +12,7 @@
 mod build_identity;
 mod commands;
 mod detached_renderer;
+mod dev_runtime;
 #[cfg(feature = "e2e-runtime")]
 mod e2e_runtime;
 mod platform;
@@ -161,6 +162,9 @@ pub fn run() {
     // build takes the context unchanged.
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
+    #[cfg(all(debug_assertions, target_os = "macos", not(feature = "e2e-runtime")))]
+    dev_runtime::validate_identifier(&context.config().identifier)
+        .unwrap_or_else(|message| panic!("{message}"));
     #[cfg(feature = "e2e-runtime")]
     e2e_runtime::make_windows_incognito(&mut context);
 
