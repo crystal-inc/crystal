@@ -1,6 +1,6 @@
 import { browser } from "@wdio/globals";
 
-import { NATIVE_E2E_ISOLATION } from "../../../config/nativeAppIsolation.ts";
+import { NATIVE_APP_BUNDLE_ID } from "../../../config/nativeAppBundle.ts";
 
 import { actionFailure, recordAction } from "./actionTrace.ts";
 import { inputAdapterKey, type InputAdapterKey } from "../runtime/adapters.ts";
@@ -297,7 +297,7 @@ export function createInput(
       (capabilities.includes("pointer") || capabilities.includes("scrollWheel"))
     ) {
       await browser.execute("macos: activateApp", {
-        bundleId: NATIVE_E2E_ISOLATION.bundleId,
+        bundleId: NATIVE_APP_BUNDLE_ID,
       });
     }
 

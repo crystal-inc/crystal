@@ -3,9 +3,6 @@ import type { AppiumServiceConfig } from "@wdio/appium-service";
 import {
   configureTarget,
   MACOS_TARGET,
-  packagedAppPath,
-  requirePackagedApp,
-  type BuildMode,
 } from "../../harness/core/runtime/target.ts";
 import { configureExecution } from "../../harness/core/runtime/execution.ts";
 import {
@@ -32,10 +29,14 @@ import {
   mac2NativeRuntimeBaseUrl,
 } from "../../services/nativeRuntime/directEval.ts";
 import {
-  assertPackagedNativeBundleIsolation,
-  assertNativeAppIsolation,
-  NATIVE_E2E_ISOLATION,
-} from "../nativeAppIsolation.ts";
+  assertPackagedNativeBundle,
+  NATIVE_APP_BUNDLE_ID,
+  NATIVE_E2E_APP_BUNDLE_PATH,
+} from "../nativeAppBundle.ts";
+import {
+  assertNativeAppDataIsolation,
+  NATIVE_E2E_APP_DATA,
+} from "../nativeAppDataIsolation.ts";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -43,9 +44,9 @@ interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:bundleId": string;
   "appium:noReset": boolean;
   "appium:showServerLogs": boolean;
+  "appium:arguments": readonly string[];
   "appium:environment": {
     readonly TAURI_WEBDRIVER_PORT: string;
-    readonly CRYSTAL_E2E_APP_DATA_DIR: string;
   };
 }
 
@@ -69,10 +70,6 @@ export const execution = configureExecution(
     }),
   ),
 );
-// This config drives the DEBUG Tauri bundle (`e2e:build:macos` runs
-// `cargo tauri build --debug`). A release variant is a new script that passes
-// `mode: "release"` here — the app path derives from it, no env involved.
-const APP_BUILD_MODE: BuildMode = "debug";
 const profileScope = parseProfileScope(process.argv);
 const baseConfig = createWdioConfig(
   target,
@@ -87,25 +84,30 @@ const appiumServiceConfig = {
 const capabilities = {
   platformName: "Mac",
   "appium:automationName": "Mac2",
-  "appium:bundleId": NATIVE_E2E_ISOLATION.bundleId,
-  "appium:appPath": packagedAppPath(target, { mode: APP_BUILD_MODE }),
+  "appium:bundleId": NATIVE_APP_BUNDLE_ID,
+  "appium:appPath": NATIVE_E2E_APP_BUNDLE_PATH,
   "appium:noReset": false,
   "appium:showServerLogs": true,
+  "appium:arguments": [
+    "-ApplePersistenceIgnoreState",
+    "YES",
+    "--crystal-e2e-app-data-dir",
+    NATIVE_E2E_APP_DATA.appDataPath,
+  ],
   "appium:environment": {
     TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
-    CRYSTAL_E2E_APP_DATA_DIR: NATIVE_E2E_ISOLATION.appDataPath,
   },
 } satisfies Mac2Capabilities;
-assertNativeAppIsolation(NATIVE_E2E_ISOLATION);
+assertNativeAppDataIsolation(NATIVE_E2E_APP_DATA);
 export const session = composeSessionConfig({
   remote,
   capabilities,
   localServices: [["appium", appiumServiceConfig]],
   localOnPrepare: () => {
-    const appBundle = requirePackagedApp(target, { mode: APP_BUILD_MODE });
-    assertPackagedNativeBundleIsolation(
-      appBundle,
-      NATIVE_E2E_ISOLATION,
+    assertPackagedNativeBundle(
+      NATIVE_E2E_APP_BUNDLE_PATH,
+      NATIVE_APP_BUNDLE_ID,
+      NATIVE_E2E_APP_DATA,
     );
   },
   appCapability: "appium:appPath",

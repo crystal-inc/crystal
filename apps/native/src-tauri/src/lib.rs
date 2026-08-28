@@ -9,15 +9,16 @@
 //! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
+mod build_identity;
 mod commands;
 mod detached_renderer;
+#[cfg(feature = "e2e-runtime")]
+mod e2e_runtime;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
 
 use std::collections::HashMap;
-#[cfg(feature = "e2e-runtime")]
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
@@ -161,25 +162,7 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
     #[cfg(feature = "e2e-runtime")]
-    {
-        let configured_identifier = context.config_mut().identifier.clone();
-        assert_eq!(
-            configured_identifier,
-            env!("CRYSTAL_APP_BUNDLE_ID"),
-            "E2E runtime bundle identity must match its compiled worktree identity"
-        );
-        assert_ne!(
-            configured_identifier,
-            "com.crystal.design",
-            "E2E runtime refuses to launch with the normal Crystal bundle identity"
-        );
-        for window in &mut context.config_mut().app.windows {
-            // A non-persistent store makes each launched test process read the
-            // assets embedded in that exact private binary instead of a prior
-            // WKWebView network cache. Product builds retain their normal store.
-            window.incognito = true;
-        }
-    }
+    e2e_runtime::make_windows_incognito(&mut context);
 
     let builder = tauri::Builder::default();
     #[cfg(feature = "e2e-webdriver")]
@@ -203,7 +186,7 @@ pub fn run() {
         })
         .setup(|app| {
             #[cfg(feature = "e2e-runtime")]
-            let plugin_artifact_store_root = e2e_app_data_dir()?.join("plugins");
+            let plugin_artifact_store_root = e2e_runtime::app_data_dir()?.join("plugins");
             #[cfg(not(feature = "e2e-runtime"))]
             let plugin_artifact_store_root = app.path().app_data_dir()?.join("plugins");
             let plugin_artifact_store =
@@ -394,96 +377,6 @@ pub fn run() {
                     .clear();
             }
         });
-}
-
-#[cfg(feature = "e2e-runtime")]
-fn e2e_app_data_dir() -> Result<PathBuf, std::io::Error> {
-    let from_environment = std::env::var_os("CRYSTAL_E2E_APP_DATA_DIR").map(PathBuf::from);
-    let mut arguments = std::env::args_os();
-    let mut from_arguments = None;
-    while let Some(argument) = arguments.next() {
-        if argument == "--crystal-e2e-app-data-dir" {
-            from_arguments = arguments.next().map(PathBuf::from);
-            break;
-        }
-    }
-    choose_e2e_app_data_dir(from_arguments, from_environment)
-}
-
-#[cfg(feature = "e2e-runtime")]
-fn choose_e2e_app_data_dir(
-    from_arguments: Option<PathBuf>,
-    from_environment: Option<PathBuf>,
-) -> Result<PathBuf, std::io::Error> {
-    let path = from_arguments.or(from_environment).ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "E2E runtime requires an isolated Crystal application-data path",
-        )
-    })?;
-    if path != compiled_e2e_app_data_dir()? {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "E2E runtime application-data path must match its compiled worktree identity",
-        ));
-    }
-    Ok(path)
-}
-
-#[cfg(feature = "e2e-runtime")]
-fn compiled_e2e_app_data_dir() -> Result<PathBuf, std::io::Error> {
-    let identity = env!("CRYSTAL_APP_BUNDLE_ID")
-        .strip_prefix("com.crystal.e2e.")
-        .and_then(|suffix| suffix.rsplit_once('.'))
-        .filter(|(slug, digest)| {
-            !slug.is_empty()
-                && slug
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-                && digest.len() == 12
-                && digest
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        })
-        .ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "E2E runtime was not compiled with a private worktree identity",
-            )
-        })?;
-    Ok(std::env::temp_dir()
-        .join("crystal-e2e-app-data")
-        .join(identity.0)
-        .join(identity.1))
-}
-
-#[cfg(all(test, feature = "e2e-runtime"))]
-mod e2e_app_isolation_tests {
-    use super::*;
-
-    #[test]
-    fn explicit_launch_argument_wins_over_stale_environment_data() {
-        let expected = compiled_e2e_app_data_dir().expect("private compiled identity");
-        let stale = std::env::temp_dir()
-            .join("crystal-e2e-app-data")
-            .join("another-worktree")
-            .join("000000000000");
-
-        assert_eq!(
-            choose_e2e_app_data_dir(Some(expected.clone()), Some(stale)).unwrap(),
-            expected
-        );
-    }
-
-    #[test]
-    fn a_different_worktree_under_the_shared_temp_prefix_is_rejected() {
-        let stale = std::env::temp_dir()
-            .join("crystal-e2e-app-data")
-            .join("another-worktree")
-            .join("000000000000");
-
-        assert!(choose_e2e_app_data_dir(None, Some(stale)).is_err());
-    }
 }
 
 #[cfg(test)]
