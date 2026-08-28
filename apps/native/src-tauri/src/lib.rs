@@ -9,6 +9,7 @@
 //! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
+mod build_identity;
 mod commands;
 mod detached_renderer;
 mod platform;
@@ -94,6 +95,59 @@ where
     }
 }
 
+#[cfg(any(
+    test,
+    all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime"))
+))]
+fn validate_worktree_identifier(actual_identifier: &str) -> Result<(), String> {
+    let expected_identifier = format!(
+        "{}.dev.w{}",
+        build_identity::CANONICAL_APP_BUNDLE_ID,
+        build_identity::WORKSPACE_DIGEST
+    );
+    if actual_identifier == expected_identifier {
+        return Ok(());
+    }
+    Err(format!(
+        "Native macOS worktree runtime requires the isolated identifier {expected_identifier:?}, got \
+         {actual_identifier:?}. Use the package.json native lifecycle command instead of Cargo/Tauri directly."
+    ))
+}
+
+#[cfg(test)]
+mod worktree_identifier_tests {
+    use super::validate_worktree_identifier;
+
+    #[test]
+    fn accepts_the_exact_worktree_identifier() {
+        let expected = format!(
+            "{}.dev.w{}",
+            crate::build_identity::CANONICAL_APP_BUNDLE_ID,
+            crate::build_identity::WORKSPACE_DIGEST
+        );
+
+        assert_eq!(validate_worktree_identifier(&expected), Ok(()));
+    }
+
+    #[test]
+    fn rejects_the_canonical_product_identifier() {
+        let error = validate_worktree_identifier(crate::build_identity::CANONICAL_APP_BUNDLE_ID)
+            .unwrap_err();
+
+        assert!(error.contains("package.json native lifecycle"));
+    }
+
+    #[test]
+    fn rejects_an_identifier_from_another_worktree() {
+        let identifier = format!(
+            "{}.dev.w000000000000",
+            crate::build_identity::CANONICAL_APP_BUNDLE_ID
+        );
+
+        assert!(validate_worktree_identifier(&identifier).is_err());
+    }
+}
+
 /// Rebuild the render-core surface to the canvas layer's current size.
 ///
 /// Runs on the MAIN thread. `resize_surface` is a request/reply that rebuilds the
@@ -158,18 +212,18 @@ pub fn run() {
     // build takes the context unchanged.
     #[allow(unused_mut)]
     let mut context = tauri::generate_context!();
+    #[cfg(all(target_os = "macos", any(debug_assertions, feature = "e2e-runtime")))]
+    validate_worktree_identifier(&context.config().identifier)
+        .unwrap_or_else(|message| panic!("{message}"));
     #[cfg(feature = "e2e-runtime")]
     for window in &mut context.config_mut().app.windows {
-        // A packaged E2E build changes frequently while keeping the production
-        // bundle identifier. A non-persistent store makes each launched test
-        // process read the assets embedded in that exact binary instead of a
-        // prior WKWebView network cache. Product builds retain their normal
-        // persistent store and application data.
+        // Test processes must read assets from this exact release-derived
+        // binary instead of a previous WKWebView cache.
         window.incognito = true;
     }
 
     let builder = tauri::Builder::default();
-    #[cfg(feature = "e2e-webdriver")]
+    #[cfg(feature = "e2e-runtime")]
     let builder = builder
         .plugin(tauri_plugin_wdio::init())
         .plugin(tauri_plugin_wdio_webdriver::init());
@@ -234,11 +288,11 @@ pub fn run() {
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(main_layer);
 
-                        // Setup breadcrumb (debug only): distinguishes "Rust host
+                        // Setup breadcrumb (dev and release-derived E2E): distinguishes "Rust host
                         // never spawned" from "webview never sent commands" during
                         // the headless integration proof. Paired with the per-
                         // command `[cmd] first …` stream in `commands.rs`.
-                        #[cfg(debug_assertions)]
+                        #[cfg(any(debug_assertions, feature = "e2e-runtime"))]
                         eprintln!("[crystal-native] setup complete: render host spawned");
                     }
                     Err(_) => {

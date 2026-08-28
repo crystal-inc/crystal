@@ -7,14 +7,21 @@ import {
 
 function Harness({
   resetDraft,
+  resetAgentRun,
   resetWorkspace,
   resetPanel,
 }: Readonly<{
   resetDraft(): Promise<void>;
+  resetAgentRun(): void;
   resetWorkspace(): void;
   resetPanel(): void;
 }>) {
-  useEditorTransientStateReset({ resetDraft, resetWorkspace, resetPanel });
+  useEditorTransientStateReset({
+    resetDraft,
+    resetAgentRun,
+    resetWorkspace,
+    resetPanel,
+  });
   return null;
 }
 
@@ -34,6 +41,7 @@ describe('editor transient-state reset', () => {
           await draftSettled;
           trace.push('draft-settled');
         })}
+        resetAgentRun={() => trace.push('agent-run')}
         resetWorkspace={() => trace.push('workspace')}
         resetPanel={() => trace.push('panel')}
       />,
@@ -48,6 +56,7 @@ describe('editor transient-state reset', () => {
     expect(trace).toEqual([
       'draft-start',
       'draft-settled',
+      'agent-run',
       'workspace',
       'panel',
     ]);

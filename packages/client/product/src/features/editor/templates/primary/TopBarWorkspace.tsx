@@ -7,7 +7,7 @@ import {
 } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/navigation/RouterProvider';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
-import { TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
+import { AppShell, TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
 
 /** Shared box of the name slot, so the editable and the read-only presentation
  *  occupy identical space and the top bar cannot shift as one replaces the
@@ -24,7 +24,7 @@ export function TopBarWorkspace({
 }: {
   panelCloseVisible: boolean;
 }) {
-  const { route } = useNavigation();
+  const { route, back } = useNavigation();
   const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
   // The name lives in the workspace catalog, which the editor does NOT wait
   // for — the document opens from its own database. Splitting the two
@@ -39,6 +39,7 @@ export function TopBarWorkspace({
         marginLeft: panelCloseVisible ? 0 : TRAFFIC_LIGHT_RESERVE,
       }}
     >
+      <AppShell.BackButton onClick={back} />
       <Folder
         aria-hidden='true'
         className='shrink-0 text-foreground-secondary'

@@ -3,9 +3,6 @@ import type { AppiumServiceConfig } from "@wdio/appium-service";
 import {
   configureTarget,
   MACOS_TARGET,
-  packagedAppPath,
-  requirePackagedApp,
-  type BuildMode,
 } from "../../harness/core/runtime/target.ts";
 import { configureExecution } from "../../harness/core/runtime/execution.ts";
 import {
@@ -31,6 +28,11 @@ import {
   MAC2_NATIVE_RUNTIME_PORT,
   mac2NativeRuntimeBaseUrl,
 } from "../../services/nativeRuntime/directEval.ts";
+import {
+  assertPackagedNativeBundle,
+  NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_PROFILE,
+} from "../nativeE2EArtifact.ts";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -38,6 +40,7 @@ interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:bundleId": string;
   "appium:noReset": boolean;
   "appium:showServerLogs": boolean;
+  "appium:arguments": readonly string[];
   "appium:environment": {
     readonly TAURI_WEBDRIVER_PORT: string;
   };
@@ -63,10 +66,6 @@ export const execution = configureExecution(
     }),
   ),
 );
-// This config drives the DEBUG Tauri bundle (`e2e:build:macos` runs
-// `cargo tauri build --debug`). A release variant is a new script that passes
-// `mode: "release"` here — the app path derives from it, no env involved.
-const APP_BUILD_MODE: BuildMode = "debug";
 const profileScope = parseProfileScope(process.argv);
 const baseConfig = createWdioConfig(
   target,
@@ -81,10 +80,11 @@ const appiumServiceConfig = {
 const capabilities = {
   platformName: "Mac",
   "appium:automationName": "Mac2",
-  "appium:bundleId": "com.crystal.design",
-  "appium:appPath": packagedAppPath(target, { mode: APP_BUILD_MODE }),
+  "appium:bundleId": NATIVE_E2E_PROFILE.identifier,
+  "appium:appPath": NATIVE_E2E_APP_BUNDLE_PATH,
   "appium:noReset": false,
   "appium:showServerLogs": true,
+  "appium:arguments": ["-ApplePersistenceIgnoreState", "YES"],
   "appium:environment": {
     TAURI_WEBDRIVER_PORT: String(MAC2_NATIVE_RUNTIME_PORT),
   },
@@ -94,7 +94,7 @@ export const session = composeSessionConfig({
   capabilities,
   localServices: [["appium", appiumServiceConfig]],
   localOnPrepare: () => {
-    requirePackagedApp(target, { mode: APP_BUILD_MODE });
+    assertPackagedNativeBundle();
   },
   appCapability: "appium:appPath",
 });

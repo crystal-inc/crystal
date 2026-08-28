@@ -35,14 +35,20 @@ function SidebarHarness({
   availableModels = [
     { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
   ],
+  agentAvailabilityDiagnostics = [],
 }: Readonly<{
   availableModels?: readonly { id: string; displayName: string }[];
+  agentAvailabilityDiagnostics?: readonly {
+    code: 'agent.executable-missing';
+    message: string;
+  }[];
 }>) {
   const [open, setOpen] = useState(false);
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
     availableModels,
+    agentAvailabilityDiagnostics,
   });
 
   return (
@@ -55,8 +61,17 @@ function SidebarHarness({
 /** Renders the view over a page holding a few layers, so the tree has content. */
 function renderView(
   availableModels?: readonly { id: string; displayName: string }[],
+  agentAvailabilityDiagnostics?: readonly {
+    code: 'agent.executable-missing';
+    message: string;
+  }[],
 ) {
-  return renderWithDoc(<SidebarHarness availableModels={availableModels} />, {
+  return renderWithDoc(
+    <SidebarHarness
+      availableModels={availableModels}
+      agentAvailabilityDiagnostics={agentAvailabilityDiagnostics}
+    />,
+    {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
@@ -64,7 +79,8 @@ function renderView(
         page.sceneGraph.addNode({ ...createTestNode('rect'), name });
       }
     },
-  });
+    },
+  );
 }
 
 function renderEmptyView() {
@@ -231,12 +247,18 @@ describe('SidebarHomeView', () => {
   });
 
   it('disables New task while no model is available', async () => {
-    const { user } = await renderView([]);
+    const { user } = await renderView([], [{
+      code: 'agent.executable-missing',
+      message: 'Install a supported agent provider CLI, then reopen Crystal.',
+    }]);
     const add = screen.getByRole<HTMLButtonElement>('button', {
       name: 'New task',
     });
 
     expect(add.disabled).toBe(true);
+    expect(
+      screen.getByRole('status', { name: 'Agent availability' }).textContent,
+    ).toBe('Install a supported agent provider CLI, then reopen Crystal.');
     await user.click(add);
     expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
   });

@@ -71,14 +71,15 @@ import {
   WorkspacePreviewRuntimeProvider,
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
+import { ConversationProvider } from '@/features/conversations';
 import type { ProductComposition, ProductScreens } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
 const FrontierEvaluatorRoute = import.meta.env.DEV
   ? lazy(() =>
-      import(
-        '@/features/frontier-evaluator/FrontierEvaluatorRoute'
-      ).then((module) => ({ default: module.FrontierEvaluatorRoute })),
+      import('@/features/frontier-evaluator/FrontierEvaluatorRoute').then(
+        (module) => ({ default: module.FrontierEvaluatorRoute }),
+      ),
     )
   : null;
 
@@ -115,7 +116,11 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
       // mount-effect for the new id without per-effect dependency
       // choreography.
       return (
-        <EditorScreen key={route.workspaceId} workspaceId={route.workspaceId} />
+        <EditorScreen
+          key={`${route.workspaceId}:${route.conversationId ?? ''}`}
+          workspaceId={route.workspaceId}
+          conversationId={route.conversationId}
+        />
       );
     case 'bench':
       return (
@@ -231,13 +236,17 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   return (
     <ApiProvider>
-      <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-        <WorkspacePreviewRuntimeProvider
-          service={composition.services.workspacePreview}
+      <ConversationProvider service={composition.services.conversations}>
+        <WorkspaceCatalogProvider
+          service={composition.services.workspaceCatalog}
         >
-          {routes}
-        </WorkspacePreviewRuntimeProvider>
-      </WorkspaceCatalogProvider>
+          <WorkspacePreviewRuntimeProvider
+            service={composition.services.workspacePreview}
+          >
+            {routes}
+          </WorkspacePreviewRuntimeProvider>
+        </WorkspaceCatalogProvider>
+      </ConversationProvider>
     </ApiProvider>
   );
 }
@@ -252,7 +261,7 @@ export function ProductApp({ composition }: ProductAppProps) {
     return (
       <Suspense
         fallback={
-          <main aria-label="Frontier blinded evaluator">
+          <main aria-label='Frontier blinded evaluator'>
             Loading blinded candidate renders…
           </main>
         }
