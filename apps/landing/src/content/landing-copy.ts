@@ -13,9 +13,8 @@ export const landingCopy = deepFreeze({
   skipLink: 'Lorem ipsum dolor sit',
   framer: {
     navigation: {
-      links: ['Lorem ipsum', 'Dolor sit', 'Amet consectetur', 'Adipiscing elit'],
       secondary: 'Lorem ipsum',
-      action: 'Dolor sit amet',
+      action: 'Join waitlist',
     },
     hero: {
       title: 'Lorem ipsum dolor sit amet consectetur adipiscing elit',

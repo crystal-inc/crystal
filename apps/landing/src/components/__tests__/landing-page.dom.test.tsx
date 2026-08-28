@@ -7,7 +7,7 @@ import navigationStyles from '../navigation.module.css';
 afterEach(cleanup);
 
 describe('LandingPage', () => {
-  it('uses the official two-part Crystal mark in the navigation', () => {
+  it('uses the official Crystal mark without a visible wordmark', () => {
     render(<LandingPage />);
     const navigation = screen.getByRole('navigation', {
       name: landingCopy.navigationLabel,
@@ -17,7 +17,8 @@ describe('LandingPage', () => {
     expect(mark?.getAttribute('viewBox')).toBe('-32 -32 452 450');
     expect(mark?.querySelectorAll('path')).toHaveLength(2);
     expect(mark?.querySelector('circle')).toBeNull();
-    expect(within(navigation).getByText('Crystal')).toBeTruthy();
+    expect(within(navigation).queryByText('Crystal')).toBeNull();
+    expect(within(navigation).getByRole('link', { name: 'Crystal' })).toBeTruthy();
     expect(
       navigation.querySelectorAll('[data-brand-mark="crystal"]'),
     ).toHaveLength(1);
@@ -264,34 +265,19 @@ describe('LandingPage', () => {
     const navigation = screen.getByRole('navigation', {
       name: landingCopy.navigationLabel,
     });
-    const links = navigation.querySelector(`.${navigationStyles.links}`);
     const actions = navigation.querySelector(`.${navigationStyles.actions}`);
     const hrefs = within(navigation)
       .getAllByRole('link')
       .map((link) => link.getAttribute('href'));
 
-    expect(links).toBeTruthy();
     expect(actions).toBeTruthy();
-    expect(
-      within(links as HTMLElement)
-        .getAllByRole('link')
-        .map((link) => link.getAttribute('href')),
-    ).toEqual(['#workflow', '#platform', '#gallery', '#proof']);
     expect(
       within(actions as HTMLElement)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
     ).toEqual(['#proof', '#closing']);
-    expect(within(navigation).getAllByRole('link')).toHaveLength(7);
-    expect(hrefs).toEqual([
-      '#main-content',
-      '#workflow',
-      '#platform',
-      '#gallery',
-      '#proof',
-      '#proof',
-      '#closing',
-    ]);
+    expect(within(navigation).getAllByRole('link')).toHaveLength(3);
+    expect(hrefs).toEqual(['#main-content', '#proof', '#closing']);
     for (const href of new Set(hrefs)) {
       const target = container.querySelector(href as string);
       expect(target, href as string).toBeTruthy();
@@ -299,13 +285,18 @@ describe('LandingPage', () => {
         false,
       );
     }
-    expect(within(navigation).getByText('Crystal')).toBeTruthy();
+    expect(within(navigation).queryByText('Crystal')).toBeNull();
+    expect(within(navigation).getByRole('link', { name: 'Crystal' })).toBeTruthy();
+    expect(within(navigation).getByRole('link', { name: 'Join waitlist' })).toBeTruthy();
+    expect('links' in landingCopy.framer.navigation).toBe(false);
   });
 
   it('keeps placeholder copy centralized while allowing the Crystal brand name', () => {
     const { container } = render(<LandingPage />);
     const vocabulary = new Set([
       'crystal',
+      'join',
+      'waitlist',
       'lorem',
       'ipsum',
       'dolor',

@@ -23,14 +23,13 @@
   top: 0;
   z-index: 40;
   height: 64px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 84%, transparent);
   background: color-mix(in srgb, var(--white) 94%, transparent);
   backdrop-filter: blur(16px);
 }
 
 .inner {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   width: min(100%, 1600px);
   height: 100%;
@@ -41,29 +40,17 @@
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  justify-self: start;
   color: var(--ink);
-  font-size: 16px;
-  font-weight: 650;
-  line-height: 1;
-  letter-spacing: -0.035em;
   text-decoration: none;
 }
 
 .mark {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
 }
 
-.links {
-  display: flex;
-  align-items: center;
-  justify-self: center;
-  gap: clamp(22px, 2.3vw, 36px);
-}
-
-.links a,
 .secondary {
   color: var(--secondary);
   font-size: 13px;
@@ -73,7 +60,6 @@
   transition: color 160ms ease;
 }
 
-.links a:hover,
 .secondary:hover {
   color: var(--ink);
 }
@@ -122,14 +108,13 @@
 
 @media (max-width: 640px) {
   .inner {
-    grid-template-columns: 1fr auto;
     padding: 0 16px;
   }
 }
 
 @media (max-width: 560px) {
-  .secondary {
-    display: none;
+  .actions {
+    gap: 14px;
   }
 
   .primary {
@@ -140,7 +125,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .skipLink,
-  .links a,
   .secondary,
   .primary {
     transition: none;
