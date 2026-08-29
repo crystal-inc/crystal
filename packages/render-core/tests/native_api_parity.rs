@@ -185,10 +185,11 @@ fn every_wasm_export_has_a_msg_twin_or_is_allow_listed() {
         if variant == "Shutdown" {
             continue; // lifecycle-only; no wasm export
         }
-        if variant == "FrameCommit" {
+        if variant == "FrameCommit" || variant == "FrameCommitBurst" {
             // Native-only TRANSPORT batching: the wasm host's calls are already
-            // atomic within one JS tick, so it needs nothing to batch. See the
-            // variant's doc comment in messages.rs.
+            // atomic within one JS tick, so it needs nothing to batch. The burst
+            // form is additionally a debug-only test seam. See the variants'
+            // doc comments in messages.rs.
             continue;
         }
         if variant == "WaitUntilFull" {

@@ -3,6 +3,7 @@ import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
+import type { InputLatencySample } from '@repo/renderer';
 import {
   FRAME_BUDGET_MS,
   PASS_DESCRIPTORS,
@@ -14,8 +15,16 @@ import {
   captureSpike,
   pushBounded,
   serializeNdjson,
+  PROFILER_RECORD_VERSION,
+  partitionLoafForFrame,
+  computeGeometryReadout,
+  computeGeometryStageBreakdown,
+  computeSystemBreakdown,
+  latencySpikeMs,
+  windowLatencySamples,
   computeFrameBudgetSplit,
   computeAvgBudgetSplit,
+  EMPTY_BUDGET_SPLIT,
   computeTsStageBreakdown,
   computeCurrentFrameSummary,
   summarizePaintBreakdown,
@@ -77,6 +86,12 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
     textNodesScanned: 0,
     textNodesLaidOut: 0,
     retainedTiles: 0,
+    overrideTextUs: 0,
+    assetUpgradeUs: 0,
+    evictionUs: 0,
+    housekeepingUs: 0,
+    stalenessUs: 0,
+    unattributedFrameUs: 0,
     paint: { ...PAINT_BREAKDOWN_ZERO },
   } satisfies FrameMetricsSnapshot;
   return { ...zero, ...over };
@@ -98,8 +113,28 @@ function ts(over: Partial<TsEngineTiming> = {}): TsEngineTiming {
   const chromeMs = over.chromeMs ?? 0;
   const presenceMs = over.presenceMs ?? 0;
   const backgroundMs = over.backgroundMs ?? 0;
-  const sum = serializeMs + viewportMs + chromeMs + presenceMs + backgroundMs;
+  const graphBindMs = over.graphBindMs ?? 0;
+  const pollMs = over.pollMs ?? 0;
+  const flushMs = over.flushMs ?? 0;
+  const systems = over.systems ?? [];
+  const systemsMs = over.systemsMs ?? systems.reduce((total, s) => total + s.ms, 0);
+  const sum =
+    graphBindMs +
+    pollMs +
+    flushMs +
+    systemsMs +
+    serializeMs +
+    viewportMs +
+    chromeMs +
+    presenceMs +
+    backgroundMs;
   return {
+    graphBindMs,
+    pollMs,
+    flushMs,
+    systemsMs,
+    systems,
+    geometryStages: over.geometryStages ?? [],
     serializeMs,
     viewportMs,
     chromeMs,
@@ -293,22 +328,19 @@ describe('pushBounded', () => {
 });
 
 describe('serializeNdjson', () => {
-  it('emits one JSON object per line with flat t/dt + snapshot fields', () => {
+  it('emits one whole frame per line, versioned', () => {
     const frames = [
       frame({ totalFrameUs: 10_000, tilePaintUs: 5_000 }, 100, 16),
       frame({ totalFrameUs: 20_000, tilePaintUs: 9_000 }, 116, 17),
     ];
-    const ndjson = serializeNdjson(frames);
-    const lines = ndjson.split('\n');
+    const lines = serializeNdjson(frames).split('\n');
     expect(lines).toHaveLength(2);
     const first = JSON.parse(lines[0]!);
-    expect(first.t).toBe(100);
-    expect(first.dt).toBe(16);
-    expect(first.totalFrameUs).toBe(10_000);
-    expect(first.tilePaintUs).toBe(5_000);
-    const second = JSON.parse(lines[1]!);
-    expect(second.t).toBe(116);
-    expect(second.totalFrameUs).toBe(20_000);
+    expect(first.v).toBe(PROFILER_RECORD_VERSION);
+    expect(first.timestampMs).toBe(100);
+    expect(first.deltaMs).toBe(16);
+    expect(first.snapshot.tilePaintUs).toBe(5_000);
+    expect(JSON.parse(lines[1]!).snapshot.totalFrameUs).toBe(20_000);
   });
 
   it('is empty-safe', () => {
@@ -320,6 +352,314 @@ describe('serializeNdjson', () => {
     for (const line of ndjson.split('\n')) {
       expect(() => JSON.parse(line)).not.toThrow();
     }
+  });
+});
+
+describe('whole-frame ts timing', () => {
+  it('names every stage the bar can paint, resolves each, and never lists one twice', () => {
+    const keys = TS_STAGE_DESCRIPTORS.map((stage) => stage.key);
+    expect(new Set(keys).size).toBe(keys.length);
+
+    const timing = ts({
+      graphBindMs: 0.1,
+      pollMs: 0.2,
+      flushMs: 0.3,
+      systems: [{ name: 'sceneGeometry', ms: 4 }],
+      serializeMs: 1,
+    });
+    const breakdown = computeTsStageBreakdown([frameTs({}, timing)]);
+
+    // The bar decomposes the WHOLE ts frame: its total is `totalMs`, not the
+    // push sequence alone. That equality is the defect this closes.
+    expect(breakdown.totalMs).toBeCloseTo(timing.totalMs, 10);
+    expect(breakdown.segments.map((s) => s.label)).toContain('systems');
+    expect(breakdown.segments.map((s) => s.label)).toContain('poll');
+  });
+
+  it('splits the systems pass by system, descending', () => {
+    const frames = [
+      frameTs(
+        {},
+        ts({
+          systems: [
+            { name: 'spatialIndex', ms: 1 },
+            { name: 'sceneGeometry', ms: 8 },
+            { name: 'lod', ms: 0.5 },
+          ],
+        }),
+      ),
+      frameTs({}, ts({ systems: [{ name: 'sceneGeometry', ms: 2 }] })),
+    ];
+
+    const rows = computeSystemBreakdown(frames);
+
+    expect(rows.map((r) => r.name)).toEqual(['sceneGeometry', 'spatialIndex', 'lod']);
+    expect(rows[0]!.ms).toBe(10);
+    expect(rows[0]!.fraction).toBeCloseTo(10 / 11.5, 10);
+  });
+
+  it('splits the fixpoint by stage, and says nothing when it did not run', () => {
+    const withStages = frameTs(
+      {},
+      ts({
+        systems: [{ name: 'sceneGeometry', ms: 6 }],
+        geometryStages: [
+          { name: 'text-intrinsic', ms: 5 },
+          { name: 'auto-fit', ms: 1 },
+        ],
+      }),
+    );
+
+    expect(computeGeometryStageBreakdown([withStages]).map((r) => r.name)).toEqual([
+      'text-intrinsic',
+      'auto-fit',
+    ]);
+    expect(computeGeometryStageBreakdown([frameTs({}, ts({}))])).toEqual([]);
+  });
+
+  it('treats the fixpoint stages as a split of a system, never an addition', () => {
+    // Adding them to the total would double-count the fixpoint against itself.
+    const timing = ts({
+      systems: [{ name: 'sceneGeometry', ms: 6 }],
+      geometryStages: [{ name: 'text-intrinsic', ms: 6 }],
+    });
+
+    expect(timing.totalMs).toBe(6);
+  });
+});
+
+describe('export/overlay parity', () => {
+  /**
+   * A frame carrying something in EVERY field the overlay can read. If a field
+   * is added to `ProfilerFrame` without being added here, the structural
+   * assertion below still holds — the record is the frame — and the derived-view
+   * assertion still compares every view the overlay computes.
+   */
+  const populated: ProfilerFrame = {
+    snapshot: snap({
+      totalFrameUs: 18_000,
+      tilePaintUs: 9_000,
+      textLayoutUs: 2_500,
+      deltaApplyUs: 400,
+      cacheHits: 12,
+      cacheMisses: 3,
+      blankVisibleTiles: 1,
+      blitStretchMilli: 1_400,
+      paint: { ...PAINT_BREAKDOWN_ZERO, rect: 7, solidFills: 9 },
+    }),
+    timestampMs: 4_242,
+    deltaMs: 21,
+    rendered: true,
+    tsEngine: ts({ serializeMs: 1.5, chromeMs: 0.75, presenceMs: 0.25 }),
+    tsCounters: {
+      geometryPatches: 4,
+      geometryPasses: 2,
+      geometryNonConvergence: 0,
+    },
+    loaf: [{ startTimeMs: 4_200, durationMs: 60, blockingDurationMs: 10 }],
+  };
+
+  it('exports the frame itself, so no field can be dropped on the way out', () => {
+    const [line] = serializeNdjson([populated]).split('\n');
+    const parsed = JSON.parse(line!);
+
+    const { v, ...frameFields } = parsed;
+    expect(v).toBe(PROFILER_RECORD_VERSION);
+    expect(frameFields).toEqual(populated);
+  });
+
+  it('reproduces every number the overlay displays from an exported line', () => {
+    const [line] = serializeNdjson([populated]).split('\n');
+    const restored = JSON.parse(line!) as ProfilerFrame;
+
+    // Each of these is a view the Performance tab paints. Computing them from
+    // the round-tripped record must give the same answers as the live frame —
+    // that equality is what "the export answers what the overlay answers" means.
+    expect(computeCurrentFrameSummary(restored)).toEqual(
+      computeCurrentFrameSummary(populated),
+    );
+    expect(computeFrameBudgetSplit(restored)).toEqual(
+      computeFrameBudgetSplit(populated),
+    );
+    expect(computePassBreakdown([restored.snapshot])).toEqual(
+      computePassBreakdown([populated.snapshot]),
+    );
+    expect(computeTsStageBreakdown([restored])).toEqual(
+      computeTsStageBreakdown([populated]),
+    );
+    expect(computeGeometryReadout([restored])).toEqual(
+      computeGeometryReadout([populated]),
+    );
+    expect(computeFrameTimeStats([restored])).toEqual(
+      computeFrameTimeStats([populated]),
+    );
+    expect(summarizePaintBreakdown([restored.snapshot])).toEqual(
+      summarizePaintBreakdown([populated.snapshot]),
+    );
+    expect(loafStats(restored.loaf ?? [])).toEqual(loafStats(populated.loaf ?? []));
+  });
+});
+
+describe('idle ticks', () => {
+  it('are counted, but never charged with the frame whose snapshot they carry', () => {
+    const painted = frame({ totalFrameUs: 8_000, tilePaintUs: 8_000 }, 100, 16);
+    // The same snapshot, one tick later, having rendered nothing.
+    const idle: ProfilerFrame = { ...painted, timestampMs: 116, rendered: false };
+
+    const stats = computeFrameTimeStats([painted, idle]);
+
+    expect(stats.tickCount).toBe(2);
+    expect(stats.renderedCount).toBe(1);
+    expect(stats.frameMs).toEqual([8]);
+  });
+
+  it('report no render cost of their own', () => {
+    const idle: ProfilerFrame = {
+      ...frame({ totalFrameUs: 8_000, tilePaintUs: 8_000 }, 116, 16),
+      rendered: false,
+    };
+
+    expect(computeFrameBudgetSplit(idle).wasmRenderMs).toBe(0);
+    expect(computeCurrentFrameSummary(idle).renderCostMs).toBe(0);
+    expect(computeCurrentFrameSummary(idle).rendered).toBe(false);
+    // The tick still spent wall-clock time, and it is not the renderer's.
+    expect(computeFrameBudgetSplit(idle).browserGapMs).toBe(16);
+  });
+
+  it('are never pinned as spikes', () => {
+    const idle: ProfilerFrame = {
+      ...frame({ tilePaintUs: 90_000 }, 200, 16),
+      rendered: false,
+    };
+
+    expect(captureSpike(idle, 0, 16.7)).toBeNull();
+  });
+});
+
+describe('a host that does not measure the renderer', () => {
+  /** The IPC host: `render()` posts a frame to a thread that paints elsewhere. */
+  const ipc = {
+    rendererCostMeasured: false,
+    frameIntervalMeaning: 'commit-cadence',
+  } as const;
+
+  it('reports the renderer cost as absent, never as zero', () => {
+    const f: ProfilerFrame = {
+      ...frameTs({ totalFrameUs: 10_000, tilePaintUs: 9_000 }, ts({ serializeMs: 2 }), 16),
+      frameMetrics: ipc,
+    };
+
+    expect(computeFrameBudgetSplit(f).wasmRenderMs).toBeNull();
+    expect(computeCurrentFrameSummary(f).renderCostMs).toBeNull();
+    expect(computeCurrentFrameSummary(f).totalFrameMs).toBeNull();
+  });
+
+  it('leaves the unmeasured renderer inside the remainder rather than deducting it', () => {
+    const f: ProfilerFrame = {
+      ...frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2 }), 16),
+      frameMetrics: ipc,
+    };
+
+    // dt 16 − ts 2 = 14, with the renderer still somewhere inside it.
+    expect(computeFrameBudgetSplit(f).browserGapMs).toBe(14);
+  });
+
+  it('says what the frame interval means on this host', () => {
+    const f: ProfilerFrame = { ...frame({}, 0, 16), frameMetrics: ipc };
+
+    expect(computeFrameBudgetSplit(f).intervalMeaning).toBe('commit-cadence');
+    expect(computeFrameBudgetSplit(frame({}, 0, 16)).intervalMeaning).toBe('paint-interval');
+  });
+
+  it('keeps a window average unmeasured rather than averaging a null as zero', () => {
+    const frames: ProfilerFrame[] = [
+      { ...frameTs({ totalFrameUs: 10_000 }, ts({ serializeMs: 2 }), 16), frameMetrics: ipc },
+      { ...frameTs({ totalFrameUs: 12_000 }, ts({ serializeMs: 3 }), 16), frameMetrics: ipc },
+    ];
+
+    expect(computeAvgBudgetSplit(frames).wasmRenderMs).toBeNull();
+    expect(computeAvgBudgetSplit(frames).intervalMeaning).toBe('commit-cadence');
+  });
+});
+
+describe('input→paint latency', () => {
+  const confirmed = (latencyMs: number, gesture = 'drag' as const) =>
+    ({
+      kind: 'pixel-confirmed' as const,
+      gesture,
+      latencyMs,
+      coalesced: 0,
+      renderedFrames: 1,
+      probeMs: 0.1,
+      bounded: false,
+      tilesRerastered: 1,
+    }) as unknown as InputLatencySample;
+
+  const unconfirmed = (gesture = 'drag' as const) =>
+    ({
+      kind: 'unconfirmed' as const,
+      gesture,
+      reason: 'unreadable' as const,
+      waitedMs: 500,
+      coalesced: 0,
+      renderedFrames: 3,
+      probeMs: 0.1,
+    }) as unknown as InputLatencySample;
+
+  it('collects a window\u2019s samples in order', () => {
+    const frames = [
+      { ...frame({}, 0, 16), latency: [confirmed(20)] },
+      { ...frame({}, 16, 16), latency: [] },
+      { ...frame({}, 32, 16), latency: [confirmed(40), unconfirmed()] },
+    ];
+
+    expect(windowLatencySamples(frames)).toHaveLength(3);
+  });
+
+  it('arms a capture on a confirmed latency over the threshold', () => {
+    const f = { ...frame({}, 0, 16), latency: [confirmed(140)] };
+
+    expect(latencySpikeMs(f, 100)).toBe(140);
+    expect(latencySpikeMs(f, 200)).toBeNull();
+  });
+
+  it('reports the WORST crossing on a frame that resolved several', () => {
+    const f = { ...frame({}, 0, 16), latency: [confirmed(120), confirmed(260)] };
+
+    expect(latencySpikeMs(f, 100)).toBe(260);
+  });
+
+  it('never arms on an unconfirmed sample', () => {
+    // An unconfirmed sample says the PROBE could not read the screen. Retaining
+    // a window around it would fill the recording with the instrument\u2019s own
+    // failures rather than the tool being slow.
+    const f = { ...frame({}, 0, 16), latency: [unconfirmed()] };
+
+    expect(latencySpikeMs(f, 1)).toBeNull();
+  });
+
+  it('is quiet on a frame that resolved nothing', () => {
+    expect(latencySpikeMs(frame({}, 0, 16), 1)).toBeNull();
+    expect(windowLatencySamples([frame({}, 0, 16)])).toEqual([]);
+  });
+});
+
+describe('partitionLoafForFrame', () => {
+  it('attributes entries that started by the sample, and holds back the rest', () => {
+    const pending = [
+      { startTimeMs: 90, durationMs: 55, blockingDurationMs: 5 },
+      { startTimeMs: 100, durationMs: 60, blockingDurationMs: 10 },
+      { startTimeMs: 130, durationMs: 70, blockingDurationMs: 20 },
+    ];
+
+    const { attributed, remaining } = partitionLoafForFrame(pending, 100);
+
+    expect(attributed.map((e) => e.startTimeMs)).toEqual([90, 100]);
+    expect(remaining.map((e) => e.startTimeMs)).toEqual([130]);
+  });
+
+  it('is empty-safe', () => {
+    expect(partitionLoafForFrame([], 10)).toEqual({ attributed: [], remaining: [] });
   });
 });
 
@@ -356,7 +696,10 @@ describe('computeFrameBudgetSplit', () => {
     expect(split.wasmRenderMs).toBe(10);
     expect(split.tsEngineMs).toBe(3);
     expect(split.browserGapMs).toBe(3);
-    expect(split.wasmRenderMs + split.tsEngineMs + split.browserGapMs).toBeCloseTo(split.dtMs, 5);
+    expect((split.wasmRenderMs ?? 0) + split.tsEngineMs + split.browserGapMs).toBeCloseTo(
+      split.dtMs,
+      5,
+    );
   });
 
   it('clamps the browser gap at 0 when wasm + ts exceed dt (measurement slop)', () => {
@@ -397,13 +740,33 @@ describe('computeAvgBudgetSplit', () => {
 
   it('is empty-safe', () => {
     const avg = computeAvgBudgetSplit([]);
-    expect(avg).toEqual({ dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 });
+    expect(avg).toEqual(EMPTY_BUDGET_SPLIT);
   });
 });
 
 describe('computeTsStageBreakdown', () => {
-  it('covers the five stages', () => {
-    expect(TS_STAGE_DESCRIPTORS).toHaveLength(5);
+  it('covers every timed phase of the ts frame, each exactly once', () => {
+    // A length assertion would pin a number that moves whenever the frame gains
+    // or retires a phase, while saying nothing about coverage. What matters is
+    // that the bar decomposes the WHOLE frame: a phase missing from this list
+    // is time the overlay charges to the browser.
+    const keys = TS_STAGE_DESCRIPTORS.map((stage) => stage.key);
+    expect(new Set(keys).size).toBe(keys.length);
+
+    const everyPhaseCosts = ts({
+      graphBindMs: 1,
+      pollMs: 1,
+      flushMs: 1,
+      systemsMs: 1,
+      serializeMs: 1,
+      viewportMs: 1,
+      chromeMs: 1,
+      presenceMs: 1,
+      backgroundMs: 1,
+    });
+    const bd = computeTsStageBreakdown([frameTs({}, everyPhaseCosts)]);
+    expect(bd.totalMs).toBe(everyPhaseCosts.totalMs);
+    expect(bd.segments.every((segment) => segment.ms > 0)).toBe(true);
   });
 
   it('computes per-stage ms + fractions summing to 1', () => {
