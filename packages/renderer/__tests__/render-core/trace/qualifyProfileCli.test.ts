@@ -13,12 +13,25 @@ const fixtures = resolve(process.cwd(), '__tests__/render-core/trace/fixtures');
 const qualifiedFixture = resolve(fixtures, 'qualified-session.ndjson');
 const debugFixture = resolve(fixtures, 'disqualified-debug-session.ndjson');
 const interruptedFixture = resolve(fixtures, 'interrupted-session.ndjson');
+// Every case starts a fresh TypeScript CLI process. Focused runs finish well
+// below Vitest's default, but the package-wide gate compiles and typechecks many
+// workers at once; keep the behavioral assertions strict without treating that
+// repeatable startup contention as a product failure.
+const QUALIFIER_TEST_TIMEOUT_MS = 15_000;
 
 function runQualifier(...args: readonly string[]) {
   return spawnSync('pnpm', ['--silent', 'profiler:qualify', '--', ...args], {
     cwd: workspaceRoot,
     encoding: 'utf8',
   });
+}
+
+function expectExitStatus(
+  result: ReturnType<typeof runQualifier>,
+  status: number,
+): void {
+  const diagnostic = result.error?.message ?? result.stderr;
+  expect(result.status, diagnostic).toBe(status);
 }
 
 function jsonOutput(value: unknown): string {
@@ -254,11 +267,11 @@ const interruptedReport = {
   },
 };
 
-describe('profiler:qualify', () => {
+describe('profiler:qualify', { timeout: QUALIFIER_TEST_TIMEOUT_MS }, () => {
   it('prints the exact qualified-session report with exit 0', () => {
     const result = runQualifier(qualifiedFixture);
 
-    expect(result.status).toBe(0);
+    expectExitStatus(result, 0);
     expect(result.stderr).toBe('');
     expect(result.stdout).toBe(jsonOutput(qualifiedReport));
   });
@@ -267,13 +280,17 @@ describe('profiler:qualify', () => {
     const first = runQualifier(qualifiedFixture);
     const second = runQualifier(qualifiedFixture);
 
+    expectExitStatus(first, 0);
+    expect(first.stderr).toBe('');
+    expectExitStatus(second, 0);
+    expect(second.stderr).toBe('');
     expect(second.stdout).toBe(first.stdout);
   });
 
   it('reports structurally valid debug evidence without rejecting it', () => {
     const result = runQualifier(debugFixture);
 
-    expect(result.status).toBe(0);
+    expectExitStatus(result, 0);
     expect(result.stderr).toBe('');
     expect(result.stdout).toBe(jsonOutput(debugReport));
   });
@@ -281,7 +298,7 @@ describe('profiler:qualify', () => {
   it('rejects debug evidence only when absolute qualification is required', () => {
     const result = runQualifier(debugFixture, '--require-absolute');
 
-    expect(result.status).toBe(2);
+    expectExitStatus(result, 2);
     expect(result.stderr).toBe('');
     expect(result.stdout).toBe(jsonOutput(debugReport));
   });
@@ -291,7 +308,7 @@ describe('profiler:qualify', () => {
 
     const result = runQualifier(interruptedFixture);
 
-    expect(result.status).toBe(2);
+    expectExitStatus(result, 2);
     expect(result.stderr).toBe('');
     expect(result.stdout).toBe(jsonOutput(interruptedReport));
   });
@@ -478,7 +495,7 @@ describe('profiler:qualify', () => {
       const result = runQualifierInput(input);
       const report = JSON.parse(result.stdout) as { integrity: unknown };
 
-      expect(result.status).toBe(2);
+      expectExitStatus(result, 2);
       expect(result.stderr).toBe('');
       expect(report.integrity).toEqual({
         passed: false,
@@ -499,7 +516,7 @@ describe('profiler:qualify', () => {
   it('uses exit 64 and deterministic JSON for usage errors', () => {
     const result = runQualifier();
 
-    expect(result.status).toBe(64);
+    expectExitStatus(result, 64);
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe(
       jsonOutput({
@@ -515,7 +532,7 @@ describe('profiler:qualify', () => {
   it('uses exit 66 without leaking platform I/O details', () => {
     const result = runQualifier('/definitely/missing/profile.ndjson');
 
-    expect(result.status).toBe(66);
+    expectExitStatus(result, 66);
     expect(result.stdout).toBe('');
     expect(result.stderr).toBe(
       jsonOutput({

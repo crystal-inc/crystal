@@ -1575,7 +1575,10 @@ describe('RenderCoreCanvasEngine', () => {
       const ts = samples[0]!.tsEngine;
       // Every system that ran is named — the list comes from the registry, so a
       // system added tomorrow appears without anyone editing a type.
-      expect(ts.systems.map((s) => s.name)).toEqual(['spatialIndex', 'sceneGeometry']);
+      expect(ts.systems.map((s) => s.name)).toEqual([
+        'spatialIndex',
+        'sceneGeometry',
+      ]);
       // The phase covers the whole pass; the per-system brackets sum to a
       // little less, because the loop and the clock reads belong to the frame
       // and to no system.
@@ -1735,17 +1738,17 @@ describe('RenderCoreCanvasEngine', () => {
 
     describe('wake attribution — WHY this frame ran', () => {
       /**
-       * A state provider whose variable store is present and subscribable, so
+       * A state provider whose token store is present and subscribable, so
        * the fourth wake subscription actually has something to subscribe to
-       * (`makeStateProvider` returns `null` there). `fireVariables` fires it.
+       * (`makeStateProvider` omits it). `fireVariables` fires it.
        */
       function withVariableStore(provider: CanvasStateProvider): {
         fireVariables: () => void;
       } {
         const subs = new Set<() => void>();
         (
-          provider as unknown as { getVariableStore: () => unknown }
-        ).getVariableStore = () => ({
+          provider as unknown as { getTokenStore: () => unknown }
+        ).getTokenStore = () => ({
           getVersion: () => 0,
           subscribe: (cb: () => void) => {
             subs.add(cb);

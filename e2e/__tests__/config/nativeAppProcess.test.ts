@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   findExactExecutableProcessIds,
+  terminateExactExecutableProcessSet,
   terminateExactExecutableProcesses,
   type ExactExecutableProcessDependencies,
 } from '../../config/nativeAppProcess.ts';
@@ -98,4 +99,57 @@ test('terminateExactExecutableProcesses does not signal a reused process id', as
     [401],
   );
   assert.deepEqual(signals, [[401, 'SIGTERM']]);
+});
+
+test('terminateExactExecutableProcesses treats an absent optional artifact as already stopped', async () => {
+  const missing = Object.assign(new Error('missing'), { code: 'ENOENT' });
+  const dependencies: ExactExecutableProcessDependencies = {
+    canonicalize: async () => Promise.reject(missing),
+    listProcesses: async () => {
+      throw new Error('must not inspect processes for an absent artifact');
+    },
+    signal: () => undefined,
+    wait: async () => undefined,
+  };
+
+  assert.deepEqual(
+    await terminateExactExecutableProcesses(APPLICATION, dependencies),
+    [],
+  );
+});
+
+test('terminateExactExecutableProcessSet stops each distinct same-worktree artifact', async () => {
+  const debug = APPLICATION.replace(
+    'crystal-e2e-app-bundles/worktree',
+    'target/debug/bundle/macos',
+  );
+  const running = new Map([
+    [APPLICATION, 501],
+    [debug, 502],
+  ]);
+  const signals: Array<readonly [number, NodeJS.Signals]> = [];
+  const dependencies: ExactExecutableProcessDependencies = {
+    canonicalize: async (path) => path,
+    listProcesses: async () =>
+      [...running].map(([path, pid]) => `${pid} ${path}`).join('\n'),
+    signal: (pid, signal) => {
+      signals.push([pid, signal]);
+      for (const [path, candidate] of running) {
+        if (candidate === pid) running.delete(path);
+      }
+    },
+    wait: async () => undefined,
+  };
+
+  assert.deepEqual(
+    await terminateExactExecutableProcessSet(
+      [APPLICATION, debug, APPLICATION],
+      dependencies,
+    ),
+    [501, 502],
+  );
+  assert.deepEqual(signals, [
+    [501, 'SIGTERM'],
+    [502, 'SIGTERM'],
+  ]);
 });

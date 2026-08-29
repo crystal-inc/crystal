@@ -418,7 +418,7 @@ impl RenderHost {
     }
 
     pub fn frame_commit_presented(&self, buf: Vec<u8>) -> Result<Vec<u8>, HostDead> {
-        let decoded = match frame_commit::decode_frame(&buf) {
+        let _decoded = match frame_commit::decode_frame(&buf) {
             Ok(decoded) => decoded,
             Err(code) => {
                 return Ok(crate::trace::FrameCommitReply::terminal(
@@ -430,7 +430,7 @@ impl RenderHost {
             }
         };
         #[cfg(debug_assertions)]
-        let context = decoded.context;
+        let context = _decoded.context;
         #[cfg(not(debug_assertions))]
         let context = None;
         let reply = self.request(|reply| Msg::FrameCommitPresented {

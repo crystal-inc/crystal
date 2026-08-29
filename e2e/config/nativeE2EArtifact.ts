@@ -18,6 +18,34 @@ export const NATIVE_E2E_APP_EXECUTABLE_PATH = resolve(
   'MacOS',
   'Crystal',
 );
+const nativeTargetRoot = resolve(
+  repoRoot,
+  'apps',
+  'native',
+  'src-tauri',
+  'target',
+);
+const localBundleExecutable = (buildKind: 'debug' | 'release'): string =>
+  resolve(
+    nativeTargetRoot,
+    buildKind,
+    'bundle',
+    'macos',
+    'Crystal.app',
+    'Contents',
+    'MacOS',
+    'Crystal',
+  );
+
+/**
+ * Exact same-worktree binaries that can carry the generated E2E bundle ID.
+ * A running dev artifact otherwise makes Appium Mac2's bundle lookup ambiguous.
+ */
+export const NATIVE_E2E_OWNED_EXECUTABLE_PATHS = [
+  NATIVE_E2E_APP_EXECUTABLE_PATH,
+  localBundleExecutable('debug'),
+  localBundleExecutable('release'),
+] as const;
 
 interface NativeArtifactStat {
   readonly isFile: () => boolean;

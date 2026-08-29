@@ -1,4 +1,14 @@
-import { readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -38,6 +48,12 @@ const generatedPaths = [
   join(repoRoot, 'packages/render-core/src/trace/generated_schema_v2.rs'),
 ] as const;
 
+interface GeneratorFixture {
+  readonly root: string;
+  readonly schemaPath: string;
+  readonly generatedPaths: readonly [string, string];
+}
+
 function runGenerator(args: readonly string[]) {
   const result = spawnSync(
     'pnpm',
@@ -47,10 +63,13 @@ function runGenerator(args: readonly string[]) {
   return { status: result.status, stderr: result.stderr };
 }
 
-function runGeneratorDetailed(args: readonly string[]) {
+function runGeneratorDetailed(
+  args: readonly string[],
+  root: string = repoRoot,
+) {
   const result = spawnSync(
     'pnpm',
-    ['exec', 'tsx', 'scripts/generate-profiler-trace.ts', ...args],
+    ['exec', 'tsx', join(root, 'scripts/generate-profiler-trace.ts'), ...args],
     { cwd: repoRoot, encoding: 'utf8' },
   );
   return {
@@ -60,23 +79,72 @@ function runGeneratorDetailed(args: readonly string[]) {
   };
 }
 
-function withMutatedSchema(
-  mutate: (schema: Record<string, unknown>) => void,
-  assertion: () => void,
+function withGeneratorFixture(
+  assertion: (fixture: GeneratorFixture) => void,
 ): void {
-  const original = readFileSync(schemaPath, 'utf8');
+  const root = mkdtempSync(join(tmpdir(), 'profiler-trace-generator-'));
+  const fixture: GeneratorFixture = {
+    root,
+    schemaPath: join(
+      root,
+      'packages/render-core/schema/profiler-trace-v2.json',
+    ),
+    generatedPaths: [
+      join(
+        root,
+        'packages/renderer/src/render-core/trace/generated/profilerTraceV2.ts',
+      ),
+      join(root, 'packages/render-core/src/trace/generated_schema_v2.rs'),
+    ],
+  };
+  const files = [
+    [
+      join(repoRoot, 'scripts/generate-profiler-trace.ts'),
+      join(root, 'scripts/generate-profiler-trace.ts'),
+    ],
+    [schemaPath, fixture.schemaPath],
+    ...generatedPaths.map((path, index) => [
+      path,
+      fixture.generatedPaths[index]!,
+    ]),
+  ] as const;
+
   try {
-    const schema = JSON.parse(original) as Record<string, unknown>;
-    mutate(schema);
-    writeFileSync(schemaPath, `${JSON.stringify(schema, null, 2)}\n`, 'utf8');
-    assertion();
+    for (const [source, target] of files) {
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(source, target);
+    }
+    assertion(fixture);
   } finally {
-    writeFileSync(schemaPath, original, 'utf8');
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
-function withDeletedOutputs(assertion: () => void): void {
-  const originals = generatedPaths.map((path) => ({
+function withMutatedSchema(
+  fixture: GeneratorFixture,
+  mutate: (schema: Record<string, unknown>) => void,
+  assertion: () => void,
+): void {
+  const original = readFileSync(fixture.schemaPath, 'utf8');
+  try {
+    const schema = JSON.parse(original) as Record<string, unknown>;
+    mutate(schema);
+    writeFileSync(
+      fixture.schemaPath,
+      `${JSON.stringify(schema, null, 2)}\n`,
+      'utf8',
+    );
+    assertion();
+  } finally {
+    writeFileSync(fixture.schemaPath, original, 'utf8');
+  }
+}
+
+function withDeletedOutputs(
+  fixture: GeneratorFixture,
+  assertion: () => void,
+): void {
+  const originals = fixture.generatedPaths.map((path) => ({
     path,
     contents: readFileSync(path),
   }));
@@ -92,10 +160,12 @@ function expectSchemaFailure(
   mutate: (schema: Record<string, unknown>) => void,
   expectedError: string,
 ): void {
-  withMutatedSchema(mutate, () => {
-    const result = runGeneratorDetailed(['--check']);
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain(expectedError);
+  withGeneratorFixture((fixture) => {
+    withMutatedSchema(fixture, mutate, () => {
+      const result = runGeneratorDetailed(['--check'], fixture.root);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(expectedError);
+    });
   });
 }
 
@@ -302,40 +372,35 @@ describe('profiler trace v2 schema', () => {
   });
 
   it('reports every stale artifact without writing either one', () => {
-    const originals = generatedPaths.map((path) => ({
-      path,
-      contents: readFileSync(path),
-    }));
-    try {
-      for (const { path, contents } of originals) {
+    withGeneratorFixture((fixture) => {
+      for (const path of fixture.generatedPaths) {
+        const contents = readFileSync(path);
         writeFileSync(
           path,
           Buffer.concat([contents, Buffer.from('\n// stale\n')]),
         );
       }
-      const beforeCheck = generatedPaths.map((path) => ({
+      const beforeCheck = fixture.generatedPaths.map((path) => ({
         contents: readFileSync(path),
         mtimeMs: statSync(path).mtimeMs,
       }));
 
-      const result = runGeneratorDetailed(['--check']);
+      const result = runGeneratorDetailed(['--check'], fixture.root);
 
       expect(result).toEqual({
         status: 1,
         stderr: '',
-        stdout: generatedPaths
-          .map((path) => `stale ${relative(repoRoot, path)}\n`)
+        stdout: fixture.generatedPaths
+          .map((path) => `stale ${relative(fixture.root, path)}\n`)
           .join(''),
       });
       expect(
-        generatedPaths.map((path) => ({
+        fixture.generatedPaths.map((path) => ({
           contents: readFileSync(path),
           mtimeMs: statSync(path).mtimeMs,
         })),
       ).toEqual(beforeCheck);
-    } finally {
-      for (const { path, contents } of originals) writeFileSync(path, contents);
-    }
+    });
   });
 
   it('rejects duplicate IDs', () => {
@@ -346,36 +411,42 @@ describe('profiler trace v2 schema', () => {
   });
 
   it('rejects renumbered durable IDs even if generated outputs are absent', () => {
-    withMutatedSchema(
-      (schema) => {
-        (schema.producerIds as Record<string, number>).ts = 99;
-      },
-      () => {
-        withDeletedOutputs(() => {
-          const result = runGeneratorDetailed(['--write']);
-          expect(result.status).not.toBe(0);
-          expect(result.stderr).toContain('durable compatibility');
-        });
-      },
-    );
+    withGeneratorFixture((fixture) => {
+      withMutatedSchema(
+        fixture,
+        (schema) => {
+          (schema.producerIds as Record<string, number>).ts = 99;
+        },
+        () => {
+          withDeletedOutputs(fixture, () => {
+            const result = runGeneratorDetailed(['--write'], fixture.root);
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain('durable compatibility');
+          });
+        },
+      );
+    });
   });
 
   it('rejects removed durable IDs even if generated outputs are absent', () => {
-    withMutatedSchema(
-      (schema) => {
-        schema.producers = (schema.producers as string[]).filter(
-          (producer) => producer !== 'ts',
-        );
-        delete (schema.producerIds as Record<string, number>).ts;
-      },
-      () => {
-        withDeletedOutputs(() => {
-          const result = runGeneratorDetailed(['--write']);
-          expect(result.status).not.toBe(0);
-          expect(result.stderr).toContain('durable compatibility');
-        });
-      },
-    );
+    withGeneratorFixture((fixture) => {
+      withMutatedSchema(
+        fixture,
+        (schema) => {
+          schema.producers = (schema.producers as string[]).filter(
+            (producer) => producer !== 'ts',
+          );
+          delete (schema.producerIds as Record<string, number>).ts;
+        },
+        () => {
+          withDeletedOutputs(fixture, () => {
+            const result = runGeneratorDetailed(['--write'], fixture.root);
+            expect(result.status).not.toBe(0);
+            expect(result.stderr).toContain('durable compatibility');
+          });
+        },
+      );
+    });
   });
 
   it.each([
