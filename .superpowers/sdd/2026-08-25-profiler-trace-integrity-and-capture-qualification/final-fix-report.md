@@ -97,3 +97,73 @@ No protected dirty engine/product geometry or host-contract files were touched. 
 
 - The shared worktree remains intentionally dirty outside this fix. Its two unrelated renderer type errors require their owners to resolve them; they do not affect the clean final-HEAD proof.
 - No compatibility IDs or canonical ordering changed. The generated TypeScript artifact was byte-identical; only the generated Rust artifact gained arrays.
+
+## Exceptional async-context fix round
+
+Date: 2026-08-29
+Fix base: `6b90b618866bfc733a68ca17365d0c8ebbb328da`
+
+### Outcome and design
+
+The residual async-context Important and its directly related error-path Minor are closed without changing the latency probe API. Every layer-owned reservation now retains the page ID and graph owner captured synchronously after the probe reserves its input sequence and timestamp. Fulfilled handlers bind visual revisions only while both current owners still match. The state subscription checks pending reservation ownership even after pointer-up has cleared the active handler, so a page or graph switch terminalizes the old input exactly once and late fulfillment is inert.
+
+The unmeasured/inactive hot path retains its early return. The only new per-event allocation is the small ownership envelope for an enabled, measured reservation; active reconciliation reuses one page/graph read instead of repeating those reads for diagnostics. Synchronous handlers still bind before `route` returns.
+
+Dispatch now cancels an already-created reservation before rethrowing the original synchronous handler error. Post-settlement owner and visual-identity reads run inside the binding terminalizer, so a read failure cancels the reservation and cannot reject the discarded continuation. The independently tracked handler Promise is unchanged: rejection still produces the original `[InteractionLayer] async handler failed` log and terminalizes without revisions.
+
+Files changed in this round:
+
+- `packages/renderer/src/interactions/InteractionLayer.ts`
+- `packages/renderer/__tests__/interactions/InteractionLayer.test.ts`
+- this already-tracked report, append-only
+
+### RED evidence
+
+- `pnpm --filter=@repo/renderer test -- __tests__/interactions/InteractionLayer.test.ts`
+  - Tests-only RED: 3 failed / 55 passed (58 total), no type errors, plus one Vitest unhandled rejection.
+  - The real delayed pointer-up lifecycle returned no terminal sample after the handler became inactive and page/graph ownership changed.
+  - A synchronous handler throw rethrew the original error but left the reservation unresolved.
+  - A delayed settlement whose graph read threw left the reservation unresolved and surfaced `Error: graph read failed` as an unhandled rejection.
+  - Same-context delayed settlement, rejected-handler terminalization, and teardown/late-settlement behavior remained green before the production edit.
+
+### GREEN and focused verification
+
+- `pnpm --filter=@repo/renderer test -- __tests__/interactions/InteractionLayer.test.ts`
+  - 59/59 passed, one file, no type errors, no unhandled errors.
+- Fresh final focused command: `pnpm --filter=@repo/renderer test -- __tests__/interactions/InteractionLayer.test.ts __tests__/render-core/latency/InputLatencyProbe.test.ts __tests__/render-core/latency/inputLatency.test.ts`
+  - 80/80 passed, three files, no type errors.
+  - This covers context-switch cancellation after real delayed pointer-up, late fulfillment after cancellation, same-context delayed binding, synchronous binding, synchronous throw/rethrow, context-read failure, rejected-handler logging, teardown, and reverse settlement order.
+- Error-path proof is exact: cancellation samples contain only `kind`, `inputSeq`, and `gesture`, with no scene or viewport revisions; late settlement yields no second sample; the context-read test completes without Vitest's unhandled-error inventory; and the rejected handler logs its original error exactly once.
+
+### Renderer Stage 0A type evidence
+
+- `pnpm --filter=@repo/renderer check-types`
+  - Reported only the two documented unrelated dirty-worktree errors: `__tests__/render-core/SceneResourceSource.test.ts:134` (`number[]` versus `Uint8Array`) and `__tests__/systems/SceneGeometrySystem.frameStats.test.ts:27` (stale `variables` field).
+- A temporary config outside the repository excluded exactly those two unrelated paths. `pnpm --dir packages/renderer exec tsc --noEmit --incremental false -p /private/tmp/crystal-stage0a-exceptional-tsconfig.json` passed with no output. The temporary file was removed and was never staged.
+- Both changed files were also type-checked by the fresh focused Vitest run with `Type Errors  no errors`.
+
+### Required aggregate verification
+
+- `pnpm profiler:test:foundation`
+  - The restricted-sandbox attempt stopped before tests because `tsx` could not create its local IPC socket (`listen EPERM`).
+  - The first permitted cold run passed renderer trace 162/162, then one unchanged native architecture contract exceeded its fixed 5-second timeout (25/26 native TS passed). An immediate warm-cache rerun passed completely: renderer trace 162/162, native TS 26/26, render-core trace integration 69/69, and native profile trace 26/26.
+  - The two pre-existing Rust warnings remained warnings: unused `TRACE_REASON_BROKEN_CAUSAL_LINEAGE` and dead `clean_v1_frame` in `trace_frame_commit.rs`.
+- `pnpm profiler:test:integrity`
+  - Passed end to end: foundation totals above plus qualification/latency 43/43; no type errors.
+- `pnpm profiler:bench:foundation`
+  - Passed 4/4. Recorder-core p95 delta `0.008975260742187796 ms` (`0.05385156445312677%` of frame budget), CI95 `[0.008907348632811729, 0.009238404296874947] ms`, 262,144 admissions, 0 drops, and 8,182,185 bytes headroom.
+
+### Minor disposition
+
+- The directly related error-path Minor is implemented locally in `InteractionLayer`: synchronous throw cleanup and settlement-continuation failures are terminal and non-leaking while original handler error/rejection behavior is preserved. No probe or API change was needed.
+
+### Cached diff audit
+
+- `git diff --cached --name-status` listed exactly the append-only tracked report plus the two authorized InteractionLayer production/test files.
+- `git diff --cached --stat`: 3 files, 384 insertions, 36 deletions. Formatter-only churn was removed before this final audit.
+- `git diff --cached --check`: clean.
+
+### Concerns
+
+- The shared worktree remains intentionally dirty outside these two implementation/test paths and this report hunk. No protected engine/product geometry or host-contract path was touched.
+- The one cold native architecture timeout was load-sensitive and did not repeat in the required warm foundation rerun or the subsequent full integrity run.
