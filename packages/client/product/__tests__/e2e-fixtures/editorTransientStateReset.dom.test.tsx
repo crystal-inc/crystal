@@ -1,37 +1,37 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import {
-  resetCurrentEditorToolbarTransientState,
-  resetCurrentEditorTransientState,
-  useEditorTransientStateReset,
-} from '@/features/editor/lifecycle/useEditorTransientStateReset';
+  resetE2EEditorToolbarTransientState,
+  resetE2EEditorTransientState,
+} from '@/features/e2e-fixtures/editorTransientStateReset';
 
 function Harness({
   resetDraft,
   resetAgentRun,
   resetWorkspace,
   resetPanel,
-  resetToolbar,
+  resetToolbarTransientState,
 }: Readonly<{
   resetDraft(): Promise<void>;
   resetAgentRun(): void;
   resetWorkspace(): void;
   resetPanel(): void;
-  resetToolbar(): void;
+  resetToolbarTransientState(): void;
 }>) {
-  useEditorTransientStateReset({
+  usePublishEditorTransientStateResetPort({
     resetDraft,
     resetAgentRun,
     resetWorkspace,
     resetPanel,
-    resetToolbar,
+    resetToolbarTransientState,
   });
   return null;
 }
 
 afterEach(cleanup);
 
-describe('editor transient-state reset', () => {
+describe('E2E editor transient-state reset', () => {
   it('does not clear workspace state until a committing draft settles', async () => {
     let releaseDraft!: () => void;
     const draftSettled = new Promise<void>((resolve) => {
@@ -48,11 +48,11 @@ describe('editor transient-state reset', () => {
         resetAgentRun={() => trace.push('agent-run')}
         resetWorkspace={() => trace.push('workspace')}
         resetPanel={() => trace.push('panel')}
-        resetToolbar={() => trace.push('toolbar')}
+        resetToolbarTransientState={() => trace.push('toolbar')}
       />,
     );
 
-    const reset = resetCurrentEditorTransientState();
+    const reset = resetE2EEditorTransientState();
     expect(trace).toEqual(['draft-start']);
 
     releaseDraft();
@@ -66,7 +66,7 @@ describe('editor transient-state reset', () => {
       'panel',
     ]);
 
-    resetCurrentEditorToolbarTransientState();
+    resetE2EEditorToolbarTransientState();
     expect(trace.at(-1)).toBe('toolbar');
   });
 });

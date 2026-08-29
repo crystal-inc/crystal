@@ -6,21 +6,19 @@ import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
-import {
-  resetCurrentEditorToolbarTransientState,
-  useEditorTransientStateReset,
-} from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
+import { resetE2EEditorToolbarTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 
 function ResettablePrimaryToolbar({ forceAiOpen }: { forceAiOpen: boolean }) {
-  const [resetVersion, resetToolbar] = useReducer(
+  const [resetVersion, resetToolbarTransientState] = useReducer(
     (version: number) => version + 1,
     0,
   );
-  useEditorTransientStateReset({
+  usePublishEditorTransientStateResetPort({
     resetDraft: async () => undefined,
     resetWorkspace: () => undefined,
     resetPanel: () => undefined,
-    resetToolbar,
+    resetToolbarTransientState,
   });
   return <PrimaryToolbar key={resetVersion} forceAiOpen={forceAiOpen} />;
 }
@@ -121,13 +119,31 @@ describe('PrimaryToolbar', () => {
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
+  it('shows the empty-page AI prompt without taking focus from the canvas entry surface', () => {
+    const view = render(<button type='button'>Canvas entry surface</button>);
+    const canvasEntrySurface = screen.getByRole('button', {
+      name: 'Canvas entry surface',
+    });
+    canvasEntrySurface.focus();
+
+    view.rerender(
+      <>
+        <button type='button'>Canvas entry surface</button>
+        <PrimaryToolbar forceAiOpen />
+      </>,
+    );
+
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+    expect(document.activeElement).toBe(canvasEntrySurface);
+  });
+
   it('clears toolbar-local intro state during the editor transient reset', async () => {
     const view = render(<ResettablePrimaryToolbar forceAiOpen />);
     view.rerender(<ResettablePrimaryToolbar forceAiOpen={false} />);
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
 
     await act(async () => {
-      resetCurrentEditorToolbarTransientState();
+      resetE2EEditorToolbarTransientState();
     });
 
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
