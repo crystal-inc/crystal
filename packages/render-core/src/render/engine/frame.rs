@@ -351,13 +351,22 @@ impl RenderState {
         // layouts defer to later frames instead of stacking into this one.
         let layout_deadline_ms = frame_start_ms + budget_ms;
         layout_text_nodes(state, layout_deadline_ms, || clock.now_ms());
+        crate::metrics::with_metrics(|m| {
+            m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
+        });
         // CP-D — lay out any characters OVERRIDE string (in the node's base style)
         // referenced by an instance, keyed `(node, override_text_hash)`. Cheap in the
         // common no-override doc (O(1) instance/text short-circuit); the paint walk
         // then blits it inside the instance's override lens instead of the base text.
+        //
+        // TIMED SEPARATELY from `layout_text_nodes` above: this pass walks each
+        // instance's variant subtree with no viewport cull and no budget, so its cost
+        // scales with the instance count rather than with layout work actually done.
+        // Folded into `text_layout_us` that was indistinguishable from real layout.
+        let override_text_start = crate::metrics::now();
         layout_override_text_nodes(state);
         crate::metrics::with_metrics(|m| {
-            m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
+            m.override_text_us = crate::metrics::elapsed_us(override_text_start)
         });
 
         // Returns the extracted `variant_id → (Image, local_w, local_h)` map the
@@ -671,8 +680,24 @@ impl RenderState {
         // tiles so the next `render` pops to the real image. On web (on-thread) the
         // decode still costs time, but it lands AFTER the placeholder is on screen,
         // never blocking the frame the user just saw.
+        //
+        // TIMED (`asset_upgrade_us`): the FIRST deferred decode is budget-exempt, so
+        // this pass alone can add hundreds of milliseconds to the frame that
+        // introduces a heavy image. Untimed, that landed in the frame total with no
+        // counter naming it.
+        let asset_upgrade_start = crate::metrics::now();
         let upgraded_assets =
             upgrade_deferred_assets(state, &deferred_decodes, clock, frame_start_ms, budget_ms);
+        crate::metrics::with_metrics(|m| {
+            m.asset_upgrade_us = crate::metrics::elapsed_us(asset_upgrade_start)
+        });
+
+        // POST-FRAME CACHE HOUSEKEEPING (`housekeeping_us` brackets everything from
+        // here through the retained coverage-drain below). Four full-map sweeps that
+        // run unconditionally every frame — CPU asset budget, bake-factor /
+        // content-version prune, ghost prune, retained coverage drain — whose cost
+        // scales with the CACHE rather than with the work this frame did.
+        let housekeeping_start = crate::metrics::now();
 
         // FIX #17: cap the CPU-side decoded-raster cache AFTER the decode passes
         // grew it (this frame's decodes are the only growth sites). Encoded-path
@@ -768,6 +793,9 @@ impl RenderState {
             }
             crate::metrics::with_metrics(|m| m.retained_tiles = state.retained_prev.len() as u32);
         }
+        crate::metrics::with_metrics(|m| {
+            m.housekeeping_us = crate::metrics::elapsed_us(housekeeping_start)
+        });
 
         // CROSS-POOL PRIORITY EVICTION (phase 8b.2). After paint + flush (so the
         // VRAM read is ground-truth for the work just done), if total VRAM is over
@@ -777,7 +805,15 @@ impl RenderState {
         // app policy owns the steady-state pressure response so our cross-pool
         // priority (text > image > instance > tile) is honored. Cheap when under
         // target (one resource-cache read, no eviction work).
+        //
+        // TIMED (`eviction_us`): near-free under the soft target, a whole-pool walk
+        // plus GPU synchronisation once over it — so "the frame went long because we
+        // were over the VRAM target" is legible instead of appearing as slop.
+        let eviction_start = crate::metrics::now();
         state.last_eviction = run_priority_eviction_if_over_target(state);
+        crate::metrics::with_metrics(|m| {
+            m.eviction_us = crate::metrics::elapsed_us(eviction_start)
+        });
 
         // BUG#5 follow-up: the per-frame bake budget pushed some leaves/instances past
         // this frame (the settle-storm spreader). Those tiles were already painted
@@ -830,8 +866,15 @@ impl RenderState {
         // longer matches the live scene (drag trail / "ślad"). Computed once per
         // frame here, after all bakes + prunes settled, so the count reflects what
         // the user actually sees this frame.
+        //
+        // TIMED (`staleness_us`): a diagnostic sweep charged to every frame, so the
+        // instrument's own cost shows up as its own pass rather than as frame time
+        // nobody can explain.
+        let staleness_start = crate::metrics::now();
         let (stale_content_tiles, visible_cached_tiles) = count_content_staleness(state);
+        let staleness_us = crate::metrics::elapsed_us(staleness_start);
         crate::metrics::with_metrics(|m| {
+            m.staleness_us = staleness_us;
             m.frame_type = frame_type_byte(effective_type);
             m.tiles_pending_remaining = pending_remaining;
             m.blit_stretch_milli = stretch_milli;
@@ -842,6 +885,11 @@ impl RenderState {
             // PER-PASS TIMING: stamp the whole-render total now that every pass
             // (and the post-paint eviction) is done. ≈ Σ per-pass µs + glue slop.
             m.total_frame_us = crate::metrics::elapsed_us(frame_start);
+            // …and name the slop. `unattributed_frame_us` is the part of the total
+            // no pass timer explains; a large value means the pass list is still
+            // incomplete and now says so instead of hiding it. Computed LAST, after
+            // every pass field on `m` is final.
+            m.unattributed_frame_us = m.compute_unattributed_frame_us();
         });
 
         match frame_type {

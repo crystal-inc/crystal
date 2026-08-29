@@ -6,7 +6,7 @@ import {
   type CanvasContextValue,
 } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
-import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
+import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { getClientHost } from '@/platform';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
@@ -74,14 +74,13 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         onDragLeave={handlers.onDragLeave}
         onDrop={handlers.onDrop}
       >
-        {children}
+        <ReactProfilerBoundary id='canvas'>
+          {children}
+        </ReactProfilerBoundary>
         {/* The render-core fatal state is NOT mounted here — this container sits
             inside the shell's `z-0` canvas layer, whose stacking context would
             pin the message under the chrome drawn over it. It belongs to the
             shell layout; see RendererFatalOverlay. */}
-        {/* DEV-only editor devtools (Cmd/Ctrl+Shift+P). Stripped from
-            production by the build's import.meta.env.DEV dead-code elimination. */}
-        {import.meta.env.DEV && <EditorDevtools />}
       </div>
     </CanvasContext>
   );

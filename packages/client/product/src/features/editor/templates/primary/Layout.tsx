@@ -64,6 +64,7 @@ import {
   PageTabWorkSurfaceBridge,
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
+import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
@@ -155,12 +156,14 @@ export function PrimaryLayout({
         <RequireWorkspacePreviewRuntime>
           <WorkspacePreviewLifecycle workspace={boot.doc} />
         </RequireWorkspacePreviewRuntime>
-        <PrimaryEditor
-          workspaceId={workspaceId}
-          conversationId={conversationId}
-          back={back}
-          forward={forward}
-        />
+        <ReactProfilerBoundary id='editor'>
+          <PrimaryEditor
+            workspaceId={workspaceId}
+            conversationId={conversationId}
+            back={back}
+            forward={forward}
+          />
+        </ReactProfilerBoundary>
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
   );

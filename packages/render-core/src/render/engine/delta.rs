@@ -166,8 +166,13 @@ impl RenderState {
     /// diagnostic (never per-call — a caller retry-looping the same rejected
     /// buffer must not spam the console; see `metrics::bump_delta_error_count`).
     pub fn apply_deltas(&mut self, buf: &[u8]) -> i32 {
-        // BLOK 3.3: any applied delta may change any tile's content fingerprint.
-        self.content_epoch = self.content_epoch.wrapping_add(1);
+        self.apply_deltas_with_change(buf).0
+    }
+
+    /// Apply a delta and report whether accepted state actually changed.
+    /// Presentation confirmation consumes this richer result; the public status
+    /// API above remains byte-for-byte compatible with existing callers.
+    pub(crate) fn apply_deltas_with_change(&mut self, buf: &[u8]) -> (i32, bool) {
         // METRICS (8a.1): wall-clock the whole delta apply and accumulate the
         // microseconds into `FrameMetrics.delta_apply_us`. `Instant` is the
         // monotonic wall clock on both native and `wasm32-unknown-emscripten`
@@ -182,8 +187,17 @@ impl RenderState {
         });
 
         match result {
-            Ok(()) => 0,
+            Ok(changed) => {
+                if changed {
+                    self.content_epoch = self.content_epoch.wrapping_add(1);
+                }
+                (0, changed)
+            }
             Err(err) => {
+                // A body-level rejection can occur after earlier records mutated
+                // the pool. Keep cache invalidation conservative, but never call
+                // the rejected frame identity-eligible.
+                self.content_epoch = self.content_epoch.wrapping_add(1);
                 let code = err.code();
                 let occurrence = crate::metrics::bump_delta_error_count();
                 if occurrence == 1 {
@@ -201,12 +215,12 @@ impl RenderState {
                         buf.len(),
                     );
                 }
-                code
+                (code, false)
             }
         }
     }
 
-    fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<(), DeltaError> {
+    fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<bool, DeltaError> {
         // A scene mutation may change which component-property def-ids a variant
         // subtree references, whether one reads the backdrop, or what text it
         // draws, so the cached per-variant facts are stale — the passes that read
@@ -265,7 +279,7 @@ impl RenderState {
             self.bake_scale = clamped_bake_scale(self.viewport.scale, self.viewport.dpr);
             reindex_grid(self);
             self.baked_step = self.zoom_step;
-            return Ok(());
+            return Ok(true);
         }
 
         // Incremental: O(touched subtrees), not O(scene). A root-level REORDER
@@ -305,7 +319,9 @@ impl RenderState {
         // delta lands MID-ZOOM (grid baked at a stale band) the touched entries
         // mix spaces until the settle re-tile bumps `bake_scale` to the live band —
         // the same accepted mid-sweep caveat as the stale-scale blit (see `render`).
-        Ok(())
+        Ok(!applied.upserted.is_empty()
+            || !applied.removed.is_empty()
+            || !applied.reordered_moved.is_empty())
     }
 }
 

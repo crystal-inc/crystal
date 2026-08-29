@@ -187,8 +187,18 @@ pub struct FrameMetrics {
     /// ~0 when no instances reference an un-snapshotted variant.
     pub instance_snapshot_us: u32,
     /// µs laying out text nodes in the pre-pass (`layout_text_nodes`). ~0 when no
-    /// text node's layout is missing/stale.
+    /// text node's layout is missing/stale. DISJOINT from `override_text_us` —
+    /// the instance-override text pass is timed separately (see below), so the
+    /// two never double-count.
     pub text_layout_us: u32,
+    /// µs laying out INSTANCE-OVERRIDE text (`layout_override_text_nodes`) — the
+    /// `characters` override an instance applies to a text node inside its
+    /// variant subtree, keyed `(node, override_text_hash)`. Split out of
+    /// `text_layout_us` because the pass walks every instance's variant subtree
+    /// with no viewport cull and no budget: a document with many instances pays
+    /// it every frame, and folded into the base text timer that cost was
+    /// indistinguishable from real text layout. ~0 in a doc with no overrides.
+    pub override_text_us: u32,
     /// µs in the per-tile paint loop (`run_frame` → `paint_one_tile`) — the BIG
     /// one. ~0 on a pure pan (everything blitted from cache, nothing scheduled).
     pub tile_paint_us: u32,
@@ -200,9 +210,47 @@ pub struct FrameMetrics {
     /// µs in the GPU `flush_and_submit` (command-buffer submit). The cost of the
     /// frame's drawing actually reaching the GPU.
     pub flush_submit_us: u32,
+    /// µs upgrading DEFERRED image assets after submit (`upgrade_deferred_assets`).
+    /// The placeholder-then-upgrade path decodes a never-decoded asset AFTER the
+    /// visible frame is submitted, and the FIRST such decode is budget-exempt — so
+    /// this pass can run into the hundreds of milliseconds on the frame that
+    /// introduces a heavy image, while every other timer stays small. ~0 once the
+    /// referenced assets are resident.
+    pub asset_upgrade_us: u32,
+    /// µs in POST-FRAME CACHE HOUSEKEEPING: the CPU decoded-raster budget sweep,
+    /// the `bake_factors` / `tile_content_versions` prune back to the live texture
+    /// pool, the ghost-tile prune, and the retained-previous-generation coverage
+    /// drain. Four full-map sweeps that run unconditionally every frame, whose
+    /// cost grows with the CACHE, not with the work the frame did.
+    pub housekeeping_us: u32,
+    /// µs in the CROSS-POOL PRIORITY EVICTION (`run_priority_eviction_if_over_target`).
+    /// Cheap when under the soft VRAM target (one resource-cache read); once over
+    /// it, a whole-pool walk plus GPU synchronisation. Splitting it out is what
+    /// makes "the frame went long because we were over the VRAM target" legible
+    /// instead of appearing as unattributed time.
+    pub eviction_us: u32,
+    /// µs in the CONTENT-STALENESS diagnostic scan (`count_content_staleness`) that
+    /// produces `stale_content_tiles` / `visible_cached_tiles`. Pure observability
+    /// work charged to every frame — measured so the instrument's own cost is
+    /// visible rather than hidden inside the frame total.
+    pub staleness_us: u32,
     /// µs for the WHOLE `render()` call (start to return). ≈ the sum of the
-    /// per-pass fields, plus a small slop for the unattributed glue between passes.
+    /// per-pass fields, plus the unattributed glue between them — which is now
+    /// reported explicitly as `unattributed_frame_us`.
     pub total_frame_us: u32,
+    /// µs of `total_frame_us` that NO pass timer accounts for:
+    /// `total_frame_us − Σ(per-pass timers inside render())`, saturating at 0.
+    ///
+    /// This is the honesty field. The pass list has never spanned the whole frame,
+    /// and a step nobody timed (a whole-scene walk, an unbudgeted decode) used to
+    /// vanish into `total_frame_us` with no counter naming it. A small value means
+    /// the passes explain the frame; a LARGE value means the pass list is
+    /// incomplete and the profiler now says so instead of hiding it.
+    ///
+    /// `delta_apply_us` is deliberately NOT subtracted: it measures work done
+    /// BETWEEN frames (inside `apply_deltas`), outside the `render()` bracket that
+    /// `total_frame_us` covers, so subtracting it would under-report the residual.
+    pub unattributed_frame_us: u32,
     /// Per-frame paint breakdown — WHAT the tile-paint walk drew, by node KIND and
     /// draw OPERATION. See `PaintBreakdown`. Not surfaced in the profiler by default
     /// (streamed for AI; revealed on a spike click). Bumped at each draw site.
@@ -221,6 +269,50 @@ pub struct FrameMetrics {
     /// the retain is active + covering; 0 while `blank_visible_tiles` > 0 = the retain
     /// isn't populating (settle path not firing, or a stale WASM without this code).
     pub retained_tiles: u32,
+}
+
+impl FrameMetrics {
+    /// Σ of every per-pass timer that measures work INSIDE one `render()` call.
+    ///
+    /// The passes are DISJOINT by construction — each brackets a contiguous region
+    /// of `render` and none nests inside another (`phantom_us` is stamped after
+    /// `tile_paint_us` closes; `override_text_us` is stamped separately from
+    /// `text_layout_us`) — so the sum is a decomposition, not an over-count.
+    ///
+    /// EXCLUDES `delta_apply_us`, which times `apply_deltas` BETWEEN frames, i.e.
+    /// outside the bracket `total_frame_us` measures.
+    ///
+    /// ADDING A PASS: add its field here in the same change, or the residual below
+    /// silently absorbs it and the profiler goes back to hiding the cost.
+    pub fn attributed_pass_us(&self) -> u32 {
+        [
+            self.reindex_us,
+            self.decode_us,
+            self.instance_snapshot_us,
+            self.text_layout_us,
+            self.override_text_us,
+            self.tile_paint_us,
+            self.phantom_us,
+            self.blit_visible_us,
+            self.blit_chrome_us,
+            self.flush_submit_us,
+            self.asset_upgrade_us,
+            self.housekeeping_us,
+            self.eviction_us,
+            self.staleness_us,
+        ]
+        .iter()
+        .fold(0u32, |acc, &v| acc.saturating_add(v))
+    }
+
+    /// `total_frame_us − attributed_pass_us()`, saturating at 0 — the frame time no
+    /// pass timer explains. Saturating rather than signed: the passes are read from
+    /// the same monotonic clock as the total, so a negative can only come from
+    /// clock granularity (each pass rounds its own sub-µs tail up), and a "-3 µs"
+    /// residual is noise dressed as a finding.
+    pub fn compute_unattributed_frame_us(&self) -> u32 {
+        self.total_frame_us.saturating_sub(self.attributed_pass_us())
+    }
 }
 
 /// PER-FRAME PAINT ATTRIBUTION ("what made this frame expensive"). Counts, summed
@@ -325,11 +417,17 @@ thread_local! {
         decode_us: 0,
         instance_snapshot_us: 0,
         text_layout_us: 0,
+        override_text_us: 0,
         tile_paint_us: 0,
         blit_visible_us: 0,
         blit_chrome_us: 0,
         flush_submit_us: 0,
+        asset_upgrade_us: 0,
+        housekeeping_us: 0,
+        eviction_us: 0,
+        staleness_us: 0,
         total_frame_us: 0,
+        unattributed_frame_us: 0,
         paint: PaintBreakdown::ZERO,
         text_nodes_scanned: 0,
         text_nodes_laid_out: 0,
@@ -619,6 +717,76 @@ mod tests {
         assert_eq!(m.blit_chrome_us, 18);
         assert_eq!(m.flush_submit_us, 19);
         assert_eq!(m.total_frame_us, 200);
+    }
+
+    /// The five passes the renderer audit flagged as untimed are real fields that
+    /// survive a reset/snapshot round trip, exactly like the ten that preceded them.
+    #[test]
+    fn residual_closure_timing_fields_round_trip() {
+        reset_frame_metrics();
+        with_metrics(|m| {
+            m.override_text_us = 21;
+            m.asset_upgrade_us = 22;
+            m.eviction_us = 23;
+            m.housekeeping_us = 24;
+            m.staleness_us = 25;
+        });
+        let m = frame_metrics();
+        assert_eq!(m.override_text_us, 21);
+        assert_eq!(m.asset_upgrade_us, 22);
+        assert_eq!(m.eviction_us, 23);
+        assert_eq!(m.housekeeping_us, 24);
+        assert_eq!(m.staleness_us, 25);
+    }
+
+    /// The residual is the frame total minus every pass — and `delta_apply_us` is
+    /// NOT a pass: it times work between frames, outside the `render()` bracket
+    /// `total_frame_us` measures, so subtracting it would under-report the residual.
+    #[test]
+    fn unattributed_is_the_total_minus_every_pass_but_not_delta_apply() {
+        let m = FrameMetrics {
+            reindex_us: 1,
+            decode_us: 2,
+            instance_snapshot_us: 3,
+            text_layout_us: 4,
+            override_text_us: 5,
+            tile_paint_us: 6,
+            phantom_us: 7,
+            blit_visible_us: 8,
+            blit_chrome_us: 9,
+            flush_submit_us: 10,
+            asset_upgrade_us: 11,
+            housekeeping_us: 12,
+            eviction_us: 13,
+            staleness_us: 14,
+            // Between-frames work: must NOT enter the sum.
+            delta_apply_us: 1_000,
+            total_frame_us: 200,
+            ..Default::default()
+        };
+        // 1 + 2 + … + 14 = 105.
+        assert_eq!(m.attributed_pass_us(), 105);
+        assert_eq!(m.compute_unattributed_frame_us(), 95);
+    }
+
+    /// Fully-attributed and over-attributed frames both report a sane residual —
+    /// a sub-µs rounding tail must read as 0, never as a wrapped-around u32.
+    #[test]
+    fn unattributed_saturates_instead_of_wrapping() {
+        let exact = FrameMetrics {
+            tile_paint_us: 500,
+            total_frame_us: 500,
+            ..Default::default()
+        };
+        assert_eq!(exact.compute_unattributed_frame_us(), 0);
+
+        let over = FrameMetrics {
+            tile_paint_us: 500,
+            blit_visible_us: 500,
+            total_frame_us: 900,
+            ..Default::default()
+        };
+        assert_eq!(over.compute_unattributed_frame_us(), 0);
     }
 
     #[test]

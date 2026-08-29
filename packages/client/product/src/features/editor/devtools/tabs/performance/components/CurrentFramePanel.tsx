@@ -15,16 +15,26 @@ export function CurrentFramePanel({
   p95,
   max,
   budgetMs,
+  ticks,
+  renderedTicks,
 }: {
   summary: CurrentFrameSummary | null;
   p50: number;
   p95: number;
   max: number;
   budgetMs: number;
+  /** Samples in the window — one per tick of the drive loop. */
+  ticks: number;
+  /** Ticks that produced a frame. The difference is the loop awake doing nothing. */
+  renderedTicks: number;
 }) {
   const renderMs = summary?.renderCostMs ?? null;
+  // `null` on a host that does not measure the renderer — distinct from a frame
+  // that measured it and found it cheap.
+  const unmeasured = summary !== null && summary.renderCostMs === null;
   const overBudget = renderMs !== null && renderMs > budgetMs;
   const idleGap = summary !== null && summary.dtMs > 100;
+  const idleTicks = ticks - renderedTicks;
   return (
     <section className="mb-3" aria-label="Current frame">
       <div className="flex items-baseline justify-between">
@@ -39,8 +49,10 @@ export function CurrentFramePanel({
           className={`text-display font-bold tabular-nums ${overBudget ? 'text-red-400' : ''}`}
           title="render() main-thread work this frame (sum of every pass) — THE value to watch; red when over the frame budget"
         >
-          {renderMs !== null ? renderMs.toFixed(1) : '—'}
-          <span className="ml-0.5 text-title font-normal text-foreground-muted">ms render</span>
+          {renderMs !== null ? renderMs.toFixed(1) : unmeasured ? 'n/a' : '—'}
+          <span className="ml-0.5 text-title font-normal text-foreground-muted">
+            {unmeasured ? 'render — not measured on this host' : 'ms render'}
+          </span>
         </span>
         {/* Muted cadence. Large = idle gap (the loop slept) — informational, not jank. */}
         <span
@@ -54,7 +66,7 @@ export function CurrentFramePanel({
           className="text-section-label tabular-nums text-foreground-muted"
           title="render() wall-to-wall timer — counts the idle gap before a wake frame; not jank"
         >
-          {summary ? summary.totalFrameMs.toFixed(0) : '—'}
+          {summary?.totalFrameMs != null ? summary.totalFrameMs.toFixed(0) : '—'}
           <span className="ml-0.5">ms wall</span>
         </span>
       </div>
@@ -63,6 +75,17 @@ export function CurrentFramePanel({
         <span className="text-foreground">
           {summary ? `${summary.dominant.label} ${summary.dominant.ms.toFixed(1)}ms` : '—'}
         </span>
+      </div>
+      {/* Ticks the loop woke for against ticks that produced a frame. A wide gap
+          is a canvas that is awake and drawing nothing — a state the profiler
+          could not show at all while it sampled only rendered frames. */}
+      <div className="text-foreground-muted">
+        ticks:{' '}
+        <span className={idleTicks > 0 ? 'text-amber-400' : 'text-foreground'}>
+          {renderedTicks}/{ticks} rendered
+        </span>
+        {idleTicks > 0 ? ` · ${idleTicks} woke and drew nothing` : ''}
+        {summary && !summary.rendered ? ' · latest tick drew nothing' : ''}
       </div>
     </section>
   );

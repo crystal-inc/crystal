@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
@@ -101,6 +101,26 @@ describe('ProductApp dashboard routing', () => {
       screen.getByRole('link', { name: 'Agent' }).getAttribute('aria-current'),
     ).toBe('page');
     expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('opens the product profiler from the dashboard shortcut', async () => {
+    renderProduct('/');
+    await screen.findByRole('region', { name: 'Start a chat' });
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'P',
+          metaKey: true,
+          shiftKey: true,
+        }),
+      );
+    });
+
+    expect(
+      screen.getByRole('dialog', { name: 'Editor devtools' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/canvas inactive/)).toBeTruthy();
   });
 
   it('preserves the injected editor screen outside dashboard routes', async () => {

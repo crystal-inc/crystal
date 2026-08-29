@@ -24,6 +24,40 @@ const frameListeners = new Set<FrameListener>();
 const backendListeners = new Set<BackendListener>();
 let backend: ProfilerBackend = 'loading';
 
+export interface ProfilerCanvasViewport {
+  readonly deviceWidth: number;
+  readonly deviceHeight: number;
+  readonly devicePixelRatio: number;
+}
+
+type CanvasViewportReader = () => ProfilerCanvasViewport;
+
+interface CanvasViewportRegistration {
+  readonly read: CanvasViewportReader;
+}
+
+let activeCanvasViewport: CanvasViewportRegistration | null = null;
+
+/**
+ * Publish the active engine-owned device viewport. The returned release only
+ * clears its own registration, so stale engine teardown cannot erase a newer
+ * canvas.
+ */
+export function registerProfilerCanvasViewport(
+  read: CanvasViewportReader,
+): () => void {
+  const registration = { read };
+  activeCanvasViewport = registration;
+  return () => {
+    if (activeCanvasViewport === registration) activeCanvasViewport = null;
+  };
+}
+
+/** Read the current engine-owned viewport when a recording starts. */
+export function readProfilerCanvasViewport(): ProfilerCanvasViewport | null {
+  return activeCanvasViewport?.read() ?? null;
+}
+
 /** Publish one frame's metrics sample (called by the engine sink in dev). */
 export function publishFrameMetrics(frame: ProfilerFrame): void {
   for (const cb of frameListeners) cb(frame);

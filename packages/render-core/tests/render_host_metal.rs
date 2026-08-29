@@ -4,7 +4,8 @@
 //! green. Grown further in Task 7 (the on-screen present loop).
 
 use render_core::native_api::{
-    BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy, RenderHost,
+    BuiltTarget, FramePresentOutcome, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy,
+    RenderHost,
 };
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
@@ -157,8 +158,9 @@ impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
         self.attempts.fetch_add(1, Ordering::SeqCst) > 0
     }
 
-    fn end_frame(&mut self, ctx: &mut skia_safe::gpu::DirectContext) {
+    fn end_frame(&mut self, ctx: &mut skia_safe::gpu::DirectContext) -> FramePresentOutcome {
         ctx.flush_and_submit();
+        FramePresentOutcome::Presented
     }
 }
 
@@ -278,8 +280,18 @@ fn host_export_parity_smoke() {
     let metrics = host.read_frame_metrics().unwrap();
     assert_eq!(
         metrics.len(),
-        render_core::render::engine::FRAME_METRICS_BYTES,
-        "frame-metrics buffer is the fixed wire layout"
+        render_core::render::engine::FRAME_METRICS_BYTES
+            + render_core::native_api::NATIVE_PRESENT_METRICS_BYTES,
+        "frame-metrics buffer is the shared wire layout plus the native present block"
+    );
+    // The native block is APPENDED, so its magic is what tells a reader it is
+    // looking at present timings rather than at whatever trailing bytes a future
+    // shared layout might grow.
+    let magic_at = render_core::render::engine::FRAME_METRICS_BYTES;
+    assert_eq!(
+        u32::from_le_bytes(metrics[magic_at..magic_at + 4].try_into().unwrap()),
+        render_core::native_api::NATIVE_PRESENT_METRICS_MAGIC,
+        "the appended present block identifies itself"
     );
 
     // ── text read-backs on a MISSING id → documented wasm miss conventions ────

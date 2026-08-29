@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { CurrentFrameSummary, LaneReadout, LoafEntry, LoafStats } from '../profilerReducers';
+import type { GpuReadout, CurrentFrameSummary, LaneReadout, LoafEntry, LoafStats } from '../profilerReducers';
 
 /**
  * Shared lane row: a fixed-width label column (never wraps) + a right-aligned,
@@ -48,7 +48,41 @@ export function MainLane({ summary }: { summary: CurrentFrameSummary | null }) {
   return (
     <LaneRow label="main">
       <Metric name="ts" value={`${summary ? summary.tsEngineMs.toFixed(2) : '0.00'}ms`} />
-      <Metric name="wasm" value={`${summary ? summary.renderCostMs.toFixed(2) : '0.00'}ms`} strong />
+      <Metric
+        name="wasm"
+        // `n/a` where the host does not measure the renderer — a lane reading
+        // 0.00ms says the renderer did nothing, which is a different claim.
+        value={
+          summary?.renderCostMs != null ? `${summary.renderCostMs.toFixed(2)}ms` : summary ? 'n/a' : '0.00ms'
+        }
+        strong
+      />
+    </LaneRow>
+  );
+}
+
+/**
+ * The GPU lane. `submitMs` is `flush_submit` — the CPU cost of handing work to
+ * the driver, which is NOT how long the GPU took. `gpu` is the real thing where
+ * a timer query could answer, and a labelled upper BOUND where the extension is
+ * missing; a bound contains compositor and idle time as well, so it is never
+ * shown as if it were a measurement.
+ */
+export function GpuTimingLane({ readout }: { readout: GpuReadout }) {
+  const { gpuMs, measured, lagFrames, samples } = readout;
+  return (
+    <LaneRow label="gpu">
+      {gpuMs === null ? (
+        <Metric
+          value={samples > 0 ? 'pending' : 'off'}
+          name={samples > 0 ? '' : 'enable with ?glaze.gpuTiming=1'}
+        />
+      ) : (
+        <>
+          <Metric value={`${gpuMs.toFixed(2)}ms`} strong />
+          <Metric name={measured ? 'measured' : 'upper bound'} value={`−${lagFrames}f`} />
+        </>
+      )}
     </LaneRow>
   );
 }
@@ -69,8 +103,13 @@ export function WorkerLaneRow({ readout }: { readout: LaneReadout }) {
 /** The GPU lane: flush-submit ms as the submit proxy + image uploads. */
 export function GpuLane({ submitMs, uploads }: { submitMs: number; uploads: number }) {
   return (
-    <LaneRow label="gpu">
-      <Metric name="submit" value={`${submitMs.toFixed(2)}ms`} strong />
+    // Labelled `submit`, not `gpu`. `flush_submit` is the CPU cost of handing
+    // work to the driver and says nothing about how long the GPU took —
+    // calling it "gpu" is the same class of mislabel as reporting a renderer
+    // cost of zero on a host that never measured it. The real number is in the
+    // `gpu` lane below, where it exists.
+    <LaneRow label="submit">
+      <Metric name="flush" value={`${submitMs.toFixed(2)}ms`} strong />
       <Metric name="uploads" value={`${uploads}`} />
     </LaneRow>
   );

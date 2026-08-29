@@ -1,3 +1,4 @@
+import { countedResolveSceneTarget } from './countedResolveSceneTarget';
 import {
   transformBoxesCoincide,
   type TransformBox,
@@ -9,7 +10,6 @@ import {
   type BaseNode,
 } from '@repo/engine/nodes';
 import {
-  resolveSceneTarget,
   type ResolvedSceneTarget,
   type ResolveSceneTargetInput,
   type SceneTarget,
@@ -90,11 +90,11 @@ export function resolveGuardedBodyTarget(
 ): GuardedBodyTarget {
   const unguarded: GuardedBodyTarget = { target: hit, guardedChild: null };
 
-  const child = resolveSceneTarget({ ...read, target: hit });
+  const child = countedResolveSceneTarget({ ...read, target: hit });
   if (child === undefined || child.parentTarget === null) return unguarded;
   if (ownsItsSecondClick(child.node)) return unguarded;
 
-  const parent = resolveSceneTarget({ ...read, target: child.parentTarget });
+  const parent = countedResolveSceneTarget({ ...read, target: child.parentTarget });
   if (parent === undefined) return unguarded;
   // An INERT container is one that hits pass straight through — a component set
   // is reachable by its name and nothing else. The guard hands a click to the
