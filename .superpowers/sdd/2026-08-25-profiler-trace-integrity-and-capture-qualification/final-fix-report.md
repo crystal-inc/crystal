@@ -167,3 +167,65 @@ Files changed in this round:
 
 - The shared worktree remains intentionally dirty outside these two implementation/test paths and this report hunk. No protected engine/product geometry or host-contract path was touched.
 - The one cold native architecture timeout was load-sensitive and did not repeat in the required warm foundation rerun or the subsequent full integrity run.
+
+## Production-like bound-mark context fix
+
+Date: 2026-08-29
+Fix base: `644c18689b7ee7cb51714e777e59eaa3b5142123`
+
+### Outcome and design
+
+The production-like selection lifecycle now cancels all latency state owned by the layer's canvas when a pending envelope observes either a page-only or graph-only mismatch. `reconcileContext` detects the mismatch without allocating or mutating during iteration, then invokes the existing whole-canvas terminalizer. That terminalizer asks the probe to cancel first, so it resolves its bound marks and unbound reservations once in sequence order; layer envelopes are then canceled and cleared, with their membership/settlement guards making those follow-up calls inert.
+
+This preserves the established terminal contract. The synchronously bound pointer-down reports `unsupported` with its honest old scene/viewport tuple. The delayed, unbound pointer-up reports `unsupported` without revisions. Neither can be claimed or confirmed by the new context, no new-context revision is attached, and late handler fulfillment produces no second sample. No probe or API change was made.
+
+The production-like test handler deliberately matches `SelectionHandler`'s relevant contract while avoiding that handler's large geometry/selection fixture: it measures both pointer-down and pointer-up as `selection`, handles pointer-down synchronously, becomes inactive during pointer-up, and returns a delayed terminal Promise.
+
+Files changed in this round:
+
+- `packages/renderer/src/interactions/InteractionLayer.ts`
+- `packages/renderer/__tests__/interactions/InteractionLayer.test.ts`
+- this already-tracked report, append-only
+
+### RED evidence
+
+- Tests-only command: `pnpm --filter=@repo/renderer test -- __tests__/interactions/InteractionLayer.test.ts -t "cancels every old-context measured input"`
+  - RED: 2 failed / 58 skipped (60 discovered), no type errors.
+  - Both the page-only and graph-only cases expected sequences 1 and 2 to terminalize but received only unbound sequence 2. The synchronously bound pointer-down at sequence 1 remained inside `InputLatencyProbe.pending`.
+- After applying only the ledger-mandated whole-canvas seam, the same command remained RED 2/2 against the initial no-revisions assertion: both sequences now terminalized, but bound sequence 1 correctly retained its already-established old identity `{ sceneRevision: 11, viewportRevision: 1 }`.
+- Contract inspection established that `BoundUnresolvedInputLatency` intentionally preserves old bound identity, while only `UnboundUnresolvedInputLatency` forbids revisions. The ledger ruling accepted that distinct terminal shape and prohibited a probe/API change.
+
+### GREEN and focused verification
+
+- Exact regression command above: 2/2 passed, 58 skipped, no type errors.
+- Fresh final command: `pnpm --filter=@repo/renderer test -- __tests__/interactions/InteractionLayer.test.ts __tests__/render-core/latency/InputLatencyProbe.test.ts __tests__/render-core/latency/inputLatency.test.ts`
+  - 81/81 passed across three files, no type errors.
+  - The two mismatch cases separately assert page-only and graph-only cancellation; old bound identity `11/1`; revision-free unbound release; zero latest/claimable identity; rejection of a late presented-frame reply; and inert late fulfillment with no duplicate sample.
+  - The same run keeps same-context delayed settlement, reverse settlement, synchronous handlers, synchronous throw/rethrow, context-read failure, handler rejection/logging, teardown, reset, visibility, and host-loss behavior green.
+
+### Renderer Stage 0A type evidence
+
+- `pnpm --filter=@repo/renderer check-types` again reported only the two documented unrelated dirty-worktree errors: `__tests__/render-core/SceneResourceSource.test.ts:134` (`number[]` versus `Uint8Array`) and `__tests__/systems/SceneGeometrySystem.frameStats.test.ts:27` (stale `variables` field).
+- A temporary external config excluded exactly those two paths. `pnpm --dir packages/renderer exec tsc --noEmit --incremental false -p /private/tmp/crystal-stage0a-bound-mark-tsconfig.json` passed with no output after the final code change. The temporary config was removed and never staged.
+
+### Required aggregate verification
+
+- `pnpm profiler:test:foundation`
+  - The first permitted cold run passed renderer trace 162/162, then the unchanged native architecture subprocess exceeded its fixed 5-second timeout at 5.7 seconds (25/26 native TS passed).
+  - The immediate warm-cache rerun passed completely: renderer trace 162/162, native TS 26/26, render-core trace integration 69/69, and native profile trace 26/26.
+  - The two pre-existing Rust warnings remained warnings: unused `TRACE_REASON_BROKEN_CAUSAL_LINEAGE` and dead `clean_v1_frame` in `trace_frame_commit.rs`.
+- `pnpm profiler:test:integrity`
+  - Passed end to end: foundation totals above plus qualification/latency 43/43; no type errors. The native architecture contract passed again in 2.6 seconds.
+- `pnpm profiler:bench:foundation`
+  - Passed 4/4. Recorder-core p95 delta `0.009102701171874283 ms` (`0.054616207031245693%` of frame budget), CI95 `[0.00894860937499975, 0.014077676757812796] ms`, 262,144 admissions, 0 drops, and 8,182,158 bytes headroom.
+
+### Cached diff audit
+
+- `git diff --cached --name-status` listed exactly the append-only tracked report plus the two authorized InteractionLayer production/test files.
+- `git diff --cached --stat`: 3 files, 159 insertions, 46 deletions.
+- `git diff --cached --check`: clean.
+
+### Concerns
+
+- The shared worktree remains intentionally dirty outside the two authorized implementation/test paths and this report hunk. No protected engine/product geometry or host-contract path was touched.
+- The cold native architecture timeout repeated under uncached aggregate load, but both the immediate foundation rerun and the independent integrity run passed it well below the timeout.

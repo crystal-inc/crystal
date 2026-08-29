@@ -509,11 +509,11 @@ export class InteractionLayer extends EngineLayer {
   private cancelPendingLatencyReservations(
     canvas: HTMLCanvasElement | null,
   ): void {
+    if (canvas !== null) cancelInputLatency(canvas);
     for (const ownedReservation of this.pendingLatencyReservations) {
       ownedReservation.reservation.cancel();
     }
     this.pendingLatencyReservations.clear();
-    if (canvas !== null) cancelInputLatency(canvas);
   }
 
   private track(result: void | Promise<void>): Promise<void> | undefined {
@@ -586,13 +586,18 @@ export class InteractionLayer extends EngineLayer {
     const state = context.state;
     const pageId = state.getActivePageId();
     const graph = state.getGraph();
+    let ownedContextChanged = false;
     for (const ownedReservation of this.pendingLatencyReservations) {
       if (
         ownedReservation.pageId !== pageId ||
         ownedReservation.graph !== graph
       ) {
-        this.cancelLatencyReservation(ownedReservation);
+        ownedContextChanged = true;
+        break;
       }
+    }
+    if (ownedContextChanged) {
+      this.cancelPendingLatencyReservations(context.canvas);
     }
     if (!handler) return;
     if (pageId !== this.activePageId || graph !== this.activeGraph) {

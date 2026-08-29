@@ -226,6 +226,14 @@ function context(options: ContextOptions = {}) {
       graph = nextGraph;
       listener?.();
     },
+    changePage: () => {
+      pageId = 'page-b';
+      listener?.();
+    },
+    changeGraph: (nextGraph: object) => {
+      graph = nextGraph;
+      listener?.();
+    },
     pressEscape,
     activeTool: () => activeTool,
     selectedIds: () => [...selectedIds],
@@ -615,55 +623,93 @@ describe('InteractionLayer', () => {
     uninstall();
   });
 
-  it('cancels a delayed pointer-up reservation when its cleared interaction owner changes', async () => {
-    const commit = deferred<void>();
-    const firstGraph = { getVersion: () => 11 };
-    const nextGraph = { getVersion: () => 99 };
-    class DelayedPointerUpHandler extends MockHandler {
-      latencyGesture(event: PointerEvent): 'drag' | null {
-        return event.type === 'pointerup' ? 'drag' : null;
+  it.each([
+    ['page-only', (ctx: ReturnType<typeof context>) => ctx.changePage()],
+    [
+      'graph-only',
+      (ctx: ReturnType<typeof context>) =>
+        ctx.changeGraph({ getVersion: () => 99 }),
+    ],
+  ] as const)(
+    'cancels every old-context measured input after a cleared handler observes a %s mismatch',
+    async (_mismatch, changeContext) => {
+      const commit = deferred<void>();
+      const graph = { getVersion: () => 11 };
+      class ProductionLikeSelectionHandler extends MockHandler {
+        latencyGesture(): 'selection' {
+          return 'selection';
+        }
+        override onPointerUp(event: PointerEvent): Promise<void> {
+          super.onPointerUp(event);
+          return commit.promise;
+        }
       }
-      override onPointerUp(event: PointerEvent): Promise<void> {
-        super.onPointerUp(event);
-        return commit.promise;
-      }
-    }
 
-    const layer = createLayer();
-    const handler = new DelayedPointerUpHandler(10, true);
-    const ctx = context({ graph: firstGraph });
-    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
-    probe.setEnabled(true);
-    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
-    layer.register(handler);
-    layer.initAll({
-      ...ctx,
-      state: {
-        ...ctx.state,
-        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
-      },
-    } as never);
+      const layer = createLayer();
+      const handler = new ProductionLikeSelectionHandler(10, true);
+      const ctx = context({ graph });
+      let viewport = { x: 0, y: 0, scale: 1 };
+      const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+      probe.setEnabled(true);
+      const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+      layer.register(handler);
+      layer.initAll({
+        ...ctx,
+        state: {
+          ...ctx.state,
+          getViewport: () => viewport,
+        },
+      } as never);
 
-    layer.route(pointer('pointerdown', 22, 1), ctx.canvas);
-    layer.route(pointer('pointerup', 22, 0), ctx.canvas);
-    expect(handler.isInteractionActive()).toBe(false);
-
-    ctx.swapPage(nextGraph);
-    expect(probe.takeResolvedSamples()).toEqual([
-      {
-        kind: 'unsupported',
+      layer.route(pointer('pointerdown', 22, 1), ctx.canvas);
+      expect(probe.latestPendingIdentity()).toEqual({
         inputSeq: 1,
-        gesture: 'drag',
-      },
-    ]);
+        sceneRevision: 11,
+        viewportRevision: 1,
+      });
 
-    commit.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(probe.latestPendingIdentity()).toBeNull();
-    expect(probe.takeResolvedSamples()).toEqual([]);
-    uninstall();
-  });
+      layer.route(pointer('pointerup', 22, 0), ctx.canvas);
+      expect(handler.isInteractionActive()).toBe(false);
+      viewport = { x: 100, y: 100, scale: 2 };
+      changeContext(ctx);
+
+      expect(probe.takeResolvedSamples()).toEqual([
+        {
+          kind: 'unsupported',
+          inputSeq: 1,
+          sceneRevision: 11,
+          viewportRevision: 1,
+          gesture: 'selection',
+        },
+        {
+          kind: 'unsupported',
+          inputSeq: 2,
+          gesture: 'selection',
+        },
+      ]);
+      expect(probe.latestPendingIdentity()).toBeNull();
+      expect(probe.claimLatestPendingIdentity()).toBeNull();
+      expect(
+        probe.onPresentedFrame(
+          {
+            inputSeq: 1,
+            sceneRevision: 11,
+            viewportRevision: 1,
+            frameId: 44,
+            presentedAtMs: 8,
+          },
+          performance.now(),
+        ),
+      ).toEqual([]);
+
+      commit.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(probe.takeResolvedSamples()).toEqual([]);
+      expect(probe.claimLatestPendingIdentity()).toBeNull();
+      uninstall();
+    },
+  );
 
   it('binds a delayed pointer-up reservation when its interaction owner is unchanged', async () => {
     const commit = deferred<void>();
