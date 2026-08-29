@@ -1,5 +1,6 @@
 import { bootstrapBundledFonts } from '../fonts/bootstrapBundledFonts';
-import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
+import type { PreviewHost } from '@/features/workspace-preview/generation/renderWorkspacePreviewJob';
+import { loadPreviewRenderCore } from './loadPreviewRenderCore';
 
 /**
  * The editor-owned browser renderer adapter used by background workspace
@@ -9,7 +10,7 @@ import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
  */
 export async function loadEditorRenderCoreForPreview(
   canvas: HTMLCanvasElement,
-): Promise<LoadedRenderCore> {
+): Promise<PreviewHost> {
   await bootstrapBundledFonts();
-  return loadRenderCore(canvas);
+  return loadPreviewRenderCore(canvas);
 }

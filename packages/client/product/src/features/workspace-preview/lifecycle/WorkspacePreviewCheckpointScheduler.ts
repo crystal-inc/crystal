@@ -4,9 +4,13 @@ import type {
   WorkspacePreviewGenerationResult,
   WorkspacePreviewGenerator,
 } from '../generation/types';
+import { debugWorkspacePreview } from '../debug';
 
 export interface WorkspacePreviewTimers {
-  setTimeout(callback: () => void, delayMs: number): ReturnType<typeof setTimeout>;
+  setTimeout(
+    callback: () => void,
+    delayMs: number,
+  ): ReturnType<typeof setTimeout>;
   clearTimeout(timer: ReturnType<typeof setTimeout>): void;
 }
 
@@ -39,6 +43,7 @@ export class WorkspacePreviewCheckpointScheduler {
   private changedAt = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private inFlight: Promise<void> | null = null;
+  private pendingFinalCheckpoint: WorkspacePreviewCheckpoint | null = null;
   private retryAt: number | null = null;
   private captureAllowed = true;
   private disposed = false;
@@ -47,7 +52,8 @@ export class WorkspacePreviewCheckpointScheduler {
     this.options = options;
     this.now = options.now ?? Date.now;
     this.timers = options.timers ?? {
-      setTimeout: (callback, delayMs) => globalThis.setTimeout(callback, delayMs),
+      setTimeout: (callback, delayMs) =>
+        globalThis.setTimeout(callback, delayMs),
       clearTimeout: (timer) => globalThis.clearTimeout(timer),
     };
   }
@@ -88,14 +94,18 @@ export class WorkspacePreviewCheckpointScheduler {
 
   private schedule(): void {
     this.clearTimer();
-    if (this.disposed || !this.captureAllowed || this.latestRevision === null) return;
+    if (this.disposed || !this.captureAllowed || this.latestRevision === null)
+      return;
     const now = this.now();
     const delay = Math.max(
       0,
       this.changedAt + WORKSPACE_PREVIEW_IDLE_MS - now,
       (this.retryAt ?? 0) - now,
     );
-    this.idleTimer = this.timers.setTimeout(() => this.startCapture(false), delay);
+    this.idleTimer = this.timers.setTimeout(
+      () => this.startCapture(false),
+      delay,
+    );
   }
 
   private startCapture(force: boolean): void {
@@ -114,25 +124,58 @@ export class WorkspacePreviewCheckpointScheduler {
       this.schedule();
       return;
     }
-    if (this.inFlight) return;
-    this.inFlight = this.capture(revision);
+    if (this.inFlight) {
+      if (force) {
+        try {
+          this.pendingFinalCheckpoint = this.options.captureCheckpoint();
+        } catch {
+          // Best effort: a workspace already being torn down may be unreadable.
+        }
+      }
+      return;
+    }
+    this.inFlight = this.capture(revision, force);
   }
 
-  private async capture(observedRevision: string): Promise<void> {
+  private async capture(
+    observedRevision: string,
+    bypassMinInterval: boolean,
+    checkpoint?: WorkspacePreviewCheckpoint,
+  ): Promise<void> {
     let result: WorkspacePreviewGenerationResult | null = null;
+    let captured = checkpoint ?? null;
     try {
-      result = await this.options.generator.generateSnapshot(
-        this.options.captureCheckpoint(),
-      );
+      captured ??= this.options.captureCheckpoint();
+      result = await (bypassMinInterval
+        ? this.options.generator.generateSnapshot(captured, {
+            bypassMinInterval: true,
+          })
+        : this.options.generator.generateSnapshot(captured));
       this.retryAt = result.status === 'retry' ? result.retryAt : null;
-    } catch {
+    } catch (error) {
+      debugWorkspacePreview('checkpoint.failed', {
+        phase: captured ? 'generate' : 'capture',
+        sourceRevision: captured?.snapshot.revision ?? observedRevision,
+        error: error instanceof Error ? error.message : String(error),
+      });
       // Future document observations and explicit repairs are the retry paths.
     } finally {
       this.inFlight = null;
-      // The document may have moved while the capture ran, which makes the
-      // bytes we just committed stale by construction.
-      const moved = this.latestRevision !== observedRevision;
-      if (!this.disposed && (moved || result?.status === 'retry')) this.schedule();
+      const pendingFinalCheckpoint = this.pendingFinalCheckpoint;
+      this.pendingFinalCheckpoint = null;
+      if (pendingFinalCheckpoint) {
+        this.inFlight = this.capture(
+          pendingFinalCheckpoint.snapshot.revision,
+          true,
+          pendingFinalCheckpoint,
+        );
+      } else {
+        // The document may have moved while the capture ran, which makes the
+        // bytes we just committed stale by construction.
+        const moved = this.latestRevision !== observedRevision;
+        if (!this.disposed && (moved || result?.status === 'retry'))
+          this.schedule();
+      }
     }
   }
 

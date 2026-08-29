@@ -80,7 +80,9 @@ describe('WorkspacePreviewCheckpointScheduler', () => {
     await settle();
 
     expect(f.generator.generateSnapshot).toHaveBeenCalledOnce();
-    expect(f.generator.generateSnapshot).toHaveBeenCalledWith(checkpointFor('r2'));
+    expect(f.generator.generateSnapshot).toHaveBeenCalledWith(
+      checkpointFor('r2'),
+    );
     vi.useRealTimers();
   });
 
@@ -157,8 +159,82 @@ describe('WorkspacePreviewCheckpointScheduler', () => {
     await expect(f.scheduler.flushBestEffort()).resolves.toBeUndefined();
     await settle();
     expect(f.generator.generateSnapshot).toHaveBeenCalledOnce();
+    expect(f.generator.generateSnapshot).toHaveBeenCalledWith(
+      checkpointFor('r1'),
+      { bypassMinInterval: true },
+    );
 
     f.scheduler.dispose();
+    vi.useRealTimers();
+  });
+
+  it('queues the latest forced checkpoint behind an in-flight capture and outlives dispose', async () => {
+    vi.useFakeTimers();
+    let releaseFirst: (() => void) | undefined;
+    const f = fixture();
+    vi.mocked(f.generator.generateSnapshot).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseFirst = () => resolve({ status: 'committed' });
+        }),
+    );
+
+    f.edit('r1');
+    f.advance(20_000);
+    await settle();
+    f.edit('r2');
+
+    await expect(f.scheduler.flushBestEffort()).resolves.toBeUndefined();
+    f.scheduler.dispose();
+    releaseFirst?.();
+    await settle();
+
+    expect(f.generator.generateSnapshot).toHaveBeenCalledTimes(2);
+    expect(f.generator.generateSnapshot).toHaveBeenLastCalledWith(
+      checkpointFor('r2'),
+      { bypassMinInterval: true },
+    );
+    vi.useRealTimers();
+  });
+
+  it('never replays a final checkpoint after its lifecycle is disposed', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    vi.mocked(f.generator.generateSnapshot).mockResolvedValueOnce({
+      status: 'retry',
+      retryAt: 45_000,
+    });
+
+    f.edit('r1');
+    await expect(f.scheduler.flushBestEffort()).resolves.toBeUndefined();
+    f.scheduler.dispose();
+    await settle();
+
+    f.advance(45_000);
+    await settle();
+    expect(f.generator.generateSnapshot).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+  });
+
+  it('retries from the current document while its lifecycle is still active', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    vi.mocked(f.generator.generateSnapshot)
+      .mockResolvedValueOnce({ status: 'retry', retryAt: 45_000 })
+      .mockResolvedValueOnce({ status: 'committed' });
+
+    f.edit('r1');
+    await expect(f.scheduler.flushBestEffort()).resolves.toBeUndefined();
+    await settle();
+
+    f.edit('r2');
+    f.advance(20_000);
+    await settle();
+
+    expect(f.generator.generateSnapshot).toHaveBeenCalledTimes(2);
+    expect(f.generator.generateSnapshot).toHaveBeenLastCalledWith(
+      checkpointFor('r2'),
+    );
     vi.useRealTimers();
   });
 
