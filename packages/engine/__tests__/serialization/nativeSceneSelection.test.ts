@@ -1,13 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import {
-  createStandaloneSceneGraph,
-  createTestNode,
-} from '../../src/testing';
+import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import {
   collectNativeSceneSelectedNodeIds,
   encodeNativeSceneSnapshot,
   parseNativeSceneSnapshot,
 } from '../../src/serialization';
+
+const TEN_THOUSAND_NODE_SNAPSHOT = parseNativeSceneSnapshot({
+  schemaVersion: 4,
+  nodes: Array.from({ length: 10_000 }, (_unused, index) => {
+    const id =
+      index === 0 ? 'root' : `node-${index.toString().padStart(5, '0')}`;
+    return {
+      id,
+      type: index === 0 ? 'frame' : 'rect',
+      name: id,
+      parentId: index === 0 ? null : 'root',
+      components: {
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      },
+    };
+  }),
+  rootIds: ['root'],
+});
 
 function addNode(
   graph: ReturnType<typeof createStandaloneSceneGraph>,
@@ -47,12 +68,7 @@ function referenceSurfaceSnapshot() {
       ],
     },
   });
-  addNode(
-    graph,
-    'variant',
-    { componentVariant: { coordinates: {} } },
-    'set',
-  );
+  addNode(graph, 'variant', { componentVariant: { coordinates: {} } }, 'set');
   addNode(
     graph,
     'definition-bound-child',
@@ -120,8 +136,12 @@ describe('collectNativeSceneSelectedNodeIds', () => {
       collectNativeSceneSelectedNodeIds(snapshot, ['root', 'root']),
     ).toThrow();
     expect(() => collectNativeSceneSelectedNodeIds(snapshot, [''])).toThrow();
-    expect(() => collectNativeSceneSelectedNodeIds(snapshot, ['child'])).toThrow();
-    expect(() => collectNativeSceneSelectedNodeIds(snapshot, ['foreign'])).toThrow();
+    expect(() =>
+      collectNativeSceneSelectedNodeIds(snapshot, ['child']),
+    ).toThrow();
+    expect(() =>
+      collectNativeSceneSelectedNodeIds(snapshot, ['foreign']),
+    ).toThrow();
   });
 
   it('returns a frozen, sorted, detached result without mutating the parsed DTO', () => {
@@ -144,18 +164,13 @@ describe('collectNativeSceneSelectedNodeIds', () => {
   });
 
   it('collects a parsed 10,000-node hierarchy within five seconds', () => {
-    const graph = createStandaloneSceneGraph();
-    addNode(graph, 'root');
-    for (let index = 1; index < 10_000; index += 1)
-      addNode(graph, `node-${index.toString().padStart(5, '0')}`, undefined, 'root');
-    const snapshot = parseNativeSceneSnapshot(
-      encodeNativeSceneSnapshot(graph, ['root']),
-    );
-
     const start = performance.now();
-    const result = collectNativeSceneSelectedNodeIds(snapshot, ['root']);
+    const result = collectNativeSceneSelectedNodeIds(
+      TEN_THOUSAND_NODE_SNAPSHOT,
+      ['root'],
+    );
     const elapsedMs = performance.now() - start;
     expect(result).toHaveLength(10_000);
     expect(elapsedMs).toBeLessThan(5_000);
-  }, 60_000);
+  });
 });

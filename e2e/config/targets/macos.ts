@@ -31,10 +31,10 @@ import {
 import {
   assertPackagedNativeBundle,
   NATIVE_E2E_APP_BUNDLE_PATH,
-  NATIVE_E2E_APP_EXECUTABLE_PATH,
+  NATIVE_E2E_OWNED_EXECUTABLE_PATHS,
   NATIVE_E2E_PROFILE,
 } from '../nativeE2EArtifact.ts';
-import { terminateExactExecutableProcesses } from '../nativeAppProcess.ts';
+import { terminateExactExecutableProcessSet } from '../nativeAppProcess.ts';
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   'appium:appPath': string;
@@ -97,7 +97,7 @@ export const session = composeSessionConfig({
   localServices: [['appium', appiumServiceConfig]],
   localOnPrepare: async () => {
     assertPackagedNativeBundle();
-    await terminateExactExecutableProcesses(NATIVE_E2E_APP_EXECUTABLE_PATH);
+    await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
   },
   appCapability: 'appium:appPath',
 });
@@ -107,7 +107,7 @@ export const config: WebdriverIO.Config = {
   ...session.connection,
   ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
   async onComplete(): Promise<void> {
-    await terminateExactExecutableProcesses(NATIVE_E2E_APP_EXECUTABLE_PATH);
+    await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
   },
   mochaOpts: { timeout: E2E_TEST_TIMEOUT_MS },
   services: [

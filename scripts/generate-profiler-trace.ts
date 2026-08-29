@@ -510,7 +510,7 @@ function emitRust(
   bytes: readonly number[],
   compatibility: Record<string, IdMap>,
 ): string {
-  return emitRustBase(records, bytes, compatibility)
+  const generated = emitRustBase(records, bytes, compatibility)
     .replace(
       '\n' + rustConsts('TRACE_RECORD_KIND', schema.recordKindIds),
       `\n${rustConsts('TRACE_PROBE', schema.probeIds)}\n${rustConsts('TRACE_CLOCK', schema.clockIds)}\n${rustConsts('TRACE_LOSS_SOURCE', schema.lossSourceIds)}\n${rustConsts('TRACE_RECORD_KIND', schema.recordKindIds)}`,
@@ -519,6 +519,10 @@ function emitRust(
       '\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2',
       `\n${rustStringArray('TRACE_RECORD_KINDS', schema.recordKindIds)}\n${rustStringArray('TRACE_ACTIONS', schema.actionIds)}\n${rustStringArray('TRACE_SUBJECTS', schema.subjectIds)}\n${rustStringArray('TRACE_REASONS', schema.reasonIds)}\n${rustIdArray('TRACE_PROBE_IDS', 'TRACE_PROBE', schema.probeIds)}\n${rustIdArray('TRACE_CLOCK_IDS', 'TRACE_CLOCK', schema.clockIds)}\n${rustCompactFrameCodec()}\n#[derive(Clone, Debug, PartialEq, Eq)]\npub struct TraceFixtureRecordV2`,
     );
+  // Generated Rust intentionally keeps the codec compact, but independent
+  // guard clauses must still begin on separate lines. Otherwise Clippy treats
+  // adjacent `if` statements as a likely missing `else`.
+  return generated.replaceAll(' } if ', ' }\nif ');
 }
 
 function write(path: string, contents: string): void {

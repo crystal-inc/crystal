@@ -108,8 +108,15 @@ export async function terminateExactExecutableProcesses(
   executablePath: string,
   dependencies: ExactExecutableProcessDependencies = SYSTEM_PROCESS_DEPENDENCIES,
 ): Promise<number[]> {
-  const canonicalExecutablePath =
-    await dependencies.canonicalize(executablePath);
+  let canonicalExecutablePath: string;
+  try {
+    canonicalExecutablePath = await dependencies.canonicalize(executablePath);
+  } catch (error: unknown) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
   const processTable = await dependencies.listProcesses();
   const processIds = findExactExecutableProcessIds(
     processTable,
@@ -148,5 +155,21 @@ export async function terminateExactExecutableProcesses(
     );
   }
 
+  return processIds;
+}
+
+export async function terminateExactExecutableProcessSet(
+  executablePaths: readonly string[],
+  dependencies: ExactExecutableProcessDependencies = SYSTEM_PROCESS_DEPENDENCIES,
+): Promise<number[]> {
+  const processIds: number[] = [];
+  for (const executablePath of new Set(executablePaths)) {
+    processIds.push(
+      ...(await terminateExactExecutableProcesses(
+        executablePath,
+        dependencies,
+      )),
+    );
+  }
   return processIds;
 }

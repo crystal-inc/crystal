@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react';
 
 const include = ['__tests__/**/*.test.{ts,tsx}'];
 const typesInclude = ['__tests__/**/*.types.test.ts'];
+const includeProfilerBenchmarks =
+  typeof (globalThis as { gc?: unknown }).gc === 'function';
 // Every project sets its own `exclude`, which REPLACES vitest's default rather
 // than extending it — so the node_modules skip has to be restated. Without it
 // symlinked workspace dependencies get collected and
@@ -28,10 +30,14 @@ export default defineConfig({
         test: {
           name: 'unit',
           environment: 'node',
-          testTimeout: 15_000,
+          testTimeout: 20_000,
           include,
           exclude: [
             ...excludeVendor,
+            // Deterministic profiler benchmarks have dedicated root scripts
+            // that start Vitest with --expose-gc. The ordinary unit gate must
+            // not collect them in workers that cannot satisfy that contract.
+            '**/*.bench.test.ts',
             '**/*.dom.test.{ts,tsx}',
             '**/*.browser.test.ts',
             '**/*.types.test.ts',
@@ -44,6 +50,21 @@ export default defineConfig({
           },
         },
       },
+      ...(includeProfilerBenchmarks
+        ? [
+            {
+              resolve: aliasResolve,
+              plugins: [react()],
+              test: {
+                name: 'profiler-bench',
+                environment: 'node',
+                testTimeout: 20_000,
+                include: ['__tests__/**/*.bench.test.ts'],
+                exclude: excludeVendor,
+              },
+            },
+          ]
+        : []),
       {
         resolve: aliasResolve,
         plugins: [react()],
@@ -55,7 +76,7 @@ export default defineConfig({
           // the only ones left on vitest's 5s default — which a busy machine
           // running the whole project at once can cross without anything
           // actually being wrong.
-          testTimeout: 15_000,
+          testTimeout: 20_000,
           // `.tsx` for component tests, `.ts` for a test that needs browser
           // globals without rendering anything — the suffix says which
           // ENVIRONMENT a file needs, and the extension says whether it has JSX.

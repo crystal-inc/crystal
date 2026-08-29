@@ -18,8 +18,9 @@ import {
   assertPackagedNativeBundle,
   NATIVE_E2E_APP_BUNDLE_PATH,
   NATIVE_E2E_APP_EXECUTABLE_PATH,
+  NATIVE_E2E_OWNED_EXECUTABLE_PATHS,
 } from '../nativeE2EArtifact.ts';
-import { terminateExactExecutableProcesses } from '../nativeAppProcess.ts';
+import { terminateExactExecutableProcessSet } from '../nativeAppProcess.ts';
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
   browserName: 'tauri';
@@ -80,9 +81,9 @@ export const config: WebdriverIO.Config = {
   capabilities: [capabilities],
   async onPrepare(): Promise<void> {
     assertPackagedNativeBundle();
-    await terminateExactExecutableProcesses(NATIVE_E2E_APP_EXECUTABLE_PATH);
+    await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
   },
   async onComplete(): Promise<void> {
-    await terminateExactExecutableProcesses(NATIVE_E2E_APP_EXECUTABLE_PATH);
+    await terminateExactExecutableProcessSet(NATIVE_E2E_OWNED_EXECUTABLE_PATHS);
   },
 };
