@@ -31,11 +31,24 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 
-function SidebarHarness() {
+function SidebarHarness({
+  availableModels = [
+    { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
+  ],
+  agentAvailabilityDiagnostics = [],
+}: Readonly<{
+  availableModels?: readonly { id: string; displayName: string }[];
+  agentAvailabilityDiagnostics?: readonly {
+    code: 'agent.executable-missing';
+    message: string;
+  }[];
+}>) {
   const [open, setOpen] = useState(false);
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
+    availableModels,
+    agentAvailabilityDiagnostics,
   });
 
   return (
@@ -46,8 +59,19 @@ function SidebarHarness() {
 }
 
 /** Renders the view over a page holding a few layers, so the tree has content. */
-function renderView() {
-  return renderWithDoc(<SidebarHarness />, {
+function renderView(
+  availableModels?: readonly { id: string; displayName: string }[],
+  agentAvailabilityDiagnostics?: readonly {
+    code: 'agent.executable-missing';
+    message: string;
+  }[],
+) {
+  return renderWithDoc(
+    <SidebarHarness
+      availableModels={availableModels}
+      agentAvailabilityDiagnostics={agentAvailabilityDiagnostics}
+    />,
+    {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
@@ -55,7 +79,8 @@ function renderView() {
         page.sceneGraph.addNode({ ...createTestNode('rect'), name });
       }
     },
-  });
+    },
+  );
 }
 
 function renderEmptyView() {
@@ -219,6 +244,23 @@ describe('SidebarHomeView', () => {
     // The `+` stays put once the section has content — it is the section's
     // create affordance, not an empty state that disappears.
     expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
+  });
+
+  it('disables New task while no model is available', async () => {
+    const { user } = await renderView([], [{
+      code: 'agent.executable-missing',
+      message: 'Install a supported agent provider CLI, then reopen Crystal.',
+    }]);
+    const add = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'New task',
+    });
+
+    expect(add.disabled).toBe(true);
+    expect(
+      screen.getByRole('status', { name: 'Agent availability' }).textContent,
+    ).toBe('Install a supported agent provider CLI, then reopen Crystal.');
+    await user.click(add);
+    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
   });
 
   it('does not render an empty Tasks section', async () => {

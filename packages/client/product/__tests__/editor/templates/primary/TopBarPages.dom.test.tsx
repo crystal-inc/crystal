@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
@@ -24,6 +24,7 @@ vi.mock(
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   usePageGroupCollapseStore.setState({ workspaceId: null, collapsed: {} });
   useActivePageStore.setState({ activePageId: null });
   workSurfaceBridge.canvasColor = '#f7f7f7';
@@ -32,6 +33,31 @@ afterEach(() => {
 });
 
 describe('page tab visual states', () => {
+  it('freezes a newly added tab at its rendered width during auto-rename', async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    const { user } = await renderWithDoc(<TopBarPages />);
+
+    await user.click(screen.getByRole('button', { name: 'Add page' }));
+
+    const addedTab = await screen.findByRole('tab', { name: 'Untitled' });
+    const tabSlot = addedTab.parentElement?.parentElement as HTMLElement;
+    addedTab.getBoundingClientRect = () =>
+      DOMRect.fromRect({ width: 81, height: 28 });
+    await act(async () => {
+      for (const frame of frames.splice(0)) frame(performance.now());
+    });
+
+    const pageName = screen.getByRole('textbox', { name: 'Page name' });
+    expect(tabSlot.style.width).toBe('81px');
+    await user.clear(pageName);
+    await user.type(pageName, 'A much longer page name than the original tab');
+    expect(tabSlot.style.width).toBe('81px');
+  });
+
   it('connects the active page to the work surface, and only the active one', async () => {
     const { user } = await renderWithDoc(<TopBarPages />, {
       setup: (doc) => {

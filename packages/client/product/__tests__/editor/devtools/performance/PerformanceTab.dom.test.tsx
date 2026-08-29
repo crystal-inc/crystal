@@ -1,10 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
+import {
+  render,
+  screen,
+  act,
+  cleanup,
+  fireEvent,
+} from '@testing-library/react';
 import type { FrameMetricsSnapshot } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import { PerformanceTab } from '@/features/editor/devtools/tabs/performance/PerformanceTab';
 import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
-import { publishFrameMetrics, setProfilerBackend } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
+import {
+  publishFrameMetrics,
+  setProfilerBackend,
+} from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import type { ProfilerFrame } from '@/features/editor/devtools/tabs/performance/profilerReducers';
 
 function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
@@ -106,7 +115,6 @@ function emitTs(
       systemsMs: 0,
       systems: [],
       geometryStages: [],
-      geometryPhases: [],
       serializeMs,
       viewportMs,
       chromeMs,
@@ -214,7 +222,10 @@ describe('PerformanceTab', () => {
   it('pins an over-budget spike with its dominant-pass cause', () => {
     render(<PerformanceTabHarness />);
 
-    emit({ totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000 }, 5000);
+    emit(
+      { totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000 },
+      5000,
+    );
     flushTick();
 
     // The spike line surfaces the over-budget RENDER COST (Σ passes = 70+12 = 82ms,
@@ -251,7 +262,9 @@ describe('PerformanceTab', () => {
     expect(screen.queryByLabelText('Paint breakdown')).toBeNull();
 
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: /tile_paint 70\.0ms/ }));
+      fireEvent.click(
+        screen.getByRole('button', { name: /tile_paint 70\.0ms/ }),
+      );
     });
 
     // The drill-down panel now explains WHAT painted: 4 shapes (rect 3 + frame 1),
@@ -264,7 +277,9 @@ describe('PerformanceTab', () => {
 
     // Closing it hides the panel again.
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: 'Close paint breakdown' }));
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Close paint breakdown' }),
+      );
     });
     expect(screen.queryByLabelText('Paint breakdown')).toBeNull();
   });
@@ -287,9 +302,15 @@ describe('PerformanceTab', () => {
     expect(current.textContent).toMatch(/tile_paint/); // dominant pass
 
     // A second frame updates the prominent readout.
-    emitTs({ totalFrameUs: 12_000, blitVisibleUs: 9_000 }, { serializeMs: 1 }, 20);
+    emitTs(
+      { totalFrameUs: 12_000, blitVisibleUs: 9_000 },
+      { serializeMs: 1 },
+      20,
+    );
     flushTick();
-    expect(screen.getByLabelText('Current frame').textContent).toMatch(/blit_visible/);
+    expect(screen.getByLabelText('Current frame').textContent).toMatch(
+      /blit_visible/,
+    );
   });
 
   it('shows the frame-budget bar with three buckets (wasm / ts / browser-gap)', () => {
@@ -312,7 +333,11 @@ describe('PerformanceTab', () => {
   it('renders the thread / worker / GPU / LoAF lanes', () => {
     render(<PerformanceTabHarness />);
 
-    emitTs({ totalFrameUs: 8_000, flushSubmitUs: 1_500 }, { serializeMs: 1 }, 16);
+    emitTs(
+      { totalFrameUs: 8_000, flushSubmitUs: 1_500 },
+      { serializeMs: 1 },
+      16,
+    );
     flushTick();
 
     expect(screen.getByText(/threads \/ lanes/)).toBeTruthy();

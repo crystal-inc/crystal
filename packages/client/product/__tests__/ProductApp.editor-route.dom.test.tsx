@@ -64,6 +64,7 @@ function renderEditorRoute(
       composition={{
         screens: {},
         services: {
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog,
@@ -104,30 +105,24 @@ describe('ProductApp editor route composition', () => {
   it('uses the compact titlebar rhythm for the workspace identity', async () => {
     renderWithCatalog();
 
-    await screen.findByRole('banner', {
+    const titlebar = await screen.findByRole('banner', {
       name: 'Editor titlebar',
     });
     const name = await screen.findByText('Landing page');
     const cluster = name.parentElement;
-    const folder = name.previousElementSibling;
+    const folder = titlebar.querySelector('svg');
+    const backButton = screen.getByRole('button', { name: 'Back' });
 
     expect(cluster?.style.marginLeft).toBe('112px');
+    expect(
+      backButton.compareDocumentPosition(name) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(cluster?.classList.contains('gap-1.5')).toBe(true);
     expect(name.classList.contains('text-label')).toBe(true);
     expect(folder?.getAttribute('width')).toBe('16');
     expect(folder?.getAttribute('height')).toBe('16');
     expect(folder?.getAttribute('stroke-width')).toBe('1.5');
-  });
-
-  it('returns directly from the editor to the dashboard', async () => {
-    const user = userEvent.setup();
-    renderWithCatalog();
-
-    await user.click(
-      await screen.findByRole('button', { name: 'Back to dashboard' }),
-    );
-
-    await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
   it('renames the open workspace from the editor top bar', async () => {

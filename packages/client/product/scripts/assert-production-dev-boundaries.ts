@@ -35,10 +35,6 @@ export const forbiddenMarkers = [
   'Frontier blinded evaluator',
   '__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__',
   '__FRONTIER_DEV_PROMPT_TO_DESIGN_V1__',
-  // The live-draft status in the AI panel. The draft route answers 403 outside
-  // development, so the surface must not reach a shipped build.
-  'Planning your design',
-  'Draft progress',
   'Refresh E2E editor probe',
   'Apply E2E viewport',
   'E2E pending clipboard precondition',
@@ -67,6 +63,11 @@ export const forbiddenMarkers = [
   'packages/render-core/src/trace/sink.rs',
   'apps/native/src-tauri/src/native_profile_trace.rs',
   'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
+] as const;
+
+export const requiredProductFlowMarkers = [
+  'Planning your design',
+  'Draft progress',
 ] as const;
 
 interface PackageManagerRuntime {
@@ -172,19 +173,28 @@ async function listJavaScript(directory: string): Promise<string[]> {
   return nested.flat();
 }
 
-export async function assertEmittedJavaScriptClean(
+async function readEmittedJavaScript(
   targetName: string,
   outDir: string,
-): Promise<void> {
+): Promise<string[]> {
   const javaScriptFiles = await listJavaScript(outDir);
   if (javaScriptFiles.length === 0) {
     throw new Error(
       `${targetName} production bundle emitted no JavaScript files to scan`,
     );
   }
+  return Promise.all(javaScriptFiles.map((path) => readFile(path, 'utf8')));
+}
 
-  for (const path of javaScriptFiles) {
-    const emittedJavaScript = await readFile(path, 'utf8');
+export async function assertEmittedJavaScriptClean(
+  targetName: string,
+  outDir: string,
+): Promise<void> {
+  const emittedJavaScriptChunks = await readEmittedJavaScript(
+    targetName,
+    outDir,
+  );
+  for (const emittedJavaScript of emittedJavaScriptChunks) {
     const foldedJavaScript = emittedJavaScript.toLowerCase();
     const marker = forbiddenMarkers
       .filter((candidate) => foldedJavaScript.includes(candidate.toLowerCase()))
@@ -194,6 +204,29 @@ export async function assertEmittedJavaScriptClean(
         `${targetName} production bundle contains development-only marker: ${marker}`,
       );
     }
+  }
+}
+
+export async function assertEmittedJavaScriptContainsProductFlow(
+  targetName: string,
+  outDir: string,
+): Promise<void> {
+  const emittedJavaScriptChunks = await readEmittedJavaScript(
+    targetName,
+    outDir,
+  );
+  const missingMarkers = new Set<string>(requiredProductFlowMarkers);
+  for (const emittedJavaScript of emittedJavaScriptChunks) {
+    for (const marker of missingMarkers) {
+      if (emittedJavaScript.includes(marker)) missingMarkers.delete(marker);
+    }
+  }
+
+  const marker = missingMarkers.values().next().value;
+  if (marker !== undefined) {
+    throw new Error(
+      `${targetName} production bundle is missing Conversation canvas marker: ${marker}`,
+    );
   }
 }
 
@@ -429,7 +462,10 @@ export async function runProductionBoundary(): Promise<void> {
         coordinator.setCurrentBuild(null);
         if (coordinator.interruptedSignal) return;
         await assertEmittedJavaScriptClean(target.name, outDir);
-        console.log(`[production-dev-boundaries] ${target.name}: clean`);
+        await assertEmittedJavaScriptContainsProductFlow(target.name, outDir);
+        console.log(
+          `[production-dev-boundaries] ${target.name}: clean unified product flow`,
+        );
       } finally {
         coordinator.setCurrentBuild(null);
         await rm(outDir, { recursive: true, force: true });

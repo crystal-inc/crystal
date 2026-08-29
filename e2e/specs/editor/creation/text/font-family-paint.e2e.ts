@@ -20,7 +20,7 @@ import {
   runTextCreationCase,
 } from './_textPropertiesTestKit.ts';
 
-const MAX_TARGET_DISTANCE = 0.48;
+const MAX_TARGET_DISTANCE = 0.45;
 
 describe('editor text font loading', () => {
   it('TXT-FONT-001 — cold-loads and paints the selected family as real glyphs', async () => {

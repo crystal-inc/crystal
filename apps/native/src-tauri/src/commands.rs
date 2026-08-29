@@ -63,13 +63,13 @@ use crate::native_profile_trace::{
 };
 use crate::AppState;
 
-// ── integration-proof instrument (debug builds only) ─────────────────────────
+// ── integration-proof instrument (dev and release-derived E2E) ───────────────
 
 /// Log the FIRST time each command name is invoked. In a headless native session,
 /// a growing `[cmd] first …` stream on stderr is the evidence that the native
 /// backend was selected TS-side and its command flow is reaching the Rust host
-/// alive. Only in debug builds; a no-op in release.
-#[cfg(debug_assertions)]
+/// alive. Product release remains a no-op.
+#[cfg(any(debug_assertions, feature = "e2e-runtime"))]
 pub(crate) fn log_first_command(name: &'static str) {
     use std::collections::HashSet;
     use std::sync::OnceLock;
@@ -81,7 +81,7 @@ pub(crate) fn log_first_command(name: &'static str) {
     }
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, feature = "e2e-runtime")))]
 pub(crate) fn log_first_command(_name: &'static str) {}
 
 // ── pure header parsers (unit-tested; TS packs each scalar as a FULL u32 LE) ──

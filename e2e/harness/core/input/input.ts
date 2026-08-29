@@ -1,5 +1,7 @@
 import { browser } from "@wdio/globals";
 
+import { NATIVE_E2E_PROFILE } from "../../../config/nativeE2EArtifact.ts";
+
 import { actionFailure, recordAction } from "./actionTrace.ts";
 import { inputAdapterKey, type InputAdapterKey } from "../runtime/adapters.ts";
 import {
@@ -223,8 +225,6 @@ type NamedExecutorFactory = (options: {
   readonly binding?: InputBinding;
 }) => InputProgramExecutor;
 
-const MACOS_BUNDLE_ID = "com.crystal.design";
-
 const NAMED_EXECUTOR_POLICIES = Object.freeze({
   "web-bidi": ({ executeProgram }) => executeProgram,
   "macos-native-pointer": ({ executeProgram }) => executeProgram,
@@ -297,7 +297,7 @@ export function createInput(
       (capabilities.includes("pointer") || capabilities.includes("scrollWheel"))
     ) {
       await browser.execute("macos: activateApp", {
-        bundleId: MACOS_BUNDLE_ID,
+        bundleId: NATIVE_E2E_PROFILE.identifier,
       });
     }
 

@@ -15,6 +15,7 @@ import { AppShellRightTrackControls } from './components/RightTrackControls';
 import { AppShellRightPanelSurface } from './components/RightPanelSurface';
 import { PanelToggle } from './controls/PanelToggle';
 import { TitlebarControls } from './controls/TitlebarControls';
+import { BackButton } from './controls/BackButton';
 import {
   MenuButton,
   MenuDisabled,
@@ -68,6 +69,7 @@ export const AppShell = {
   },
   Menu,
   PanelToggle,
+  BackButton,
   TitlebarControls,
 } as const;
 

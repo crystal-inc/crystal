@@ -12,7 +12,15 @@ describe('InputLatencyPanel evidence labels', () => {
       gestures: [
         {
           gesture: 'drag',
-          stats: { p50: 12, p95: 12, max: 12 },
+          stats: {
+            count: 2,
+            p50: 12,
+            p95: 12,
+            p99: 12,
+            min: 12,
+            max: 12,
+            mean: 12,
+          },
           confirmed: 2,
           absoluteConfirmed: 1,
           receiptUpperBounds: 1,

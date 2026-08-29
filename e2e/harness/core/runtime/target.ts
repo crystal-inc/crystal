@@ -354,9 +354,8 @@ export type BuildMode = "debug" | "release";
  * Relative-to-repo-root build-output location of each packaged-native target's
  * app bundle, as a function of the build mode.
  *
- * - `macos-metal`: the Tauri bundle. VERIFIED against apps-native +
- *   `e2e:build:macos` (`cargo tauri build --debug` →
- *   `target/debug/bundle/macos/Crystal.app`).
+ * - `macos-metal`: the Tauri bundle output layout. Native E2E builds the
+ *   `release` variant and copies it to its worktree-owned signed artifact path.
  * - `ios-simulator`: the iPadOS product host and generated Xcode project exist,
  *   but the packaged `.app` output path remains **UNVERIFIED** until the first
  *   Appium build proof.

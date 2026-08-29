@@ -2,7 +2,9 @@ import {
   getAllRegistered,
   isBundledFont,
   isCodepointCovered,
+  onFontRegistered,
 } from '@repo/renderer';
+import type { CandidateResourceDigestV1 } from '@repo/engine/serialization';
 import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
 import {
@@ -19,7 +21,10 @@ import {
  */
 export interface PreviewFontSource {
   /** Best effort — a face that cannot be loaded falls back to a bundled one. */
-  ensureResident(page: Pick<WorkspacePage, 'sceneGraph'>): Promise<void>;
+  ensureResident(
+    page: Pick<WorkspacePage, 'sceneGraph'>,
+    options?: Readonly<{ signal: AbortSignal }>,
+  ): Promise<void>;
   /** Every resident physical face for one logical tuple. */
   findAll(
     family: string,
@@ -40,10 +45,54 @@ export interface PreviewFontFace {
  * re-fetch faces already on disk — which is exactly what a second copy of a
  * loading strategy costs.
  */
-export const editorPreviewFontSource: PreviewFontSource = {
-  async ensureResident(page) {
+type EditorPreviewFontSource = PreviewFontSource & {
+  /** Exact resident body identified by its authoritative transport digest. */
+  findByDigest(digest: CandidateResourceDigestV1): Readonly<{
+    digest: CandidateResourceDigestV1;
+    buffer: ArrayBuffer;
+  }> | null;
+  findCanonicalDigest(
+    family: string,
+    weight: number,
+    italic: boolean,
+  ): CandidateResourceDigestV1 | null;
+  subscribeCanonicalRegistrations(
+    listener: (
+      entry: Readonly<{
+        family: string;
+        weight: number;
+        italic: boolean;
+        digest: CandidateResourceDigestV1;
+      }>,
+    ) => void,
+  ): () => void;
+};
+
+export const editorPreviewFontSource: EditorPreviewFontSource = {
+  async ensureResident(page, options) {
+    const signal = options?.signal;
+    const aborted = () => new Error('Preview font residency was aborted');
+    const wait = <T>(work: Promise<T>): Promise<T> => {
+      if (signal === undefined) return work;
+      if (signal.aborted) return Promise.reject(aborted());
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const finish = (callback: () => void) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          callback();
+        };
+        const onAbort = () => finish(() => reject(aborted()));
+        signal.addEventListener('abort', onAbort, { once: true });
+        void work.then(
+          (value) => finish(() => resolve(value)),
+          (error: unknown) => finish(() => reject(error)),
+        );
+      });
+    };
     const loader = getSharedFontLoader();
-    await ensureDocumentFontsResident(page, loader);
+    await wait(ensureDocumentFontsResident(page, loader));
 
     // The canonical/eager face is not enough for scripts hosted in deferred
     // Fontsource subsets. Preview baking has no live editor observer of its
@@ -74,7 +123,7 @@ export const editorPreviewFontSource: PreviewFontSource = {
         );
       }
     }
-    await Promise.all(loads);
+    await wait(Promise.all(loads));
   },
   findAll(family, weight, italic) {
     const key = fontTupleKey(family, weight, italic);
@@ -89,5 +138,34 @@ export const editorPreviewFontSource: PreviewFontSource = {
       .sort((left, right) =>
         (left.subsetTag ?? '').localeCompare(right.subsetTag ?? ''),
       );
+  },
+  findByDigest(digest) {
+    const font = getAllRegistered().find(
+      (candidate) => `sha256:${candidate.hash}` === digest,
+    );
+    return font === undefined ? null : { digest, buffer: font.buffer };
+  },
+  findCanonicalDigest(family, weight, italic) {
+    const key = fontTupleKey(family, weight, italic);
+    const font = getAllRegistered().find(
+      (candidate) =>
+        candidate.subsetTag === undefined &&
+        fontTupleKey(candidate.family, candidate.weight, candidate.italic) ===
+          key,
+    );
+    return font === undefined
+      ? null
+      : (`sha256:${font.hash}` as CandidateResourceDigestV1);
+  },
+  subscribeCanonicalRegistrations(listener) {
+    return onFontRegistered((font) => {
+      if (font.subsetTag !== undefined) return;
+      listener({
+        family: font.family,
+        weight: font.weight,
+        italic: font.italic,
+        digest: `sha256:${font.hash}` as CandidateResourceDigestV1,
+      });
+    });
   },
 };
