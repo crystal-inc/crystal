@@ -32,7 +32,7 @@ import {
   assertPackagedNativeBundle,
   NATIVE_E2E_APP_BUNDLE_PATH,
   NATIVE_E2E_PROFILE,
-} from "../nativeAppBundle.ts";
+} from "../nativeE2EArtifact.ts";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -94,10 +94,7 @@ export const session = composeSessionConfig({
   capabilities,
   localServices: [["appium", appiumServiceConfig]],
   localOnPrepare: () => {
-    assertPackagedNativeBundle(
-      NATIVE_E2E_APP_BUNDLE_PATH,
-      NATIVE_E2E_PROFILE,
-    );
+    assertPackagedNativeBundle();
   },
   appCapability: "appium:appPath",
 });
