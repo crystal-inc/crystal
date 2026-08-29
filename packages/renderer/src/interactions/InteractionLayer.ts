@@ -74,6 +74,12 @@ interface InteractionDispatchResult {
   readonly task?: Promise<void>;
 }
 
+interface OwnedInputLatencyReservation {
+  readonly reservation: InputLatencyEventReservation;
+  readonly pageId: ReturnType<SharedEngineContext['state']['getActivePageId']>;
+  readonly graph: ReturnType<SharedEngineContext['state']['getGraph']>;
+}
+
 export abstract class BaseInputHandler implements InputHandler {
   abstract readonly name: string;
   abstract readonly priority: number;
@@ -136,7 +142,8 @@ export class InteractionLayer extends EngineLayer {
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeKeyboard: (() => void) | null = null;
   private escapeTaskPending = false;
-  private readonly pendingLatencyReservations = new Set<InputLatencyEventReservation>();
+  private readonly pendingLatencyReservations =
+    new Set<OwnedInputLatencyReservation>();
   private readonly handleWindowBlur = (): void => {
     this.cancelActive('window-blur');
   };
@@ -225,13 +232,21 @@ export class InteractionLayer extends EngineLayer {
     // bracket is the cheap half of the measurement.
     const measuring = isInteractionCostRecording();
     const started = measuring ? performance.now() : 0;
-    const dispatched = this.dispatch(event, canvas, (handler) => {
-      if (latencyReservation !== null) return;
-      const gesture = handler.latencyGesture?.(event) ?? null;
-      if (gesture !== null) {
-        latencyReservation = this.reserveLatency(gesture, event, canvas);
+    let dispatched: InteractionDispatchResult;
+    try {
+      dispatched = this.dispatch(event, canvas, (handler) => {
+        if (latencyReservation !== null) return;
+        const gesture = handler.latencyGesture?.(event) ?? null;
+        if (gesture !== null) {
+          latencyReservation = this.reserveLatency(gesture, event, canvas);
+        }
+      });
+    } catch (error) {
+      if (latencyReservation !== null) {
+        this.cancelLatencyReservation(latencyReservation);
       }
-    });
+      throw error;
+    }
     if (measuring) {
       recordInteractionEventCost({
         type: event.type,
@@ -438,39 +453,64 @@ export class InteractionLayer extends EngineLayer {
     gesture: InputGesture,
     event: PointerEvent,
     canvas: HTMLCanvasElement,
-  ): InputLatencyEventReservation | null {
+  ): OwnedInputLatencyReservation | null {
     const reservation = reserveInputLatency(gesture, event, canvas);
-    if (reservation !== null) this.pendingLatencyReservations.add(reservation);
-    return reservation;
+    if (reservation === null) return null;
+    try {
+      const state = this.context!.state;
+      const ownedReservation = {
+        reservation,
+        pageId: state.getActivePageId(),
+        graph: state.getGraph(),
+      };
+      this.pendingLatencyReservations.add(ownedReservation);
+      return ownedReservation;
+    } catch (error) {
+      reservation.cancel();
+      throw error;
+    }
   }
 
   private bindLatencyReservation(
-    reservation: InputLatencyEventReservation,
+    ownedReservation: OwnedInputLatencyReservation,
   ): void {
-    if (!this.pendingLatencyReservations.delete(reservation)) return;
-    const context = this.context;
-    if (context === null) {
-      reservation.cancel();
-      return;
+    if (!this.pendingLatencyReservations.has(ownedReservation)) return;
+    try {
+      const context = this.context;
+      if (context === null) {
+        this.cancelLatencyReservation(ownedReservation);
+        return;
+      }
+      const state = context.state;
+      if (
+        state.getActivePageId() !== ownedReservation.pageId ||
+        state.getGraph() !== ownedReservation.graph
+      ) {
+        this.cancelLatencyReservation(ownedReservation);
+        return;
+      }
+      ownedReservation.reservation.bind({
+        sceneRevision: ownedReservation.graph.getVersion(),
+        viewport: state.getViewport(),
+      });
+      this.pendingLatencyReservations.delete(ownedReservation);
+    } catch {
+      this.cancelLatencyReservation(ownedReservation);
     }
-    reservation.bind({
-      sceneRevision: context.state.getGraph().getVersion(),
-      viewport: context.state.getViewport(),
-    });
   }
 
   private cancelLatencyReservation(
-    reservation: InputLatencyEventReservation,
+    ownedReservation: OwnedInputLatencyReservation,
   ): void {
-    if (!this.pendingLatencyReservations.delete(reservation)) return;
-    reservation.cancel();
+    if (!this.pendingLatencyReservations.delete(ownedReservation)) return;
+    ownedReservation.reservation.cancel();
   }
 
   private cancelPendingLatencyReservations(
     canvas: HTMLCanvasElement | null,
   ): void {
-    for (const reservation of this.pendingLatencyReservations) {
-      reservation.cancel();
+    for (const ownedReservation of this.pendingLatencyReservations) {
+      ownedReservation.reservation.cancel();
     }
     this.pendingLatencyReservations.clear();
     if (canvas !== null) cancelInputLatency(canvas);
@@ -540,21 +580,31 @@ export class InteractionLayer extends EngineLayer {
   private reconcileContext(): void {
     const handler = this.activeHandler;
     const context = this.context;
-    if (!handler || !context) return;
+    if (!context || (!handler && this.pendingLatencyReservations.size === 0)) {
+      return;
+    }
     const state = context.state;
-    if (
-      state.getActivePageId() !== this.activePageId ||
-      state.getGraph() !== this.activeGraph
-    ) {
+    const pageId = state.getActivePageId();
+    const graph = state.getGraph();
+    for (const ownedReservation of this.pendingLatencyReservations) {
+      if (
+        ownedReservation.pageId !== pageId ||
+        ownedReservation.graph !== graph
+      ) {
+        this.cancelLatencyReservation(ownedReservation);
+      }
+    }
+    if (!handler) return;
+    if (pageId !== this.activePageId || graph !== this.activeGraph) {
       devTrace('interaction.context-changed', () => ({
         handler: handler.name,
         capturedPageId: this.activePageId,
-        currentPageId: state.getActivePageId(),
+        currentPageId: pageId,
         capturedGraph: devTraceObjectId(
           this.activeGraph as object | null,
           'graph',
         ),
-        currentGraph: devTraceObjectId(state.getGraph() as object, 'graph'),
+        currentGraph: devTraceObjectId(graph as object, 'graph'),
       }));
       this.cancelActive('context-changed');
     }
