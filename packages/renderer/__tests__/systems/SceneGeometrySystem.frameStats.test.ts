@@ -23,7 +23,7 @@ function dirtyFor(nodeId: string): DirtyFlags {
     background: false,
     cursor: false,
     editing: false,
-    variables: false,
+    tokens: false,
     presence: false,
   };
 }
