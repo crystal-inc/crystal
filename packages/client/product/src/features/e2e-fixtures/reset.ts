@@ -10,9 +10,9 @@ import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCan
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
-  resetCurrentEditorToolbarTransientState,
-  resetCurrentEditorTransientState,
-} from '@/features/editor/lifecycle/useEditorTransientStateReset';
+  resetE2EEditorToolbarTransientState,
+  resetE2EEditorTransientState,
+} from './editorTransientStateReset';
 import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 import {
   clearLocalPresence,
@@ -134,7 +134,7 @@ async function resetTransientState(
   setInternalClipboard([]);
   clearE2EExternalClipboardPayload();
   doc.undo.clear();
-  resetCurrentEditorToolbarTransientState();
+  resetE2EEditorToolbarTransientState();
   await nextFrame();
 }
 
@@ -151,7 +151,7 @@ async function cancelTransientState(): Promise<void> {
   useTextEditMode.getState().unmount();
   useEditingStore.getState().exitEditingSilently();
   cancelCurrentLiveEditSession();
-  await resetCurrentEditorTransientState();
+  await resetE2EEditorTransientState();
   // Clear the old scenario selection before rebuilding its scene. Scene
   // pruning intentionally uses the public selection API, which captures
   // user-driven selections; leaving ids here would turn reset teardown into

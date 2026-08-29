@@ -33,7 +33,7 @@ import {
   PenMenuTrigger,
 } from '@/features/editor/ui/toolbar/triggers';
 
-function ToolbarAiChatInput() {
+function ToolbarAiChatInput({ autoFocus }: { autoFocus: boolean }) {
   const [value, setValue] = useState('');
 
   return (
@@ -41,7 +41,7 @@ function ToolbarAiChatInput() {
       id='editor-ai-prompt'
       value={value}
       onValueChange={setValue}
-      autoFocus
+      autoFocus={autoFocus}
     />
   );
 }
@@ -55,22 +55,25 @@ export function PrimaryToolbar({ forceAiOpen = false }: PrimaryToolbarProps) {
   const { activeTool, setTool } = useActiveTool();
   const { aiActive, toggleAi } = useAiMode();
   const [introOpened, setIntroOpened] = useState(forceAiOpen);
+  const [focusPromptOnMount, setFocusPromptOnMount] = useState(false);
   const aiOpen = aiActive || forceAiOpen || introOpened;
 
   const toggleAiOpen = () => {
     if (forceAiOpen) return;
     if (introOpened) {
       setIntroOpened(false);
+      setFocusPromptOnMount(false);
       if (aiActive) toggleAi();
       return;
     }
+    setFocusPromptOnMount(!aiActive);
     toggleAi();
   };
 
   return (
     <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
       <div className='flex flex-col items-stretch gap-2'>
-        {aiOpen ? <ToolbarAiChatInput /> : null}
+        {aiOpen ? <ToolbarAiChatInput autoFocus={focusPromptOnMount} /> : null}
         <div
           role='toolbar'
           aria-label='Editor tools'

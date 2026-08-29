@@ -66,7 +66,7 @@ import {
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
-import { useEditorTransientStateReset } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import {
   useEditorConversationPersistence,
   WorkspaceConversationBoundary,
@@ -262,15 +262,15 @@ function PrimaryEditorBody({
    * unrelated conversation.
    */
   const draftState = liveDraft.stateFor(activeTask?.id ?? null);
-  const [toolbarResetVersion, resetToolbar] = useReducer(
+  const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
     (version: number) => version + 1,
     0,
   );
-  useEditorTransientStateReset({
+  usePublishEditorTransientStateResetPort({
     resetDraft: liveDraft.reset,
     resetWorkspace: workSpace.reset,
     resetPanel: workSpacePanel.actions.reset,
-    resetToolbar,
+    resetToolbarTransientState,
   });
   const removeTask = (taskId: string) =>
     workSpace.removeTask(taskId, () => liveDraft.cancelOwnedBy(taskId));
