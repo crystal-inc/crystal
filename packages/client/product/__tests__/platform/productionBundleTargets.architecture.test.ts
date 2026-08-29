@@ -34,8 +34,6 @@ const expectedForbiddenMarkers = [
   'Frontier blinded evaluator',
   '__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__',
   '__FRONTIER_DEV_PROMPT_TO_DESIGN_V1__',
-  'Planning your design',
-  'Draft progress',
   'Refresh E2E editor probe',
   'Apply E2E viewport',
   'E2E pending clipboard precondition',
@@ -64,6 +62,10 @@ const expectedForbiddenMarkers = [
   'packages/render-core/src/trace/sink.rs',
   'apps/native/src-tauri/src/native_profile_trace.rs',
   'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
+] as const;
+const expectedProductFlowMarkers = [
+  'Planning your design',
+  'Draft progress',
 ] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 
@@ -99,6 +101,12 @@ describe('production bundle targets', () => {
     );
   });
 
+  it('runs the common Conversation and canvas vertical in production mode', () => {
+    expect(packageJson.scripts['test:production-conversation-flow']).toBe(
+      'NODE_ENV=production vitest run --mode production __tests__/features/live-draft/liveDraftDescriptorIntegration.test.ts',
+    );
+  });
+
   it('uses the generalized development-boundary script', () => {
     expect(existsSync(scriptPath)).toBe(true);
     expect(
@@ -120,6 +128,60 @@ describe('production bundle targets', () => {
 
   it('keeps the complete development-only marker set', () => {
     expect(boundary?.forbiddenMarkers).toEqual(expectedForbiddenMarkers);
+  });
+
+  it('requires the unified Conversation canvas surface in release bundles', () => {
+    expect(boundary?.requiredProductFlowMarkers).toEqual(
+      expectedProductFlowMarkers,
+    );
+  });
+
+  it('accepts product-flow markers distributed across emitted chunks', async () => {
+    expect(boundary?.assertEmittedJavaScriptContainsProductFlow).toBeTypeOf(
+      'function',
+    );
+    if (!boundary) return;
+
+    await withTempDirectory(async (directory) => {
+      await writeFile(
+        join(directory, 'conversation.js'),
+        `export const status = ${JSON.stringify(expectedProductFlowMarkers[0])};`,
+      );
+      await writeFile(
+        join(directory, 'canvas.mjs'),
+        `export const progress = ${JSON.stringify(expectedProductFlowMarkers[1])};`,
+      );
+
+      await expect(
+        boundary!.assertEmittedJavaScriptContainsProductFlow(
+          'fixture',
+          directory,
+        ),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  it('rejects a release bundle missing the Conversation canvas surface', async () => {
+    expect(boundary?.assertEmittedJavaScriptContainsProductFlow).toBeTypeOf(
+      'function',
+    );
+    if (!boundary) return;
+
+    await withTempDirectory(async (directory) => {
+      await writeFile(
+        join(directory, 'conversation.js'),
+        `export const status = ${JSON.stringify(expectedProductFlowMarkers[0])};`,
+      );
+
+      await expect(
+        boundary!.assertEmittedJavaScriptContainsProductFlow(
+          'fixture',
+          directory,
+        ),
+      ).rejects.toThrow(
+        `fixture production bundle is missing Conversation canvas marker: ${expectedProductFlowMarkers[1]}`,
+      );
+    });
   });
 
   it.each(

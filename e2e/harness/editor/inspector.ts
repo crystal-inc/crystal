@@ -29,7 +29,7 @@ export function sidebarScrollContainer(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
 ): Promise<Pick<ControlActivationOptions, 'scrollContainer'>> {
-  return panelScrollContainer(target, automationProfile, 'Sidebar');
+  return panelScrollContainer(target, automationProfile, 'Layer tree');
 }
 
 async function panelScrollContainer(

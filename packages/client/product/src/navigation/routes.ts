@@ -6,7 +6,7 @@ export type Route =
   | { screen: 'drafts' }
   | { screen: 'projects' }
   | { screen: 'project'; projectId: ProjectId }
-  | { screen: 'editor'; workspaceId: string }
+  | { screen: 'editor'; workspaceId: string; conversationId?: string }
   | { screen: 'bench'; sceneId: string }
   | { screen: 'spike-tiling'; sceneId: string }
   | { screen: 'spike-integration' }
@@ -44,8 +44,22 @@ const routePatterns: RoutePattern[] = [
   },
   {
     match: (path) => {
+      const match = path.match(/^\/editor\/([^/]+)\/conversations\/([^/]+)$/);
+      return match
+        ? {
+            screen: 'editor',
+            workspaceId: decodeURIComponent(match[1]!),
+            conversationId: decodeURIComponent(match[2]!),
+          }
+        : null;
+    },
+  },
+  {
+    match: (path) => {
       const match = path.match(/^\/editor\/(.+)$/);
-      return match ? { screen: 'editor', workspaceId: match[1]! } : null;
+      return match
+        ? { screen: 'editor', workspaceId: decodeURIComponent(match[1]!) }
+        : null;
     },
   },
   {
@@ -83,7 +97,9 @@ export function routeToPath(route: Route): string {
     case 'project':
       return `/projects/${route.projectId}`;
     case 'editor':
-      return `/editor/${route.workspaceId}`;
+      return route.conversationId
+        ? `/editor/${encodeURIComponent(route.workspaceId)}/conversations/${encodeURIComponent(route.conversationId)}`
+        : `/editor/${encodeURIComponent(route.workspaceId)}`;
     case 'bench':
       return `/bench/${route.sceneId}`;
     case 'spike-tiling':

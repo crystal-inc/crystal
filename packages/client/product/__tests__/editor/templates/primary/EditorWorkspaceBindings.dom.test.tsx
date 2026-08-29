@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceCatalog, WorkspacePage } from '@repo/workspace';
 import type { WorkspacePreviewService } from '@/composition';
@@ -13,6 +13,7 @@ import {
   createFakeWorkspaceCatalog,
   fakeUserId,
 } from '../../../features/workspace-catalog/_fakeCatalog';
+import { renderWithProductData } from '../../../_test-utils';
 
 /**
  * What the editor does with the two product-wide acquisitions it feeds, wired
@@ -153,7 +154,7 @@ function previewService(): WorkspacePreviewService {
 }
 
 /** Opens the editor first and lets the catalog land whenever `resolve` says. */
-function renderEditorAheadOfItsCatalog() {
+async function renderEditorAheadOfItsCatalog() {
   const fake = createFakeWorkspaceCatalog();
   let resolveCatalog!: (catalog: WorkspaceCatalog) => void;
   const catalogLanding = new Promise<WorkspaceCatalog>((resolve) => {
@@ -167,19 +168,18 @@ function renderEditorAheadOfItsCatalog() {
     },
   });
 
-  const view = render(
-    <QueryClientProvider client={queryClient}>
-      <WorkspaceCatalogProvider
-        service={{
-          ...localCatalogService,
-          createWorkspaceCatalog: () => catalogLanding,
-        }}
-      >
-        <WorkspacePreviewRuntimeProvider service={previewService()}>
-          <PrimaryLayout workspaceId={workspaceId} />
-        </WorkspacePreviewRuntimeProvider>
-      </WorkspaceCatalogProvider>
-    </QueryClientProvider>,
+  const view = await renderWithProductData(
+    <WorkspaceCatalogProvider
+      service={{
+        ...localCatalogService,
+        createWorkspaceCatalog: () => catalogLanding,
+      }}
+    >
+      <WorkspacePreviewRuntimeProvider service={previewService()}>
+        <PrimaryLayout workspaceId={workspaceId} />
+      </WorkspacePreviewRuntimeProvider>
+    </WorkspaceCatalogProvider>,
+    { queryClient },
   );
 
   return {
@@ -204,7 +204,7 @@ describe('editor workspace bindings', () => {
       doc: document.doc,
       surface: {},
     };
-    const view = renderEditorAheadOfItsCatalog();
+    const view = await renderEditorAheadOfItsCatalog();
 
     // The editor is on screen with neither acquisition — it must never wait
     // for storage that its own document does not live in.
@@ -231,7 +231,7 @@ describe('editor workspace bindings', () => {
 
   it('records no visit for a document that failed to open', async () => {
     bootstrap.current = { state: 'error', error: 'Unavailable' };
-    const view = renderEditorAheadOfItsCatalog();
+    const view = await renderEditorAheadOfItsCatalog();
 
     view.landCatalog();
 

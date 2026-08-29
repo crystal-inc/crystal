@@ -160,7 +160,6 @@ describe('profile session records', () => {
         systemsMs: 4,
         systems: [],
         geometryStages: [],
-        geometryPhases: [],
         serializeMs: 5,
         viewportMs: 6,
         chromeMs: 7,

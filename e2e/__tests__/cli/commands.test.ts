@@ -12,10 +12,10 @@ import {
 } from "../../cli/commands.ts";
 import { e2eRoot, repoRoot } from "../../config/createWdioConfig.ts";
 import {
-  packagedAppPath,
-  webAppArtifactPath,
-  MACOS_TARGET,
-} from "../../harness/core/runtime/target.ts";
+  NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_PROFILE,
+} from "../../config/nativeE2EArtifact.ts";
+import { webAppArtifactPath } from "../../harness/core/runtime/target.ts";
 import { parseE2ECliOptions } from "../../cli/options.ts";
 
 const NPM_EXEC_PATH = "/tools/corepack/pnpm.cjs";
@@ -154,12 +154,7 @@ test("orchestration metadata retains every ordered non-empty profile partition",
       },
       {
         profileId: "macos-mac2",
-        command: expectedRunner(
-          "macos-mac2",
-          "macos.ts",
-          [],
-          "owned",
-        ),
+        command: expectedRunner("macos-mac2", "macos.ts", [], "owned"),
       },
     ],
   );
@@ -270,8 +265,8 @@ test("artifact validation requires the reusable web artifact to be a regular fil
   );
 });
 
-test("artifact validation requires the canonical debug macOS app to be a directory bundle", () => {
-  const path = packagedAppPath(MACOS_TARGET, { mode: "debug" });
+test("artifact validation requires the worktree E2E app to be a directory bundle", () => {
+  const path = NATIVE_E2E_APP_BUNDLE_PATH;
 
   assert.throws(
     () =>
@@ -292,6 +287,8 @@ test("artifact validation requires the canonical debug macOS app to be a directo
         assert.equal(candidate, path);
         return artifactStat("directory");
       },
+      readFile: () =>
+        `<plist><dict><key>CFBundleIdentifier</key><string>${NATIVE_E2E_PROFILE.identifier}</string></dict></plist>`,
     }),
     path,
   );
@@ -300,12 +297,7 @@ test("artifact validation requires the canonical debug macOS app to be a directo
 test("artifact validation gives exact actionable errors for both missing path forms", () => {
   for (const [target, code, path, build] of [
     ["web", "ENOENT", webAppArtifactPath(), "pnpm e2e:build:web"],
-    [
-      "macos",
-      "ENOTDIR",
-      packagedAppPath(MACOS_TARGET, { mode: "debug" }),
-      "pnpm e2e:build:macos",
-    ],
+    ["macos", "ENOTDIR", NATIVE_E2E_APP_BUNDLE_PATH, "pnpm e2e:build:macos"],
   ] as const) {
     assert.throws(
       () =>

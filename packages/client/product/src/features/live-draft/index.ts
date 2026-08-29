@@ -1,10 +1,18 @@
 export {
   applyDraftCandidate,
+  applyPreparedDraftCandidate,
   prepareDraftCandidate,
   type DraftCandidatePayloadV1,
-  type DraftFontSourceV1,
   type PreparedDraftCandidateV1,
 } from './applyDraftCandidate';
+export {
+  CandidateResourcePreparationError,
+  createCandidateResourcePreparer,
+  type CandidateResidentResourceV1,
+  type CandidateResourcePreparerV1,
+  type CandidateResourceSourceV1,
+  type PreparedCandidateResourcesV1,
+} from './candidateResourcePreparer';
 export { LiveDraftStatus } from './LiveDraftStatus';
 export { liveDraftDependencies } from './liveDraftDependencies';
 export { createDraftGateway } from './draftGateway';
@@ -14,6 +22,7 @@ export {
   type DraftSlotSpecV1,
 } from './draftSlots';
 export {
+  type CandidateReadyV1,
   type CandidateRevisionV1,
   type DraftGatewayV1,
   type DraftTransportV1,
@@ -35,8 +44,17 @@ export {
   type LiveDraftDependenciesV1,
   type LiveDraftProjectedRevisionV1,
   type LiveDraftRunV1,
+  type LiveDraftSchedulingStateV1,
   type LiveDraftStateV1,
 } from './liveDraftRun';
+export { type LiveDraftMetricsSnapshotV1 } from './liveDraftMetrics';
+export {
+  createDraftRunIngress,
+  DraftRunIngressError,
+  reduceDraftTimeline,
+  type DraftRunEventV1,
+  type DraftTimelineItemV1,
+} from './draftRunTimeline';
 export { resolveDraftPage } from './resolveDraftPage';
 export { slotColumnPlacement } from './slotPlacement';
 export { useLiveDraft } from './useLiveDraft';

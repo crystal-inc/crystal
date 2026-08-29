@@ -1,5 +1,5 @@
 import type { ComponentPropsWithoutRef } from 'react';
-import { ArrowLeft, ArrowRight, PanelLeft } from '@repo/ui-kit/icons';
+import { ArrowRight, PanelLeft } from '@repo/ui-kit/icons';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useAppShellContext } from '../context/AppShellContext';
 import {
@@ -8,6 +8,7 @@ import {
   TRAFFIC_LIGHT_RESERVE,
 } from '../metrics';
 import { TitlebarButton } from './TitlebarButton';
+import { BackButton } from './BackButton';
 
 type TitlebarControlsProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'>;
 
@@ -43,9 +44,7 @@ export function TitlebarControls({
       >
         <PanelLeft aria-hidden='true' size={16} strokeWidth={1.5} />
       </TitlebarButton>
-      <TitlebarButton label='Back' onClick={back}>
-        <ArrowLeft aria-hidden='true' size={16} strokeWidth={1.5} />
-      </TitlebarButton>
+      <BackButton onClick={back} />
       <TitlebarButton label='Forward' onClick={forward}>
         <ArrowRight aria-hidden='true' size={16} strokeWidth={1.5} />
       </TitlebarButton>

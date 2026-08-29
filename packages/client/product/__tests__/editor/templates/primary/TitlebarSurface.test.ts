@@ -54,4 +54,20 @@ describe('titlebar surface layers', () => {
       'linear-gradient(to bottom, var(--app-surface-bg) 32px, transparent)',
     );
   });
+
+  it('translates frame-local tab geometry into the full titlebar coordinate space', () => {
+    const style = titlebarSurfaceLayers(EXTENSION, 416);
+    const positions = String(style.backgroundPosition).split(', ');
+    const sizes = String(style.backgroundSize).split(', ');
+
+    expect(positions).toEqual([
+      '606px 32px',
+      '734px 32px',
+      '0 0',
+      '744px 0',
+      '606px 0',
+    ]);
+    expect(sizes[2]).toBe('606px 100%');
+    expect(sizes[4]).toBe('138px 100%');
+  });
 });

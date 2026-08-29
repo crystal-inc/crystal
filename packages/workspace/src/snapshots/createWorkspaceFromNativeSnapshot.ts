@@ -4,6 +4,7 @@ import {
   decodeNativeSceneResourceBundle,
   decodeNativeSceneSnapshot,
   parseNativeSceneSnapshot,
+  type CandidateResourceManifestV1,
   type NativeSceneResourceBundleV2,
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
@@ -16,6 +17,10 @@ import {
   type Token,
 } from '@repo/engine/tokens';
 import { identityKeyedTokenSet } from './tokenSetResourceShape';
+import {
+  isPreparedCandidateResourceBundle,
+  type PreparedCandidateResourceBundleV1,
+} from '../operations/candidate/preparedCandidateResourceStore';
 
 export interface NativeSnapshotWorkspace {
   readonly workspace: WorkspaceDoc;
@@ -32,12 +37,37 @@ export async function createWorkspaceFromNativeSnapshot(
   snapshotInput: unknown,
   resourcesInput: unknown,
 ): Promise<NativeSnapshotWorkspace> {
+  return createWorkspaceFromValidatedSnapshot(
+    snapshotInput,
+    decodeNativeSceneResourceBundle(resourcesInput),
+    null,
+  );
+}
+
+/** Hydrate a descriptor-backed candidate through its opaque resident-body sidecar. */
+export async function createWorkspaceFromPreparedCandidateSnapshot(
+  snapshotInput: unknown,
+  resources: PreparedCandidateResourceBundleV1,
+): Promise<NativeSnapshotWorkspace> {
+  if (!isPreparedCandidateResourceBundle(resources)) {
+    throw new Error('Prepared candidate resources are not trusted');
+  }
+  return createWorkspaceFromValidatedSnapshot(
+    snapshotInput,
+    resources.manifest,
+    resources,
+  );
+}
+
+async function createWorkspaceFromValidatedSnapshot(
+  snapshotInput: unknown,
+  resources: NativeSceneResourceBundleV2 | CandidateResourceManifestV1,
+  prepared: PreparedCandidateResourceBundleV1 | null,
+): Promise<NativeSnapshotWorkspace> {
   const snapshot: NativeSceneSnapshotV4 =
     parseNativeSceneSnapshot(snapshotInput);
   const decodedGraph = decodeNativeSceneSnapshot(snapshot);
-  let resources: NativeSceneResourceBundleV2;
   try {
-    resources = decodeNativeSceneResourceBundle(resourcesInput);
     validateNativeSnapshotResourceClosure(decodedGraph, resources);
   } catch (cause) {
     decodedGraph.destroy();
@@ -65,17 +95,26 @@ export async function createWorkspaceFromNativeSnapshot(
         page.sceneGraph.addNode(node, node.parentId);
       }
 
-      for (const font of resources.fonts) {
+      if (prepared !== null) {
+        workspace.installPreparedCandidateResources(prepared);
+      }
+      for (const font of prepared === null ? resources.fonts : []) {
+        const bytes = Uint8Array.from(
+          (font as NativeSceneResourceBundleV2['fonts'][number]).bytes,
+        );
         workspace.addFont({
           id: font.id,
           family: font.family,
           weight: font.weight,
           italic: font.style === 'italic',
-          bytes: Uint8Array.from(font.bytes),
+          bytes,
         });
       }
-      for (const image of resources.images) {
-        workspace.addImage(image.id, Uint8Array.from(image.bytes));
+      for (const image of prepared === null ? resources.images : []) {
+        const bytes = Uint8Array.from(
+          (image as NativeSceneResourceBundleV2['images'][number]).bytes,
+        );
+        workspace.addImage(image.id, bytes);
       }
       // The bundle validator guarantees a status per Set, so a missing one is
       // a broken invariant rather than a default to fall back on. It is the
@@ -181,20 +220,15 @@ interface PmNodeJson {
 
 export function validateNativeSnapshotResourceClosure(
   graph: SceneGraph,
-  resources: NativeSceneResourceBundleV2,
+  resources: NativeSceneResourceBundleV2 | CandidateResourceManifestV1,
 ): void {
   const imageIds = new Set(resources.images.map(({ id }) => id));
   const tokenPaths = new Set(
     resources.tokenSets.flatMap(({ tokens }) => Object.keys(tokens)),
   );
-  const modesById = new Map(
-    resources.themes.map((mode) => [mode.id, mode]),
-  );
+  const modesById = new Map(resources.themes.map((mode) => [mode.id, mode]));
   const collectionsById = new Map(
-    resources.themeGroups.map((collection) => [
-      collection.id,
-      collection,
-    ]),
+    resources.themeGroups.map((collection) => [collection.id, collection]),
   );
 
   const requireImage = (id: string, nodeId: string): void => {
@@ -207,17 +241,13 @@ export function validateNativeSnapshotResourceClosure(
       throw new Error(`Node "${nodeId}" references missing Token "${path}"`);
     }
   };
-  const collectTextTokenRefs = (
-    value: PmNodeJson,
-    out: Set<string>,
-  ): void => {
+  const collectTextTokenRefs = (value: PmNodeJson, out: Set<string>): void => {
     for (const mark of value.marks ?? []) {
       const reference = mark.attrs?.tokenRef;
       if (typeof reference === 'string' && reference.length > 0)
         out.add(reference);
     }
-    for (const child of value.content ?? [])
-      collectTextTokenRefs(child, out);
+    for (const child of value.content ?? []) collectTextTokenRefs(child, out);
   };
 
   for (const node of graph.getAllNodes().values()) {

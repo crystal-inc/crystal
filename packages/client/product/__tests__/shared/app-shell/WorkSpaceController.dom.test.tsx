@@ -10,6 +10,7 @@ import {
   editorPanelPersistence,
   EDITOR_STORAGE_KEYS,
 } from '@/features/editor/core/storage/editorStorage';
+import { renderWithDoc } from '../../_test-utils';
 
 // The real editor adapter, not a stub: the point of the persistence assertion
 // below is to pin the production key format the editor template will supply.
@@ -18,8 +19,8 @@ const persistence = editorPanelPersistence({
   collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
 });
 
-function Harness() {
-  const panel = useAppShellWorkSpaceController({ persistence });
+function Harness({ openInitially = false }: { openInitially?: boolean }) {
+  const panel = useAppShellWorkSpaceController({ persistence, openInitially });
   return (
     <>
       <span data-width={panel.state.size}>{String(panel.state.collapsed)}</span>
@@ -31,6 +32,9 @@ function Harness() {
         onClick={() => panel.actions.resize(WORK_SPACE_MAX_WIDTH + 500)}
       >
         Overgrow
+      </button>
+      <button type='button' onClick={panel.actions.reset}>
+        Reset
       </button>
     </>
   );
@@ -63,6 +67,14 @@ describe('useAppShellWorkSpaceController', () => {
     );
   });
 
+  it('starts open for a route-selected conversation despite collapsed persistence', async () => {
+    localStorage.setItem('editor:panel:workSpace:collapsed', 'true');
+
+    await renderWithDoc(<Harness openInitially />);
+
+    expect(screen.getByText('false')).toBeTruthy();
+  });
+
   it('clamps a resize to the maximum width', async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -72,5 +84,23 @@ describe('useAppShellWorkSpaceController', () => {
     expect(screen.getByText('true').getAttribute('data-width')).toBe(
       String(WORK_SPACE_MAX_WIDTH),
     );
+  });
+
+  it('restores the mounted panel to its closed default-width baseline', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    await user.click(screen.getByRole('button', { name: 'Toggle' }));
+    await user.click(screen.getByRole('button', { name: 'Overgrow' }));
+    await user.click(screen.getByRole('button', { name: 'Reset' }));
+
+    const readout = screen.getByText('true');
+    expect(readout.getAttribute('data-width')).toBe(
+      String(WORK_SPACE_DEFAULT_WIDTH),
+    );
+    expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBe(
+      'true',
+    );
+    expect(localStorage.getItem('editor:panel:workSpace:width')).toBe('420');
   });
 });

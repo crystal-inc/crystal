@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
 import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
 import {
   WorkspaceDoc,
@@ -32,6 +34,73 @@ function insertRoot(id: string, x: number) {
 }
 
 describe('atomicWithBinaryResources', () => {
+  it('keeps non-empty binary bodies out of the development deep-freeze walk', () => {
+    const replay = (statement: string) =>
+      spawnSync(process.execPath, ['--input-type=module', '-e', statement], {
+        cwd: process.cwd(),
+        env: { ...process.env, NODE_ENV: 'development' },
+        encoding: 'utf8',
+      });
+    const nested = replay(
+      "import * as Y from 'yjs'; const doc=new Y.Doc(); doc.getMap('root').set('font',{bytes:new Uint8Array([1,2,3])});",
+    );
+    const direct = replay(
+      "import * as Y from 'yjs'; const doc=new Y.Doc(); doc.getMap('root').set('font',new Uint8Array([1,2,3])); Y.encodeStateAsUpdate(doc);",
+    );
+
+    expect(nested.status).toBe(1);
+    expect(nested.stderr).toContain(
+      'Cannot freeze array buffer views with elements',
+    );
+    expect(direct.status).toBe(0);
+  });
+
+  it('persists font bodies as direct Yjs binary values outside metadata', async () => {
+    const doc = await WorkspaceDoc.createEphemeral({
+      workspaceId: `font-body-layout-${crypto.randomUUID()}`,
+    });
+    try {
+      const bytes = new Uint8Array([0, 1, 0, 0, 31]);
+      doc.addFont({
+        id: 'inter-400-normal',
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        bytes,
+      });
+      doc.addFont({
+        id: 'inter-700-normal',
+        family: 'Inter',
+        weight: 700,
+        italic: false,
+        bytes,
+      });
+
+      const bodies = doc.ydoc.getMap<Uint8Array>('fontBodies');
+      const fonts = doc.ydoc.getMap<{ bodyKey: string; bytes?: Uint8Array }>(
+        'fonts',
+      );
+      expect(bodies.size).toBe(2);
+      expect(
+        new Set([...fonts.values()].map(({ bodyKey }) => bodyKey)).size,
+      ).toBe(2);
+      expect(
+        [...fonts.values()].every(({ bytes }) => bytes === undefined),
+      ).toBe(true);
+      expect(() => Y.encodeStateAsUpdate(doc.ydoc)).not.toThrow();
+      const reopened = await WorkspaceDoc.createEphemeralFromSnapshot(
+        doc.captureSnapshot(),
+      );
+      try {
+        expect(reopened.getFonts()).toEqual(doc.getFonts());
+        expect(reopened.ydoc.getMap<Uint8Array>('fontBodies').size).toBe(2);
+      } finally {
+        await reopened.destroy();
+      }
+    } finally {
+      await doc.destroy();
+    }
+  });
   it('refuses direct staging outside an active atomic before writing resources', async () => {
     const doc = await WorkspaceDoc.createEphemeral({
       workspaceId: `binary-resource-unowned-${crypto.randomUUID()}`,

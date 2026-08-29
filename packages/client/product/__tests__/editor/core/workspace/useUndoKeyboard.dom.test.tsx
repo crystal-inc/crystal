@@ -47,6 +47,7 @@ describe('useUndoKeyboard', () => {
         id: 'settling-engine',
         beginReset: vi.fn(() => settlement.promise),
         endReset: vi.fn(),
+        resync: vi.fn(),
         settleApplied: vi.fn(async () => true),
       };
       publishCurrentCanvasEngine(engine);

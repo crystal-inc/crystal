@@ -25,6 +25,7 @@ function Harness({ startOpen = true }: { startOpen?: boolean }) {
   const workSpace = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
+    availableModels: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
   });
 
   return (

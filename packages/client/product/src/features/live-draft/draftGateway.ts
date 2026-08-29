@@ -1,16 +1,19 @@
 import { createORPCClient } from '@orpc/client';
 import type { ContractRouterClient } from '@orpc/contract';
+import {
+  FrontierDraftProjectionEventSchema,
+  FrontierDraftRunEventEnvelopeSchema,
+} from '@repo/api-contracts';
 import type { z } from 'zod';
 import { rpcLink } from '@/shared/api/rpcLink';
 import {
-  DraftViewEventSchema,
   liveDraftContract,
   type DraftGatewayV1,
   type DraftTransportV1,
   type DraftViewEventV1,
 } from './contract';
 
-const FAILED: DraftViewEventV1 = Object.freeze({ kind: 'failed' });
+const FAILED: DraftViewEventV1 = { kind: 'failed' };
 
 /**
  * Did this event fail to parse because its `kind` is one we do not have, rather than because a kind
@@ -33,55 +36,119 @@ function unknownEventKind(error: z.ZodError): boolean {
  * unknown-key policy, which would drop them just as effectively and just as invisibly.
  */
 function toDraftViewEvent(
-  parsed: z.infer<typeof DraftViewEventSchema>,
+  parsed: z.infer<typeof FrontierDraftProjectionEventSchema>,
 ): DraftViewEventV1 {
+  const identity = {
+    runId: parsed.runId,
+    seq: parsed.seq,
+    itemId: parsed.itemId,
+  };
   switch (parsed.kind) {
     case 'planned':
       return {
+        ...identity,
         kind: 'planned',
+        provenance: 'host',
         sections: parsed.sections.map((section) => ({
           id: section.id,
           intent: section.intent,
         })),
       };
     case 'section-complete':
-      return { kind: 'section-complete', sectionId: parsed.sectionId };
+      return {
+        ...identity,
+        kind: 'section-complete',
+        provenance: 'host',
+        sectionId: parsed.sectionId,
+      };
+    case 'model-message':
+      return {
+        ...identity,
+        kind: 'model-message',
+        contentKind: parsed.contentKind,
+        provenance: 'model',
+        messageId: parsed.messageId,
+        phase: parsed.phase,
+        text: parsed.text,
+        ...(parsed.sectionId === undefined
+          ? {}
+          : { sectionId: parsed.sectionId }),
+        ...(parsed.attemptId === undefined
+          ? {}
+          : { attemptId: parsed.attemptId }),
+      };
+    case 'activity':
+      return {
+        ...identity,
+        kind: 'activity',
+        provenance: 'host',
+        activityId: parsed.activityId,
+        phase: parsed.phase,
+        label: parsed.label,
+        ...(parsed.sectionId === undefined
+          ? {}
+          : { sectionId: parsed.sectionId }),
+        ...(parsed.attemptId === undefined
+          ? {}
+          : { attemptId: parsed.attemptId }),
+      };
+    case 'model-output-ended':
+      return {
+        ...identity,
+        kind: 'model-output-ended',
+        provenance: 'host',
+      };
     case 'candidate-revision':
       return {
+        ...identity,
         kind: 'candidate-revision',
-        runId: parsed.runId,
+        provenance: 'model',
         candidateId: parsed.candidateId,
         revision: parsed.revision,
         baseRevision: parsed.baseRevision,
         sourceHash: parsed.sourceHash,
+        revisionDigest: parsed.revisionDigest,
+        plannedSectionCount: parsed.plannedSectionCount,
+        sectionPreviews: parsed.sectionPreviews.map((preview) => ({
+          ...preview,
+        })),
         rootIds: parsed.rootIds,
         operations: parsed.operations,
         snapshot: parsed.snapshot,
         resources: parsed.resources,
         diagnostics: parsed.diagnostics,
       };
-    case 'candidate':
+    case 'candidate-ready':
       return {
-        kind: 'candidate',
+        ...identity,
+        kind: 'candidate-ready',
+        provenance: 'host',
         candidateId: parsed.candidateId,
-        rootIds: parsed.rootIds,
-        operations: parsed.operations,
-        snapshot: parsed.snapshot,
-        resources: parsed.resources,
+        revision: parsed.revision,
+        revisionDigest: parsed.revisionDigest,
       };
     case 'failed':
-      return FAILED;
+    case 'cancelled':
+      return { ...identity, kind: parsed.kind, provenance: 'host' };
+    case 'partial':
+      return {
+        ...identity,
+        kind: 'partial',
+        provenance: 'host',
+        droppedSectionIds: parsed.droppedSectionIds,
+      };
   }
 }
 
 async function* streamDraft(
   transport: DraftTransportV1,
   prompt: string,
+  model: string,
   signal: AbortSignal,
 ): AsyncGenerator<DraftViewEventV1> {
   let iterator: AsyncIterator<unknown>;
   try {
-    const stream = await transport.generate(prompt, signal);
+    const stream = await transport.generate(prompt, model, signal);
     iterator = stream[Symbol.asyncIterator]();
   } catch (error) {
     // The abort case comes FIRST, because it is the likeliest one here: oRPC awaits the fetch before
@@ -103,7 +170,7 @@ async function* streamDraft(
     while (!signal.aborted) {
       const next = await iterator.next();
       if (next.done === true) return;
-      const parsed = DraftViewEventSchema.safeParse(next.value);
+      const parsed = FrontierDraftProjectionEventSchema.safeParse(next.value);
       if (!parsed.success) {
         // Two different facts, and zod tells them apart for free. A kind this client has never heard
         // of is an ADDITIVE server change: client and server ship independently — the server lives in
@@ -113,11 +180,18 @@ async function* streamDraft(
         // Anything else is a kind we DO know whose shape has moved, and that must never go silent:
         // continuing would leave the surface waiting for a candidate it would no longer recognise if
         // it arrived.
-        if (unknownEventKind(parsed.error)) continue;
-        // The `ZodError` is the ONLY description of what moved. `contract.ts` is a hand-maintained
-        // second opinion about the server's wire format, so this branch is exactly how that
-        // duplication is meant to be discovered — dropping the error would make it break silently
-        // instead of merely at runtime.
+        if (unknownEventKind(parsed.error)) {
+          const envelope = FrontierDraftRunEventEnvelopeSchema.safeParse(
+            next.value,
+          );
+          if (envelope.success) {
+            yield { ...envelope.data, kind: 'unsupported' };
+          }
+          continue;
+        }
+        // The `ZodError` is the ONLY description of which field violated the shared projection
+        // contract. Dropping it would turn a precise protocol failure into an unexplained draft
+        // failure.
         console.warn(
           'Live draft received a known event whose shape it no longer recognises',
           parsed.error,
@@ -153,11 +227,12 @@ async function* streamDraft(
 
 type LiveDraftClient = ContractRouterClient<typeof liveDraftContract>;
 
-function createRpcDraftTransport(): DraftTransportV1 {
-  const client: LiveDraftClient = createORPCClient(rpcLink);
+export function createRpcDraftTransport(
+  client: LiveDraftClient = createORPCClient(rpcLink),
+): DraftTransportV1 {
   return {
-    generate: (prompt, signal) =>
-      client.frontierDraft.generate({ prompt }, { signal }),
+    generate: (prompt, model, signal) =>
+      client.frontierDraft.generate({ prompt, model }, { signal }),
   };
 }
 
@@ -165,6 +240,7 @@ export function createDraftGateway(
   transport: DraftTransportV1 = createRpcDraftTransport(),
 ): DraftGatewayV1 {
   return {
-    generate: (prompt, signal) => streamDraft(transport, prompt, signal),
+    generate: (prompt, model, signal) =>
+      streamDraft(transport, prompt, model, signal),
   };
 }

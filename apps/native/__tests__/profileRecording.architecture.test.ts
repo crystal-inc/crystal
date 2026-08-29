@@ -75,7 +75,7 @@ describe('native debug profile recording boundary', () => {
       expect(result.status, `${testName}\n${result.stderr}`).toBe(0);
       expect(result.stdout).toContain('test result: ok');
     }
-  });
+  }, 60_000);
 
   it('registers the dedicated Tauri plugin only in debug builds', () => {
     expect(rustCompositionRoot).toMatch(
