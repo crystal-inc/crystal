@@ -5,13 +5,15 @@ import {
   type AutomationProfileId,
 } from "../harness/core/runtime/automationProfile.ts";
 import {
-  type ArtifactValidationOptions,
   MACOS_TARGET,
-  requirePackagedApp,
   requireWebAppArtifact,
   WEB_TARGET,
 } from "../harness/core/runtime/target.ts";
 import { e2eRoot, repoRoot } from "../config/createWdioConfig.ts";
+import {
+  assertPackagedNativeBundle,
+  type NativeE2EArtifactValidationOptions,
+} from "../config/nativeE2EArtifact.ts";
 import { createTargetExecutionPlan } from "../config/executionPlan.ts";
 import {
   isSpecProfileEligible,
@@ -57,7 +59,7 @@ export interface CommandPlanRuntime {
   readonly execPath?: string;
 }
 
-export type E2EArtifactValidationOptions = ArtifactValidationOptions;
+export type E2EArtifactValidationOptions = NativeE2EArtifactValidationOptions;
 
 const RUNNER_CONFIG = {
   "web-chromium": "config/targets/web.ts",
@@ -94,10 +96,7 @@ export function requireE2EArtifact(
   if (target === "web") {
     return requireWebAppArtifact(options);
   }
-  return requirePackagedApp(MACOS_TARGET, {
-    mode: "debug",
-    ...options,
-  });
+  return assertPackagedNativeBundle(options);
 }
 
 function runnerFilterArgs(options: E2ECliOptions): readonly string[] {

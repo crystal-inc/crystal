@@ -40,8 +40,9 @@ current Git worktree. The checked-in `com.crystal.design` identity remains the
 release identity; each dev worktree receives
 `com.crystal.design.dev.w<digest>` so its IndexedDB, localStorage, and Tauri
 application data cannot overlap another worktree or the normal Crystal profile.
-Native E2E builds reuse that worktree profile, while their WebView remains
-incognito. Use this command instead of invoking `cargo tauri dev` directly.
+Native E2E builds reuse that exact worktree profile, while their WebView remains
+incognito. The single `native` lifecycle script selects `dev`, `e2e`, or
+`release`; use the package commands instead of invoking Cargo/Tauri directly.
 
 Endpoint commands:
 
@@ -49,6 +50,8 @@ Endpoint commands:
 pnpm --filter native dev:macos
 pnpm --filter native dev:ios
 pnpm --filter native dev:native
+pnpm --filter native build:e2e:native
+pnpm --filter native build:native
 pnpm --filter native dev:ios:tauri
 pnpm --filter native build:macos
 pnpm --filter native build:ios
@@ -57,3 +60,11 @@ pnpm --filter native test:ios
 pnpm --filter native check-types:macos
 pnpm --filter native check-types:ios
 ```
+
+The E2E variant is a release-profile Tauri build with explicit test-only
+features and permissions. The release variant uses the canonical product
+identity and contains none of that instrumentation. The lifecycle copies the
+finished bundles outside the worktree before signing them, under
+`$TMPDIR/crystal-release-app-bundles/<digest>/Crystal.app` for release and
+`$TMPDIR/crystal-e2e-app-bundles/<digest>/Crystal.app` for E2E. This keeps macOS
+file-provider metadata from invalidating a signature after the build finishes.

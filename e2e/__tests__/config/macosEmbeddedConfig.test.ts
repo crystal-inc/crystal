@@ -7,7 +7,7 @@ import test from "node:test";
 
 import { repoRoot } from "../../config/createWdioConfig.ts";
 import { config } from "../../config/targets/macosEmbedded.ts";
-import { NATIVE_E2E_APP_BUNDLE_PATH } from "../../config/nativeAppBundle.ts";
+import { NATIVE_E2E_APP_BUNDLE_PATH } from "../../config/nativeE2EArtifact.ts";
 import { createTargetExecutionPlan } from "../../config/executionPlan.ts";
 import {
   e2eSpec,
@@ -15,9 +15,7 @@ import {
   resolveSpecSelection,
 } from "../../config/suites.ts";
 import { MACOS_EMBEDDED_PROFILE } from "../../harness/core/runtime/automationProfile.ts";
-import {
-  MACOS_TARGET,
-} from "../../harness/core/runtime/target.ts";
+import { MACOS_TARGET } from "../../harness/core/runtime/target.ts";
 
 const EMBEDDED_EDITOR_SPECS = [
   "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts",
@@ -194,7 +192,7 @@ test("macOS embedded activates the same packaged app used by Tauri", () => {
   });
 });
 
-test("macOS embedded execution points Tauri at the packaged debug app", () => {
+test("macOS embedded execution points Tauri at the release-derived worktree app", () => {
   assert.deepEqual(config.capabilities, [
     {
       browserName: "tauri",
