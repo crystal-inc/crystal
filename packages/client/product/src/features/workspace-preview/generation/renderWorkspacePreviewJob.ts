@@ -1,9 +1,12 @@
 import type { ViewportState } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import { cssToRgb24 } from '@repo/paint';
-import type { ExportChannel } from '@repo/renderer';
+import type {
+  ExportChannel,
+  RenderCoreHost,
+  RenderCoreExportExports,
+} from '@repo/renderer';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
-import type { LoadedRenderCore } from '@/features/editor/core/render-core/loadRenderCore';
 import {
   WorkspaceDoc,
   type WorkspaceDocumentSnapshot,
@@ -24,15 +27,15 @@ export type PreviewSerializer = Pick<
   | 'resolveFontId'
   | 'serializeBulk'
 >;
-export type PreviewHost = Pick<
-  LoadedRenderCore,
-  | 'applyDeltas'
-  | 'isContextLost'
-  | 'registerAsset'
-  | 'registerFont'
-  | 'rasterExport'
-  | 'teardown'
->;
+/** The narrow WASM surface an offscreen workspace-preview bake actually owns. */
+export interface PreviewHost {
+  applyDeltas: RenderCoreHost['applyDeltas'];
+  isContextLost: RenderCoreHost['isContextLost'];
+  registerAsset: RenderCoreHost['registerAsset'];
+  registerFont: RenderCoreHost['registerFont'];
+  rasterExport: RenderCoreExportExports;
+  teardown: RenderCoreHost['teardown'];
+}
 
 export interface RenderWorkspacePreviewJobDependencies {
   createEphemeralFromSnapshot(
