@@ -2,6 +2,18 @@ import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
 import { devTrace, devTraceObjectId } from '@repo/shared';
+import {
+  cancelInputLatency,
+  observeInputLatencyPointer,
+  reserveInputLatency,
+  type InputLatencyEventReservation,
+} from '../render-core/latency/activeInputLatencyProbe';
+import {
+  drainInteractionOps,
+  isInteractionCostRecording,
+  recordInteractionEventCost,
+} from './interactionCost';
+import type { InputGesture } from '../render-core/latency/inputLatency';
 
 export interface EscapeContext {
   pointerEvent: PointerEvent;
@@ -35,6 +47,17 @@ export interface InputHandler extends EnginePlugin {
   ): void | Promise<void>;
   isInteractionActive(): boolean;
   isEscapeActive(): boolean;
+  /**
+   * Which of the measured gestures this handler is performing RIGHT NOW, for
+   * input→paint latency. `null` (or absent) means this handler's input is not
+   * measured — an unclassified sample would land in whichever bucket happened
+   * to be nearest, which is worse than a gap.
+   *
+   * Asked per event, because one handler performs more than one: a click on a
+   * node is `selection` and the drag that follows it is `drag`, from the same
+   * object. Adding a gesture to a handler is this one method.
+   */
+  latencyGesture?(event: PointerEvent): InputGesture | null;
 }
 
 export type InteractionCancelReason =
@@ -45,6 +68,17 @@ export type InteractionCancelReason =
   | 'context-changed'
   | 'reset'
   | 'destroy';
+
+interface InteractionDispatchResult {
+  readonly handled: boolean;
+  readonly task?: Promise<void>;
+}
+
+interface OwnedInputLatencyReservation {
+  readonly reservation: InputLatencyEventReservation;
+  readonly pageId: ReturnType<SharedEngineContext['state']['getActivePageId']>;
+  readonly graph: ReturnType<SharedEngineContext['state']['getGraph']>;
+}
 
 export abstract class BaseInputHandler implements InputHandler {
   abstract readonly name: string;
@@ -108,6 +142,8 @@ export class InteractionLayer extends EngineLayer {
   private unsubscribeState: (() => void) | null = null;
   private unsubscribeKeyboard: (() => void) | null = null;
   private escapeTaskPending = false;
+  private readonly pendingLatencyReservations =
+    new Set<OwnedInputLatencyReservation>();
   private readonly handleWindowBlur = (): void => {
     this.cancelActive('window-blur');
   };
@@ -182,6 +218,68 @@ export class InteractionLayer extends EngineLayer {
   route(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (!this.context?.interactionTasks.canStart()) return;
     this.reconcileContext();
+    // Classify BEFORE dispatching. A pointer-up ENDS its gesture, so asking the
+    // handler afterwards asks about a gesture that no longer exists — the
+    // release of a drag would report itself as a selection.
+    const activeBefore = this.activeHandler;
+    const gestureBefore = activeBefore?.latencyGesture?.(event) ?? null;
+    let latencyReservation =
+      gestureBefore === null
+        ? null
+        : this.reserveLatency(gestureBefore, event, canvas);
+    // One clock read per event, and only while a profiler asked for it. The
+    // counters inside the dispatched work are what answer "why", so this
+    // bracket is the cheap half of the measurement.
+    const measuring = isInteractionCostRecording();
+    const started = measuring ? performance.now() : 0;
+    let dispatched: InteractionDispatchResult;
+    try {
+      dispatched = this.dispatch(event, canvas, (handler) => {
+        if (latencyReservation !== null) return;
+        const gesture = handler.latencyGesture?.(event) ?? null;
+        if (gesture !== null) {
+          latencyReservation = this.reserveLatency(gesture, event, canvas);
+        }
+      });
+    } catch (error) {
+      if (latencyReservation !== null) {
+        this.cancelLatencyReservation(latencyReservation);
+      }
+      throw error;
+    }
+    if (measuring) {
+      recordInteractionEventCost({
+        type: event.type,
+        handler: (this.activeHandler ?? activeBefore)?.name ?? null,
+        routeMs: performance.now() - started,
+        ops: drainInteractionOps(),
+      });
+    }
+    if (latencyReservation === null) {
+      observeInputLatencyPointer(event, canvas);
+      return;
+    }
+    const reservation = latencyReservation;
+    if (!dispatched.handled) {
+      this.cancelLatencyReservation(reservation);
+      return;
+    }
+    const task = dispatched.task;
+    if (task === undefined) {
+      this.bindLatencyReservation(reservation);
+      return;
+    }
+    void task.then(
+      () => this.bindLatencyReservation(reservation),
+      () => this.cancelLatencyReservation(reservation),
+    );
+  }
+
+  private dispatch(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+    beforeHandle: (handler: InputHandler) => void,
+  ): InteractionDispatchResult {
     if (event.type === 'pointerdown') {
       devTrace('interaction.pointer-down', () => ({
         pointerId: event.pointerId,
@@ -197,7 +295,7 @@ export class InteractionLayer extends EngineLayer {
           pointerId: event.pointerId,
           activePointerId: this.activePointerId,
         }));
-        return;
+        return { handled: false };
       }
       const activeHandler = this.activeHandler;
       if (activeHandler?.isInteractionActive()) {
@@ -208,8 +306,8 @@ export class InteractionLayer extends EngineLayer {
           pointerId: event.pointerId,
           handler: activeHandler.name,
         }));
-        this.track(activeHandler.onPointerDown(event, canvas));
-        return;
+        beforeHandle(activeHandler);
+        return this.handled(this.track(activeHandler.onPointerDown(event, canvas)));
       }
       for (const plugin of this.plugins) {
         const handler = plugin as InputHandler;
@@ -230,30 +328,37 @@ export class InteractionLayer extends EngineLayer {
             pageId: this.activePageId,
             graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
           }));
-          this.track(handler.onPointerDown(event, canvas));
-          return;
+          beforeHandle(handler);
+          return this.handled(this.track(handler.onPointerDown(event, canvas)));
         }
       }
       devTrace('interaction.no-handler', () => ({
         pointerId: event.pointerId,
         mode: this.mode,
       }));
+      return { handled: false };
     } else if (event.type === 'pointermove') {
       if (
         this.activePointerId !== null &&
         event.pointerId !== this.activePointerId
       )
-        return;
+        return { handled: false };
       if (this.activeHandler) {
         this.activeEvent = event;
-        this.track(this.activeHandler.onPointerMove(event, canvas));
+        beforeHandle(this.activeHandler);
+        return this.handled(
+          this.track(this.activeHandler.onPointerMove(event, canvas)),
+        );
       } else {
+        let handled = false;
         for (const plugin of this.plugins) {
           const handler = plugin as InputHandler;
           if (handler.isActiveInMode(this.mode)) {
+            handled = true;
             this.track(handler.onPointerMove(event, canvas));
           }
         }
+        return { handled };
       }
     } else if (
       event.type === 'pointerup' ||
@@ -266,7 +371,7 @@ export class InteractionLayer extends EngineLayer {
           activePointerId: this.activePointerId,
           activeHandler: this.activeHandler?.name ?? null,
         }));
-        return;
+        return { handled: false };
       }
       const handler = this.activeHandler;
       devTrace('interaction.pointer-up-routed', () => ({
@@ -277,7 +382,8 @@ export class InteractionLayer extends EngineLayer {
         graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
       }));
       this.activeEvent = event;
-      this.track(handler.onPointerUp(event, canvas));
+      beforeHandle(handler);
+      const task = this.track(handler.onPointerUp(event, canvas));
       this.activePointerId = null;
       const remainsActive = handler.isInteractionActive();
       devTrace('interaction.pointer-up-returned', () => ({
@@ -287,18 +393,21 @@ export class InteractionLayer extends EngineLayer {
         remainsActive,
       }));
       if (!remainsActive) this.clearActive();
+      return this.handled(task);
     } else if (
       event.type === 'pointercancel' ||
       event.type === 'lostpointercapture'
     ) {
       if (!this.activeHandler || event.pointerId !== this.activePointerId)
-        return;
+        return { handled: false };
       this.cancelActive(
         event.type === 'pointercancel' ? 'pointer-cancel' : 'lost-capture',
         event,
         canvas,
       );
+      return { handled: true };
     }
+    return { handled: false };
   }
 
   cancelActive(
@@ -308,6 +417,7 @@ export class InteractionLayer extends EngineLayer {
   ): void {
     const handler = this.activeHandler;
     const cancellationEvent = event ?? this.activeEvent ?? undefined;
+    const latencyCanvas = canvas ?? this.context?.canvas ?? null;
     devTrace('interaction.cancel-active', () => ({
       reason,
       handler: handler?.name ?? null,
@@ -315,6 +425,7 @@ export class InteractionLayer extends EngineLayer {
       pageId: this.activePageId,
       graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
     }));
+    this.cancelPendingLatencyReservations(latencyCanvas);
     this.clearActive();
     if (handler) {
       this.track(
@@ -334,11 +445,84 @@ export class InteractionLayer extends EngineLayer {
     this.context?.interactionTasks.endReset();
   }
 
-  private track(result: void | Promise<void>): void {
-    if (!result) return;
-    void this.context?.interactionTasks.track(result).catch((error: unknown) => {
+  private handled(task: Promise<void> | undefined): InteractionDispatchResult {
+    return task === undefined ? { handled: true } : { handled: true, task };
+  }
+
+  private reserveLatency(
+    gesture: InputGesture,
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): OwnedInputLatencyReservation | null {
+    const reservation = reserveInputLatency(gesture, event, canvas);
+    if (reservation === null) return null;
+    try {
+      const state = this.context!.state;
+      const ownedReservation = {
+        reservation,
+        pageId: state.getActivePageId(),
+        graph: state.getGraph(),
+      };
+      this.pendingLatencyReservations.add(ownedReservation);
+      return ownedReservation;
+    } catch (error) {
+      reservation.cancel();
+      throw error;
+    }
+  }
+
+  private bindLatencyReservation(
+    ownedReservation: OwnedInputLatencyReservation,
+  ): void {
+    if (!this.pendingLatencyReservations.has(ownedReservation)) return;
+    try {
+      const context = this.context;
+      if (context === null) {
+        this.cancelLatencyReservation(ownedReservation);
+        return;
+      }
+      const state = context.state;
+      if (
+        state.getActivePageId() !== ownedReservation.pageId ||
+        state.getGraph() !== ownedReservation.graph
+      ) {
+        this.cancelLatencyReservation(ownedReservation);
+        return;
+      }
+      ownedReservation.reservation.bind({
+        sceneRevision: ownedReservation.graph.getVersion(),
+        viewport: state.getViewport(),
+      });
+      this.pendingLatencyReservations.delete(ownedReservation);
+    } catch {
+      this.cancelLatencyReservation(ownedReservation);
+    }
+  }
+
+  private cancelLatencyReservation(
+    ownedReservation: OwnedInputLatencyReservation,
+  ): void {
+    if (!this.pendingLatencyReservations.delete(ownedReservation)) return;
+    ownedReservation.reservation.cancel();
+  }
+
+  private cancelPendingLatencyReservations(
+    canvas: HTMLCanvasElement | null,
+  ): void {
+    if (canvas !== null) cancelInputLatency(canvas);
+    for (const ownedReservation of this.pendingLatencyReservations) {
+      ownedReservation.reservation.cancel();
+    }
+    this.pendingLatencyReservations.clear();
+  }
+
+  private track(result: void | Promise<void>): Promise<void> | undefined {
+    if (!result) return undefined;
+    const tracked = this.context?.interactionTasks.track(result) ?? result;
+    void tracked.catch((error: unknown) => {
       console.error('[InteractionLayer] async handler failed', error);
     });
+    return tracked;
   }
 
   private trackEscapeTask(task: Promise<void> | undefined): void {
@@ -396,21 +580,36 @@ export class InteractionLayer extends EngineLayer {
   private reconcileContext(): void {
     const handler = this.activeHandler;
     const context = this.context;
-    if (!handler || !context) return;
+    if (!context || (!handler && this.pendingLatencyReservations.size === 0)) {
+      return;
+    }
     const state = context.state;
-    if (
-      state.getActivePageId() !== this.activePageId ||
-      state.getGraph() !== this.activeGraph
-    ) {
+    const pageId = state.getActivePageId();
+    const graph = state.getGraph();
+    let ownedContextChanged = false;
+    for (const ownedReservation of this.pendingLatencyReservations) {
+      if (
+        ownedReservation.pageId !== pageId ||
+        ownedReservation.graph !== graph
+      ) {
+        ownedContextChanged = true;
+        break;
+      }
+    }
+    if (ownedContextChanged) {
+      this.cancelPendingLatencyReservations(context.canvas);
+    }
+    if (!handler) return;
+    if (pageId !== this.activePageId || graph !== this.activeGraph) {
       devTrace('interaction.context-changed', () => ({
         handler: handler.name,
         capturedPageId: this.activePageId,
-        currentPageId: state.getActivePageId(),
+        currentPageId: pageId,
         capturedGraph: devTraceObjectId(
           this.activeGraph as object | null,
           'graph',
         ),
-        currentGraph: devTraceObjectId(state.getGraph() as object, 'graph'),
+        currentGraph: devTraceObjectId(graph as object, 'graph'),
       }));
       this.cancelActive('context-changed');
     }

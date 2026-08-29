@@ -432,10 +432,31 @@ describe("LogsTab", () => {
     expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
   });
 
-  it("renders a non-throwing unavailable state when no trace store is installed", () => {
+  it("renders a non-throwing off state when no trace store is installed", () => {
     getDevTraceStore()?.dispose();
 
     expect(() => renderLogs()).not.toThrow();
-    expect(screen.getByText("Trace unavailable")).toBeTruthy();
+    expect(screen.getByText("Tracing is off")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Trace channels" })).toBeNull();
+  });
+
+  it("starts collecting when tracing is turned on from the off state", () => {
+    getDevTraceStore()?.dispose();
+    renderLogs();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start tracing" }));
+
+    expect(getDevTraceStore()).not.toBeNull();
+    expect(screen.getByRole("group", { name: "Trace channels" })).toBeTruthy();
+  });
+
+  it("stops collecting when tracing is turned off, and captures nothing after", () => {
+    renderLogs();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop tracing" }));
+    devTrace("interaction.after-stop", { ignored: true });
+
+    expect(getDevTraceStore()).toBeNull();
+    expect(screen.getByText("Tracing is off")).toBeTruthy();
   });
 });

@@ -3,6 +3,11 @@ export type {
   FileHost,
   NativeRenderCoreHost,
   NavigationHost,
+  ProfileRecordingHost,
+  ProfileRecordingSession,
+  ProfileRecordingStart,
+  ProfileRecordingStop,
+  ProfileRecordingTerminalErrorCode,
   RendererHost,
   SaveResult,
   ToolbarGlassHost,
@@ -11,5 +16,9 @@ export type {
   ToolbarGlassRole,
   WebRenderCoreLoadCallbacksV1,
   WebRenderCoreHostV1,
+} from './ClientHost';
+export {
+  isProfileRecordingTerminalError,
+  ProfileRecordingTerminalError,
 } from './ClientHost';
 export { getClientHost, installClientHost } from './clientHostRegistry';
