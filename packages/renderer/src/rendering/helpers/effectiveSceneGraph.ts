@@ -3,6 +3,7 @@ import {
   type BaseNode,
   type TransformComponent,
 } from '@repo/engine/nodes';
+import { noteInteractionOp } from '../../interactions/interactionCost';
 import {
   resolveEffectiveInstanceRoot,
   type ComponentIndexReader,
@@ -30,6 +31,10 @@ export function effectiveSceneGraph(
   localScene: LocalSceneView,
   transformPatches: EffectiveTransformPatches = NO_TRANSFORM_PATCHES,
 ): SceneGraphLike {
+  // Counted here rather than at the call sites: the question this answers is
+  // how often the projection HAPPENS, which is not the same as how often any
+  // one caller meant to ask for it.
+  noteInteractionOp('effectiveSceneGraph');
   const getNode = (id: string): BaseNode | undefined => {
     const node = localScene.getEffectiveNode(id);
     const parentId = localScene.getEffectiveParent(id);

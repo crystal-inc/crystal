@@ -257,6 +257,67 @@ pub fn tiny_scene_delta_v2() -> (Vec<u8>, u32) {
     (buf, RECT_ID)
 }
 
+/// A `cols × rows` grid of solid-filled rects as one BULK delta-v2 buffer.
+///
+/// The single-rect fixture above is enough to prove a buffer applies, but not to
+/// make a frame COST anything: a test that wants to read a real paint time needs
+/// the renderer to actually have work to do, or it measures clock noise and
+/// calls it a measurement. Each cell is 40×40 on a 50px pitch with an
+/// alternating fill, so the painted area scales with the grid and the caller
+/// picks how expensive the frame should be.
+pub fn grid_scene_delta_v2(cols: u32, rows: u32) -> Vec<u8> {
+    use crate::delta::generated_layout_v2::{
+        BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION, HEADER_FLAG_BULK,
+        KIND_RECT, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY,
+        OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_FILLS,
+        UPSERT_CORE_SIZE,
+    };
+
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&(cols * rows).to_le_bytes());
+    buf.extend_from_slice(&HEADER_FLAG_BULK.to_le_bytes());
+
+    for row in 0..rows {
+        for col in 0..cols {
+            // A fill-less rect draws nothing, so every cell carries one.
+            let rgba: u32 = if (row + col) % 2 == 0 { 0x3366_CCFF } else { 0xCC66_33FF };
+            let mut fills = Vec::new();
+            fills.extend_from_slice(&1u16.to_le_bytes()); // count
+            fills.push(1); // visible
+            fills.push(BLEND_NORMAL);
+            fills.extend_from_slice(&[0u8; 2]); // pad
+            fills.extend_from_slice(&1.0f32.to_le_bytes()); // opacity
+            fills.push(PAINT_SOLID);
+            fills.extend_from_slice(&rgba.to_le_bytes());
+
+            let mut core = vec![0u8; UPSERT_CORE_SIZE];
+            let id = 1 + row * cols + col;
+            core[OFFSET_ID..OFFSET_ID + 4].copy_from_slice(&id.to_le_bytes());
+            core[OFFSET_KIND] = KIND_RECT;
+            core[OFFSET_FLAGS] = CORE_FLAG_VISIBLE;
+            core[OFFSET_BLENDMODE] = BLEND_NORMAL;
+            core[OFFSET_X..OFFSET_X + 4]
+                .copy_from_slice(&(col as f32 * 50.0 + 4.0).to_le_bytes());
+            core[OFFSET_Y..OFFSET_Y + 4]
+                .copy_from_slice(&(row as f32 * 50.0 + 4.0).to_le_bytes());
+            core[OFFSET_W..OFFSET_W + 4].copy_from_slice(&40.0f32.to_le_bytes());
+            core[OFFSET_H..OFFSET_H + 4].copy_from_slice(&40.0f32.to_le_bytes());
+            core[OFFSET_OPACITY..OFFSET_OPACITY + 4].copy_from_slice(&1.0f32.to_le_bytes());
+            core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2]
+                .copy_from_slice(&SECTION_BIT_FILLS.to_le_bytes());
+
+            buf.push(OP_UPSERT);
+            buf.extend_from_slice(&[0u8; 3]);
+            buf.extend_from_slice(&((UPSERT_CORE_SIZE + fills.len()) as u32).to_le_bytes());
+            buf.extend_from_slice(&core);
+            buf.extend_from_slice(&fills);
+        }
+    }
+    buf
+}
+
 /// The B.1 text golden: lay out + paint ONE paragraph ("The quick brown fox",
 /// bundled Inter `inter-400-normal` 24px black) into `canvas`, exercising the
 /// production layout-then-paint split (`layout_text` → `paint_text`). Like

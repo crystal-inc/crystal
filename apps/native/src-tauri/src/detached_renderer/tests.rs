@@ -1501,6 +1501,14 @@ mod metal {
             detached_sessions: registry(),
             export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_watchdog: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_profile_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace_lifecycle: Arc::new(Mutex::new(())),
             toolbar_glass: Mutex::new(
                 crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),
             ),
