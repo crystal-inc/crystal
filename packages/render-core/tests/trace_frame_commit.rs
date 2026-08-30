@@ -7,11 +7,12 @@ use render_core::native_api::{
     FRAME_ERR_CONTEXT, FRAME_ERR_TRUNCATED, FRAME_MAGIC,
 };
 use render_core::render::Viewport;
+#[cfg(feature = "test-seams")]
+use render_core::trace::generated_schema_v2::TRACE_REASON_BROKEN_CAUSAL_LINEAGE;
 use render_core::trace::generated_schema_v2::{
     encode_compact_frame_context_v2, CompactFrameContextV2, TraceRefV2, TRACE_ACTION_PRESENT,
-    TRACE_ACTION_PROCESS, TRACE_PRODUCER_TS, TRACE_REASON_BROKEN_CAUSAL_LINEAGE,
-    TRACE_RECORD_KIND_CANVAS_EVENT, TRACE_RECORD_KIND_FRAME_SUMMARY,
-    TRACE_RECORD_KIND_TRACE_CAPABILITIES, TRACE_SITE_CATALOG,
+    TRACE_ACTION_PROCESS, TRACE_PRODUCER_TS, TRACE_RECORD_KIND_CANVAS_EVENT,
+    TRACE_RECORD_KIND_FRAME_SUMMARY, TRACE_RECORD_KIND_TRACE_CAPABILITIES, TRACE_SITE_CATALOG,
 };
 use render_core::trace::{
     DrainTraceSink, NativeTraceRuntime, TraceBatch, TraceRecord, TraceRecorderConfig,
@@ -174,6 +175,7 @@ fn clean_frame(context: &CompactFrameContextV2) -> Vec<u8> {
     frame(VERSION_V2, &compact)
 }
 
+#[cfg(feature = "test-seams")]
 fn clean_v1_frame() -> Vec<u8> {
     frame(VERSION_V1, &[])
 }

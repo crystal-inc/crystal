@@ -34,7 +34,7 @@ export function AiChatInput({
       id={id}
       aria-label='AI prompt'
       radius={TOOLBAR_SURFACE_RADIUS}
-      className='relative h-24 w-full p-3 focus-within:ring-2 focus-within:ring-primary/30'
+      className='relative z-30 h-24 w-full p-3 focus-within:ring-2 focus-within:ring-primary/30'
     >
       <textarea
         autoFocus={autoFocus}

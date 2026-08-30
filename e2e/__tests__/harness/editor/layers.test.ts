@@ -123,7 +123,7 @@ test('Mac2 resolves a duplicate child name relative to its preceding layer path'
   assert.deepEqual(pressed, []);
 });
 
-test('macOS Embedded expands a collapsed layer through its visible chevron', async () => {
+test('macOS Embedded expands a focused collapsed layer through its tree semantics', async () => {
   let childMaterialized = false;
   const selected = new Set<string>();
   const parent = {
@@ -181,12 +181,11 @@ test('macOS Embedded expands a collapsed layer through its visible chevron', asy
     calls.push(`click:${element.elementId}`);
   };
   input.clickBounds = async (_bounds, options) => {
-    assert.ok((options?.at?.x ?? 1) < 0.5);
-    childMaterialized = true;
-    calls.push('expand:chevron');
+    calls.push(`unexpected-bounds:${JSON.stringify(options)}`);
   };
   input.keyboard.press = async (chord) => {
     calls.push(`press:${chord}`);
+    if (chord === 'ArrowRight') childMaterialized = true;
   };
 
   await createLayerActions(
@@ -195,11 +194,7 @@ test('macOS Embedded expands a collapsed layer through its visible chevron', asy
     input,
   ).selectLayerPath(['Parent', 'Child']);
 
-  assert.deepEqual(calls, [
-    'click:parent',
-    'expand:chevron',
-    'click:child',
-  ]);
+  assert.deepEqual(calls, ['click:parent', 'press:ArrowRight', 'click:child']);
 });
 
 test('Mac2 retries a layer click when the first activation does not select it', async () => {

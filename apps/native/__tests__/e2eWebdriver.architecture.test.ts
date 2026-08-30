@@ -38,8 +38,8 @@ describe('test-only embedded WebDriver', () => {
     expect(cargo).toMatch(
       /tauri-plugin-crystal-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-crystal-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
     );
-    expect(cargo).toContain(
-      'tauri = { version = "~2.11.5", features = ["macos-private-api"] }',
+    expect(cargo).toMatch(
+      /tauri\s*=\s*\{[^}]*features\s*=\s*\[[^\]]*"macos-private-api"[^\]]*\][^}]*\}/,
     );
     expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-runtime"/);
     expect(lib).toMatch(
@@ -111,7 +111,7 @@ describe('test-only embedded WebDriver', () => {
     const lib = readFileSync(resolve(pluginRoot, 'src/lib.rs'), 'utf8');
 
     expect(cargo).toMatch(
-      /\[workspace\][\s\S]*members\s*=\s*\[\s*"plugins\/tauri-plugin-crystal-e2e-runtime",?\s*\]/,
+      /\[workspace\][\s\S]*?members\s*=\s*\[[^\]]*"plugins\/tauri-plugin-crystal-e2e-runtime"[^\]]*\]/,
     );
     expect(pluginCargo).toContain('name = "tauri-plugin-crystal-e2e-runtime"');
     expect(pluginCargo).toContain('links = "tauri-plugin-crystal-e2e-runtime"');

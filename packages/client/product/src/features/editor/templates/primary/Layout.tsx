@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useReducer, type CSSProperties } from 'react';
 import { ArrowRight } from '@repo/ui-kit/icons';
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { Editor } from '@/features/editor/ui/editor';
@@ -67,7 +67,7 @@ import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasI
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
-import { useEditorTransientStateReset } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import {
   useEditorConversationPersistence,
   WorkspaceConversationBoundary,
@@ -265,10 +265,15 @@ function PrimaryEditorBody({
    * unrelated conversation.
    */
   const draftState = liveDraft.stateFor(activeTask?.id ?? null);
-  useEditorTransientStateReset({
+  const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
+    (version: number) => version + 1,
+    0,
+  );
+  usePublishEditorTransientStateResetPort({
     resetDraft: liveDraft.reset,
     resetWorkspace: workSpace.reset,
     resetPanel: workSpacePanel.actions.reset,
+    resetToolbarTransientState,
   });
   const removeTask = (taskId: string) =>
     workSpace.removeTask(taskId, () => liveDraft.cancelOwnedBy(taskId));
@@ -496,12 +501,12 @@ function PrimaryEditorBody({
                             every open and the overlap only at widths where the
                             two would meet.
 
-                            If they do meet: the rail is `z-50` and the
-                            inspector `z-40`, so the toolbar's own opaque box
-                            wins the pointer in that strip. The fix then is the
-                            stacking order, not the centring. */}
+                            If they do meet, the tall AI prompt stays below the
+                            inspector while the compact tools row stays above
+                            it. The inspector reserves a toolbar-height footer,
+                            so both sets of controls remain reachable. */}
                         <div
-                          className='pointer-events-none absolute inset-x-0 z-50 flex justify-center'
+                          className='pointer-events-none absolute inset-x-0 flex justify-center'
                           style={{
                             bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
                           }}
@@ -518,7 +523,7 @@ function PrimaryEditorBody({
                           */}
                           <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
                             <PrimaryToolbar
-                              key={activePageId ?? 'no-active-page'}
+                              key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
                               forceAiOpen={showEmptyCanvasIntro}
                             />
                           </div>

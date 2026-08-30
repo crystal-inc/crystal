@@ -6,38 +6,38 @@ interface EditorTransientStateResetActions {
   resetAgentRun?(): void;
   resetWorkspace(): void;
   resetPanel(): void;
+  resetToolbarTransientState(): void;
 }
 
-interface EditorTransientStateResetPort {
-  reset(): Promise<void>;
+export interface EditorTransientStateResetPort {
+  resetEditorTransientState(): Promise<void>;
+  resetToolbarTransientState(): void;
 }
 
 const current = createPublishedCapability<EditorTransientStateResetPort>(
   'editor-transient-state-reset',
 );
 
-export async function resetCurrentEditorTransientState(): Promise<void> {
-  const port = current.read();
-  if (!port) {
-    throw new Error('Editor transient-state reset requires a mounted editor');
-  }
-  await port.reset();
+export function getCurrentEditorTransientStateResetPort(): EditorTransientStateResetPort | null {
+  return current.read();
 }
 
-export function useEditorTransientStateReset({
+export function usePublishEditorTransientStateResetPort({
   resetDraft,
   resetAgentRun,
   resetWorkspace,
   resetPanel,
+  resetToolbarTransientState,
 }: EditorTransientStateResetActions): void {
   useMountEffect(() =>
     current.publish({
-      async reset() {
+      async resetEditorTransientState() {
         await resetDraft();
         resetAgentRun?.();
         resetWorkspace();
         resetPanel();
       },
+      resetToolbarTransientState,
     }),
   );
 }

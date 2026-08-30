@@ -22,13 +22,13 @@ interface NativeProfileRecordingErrorPayload {
 
 class NativeProfileRecordingError extends Error {
   override readonly name = 'NativeProfileRecordingError';
+  readonly code: unknown;
+  readonly persistenceHealth: unknown;
 
-  constructor(
-    readonly code: unknown,
-    message: string,
-    readonly persistenceHealth: unknown,
-  ) {
+  constructor(code: unknown, message: string, persistenceHealth: unknown) {
     super(message);
+    this.code = code;
+    this.persistenceHealth = persistenceHealth;
   }
 }
 

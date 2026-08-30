@@ -1,33 +1,37 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import {
-  resetCurrentEditorTransientState,
-  useEditorTransientStateReset,
-} from '@/features/editor/lifecycle/useEditorTransientStateReset';
+  resetE2EEditorToolbarTransientState,
+  resetE2EEditorTransientState,
+} from '@/features/e2e-fixtures/editorTransientStateReset';
 
 function Harness({
   resetDraft,
   resetAgentRun,
   resetWorkspace,
   resetPanel,
+  resetToolbarTransientState,
 }: Readonly<{
   resetDraft(): Promise<void>;
   resetAgentRun(): void;
   resetWorkspace(): void;
   resetPanel(): void;
+  resetToolbarTransientState(): void;
 }>) {
-  useEditorTransientStateReset({
+  usePublishEditorTransientStateResetPort({
     resetDraft,
     resetAgentRun,
     resetWorkspace,
     resetPanel,
+    resetToolbarTransientState,
   });
   return null;
 }
 
 afterEach(cleanup);
 
-describe('editor transient-state reset', () => {
+describe('E2E editor transient-state reset', () => {
   it('does not clear workspace state until a committing draft settles', async () => {
     let releaseDraft!: () => void;
     const draftSettled = new Promise<void>((resolve) => {
@@ -44,10 +48,11 @@ describe('editor transient-state reset', () => {
         resetAgentRun={() => trace.push('agent-run')}
         resetWorkspace={() => trace.push('workspace')}
         resetPanel={() => trace.push('panel')}
+        resetToolbarTransientState={() => trace.push('toolbar')}
       />,
     );
 
-    const reset = resetCurrentEditorTransientState();
+    const reset = resetE2EEditorTransientState();
     expect(trace).toEqual(['draft-start']);
 
     releaseDraft();
@@ -60,5 +65,8 @@ describe('editor transient-state reset', () => {
       'workspace',
       'panel',
     ]);
+
+    resetE2EEditorToolbarTransientState();
+    expect(trace.at(-1)).toBe('toolbar');
   });
 });

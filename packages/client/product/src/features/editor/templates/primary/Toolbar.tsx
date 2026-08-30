@@ -34,7 +34,7 @@ import {
 } from '@/features/editor/ui/toolbar/triggers';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 
-function ToolbarAiChatInput() {
+function ToolbarAiChatInput({ autoFocus }: { autoFocus: boolean }) {
   const [value, setValue] = useState('');
 
   return (
@@ -42,7 +42,7 @@ function ToolbarAiChatInput() {
       id='editor-ai-prompt'
       value={value}
       onValueChange={setValue}
-      autoFocus
+      autoFocus={autoFocus}
     />
   );
 }
@@ -56,15 +56,18 @@ export function PrimaryToolbar({ forceAiOpen = false }: PrimaryToolbarProps) {
   const { activeTool, setTool } = useActiveTool();
   const { aiActive, toggleAi } = useAiMode();
   const [introOpened, setIntroOpened] = useState(forceAiOpen);
+  const [focusPromptOnMount, setFocusPromptOnMount] = useState(false);
   const aiOpen = aiActive || forceAiOpen || introOpened;
 
   const toggleAiOpen = () => {
     if (forceAiOpen) return;
     if (introOpened) {
       setIntroOpened(false);
+      setFocusPromptOnMount(false);
       if (aiActive) toggleAi();
       return;
     }
+    setFocusPromptOnMount(!aiActive);
     toggleAi();
   };
 
@@ -72,11 +75,11 @@ export function PrimaryToolbar({ forceAiOpen = false }: PrimaryToolbarProps) {
     <ReactProfilerBoundary id='toolbar'>
       <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
         <div className='flex flex-col items-stretch gap-2'>
-          {aiOpen ? <ToolbarAiChatInput /> : null}
+          {aiOpen ? <ToolbarAiChatInput autoFocus={focusPromptOnMount} /> : null}
           <div
             role='toolbar'
             aria-label='Editor tools'
-            className='flex items-center gap-2'
+            className='relative z-50 flex items-center gap-2'
           >
             <ReactProfilerBoundary id='toolbar-tools'>
               <Toolbar.Bar className='gap-1'>
