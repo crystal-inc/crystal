@@ -1,16 +1,51 @@
-import { statSync } from "node:fs";
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import {
   assertNativeE2EArtifact,
   resolveNativeE2EArtifact,
   type NativeE2EArtifactValidationDeps,
-} from "../../apps/native/scripts/native.ts";
+} from '../../apps/native/scripts/native.ts';
 
-import { repoRoot } from "./paths.ts";
+import { repoRoot } from './paths.ts';
 
 export const NATIVE_E2E_ARTIFACT = resolveNativeE2EArtifact(repoRoot);
 export const NATIVE_E2E_PROFILE = NATIVE_E2E_ARTIFACT.profile;
 export const NATIVE_E2E_APP_BUNDLE_PATH = NATIVE_E2E_ARTIFACT.appBundlePath;
+export const NATIVE_E2E_APP_EXECUTABLE_PATH = resolve(
+  NATIVE_E2E_APP_BUNDLE_PATH,
+  'Contents',
+  'MacOS',
+  'Crystal',
+);
+const nativeTargetRoot = resolve(
+  repoRoot,
+  'apps',
+  'native',
+  'src-tauri',
+  'target',
+);
+const localBundleExecutable = (buildKind: 'debug' | 'release'): string =>
+  resolve(
+    nativeTargetRoot,
+    buildKind,
+    'bundle',
+    'macos',
+    'Crystal.app',
+    'Contents',
+    'MacOS',
+    'Crystal',
+  );
+
+/**
+ * Exact same-worktree binaries that can carry the generated E2E bundle ID.
+ * A running dev artifact otherwise makes Appium Mac2's bundle lookup ambiguous.
+ */
+export const NATIVE_E2E_OWNED_EXECUTABLE_PATHS = [
+  NATIVE_E2E_APP_EXECUTABLE_PATH,
+  localBundleExecutable('debug'),
+  localBundleExecutable('release'),
+] as const;
 
 interface NativeArtifactStat {
   readonly isFile: () => boolean;

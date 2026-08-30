@@ -18,6 +18,7 @@ import {
 } from '../config';
 import type {
   WorkspacePreviewCheckpoint,
+  WorkspacePreviewGenerationOptions,
   WorkspacePreviewGenerationResult,
   WorkspacePreviewGenerator,
   WorkspacePreviewRenderer,
@@ -38,7 +39,9 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
   private readonly options: DefaultWorkspacePreviewGeneratorOptions;
   private readonly now: () => number;
   private readonly background: string;
-  private readonly repairs = new RepairQueue(WORKSPACE_PREVIEW_REPAIR_CONCURRENCY);
+  private readonly repairs = new RepairQueue(
+    WORKSPACE_PREVIEW_REPAIR_CONCURRENCY,
+  );
   private closePromise: Promise<void> | null = null;
 
   constructor(options: DefaultWorkspacePreviewGeneratorOptions) {
@@ -59,6 +62,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
    */
   async generateSnapshot(
     checkpoint: WorkspacePreviewCheckpoint,
+    options: WorkspacePreviewGenerationOptions = {},
   ): Promise<WorkspacePreviewGenerationResult> {
     if (this.closePromise) {
       throw new Error('Workspace preview generator is closed.');
@@ -75,7 +79,12 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
       height: WORKSPACE_PREVIEW_HEIGHT,
       at: observedAt,
     });
-    const persistedResult = this.persistedResult(manifest, checkpoint, observedAt);
+    const persistedResult = this.persistedResult(
+      manifest,
+      checkpoint,
+      observedAt,
+      options.bypassMinInterval === true,
+    );
     if (persistedResult) return persistedResult;
 
     const leaseAt = this.now();
@@ -94,11 +103,21 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     });
     if (!lease) {
       const blockedAt = this.now();
-      const current = await this.options.repository.getManifest(workspaceId, blockedAt);
-      return this.persistedResult(current, checkpoint, blockedAt) ?? {
-        status: 'retry',
-        retryAt: blockedAt + WORKSPACE_PREVIEW_IDLE_MS,
-      };
+      const current = await this.options.repository.getManifest(
+        workspaceId,
+        blockedAt,
+      );
+      return (
+        this.persistedResult(
+          current,
+          checkpoint,
+          blockedAt,
+          options.bypassMinInterval === true,
+        ) ?? {
+          status: 'retry',
+          retryAt: blockedAt + WORKSPACE_PREVIEW_IDLE_MS,
+        }
+      );
     }
 
     try {
@@ -170,6 +189,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
     manifest: WorkspacePreviewManifest | null,
     checkpoint: WorkspacePreviewCheckpoint,
     at: number,
+    bypassMinInterval: boolean,
   ): WorkspacePreviewGenerationResult | null {
     if (!manifest) return null;
     if (
@@ -192,6 +212,7 @@ export class DefaultWorkspacePreviewGenerator implements WorkspacePreviewGenerat
       return { status: 'up-to-date' };
     }
     if (
+      !bypassMinInterval &&
       manifest.generatedAt !== null &&
       manifest.generatedAt + WORKSPACE_PREVIEW_MIN_INTERVAL_MS > at
     ) {

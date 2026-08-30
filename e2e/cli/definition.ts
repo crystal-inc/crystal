@@ -6,45 +6,50 @@ import {
   type CommandDef,
   type EnumArgDef,
   type StringArgDef,
-} from "citty";
+} from 'citty';
 
-import { SUITE_NAMES, type SuiteName } from "../config/suites.ts";
-import type { E2ECliOptions } from "./options.ts";
+import { SUITE_NAMES, type SuiteName } from '../config/suites.ts';
+import type { E2ECliOptions } from './options.ts';
 
-export const PROFILE_NAMES = ["embedded", "mac2"] as const;
+export const PROFILE_NAMES = ['embedded', 'mac2'] as const;
 export type ProfileName = (typeof PROFILE_NAMES)[number];
 
 const COMMON_ARGUMENTS = {
   suite: {
-    type: "enum",
+    type: 'enum',
     options: [...SUITE_NAMES] as SuiteName[],
     description:
-      "Run one named suite; omit the value to choose suites interactively",
+      'Run one named suite; omit the value to choose suites interactively',
   },
   spec: {
-    type: "string",
-    valueHint: "path",
-    description: "Run one spec path under specs/",
+    type: 'string',
+    valueHint: 'path',
+    description: 'Run one spec path under specs/',
   },
   grep: {
-    type: "string",
-    valueHint: "pattern",
-    description: "Narrow Mocha tests by title",
+    type: 'string',
+    valueHint: 'pattern',
+    description: 'Narrow Mocha tests by title',
   },
   build: {
-    type: "boolean",
+    type: 'boolean',
     default: true,
-    negativeDescription: "Reuse the existing E2E artifact",
-    description: "Build the E2E artifact before running",
+    negativeDescription: 'Reuse the existing E2E artifact',
+    description: 'Build the E2E artifact before running',
+  },
+  'update-visual-baseline': {
+    type: 'boolean',
+    default: false,
+    description: 'Write reviewed visual baselines for the selected tests',
   },
 } satisfies ArgsDef;
 
 const MACOS_ARGUMENTS = {
   ...COMMON_ARGUMENTS,
   profile: {
-    type: "enum",
+    type: 'enum',
     options: [...PROFILE_NAMES] as ProfileName[],
-    description: "Force one macOS automation profile",
+    description: 'Force one macOS automation profile',
   },
 } satisfies ArgsDef;
 
@@ -53,6 +58,7 @@ export interface ParsedE2ECittyOptions {
   readonly spec?: string;
   readonly grep?: string;
   readonly build: boolean;
+  readonly updateVisualBaseline?: true;
   readonly profile?: ProfileName;
 }
 
@@ -69,6 +75,7 @@ function commonValues(
     spec?: string;
     grep?: string;
     build: boolean;
+    'update-visual-baseline': boolean;
   }>,
 ): ParsedE2ECittyOptions {
   return {
@@ -76,19 +83,22 @@ function commonValues(
     ...(args.spec === undefined ? {} : { spec: args.spec }),
     ...(args.grep === undefined ? {} : { grep: args.grep }),
     build: args.build,
+    ...(args['update-visual-baseline']
+      ? { updateVisualBaseline: true as const }
+      : {}),
   };
 }
 
 export function createE2ECommand(
-  target: "web",
+  target: 'web',
   receive: ParsedOptionsReceiver,
 ): CommandDef<typeof COMMON_ARGUMENTS>;
 export function createE2ECommand(
-  target: "macos",
+  target: 'macos',
   receive: ParsedOptionsReceiver,
 ): CommandDef<typeof MACOS_ARGUMENTS>;
 export function createE2ECommand(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
   receive: ParsedOptionsReceiver,
 ): CommandDef<typeof COMMON_ARGUMENTS> | CommandDef<typeof MACOS_ARGUMENTS> {
   const meta = {
@@ -96,7 +106,7 @@ export function createE2ECommand(
     description: `Run ${target} end-to-end tests`,
   };
 
-  if (target === "web") {
+  if (target === 'web') {
     return defineCommand({
       meta,
       args: COMMON_ARGUMENTS,
@@ -119,27 +129,27 @@ export function createE2ECommand(
 }
 
 export function e2eArgumentDefinitions(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
 ): Readonly<Record<string, E2EPublicArgumentDefinition>> {
-  return target === "web" ? COMMON_ARGUMENTS : MACOS_ARGUMENTS;
+  return target === 'web' ? COMMON_ARGUMENTS : MACOS_ARGUMENTS;
 }
 
 export async function renderE2EHelp(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
 ): Promise<string> {
   let usage =
-    target === "web"
-      ? await renderUsage(createE2ECommand("web", () => undefined))
-      : await renderUsage(createE2ECommand("macos", () => undefined));
+    target === 'web'
+      ? await renderUsage(createE2ECommand('web', () => undefined))
+      : await renderUsage(createE2ECommand('macos', () => undefined));
   for (const [name, definition] of Object.entries(
     e2eArgumentDefinitions(target),
   )) {
-    if (definition.type !== "string" && definition.type !== "enum") {
+    if (definition.type !== 'string' && definition.type !== 'enum') {
       continue;
     }
     usage = usage.replaceAll(`--${name}=<`, `--${name} <`);
   }
-  const suiteValues = SUITE_NAMES.join("|");
+  const suiteValues = SUITE_NAMES.join('|');
   usage = usage.replaceAll(
     `--suite <${suiteValues}>`,
     `--suite [<${suiteValues}>]`,

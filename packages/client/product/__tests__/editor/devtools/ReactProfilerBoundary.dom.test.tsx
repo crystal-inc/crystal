@@ -1,5 +1,12 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useState } from 'react';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
@@ -10,7 +17,9 @@ import {
 
 function StatefulChild() {
   const [count, setCount] = useState(0);
-  return <button onClick={() => setCount((value) => value + 1)}>{count}</button>;
+  return (
+    <button onClick={() => setCount((value) => value + 1)}>{count}</button>
+  );
 }
 
 afterEach(cleanup);
@@ -18,7 +27,9 @@ afterEach(cleanup);
 describe('ReactProfilerBoundary', () => {
   it('publishes mount and update samples from the public React Profiler callback', () => {
     const samples: ReactCommitSample[] = [];
-    const unsubscribe = subscribeReactProfiler((sample) => samples.push(sample));
+    const unsubscribe = subscribeReactProfiler((sample) =>
+      samples.push(sample),
+    );
 
     try {
       render(
@@ -54,14 +65,14 @@ describe('ReactProfilerBoundary', () => {
 
   it('uses the public Profiler API behind a direct development guard', () => {
     const source = readFileSync(
-      new URL(
-        '../../../src/features/editor/devtools/ReactProfilerBoundary.tsx',
-        import.meta.url,
+      resolve(
+        process.cwd(),
+        'src/features/editor/devtools/ReactProfilerBoundary.tsx',
       ),
       'utf8',
     );
 
-    expect(source).toContain("import { Profiler");
+    expect(source).toContain('import { Profiler');
     expect(source).toContain('if (!import.meta.env.DEV) return children;');
     expect(source).not.toContain('__REACT_DEVTOOLS_GLOBAL_HOOK__');
     expect(source).not.toContain('react-devtools');

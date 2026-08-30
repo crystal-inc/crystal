@@ -637,7 +637,7 @@ fn drive_frame_cycle(
     }
     let presented_ms = clock.now_ms();
     recorder.presented(presented_ms);
-    let frame_id = presentations.map(|presentations| {
+    let _frame_id = presentations.map(|presentations| {
         let frame_id = presentations.next_successful_frame_id();
         presentations.presented(frame_id, presented_ms);
         frame_id
@@ -651,7 +651,7 @@ fn drive_frame_cycle(
         let duration_us =
             ((presented_ms - started_ms).max(0.0) * 1_000.0).min(u32::MAX as f64) as u32;
         trace.presented(
-            frame_id.expect("runtime trace requires the shared presentation sequence"),
+            _frame_id.expect("runtime trace requires the shared presentation sequence"),
             duration_us,
             frame_type,
         );

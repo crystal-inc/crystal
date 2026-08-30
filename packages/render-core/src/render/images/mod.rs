@@ -180,6 +180,7 @@ pub fn draw_image(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_image_fill(
     canvas: &Canvas,
     eff: &EffectiveLocal,

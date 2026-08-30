@@ -9,7 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { resetCurrentEditorTransientState } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { renderWithProductData } from '../../../_test-utils';
 
 const bootstrap = vi.hoisted(() => ({
@@ -425,9 +425,7 @@ describe('editor work space', () => {
     'resets an open %s workspace in the mounted editor',
     async (_surface, openControl) => {
       const user = userEvent.setup();
-      await renderWithProductData(
-        <PrimaryLayout workspaceId='workspace-1' />,
-      );
+      await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
       await user.click(screen.getByRole('button', { name: openControl }));
       const region = screen.getByRole('region', { name: _surface });
@@ -436,7 +434,7 @@ describe('editor work space', () => {
       expect(region.style.width).toBe('428px');
 
       await act(async () => {
-        await resetCurrentEditorTransientState();
+        await resetE2EEditorTransientState();
       });
 
       expect(screen.queryByRole('region', { name: _surface })).toBeNull();

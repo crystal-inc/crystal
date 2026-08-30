@@ -155,6 +155,46 @@ test('Mac2 aims at both the appearance menu trigger and its menu item', async ()
   assert.equal(activations[1]?.mustBeAimed, 'menu-item');
 });
 
+test('Mac2 dispatches an actual pointer event to an effect disclosure', async () => {
+  _setGlobal(
+    'browser',
+    {
+      async $$(selector: string) {
+        if (isLabelledControlQuery(selector)) return [];
+        return [{ elementId: selector }];
+      },
+      async crystalReadAccessibleControlValue(name: string) {
+        return {
+          status: 'success',
+          protocolVersion: 1,
+          command: 'read_accessible_control_value',
+          controlName: name,
+          value: 'Drop Shadow',
+        };
+      },
+    },
+    false,
+  );
+  const activations: Array<Parameters<Input['clickControl']>[1]> = [];
+  const input = noopInput();
+  input.clickControl = async (_element, options) => {
+    activations.push(options);
+  };
+
+  const details = await createAppearanceCollectionControl(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    input,
+    'effect',
+  )
+    .item(1)
+    .control('details');
+  await details.click();
+
+  assert.equal(activations.length, 1);
+  assert.equal(activations[0]?.mustBeAimed, 'requires-pointer-event');
+});
+
 test('appearance collections reject invalid visible positions and names', async () => {
   const selectors: string[] = [];
   collectionBrowser(new Set(), selectors);

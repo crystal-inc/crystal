@@ -135,11 +135,10 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 {
                     return Err(DeltaError::ParentCycle);
                 }
-                if pool.get(shape.id) == Some(&shape) {
-                    continue;
+                if pool.get(shape.id) != Some(&shape) {
+                    applied.upserted.push(shape.id);
+                    pool.upsert(shape);
                 }
-                applied.upserted.push(shape.id);
-                pool.upsert(shape);
             }
             OP_REMOVE => {
                 if body_len != REMOVE_SIZE {
