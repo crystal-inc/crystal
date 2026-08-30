@@ -1146,6 +1146,8 @@ describe('replayable and ephemeral event envelopes', () => {
           classification: 'DURABLE',
           fences: fences({
             ...baseFences,
+            authoritativeCommitId: id('commit'),
+            authoritativeCommitHash: hash('2'),
             outcomeId: id('outcome'),
             outcomeHash: hash('3'),
           }),
@@ -1171,6 +1173,101 @@ describe('replayable and ephemeral event envelopes', () => {
           }),
         ).toThrow();
       }
+    }
+  });
+
+  it('binds terminal run and canonical commit truth to event fences', () => {
+    const changedEvent = replayableEvent({
+      checkpointId: null,
+      classification: 'DURABLE',
+      fences: fences({
+        checkpointHash: null,
+        candidateId: null,
+        candidateHash: null,
+        authoritativeCommitId: id('commit'),
+        authoritativeCommitHash: hash('2'),
+        outcomeId: id('outcome'),
+        outcomeHash: hash('3'),
+      }),
+      payload: {
+        kind: 'RUN_TERMINATED',
+        outcome: validCommittedOutcome(),
+      },
+    });
+    expect(ReplayableRunEventSchema.parse(changedEvent).payload.kind).toBe(
+      'RUN_TERMINATED',
+    );
+
+    expect(() =>
+      ReplayableRunEventSchema.parse({
+        ...changedEvent,
+        payload: {
+          kind: 'RUN_TERMINATED',
+          outcome: {
+            ...validCommittedOutcome(),
+            runId: id('foreign-run'),
+          },
+        },
+      }),
+    ).toThrow();
+
+    for (const mutation of [
+      { authoritativeCommitId: id('foreign-commit') },
+      { authoritativeCommitHash: hash('9') },
+      { authoritativeCommitId: null, authoritativeCommitHash: null },
+    ]) {
+      expect(() =>
+        ReplayableRunEventSchema.parse({
+          ...changedEvent,
+          fences: { ...changedEvent.fences, ...mutation },
+        }),
+      ).toThrow();
+    }
+
+    const missingCommitFences = { ...changedEvent.fences } as Record<
+      string,
+      unknown
+    >;
+    delete missingCommitFences.authoritativeCommitId;
+    delete missingCommitFences.authoritativeCommitHash;
+    expect(() =>
+      ReplayableRunEventSchema.parse({
+        ...changedEvent,
+        fences: missingCommitFences,
+      }),
+    ).toThrow();
+  });
+
+  it('permits only null commit fences for unchanged and unknown terminal truth', () => {
+    for (const outcome of [
+      validNonCommitOutcomes[0],
+      validIndeterminateOutcome(),
+    ]) {
+      const event = replayableEvent({
+        checkpointId: null,
+        classification: 'DURABLE',
+        fences: fences({
+          checkpointHash: null,
+          candidateId: null,
+          candidateHash: null,
+          outcomeId: outcome.outcomeId,
+          outcomeHash: outcome.outcomeHash,
+        }),
+        payload: { kind: 'RUN_TERMINATED', outcome },
+      });
+      expect(ReplayableRunEventSchema.parse(event).payload.kind).toBe(
+        'RUN_TERMINATED',
+      );
+      expect(() =>
+        ReplayableRunEventSchema.parse({
+          ...event,
+          fences: {
+            ...event.fences,
+            authoritativeCommitId: id('commit'),
+            authoritativeCommitHash: hash('2'),
+          },
+        }),
+      ).toThrow();
     }
   });
 

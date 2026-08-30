@@ -838,8 +838,38 @@ export const ReplayableRunEventSchema = z
     }
 
     if (payload.kind === 'RUN_TERMINATED') {
-      requireFenceEquality('outcomeId', payload.outcome.outcomeId);
-      requireFenceEquality('outcomeHash', payload.outcome.outcomeHash);
+      const outcome = payload.outcome;
+      requireFenceEquality('outcomeId', outcome.outcomeId);
+      requireFenceEquality('outcomeHash', outcome.outcomeHash);
+
+      if (outcome.runId !== event.runId) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['payload', 'outcome', 'runId'],
+          message: 'terminal outcome run identity must equal the event run',
+        });
+      }
+
+      if ('commitId' in outcome.canonicalVersionTruth) {
+        requireFenceEquality(
+          'authoritativeCommitId',
+          outcome.canonicalVersionTruth.commitId,
+        );
+        requireFenceEquality(
+          'authoritativeCommitHash',
+          outcome.canonicalVersionTruth.authoritativeCommitHash,
+        );
+      } else if (
+        event.fences.authoritativeCommitId !== null ||
+        event.fences.authoritativeCommitHash !== null
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['fences', 'authoritativeCommitId'],
+          message:
+            'unchanged or unknown terminal truth cannot assert an authoritative commit',
+        });
+      }
     }
   });
 
