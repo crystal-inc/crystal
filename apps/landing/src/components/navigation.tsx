@@ -18,14 +18,6 @@ export function Navigation(): JSX.Element {
           >
             <CrystalMark className={styles.mark} solid />
           </a>
-          <div className={styles.actions}>
-            <a className={styles.secondary} href="#proof">
-              {landingCopy.framer.navigation.secondary}
-            </a>
-            <a className={styles.primary} href="#closing">
-              {landingCopy.framer.navigation.action}
-            </a>
-          </div>
         </div>
       </nav>
     </>
