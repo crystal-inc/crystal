@@ -44,6 +44,8 @@
     "shared:check-types": "pnpm --filter=@repo/shared check-types",
     "design-agent:freeze:baseline": "node scripts/design-agent/verify-freeze.mjs --require-code-baseline docs/research/design-frontier/design-agent-v0.2-greenfield-no-context-freeze.json",
     "design-agent:freeze": "node scripts/design-agent/verify-freeze.mjs --inputs-only docs/research/design-frontier/design-agent-v0.2-greenfield-no-context-freeze.json",
+    "design-agent:catalog": "node scripts/design-agent/build-algorithm-catalog.mjs --write",
+    "design-agent:catalog:check": "node scripts/design-agent/build-algorithm-catalog.mjs --check",
     "lint:platform-boundaries": "tsx scripts/check-platform-boundaries.ts",
     "gen:delta": "tsx scripts/generate-delta-layout.ts",
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
