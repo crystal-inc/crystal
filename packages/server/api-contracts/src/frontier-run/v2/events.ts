@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RunCommandKindSchema } from './commands';
 import {
   IdSchema,
   RunEventFencesSchema,
@@ -65,79 +66,461 @@ const ResumeInstructionSchema = z
 const OutcomeCommonFields = {
   schemaVersion: z.literal(1),
   outcomeId: IdSchema,
-  resultId: IdSchema.nullable(),
+  runId: IdSchema,
+  attemptId: IdSchema,
+  resultIds: z.array(IdSchema).min(1).max(10_000),
   candidateIds: z.array(IdSchema).max(256),
-  conflictId: IdSchema.nullable(),
+  conflictIds: z.array(IdSchema).max(10_000),
   diagnosticIds: z.array(IdSchema).max(10_000),
-  reviewId: IdSchema.nullable(),
+  humanReviewRequirementIds: z.array(IdSchema).max(10_000),
   recoveryOptions: z.array(RecoveryOptionSchema).max(32),
   auditEventIds: z.array(IdSchema).min(1).max(10_000),
-  resume: ResumeInstructionSchema.nullable(),
+  resumeCommand: ResumeInstructionSchema.nullable(),
+  emittedAt: z.string().datetime(),
+  outcomeHash: Sha256Schema,
 };
 
-const nonCommittingOutcome = <
-  T extends
-    | 'PREVIEW_READY'
-    | 'PARTIAL_VALID'
-    | 'REJECTED'
-    | 'ABSTAINED'
-    | 'CANCELLED_NO_COMMIT'
-    | 'CONFLICT_OPEN'
-    | 'BLOCKED'
-    | 'FAILED_NO_COMMIT'
-    | 'NEEDS_CONTEXT',
->(
-  kind: T,
+export const ChangedCanonicalVersionTruthSchema = z
+  .object({
+    commitId: IdSchema,
+    versionId: IdSchema,
+    persistenceReceiptId: IdSchema,
+    contentHash: Sha256Schema,
+    authoritativeCommitHash: Sha256Schema,
+  })
+  .strict();
+
+const LookupCanonicalVersionTruthSchema = z
+  .object({
+    kind: z.literal('LOOKUP'),
+    authoritativeLookupReceiptId: IdSchema,
+    checkedAt: z.string().datetime(),
+  })
+  .strict();
+
+const NotStartedCanonicalVersionTruthSchema = z
+  .object({
+    kind: z.literal('NOT_STARTED'),
+    authoritativeNotStartedReceiptId: IdSchema,
+    phase: z.literal('PRE_CANONICAL_COMMIT'),
+    knownCommitState: z.literal('NOT_STARTED'),
+    checkedAt: z.string().datetime(),
+  })
+  .strict();
+
+export const UnchangedCanonicalVersionTruthSchema = z.union([
+  LookupCanonicalVersionTruthSchema,
+  NotStartedCanonicalVersionTruthSchema,
+]);
+
+export const UnknownCanonicalVersionTruthSchema = z
+  .object({
+    reconciliationReceiptIds: z.array(IdSchema).min(1).max(10_000),
+    lastCheckedAt: z.string().datetime(),
+  })
+  .strict();
+
+export const CanonicalVersionTruthSchema = z.union([
+  ChangedCanonicalVersionTruthSchema,
+  UnchangedCanonicalVersionTruthSchema,
+  UnknownCanonicalVersionTruthSchema,
+]);
+
+const DesignCommitOutcomePayloadSchema = z
+  .object({
+    kind: z.literal('DESIGN_COMMIT'),
+    resultVersionId: IdSchema,
+    commitId: IdSchema,
+    transactionId: IdSchema,
+    persistenceReceiptId: IdSchema,
+    authoritativeCommitHash: Sha256Schema,
+  })
+  .strict();
+
+const DesignCommittedRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('COMMITTED'),
+    canonicalVersionTruth: ChangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(true),
+    payload: DesignCommitOutcomePayloadSchema,
+  })
+  .strict()
+  .superRefine((outcome, context) => {
+    const truth = outcome.canonicalVersionTruth;
+    const payload = outcome.payload;
+    if (
+      payload.commitId !== truth.commitId ||
+      payload.resultVersionId !== truth.versionId ||
+      payload.persistenceReceiptId !== truth.persistenceReceiptId ||
+      payload.authoritativeCommitHash !== truth.authoritativeCommitHash
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['payload'],
+        message:
+          'design commit payload must equal authoritative canonical truth',
+      });
+    }
+  });
+
+const NonDesignResourceCommitOutcomePayloadSchema = z
+  .object({
+    kind: z.literal('NON_DESIGN_RESOURCE_COMMIT'),
+    resourceTruthRef: IdSchema,
+    authoritativeLookupReceiptId: IdSchema,
+  })
+  .strict();
+
+const NonDesignCommittedRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('COMMITTED'),
+    canonicalVersionTruth: LookupCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: NonDesignResourceCommitOutcomePayloadSchema,
+  })
+  .strict()
+  .superRefine((outcome, context) => {
+    if (
+      outcome.payload.authoritativeLookupReceiptId !==
+      outcome.canonicalVersionTruth.authoritativeLookupReceiptId
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['payload', 'authoritativeLookupReceiptId'],
+        message: 'resource commit lookup receipt must equal canonical truth',
+      });
+    }
+  });
+
+const PreviewReadyRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('PREVIEW_READY'),
+    canonicalVersionTruth: UnchangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: z.object({ previewId: IdSchema }).strict(),
+  })
+  .strict();
+
+const PartialValidRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('PARTIAL_VALID'),
+    canonicalVersionTruth: UnchangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: z
+      .object({
+        retainedCandidateIds: z.array(IdSchema).min(1).max(256),
+        resumeCheckpointIds: z.array(IdSchema).min(1).max(256),
+      })
+      .strict(),
+  })
+  .strict();
+
+const RejectedRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('REJECTED'),
+    canonicalVersionTruth: UnchangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: z
+      .object({ rejectionReasonCode: z.string().min(1).max(1_000) })
+      .strict(),
+  })
+  .strict();
+
+const AbstainedRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('ABSTAINED'),
+    canonicalVersionTruth: UnchangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: z
+      .object({
+        abstentionReasonCode: z.string().min(1).max(1_000),
+        evidenceRefs: z.array(IdSchema).min(1).max(10_000),
+      })
+      .strict(),
+  })
+  .strict();
+
+const CancelledNoCommitRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('CANCELLED_NO_COMMIT'),
+    canonicalVersionTruth: UnchangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: z.object({ cancellationReceiptId: IdSchema }).strict(),
+  })
+  .strict();
+
+const ConflictOpenRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('CONFLICT_OPEN'),
+    canonicalVersionTruth: UnchangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    conflictIds: z.array(IdSchema).min(1).max(10_000),
+    payload: z.object({ conflictWorkspaceId: IdSchema }).strict(),
+  })
+  .strict();
+
+const BlockedRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('BLOCKED'),
+    canonicalVersionTruth: UnchangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    diagnosticIds: z.array(IdSchema).min(1).max(10_000),
+    payload: z
+      .object({ blockerIds: z.array(IdSchema).min(1).max(10_000) })
+      .strict(),
+  })
+  .strict();
+
+const FailedNoCommitRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('FAILED_NO_COMMIT'),
+    canonicalVersionTruth: UnchangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    diagnosticIds: z.array(IdSchema).min(1).max(10_000),
+    payload: z
+      .object({
+        failureReceiptIds: z.array(IdSchema).min(1).max(10_000),
+      })
+      .strict(),
+  })
+  .strict();
+
+const NeedsContextRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('NEEDS_CONTEXT'),
+    canonicalVersionTruth: NotStartedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: z
+      .object({
+        reasonCode: z.literal('NEEDS_CONTEXT'),
+        missingRequirementIds: z.array(IdSchema).min(1).max(10_000),
+        questionIds: z.array(IdSchema).max(10_000),
+      })
+      .strict(),
+  })
+  .strict();
+
+const CanonicalPreIndeterminateRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('INDETERMINATE'),
+    canonicalVersionTruth: NotStartedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: z
+      .object({
+        kind: z.literal('CANONICAL_PRE'),
+        authoritativeNotStartedReceiptId: IdSchema,
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((outcome, context) => {
+    if (
+      outcome.payload.authoritativeNotStartedReceiptId !==
+      outcome.canonicalVersionTruth.authoritativeNotStartedReceiptId
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['payload', 'authoritativeNotStartedReceiptId'],
+        message: 'pre-commit receipt must equal canonical not-started truth',
+      });
+    }
+  });
+
+const CanonicalUnresolvedIndeterminateRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('INDETERMINATE'),
+    canonicalVersionTruth: UnknownCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal('UNKNOWN'),
+    payload: z
+      .object({
+        kind: z.literal('CANONICAL_UNRESOLVED'),
+        reconciliationReceiptIds: z.array(IdSchema).min(1).max(10_000),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((outcome, context) => {
+    if (
+      JSON.stringify(outcome.payload.reconciliationReceiptIds) !==
+      JSON.stringify(outcome.canonicalVersionTruth.reconciliationReceiptIds)
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['payload', 'reconciliationReceiptIds'],
+        message: 'reconciliation receipts must equal canonical unknown truth',
+      });
+    }
+  });
+
+const CanonicalPostIndeterminateRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('INDETERMINATE'),
+    canonicalVersionTruth: ChangedCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(true),
+    payload: z
+      .object({
+        kind: z.literal('CANONICAL_POST'),
+        commitId: IdSchema,
+        versionId: IdSchema,
+        persistenceReceiptId: IdSchema,
+        contentHash: Sha256Schema,
+        authoritativeCommitHash: Sha256Schema,
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((outcome, context) => {
+    const truth = outcome.canonicalVersionTruth;
+    const payload = outcome.payload;
+    if (
+      payload.commitId !== truth.commitId ||
+      payload.versionId !== truth.versionId ||
+      payload.persistenceReceiptId !== truth.persistenceReceiptId ||
+      payload.contentHash !== truth.contentHash ||
+      payload.authoritativeCommitHash !== truth.authoritativeCommitHash
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['payload'],
+        message: 'post-commit indeterminate payload must equal canonical truth',
+      });
+    }
+  });
+
+const NonDesignResourceIndeterminateRunOutcomeSchema = z
+  .object({
+    ...OutcomeCommonFields,
+    code: z.literal('INDETERMINATE'),
+    canonicalVersionTruth: LookupCanonicalVersionTruthSchema,
+    derivedCanonicalVersionChanged: z.literal(false),
+    payload: z
+      .object({
+        kind: z.literal('NON_DESIGN_RESOURCE'),
+        resourceTruthRef: IdSchema,
+        reconciliationReceiptIds: z.array(IdSchema).min(1).max(10_000),
+        authoritativeDesignLookupReceiptId: IdSchema,
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((outcome, context) => {
+    if (
+      outcome.payload.authoritativeDesignLookupReceiptId !==
+      outcome.canonicalVersionTruth.authoritativeLookupReceiptId
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['payload', 'authoritativeDesignLookupReceiptId'],
+        message: 'design lookup receipt must equal canonical unchanged truth',
+      });
+    }
+  });
+
+const bridgePartialOutcome = (
+  phase:
+    | 'NO_LOCAL_COMMIT_EFFECTS_COMMITTED'
+    | 'AFTER_LOCAL_COMMIT_EFFECTS_COMMITTED'
+    | 'AFTER_LOCAL_COMMIT_RESIDUAL_ONLY'
+    | 'PRE_CODE_COMMIT'
+    | 'POST_CODE_COMMIT'
+    | 'PRE_C_COMMIT'
+    | 'POST_C_COMMIT',
+  causeCode: 'COMPENSATED_PARTIAL' | 'PARTIAL',
+  canonicalVersionTruth:
+    | typeof ChangedCanonicalVersionTruthSchema
+    | typeof LookupCanonicalVersionTruthSchema
+    | typeof NotStartedCanonicalVersionTruthSchema,
+  derivedCanonicalVersionChanged: true | false,
 ) =>
   z
     .object({
       ...OutcomeCommonFields,
-      kind: z.literal(kind),
-      canonicalVersionChanged: z.literal(false),
+      code: z.literal('BRIDGE_PARTIAL'),
+      canonicalVersionTruth,
+      derivedCanonicalVersionChanged: z.literal(derivedCanonicalVersionChanged),
+      payload: z
+        .object({
+          resourceTruthRef: IdSchema,
+          phase: z.literal(phase),
+          resourceIds: z.array(IdSchema).min(1).max(10_000),
+          causeCode: z.literal(causeCode),
+        })
+        .strict(),
     })
     .strict();
 
-const CommittedRunOutcomeSchema = z
-  .object({
-    ...OutcomeCommonFields,
-    kind: z.literal('COMMITTED'),
-    canonicalVersionChanged: z.literal(true),
-    transactionId: IdSchema,
-    canonicalDocumentVersion: VersionSchema,
-    canonicalDocumentHash: Sha256Schema,
-    authoritativeCommitEventId: IdSchema,
-  })
-  .strict();
-
-const IndeterminateRunOutcomeSchema = z
-  .object({
-    ...OutcomeCommonFields,
-    kind: z.literal('INDETERMINATE'),
-    canonicalVersionChanged: z.boolean(),
-  })
-  .strict();
-
-const BridgePartialRunOutcomeSchema = z
-  .object({
-    ...OutcomeCommonFields,
-    kind: z.literal('BRIDGE_PARTIAL'),
-    canonicalVersionChanged: z.boolean(),
-  })
-  .strict();
-
-export const RunOutcomeSchema = z.discriminatedUnion('kind', [
-  CommittedRunOutcomeSchema,
-  nonCommittingOutcome('PREVIEW_READY'),
-  nonCommittingOutcome('PARTIAL_VALID'),
-  nonCommittingOutcome('REJECTED'),
-  nonCommittingOutcome('ABSTAINED'),
-  nonCommittingOutcome('CANCELLED_NO_COMMIT'),
-  nonCommittingOutcome('CONFLICT_OPEN'),
-  nonCommittingOutcome('BLOCKED'),
-  nonCommittingOutcome('FAILED_NO_COMMIT'),
-  nonCommittingOutcome('NEEDS_CONTEXT'),
-  IndeterminateRunOutcomeSchema,
-  BridgePartialRunOutcomeSchema,
+export const RunOutcomeSchema = z.union([
+  DesignCommittedRunOutcomeSchema,
+  NonDesignCommittedRunOutcomeSchema,
+  PreviewReadyRunOutcomeSchema,
+  PartialValidRunOutcomeSchema,
+  RejectedRunOutcomeSchema,
+  AbstainedRunOutcomeSchema,
+  CancelledNoCommitRunOutcomeSchema,
+  ConflictOpenRunOutcomeSchema,
+  BlockedRunOutcomeSchema,
+  FailedNoCommitRunOutcomeSchema,
+  NeedsContextRunOutcomeSchema,
+  CanonicalPreIndeterminateRunOutcomeSchema,
+  CanonicalUnresolvedIndeterminateRunOutcomeSchema,
+  CanonicalPostIndeterminateRunOutcomeSchema,
+  NonDesignResourceIndeterminateRunOutcomeSchema,
+  bridgePartialOutcome(
+    'NO_LOCAL_COMMIT_EFFECTS_COMMITTED',
+    'COMPENSATED_PARTIAL',
+    NotStartedCanonicalVersionTruthSchema,
+    false,
+  ),
+  bridgePartialOutcome(
+    'AFTER_LOCAL_COMMIT_EFFECTS_COMMITTED',
+    'COMPENSATED_PARTIAL',
+    ChangedCanonicalVersionTruthSchema,
+    true,
+  ),
+  bridgePartialOutcome(
+    'AFTER_LOCAL_COMMIT_RESIDUAL_ONLY',
+    'COMPENSATED_PARTIAL',
+    ChangedCanonicalVersionTruthSchema,
+    true,
+  ),
+  bridgePartialOutcome(
+    'PRE_CODE_COMMIT',
+    'PARTIAL',
+    LookupCanonicalVersionTruthSchema,
+    false,
+  ),
+  bridgePartialOutcome(
+    'POST_CODE_COMMIT',
+    'PARTIAL',
+    LookupCanonicalVersionTruthSchema,
+    false,
+  ),
+  bridgePartialOutcome(
+    'PRE_C_COMMIT',
+    'PARTIAL',
+    NotStartedCanonicalVersionTruthSchema,
+    false,
+  ),
+  bridgePartialOutcome(
+    'POST_C_COMMIT',
+    'PARTIAL',
+    ChangedCanonicalVersionTruthSchema,
+    true,
+  ),
 ]);
 
 const RollbackCommittedSchema = z
@@ -264,7 +647,7 @@ const CommandAcceptedEventPayloadSchema = z
   .object({
     kind: z.literal('COMMAND_ACCEPTED'),
     commandId: IdSchema,
-    commandKind: z.string().min(1).max(128),
+    commandKind: RunCommandKindSchema,
   })
   .strict();
 
@@ -272,7 +655,7 @@ const CommandRejectedEventPayloadSchema = z
   .object({
     kind: z.literal('COMMAND_REJECTED'),
     commandId: IdSchema,
-    commandKind: z.string().min(1).max(128),
+    commandKind: RunCommandKindSchema,
     reason: z.enum([
       'STALE_FENCE',
       'ILLEGAL_STATUS',
@@ -305,9 +688,12 @@ const AuthoritativeCommitObservedEventPayloadSchema = z
   .object({
     kind: z.literal('AUTHORITATIVE_COMMIT_OBSERVED'),
     transactionId: IdSchema,
+    commitId: IdSchema,
+    resultVersionId: IdSchema,
     canonicalDocumentVersion: VersionSchema,
     canonicalDocumentHash: Sha256Schema,
-    commitReceiptHash: Sha256Schema,
+    persistenceReceiptId: IdSchema,
+    authoritativeCommitHash: Sha256Schema,
   })
   .strict();
 
@@ -315,6 +701,8 @@ const RollbackResultEventPayloadSchema = z
   .object({
     kind: z.literal('ROLLBACK_RESULT'),
     originalTransactionId: IdSchema,
+    rollbackResultId: IdSchema,
+    rollbackResultHash: Sha256Schema,
     result: RollbackResultSchema,
   })
   .strict();
@@ -356,6 +744,7 @@ export const ReplayableRunEventSchema = z
     runId: IdSchema,
     sequence: SequenceSchema,
     eventId: IdSchema,
+    eventHash: Sha256Schema,
     causeEventIds: z.array(IdSchema).max(64),
     durable: z.literal(true),
     fences: RunEventFencesSchema,
@@ -378,13 +767,79 @@ export const ReplayableRunEventSchema = z
       });
     }
 
-    if (event.checkpointId !== null && event.fences.checkpointHash === null) {
+    if (
+      (event.checkpointId === null) !==
+      (event.fences.checkpointHash === null)
+    ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['fences', 'checkpointHash'],
-        message:
-          'checkpoint events require the immutable checkpoint hash fence',
+        message: 'checkpoint ID and hash fence must be present together',
       });
+    }
+
+    const requireFenceEquality = (
+      fenceField: keyof typeof event.fences,
+      payloadValue: string,
+    ) => {
+      if (event.fences[fenceField] !== payloadValue) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['fences', fenceField],
+          message: `${String(fenceField)} must equal the payload identity`,
+        });
+      }
+    };
+
+    const payload = event.payload;
+    if (payload.kind === 'SEMANTIC_CHECKPOINT_READY') {
+      if (event.checkpointId !== payload.checkpointId) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['checkpointId'],
+          message: 'checkpoint header must equal the payload checkpoint ID',
+        });
+      }
+      requireFenceEquality('checkpointHash', payload.checkpointHash);
+      requireFenceEquality('candidateId', payload.candidateId);
+      requireFenceEquality('candidateHash', payload.candidateHash);
+    }
+
+    if (
+      payload.kind === 'SELECTION_REQUIRED' ||
+      payload.kind === 'MANUAL_REVIEW_REQUIRED' ||
+      payload.kind === 'APPROVAL_REQUIRED'
+    ) {
+      requireFenceEquality('evaluationId', payload.evaluationId);
+      requireFenceEquality('evaluationHash', payload.evaluationHash);
+    }
+
+    if (payload.kind === 'APPROVAL_REQUIRED') {
+      requireFenceEquality('approvalId', payload.approvalId);
+      requireFenceEquality('approvalHash', payload.approvalHash);
+    }
+
+    if (payload.kind === 'CONFLICT_OPENED') {
+      requireFenceEquality('conflictId', payload.conflictId);
+      requireFenceEquality('conflictHash', payload.conflictHash);
+    }
+
+    if (payload.kind === 'AUTHORITATIVE_COMMIT_OBSERVED') {
+      requireFenceEquality('authoritativeCommitId', payload.commitId);
+      requireFenceEquality(
+        'authoritativeCommitHash',
+        payload.authoritativeCommitHash,
+      );
+    }
+
+    if (payload.kind === 'ROLLBACK_RESULT') {
+      requireFenceEquality('rollbackResultId', payload.rollbackResultId);
+      requireFenceEquality('rollbackResultHash', payload.rollbackResultHash);
+    }
+
+    if (payload.kind === 'RUN_TERMINATED') {
+      requireFenceEquality('outcomeId', payload.outcome.outcomeId);
+      requireFenceEquality('outcomeHash', payload.outcome.outcomeHash);
     }
   });
 
@@ -414,6 +869,17 @@ export const PresenceTickSchema = z
         code: z.ZodIssueCode.custom,
         path: ['sequence'],
         message: 'presence sequence must equal the observed durable run head',
+      });
+    }
+
+    if (
+      (event.checkpointId === null) !==
+      (event.fences.checkpointHash === null)
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['fences', 'checkpointHash'],
+        message: 'checkpoint ID and hash fence must be present together',
       });
     }
   });

@@ -22,24 +22,50 @@ import {
   StreamRunEventsInputSchema,
 } from './snapshots';
 
-export const frontierRunContractV2 = {
-  prepareEvidenceUpload: oc
-    .input(PrepareEvidenceUploadInputSchema)
-    .output(EvidenceUploadGrantSchema),
-  completeEvidenceUpload: oc
-    .input(CompleteEvidenceUploadInputSchema)
-    .output(RequestEvidenceRefSchema),
-  locateResumable: oc
-    .input(LocateResumableRunInputSchema)
-    .output(ResumableRunLocatorResultSchema),
-  start: oc.input(StartRunInputSchema).output(RunAcceptedSchema),
-  command: oc.input(CommandRunInputSchema).output(CommandReceiptSchema),
-  snapshot: oc.input(ReadRunInputSchema).output(RunSnapshotSchema),
-  acknowledge: oc.input(AckRunEventsInputSchema).output(AckReceiptSchema),
-  readCheckpoint: oc
-    .input(ReadCheckpointInputSchema)
-    .output(CheckpointArtifactSchema),
-  events: oc
-    .input(StreamRunEventsInputSchema)
-    .output(eventIterator(RunEventSchema)),
+const prepareEvidenceUploadContract = oc
+  .input(PrepareEvidenceUploadInputSchema)
+  .output(EvidenceUploadGrantSchema);
+const completeEvidenceUploadContract = oc
+  .input(CompleteEvidenceUploadInputSchema)
+  .output(RequestEvidenceRefSchema);
+const locateResumableContract = oc
+  .input(LocateResumableRunInputSchema)
+  .output(ResumableRunLocatorResultSchema);
+const startContract = oc.input(StartRunInputSchema).output(RunAcceptedSchema);
+const commandContract = oc
+  .input(CommandRunInputSchema)
+  .output(CommandReceiptSchema);
+const snapshotContract = oc.input(ReadRunInputSchema).output(RunSnapshotSchema);
+const acknowledgeContract = oc
+  .input(AckRunEventsInputSchema)
+  .output(AckReceiptSchema);
+const readCheckpointContract = oc
+  .input(ReadCheckpointInputSchema)
+  .output(CheckpointArtifactSchema);
+const eventsContract = oc
+  .input(StreamRunEventsInputSchema)
+  .output(eventIterator(RunEventSchema));
+
+type FrontierRunContractV2 = {
+  prepareEvidenceUpload: typeof prepareEvidenceUploadContract;
+  completeEvidenceUpload: typeof completeEvidenceUploadContract;
+  locateResumable: typeof locateResumableContract;
+  start: typeof startContract;
+  command: typeof commandContract;
+  snapshot: typeof snapshotContract;
+  acknowledge: typeof acknowledgeContract;
+  readCheckpoint: typeof readCheckpointContract;
+  events: typeof eventsContract;
+};
+
+export const frontierRunContractV2: FrontierRunContractV2 = {
+  prepareEvidenceUpload: prepareEvidenceUploadContract,
+  completeEvidenceUpload: completeEvidenceUploadContract,
+  locateResumable: locateResumableContract,
+  start: startContract,
+  command: commandContract,
+  snapshot: snapshotContract,
+  acknowledge: acknowledgeContract,
+  readCheckpoint: readCheckpointContract,
+  events: eventsContract,
 };

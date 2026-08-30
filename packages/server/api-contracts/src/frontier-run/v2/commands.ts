@@ -6,6 +6,27 @@ import {
   VersionSchema,
 } from './identity';
 
+export const RUN_COMMAND_KINDS = [
+  'STEER',
+  'PAUSE',
+  'RESUME',
+  'CANCEL',
+  'RECONNECT',
+  'TAKE_OVER',
+  'CANONICAL_DEPENDENCY_CHANGED',
+  'SELECT_CANDIDATE',
+  'ACCEPT_ALL',
+  'ACCEPT_PARTIAL',
+  'REJECT',
+  'APPROVE',
+  'APPROVE_WITH_LIMITS',
+  'REAUTHORIZE',
+  'RESOLVE_CONFLICT',
+  'REQUEST_ROLLBACK',
+] as const;
+
+export const RunCommandKindSchema = z.enum(RUN_COMMAND_KINDS);
+
 const CommandFenceFields = {
   schemaVersion: z.literal(1),
   commandId: IdSchema,
@@ -102,6 +123,8 @@ export const SelectCandidateCommandSchema = z
     ...CheckpointBindingFields,
     ...CandidateBindingFields,
     kind: z.literal('SELECT_CANDIDATE'),
+    evaluationId: IdSchema,
+    evaluationHash: Sha256Schema,
   })
   .strict();
 
@@ -139,6 +162,7 @@ const ApprovalBindingFields = {
   ...CheckpointBindingFields,
   ...CandidateBindingFields,
   approvalId: IdSchema,
+  approvalHash: Sha256Schema,
   evaluationId: IdSchema,
   evaluationHash: Sha256Schema,
   grantId: IdSchema,
@@ -309,3 +333,4 @@ export type RequestRollbackCommandV1 = z.infer<
   typeof RequestRollbackCommandSchema
 >;
 export type RunCommandV1 = z.infer<typeof RunCommandSchema>;
+export type RunCommandKindV1 = z.infer<typeof RunCommandKindSchema>;

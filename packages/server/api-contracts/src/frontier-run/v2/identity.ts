@@ -34,15 +34,39 @@ export const RunEventFencesSchema = z
     checkpointHash: Sha256Schema.nullable(),
     candidateId: IdSchema.nullable(),
     candidateHash: Sha256Schema.nullable(),
+    evaluationId: IdSchema.nullable(),
+    evaluationHash: Sha256Schema.nullable(),
+    approvalId: IdSchema.nullable(),
+    approvalHash: Sha256Schema.nullable(),
+    conflictId: IdSchema.nullable(),
+    conflictHash: Sha256Schema.nullable(),
+    authoritativeCommitId: IdSchema.nullable(),
+    authoritativeCommitHash: Sha256Schema.nullable(),
+    rollbackResultId: IdSchema.nullable(),
+    rollbackResultHash: Sha256Schema.nullable(),
+    outcomeId: IdSchema.nullable(),
+    outcomeHash: Sha256Schema.nullable(),
   })
   .strict()
   .superRefine((fences, context) => {
-    if ((fences.candidateId === null) !== (fences.candidateHash === null)) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['candidateHash'],
-        message: 'candidateId and candidateHash must be present together',
-      });
+    const identityPairs = [
+      ['candidateId', 'candidateHash'],
+      ['evaluationId', 'evaluationHash'],
+      ['approvalId', 'approvalHash'],
+      ['conflictId', 'conflictHash'],
+      ['authoritativeCommitId', 'authoritativeCommitHash'],
+      ['rollbackResultId', 'rollbackResultHash'],
+      ['outcomeId', 'outcomeHash'],
+    ] as const;
+
+    for (const [idField, hashField] of identityPairs) {
+      if ((fences[idField] === null) !== (fences[hashField] === null)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [hashField],
+          message: `${idField} and ${hashField} must be present together`,
+        });
+      }
     }
   });
 

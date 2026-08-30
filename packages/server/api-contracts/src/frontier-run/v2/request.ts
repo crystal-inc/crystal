@@ -150,7 +150,22 @@ export const RunRequestSchema = z
     budget: RunBudgetSchema,
     clientCapabilities: ClientCapabilitiesSchema,
   })
-  .strict();
+  .strict()
+  .superRefine((request, context) => {
+    request.attachments.forEach((attachment, index) => {
+      if (
+        attachment.ownerScope.requestId !== request.requestId ||
+        attachment.ownerScope.workspaceId !== request.workspaceId
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['attachments', index, 'ownerScope'],
+          message:
+            'attachment owner scope must match the enclosing request and workspace',
+        });
+      }
+    });
+  });
 
 export type RunDestinationV1 = z.infer<typeof RunDestinationSchema>;
 export type RequestedDesignScopeV1 = z.infer<typeof RequestedDesignScopeSchema>;
