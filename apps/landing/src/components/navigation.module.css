@@ -20,8 +20,8 @@
 
 .navigation {
   position: absolute;
-  top: calc(var(--frame-inset-y) + clamp(22px, 3vw, 42px));
-  left: calc(var(--frame-inset-x) + clamp(22px, 3vw, 42px));
+  top: clamp(22px, 3vw, 42px);
+  left: clamp(22px, 3vw, 42px);
   z-index: 40;
 }
 
