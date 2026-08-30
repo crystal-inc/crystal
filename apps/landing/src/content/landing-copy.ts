@@ -17,7 +17,9 @@ export const landingCopy = deepFreeze({
       action: 'Join waitlist',
     },
     hero: {
-      title: 'Lorem ipsum dolor sit amet consectetur adipiscing elit',
+      eyebrow: 'Lorem ipsum dolor',
+      title: 'Lorem ipsum',
+      titleAccent: 'dolor sit amet',
       primary: 'Lorem ipsum dolor',
       secondary: 'Dolor sit amet',
       utility: 'Lorem ipsum dolor sit amet consectetur',
