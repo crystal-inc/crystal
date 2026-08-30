@@ -15,10 +15,10 @@
       180deg,
       #FCFBF9 0%,
       #F7F7F5 24%,
-      #E3E9EB 43%,
-      #8397A0 66%,
-      #174854 86%,
-      #0A3541 100%
+      #DEDEDC 43%,
+      #898987 66%,
+      #252525 86%,
+      #050505 100%
     );
 }
 
@@ -50,8 +50,8 @@
   z-index: -1;
   inset: 0;
   background:
-    radial-gradient(circle at 18% 76%, rgb(92 145 153 / 28%), transparent 33%),
-    radial-gradient(circle at 82% 74%, rgb(4 39 50 / 32%), transparent 36%);
+    radial-gradient(circle at 18% 76%, rgb(255 255 255 / 10%), transparent 33%),
+    radial-gradient(circle at 82% 74%, rgb(0 0 0 / 38%), transparent 36%);
   content: '';
 }
 
