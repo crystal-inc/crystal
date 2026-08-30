@@ -1,7 +1,7 @@
 # Spike tauri-hybrid — Phase 0 GO/NO-GO results
 
-Throwaway Tauri v2 spike validating the Tauri + native Metal architecture (spec:
-`docs/superpowers/specs/2026-07-08-tauri-metal-migration-design.md`, Phase 0).
+Throwaway Tauri v2 spike validating the Tauri + native Metal architecture during
+its Phase 0 investigation.
 Builds on spike #0c (`spikes/native-hybrid`, bare wry — GO); this spike re-validates
 the same mechanisms under the Tauri framework, on macOS AND iPadOS.
 
