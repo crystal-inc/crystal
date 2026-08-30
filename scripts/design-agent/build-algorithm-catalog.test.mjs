@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 import {
   CatalogInvariantError,
@@ -131,6 +133,34 @@ test('uses only the frozen dossier hashes and manifest version', () => {
   });
   assert.equal(catalog().version, '2.0.0');
   assert.equal(catalog().profileId, 'GREENFIELD_NO_CONTEXT');
+});
+
+test('rejects sparse holes in every closed profile array', () => {
+  for (const field of [
+    'retainedGreenfieldIds',
+    'requestEvidenceIds',
+    'disabledMachinePrefixes',
+    'profileSettlementAdapterEdgeIds',
+  ]) {
+    const profile = structuredClone(GREENFIELD_NO_CONTEXT_PROFILE);
+    if (profile[field].length === 0) profile[field] = new Array(1);
+    else delete profile[field][Math.floor(profile[field].length / 2)];
+    assert.ok(
+      Array.from({ length: profile[field].length }, (_, index) => index).some(
+        (index) => !Object.hasOwn(profile[field], index),
+      ),
+      field,
+    );
+    assert.throws(
+      () =>
+        assertCatalogProjection(catalog(), scenePath, manifestPath, profile),
+      (error) =>
+        error instanceof CatalogInvariantError &&
+        error.code === 'PROFILE_CLASSIFICATION_MISMATCH' &&
+        error.message.includes(field),
+      field,
+    );
+  }
 });
 
 test('classifies every Module A row and disables only project-context rows', () => {
@@ -378,6 +408,67 @@ test('writes by atomic replacement only when bytes differ', () => {
     bytes: 7,
   });
   assert.equal(readFileSync(target, 'utf8'), 'second\n');
+});
+
+test('renders malicious object keys as inert quoted data', async () => {
+  const maliciousKey =
+    "['safe']: ((globalThis as any).__algorithmCatalogKeyExecuted = true), ['payload']";
+  const source = renderTypeScriptCatalog({
+    safeKey: 'safe-sentinel',
+    [maliciousKey]: 'sentinel',
+  });
+  const formatting = spawnSync(
+    'pnpm',
+    [
+      'exec',
+      'prettier',
+      '--config',
+      join(repoRoot, '.prettierrc'),
+      '--parser',
+      'typescript',
+    ],
+    { cwd: repoRoot, encoding: 'utf8', input: source },
+  );
+  assert.equal(formatting.status, 0, formatting.stderr || formatting.stdout);
+  assert.equal(formatting.stdout, source);
+
+  const directory = mkdtempSync(join(tmpdir(), 'algorithm-catalog-key-'));
+  const sourcePath = join(directory, 'malicious-catalog.ts');
+  const outputDirectory = join(directory, 'compiled');
+  writeFileSync(sourcePath, source);
+
+  const compilation = spawnSync(
+    'pnpm',
+    [
+      '--filter=server',
+      'exec',
+      'tsc',
+      '--outDir',
+      outputDirectory,
+      '--skipLibCheck',
+      '--target',
+      'ES2022',
+      '--module',
+      'NodeNext',
+      '--moduleResolution',
+      'NodeNext',
+      sourcePath,
+    ],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  assert.equal(compilation.status, 0, compilation.stderr || compilation.stdout);
+
+  delete globalThis.__algorithmCatalogKeyExecuted;
+  const generated = await import(
+    pathToFileURL(join(outputDirectory, 'malicious-catalog.js')).href
+  );
+  assert.equal(globalThis.__algorithmCatalogKeyExecuted, undefined);
+  assert.equal(generated.ALGORITHM_V0_2_CATALOG.safeKey, 'safe-sentinel');
+  assert.equal(generated.ALGORITHM_V0_2_CATALOG[maliciousKey], 'sentinel');
+  assert.deepEqual(Reflect.ownKeys(generated.ALGORITHM_V0_2_CATALOG), [
+    'safeKey',
+    maliciousKey,
+  ]);
 });
 
 test('committed generated artifacts are byte-identical to fresh rendering', () => {
