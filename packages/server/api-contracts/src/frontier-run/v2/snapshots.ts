@@ -17,9 +17,13 @@ import { RunRequestSchema } from './request';
 export const AuthoritativeCommitSchema = z
   .object({
     transactionId: IdSchema,
+    commitId: IdSchema,
+    resultVersionId: IdSchema,
     canonicalDocumentVersion: VersionSchema,
     canonicalDocumentHash: Sha256Schema,
+    persistenceReceiptId: IdSchema,
     authoritativeCommitEventId: IdSchema,
+    authoritativeCommitHash: Sha256Schema,
   })
   .strict();
 
@@ -109,6 +113,7 @@ export const RunSnapshotSchema = z
     fences: RunEventFencesSchema,
     snapshotSequence: SequenceSchema,
     durableEventHeadSequence: SequenceSchema,
+    durableEventHeadHash: Sha256Schema,
     acknowledgedSequence: SequenceSchema,
     lastCheckpointSequence: SequenceSchema.nullable(),
     terminalSequence: SequenceSchema.nullable(),
@@ -179,13 +184,15 @@ export const RunSnapshotSchema = z
     }
 
     if (
-      snapshot.outcome?.kind === 'COMMITTED' &&
-      snapshot.authoritativeCommit === null
+      snapshot.commitSequence !== null &&
+      snapshot.terminalSequence !== null &&
+      snapshot.commitSequence >= snapshot.terminalSequence
     ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['authoritativeCommit'],
-        message: 'COMMITTED outcome requires authoritative commit identity',
+        path: ['commitSequence'],
+        message:
+          'authoritative commit observation must precede terminal outcome observation',
       });
     }
 
@@ -204,24 +211,98 @@ export const RunSnapshotSchema = z
       }
     }
 
-    if (
-      snapshot.outcome?.kind === 'COMMITTED' &&
-      snapshot.authoritativeCommit !== null
-    ) {
+    if (snapshot.outcome !== null) {
       const outcome = snapshot.outcome;
-      const commit = snapshot.authoritativeCommit;
+
       if (
-        outcome.transactionId !== commit.transactionId ||
-        outcome.canonicalDocumentVersion !== commit.canonicalDocumentVersion ||
-        outcome.canonicalDocumentHash !== commit.canonicalDocumentHash ||
-        outcome.authoritativeCommitEventId !== commit.authoritativeCommitEventId
+        snapshot.fences.outcomeId !== outcome.outcomeId ||
+        snapshot.fences.outcomeHash !== outcome.outcomeHash
       ) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ['authoritativeCommit'],
-          message: 'commit identity must match the M-owned terminal outcome',
+          path: ['fences', 'outcomeId'],
+          message: 'terminal outcome identity must match the snapshot fences',
         });
       }
+
+      const canonicalChanged = outcome.derivedCanonicalVersionChanged === true;
+      if (canonicalChanged !== (snapshot.authoritativeCommit !== null)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['authoritativeCommit'],
+          message:
+            'authoritative commit presence must equal the terminal canonical-version truth',
+        });
+      }
+
+      if (
+        canonicalChanged &&
+        snapshot.authoritativeCommit !== null &&
+        'commitId' in outcome.canonicalVersionTruth
+      ) {
+        const truth = outcome.canonicalVersionTruth;
+        const commit = snapshot.authoritativeCommit;
+        if (
+          commit.commitId !== truth.commitId ||
+          commit.resultVersionId !== truth.versionId ||
+          commit.persistenceReceiptId !== truth.persistenceReceiptId ||
+          commit.canonicalDocumentHash !== truth.contentHash ||
+          commit.authoritativeCommitHash !== truth.authoritativeCommitHash
+        ) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['authoritativeCommit'],
+            message:
+              'authoritative commit identity must equal terminal canonical truth',
+          });
+        }
+
+        if (
+          outcome.code === 'COMMITTED' &&
+          outcome.payload.kind === 'DESIGN_COMMIT' &&
+          commit.transactionId !== outcome.payload.transactionId
+        ) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['authoritativeCommit', 'transactionId'],
+            message: 'commit transaction must equal the committed outcome',
+          });
+        }
+      }
+    } else if (
+      snapshot.fences.outcomeId !== null ||
+      snapshot.fences.outcomeHash !== null
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['fences', 'outcomeId'],
+        message: 'nonterminal snapshots cannot carry terminal outcome fences',
+      });
+    }
+
+    if (snapshot.authoritativeCommit !== null) {
+      if (
+        snapshot.fences.authoritativeCommitId !==
+          snapshot.authoritativeCommit.commitId ||
+        snapshot.fences.authoritativeCommitHash !==
+          snapshot.authoritativeCommit.authoritativeCommitHash
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['fences', 'authoritativeCommitId'],
+          message:
+            'authoritative commit identity must match the snapshot fences',
+        });
+      }
+    } else if (
+      snapshot.fences.authoritativeCommitId !== null ||
+      snapshot.fences.authoritativeCommitHash !== null
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['fences', 'authoritativeCommitId'],
+        message: 'snapshots without a commit cannot carry commit fences',
+      });
     }
   });
 
@@ -409,31 +490,47 @@ export const LocateResumableRunInputSchema = z
   })
   .strict();
 
-const ResumableRunRecordSchema = z
+const ActionableReasonSchema = z.enum([
+  'CANONICAL_HANDOFF_PENDING',
+  'TERMINAL_DELIVERY_UNREAD',
+  'ROLLBACK_ELIGIBLE',
+]);
+
+const ResumableRunRecordFields = {
+  runId: IdSchema,
+  requestId: IdSchema,
+  workspaceId: IdSchema,
+  documentId: IdSchema,
+  snapshot: RunSnapshotSchema,
+  durableEventHeadSequence: SequenceSchema,
+  durableEventHeadHash: Sha256Schema,
+  acknowledgedSequence: SequenceSchema,
+  authoritativeCommit: AuthoritativeCommitSchema.nullable(),
+  retainedFrom: z.string().datetime(),
+  retentionExpiresAt: z.string().datetime(),
+};
+
+const ActiveResumableRunRecordSchema = z
   .object({
-    kind: z.enum(['ACTIVE', 'RECENT_ACTIONABLE']),
-    runId: IdSchema,
-    requestId: IdSchema,
-    workspaceId: IdSchema,
-    documentId: IdSchema,
-    actionableReasons: z
-      .array(
-        z.enum([
-          'CANONICAL_HANDOFF_PENDING',
-          'TERMINAL_DELIVERY_UNREAD',
-          'ROLLBACK_ELIGIBLE',
-        ]),
-      )
-      .max(3),
-    snapshot: RunSnapshotSchema,
-    durableEventHeadSequence: SequenceSchema,
-    durableEventHeadHash: Sha256Schema,
-    acknowledgedSequence: SequenceSchema,
-    authoritativeCommit: AuthoritativeCommitSchema.nullable(),
-    retainedFrom: z.string().datetime(),
-    retentionExpiresAt: z.string().datetime(),
+    kind: z.literal('ACTIVE'),
+    ...ResumableRunRecordFields,
+    actionableReasons: z.array(ActionableReasonSchema).max(0),
   })
-  .strict()
+  .strict();
+
+const RecentActionableRunRecordSchema = z
+  .object({
+    kind: z.literal('RECENT_ACTIONABLE'),
+    ...ResumableRunRecordFields,
+    actionableReasons: z.array(ActionableReasonSchema).min(1).max(3),
+  })
+  .strict();
+
+const ResumableRunRecordSchema = z
+  .discriminatedUnion('kind', [
+    ActiveResumableRunRecordSchema,
+    RecentActionableRunRecordSchema,
+  ])
   .superRefine((record, context) => {
     if (
       record.runId !== record.snapshot.runId ||
@@ -451,6 +548,7 @@ const ResumableRunRecordSchema = z
     if (
       record.durableEventHeadSequence !==
         record.snapshot.durableEventHeadSequence ||
+      record.durableEventHeadHash !== record.snapshot.durableEventHeadHash ||
       record.acknowledgedSequence !== record.snapshot.acknowledgedSequence
     ) {
       context.addIssue({
@@ -475,14 +573,26 @@ const ResumableRunRecordSchema = z
     }
 
     if (
-      record.kind === 'RECENT_ACTIONABLE' &&
-      record.actionableReasons.length === 0
+      record.kind === 'ACTIVE' &&
+      (record.snapshot.outcome !== null ||
+        record.snapshot.terminalSequence !== null)
     ) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['actionableReasons'],
-        message:
-          'recent terminal records require an actionable retention reason',
+        path: ['snapshot', 'outcome'],
+        message: 'active resumable records must be nonterminal',
+      });
+    }
+
+    if (
+      record.kind === 'RECENT_ACTIONABLE' &&
+      (record.snapshot.outcome === null ||
+        record.snapshot.terminalSequence === null)
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['snapshot', 'outcome'],
+        message: 'recent actionable records must be terminal',
       });
     }
 

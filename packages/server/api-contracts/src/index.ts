@@ -18,7 +18,14 @@ export * from './ai/contract';
  *
  *   export const apiContract = { capture: captureContract, ai: aiContract, documents: documentsContract }
  */
-export const apiContract = {
+type ApiContract = {
+  ai: typeof aiContract;
+  capture: typeof captureContract;
+  frontierDev: typeof frontierDevContract;
+  frontierRun: typeof frontierRunContractV2;
+};
+
+export const apiContract: ApiContract = {
   ai: aiContract,
   capture: captureContract,
   frontierDev: frontierDevContract,
