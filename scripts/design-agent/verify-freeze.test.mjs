@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { FreezeMismatchError, verifyFreeze } from './verify-freeze.mjs';
+import {
+  FreezeMismatchError,
+  verifyFreeze,
+  verifyValidatorTestSummary,
+} from './verify-freeze.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const freezePath = join(
@@ -35,6 +46,60 @@ function assertNamedMismatch(run, label) {
     assert.match(error.message, label);
     return true;
   });
+}
+
+function withPathFixture(documentPath, setup, run) {
+  const fixtureDir = mkdtempSync(join(tmpdir(), 'crystal-freeze-path-test-'));
+  const fixtureRoot = join(fixtureDir, 'root');
+  const fixturePath = join(fixtureDir, 'freeze.json');
+  mkdirSync(fixtureRoot);
+  const fixture = structuredClone(exactFreeze);
+  fixture.documents = [
+    {
+      path: documentPath,
+      sha256: '0'.repeat(64),
+    },
+  ];
+  writeFileSync(fixturePath, `${JSON.stringify(fixture, null, 2)}\n`);
+  try {
+    setup({ fixtureDir, fixtureRoot });
+    return run({ fixturePath, fixtureRoot });
+  } finally {
+    rmSync(fixtureDir, { recursive: true, force: true });
+  }
+}
+
+function validatorSummary(overrides = {}, omittedField) {
+  const summary = {
+    tests: 514,
+    pass: 514,
+    fail: 0,
+    cancelled: 0,
+    skipped: 0,
+    todo: 0,
+    ...overrides,
+  };
+  return Object.entries(summary)
+    .filter(([name]) => name !== omittedField)
+    .map(([name, value]) => `# ${name} ${value}`)
+    .join('\n');
+}
+
+function verifySummary(output, options = {}) {
+  return verifyValidatorTestSummary(output, {
+    status: 0,
+    stderr: '',
+    expectedTestCount: 514,
+    ...options,
+  });
+}
+
+function runVerifierCli(args) {
+  return spawnSync(
+    process.execPath,
+    [join(repoRoot, 'scripts/design-agent/verify-freeze.mjs'), ...args],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
 }
 
 test(
@@ -256,16 +321,109 @@ for (const escapedPath of ['../outside.md', '/tmp/outside.md']) {
   });
 }
 
-test('inputs-only CLI prints exactly one successful JSON result', () => {
-  const run = spawnSync(
-    process.execPath,
-    [
-      join(repoRoot, 'scripts/design-agent/verify-freeze.mjs'),
-      '--inputs-only',
-      freezePath,
-    ],
-    { cwd: repoRoot, encoding: 'utf8' },
+test('fix round 1 rejects a missing document target inside root', () => {
+  assertNamedMismatch(
+    () =>
+      withPathFixture(
+        'missing.md',
+        () => {},
+        ({ fixturePath, fixtureRoot }) =>
+          verifyFreeze(fixtureRoot, fixturePath, {
+            requireCodeBaseline: false,
+          }),
+      ),
+    /documents\[0\]\.path: target does not exist/,
   );
+});
+
+test('fix round 1 rejects a symlink inside root that resolves outside root', () => {
+  assertNamedMismatch(
+    () =>
+      withPathFixture(
+        'linked.md',
+        ({ fixtureDir, fixtureRoot }) => {
+          const outsidePath = join(fixtureDir, 'outside.md');
+          writeFileSync(outsidePath, 'outside root\n');
+          symlinkSync(outsidePath, join(fixtureRoot, 'linked.md'));
+        },
+        ({ fixturePath, fixtureRoot }) =>
+          verifyFreeze(fixtureRoot, fixturePath, {
+            requireCodeBaseline: false,
+          }),
+      ),
+    /documents\[0\]\.path: resolved path escapes rootDir/,
+  );
+});
+
+for (const field of ['fail', 'cancelled', 'skipped', 'todo']) {
+  test(`fix round 1 rejects validator summary with nonzero ${field}`, () => {
+    assertNamedMismatch(
+      () => verifySummary(validatorSummary({ [field]: 1 })),
+      /validator suite: expected exactly 514 passed tests and zero fail\/cancelled\/skipped\/todo/,
+    );
+  });
+}
+
+for (const { name, summary } of [
+  {
+    name: 'test count',
+    summary: validatorSummary({ tests: 513, pass: 513 }),
+  },
+  {
+    name: 'pass count',
+    summary: validatorSummary({ pass: 513 }),
+  },
+]) {
+  test(`fix round 1 rejects validator summary with wrong ${name}`, () => {
+    assertNamedMismatch(
+      () => verifySummary(summary),
+      /validator suite: expected exactly 514 passed tests and zero fail\/cancelled\/skipped\/todo/,
+    );
+  });
+}
+
+test('fix round 1 rejects validator output with a missing summary field', () => {
+  assertNamedMismatch(
+    () => verifySummary(validatorSummary({}, 'todo')),
+    /validator suite: missing todo summary/,
+  );
+});
+
+test('fix round 1 rejects a clean summary from a failed Node process', () => {
+  assertNamedMismatch(
+    () => verifySummary(validatorSummary(), { status: 1 }),
+    /validator suite: expected exactly 514 passed tests and zero fail\/cancelled\/skipped\/todo/,
+  );
+});
+
+for (const { name, args, error } of [
+  {
+    name: 'unknown mode',
+    args: ['--unknown', freezePath],
+    error: /mode: expected --require-code-baseline or --inputs-only/,
+  },
+  {
+    name: 'missing freeze path',
+    args: ['--inputs-only'],
+    error: /freeze path: expected one argument/,
+  },
+  {
+    name: 'extra arguments',
+    args: ['--inputs-only', freezePath, 'extra'],
+    error: /arguments: expected no values after freeze path/,
+  },
+]) {
+  test(`fix round 1 CLI rejects ${name} without success JSON`, () => {
+    const run = runVerifierCli(args);
+
+    assert.notEqual(run.status, 0);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, error);
+  });
+}
+
+test('inputs-only CLI prints exactly one successful JSON result', () => {
+  const run = runVerifierCli(['--inputs-only', freezePath]);
 
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stderr, '');

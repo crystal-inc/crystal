@@ -161,10 +161,13 @@ function resolveInsideRoot(rootDir, candidate, label) {
   try {
     realTarget = realpathSync(target);
   } catch (error) {
+    if (error?.code === 'ENOENT') {
+      mismatch(`${label}: target does not exist`, error);
+    }
     mismatch(`${label}: cannot resolve under rootDir`, error);
   }
   if (!realTarget.startsWith(`${rootDir}${sep}`)) {
-    mismatch(`${label}: path escapes rootDir`);
+    mismatch(`${label}: resolved path escapes rootDir`);
   }
   return realTarget;
 }
@@ -283,7 +286,29 @@ function parseTestSummary(output) {
   });
 }
 
-function runFrozenValidatorSuite(rootDir) {
+export function verifyValidatorTestSummary(
+  output,
+  { status, stderr, expectedTestCount },
+) {
+  const summary = parseTestSummary(output);
+  const clean =
+    status === 0 &&
+    summary.tests === expectedTestCount &&
+    summary.pass === expectedTestCount &&
+    summary.fail === 0 &&
+    summary.cancelled === 0 &&
+    summary.skipped === 0 &&
+    summary.todo === 0;
+  if (!clean) {
+    const errorOutput = stderr.trim();
+    mismatch(
+      `validator suite: expected exactly ${expectedTestCount} passed tests and zero fail/cancelled/skipped/todo (status=${status}, summary=${JSON.stringify(summary)}${errorOutput ? `, stderr=${errorOutput}` : ''})`,
+    );
+  }
+  return summary.pass;
+}
+
+function runFrozenValidatorSuite(rootDir, expectedTestCount) {
   const validatorDir = resolveInsideRoot(
     rootDir,
     VALIDATOR_DIRECTORY,
@@ -310,21 +335,11 @@ function runFrozenValidatorSuite(rootDir) {
   );
   if (run.error)
     mismatch('validator suite: Node test runner failed', run.error);
-  const summary = parseTestSummary(run.stdout);
-  const clean =
-    run.status === 0 &&
-    summary.tests === summary.pass &&
-    summary.fail === 0 &&
-    summary.cancelled === 0 &&
-    summary.skipped === 0 &&
-    summary.todo === 0;
-  if (!clean) {
-    const stderr = run.stderr.trim();
-    mismatch(
-      `validator suite: expected zero fail/skipped/todo (status=${run.status}, summary=${JSON.stringify(summary)}${stderr ? `, stderr=${stderr}` : ''})`,
-    );
-  }
-  return summary.pass;
+  return verifyValidatorTestSummary(run.stdout, {
+    status: run.status,
+    stderr: run.stderr,
+    expectedTestCount,
+  });
 }
 
 export function verifyFreeze(rootDir, freezePath, { requireCodeBaseline }) {
@@ -369,7 +384,10 @@ export function verifyFreeze(rootDir, freezePath, { requireCodeBaseline }) {
   );
 
   const validatorTestCount = requireCodeBaseline
-    ? runFrozenValidatorSuite(realRoot)
+    ? runFrozenValidatorSuite(
+        realRoot,
+        freeze.algorithmBaseline.validatorTestCount,
+      )
     : freeze.algorithmBaseline.validatorTestCount;
   assertEqual(
     validatorTestCount,
@@ -388,14 +406,14 @@ export function verifyFreeze(rootDir, freezePath, { requireCodeBaseline }) {
 
 function runCli() {
   const [mode, freezeArgument, ...extra] = process.argv.slice(2);
-  if (
-    extra.length !== 0 ||
-    !['--require-code-baseline', '--inputs-only'].includes(mode) ||
-    freezeArgument === undefined
-  ) {
-    mismatch(
-      'usage: verify-freeze.mjs (--require-code-baseline|--inputs-only) <freeze.json>',
-    );
+  if (!['--require-code-baseline', '--inputs-only'].includes(mode)) {
+    mismatch('mode: expected --require-code-baseline or --inputs-only');
+  }
+  if (freezeArgument === undefined) {
+    mismatch('freeze path: expected one argument');
+  }
+  if (extra.length !== 0) {
+    mismatch('arguments: expected no values after freeze path');
   }
   const result = verifyFreeze(
     process.cwd(),
