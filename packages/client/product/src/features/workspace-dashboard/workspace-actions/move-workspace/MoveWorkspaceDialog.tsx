@@ -5,7 +5,6 @@ import type { WorkspaceSummary } from '@repo/workspace';
 import {
   useMoveWorkspaceMutation,
   useProjects,
-  useWorkspaceCatalog,
 } from '@/features/workspace-catalog';
 import { FormDialog } from '../../shared/form-dialog';
 import { DestinationList } from './DestinationList';
@@ -21,11 +20,9 @@ export function MoveWorkspaceDialog({
   onClose,
 }: MoveWorkspaceDialogProps) {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const { identity } = useWorkspaceCatalog();
   const projects = useProjects(workspace.location.teamId);
   const destinations = createMoveWorkspaceDestinations({
     projects: projects.data ?? [],
-    userId: identity.userId,
     workspace,
   });
   const selected = destinations.find(

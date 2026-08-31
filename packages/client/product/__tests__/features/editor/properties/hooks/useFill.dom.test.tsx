@@ -290,6 +290,33 @@ describe('useFill', () => {
     );
   });
 
+  it('adds the default element gray to an empty node', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createTestNode('rect', { fills: { fills: [] } }),
+      id: 'a',
+    });
+
+    const { result } = renderHook(
+      () => useFill(useResolvedNodeTargets(['a'])),
+      { wrapper },
+    );
+    await act(async () => result.current.addFill());
+
+    expect(
+      page.sceneGraph.getNode('a')?.components.fills?.fills[0]?.paint,
+    ).toEqual({
+      type: 'solid',
+      color: {
+        r: 196 / 255,
+        g: 196 / 255,
+        b: 196 / 255,
+        a: 1,
+      },
+    });
+  });
+
   it('updateFill fans out to all ids in one undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];

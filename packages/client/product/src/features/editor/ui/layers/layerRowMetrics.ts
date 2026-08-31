@@ -1,28 +1,19 @@
 import { MENU_INDENT_PX } from '@/shared/app-shell';
 
 /**
- * What a layer row keeps before its leading edge — the arrow on a row that has
- * one, and the reserved column in its place on a row that does not.
+ * What a layer row keeps before its leading edge.
  *
- * HALF a nesting step, and deliberately LESS than the `px-2` a menu item spends
- * inside its own box. The tree is not a flat list and the two differ in a way
- * that matters here:
+ * One shell step, exactly the `px-2` a flat menu item spends inside its own
+ * box. The surrounding cards and list wrappers already match:
  *
- *  - a menu item's inset is followed immediately by its first ink — a glyph or
- *    a word — so all 8px of it are visible air. A tree row's is followed by the
- *    14px disclosure column, in which a 9px chevron is CENTRED, so the row
- *    carries about two and a half more pixels of its own before anything is
- *    drawn. Matching the flat lists structurally therefore overshoots them
- *    optically;
- *  - a full step is what one LEVEL of nesting is worth. Spending it before the
- *    root makes every root row read as though it were already indented one
- *    level, which is the opposite of what the inset is for.
+ *     Tasks: card px-1 + list px-1 + item px-2 = 16px
+ *     Layers: card px-1 + tree px-1 + row  px-2 = 16px
  *
- * So this is the tree's own number rather than the shell's, and the shell's own
- * `px-2` is left where it is: the dashboard and the Token lists are right at 8,
- * and nothing about them wants to move. What IS shared is the STEP below.
+ * A disclosure slot is conditional and does not participate in this base
+ * alignment: a leaf begins with its type icon, while a parent spends additional
+ * space on the arrow it actually draws.
  */
-const LAYER_ROW_LEADING_INSET = MENU_INDENT_PX / 2;
+const LAYER_ROW_LEADING_INSET = MENU_INDENT_PX;
 
 /**
  * Where a layer row's content begins, in pixels, measured from the row's own

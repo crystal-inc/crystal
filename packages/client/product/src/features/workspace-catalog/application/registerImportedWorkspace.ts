@@ -13,7 +13,11 @@ import {
 export interface RegisterImportedWorkspaceOptions {
   catalog: WorkspaceCatalog;
   workspaceName: string;
-  location?: WorkspaceLocation;
+  /**
+   * Required for the same reason creation requires it: an imported workspace
+   * lands in a project like any other, so the import entry point names one.
+   */
+  location: WorkspaceLocation;
   populate: (doc: WorkspaceDoc) => Promise<void>;
   generateId?: () => string;
   now?: () => number;
@@ -27,15 +31,7 @@ export async function registerImportedWorkspace({
   generateId = defaultGenerateId,
   now = Date.now,
 }: RegisterImportedWorkspaceOptions): Promise<CreateImportedWorkspaceResult> {
-  const [identity, team] = await Promise.all([
-    catalog.getLocalIdentity(),
-    catalog.getCurrentTeam(),
-  ]);
-  const resolvedLocation: WorkspaceLocation = location ?? {
-    kind: 'draft',
-    teamId: team.id,
-    ownerId: identity.userId,
-  };
+  const identity = await catalog.getLocalIdentity();
   const workspaceId = generateId() as WorkspaceId;
   const at = now();
 
@@ -47,7 +43,7 @@ export async function registerImportedWorkspace({
         await catalog.createWorkspace({
           id: workspaceId,
           name: workspaceName,
-          location: resolvedLocation,
+          location,
           actorId: identity.userId,
           at,
         });

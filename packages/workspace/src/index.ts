@@ -23,8 +23,6 @@ export {
 export type {
   CreateProjectInput,
   CreateWorkspaceInput,
-  DraftWorkspaceLocation,
-  DraftWorkspaceQuery,
   LocalIdentity,
   MoveWorkspaceInput,
   Project,

@@ -15,54 +15,42 @@ const WEB_IMPORT_SRC = fileURLToPath(
   new URL('../../../../src/features/web-import/', import.meta.url),
 );
 const EXPECTED_PUBLIC_EXPORTS = [
-  'AgentPage',
-  'AiHistoryPanel',
   'CollectionEmpty',
   'CollectionError',
   'CollectionLoading',
   'CollectionPage',
-  'DraftsPage',
-  'ProjectCard',
-  'ProjectGrid',
+  'DashboardPage',
   'ProjectPage',
-  'ProjectsPage',
-  'RecentPage',
   'WorkspaceActionsMenu',
   'WorkspaceAppShell',
   'WorkspaceCard',
   'WorkspaceGrid',
-  'WorkspaceSidebar',
   'WorkspaceTopBar',
 ] as const;
 const ALLOWED_DEPENDENCIES = {
-  agent: ['shell'],
-  'ai-history': [],
-  drafts: ['workspace-actions', 'workspace-collection'],
+  // The dashboard is the one screen composing every collection, so it is the
+  // only slice allowed to reach across into them.
+  dashboard: ['workspace-collection'],
   projects: ['shared', 'workspace-actions', 'workspace-collection'],
-  recent: ['workspace-actions', 'workspace-collection'],
   shared: [],
-  shell: ['ai-history'],
+  // The sidebar is the navigation between projects, so it also carries the
+  // way to make one — the create-project dialog lives with its feature.
+  shell: ['projects'],
   'workspace-actions': ['shared'],
   'workspace-collection': ['shell', 'workspace-actions'],
 } as const;
 const EXPECTED_SOURCE_DIRECTORIES = [
-  'agent',
-  'ai-history',
-  'drafts',
+  'dashboard',
   'projects',
-  'recent',
   'shared',
   'shell',
   'workspace-actions',
   'workspace-collection',
 ] as const;
 const EXPECTED_TEST_DIRECTORIES = [
-  'agent',
-  'ai-history',
   'architecture',
-  'drafts',
+  'dashboard',
   'projects',
-  'recent',
   'shell',
   'workspace-actions',
   'workspace-collection',
@@ -436,7 +424,7 @@ describe('import specifier extraction', () => {
 });
 
 describe('dashboard web-import path classification', () => {
-  const sourceFile = join(DASHBOARD_SRC, 'recent', 'ArchitectureFixture.ts');
+  const sourceFile = join(DASHBOARD_SRC, 'dashboard', 'ArchitectureFixture.ts');
 
   it.each([
     {
@@ -516,25 +504,26 @@ describe('dashboard dependency graph helpers', () => {
   it('normalizes repeated alias separators to a forbidden edge with provenance', () => {
     const sourceFile = join(
       DASHBOARD_SRC,
-      'recent',
+      'projects',
       'RepeatedSeparatorFixture.ts',
     );
     const graph = dashboardDependencyGraph([
       {
         sourceFile,
-        source: "import '@/features/workspace-dashboard//drafts/DraftsPage';",
+        source:
+          "import '@/features/workspace-dashboard//dashboard/DashboardPage';",
       },
     ]);
 
     expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
-      /recent\/RepeatedSeparatorFixture\.ts.*recent -> drafts/,
+      /projects\/RepeatedSeparatorFixture\.ts.*projects -> dashboard/,
     );
   });
 
   it('normalizes repeated alias separators to the dashboard root barrel', () => {
     const sourceFile = join(
       DASHBOARD_SRC,
-      'recent',
+      'dashboard',
       'RepeatedSeparatorRootFixture.ts',
     );
     const graph = dashboardDependencyGraph([
@@ -548,46 +537,46 @@ describe('dashboard dependency graph helpers', () => {
     expect(() =>
       assertNoInternalRootBarrelImports(graph.internalRootBarrelImports),
     ).toThrowError(
-      /recent\/RepeatedSeparatorRootFixture\.ts.*workspace-dashboard\/\/index/,
+      /dashboard\/RepeatedSeparatorRootFixture\.ts.*workspace-dashboard\/\/index/,
     );
   });
 
   it('normalizes traversal in aliased cross-route dependencies with provenance', () => {
-    const sourceFile = join(DASHBOARD_SRC, 'recent', 'TraversalFixture.ts');
+    const sourceFile = join(DASHBOARD_SRC, 'projects', 'TraversalFixture.ts');
     const graph = dashboardDependencyGraph([
       {
         sourceFile,
         source:
-          "import '@/features/workspace-dashboard/recent/../drafts/DraftsPage';",
+          "import '@/features/workspace-dashboard/projects/../dashboard/DashboardPage';",
       },
     ]);
 
     expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
-      /recent\/TraversalFixture\.ts.*recent -> drafts/,
+      /projects\/TraversalFixture\.ts.*projects -> dashboard/,
     );
   });
 
   it('normalizes traversal aliases to the dashboard root barrel', () => {
-    const sourceFile = join(DASHBOARD_SRC, 'recent', 'TraversalRootFixture.ts');
+    const sourceFile = join(DASHBOARD_SRC, 'dashboard', 'TraversalRootFixture.ts');
     const graph = dashboardDependencyGraph([
       {
         sourceFile,
         source:
-          "import type { WorkspaceActionSurface } from '@/features/workspace-dashboard/recent/../index';",
+          "import type { WorkspaceActionSurface } from '@/features/workspace-dashboard/dashboard/../index';",
       },
     ]);
 
     expect(() =>
       assertNoInternalRootBarrelImports(graph.internalRootBarrelImports),
     ).toThrowError(
-      /recent\/TraversalRootFixture\.ts.*workspace-dashboard\/recent\/\.\.\/index/,
+      /dashboard\/TraversalRootFixture\.ts.*workspace-dashboard\/dashboard\/\.\.\/index/,
     );
   });
 
   it('treats normalized aliases that escape the dashboard as external', () => {
     const sourceFile = join(
       DASHBOARD_SRC,
-      'recent',
+      'dashboard',
       'ExternalTraversalFixture.ts',
     );
     const graph = dashboardDependencyGraph([
@@ -604,7 +593,7 @@ describe('dashboard dependency graph helpers', () => {
   it('rejects normalized aliases that remain in an unknown internal segment', () => {
     const sourceFile = join(
       DASHBOARD_SRC,
-      'recent',
+      'dashboard',
       'UnknownTraversalFixture.ts',
     );
 
@@ -613,47 +602,47 @@ describe('dashboard dependency graph helpers', () => {
         {
           sourceFile,
           source:
-            "import '@/features/workspace-dashboard/recent/../unknown/Page';",
+            "import '@/features/workspace-dashboard/dashboard/../unknown/Page';",
         },
       ]),
     ).toThrowError(
-      /Unknown dashboard dependency "unknown" in recent\/UnknownTraversalFixture\.ts/,
+      /Unknown dashboard dependency "unknown" in dashboard\/UnknownTraversalFixture\.ts/,
     );
   });
 
-  it('rejects a shell and ai-history cycle with the cycle path', () => {
+  it('rejects a shell and dashboard cycle with the cycle path', () => {
     const graph = dashboardDependencyGraph([
       {
         sourceFile: join(DASHBOARD_SRC, 'shell', 'ShellFixture.ts'),
-        source: "import '../ai-history/AiHistoryPanel';",
+        source: "import '../dashboard/DashboardPage';",
       },
       {
-        sourceFile: join(DASHBOARD_SRC, 'ai-history', 'HistoryFixture.ts'),
+        sourceFile: join(DASHBOARD_SRC, 'dashboard', 'DashboardFixture.ts'),
         source: "import '../shell/WorkspaceAppShell';",
       },
     ]);
 
     expect(() => assertAcyclicDependencies(graph.edges)).toThrowError(
-      /shell -> ai-history -> shell|ai-history -> shell -> ai-history/,
+      /shell -> dashboard -> shell|dashboard -> shell -> dashboard/,
     );
   });
 
   it('rejects route-slice to route-slice dependencies', () => {
-    const sourceFile = join(DASHBOARD_SRC, 'recent', 'RecentFixture.ts');
+    const sourceFile = join(DASHBOARD_SRC, 'projects', 'ProjectsFixture.ts');
     const graph = dashboardDependencyGraph([
       {
         sourceFile,
-        source: "import '../drafts/DraftsPage';",
+        source: "import '../dashboard/DashboardPage';",
       },
     ]);
 
     expect(() => assertAllowedDependencies(graph.edges)).toThrowError(
-      /recent\/RecentFixture\.ts.*recent -> drafts/,
+      /projects\/ProjectsFixture\.ts.*projects -> dashboard/,
     );
   });
 
   it('rejects production-internal imports from the dashboard root barrel', () => {
-    const sourceFile = join(DASHBOARD_SRC, 'recent', 'RootBarrelFixture.ts');
+    const sourceFile = join(DASHBOARD_SRC, 'dashboard', 'RootBarrelFixture.ts');
     const graph = dashboardDependencyGraph([
       {
         sourceFile,
@@ -665,7 +654,7 @@ describe('dashboard dependency graph helpers', () => {
     expect(() =>
       assertNoInternalRootBarrelImports(graph.internalRootBarrelImports),
     ).toThrowError(
-      /recent\/RootBarrelFixture\.ts.*@\/features\/workspace-dashboard/,
+      /dashboard\/RootBarrelFixture\.ts.*@\/features\/workspace-dashboard/,
     );
   });
 
@@ -685,30 +674,6 @@ describe('dashboard dependency graph helpers', () => {
 });
 
 describe('workspace dashboard feature-slice architecture', () => {
-  it('derives AI history grouping through the workspace catalog', () => {
-    const aiHistoryDirectory = join(DASHBOARD_SRC, 'ai-history');
-    const sources = typeScriptSources(aiHistoryDirectory).map((sourceFile) => ({
-      sourceFile,
-      source: readFileSync(sourceFile, 'utf8'),
-    }));
-    const catalogImports = sources.flatMap(({ sourceFile, source }) =>
-      importSpecifiers(source, sourceFile)
-        .filter((specifier) =>
-          specifier.split('/').includes('workspace-catalog'),
-        )
-        .map((specifier) => ({ sourceFile, specifier })),
-    );
-    const catalogHookReferences = sources.flatMap(({ sourceFile, source }) =>
-      [...source.matchAll(/\b(useWorkspaceGroups)\b/g)].map(([hook]) => ({
-        sourceFile,
-        hook,
-      })),
-    );
-
-    expect(catalogImports.length).toBeGreaterThan(0);
-    expect(catalogHookReferences.length).toBeGreaterThan(0);
-  });
-
   it('contains exactly the approved source and test feature directories', () => {
     assertAllowedDirectories(
       directDirectories(DASHBOARD_SRC),

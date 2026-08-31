@@ -66,8 +66,8 @@ export const forbiddenMarkers = [
 ] as const;
 
 export const requiredProductFlowMarkers = [
-  'Planning your design',
-  'Draft progress',
+  'Canvas work',
+  'Working on the canvas',
 ] as const;
 
 interface PackageManagerRuntime {

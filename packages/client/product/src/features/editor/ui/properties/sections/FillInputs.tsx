@@ -10,13 +10,11 @@ import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/tokens';
 import type { PropertyPanelSelection } from '../propertyPanelRegistry';
+import { createDefaultShapeFill } from '@repo/engine/nodes';
 
 // The fill "+" seeds when collapsing a mixed selection — matches `useFill`'s
 // own `newFill` gray, so "Add fill" and "collapse mixed" land the same paint.
-const DEFAULT_FILL_PAINT: Paint = {
-  type: 'solid',
-  color: { r: 0.851, g: 0.851, b: 0.851, a: 1 },
-};
+const DEFAULT_FILL_PAINT: Paint = createDefaultShapeFill().paint;
 
 export function FillInputs({
   selection,

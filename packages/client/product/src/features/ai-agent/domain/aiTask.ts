@@ -1,10 +1,31 @@
 import type { AgentModelSummary } from '@repo/api-contracts';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
+
+export interface AiChatAgentActivity {
+  readonly kind: 'agent-progress';
+  readonly agents: readonly Readonly<{
+    id: string;
+    label: string;
+    status: 'working' | 'done' | 'stopped';
+    readonly detail?: string;
+  }>[];
+}
+
+export interface AiChatTimingActivity {
+  readonly kind: 'run-timing';
+  readonly status: 'working' | 'completed' | 'stopped';
+  readonly elapsedSeconds: number;
+}
+
+export type AiChatActivity = AiChatAgentActivity | AiChatTimingActivity;
 
 export interface AiChatMessage {
   readonly id: string;
   readonly turnId: string;
   readonly role: 'user' | 'assistant';
   readonly content: string;
+  readonly attachments?: ReadonlyArray<AiAttachmentRef>;
+  readonly activity?: AiChatActivity;
 }
 
 export interface AiConversationNotice {
@@ -42,7 +63,6 @@ export function selectAiTaskModel(
   model: string,
   availableModels: readonly AgentModelSummary[],
 ): AiTask {
-  if (task.messages.length > 0) return task;
   if (!availableModels.some((available) => available.id === model)) return task;
   return { ...task, selectedModel: model };
 }

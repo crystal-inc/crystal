@@ -47,11 +47,19 @@ import {
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
-import { liveDraftDependencies, useLiveDraft } from '@/features/live-draft';
+import { createAiFlowDemoCanvasSession } from '@/features/editor/ai-chat/aiFlowDemoCanvas';
+import { AiFlowDemoPresenceProvider } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
+import { useAiFlowDemo } from '@/features/editor/ai-chat/useAiFlowDemo';
+import {
+  canvasGenerationDependencies,
+  useCanvasWorkExecutor,
+} from '@/features/canvas-work';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
+import { TopBarModeSwitch } from './TopBarModeSwitch';
 import { TopBarPages } from './TopBarPages';
+import { TopBarProfile } from '@/shared/components/TopBarProfile';
 import { TopBarPlay } from './TopBarPlay';
 import { TopBarResources } from './TopBarResources';
 import { TopBarWorkspace } from './TopBarWorkspace';
@@ -66,6 +74,7 @@ import {
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
+import { EditorLoadingSkeleton } from './EditorLoadingSkeleton';
 import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
 import {
@@ -99,6 +108,10 @@ interface EditorWorkSurfaceStyle extends CSSProperties {
   '--app-shell-bg': string;
 }
 
+interface AppShellPanelEnterStyle extends CSSProperties {
+  '--app-shell-panel-entry-width': string;
+}
+
 const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
   '--app-shell-bg': 'var(--app-surface-bg)',
 };
@@ -123,7 +136,7 @@ export function PrimaryLayout({
         <p className='text-foreground-muted text-section-label'>{boot.error}</p>
         <button
           type='button'
-          onClick={() => navigate({ screen: 'agent' })}
+          onClick={() => navigate({ screen: 'dashboard' })}
           className='px-4 py-2 rounded-lg bg-primary text-primary-foreground text-title font-medium hover:bg-primary/90 transition-colors cursor-pointer'
         >
           Back to workspaces
@@ -133,11 +146,7 @@ export function PrimaryLayout({
   }
 
   if (boot.state === 'loading') {
-    return (
-      <div className='min-h-screen bg-bg flex items-center justify-center'>
-        <p className='text-foreground-muted text-title'>Loading...</p>
-      </div>
-    );
+    return <EditorLoadingSkeleton />;
   }
 
   return (
@@ -228,7 +237,6 @@ function PrimaryEditorBody({
   const workSpacePanel = useAppShellWorkSpaceController({
     persistence: editorPanelPersistence({
       sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
-      collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
     }),
     openInitially: conversationPersistence.selectedConversationId !== undefined,
   });
@@ -239,7 +247,7 @@ function PrimaryEditorBody({
   const canvasViewportRef = usePublishCanvasViewportRect(
     workSpacePanel.state.collapsed ? 0 : workSpacePanel.state.size,
   );
-  const liveDraft = useLiveDraft(liveDraftDependencies());
+  const canvasWork = useCanvasWorkExecutor(canvasGenerationDependencies());
   // The space's own panel context is scoped to the work row. Chrome that lives
   // outside it (the left panel's nav) toggles the space through this value.
   const workSpace = useWorkSpaceValue({
@@ -248,41 +256,53 @@ function PrimaryEditorBody({
     availableModels,
     agentAvailabilityDiagnostics,
     conversationPersistence: persistedConversations,
-    connectSpecializedWorkScope: liveDraft.connectSpecializedWorkScope,
+    connectCanvasWorkScope: canvasWork.connectScope,
   });
   const activeView = workSpace.view;
   const activeTask =
     activeView.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
       : null;
-  /*
-   * ONE run for the whole editor, created here rather than inside the panel.
-   * `AiChatSpace` is keyed by task id and unmounts when the panel closes, and a
-   * draft projects onto the CANVAS — a run owned by the panel would be disposed
-   * mid-stream by switching tasks or collapsing the panel, abandoning a draft the
-   * user can still see. The hook owns that run under the task that started it, so
-   * switching tasks keeps the run alive without showing its terminal state in an
-   * unrelated conversation.
-   */
-  const draftState = liveDraft.stateFor(activeTask?.id ?? null);
+  const aiFlowDemo = useAiFlowDemo({
+    createCanvasSession: createAiFlowDemoCanvasSession,
+    postMessage: workSpace.recordAssistantMessage,
+    updateAgentActivity: workSpace.updateAgentActivity,
+    updateTimingActivity: workSpace.updateTimingActivity,
+  });
   const [toolbarResetVersion, resetToolbarTransientState] = useReducer(
     (version: number) => version + 1,
     0,
   );
   usePublishEditorTransientStateResetPort({
-    resetDraft: liveDraft.reset,
+    resetCanvasWork: async () => {
+      aiFlowDemo.reset();
+      await canvasWork.reset();
+    },
     resetWorkspace: workSpace.reset,
     resetPanel: workSpacePanel.actions.reset,
     resetToolbarTransientState,
   });
   const removeTask = (taskId: string) =>
-    workSpace.removeTask(taskId, () => liveDraft.cancelOwnedBy(taskId));
+    workSpace.removeTask(taskId, () => {
+      canvasWork.cancelOwnedBy(taskId);
+      aiFlowDemo.cancel(taskId);
+    });
   const ownedWorkSpace = { ...workSpace, removeTask };
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
   const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
+  const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
+    width: workSpacePanel.state.size,
+    '--app-shell-panel-entry-width': '0px',
+  };
+  const submitCanvasAiPrompt = (content: string): boolean => {
+    const taskId = workSpace.createTask();
+    if (taskId === null) return false;
+    workSpace.recordPrompt(taskId, content);
+    return true;
+  };
 
   return (
     <Editor.Provider>
@@ -300,186 +320,226 @@ function PrimaryEditorBody({
         meta={{}}
       >
         <WorkSpaceContext value={ownedWorkSpace}>
-          <AppShell.Frame aria-label='Editor shell'>
-            {/*
+          <AiFlowDemoPresenceProvider state={aiFlowDemo.state}>
+            <AppShell.Frame aria-label='Editor shell'>
+              {/*
               One full-window renderer layer under the whole shell, never inside
               AppShell.Main, Editor.Content, or the work-surface frame. The
               native Metal surface stays pinned to the window while the shared
               frame's inner box reports the visible hole left by opaque chrome.
-            */}
-            <div className='absolute inset-0 z-0'>
-              <Editor.Canvas />
-            </div>
+              */}
+              <div className='absolute inset-0 z-0'>
+                <Editor.Canvas />
+              </div>
 
-            <AppShell.Main
-              className='pointer-events-none'
-              style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
-            >
-              <Editor.Content>
-                <PageTabWorkSurfaceBridge canvasColor={background.color}>
-                  <div className='flex flex-col flex-1 min-w-0'>
-                    <AppShell.TopBar
-                      aria-label='Editor titlebar'
-                      style={EDITOR_CHROME_SURFACE_STYLE}
-                      backdrop={
-                        <TitlebarSurface
-                          // The contour is canvas-frame-local, while this
-                          // backdrop spans the panel and canvas together.
-                          frameLeftOffset={
-                            workSpacePanel.state.collapsed
-                              ? 0
-                              : workSpacePanel.state.size
-                          }
-                        />
-                      }
-                    >
-                      {workSpace.open ? (
-                        <div
-                          className='pointer-events-auto flex h-full min-w-0 shrink-0 items-center gap-1.5'
-                          data-editor-work-space-titlebar
-                          style={{
-                            width: workSpacePanel.state.size,
-                            paddingLeft: TRAFFIC_LIGHT_RESERVE,
-                            paddingRight: WORK_SURFACE_GUTTER,
-                          }}
-                        >
-                          {activeTask ? (
-                            <AiChatHeader
-                              task={activeTask}
-                              onRename={(title) =>
-                                workSpace.renameTask(activeTask.id, title)
-                              }
-                              onDuplicate={() =>
-                                workSpace.duplicateTask(activeTask.id)
-                              }
-                              onDelete={() => removeTask(activeTask.id)}
-                            />
-                          ) : (
-                            /* The work-space titlebar names whichever surface
+              <AppShell.Main
+                className='pointer-events-none'
+                style={{ gridColumn: '1 / 4', gridRow: '1 / 3' }}
+              >
+                <Editor.Content>
+                  <PageTabWorkSurfaceBridge canvasColor={background.color}>
+                    <div className='flex flex-col flex-1 min-w-0'>
+                      <AppShell.TopBar
+                        aria-label='Editor titlebar'
+                        style={EDITOR_CHROME_SURFACE_STYLE}
+                        backdrop={
+                          <TitlebarSurface
+                            // The contour is canvas-frame-local, while this
+                            // backdrop spans the panel and canvas together.
+                            frameLeftOffset={
+                              workSpacePanel.state.collapsed
+                                ? 0
+                                : workSpacePanel.state.size
+                            }
+                          />
+                        }
+                      >
+                        {workSpace.open ? (
+                          <div
+                            className='app-shell-panel-enter pointer-events-auto h-full min-w-0 shrink-0 overflow-hidden'
+                            data-editor-work-space-titlebar
+                            style={workSpaceTitlebarEnterStyle}
+                          >
+                            <div
+                              className='flex h-full min-w-0 items-center gap-1.5'
+                              style={{
+                                width: workSpacePanel.state.size,
+                                paddingLeft: TRAFFIC_LIGHT_RESERVE,
+                                paddingRight: WORK_SURFACE_GUTTER,
+                              }}
+                            >
+                              {activeTask ? (
+                                <AiChatHeader
+                                  task={activeTask}
+                                  onRename={(title) =>
+                                    workSpace.renameTask(activeTask.id, title)
+                                  }
+                                  onDuplicate={() =>
+                                    workSpace.duplicateTask(activeTask.id)
+                                  }
+                                  onDelete={() => removeTask(activeTask.id)}
+                                />
+                              ) : (
+                                /* The work-space titlebar names whichever surface
                                the space holds. Tokens has no task to rename, so
                                it is the name alone — same element, same
                                typography and same slot as the chat's title, so
                                the two surfaces read as siblings. */
-                            <>
-                              <h2 className='truncate text-title font-medium text-foreground'>
-                                Tokens
-                              </h2>
-                              {/* Sends the Tokens to the canvas: closes this
-                               *  panel and records the ask, which is the ONLY
-                               *  thing that puts the module on the canvas —
-                               *  pressing it IS asking to see them. Next to the
-                               *  name because it acts on what the name refers
-                               *  to, unlike the panel toggle at the far edge. */}
-                              <ToolIconButton
-                                icon={<ArrowRight aria-hidden='true' />}
-                                aria-label='Send Tokens to the canvas'
-                                title='Send Tokens to the canvas'
-                                onClick={() => {
-                                  revealCanvasTokens();
-                                  workSpacePanel.actions.toggle();
-                                }}
+                                <>
+                                  <h2 className='truncate text-title font-medium text-foreground'>
+                                    Tokens
+                                  </h2>
+                                  {/* Sends the Tokens to the canvas: closes this
+                                   *  panel and records the ask, which is the ONLY
+                                   *  thing that puts the module on the canvas —
+                                   *  pressing it IS asking to see them. Next to the
+                                   *  name because it acts on what the name refers
+                                   *  to, unlike the panel toggle at the far edge. */}
+                                  <ToolIconButton
+                                    icon={<ArrowRight aria-hidden='true' />}
+                                    aria-label='Send Tokens to the canvas'
+                                    title='Send Tokens to the canvas'
+                                    onClick={() => {
+                                      revealCanvasTokens();
+                                      workSpacePanel.actions.toggle();
+                                    }}
+                                  />
+                                  <div className='flex-1' />
+                                </>
+                              )}
+                              <AppShell.PanelToggle
+                                side='left'
+                                surface='raised'
+                                expandedLabel={closeWorkSpaceLabel}
                               />
-                              <div className='flex-1' />
-                            </>
-                          )}
-                          <AppShell.PanelToggle
-                            side='left'
-                            surface='raised'
-                            expandedLabel={closeWorkSpaceLabel}
-                          />
-                        </div>
-                      ) : null}
-                      <div
-                        className='pointer-events-none flex h-full min-w-0 flex-1 items-center'
-                        data-editor-canvas-titlebar
-                        style={{ paddingLeft: WORK_SURFACE_GUTTER }}
-                      >
-                        <TopBarWorkspace panelCloseVisible={workSpace.open} />
-                        {/* The strip needs a DEFINITE height: its tablist is
+                            </div>
+                          </div>
+                        ) : null}
+                        <div
+                          className='pointer-events-none flex h-full min-w-0 flex-1 items-center'
+                          data-editor-canvas-titlebar
+                          style={{ paddingLeft: WORK_SURFACE_GUTTER }}
+                        >
+                          <TopBarWorkspace panelCloseVisible={workSpace.open} />
+                          {/* The strip needs a DEFINITE height: its tablist is
                           `h-[calc(100%+1px)]`, the 1px being how the active tab
                           overlaps the work surface below it. Against an
                           auto-height parent that percentage does not resolve,
                           the list falls back to its content height, and the tab
                           stops one pixel short of the bar — leaving a white
                           hairline between the tab and the canvas. */}
-                        {/* The strip stands well clear of the workspace name:
-                          an ACTIVE first tab flares a 10px shoulder out to its
-                          left at the bar's bottom edge, so whatever gap is set
-                          here is 10px smaller than it looks in the markup. */}
-                        {/* It also takes the row's free space, which is what
+                          {/* The strip keeps a 24px gap from the workspace
+                          name — the ACTIVE first tab flares a 12px shoulder
+                          out to its left at the bar's bottom edge, so half of
+                          any smaller gap is eaten by the flare. At 6px the
+                          shoulder touched the name's zone and the white run
+                          of bar around "‹ name" read as a raised tab of its
+                          own, with the real active tab — a cutout to the
+                          DARKER canvas — demoted to looking inactive beside
+                          it. Weight alone did not break that reading; clear
+                          space between the name and the first shoulder is
+                          what does. */}
+                          {/* It also takes the row's free space, which is what
                           pushes the trailing cluster to the right edge.
                           `ml-auto` on the cluster would say the same thing, but
                           it would say it from the side that can disappear:
                           growing a column that is ALWAYS here keeps the push
                           independent of what the cluster happens to contain. */}
-                        <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
-                          <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
-                            <TopBarPages />
+                          <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
+                            <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
+                              <TopBarPages />
+                            </div>
                           </div>
-                        </div>
-                        {/* Trailing cluster, sized to the properties-panel column
-                          so it lines up with the inspector below. Play closes the
-                          bar.
+                          {/* Trailing cluster, sized to the properties-panel column
+                          so it lines up with the inspector below. Identity
+                          closes the bar — the trailing corner is where every
+                          tool this audience uses keeps the profile — with Play
+                          beside it and the mode switch, the standing choice of
+                          what the editor is showing, leading the cluster.
 
                           The column is FIXED, so whatever it comes to hold has
-                          to agree on who gives when it is tight. Both current
-                          children are `shrink-0` and keep their icon metrics,
-                          and with the chips empty the row measures 28 (Play) of
-                          264 — nothing is asked to give yet. The width is held
-                          for the alignment it buys, not for what fills it. */}
-                        <div
-                          className='pointer-events-auto mr-3 flex h-full shrink-0 items-center justify-end gap-1.5'
-                          style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
-                        >
-                          <TopBarResources />
-                          <TopBarPlay />
+                          to agree on who gives when it is tight. All current
+                          children are `shrink-0` and keep their metrics, and
+                          with the chips empty the row measures Play plus the
+                          mode switch of 264 — nothing is asked to give yet. The
+                          width is held for the alignment it buys, not for what
+                          fills it. */}
+                          <div
+                            // `translate-y-px` is the same optical correction
+                            // the workspace name carries: the active tab hangs
+                            // a pixel into the canvas and the traffic lights
+                            // centre on the bar's true middle, so a row
+                            // centred by flex alone reads a pixel high beside
+                            // both.
+                            className='pointer-events-auto mr-3 flex h-full shrink-0 translate-y-px items-center justify-end gap-1.5'
+                            style={{ width: PROPERTIES_PANEL_DEFAULT_WIDTH }}
+                          >
+                            <TopBarResources />
+                            <TopBarModeSwitch />
+                            <TopBarPlay />
+                            <TopBarProfile />
+                          </div>
                         </div>
-                      </div>
-                    </AppShell.TopBar>
-                    {/* The work row. The space and the canvas frame are flex
+                      </AppShell.TopBar>
+                      {/* The work row. The space and the canvas frame are flex
                       siblings, so opening the space narrows the canvas by
                       taking the width — the frame republishes its own rect. */}
-                    <div className='flex min-h-0 min-w-0 flex-1'>
-                      <Panel.Provider {...workSpacePanel}>
-                        <AppShell.WorkSpace
-                          aria-label={activeTask ? 'AI chat' : 'Tokens'}
-                          variant='flush'
+                      <div className='flex min-h-0 min-w-0 flex-1'>
+                        <Panel.Provider {...workSpacePanel}>
+                          <AppShell.WorkSpace
+                            aria-label={activeTask ? 'AI chat' : 'Tokens'}
+                            variant='flush'
+                          >
+                            {activeTask ? (
+                              <AiChatSpace
+                                key={activeTask.id}
+                                task={activeTask}
+                                availableModels={availableModels}
+                                onSelectModel={(model) =>
+                                  workSpace.selectTaskModel(
+                                    activeTask.id,
+                                    model,
+                                  )
+                                }
+                                onSendMessage={(content) =>
+                                  workSpace.sendMessage(activeTask.id, content)
+                                }
+                                onRecordLocalPrompt={(content, attachments) =>
+                                  workSpace.recordPrompt(
+                                    activeTask.id,
+                                    content,
+                                    attachments,
+                                  )
+                                }
+                                pendingMessages={workSpace.pendingMessages(
+                                  activeTask.id,
+                                )}
+                                agentRun={workSpace.agentRun(activeTask.id)}
+                                demo={{
+                                  running:
+                                    aiFlowDemo.state.runningTaskIds.includes(
+                                      activeTask.id,
+                                    ),
+                                  start: (onAccepted) =>
+                                    aiFlowDemo.start(activeTask.id, onAccepted),
+                                  cancel: () =>
+                                    aiFlowDemo.cancel(activeTask.id),
+                                }}
+                              />
+                            ) : (
+                              <WorkSpaceTokens />
+                            )}
+                          </AppShell.WorkSpace>
+                        </Panel.Provider>
+                        <PageTabConnectedWorkSurfaceFrame
+                          leftInset={WORK_SURFACE_GUTTER}
+                          shadow='inset'
+                          style={EDITOR_WORK_SURFACE_STYLE}
+                          surfaceRef={canvasViewportRef}
                         >
-                          {activeTask ? (
-                            <AiChatSpace
-                              key={activeTask.id}
-                              task={activeTask}
-                              availableModels={availableModels}
-                              onSelectModel={(model) =>
-                                workSpace.selectTaskModel(activeTask.id, model)
-                              }
-                              onSendMessage={(content) =>
-                                workSpace.sendMessage(activeTask.id, content)
-                              }
-                              pendingMessages={workSpace.pendingMessages(
-                                activeTask.id,
-                              )}
-                              agentRun={workSpace.agentRun(activeTask.id)}
-                              draft={{
-                                state: draftState,
-                                finish: liveDraft.finish,
-                                cancel: liveDraft.cancel,
-                              }}
-                            />
-                          ) : (
-                            <WorkSpaceTokens />
-                          )}
-                        </AppShell.WorkSpace>
-                      </Panel.Provider>
-                      <PageTabConnectedWorkSurfaceFrame
-                        leftInset={WORK_SURFACE_GUTTER}
-                        shadow='inset'
-                        style={EDITOR_WORK_SURFACE_STYLE}
-                        surfaceRef={canvasViewportRef}
-                      >
-                        {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
-                        <SidebarHomeView />
-                        {/* A rail spanning the whole surface, ignoring the
+                          {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
+                          <SidebarHomeView />
+                          {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the
                             cluster inside takes the pointer back over its own
                             box alone.
@@ -505,13 +565,13 @@ function PrimaryEditorBody({
                             inspector while the compact tools row stays above
                             it. The inspector reserves a toolbar-height footer,
                             so both sets of controls remain reachable. */}
-                        <div
-                          className='pointer-events-none absolute inset-x-0 flex justify-center'
-                          style={{
-                            bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
-                          }}
-                        >
-                          {/*
+                          <div
+                            className='pointer-events-none absolute inset-x-0 flex justify-center'
+                            style={{
+                              bottom: `calc(${TOOLBAR_EDGE_GAP}px + var(--safe-bottom))`,
+                            }}
+                          >
+                            {/*
                             The column takes no pointer events; each child claims them. As a single
                             `pointer-events-auto` box it would size to its widest child, so the gap
                             band and the flanks either side of the narrower toolbar became invisible
@@ -521,65 +581,68 @@ function PrimaryEditorBody({
                             toolbar's AI input and the left panel's AI surface, which is where
                             generation lives. A third floating box over the canvas duplicated both.
                           */}
-                          <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
-                            <PrimaryToolbar
-                              key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
-                              forceAiOpen={showEmptyCanvasIntro}
-                            />
+                            <div className='pointer-events-none flex flex-col items-center gap-2 [&>*]:pointer-events-auto'>
+                              <PrimaryToolbar
+                                key={`${activePageId ?? 'no-active-page'}:${toolbarResetVersion}`}
+                                forceAiOpen={showEmptyCanvasIntro}
+                                onSubmitAiPrompt={submitCanvasAiPrompt}
+                              />
+                            </div>
                           </div>
-                        </div>
-                      </PageTabConnectedWorkSurfaceFrame>
+                        </PageTabConnectedWorkSurfaceFrame>
+                      </div>
                     </div>
-                  </div>
-                </PageTabWorkSurfaceBridge>
-              </Editor.Content>
-            </AppShell.Main>
+                  </PageTabWorkSurfaceBridge>
+                </Editor.Content>
+              </AppShell.Main>
 
-            <Panel.Provider
-              {...inspectorPanel}
-              state={{
-                ...inspectorPanel.state,
-                topOffset: inspectorDisclosure.showCanvasTrigger
-                  ? CANVAS_INSPECTOR_PANEL_TOP
-                  : inspectorPanel.state.topOffset,
-              }}
-            >
-              <AppShell.RightPanel.Overlay
-                id={CANVAS_INSPECTOR_ID}
-                aria-label='Inspector'
+              <Panel.Provider
+                {...inspectorPanel}
+                state={{
+                  ...inspectorPanel.state,
+                  topOffset: inspectorDisclosure.showCanvasTrigger
+                    ? CANVAS_INSPECTOR_PANEL_TOP
+                    : inspectorPanel.state.topOffset,
+                }}
               >
-                <AppShell.RightPanel.Surface height='content'>
-                  <InspectorContent />
-                </AppShell.RightPanel.Surface>
-              </AppShell.RightPanel.Overlay>
-            </Panel.Provider>
+                <AppShell.RightPanel.Overlay
+                  id={CANVAS_INSPECTOR_ID}
+                  aria-label='Inspector'
+                >
+                  <AppShell.RightPanel.Surface height='content'>
+                    <InspectorContent />
+                  </AppShell.RightPanel.Surface>
+                  <Panel.ResizeHandle />
+                </AppShell.RightPanel.Overlay>
+              </Panel.Provider>
 
-            <AppShell.RightPanel.Controls className='flex-col items-stretch'>
-              <div className='flex items-center gap-2'>
-                <EditorZoomControl />
-                <AppShell.PanelToggle
-                  side='right'
-                  surface='raised'
-                  collapsedLabel='Show inspector'
-                  expandedLabel='Hide inspector'
-                />
-              </div>
-              {inspectorDisclosure.showCanvasTrigger ? (
-                <CanvasInspectorTrigger
-                  expanded={!inspectorDisclosure.collapsed}
-                  onToggle={inspectorDisclosure.toggleCanvas}
-                />
-              ) : null}
-            </AppShell.RightPanel.Controls>
+              <AppShell.RightPanel.Controls className='flex-col items-stretch'>
+                <div className='flex items-center gap-2'>
+                  <EditorZoomControl />
+                  <AppShell.PanelToggle
+                    side='right'
+                    surface='raised'
+                    collapsedLabel='Show inspector'
+                    expandedLabel='Hide inspector'
+                  />
+                </div>
+                {inspectorDisclosure.showCanvasTrigger ? (
+                  <CanvasInspectorTrigger
+                    expanded={!inspectorDisclosure.collapsed}
+                    onToggle={inspectorDisclosure.toggleCanvas}
+                  />
+                ) : null}
+              </AppShell.RightPanel.Controls>
 
-            {/* Last, and in the shell rather than in the canvas layer: this is
+              {/* Last, and in the shell rather than in the canvas layer: this is
                 the only surface that says the canvas is dead and how to get it
                 back, so nothing the shell draws may cover it. Sharing the
                 frame's stacking context is what lets its foreground z-index
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
-            <RendererFatalOverlay />
-          </AppShell.Frame>
+              <RendererFatalOverlay />
+            </AppShell.Frame>
+          </AiFlowDemoPresenceProvider>
         </WorkSpaceContext>
       </AppShell.Provider>
     </Editor.Provider>

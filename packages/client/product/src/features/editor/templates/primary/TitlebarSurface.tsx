@@ -5,36 +5,20 @@ import {
 } from '@/shared/app-shell';
 import { usePageTabWorkSurfaceExtension } from './page-tabs/PageTabWorkSurfaceBridge';
 
-/**
- * How far the document is allowed up into the active tab. Short on purpose:
- * enough that the tab is not sliced off the canvas, not so much that the tab
- * stops being a tab and its name stops being readable.
- */
-export const TITLEBAR_CANVAS_PEEK_HEIGHT = 10;
-
 const SOLID = 'linear-gradient(var(--app-surface-bg), var(--app-surface-bg))';
 
 /**
- * The editor titlebar's surface — everywhere opaque except the last few pixels
- * of the shape the ACTIVE page tab makes, where it stops so the document can be
- * seen arriving.
+ * The editor titlebar's surface — opaque everywhere except the complete shape
+ * of the ACTIVE page tab. The renderer already spans the full window below the
+ * shell, so leaving that silhouette unpainted reveals the real canvas rather
+ * than a sampled, blurred, or colour-matched substitute.
  *
- * It has to be the bar's surface rather than an effect on the tab: a
- * `backdrop-filter` samples everything painted beneath it, so as long as the
- * bar lays down an opaque rectangle the tab can only ever blur that rectangle.
- * The opening is what puts the renderer — one full-window layer under the whole
- * shell — into the tab's backdrop.
- *
- * The opening is the tab's WHOLE silhouette, its shoulders included, because
- * those shoulders are canvas too: an opening the width of the tab alone leaves
- * the document stopping dead at the two fillets, which is the one place the eye
- * is being told the canvas continues.
- *
- * Background layers rather than a mask with `mask-composite` — plain additive
- * backgrounds behave identically everywhere, which a composited mask does not.
- * Top-of-list paints last, so the two concave notches come first and close the
- * corners back up: those belong to the BAR, and the opening would otherwise
- * square off a shape whose whole point is that it is not square.
+ * The cutout belongs to the bar's surface rather than to an effect on the tab.
+ * Background layers rather than a composited mask keep the result identical in
+ * Chromium and WKWebView. Four radial layers paint only the OUTSIDE of the two
+ * rounded tab corners and the INSIDE of the two concave shoulder notches. Five
+ * rectangular layers fill the remaining titlebar around them; none overlaps
+ * the tab interior.
  *
  * With no connected tab — no active page, one being dragged, a strip too narrow
  * for the shoulders to fit — there is nothing to open for and the bar is one
@@ -55,28 +39,49 @@ export function titlebarSurfaceLayers(
 ): CSSProperties {
   const style: CSSProperties = topExtension
     ? (() => {
-        const { left, width, shoulderRadius: radius } = topExtension;
+        const {
+          left,
+          width,
+          height,
+          shoulderRadius,
+          topRadius,
+        } = topExtension;
         const titlebarLeft = frameLeftOffset + left;
-        const openingLeft = titlebarLeft - radius;
-        const openingWidth = width + radius * 2;
-        const bandTop = APP_SHELL_BAR_HEIGHT - TITLEBAR_CANVAS_PEEK_HEIGHT;
-        const notchTop = APP_SHELL_BAR_HEIGHT - radius;
-        const notch = (corner: 'left' | 'right') =>
-          `radial-gradient(circle at top ${corner}, var(--app-surface-bg) 0 ${radius}px, transparent ${radius}px)`;
+        const titlebarRight = titlebarLeft + width;
+        const openingLeft = titlebarLeft - shoulderRadius;
+        const openingRight = titlebarRight + shoulderRadius;
+        const openingWidth = width + shoulderRadius * 2;
+        const tabTop = APP_SHELL_BAR_HEIGHT - height;
+        const shoulderTop = APP_SHELL_BAR_HEIGHT - shoulderRadius;
+        const flankHeight = shoulderTop - tabTop;
+        const topCorner = (corner: 'left' | 'right') =>
+          corner === 'left'
+            ? `radial-gradient(circle at bottom right, transparent 0 ${topRadius}px, var(--app-surface-bg) ${topRadius}px)`
+            : `radial-gradient(circle at bottom left, transparent 0 ${topRadius}px, var(--app-surface-bg) ${topRadius}px)`;
+        const shoulderNotch = (corner: 'left' | 'right') =>
+          `radial-gradient(circle at top ${corner}, var(--app-surface-bg) 0 ${shoulderRadius}px, transparent ${shoulderRadius}px)`;
 
         return {
           backgroundImage: [
-            notch('left'),
-            notch('right'),
+            topCorner('left'),
+            topCorner('right'),
+            shoulderNotch('left'),
+            shoulderNotch('right'),
             SOLID,
             SOLID,
-            `linear-gradient(to bottom, var(--app-surface-bg) ${bandTop}px, transparent)`,
+            SOLID,
+            SOLID,
+            SOLID,
           ].join(', '),
           backgroundPosition: [
-            `${openingLeft}px ${notchTop}px`,
-            `${titlebarLeft + width}px ${notchTop}px`,
+            `${titlebarLeft}px ${tabTop}px`,
+            `${titlebarRight - topRadius}px ${tabTop}px`,
+            `${openingLeft}px ${shoulderTop}px`,
+            `${titlebarRight}px ${shoulderTop}px`,
             '0 0',
-            `${titlebarLeft + width + radius}px 0`,
+            `${openingRight}px 0`,
+            `${openingLeft}px ${tabTop}px`,
+            `${titlebarRight}px ${tabTop}px`,
             `${openingLeft}px 0`,
           ].join(', '),
           // The trailing column is a full-width layer parked at the opening's
@@ -84,11 +89,15 @@ export function titlebarSurfaceLayers(
           // than measuring the bar to subtract from — and keeps every value
           // here a plain length.
           backgroundSize: [
-            `${radius}px ${radius}px`,
-            `${radius}px ${radius}px`,
+            `${topRadius}px ${topRadius}px`,
+            `${topRadius}px ${topRadius}px`,
+            `${shoulderRadius}px ${shoulderRadius}px`,
+            `${shoulderRadius}px ${shoulderRadius}px`,
             `${openingLeft}px 100%`,
             '100% 100%',
-            `${openingWidth}px 100%`,
+            `${shoulderRadius}px ${flankHeight}px`,
+            `${shoulderRadius}px ${flankHeight}px`,
+            `${openingWidth}px ${tabTop}px`,
           ].join(', '),
           backgroundRepeat: 'no-repeat',
         };
@@ -109,7 +118,7 @@ export function TitlebarSurface({
     <div
       aria-hidden='true'
       data-editor-titlebar-surface=''
-      className='absolute inset-0'
+      className='pointer-events-none absolute inset-0'
       style={titlebarSurfaceLayers(topExtension, frameLeftOffset)}
     />
   );

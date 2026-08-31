@@ -361,6 +361,48 @@ describe('AppShell controls', () => {
     expect(forward).toHaveBeenCalledOnce();
   });
 
+  it('points the left-sidebar control toward its next state', () => {
+    const shell = (leftCollapsed: boolean) => (
+      <ShellProvider leftCollapsed={leftCollapsed}>
+        <AppShell.LeftPanel.Titlebar />
+      </ShellProvider>
+    );
+    const { rerender } = render(shell(false));
+
+    const hideSidebar = screen.getByRole('button', { name: 'Hide sidebar' });
+    expect(
+      hideSidebar.querySelector('path[d="M7.25 10L5.5 12L7.25 14"]'),
+    ).not.toBeNull();
+
+    rerender(shell(true));
+
+    const showSidebar = screen.getByRole('button', { name: 'Show sidebar' });
+    expect(
+      showSidebar.querySelector('path[d="M5.5 10L7.25 12L5.5 14"]'),
+    ).not.toBeNull();
+  });
+
+  it('uses the collapse glyph in the left workspace-panel toggle', () => {
+    const toggle = (leftCollapsed: boolean) => (
+      <ShellProvider leftCollapsed={leftCollapsed}>
+        <AppShell.PanelToggle side='left' expandedLabel='Close Tokens' />
+      </ShellProvider>
+    );
+    const { rerender } = render(toggle(false));
+
+    const closeTokens = screen.getByRole('button', { name: 'Close Tokens' });
+    expect(
+      closeTokens.querySelector('path[d="M7.25 10L5.5 12L7.25 14"]'),
+    ).not.toBeNull();
+
+    rerender(toggle(true));
+
+    const showSidebar = screen.getByRole('button', { name: 'Show sidebar' });
+    expect(
+      showSidebar.querySelector('path[d="M5.5 10L7.25 12L5.5 14"]'),
+    ).not.toBeNull();
+  });
+
   it('renders fixed titlebar controls only while the left panel is collapsed', () => {
     const shell = (leftCollapsed: boolean) => (
       <ShellProvider leftCollapsed={leftCollapsed}>
