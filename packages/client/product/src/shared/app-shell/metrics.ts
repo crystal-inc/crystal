@@ -84,4 +84,3 @@ export const TOOLBAR_ACTION_HEIGHT = 28;
 /** What a toolbar action leaves above itself inside its bar row. */
 export const TOOLBAR_ACTION_ROW_INSET =
   (APP_SHELL_BAR_HEIGHT - TOOLBAR_ACTION_HEIGHT) / 2;
-
