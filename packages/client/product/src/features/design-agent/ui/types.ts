@@ -1,0 +1,176 @@
+import type { RunCommandKindV1, RunStatusV1 } from '@repo/api-contracts';
+
+export type DesignRunCanonicalSyncStatusV2 = 'SYNCED' | 'SYNCING' | 'UNKNOWN';
+
+export type DesignRunEvidenceStatusV2 = 'UPLOADING' | 'READY' | 'REJECTED';
+
+export type DesignRunEvidenceItemV2 = Readonly<{
+  evidenceId: string;
+  label: string;
+  status: DesignRunEvidenceStatusV2;
+  rejectionReason?: string;
+}>;
+
+export type DesignRunEvidenceStateV2 = Readonly<{
+  selected: readonly DesignRunEvidenceItemV2[];
+  available: readonly DesignRunEvidenceItemV2[];
+  onSelect(evidenceId: string): void;
+  onRemove(evidenceId: string): void;
+}>;
+
+export type DesignRunDirectionAxisV2 = Readonly<{
+  name: string;
+  candidateValues: readonly Readonly<{
+    candidateId: string;
+    value: string;
+  }>[];
+}>;
+
+export type DesignRunCandidateDifferenceV2 = Readonly<{
+  candidateId: string;
+  summary: string;
+}>;
+
+export type DesignRunSemanticOperationV2 = Readonly<{
+  operationId: string;
+  operationKind: 'INSERT' | 'UPDATE' | 'MOVE' | 'DELETE' | 'RESOURCE_WRITE';
+  target: string;
+  summary: string;
+}>;
+
+export type DesignRunValidationStatusV2 =
+  | 'PASS'
+  | 'FAIL'
+  | 'UNKNOWN'
+  | 'ERROR'
+  | 'MANUAL_REVIEW';
+
+export type DesignRunValidationItemV2 = Readonly<{
+  construct: string;
+  status: DesignRunValidationStatusV2;
+  detail: string;
+}>;
+
+export type DesignRunAdvisoryEvidenceV2 = Readonly<{
+  evidenceId: string;
+  label: string;
+  status: 'UNCERTAIN' | 'UNKNOWN';
+  detail: string;
+}>;
+
+export type DesignRunProvenanceItemV2 = Readonly<{
+  referenceId: string;
+  use: string;
+  status: 'VERIFIED' | 'UNCERTAIN' | 'UNKNOWN';
+}>;
+
+export type DesignRunBudgetTruthV2 =
+  | Readonly<{
+      status: 'KNOWN';
+      currency: string;
+      budget: string;
+      spent: string;
+    }>
+  | Readonly<{
+      status: 'UNKNOWN';
+      reason: string;
+    }>;
+
+export type DesignRunApprovalLimitOptionV2 = Readonly<{
+  label: string;
+  limitedTransactionHash: string;
+  allowedEntityIds: readonly string[];
+  deniedOperationKinds: readonly (
+    | 'INSERT'
+    | 'UPDATE'
+    | 'MOVE'
+    | 'DELETE'
+    | 'RESOURCE_WRITE'
+  )[];
+}>;
+
+export type DesignRunApprovalBindingsV2 = Readonly<{
+  approvalId: string;
+  approvalHash: string;
+  evaluationId: string;
+  evaluationHash: string;
+  transactionHash: string;
+  expiresAt: string;
+  authority: 'CURRENT' | 'EXPIRED' | 'REVOKED' | 'UNKNOWN';
+  limitOptions: readonly DesignRunApprovalLimitOptionV2[];
+}>;
+
+export type DesignRunPartialOperationV2 = Readonly<{
+  operationId: string;
+  label: string;
+  dependencyIds: readonly string[];
+}>;
+
+export type DesignRunExactPartialPatchV2 = Readonly<{
+  operationIds: readonly string[];
+  acceptedPatchHash: string;
+}>;
+
+export type DesignRunPartialAcceptanceV2 = Readonly<{
+  operations: readonly DesignRunPartialOperationV2[];
+  exactPatches: readonly DesignRunExactPartialPatchV2[];
+}>;
+
+export type DesignRunConflictResolutionV2 =
+  | 'USE_REBASED_CANDIDATE'
+  | 'KEEP_CANONICAL'
+  | 'ABANDON_RUN';
+
+export type DesignRunConflictReviewV2 = Readonly<{
+  classification: string;
+  liveEntityIds: readonly string[];
+  candidateEntityIds: readonly string[];
+  overlappingEntityIds: readonly string[];
+  preservedChangeSummaries: readonly string[];
+  allowedResolutions: readonly DesignRunConflictResolutionV2[];
+  rebasedCandidateId?: string;
+  rebasedCandidateHash?: string;
+}>;
+
+/**
+ * Server-materialized review facts. Every field is optional because the frozen
+ * run event/snapshot contracts currently carry only the artifact identity. The
+ * UI treats absence as named UNKNOWN state; it never infers a pass or authority.
+ */
+export type DesignRunReviewDataV2 = Readonly<{
+  directionAxes?: readonly DesignRunDirectionAxisV2[];
+  candidateDifferences?: readonly DesignRunCandidateDifferenceV2[];
+  semanticDiff?: readonly DesignRunSemanticOperationV2[];
+  scope?: Readonly<{
+    affectedEntityIds: readonly string[];
+    protectedEntityIds: readonly string[];
+  }>;
+  validation?: readonly DesignRunValidationItemV2[];
+  provenance?: readonly DesignRunProvenanceItemV2[];
+  budget?: DesignRunBudgetTruthV2;
+  approval?: DesignRunApprovalBindingsV2;
+  advisoryAestheticEvidence?: readonly DesignRunAdvisoryEvidenceV2[];
+  partialAcceptance?: DesignRunPartialAcceptanceV2;
+  conflict?: DesignRunConflictReviewV2;
+  rollbackEligibleEntityIds?: readonly string[];
+}>;
+
+export type DesignRunStartInputV2 = Readonly<{
+  prompt: string;
+  evidenceIds: readonly string[];
+}>;
+
+export type DesignRunSurfaceV2 = Readonly<{
+  durableStatus: RunStatusV1;
+  stage: string;
+  activity: string;
+  activityFresh: boolean;
+  canonicalTruth: string;
+  checkpoint: string;
+  primaryAction: string;
+  terminal: string | null;
+  rollback: string | null;
+}>;
+
+/** The server owns this set. U5 never derives legal commands from local state. */
+export type DesignRunAllowedCommandsV2 = readonly RunCommandKindV1[];
