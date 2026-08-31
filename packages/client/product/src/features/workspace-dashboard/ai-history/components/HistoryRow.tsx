@@ -27,19 +27,6 @@ export function HistoryRow({
 }) {
   const { navigate } = useNavigation();
 
-  if (!chat.workspaceAvailable) {
-    return (
-      <AppShell.Menu.Disabled title='This conversation workspace is unavailable'>
-        <span
-          className='min-w-0 flex-1 truncate'
-          style={{ paddingLeft: CHAT_TITLE_INSET - 8 }}
-        >
-          {chat.title}
-        </span>
-      </AppShell.Menu.Disabled>
-    );
-  }
-
   return (
     <AppShell.Menu.Button
       pressed={selected}
