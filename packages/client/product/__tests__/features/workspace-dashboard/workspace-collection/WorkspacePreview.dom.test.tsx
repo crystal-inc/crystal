@@ -35,9 +35,9 @@ function workspace(): WorkspaceSummary {
     id: workspaceId,
     name: 'Atlas',
     location: {
-      kind: 'draft',
+      kind: 'project',
       teamId: 'team' as never,
-      ownerId: 'user' as never,
+      projectId: 'project' as never,
     },
     sortKey: 'atlas',
     thumbnail: null,
