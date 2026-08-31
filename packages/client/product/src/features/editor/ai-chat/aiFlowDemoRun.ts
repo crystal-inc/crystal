@@ -1,11 +1,16 @@
-import type { AiChatAgentActivity } from '@/features/ai-agent/domain/aiTask';
+import type {
+  AiChatActivity,
+  AiChatAgentActivity,
+  AiChatTimingActivity,
+} from '@/features/ai-agent/domain/aiTask';
+import { generateId } from '@repo/shared';
 
 export type AiFlowDemoAgent = AiChatAgentActivity['agents'][number];
 
 export interface AiFlowDemoMessage {
   readonly id: string;
   readonly content: string;
-  readonly activity?: AiChatAgentActivity;
+  readonly activity?: AiChatActivity;
 }
 
 export interface AiFlowCursorPoint {
@@ -18,6 +23,7 @@ export type AiFlowCursorPhase = 'moving' | 'pressed' | 'dragging' | 'released';
 export interface AiFlowCursorFrame {
   readonly point: AiFlowCursorPoint;
   readonly phase: AiFlowCursorPhase;
+  readonly tilt?: number;
   readonly visible: boolean;
 }
 
@@ -51,6 +57,7 @@ export interface AiFlowDemoCanvasPlayback {
 export interface AiFlowDemoCanvasSessionDescriptor {
   readonly taskId: string;
   readonly subagent: AiFlowSubagentDescriptor;
+  readonly compositionId: string;
 }
 
 export interface AiFlowDemoCanvasSession {
@@ -67,6 +74,11 @@ interface AiFlowDemoDependencies {
     taskId: string,
     messageId: string,
     agents: readonly AiFlowDemoAgent[],
+  ): void;
+  updateTimingActivity(
+    taskId: string,
+    messageId: string,
+    activity: AiChatTimingActivity,
   ): void;
 }
 
@@ -87,6 +99,15 @@ interface ActiveTaskRun {
     ActiveSubagent
   >;
   activityMessageId: string | null;
+  readonly timing: ActiveRunTiming;
+}
+
+interface ActiveRunTiming {
+  readonly startedAt: number;
+  readonly messageId: string;
+  timer: ReturnType<typeof setInterval> | null;
+  lastElapsedSeconds: number;
+  status: AiChatTimingActivity['status'];
 }
 
 const EMPTY_STATE: AiFlowDemoState = Object.freeze({
@@ -168,6 +189,68 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
   const isCurrent = (run: ActiveTaskRun): boolean =>
     activeTaskRuns.get(run.taskId) === run;
 
+  const elapsedSecondsFor = (timing: ActiveRunTiming): number =>
+    Math.max(0, Math.floor((Date.now() - timing.startedAt) / 1_000));
+
+  const timingActivity = (timing: ActiveRunTiming): AiChatTimingActivity =>
+    Object.freeze({
+      kind: 'run-timing',
+      status: timing.status,
+      elapsedSeconds: timing.lastElapsedSeconds,
+    });
+
+  const publishTiming = (taskId: string, timing: ActiveRunTiming): void => {
+    dependencies.updateTimingActivity(
+      taskId,
+      timing.messageId,
+      timingActivity(timing),
+    );
+  };
+
+  const stopTimingSilently = (timing: ActiveRunTiming): void => {
+    if (timing.timer !== null) clearInterval(timing.timer);
+    timing.timer = null;
+  };
+
+  const finalizeTiming = (
+    taskId: string,
+    timing: ActiveRunTiming,
+    status: 'completed' | 'stopped',
+  ): void => {
+    if (timing.status !== 'working') return;
+    stopTimingSilently(timing);
+    timing.status = status;
+    timing.lastElapsedSeconds = elapsedSecondsFor(timing);
+    publishTiming(taskId, timing);
+  };
+
+  const startTiming = (
+    taskId: string,
+    startedAt: number,
+    messageId: string,
+  ): ActiveRunTiming => {
+    const timing: ActiveRunTiming = {
+      startedAt,
+      messageId,
+      timer: null,
+      lastElapsedSeconds: 0,
+      status: 'working',
+    };
+    dependencies.postMessage(taskId, {
+      id: messageId,
+      content: '',
+      activity: timingActivity(timing),
+    });
+    timing.timer = setInterval(() => {
+      if (timing.status !== 'working') return;
+      const elapsedSeconds = elapsedSecondsFor(timing);
+      if (elapsedSeconds === timing.lastElapsedSeconds) return;
+      timing.lastElapsedSeconds = elapsedSeconds;
+      publishTiming(taskId, timing);
+    }, 1_000);
+    return timing;
+  };
+
   const publishState = () => {
     const retainedStoppedPresences = [...stoppedPresences.values()].flat();
     const activeNonDoneSubagentPresences = [...activeTaskRuns.values()].flatMap(
@@ -223,6 +306,7 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
 
   const release = (run: ActiveTaskRun, retainStopped: boolean): boolean => {
     if (!isCurrent(run)) return false;
+    stopTimingSilently(run.timing);
     activeTaskRuns.delete(run.taskId);
     if (retainStopped) {
       const retained = SUBAGENTS.flatMap((descriptor) => {
@@ -270,11 +354,11 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
     const { signal } = run.controller;
     try {
       await wait(700, signal);
-      postText(run, 'I’m mapping the request into a clear page structure.');
+      postText(run, 'I’m setting up a realistic product workspace.');
       await wait(1_100, signal);
       postText(
         run,
-        'I’ll split the layout, content, and visual polish so they can move in parallel.',
+        'Layout, content, and visual passes will move in parallel.',
       );
       await wait(1_200, signal);
       const activityMessageId = `ai-flow-message-${nextMessageId++}`;
@@ -295,16 +379,22 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
       const hasStopped = SUBAGENTS.some(
         (descriptor) => run.subagents.get(descriptor.id)!.outcome === 'stopped',
       );
+      finalizeTiming(
+        run.taskId,
+        run.timing,
+        hasStopped ? 'stopped' : 'completed',
+      );
       postText(
         run,
         hasStopped
           ? 'The test flow finished with some changes that could not be added to the canvas.'
-          : 'Done — the test flow added the design to your canvas.',
+          : 'Done — the Orbit workspace is ready on the canvas.',
       );
       release(run, true);
     } catch (error) {
       if (signal.aborted || error instanceof AiFlowDemoAbortError) return;
       if (!isCurrent(run)) return;
+      finalizeTiming(run.taskId, run.timing, 'stopped');
       postText(
         run,
         'The test flow stopped because the canvas could not be updated.',
@@ -317,7 +407,11 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
     if (activeTaskRuns.has(taskId) || startingTaskIds.has(taskId)) return false;
     startingTaskIds.add(taskId);
     try {
+      const startedAt = Date.now();
+      const timingMessageId = `ai-flow-message-${nextMessageId++}`;
       onAccepted?.();
+      const timing = startTiming(taskId, startedAt, timingMessageId);
+      const compositionId = generateId();
       const controller = new AbortController();
       const subagents = new Map<
         AiFlowSubagentDescriptor['id'],
@@ -328,6 +422,7 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
           const canvas = dependencies.createCanvasSession({
             taskId,
             subagent: descriptor,
+            compositionId,
           });
           subagents.set(descriptor.id, {
             descriptor,
@@ -337,6 +432,7 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
           });
         }
       } catch {
+        finalizeTiming(taskId, timing, 'stopped');
         for (const subagent of subagents.values()) subagent.canvas.dispose();
         dependencies.postMessage(taskId, {
           id: `ai-flow-message-${nextMessageId++}`,
@@ -352,6 +448,7 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
         controller,
         subagents,
         activityMessageId: null,
+        timing,
       };
       activeTaskRuns.set(taskId, run);
       publishState();
@@ -365,6 +462,7 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
   const cancel = (taskId: string): void => {
     const run = activeTaskRuns.get(taskId);
     if (!run) return;
+    finalizeTiming(run.taskId, run.timing, 'stopped');
     for (const subagent of run.subagents.values()) {
       if (subagent.outcome === 'working') {
         subagent.outcome = 'stopped';
@@ -382,6 +480,7 @@ export function createAiFlowDemoRun(dependencies: AiFlowDemoDependencies) {
 
   const dispose = (): void => {
     for (const run of [...activeTaskRuns.values()]) {
+      stopTimingSilently(run.timing);
       run.controller.abort();
       release(run, false);
     }

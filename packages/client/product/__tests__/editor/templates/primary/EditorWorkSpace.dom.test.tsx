@@ -45,13 +45,79 @@ const pageView = vi.hoisted(() => ({
   },
 }));
 const sceneRootIds = vi.hoisted(() => ({ current: [] as string[] }));
-const liveDraft = vi.hoisted(() => ({
-  state: { kind: 'idle' } as const,
-  start: vi.fn(() => true),
-  finish: vi.fn(),
-  cancel: vi.fn(),
-}));
+const canvasWork = vi.hoisted(() => {
+  const value = {
+    connectScope: vi.fn(
+      async (
+        _opened: { scope: { conversationId: string } },
+        _signal: AbortSignal,
+      ) => undefined,
+    ),
+    cancelOwnedBy: vi.fn((_conversationId: string) => true),
+    reset: vi.fn(async (): Promise<void> => undefined),
+  };
+  return {
+    ...value,
+    useCanvasWorkExecutor: vi.fn(() => value),
+  };
+});
 const aiFlowCanvasSetup = vi.hoisted(() => ({ fail: false }));
+const conversationPersistence = vi.hoisted(() => ({
+  initialTasks: [],
+  selectedConversationId: undefined,
+  sendMessage: vi.fn(
+    async (
+      task: {
+        id: string;
+        title: string;
+        selectedModel: string;
+        messages: readonly object[];
+      },
+      text: string,
+      onAccepted?: (task: object) => void,
+      _onEvent?: (event: never) => void,
+      onCanvasWorkScope?: (opened: {
+        kind: 'specialized-work.scope-opened';
+        capability: never;
+        scope: {
+          conversationId: string;
+          workspaceId: string;
+          rootRunId: string;
+          target: { kind: 'canvas'; canvasTargetId: string };
+        };
+      }) => void,
+    ) => {
+      const accepted = {
+        ...task,
+        messages: [
+          ...task.messages,
+          {
+            id: 'accepted-user-message',
+            turnId: 'accepted-turn',
+            role: 'user' as const,
+            content: text,
+          },
+        ],
+      };
+      onAccepted?.(accepted);
+      onCanvasWorkScope?.({
+        kind: 'specialized-work.scope-opened',
+        capability: 'executor-capability-12345678901234567890' as never,
+        scope: {
+          conversationId: task.id,
+          workspaceId: 'workspace-1',
+          rootRunId: 'run-1',
+          target: { kind: 'canvas', canvasTargetId: 'page-1' },
+        },
+      });
+      return accepted;
+    },
+  ),
+  rename: vi.fn(async () => undefined),
+  delete: vi.fn(async (_taskId: string, onDeleted: () => void) => {
+    onDeleted();
+  }),
+}));
 
 vi.mock('@/features/editor/ai-chat/aiFlowDemoCanvas', () => ({
   createAiFlowDemoCanvasSession: () => {
@@ -74,6 +140,25 @@ vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
       diagnostics: [],
     },
   }),
+}));
+
+vi.mock('@/features/conversations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/conversations')>()),
+  WorkspaceConversationBoundary: ({
+    workspaceId,
+    children,
+  }: {
+    workspaceId: string;
+    children(seed: {
+      workspaceId: string;
+      initialTasks: readonly never[];
+    }): React.ReactNode;
+  }) =>
+    children({
+      workspaceId,
+      initialTasks: conversationPersistence.initialTasks,
+    }),
+  useEditorConversationPersistence: () => conversationPersistence,
 }));
 
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
@@ -125,10 +210,9 @@ vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation,
 }));
 
-vi.mock('@/features/live-draft', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/live-draft')>()),
-  liveDraftDependencies: () => ({}),
-  useLiveDraft: () => liveDraft,
+vi.mock('@/features/canvas-work', () => ({
+  canvasGenerationDependencies: () => ({}),
+  useCanvasWorkExecutor: canvasWork.useCanvasWorkExecutor,
 }));
 
 vi.mock('@/features/editor/ui/editor', async () => {
@@ -242,6 +326,41 @@ afterEach(() => {
 });
 
 describe('editor work space', () => {
+  it('connects, cancels, and resets canvas work through the editor lifetime owner', async () => {
+    const user = userEvent.setup();
+    let releaseReset!: () => void;
+    canvasWork.reset.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseReset = resolve;
+        }),
+    );
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(canvasWork.useCanvasWorkExecutor).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build native canvas work{Enter}',
+    );
+    expect(canvasWork.connectScope).toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Actions for Untitled task' }),
+    );
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(canvasWork.cancelOwnedBy).toHaveBeenCalledWith(
+      canvasWork.connectScope.mock.calls[0]?.[0].scope.conversationId,
+    );
+
+    const reset = resetCurrentEditorTransientState();
+    await Promise.resolve();
+    expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
+    releaseReset();
+    await act(async () => reset);
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+  });
+
   it('runs /ai-flow locally and exposes its live UI without starting a real draft', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
@@ -251,7 +370,8 @@ describe('editor work space', () => {
       '/ai-flow{Enter}',
     );
 
-    expect(liveDraft.start).not.toHaveBeenCalled();
+    expect(canvasWork.connectScope).not.toHaveBeenCalled();
+    expect(conversationPersistence.sendMessage).not.toHaveBeenCalled();
     expect(
       screen.getByRole('button', { name: 'Stop generation' }),
     ).toBeTruthy();
@@ -439,7 +559,7 @@ describe('editor work space', () => {
   });
 
   /** The slot is shared, so the Tokens name must not survive the switch. */
-  it('uses a temporary New task title until the first prompt is sent', async () => {
+  it('shows the new local task title before and after its first prompt', async () => {
     const user = userEvent.setup();
     await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -454,9 +574,9 @@ describe('editor work space', () => {
       screen.queryByRole('heading', { level: 2, name: 'Tokens' }),
     ).toBeNull();
     expect(
-      screen.getByRole('heading', { level: 2, name: 'New task' }),
+      screen.getByRole('heading', { level: 2, name: 'Untitled task' }),
     ).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Untitled task' })).toBeTruthy();
 
     await user.type(
       screen.getByRole('textbox', { name: 'Ask AI' }),
@@ -503,16 +623,22 @@ describe('editor work space', () => {
     );
     const taskHeading = screen.getByRole('heading', {
       level: 2,
-      name: 'New task',
+      name: 'Untitled task',
     });
     const closeButton = screen.getByRole('button', { name: 'Close AI chat' });
+    const transcript = within(chat).getByRole('log', {
+      name: 'Conversation',
+    });
+    const resizeHandle = within(chat).getByRole('separator', {
+      name: 'Resize panel',
+    });
 
     expect(workSpaceTitlebar).toBeTruthy();
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
     expect(workSpaceTitlebar?.contains(taskHeading)).toBe(true);
     expect(
-      screen.queryByRole('button', { name: 'Actions for New task' }),
-    ).toBeNull();
+      screen.getByRole('button', { name: 'Actions for Untitled task' }),
+    ).toBeTruthy();
     expect(closeButton.parentElement?.contains(taskHeading)).toBe(true);
     expect(closeButton.parentElement?.lastElementChild).toBe(closeButton);
     expect(chat.contains(taskHeading)).toBe(false);
@@ -522,17 +648,17 @@ describe('editor work space', () => {
     expect(canvasTitlebar?.contains(screen.getByTestId('topbar-pages'))).toBe(
       true,
     );
+    expect(transcript.classList.contains('relative')).toBe(true);
+    expect(transcript.classList.contains('z-[60]')).toBe(true);
+    expect(resizeHandle.classList.contains('z-50')).toBe(true);
 
-    fireEvent.keyDown(
-      within(chat).getByRole('separator', { name: 'Resize panel' }),
-      { key: 'ArrowRight' },
-    );
+    fireEvent.keyDown(resizeHandle, { key: 'ArrowRight' });
 
     expect(chat.style.width).toBe('428px');
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
   });
 
-  it('discards an unsent new task when leaving it', async () => {
+  it('keeps an unsent local task but discards its composer draft', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -545,15 +671,15 @@ describe('editor work space', () => {
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
 
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Untitled task' })).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'Untitled task' }));
 
     expect(
       (screen.getByRole('textbox', { name: 'Ask AI' }) as HTMLTextAreaElement)
         .value,
     ).toBe('');
-    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Untitled task' })).toBeTruthy();
   });
 
   it('reveals the work-space titlebar in sync with the opening panel', async () => {
@@ -599,7 +725,7 @@ describe('editor work space', () => {
     ).toBeNull();
     expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Keep this message' }));
+    await user.click(screen.getByRole('button', { name: 'Untitled task' }));
     const restoredChat = screen.getByRole('region', { name: 'AI chat' });
     expect(restoredChat).toBeTruthy();
     expect(
@@ -617,9 +743,7 @@ describe('editor work space', () => {
     'resets an open %s workspace in the mounted editor',
     async (_surface, openControl) => {
       const user = userEvent.setup();
-      await renderWithProductData(
-        <PrimaryLayout workspaceId='workspace-1' />,
-      );
+      await renderWithProductData(<PrimaryLayout workspaceId='workspace-1' />);
 
       await user.click(screen.getByRole('button', { name: openControl }));
       const region = screen.getByRole('region', { name: _surface });

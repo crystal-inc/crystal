@@ -1,6 +1,9 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { AiChatAgentActivity } from '@/features/ai-agent/domain/aiTask';
+import type {
+  AiChatAgentActivity,
+  AiChatTimingActivity,
+} from '@/features/ai-agent/domain/aiTask';
 import {
   createAiFlowDemoRun,
   type AiFlowDemoCanvasSession,
@@ -18,6 +21,11 @@ interface UseAiFlowDemoOptions {
     messageId: string,
     agents: AiChatAgentActivity['agents'],
   ): void;
+  updateTimingActivity(
+    taskId: string,
+    messageId: string,
+    activity: AiChatTimingActivity,
+  ): void;
 }
 
 export function useAiFlowDemo(options: UseAiFlowDemoOptions) {
@@ -26,11 +34,19 @@ export function useAiFlowDemo(options: UseAiFlowDemoOptions) {
       createCanvasSession: options.createCanvasSession,
       postMessage: options.postMessage,
       updateAgentActivity: options.updateAgentActivity,
+      updateTimingActivity: options.updateTimingActivity,
     }),
   );
   const state = useSyncExternalStore(run.subscribe, run.getState, run.getState);
 
   useMountEffect(() => () => run.dispose());
 
-  return Object.freeze({ state, start: run.start, cancel: run.cancel });
+  return Object.freeze({
+    state,
+    start: run.start,
+    cancel: run.cancel,
+    reset: () => {
+      for (const taskId of run.getState().runningTaskIds) run.cancel(taskId);
+    },
+  });
 }

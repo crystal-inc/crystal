@@ -78,10 +78,7 @@ function SidebarHarness() {
     <WorkSpaceContext value={value}>
       <>
         <SidebarHomeView />
-        <button
-          type='button'
-          onClick={() => value.createTaskFromPrompt('Seed saved task')}
-        >
+        <button type='button' onClick={value.createTask}>
           Seed saved task
         </button>
       </>
@@ -177,6 +174,24 @@ async function dragRule(
   ]);
 }
 
+/** Press one card's right edge, pull it `delta` px right, let go. */
+async function dragModuleWidth(
+  user: ReturnType<typeof userEvent.setup>,
+  module: 'Tasks' | 'Layers' | 'Tokens',
+  delta: number,
+): Promise<void> {
+  const handle = rule(`Resize ${module} width`);
+  await user.pointer([
+    { keys: '[MouseLeft>]', target: handle, coords: { x: 264, y: 100 } },
+    { target: handle, coords: { x: 264 + delta, y: 100 } },
+    {
+      keys: '[/MouseLeft]',
+      target: handle,
+      coords: { x: 264 + delta, y: 100 },
+    },
+  ]);
+}
+
 /** Every workspace's pinned module heights, as the reader's browser holds them. */
 function storedHeights(): Record<string, Record<string, number>> {
   return editorStorage.get(EDITOR_STORAGE_KEYS.canvasModuleHeights, {});
@@ -263,6 +278,75 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('SidebarHomeView — module widths', () => {
+  it('gives each card its own rounded right-edge handle', async () => {
+    useCanvasTokensStore.setState({ requested: true });
+    const { user } = await renderView({ tokens: true });
+    await addTask(user);
+
+    expect(
+      screen
+        .getAllByRole('separator')
+        .filter((handle) => handle.ariaOrientation === 'vertical')
+        .map((handle) => handle.ariaLabel),
+    ).toEqual([
+      'Resize Tasks width',
+      'Resize Layers width',
+      'Resize Tokens width',
+    ]);
+
+    for (const module of ['Tasks', 'Layers', 'Tokens'] as const) {
+      const handle = rule(`Resize ${module} width`);
+      const surfaceRegion = handle.parentElement as HTMLElement;
+      const outline = handle.querySelector('[data-panel-resize-outline]');
+
+      expect(surfaceRegion.style.width).toBe('264px');
+      expect(surfaceRegion.contains(card(module))).toBe(true);
+      expect(handle.className).toContain('w-6');
+      expect(handle.className).toContain('translate-x-1/2');
+      expect(outline).toBeInstanceOf(HTMLElement);
+      expect((outline as HTMLElement).style.borderRadius).toBe('12px');
+    }
+  });
+
+  it('resizes only the card whose right edge is dragged', async () => {
+    const { user } = await renderView();
+    await addTask(user);
+
+    const tasksRegion = rule('Resize Tasks width').parentElement as HTMLElement;
+    const layersRegion = rule('Resize Layers width')
+      .parentElement as HTMLElement;
+
+    await dragModuleWidth(user, 'Tasks', DRAG_DELTA);
+
+    expect(tasksRegion.style.width).toBe('304px');
+    expect(layersRegion.style.width).toBe('264px');
+    expect(rule('Resize Tasks width').getAttribute('aria-valuenow')).toBe(
+      '304',
+    );
+    expect(rule('Resize Layers width').getAttribute('aria-valuenow')).toBe(
+      '264',
+    );
+  });
+
+  it('restores each chosen card width independently', async () => {
+    const first = await renderView();
+    await addTask(first.user);
+    await dragModuleWidth(first.user, 'Tasks', DRAG_DELTA);
+    await dragModuleWidth(first.user, 'Layers', -20);
+
+    cleanup();
+    useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
+
+    const second = await renderView();
+    await addTask(second.user);
+    expect(rule('Resize Tasks width').parentElement?.style.width).toBe('304px');
+    expect(rule('Resize Layers width').parentElement?.style.width).toBe(
+      '244px',
+    );
+  });
+});
+
 describe('SidebarHomeView — module heights', () => {
   it('sizes every module itself until a rule is dragged', async () => {
     useCanvasTokensStore.setState({ requested: true });
@@ -307,16 +391,33 @@ describe('SidebarHomeView — module heights', () => {
     ).toBeNull();
   });
 
-
-  it('names each rule after the module edge it moves', async () => {
+  it('names each horizontal rule after the module edge it moves', async () => {
     useCanvasTokensStore.setState({ requested: true });
     const { user } = await renderView({ tokens: true });
     await addTask(user);
 
     // Three rules in one column, and no two of them the same control.
     expect(
-      screen.getAllByRole('separator').map((handle) => handle.ariaLabel),
+      screen
+        .getAllByRole('separator')
+        .filter((handle) => handle.ariaOrientation === 'horizontal')
+        .map((handle) => handle.ariaLabel),
     ).toEqual(['Resize Tasks', 'Resize Layers', 'Resize Tokens']);
+  });
+
+  it('reveals rounded bottom-border affordances on Tasks and Layers', async () => {
+    const { user } = await renderView();
+    await addTask(user);
+
+    for (const name of ['Resize Tasks', 'Resize Layers']) {
+      const outline = rule(name).querySelector('[data-panel-resize-outline]');
+      expect(outline).toBeInstanceOf(HTMLElement);
+      expect((outline as HTMLElement).className).toContain('opacity-0');
+      expect((outline as HTMLElement).className).toContain(
+        'group-hover:opacity-100',
+      );
+      expect((outline as HTMLElement).style.borderRadius).toBe('12px');
+    }
   });
 
   it('moves the Tasks/Layers divider without moving the column below it', async () => {
@@ -595,7 +696,6 @@ describe('SidebarHomeView — module heights', () => {
     // what keeps its height honest there.
     expect(card('Layers').className).not.toContain('shrink-0');
   });
-
 
   it('stops the shared divider at Tokens hard minimum', async () => {
     useCanvasTokensStore.setState({ requested: true });
@@ -895,7 +995,11 @@ describe('SidebarHomeView — module heights', () => {
     // Released — and the very next report is honoured, so the height is checked
     // rather than merely postponed.
     await user.pointer([
-      { keys: '[/MouseLeft]', target: own, coords: { x: 10, y: 100 + DRAG_DELTA } },
+      {
+        keys: '[/MouseLeft]',
+        target: own,
+        coords: { x: 10, y: 100 + DRAG_DELTA },
+      },
     ]);
     report(regionFor('Resize Layers'), {
       top: window.innerHeight - room,
@@ -998,15 +1102,15 @@ describe('SidebarHomeView — module heights', () => {
     // Tokens is on screen and last, but carries no rule — so the column's
     // bottom-most rule is Layers', and the reader can still divide the stack.
     expect(
-      screen.getAllByRole('separator').map((handle) => handle.ariaLabel),
+      screen
+        .getAllByRole('separator')
+        .filter((handle) => handle.ariaOrientation === 'horizontal')
+        .map((handle) => handle.ariaLabel),
     ).toEqual(['Resize Tasks', 'Resize Layers']);
 
-    // Drawn in the GAP, not on Layers' own edge: there is still a card below
-    // it, and a rule between two cards divides them. Whether a module carries a
-    // rule and where that rule is drawn are two different questions.
-    expect(stripOf('Resize Layers').style.bottom).toBe(
-      `-${COLUMN_GAP / 2 + RULE_THICKNESS / 2}px`,
-    );
+    // It belongs to Layers, not to a synthetic surface joining Layers and the
+    // empty Tokens card, so its visible affordance stays on Layers' own border.
+    expect(stripOf('Resize Layers').style.bottom).toBe('0px');
   });
 
   it('ignores an empty module’s stored height without forgetting it', async () => {
@@ -1045,38 +1149,16 @@ describe('SidebarHomeView — module heights', () => {
     expect(tokensBox().style.maxHeight).toBe(`${pinned}px`);
   });
 
-  /**
-   * The rule the reader SEES is the hairline, and it has to sit in the gap
-   * between two cards rather than on either one's border. The strip they GRAB
-   * is centred on that hairline.
-   *
-   * jsdom cannot say where any of this lands on screen; what it can say is the
-   * arithmetic that puts it there, which is what these two cases hold. Whether
-   * it looks centred is for a human to confirm.
-   */
-  it('draws a rule between two cards at the centre of their gap', async () => {
+  it('keeps a shared divider on the upper card’s own bottom border', async () => {
     useCanvasTokensStore.setState({ requested: true });
     const { user } = await renderView({ tokens: true });
     await addTask(user);
 
     const strip = stripOf('Resize Tasks');
     expect(strip.style.height).toBe(`${RULE_THICKNESS}px`);
-
-    // Measured DOWN from the card's bottom edge, which is where the gap starts:
-    // a CSS `bottom` of -6px puts the strip's own bottom 6px below it.
-    const stripBottom = -Number.parseFloat(strip.style.bottom);
-    const stripTop = stripBottom - RULE_THICKNESS;
-
-    // The hairline is drawn across the strip's middle, and that middle is the
-    // gap's middle — so the rule sits between the two cards, on neither.
-    expect(line('Resize Tasks').style.top).toBe('calc(50% - 0.25px)');
-    expect(stripBottom - RULE_THICKNESS / 2).toBe(COLUMN_GAP / 2);
-
-    // And the strip is centred on the hairline, so what is grabbed is what is
-    // seen. With a gap and a strip of the same size it fills the gap exactly:
-    // flush against both cards, over neither.
-    expect(stripTop).toBe(0);
-    expect(stripBottom).toBe(COLUMN_GAP);
+    expect(strip.style.bottom).toBe('0px');
+    expect(line('Resize Tasks').style.top).toBe('');
+    expect(line('Resize Tasks').className).toContain('top-1/2');
   });
 
   it('draws the last module’s rule on its own bottom edge', async () => {
@@ -1087,8 +1169,7 @@ describe('SidebarHomeView — module heights', () => {
     // so the rule IS the edge, drawn where the handle sits rather than across
     // its middle.
     expect(stripOf('Resize Tokens').style.bottom).toBe('0px');
-    expect(line('Resize Tokens').style.top).toBe('');
-    expect(line('Resize Tokens').className).toContain('bottom-0');
+    expect(line('Resize Tokens').className).toContain('top-1/2');
 
     await dragRule(user, 'Resize Tokens', DRAG_DELTA);
 

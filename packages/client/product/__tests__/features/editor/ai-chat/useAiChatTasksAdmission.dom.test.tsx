@@ -63,10 +63,10 @@ function lifecycle(runId: string, turnId: string): readonly AgentRunEvent[] {
 
 function Harness({
   persistence,
-  connectSpecializedWorkScope,
+  connectCanvasWorkScope,
 }: Readonly<{
   persistence: EditorConversationPersistence;
-  connectSpecializedWorkScope: (
+  connectCanvasWorkScope: (
     opened: SpecializedWorkScopeOpenedEvent,
     signal: AbortSignal,
   ) => Promise<void>;
@@ -75,7 +75,7 @@ function Harness({
   const tasks = useAiChatTasks({
     availableModels: MODELS,
     conversationPersistence: persistence,
-    connectSpecializedWorkScope,
+    connectCanvasWorkScope,
   });
   return (
     <>
@@ -113,6 +113,12 @@ function Harness({
       >
         Steer active root
       </button>
+      <button
+        type='button'
+        onClick={() => tasks.agentRun(initialTask.id).cancel()}
+      >
+        Cancel active run
+      </button>
     </>
   );
 }
@@ -120,6 +126,106 @@ function Harness({
 afterEach(cleanup);
 
 describe('useAiChatTasks ready-preview admission', () => {
+  it('cancels the accepted provider stream through its submission signal', async () => {
+    let observedSignal: AbortSignal | undefined;
+    let canvasWorkSignal: AbortSignal | undefined;
+    const persistence: EditorConversationPersistence = {
+      initialTasks: [initialTask],
+      selectedConversationId: initialTask.id,
+      sendMessage: vi.fn(
+        async (
+          _task,
+          text,
+          onAccepted,
+          onEvent,
+          onScopeOpened,
+          _clientMessageId,
+          signal,
+        ) => {
+          observedSignal = signal;
+          const accepted: AiTask = {
+            ...initialTask,
+            messages: [
+              {
+                id: 'user-cancelled',
+                turnId: 'turn-cancelled',
+                role: 'user',
+                content: text,
+              },
+            ],
+          };
+          onAccepted?.(accepted);
+          onScopeOpened?.(scopeOpened);
+          onEvent?.({
+            kind: 'run.opened',
+            runId: 'run-cancelled' as never,
+            rootNodeId: 'root-cancelled' as never,
+          });
+          onEvent?.({
+            kind: 'agent.discovered',
+            runId: 'run-cancelled' as never,
+            node: {
+              id: 'root-cancelled' as never,
+              parentId: null,
+              label: 'Root',
+              status: 'running',
+              capabilities: { directInput: false, targetedStop: false },
+            },
+          });
+          await new Promise<void>((resolve) =>
+            signal?.addEventListener('abort', () => resolve(), { once: true }),
+          );
+          onEvent?.({
+            kind: 'turn.terminal',
+            runId: 'run-cancelled' as never,
+            nodeId: 'root-cancelled' as never,
+            turnId: 'turn-cancelled' as never,
+            outcome: 'interrupted',
+          });
+          onEvent?.({
+            kind: 'run.terminal',
+            runId: 'run-cancelled' as never,
+            outcome: 'interrupted',
+          });
+          return accepted;
+        },
+      ),
+      rename: vi.fn(async () => undefined),
+      delete: vi.fn(async () => undefined),
+    };
+    const { user } = await renderWithDoc(
+      <Harness
+        persistence={persistence}
+        connectCanvasWorkScope={vi.fn(async (_opened, signal) => {
+          canvasWorkSignal = signal;
+          await new Promise<void>((resolve) =>
+            signal.addEventListener('abort', () => resolve(), { once: true }),
+          );
+        })}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole('button', { name: 'Submit durable prompt' }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'agent run' }).textContent,
+      ).toBe('running'),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Cancel active run' }));
+
+    expect(observedSignal?.aborted).toBe(true);
+    await waitFor(() => expect(canvasWorkSignal?.aborted).toBe(true));
+    expect(canvasWorkSignal?.reason).toBe('cancelled');
+    await waitFor(() =>
+      expect(
+        screen.getByRole('status', { name: 'agent run' }).textContent,
+      ).toBe('terminal'),
+    );
+  });
+
   it('admits the next durable prompt after root terminal while its preview remains ready', async () => {
     let completedTurns = 0;
     let previewReady = false;
@@ -167,7 +273,7 @@ describe('useAiChatTasks ready-preview admission', () => {
       delete: vi.fn(async () => undefined),
     };
     const connectionSignals: AbortSignal[] = [];
-    const connectSpecializedWorkScope = vi.fn(
+    const connectCanvasWorkScope = vi.fn(
       async (_opened: SpecializedWorkScopeOpenedEvent, signal: AbortSignal) => {
         connectionSignals.push(signal);
         previewReady = true;
@@ -179,7 +285,7 @@ describe('useAiChatTasks ready-preview admission', () => {
     const { user } = await renderWithDoc(
       <Harness
         persistence={persistence}
-        connectSpecializedWorkScope={connectSpecializedWorkScope}
+        connectCanvasWorkScope={connectCanvasWorkScope}
       />,
     );
 
@@ -189,6 +295,7 @@ describe('useAiChatTasks ready-preview admission', () => {
     await waitFor(() => expect(screen.getByText('1')).toBeTruthy());
     expect(previewReady).toBe(true);
     expect(connectionSignals[0]?.aborted).toBe(true);
+    expect(connectionSignals[0]?.reason).toBe('disconnected');
 
     await user.click(
       screen.getByRole('button', { name: 'Submit durable prompt' }),
@@ -196,7 +303,7 @@ describe('useAiChatTasks ready-preview admission', () => {
     await waitFor(() => expect(screen.getByText('2')).toBeTruthy());
 
     expect(persistence.sendMessage).toHaveBeenCalledTimes(2);
-    expect(connectSpecializedWorkScope).toHaveBeenCalledTimes(2);
+    expect(connectCanvasWorkScope).toHaveBeenCalledTimes(2);
     expect(previewReady).toBe(true);
   });
 
@@ -214,94 +321,96 @@ describe('useAiChatTasks ready-preview admission', () => {
     const persistence: EditorConversationPersistence = {
       initialTasks: [initialTask],
       selectedConversationId: initialTask.id,
-      sendMessage: vi.fn(async (
-        _task,
-        text,
-        onAccepted,
-        onEvent,
-        _onScopeOpened,
-        clientMessageId,
-      ) => {
-        calls += 1;
-        if (calls === 2) {
-          steerClientMessageId = clientMessageId ?? '';
-          await steerPending;
+      sendMessage: vi.fn(
+        async (
+          _task,
+          text,
+          onAccepted,
+          onEvent,
+          _onScopeOpened,
+          clientMessageId,
+        ) => {
+          calls += 1;
+          if (calls === 2) {
+            steerClientMessageId = clientMessageId ?? '';
+            await steerPending;
+            onEvent?.({
+              kind: 'transcript.upserted',
+              runId: 'run-active' as never,
+              nodeId: 'root-active' as never,
+              turnId: 'turn-1' as never,
+              phase: 'final',
+              item: {
+                kind: 'message',
+                id: steerClientMessageId,
+                role: 'user',
+                content: text,
+              },
+            });
+            return initialTask;
+          }
+          const accepted = {
+            ...initialTask,
+            messages: [
+              {
+                id: 'user-1',
+                turnId: 'turn-1',
+                role: 'user' as const,
+                content: text,
+              },
+            ],
+          };
+          onAccepted?.(accepted);
           onEvent?.({
-            kind: 'transcript.upserted',
+            kind: 'run.opened',
+            runId: 'run-active' as never,
+            rootNodeId: 'root-active' as never,
+          });
+          onEvent?.({
+            kind: 'agent.discovered',
+            runId: 'run-active' as never,
+            node: {
+              id: 'root-active' as never,
+              parentId: null,
+              label: 'Root',
+              status: 'running',
+              capabilities: { directInput: true, targetedStop: true },
+            },
+          });
+          await firstPending;
+          onEvent?.({
+            kind: 'turn.terminal',
             runId: 'run-active' as never,
             nodeId: 'root-active' as never,
             turnId: 'turn-1' as never,
-            phase: 'final',
-            item: {
-              kind: 'message',
-              id: steerClientMessageId,
-              role: 'user',
-              content: text,
-            },
+            outcome: 'completed',
           });
-          return initialTask;
-        }
-        const accepted = {
-          ...initialTask,
-          messages: [
-            {
-              id: 'user-1',
-              turnId: 'turn-1',
-              role: 'user' as const,
-              content: text,
-            },
-          ],
-        };
-        onAccepted?.(accepted);
-        onEvent?.({
-          kind: 'run.opened',
-          runId: 'run-active' as never,
-          rootNodeId: 'root-active' as never,
-        });
-        onEvent?.({
-          kind: 'agent.discovered',
-          runId: 'run-active' as never,
-          node: {
-            id: 'root-active' as never,
-            parentId: null,
-            label: 'Root',
-            status: 'running',
-            capabilities: { directInput: true, targetedStop: true },
-          },
-        });
-        await firstPending;
-        onEvent?.({
-          kind: 'turn.terminal',
-          runId: 'run-active' as never,
-          nodeId: 'root-active' as never,
-          turnId: 'turn-1' as never,
-          outcome: 'completed',
-        });
-        onEvent?.({
-          kind: 'run.terminal',
-          runId: 'run-active' as never,
-          outcome: 'completed',
-        });
-        return {
-          ...accepted,
-          messages: [
-            ...accepted.messages,
-            {
-              id: 'assistant-1',
-              turnId: 'turn-1',
-              role: 'assistant' as const,
-              content: 'Done',
-            },
-          ],
-        };
-      }),
+          onEvent?.({
+            kind: 'run.terminal',
+            runId: 'run-active' as never,
+            outcome: 'completed',
+          });
+          return {
+            ...accepted,
+            messages: [
+              ...accepted.messages,
+              {
+                id: 'assistant-1',
+                turnId: 'turn-1',
+                role: 'assistant' as const,
+                content: 'Done',
+              },
+            ],
+          };
+        },
+      ),
       rename: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
     };
     const { user } = await renderWithDoc(
       <Harness
         persistence={persistence}
-        connectSpecializedWorkScope={vi.fn(async () => undefined)}
+        connectCanvasWorkScope={vi.fn(async () => undefined)}
       />,
     );
 
@@ -351,57 +460,59 @@ describe('useAiChatTasks ready-preview admission', () => {
     const persistence: EditorConversationPersistence = {
       initialTasks: [initialTask],
       selectedConversationId: initialTask.id,
-      sendMessage: vi.fn(async (
-        _task,
-        text,
-        onAccepted,
-        onEvent,
-        _onScopeOpened,
-        clientMessageId,
-      ) => {
-        calls += 1;
-        const accepted: AiTask = {
-          ...initialTask,
-          messages: [
-            {
-              id: calls === 1 ? 'user-1' : 'user-2',
-              turnId: calls === 1 ? 'turn-1' : 'turn-2',
-              role: 'user',
-              content: text,
+      sendMessage: vi.fn(
+        async (
+          _task,
+          text,
+          onAccepted,
+          onEvent,
+          _onScopeOpened,
+          clientMessageId,
+        ) => {
+          calls += 1;
+          const accepted: AiTask = {
+            ...initialTask,
+            messages: [
+              {
+                id: calls === 1 ? 'user-1' : 'user-2',
+                turnId: calls === 1 ? 'turn-1' : 'turn-2',
+                role: 'user',
+                content: text,
+              },
+            ],
+          };
+          onAccepted?.(accepted);
+          if (calls === 2) {
+            expect(clientMessageId).toMatch(/^message-/);
+            return accepted;
+          }
+          onEvent?.({
+            kind: 'run.opened',
+            runId: 'run-active' as never,
+            rootNodeId: 'root-active' as never,
+          });
+          onEvent?.({
+            kind: 'agent.discovered',
+            runId: 'run-active' as never,
+            node: {
+              id: 'root-active' as never,
+              parentId: null,
+              label: 'Root',
+              status: 'running',
+              capabilities: { directInput: true, targetedStop: true },
             },
-          ],
-        };
-        onAccepted?.(accepted);
-        if (calls === 2) {
-          expect(clientMessageId).toMatch(/^message-/);
+          });
+          await firstPending;
           return accepted;
-        }
-        onEvent?.({
-          kind: 'run.opened',
-          runId: 'run-active' as never,
-          rootNodeId: 'root-active' as never,
-        });
-        onEvent?.({
-          kind: 'agent.discovered',
-          runId: 'run-active' as never,
-          node: {
-            id: 'root-active' as never,
-            parentId: null,
-            label: 'Root',
-            status: 'running',
-            capabilities: { directInput: true, targetedStop: true },
-          },
-        });
-        await firstPending;
-        return accepted;
-      }),
+        },
+      ),
       rename: vi.fn(async () => undefined),
       delete: vi.fn(async () => undefined),
     };
     const { user } = await renderWithDoc(
       <Harness
         persistence={persistence}
-        connectSpecializedWorkScope={vi.fn(async () => undefined)}
+        connectCanvasWorkScope={vi.fn(async () => undefined)}
       />,
     );
 
@@ -409,9 +520,9 @@ describe('useAiChatTasks ready-preview admission', () => {
       screen.getByRole('button', { name: 'Submit durable prompt' }),
     );
     await waitFor(() =>
-      expect(screen.getByRole('status', { name: 'agent run' }).textContent).toBe(
-        'running',
-      ),
+      expect(
+        screen.getByRole('status', { name: 'agent run' }).textContent,
+      ).toBe('running'),
     );
     await user.click(screen.getByRole('button', { name: 'Steer active root' }));
 

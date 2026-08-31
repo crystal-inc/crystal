@@ -24,6 +24,7 @@ export interface EditorConversationPersistence {
       event: SpecializedWorkScopeOpenedEvent,
     ) => void,
     clientMessageId?: string,
+    signal?: AbortSignal,
   ): Promise<AiTask>;
   rename(conversationId: string, title: string): Promise<void>;
   delete(conversationId: string, onDeleted: () => void): Promise<void>;
@@ -69,6 +70,7 @@ export function useEditorConversationPersistence({
         event: SpecializedWorkScopeOpenedEvent,
       ) => void,
       clientMessageId?: string,
+      signal?: AbortSignal,
     ) => {
       if (canvasTargetId === null) throw new Error('Canvas target unavailable');
       let acceptedNewTurn = false;
@@ -93,6 +95,7 @@ export function useEditorConversationPersistence({
             ? { onSpecializedWorkScopeOpened }
             : {}),
           ...(clientMessageId ? { clientMessageId } : {}),
+          ...(signal ? { signal } : {}),
         },
       );
       if (acceptedNewTurn && (await application.read(completed.id))) {
