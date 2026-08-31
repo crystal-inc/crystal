@@ -151,6 +151,38 @@ export {
   type CommitAcceptedCandidateResult,
 } from './commitAcceptedCandidate';
 export {
+  DESIGN_AGENT_ARTIFACT_KINDS_V1,
+  DESIGN_AGENT_DISABLED_OBLIGATION_KINDS_V1,
+  DESIGN_AGENT_OUTBOX_KINDS_V1,
+  DesignAgentCommitContractError,
+  createDesignAgentCommitReceipt,
+  hashDesignAgentCommitReceipt,
+  parseDesignAgentCommitAuthorization,
+  parseDesignAgentCommitReceipt,
+  type CanonicalAuditReceiptV1,
+  type DesignAgentActorRefV1,
+  type DesignAgentArtifactKindV1,
+  type DesignAgentArtifactRefV1,
+  type DesignAgentCommitAuthorizationV1,
+  type DesignAgentCommitBundleV1,
+  type DesignAgentCommitReceiptV1,
+  type DesignAgentDisabledObligationKindV1,
+  type DesignAgentOutboxKindV1,
+  type DisabledObligationV1,
+  type OutboxObligationV1,
+} from './designAgentCommitContracts';
+export {
+  commitDesignAgentTransaction,
+  readDesignAgentCommitReceipt,
+  type CommitDesignAgentTransactionInputV1,
+  type CommitDesignAgentTransactionResultV1,
+} from './commitDesignAgentTransaction';
+export {
+  inspectRawWorkspaceUpdateProtection,
+  type DesignAgentCommitReceiptLookupV1,
+  type RawWorkspaceUpdateProtectionResultV1,
+} from './designAgentCommitLedger';
+export {
   POST_INSERT_EDIT_BATCH_CONTRACT_DESCRIPTOR,
   POST_INSERT_EDIT_BATCH_CONTRACT_HASH,
   POST_INSERT_EDIT_CAPTURE_LIMITS,

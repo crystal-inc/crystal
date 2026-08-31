@@ -53,9 +53,18 @@ function filesContaining(
 }
 
 describe('candidate commit architecture', () => {
-  it('exposes only the two intended candidate mutation boundaries', () => {
+  it('exposes the legacy boundary and sole v0.2 atomic mutation boundary', () => {
     expect(candidatePublicApi.applyCandidateOperations).toBeTypeOf('function');
     expect(candidatePublicApi.commitAcceptedCandidate).toBeTypeOf('function');
+    expect(candidatePublicApi.commitDesignAgentTransaction).toBeTypeOf(
+      'function',
+    );
+    expect(candidatePublicApi.readDesignAgentCommitReceipt).toBeTypeOf(
+      'function',
+    );
+    expect(candidatePublicApi.inspectRawWorkspaceUpdateProtection).toBeTypeOf(
+      'function',
+    );
     expect(candidatePublicApi).not.toHaveProperty(
       'prepareCandidateOperationExecution',
     );
@@ -65,7 +74,17 @@ describe('candidate commit architecture', () => {
     expect(candidatePublicApi).not.toHaveProperty(
       'commitAcceptedCandidateForTesting',
     );
+    expect(candidatePublicApi).not.toHaveProperty(
+      'commitDesignAgentTransactionForTesting',
+    );
+    expect(candidatePublicApi).not.toHaveProperty(
+      'prepareAcceptedCandidateCommit',
+    );
+    expect(candidatePublicApi).not.toHaveProperty(
+      'executePreparedAcceptedCandidateCommit',
+    );
     expect(candidatePublicApi).not.toHaveProperty('candidateCommitLedgerFor');
+    expect(candidatePublicApi).not.toHaveProperty('designAgentCommitLedgerFor');
   });
 
   it('delegates mutation semantics to the shared P4a executor', () => {
@@ -89,6 +108,18 @@ describe('candidate commit architecture', () => {
       'packages/workspace/src/operations/candidate/commitAcceptedCandidate.ts',
       'packages/workspace/src/operations/candidate/postInsertEditCapture.ts',
     ]);
+    expect(
+      filesContaining([WORKSPACE_SRC], /\bDESIGN_AGENT_COMMITS\b/),
+    ).toEqual([
+      'packages/workspace/src/doc/workspaceRoots.ts',
+      'packages/workspace/src/operations/candidate/designAgentCommitLedger.ts',
+    ]);
+    expect(
+      filesContaining([WORKSPACE_SRC], /\bdesignAgentCommitLedgerFor\b/),
+    ).toEqual([
+      'packages/workspace/src/operations/candidate/commitDesignAgentTransaction.ts',
+      'packages/workspace/src/operations/candidate/designAgentCommitLedger.ts',
+    ]);
   });
 
   it('keeps candidateCommits outside the WorkspaceDoc Undo scope', () => {
@@ -97,7 +128,9 @@ describe('candidate commit architecture', () => {
       /const scope:[\s\S]*?this\._undo = new Undo\(scope, this\);/,
     );
     expect(scopeBlock?.[0]).toBeDefined();
-    expect(scopeBlock?.[0]).not.toMatch(/candidateCommits|CANDIDATE_COMMITS/);
+    expect(scopeBlock?.[0]).not.toMatch(
+      /candidateCommits|CANDIDATE_COMMITS|designAgentCommits|DESIGN_AGENT_COMMITS/,
+    );
   });
 
   it('allows only the P4c authoritative workspace adapter to call the commit boundary', () => {
@@ -114,6 +147,8 @@ describe('candidate commit architecture', () => {
   it('does not re-export the direct-module test seam', () => {
     const barrel = read(PUBLIC_BARREL_PATH);
     expect(barrel).not.toContain('commitAcceptedCandidateForTesting');
+    expect(barrel).not.toContain('commitDesignAgentTransactionForTesting');
     expect(candidatePublicApi.commitAcceptedCandidate).toHaveLength(1);
+    expect(candidatePublicApi.commitDesignAgentTransaction).toHaveLength(1);
   });
 });
