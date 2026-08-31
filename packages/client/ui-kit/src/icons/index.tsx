@@ -17,6 +17,8 @@ import {
   ChatBubble as IconoirChatBubble,
   Check as IconoirCheck,
   Circle as IconoirCircle,
+  Clock as IconoirClock,
+  Code as IconoirCode,
   CodeBrackets as IconoirCodeBrackets,
   Collapse as IconoirCollapse,
   CompAlignBottom as IconoirCompAlignBottom,
@@ -42,6 +44,7 @@ import {
   Globe as IconoirGlobe,
   Group as IconoirGroup,
   HalfMoon as IconoirHalfMoon,
+  HomeSimpleDoor as IconoirHomeSimpleDoor,
   Intersect as IconoirIntersect,
   KeyCommand as IconoirKeyCommand,
   LayoutLeft as IconoirLayoutLeft,
@@ -86,6 +89,7 @@ import {
   Trash as IconoirTrash,
   Underline as IconoirUnderline,
   Upload as IconoirUpload,
+  User as IconoirUser,
   ViewColumns3 as IconoirViewColumns3,
   ViewGrid as IconoirViewGrid,
   WarningTriangle as IconoirWarningTriangle,
@@ -196,6 +200,8 @@ export const ChevronDown = createIcon(IconoirNavArrowDown, 'ChevronDown');
 export const ChevronLeft = createIcon(IconoirNavArrowLeft, 'ChevronLeft');
 export const ChevronRight = createIcon(IconoirNavArrowRight, 'ChevronRight');
 export const Circle = createIcon(IconoirCircle, 'Circle');
+export const Clock = createIcon(IconoirClock, 'Clock');
+export const Code = createIcon(IconoirCode, 'Code');
 export const CircleDashed = createIcon(IconoirCircle, 'CircleDashed', {
   strokeDasharray: '3 3',
 });
@@ -223,6 +229,7 @@ export const Grid3X3 = createIcon(IconoirDotsGrid3x3, 'Grid3X3');
 export const GripVertical = createIcon(IconoirDrag, 'GripVertical');
 export const Group = createIcon(IconoirGroup, 'Group');
 export const Hand = createIcon(IconoirDragHandGesture, 'Hand');
+export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
 export const ImageIcon = createIcon(IconoirMediaImage, 'ImageIcon');
 export const LayoutGrid = createIcon(IconoirViewGrid, 'LayoutGrid');
 export const Link = createIcon(IconoirLink, 'Link');
@@ -271,6 +278,9 @@ export const Replace = createIcon(IconoirRepeat, 'Replace');
 export const RotateCw = createIcon(IconoirRefresh, 'RotateCw');
 export const Rows3 = createIcon(IconoirTableRows, 'Rows3');
 export const Ruler = createIcon(IconoirRuler, 'Ruler');
+export const RulerVertical = createIcon(IconoirRuler, 'RulerVertical', {
+  transform: 'rotate(90deg)',
+});
 export const Scissors = createIcon(IconoirScissor, 'Scissors');
 export const Search = createIcon(IconoirSearch, 'Search');
 export const Settings2 = createIcon(IconoirSettings, 'Settings2');
@@ -292,6 +302,7 @@ export const Trash2 = createIcon(IconoirTrash, 'Trash2');
 export const Type = createIcon(IconoirText, 'Type');
 export const Underline = createIcon(IconoirUnderline, 'Underline');
 export const Upload = createIcon(IconoirUpload, 'Upload');
+export const User = createIcon(IconoirUser, 'User');
 export const X = createIcon(IconoirXmark, 'X');
 
 // --- Corner Radius Icons ---

@@ -60,7 +60,7 @@ export function menuItemClassName(
     // One class only, for the reason given below. The toolbar keeps its own
     // rounder corner: its rows sit inside a pill-shaped surface, where `md`
     // would read as a square inside a curve. Every other menu is a flat list.
-    selectionSurface === 'toolbar' ? 'rounded-[10px]' : 'rounded-md',
+    selectionSurface === 'toolbar' ? 'rounded-[12px]' : 'rounded-md',
     // One class only — `cn` is clsx, not tailwind-merge, so emitting both
     // sizes would leave the winner to stylesheet order rather than intent.
     //

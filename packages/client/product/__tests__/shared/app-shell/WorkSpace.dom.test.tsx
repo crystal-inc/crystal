@@ -51,9 +51,14 @@ describe('<AppShell.WorkSpace>', () => {
 
     expect(space.style.width).toBe(`${WORK_SPACE_DEFAULT_WIDTH}px`);
     expect(screen.getByText('Body')).toBeTruthy();
-    expect(
-      screen.getByRole('separator', { name: 'Resize panel' }),
-    ).toBeTruthy();
+    const resizeHandle = screen.getByRole('separator', {
+      name: 'Resize panel',
+    });
+    const hoverLine = resizeHandle.lastElementChild?.firstElementChild;
+
+    expect(resizeHandle).toBeTruthy();
+    expect(hoverLine).toBeInstanceOf(HTMLElement);
+    expect((hoverLine as HTMLElement).style.left).toBe('calc(50% + 6px)');
   });
 
   it('reveals its fixed-width surface from zero when opened', () => {
@@ -63,9 +68,17 @@ describe('<AppShell.WorkSpace>', () => {
 
     const space = screen.getByRole('region', { name: 'Tokens' });
     const surface = screen.getByText('Body');
+    const clip = space.querySelector<HTMLElement>(
+      '[data-app-shell-work-space-clip]',
+    );
+    const resizeHandle = screen.getByRole('separator', {
+      name: 'Resize panel',
+    });
 
     expect(space.classList.contains('app-shell-panel-enter')).toBe(true);
-    expect(space.classList.contains('overflow-hidden')).toBe(true);
+    expect(space.classList.contains('overflow-hidden')).toBe(false);
+    expect(clip?.classList.contains('overflow-hidden')).toBe(true);
+    expect(resizeHandle.parentElement).toBe(space);
     expect(space.style.getPropertyValue('--app-shell-panel-entry-width')).toBe(
       '0px',
     );

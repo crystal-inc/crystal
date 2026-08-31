@@ -92,12 +92,12 @@ describe('AppShell.WorkSurfaceFrame', () => {
     expect(shadow?.style.boxShadow).toBe('var(--app-surface-shadow)');
     expect(shadow?.style.pointerEvents).toBe('none');
     expect(shadow?.style.zIndex).toBe('50');
-    expect(shadow?.style.borderRadius).toBe('10px');
+    expect(shadow?.style.borderRadius).toBe('12px');
     expect(root.style.overflow).not.toBe('hidden');
     expect(surface.style.boxShadow).toBe('');
     expect(surface.style.zIndex).toBe('');
     expect(surface.style.overflow).toBe('hidden');
-    expect(surface.style.borderRadius).toBe('10px');
+    expect(surface.style.borderRadius).toBe('12px');
   });
 
   it('replaces the rectangular shadow with a transparent connected contour', () => {
@@ -150,10 +150,10 @@ describe('AppShell.WorkSurfaceFrame', () => {
     const rightSeam = seams.find(
       (seam) => seam.dataset.workSurfaceFrameTopSeamSide === 'right',
     );
-    expect(leftSeam?.style.left).toBe('16px');
-    expect(leftSeam?.style.width).toBe('194px');
+    expect(leftSeam?.style.left).toBe('18px');
+    expect(leftSeam?.style.width).toBe('192px');
     expect(rightSeam?.style.left).toBe('350px');
-    expect(rightSeam?.style.width).toBe('534px');
+    expect(rightSeam?.style.width).toBe('532px');
     for (const seam of seams) {
       expect(seam.style.top).toBe('-1px');
       expect(seam.style.height).toBe('2px');
