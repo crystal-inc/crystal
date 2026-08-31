@@ -1,0 +1,418 @@
+import type {
+  AuthoritativeCommitV1,
+  PendingInteractionV1,
+  PresenceTickV1,
+  ReplayableRunEventPayloadV1,
+  ReplayableRunEventV1,
+  RollbackSnapshotV1,
+  RunEventFencesV1,
+  RunOutcomeV1,
+  RunSnapshotV1,
+  RunStatusV1,
+} from '@repo/api-contracts';
+
+type PayloadKind = ReplayableRunEventPayloadV1['kind'];
+type PayloadOf<Kind extends PayloadKind> = Extract<
+  ReplayableRunEventPayloadV1,
+  { kind: Kind }
+>;
+
+export type DurableEventIdentityV2 = Readonly<{
+  eventId: string;
+  eventHash: string;
+}>;
+
+export type DesignRunCheckpointViewV2 = Readonly<{
+  sequence: number;
+  checkpointId: string;
+  checkpointHash: string;
+  candidateId: string;
+  candidateHash: string;
+  artifactId: string | null;
+}>;
+
+export type DesignRunCommandViewV2 = Readonly<{
+  sequence: number;
+  commandId: string;
+  commandKind: PayloadOf<'COMMAND_ACCEPTED'>['commandKind'];
+  accepted: boolean;
+  reason: PayloadOf<'COMMAND_REJECTED'>['reason'] | null;
+}>;
+
+export type DesignRunActivityV2 = Readonly<{
+  fresh: boolean;
+  connectionId: string | null;
+  presenceOrdinal: number | null;
+  observedRunSequence: number | null;
+  stage: RunStatusV1 | null;
+  scope: string | null;
+  emittedAt: string | null;
+}>;
+
+export type DesignRunViewStateV2 = Readonly<{
+  runId: string;
+  requestId: string;
+  workspaceId: string;
+  documentId: string;
+  status: RunStatusV1;
+  fences: RunEventFencesV1;
+  lastDurableSequence: number;
+  lastDurableEventId: string | null;
+  lastDurableEventHash: string;
+  durableEventsBySequence: Readonly<Record<number, DurableEventIdentityV2>>;
+  latestFacts: Readonly<Partial<Record<PayloadKind, ReplayableRunEventPayloadV1>>>;
+  activeBranchId: string | null;
+  activeCheckpoint: DesignRunCheckpointViewV2 | null;
+  checkpoints: readonly DesignRunCheckpointViewV2[];
+  candidateIds: readonly string[];
+  candidateSetHash: string | null;
+  pendingInteraction: PendingInteractionV1 | null;
+  commands: readonly DesignRunCommandViewV2[];
+  conflicts: readonly PayloadOf<'CONFLICT_OPENED'>[];
+  commitPermit: PayloadOf<'COMMIT_PERMIT_ACQUIRED'> | null;
+  authoritativeCommit: AuthoritativeCommitV1 | null;
+  rollback: RollbackSnapshotV1 | null;
+  outcome: RunOutcomeV1 | null;
+  activity: DesignRunActivityV2;
+}>;
+
+export type DesignRunProtocolErrorCode =
+  | 'RUN_ID_MISMATCH'
+  | 'DURABLE_SEQUENCE_GAP'
+  | 'DURABLE_EVENT_CONFLICT';
+
+export class DesignRunProtocolError extends Error {
+  readonly code: DesignRunProtocolErrorCode;
+  readonly expectedSequence: number | null;
+  readonly receivedSequence: number | null;
+
+  constructor(
+    code: DesignRunProtocolErrorCode,
+    options: Readonly<{
+      expectedSequence?: number;
+      receivedSequence?: number;
+    }> = {},
+  ) {
+    super(code);
+    this.name = 'DesignRunProtocolError';
+    this.code = code;
+    this.expectedSequence = options.expectedSequence ?? null;
+    this.receivedSequence = options.receivedSequence ?? null;
+  }
+}
+
+const EMPTY_ACTIVITY: DesignRunActivityV2 = Object.freeze({
+  fresh: false,
+  connectionId: null,
+  presenceOrdinal: null,
+  observedRunSequence: null,
+  stage: null,
+  scope: null,
+  emittedAt: null,
+});
+
+function freezeState(state: DesignRunViewStateV2): DesignRunViewStateV2 {
+  return Object.freeze(state);
+}
+
+function checkpointFromSnapshot(
+  snapshot: RunSnapshotV1,
+): DesignRunCheckpointViewV2 | null {
+  if (snapshot.activeCheckpoint === null) return null;
+  return Object.freeze({
+    sequence: snapshot.lastCheckpointSequence ?? snapshot.snapshotSequence,
+    checkpointId: snapshot.activeCheckpoint.checkpointId,
+    checkpointHash: snapshot.activeCheckpoint.checkpointHash,
+    candidateId: snapshot.activeCheckpoint.candidateId,
+    candidateHash: snapshot.activeCheckpoint.candidateHash,
+    artifactId: null,
+  });
+}
+
+export function createDesignRunViewState(
+  snapshot: RunSnapshotV1,
+): DesignRunViewStateV2 {
+  const activeCheckpoint = checkpointFromSnapshot(snapshot);
+  return freezeState({
+    runId: snapshot.runId,
+    requestId: snapshot.requestId,
+    workspaceId: snapshot.workspaceId,
+    documentId: snapshot.documentId,
+    status: snapshot.status,
+    fences: Object.freeze({ ...snapshot.fences }),
+    lastDurableSequence: snapshot.snapshotSequence,
+    lastDurableEventId: null,
+    lastDurableEventHash: snapshot.durableEventHeadHash,
+    durableEventsBySequence: Object.freeze({}),
+    latestFacts: Object.freeze({}),
+    activeBranchId: null,
+    activeCheckpoint,
+    checkpoints: Object.freeze(activeCheckpoint === null ? [] : [activeCheckpoint]),
+    candidateIds: Object.freeze([...snapshot.candidateIds]),
+    candidateSetHash: null,
+    pendingInteraction: snapshot.pendingInteraction,
+    commands: Object.freeze([]),
+    conflicts: Object.freeze([]),
+    commitPermit: null,
+    authoritativeCommit: snapshot.authoritativeCommit,
+    rollback: snapshot.rollback,
+    outcome: snapshot.outcome,
+    activity: EMPTY_ACTIVITY,
+  });
+}
+
+function existingEvent(
+  state: DesignRunViewStateV2,
+  event: ReplayableRunEventV1,
+): 'DUPLICATE' | 'CONFLICT' {
+  const existing = state.durableEventsBySequence[event.sequence];
+  if (
+    existing !== undefined &&
+    existing.eventId === event.eventId &&
+    existing.eventHash === event.eventHash
+  ) {
+    return 'DUPLICATE';
+  }
+  if (
+    event.sequence === state.lastDurableSequence &&
+    state.lastDurableEventHash === event.eventHash &&
+    (state.lastDurableEventId === null || state.lastDurableEventId === event.eventId)
+  ) {
+    return 'DUPLICATE';
+  }
+  return 'CONFLICT';
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled run event payload: ${JSON.stringify(value)}`);
+}
+
+export function reduceDesignRunEvent(
+  state: DesignRunViewStateV2,
+  event: ReplayableRunEventV1,
+): DesignRunViewStateV2 {
+  if (event.runId !== state.runId) {
+    throw new DesignRunProtocolError('RUN_ID_MISMATCH');
+  }
+  if (event.sequence <= state.lastDurableSequence) {
+    if (existingEvent(state, event) === 'DUPLICATE') return state;
+    throw new DesignRunProtocolError('DURABLE_EVENT_CONFLICT', {
+      expectedSequence: state.lastDurableSequence,
+      receivedSequence: event.sequence,
+    });
+  }
+
+  const expectedSequence = state.lastDurableSequence + 1;
+  if (event.sequence !== expectedSequence) {
+    throw new DesignRunProtocolError('DURABLE_SEQUENCE_GAP', {
+      expectedSequence,
+      receivedSequence: event.sequence,
+    });
+  }
+
+  const payload = event.payload;
+  let status = state.status;
+  let activeCheckpoint = state.activeCheckpoint;
+  let checkpoints = state.checkpoints;
+  let candidateIds = state.candidateIds;
+  let candidateSetHash = state.candidateSetHash;
+  let pendingInteraction = state.pendingInteraction;
+  let commands = state.commands;
+  let conflicts = state.conflicts;
+  let commitPermit = state.commitPermit;
+  let authoritativeCommit = state.authoritativeCommit;
+  let rollback = state.rollback;
+  let outcome = state.outcome;
+
+  switch (payload.kind) {
+    case 'STATUS_CHANGED':
+      status = payload.status;
+      break;
+    case 'SEMANTIC_CHECKPOINT_READY': {
+      activeCheckpoint = Object.freeze({
+        sequence: event.sequence,
+        checkpointId: payload.checkpointId,
+        checkpointHash: payload.checkpointHash,
+        candidateId: payload.candidateId,
+        candidateHash: payload.candidateHash,
+        artifactId: payload.artifactId,
+      });
+      checkpoints = Object.freeze([...checkpoints, activeCheckpoint]);
+      break;
+    }
+    case 'CANDIDATE_SET_READY':
+      candidateIds = Object.freeze([...payload.candidateIds]);
+      candidateSetHash = payload.candidateSetHash;
+      break;
+    case 'SELECTION_REQUIRED':
+      pendingInteraction = Object.freeze({
+        kind: 'SELECTION',
+        candidateIds: [...payload.candidateIds],
+        evaluationId: payload.evaluationId,
+        evaluationHash: payload.evaluationHash,
+      });
+      break;
+    case 'MANUAL_REVIEW_REQUIRED':
+      pendingInteraction = Object.freeze({
+        kind: 'MANUAL_REVIEW',
+        reviewId: payload.reviewId,
+        evaluationId: payload.evaluationId,
+        evaluationHash: payload.evaluationHash,
+      });
+      break;
+    case 'APPROVAL_REQUIRED':
+      pendingInteraction = Object.freeze({
+        kind: 'APPROVAL',
+        approvalId: payload.approvalId,
+        approvalHash: payload.approvalHash,
+        evaluationId: payload.evaluationId,
+        evaluationHash: payload.evaluationHash,
+        transactionHash: payload.transactionHash,
+        expiresAt: payload.expiresAt,
+      });
+      break;
+    case 'COMMAND_ACCEPTED':
+      commands = Object.freeze([
+        ...commands,
+        Object.freeze({
+          sequence: event.sequence,
+          commandId: payload.commandId,
+          commandKind: payload.commandKind,
+          accepted: true,
+          reason: null,
+        }),
+      ]);
+      break;
+    case 'COMMAND_REJECTED':
+      commands = Object.freeze([
+        ...commands,
+        Object.freeze({
+          sequence: event.sequence,
+          commandId: payload.commandId,
+          commandKind: payload.commandKind,
+          accepted: false,
+          reason: payload.reason,
+        }),
+      ]);
+      break;
+    case 'CONFLICT_OPENED':
+      conflicts = Object.freeze([...conflicts, payload]);
+      pendingInteraction = Object.freeze({
+        kind: 'CONFLICT',
+        conflictId: payload.conflictId,
+        conflictHash: payload.conflictHash,
+      });
+      break;
+    case 'COMMIT_PERMIT_ACQUIRED':
+      commitPermit = payload;
+      break;
+    case 'AUTHORITATIVE_COMMIT_OBSERVED':
+      authoritativeCommit = Object.freeze({
+        transactionId: payload.transactionId,
+        commitId: payload.commitId,
+        resultVersionId: payload.resultVersionId,
+        canonicalDocumentVersion: payload.canonicalDocumentVersion,
+        canonicalDocumentHash: payload.canonicalDocumentHash,
+        persistenceReceiptId: payload.persistenceReceiptId,
+        authoritativeCommitEventId: event.eventId,
+        authoritativeCommitHash: payload.authoritativeCommitHash,
+      });
+      break;
+    case 'ROLLBACK_RESULT':
+      rollback = Object.freeze({
+        kind: 'RESULT',
+        originalTransactionId: payload.originalTransactionId,
+        result: payload.result,
+      });
+      break;
+    case 'RUN_TERMINATED':
+      outcome = payload.outcome;
+      pendingInteraction = null;
+      break;
+    default:
+      assertNever(payload);
+  }
+
+  return freezeState({
+    ...state,
+    status,
+    fences: Object.freeze({ ...event.fences }),
+    lastDurableSequence: event.sequence,
+    lastDurableEventId: event.eventId,
+    lastDurableEventHash: event.eventHash,
+    durableEventsBySequence: Object.freeze({
+      ...state.durableEventsBySequence,
+      [event.sequence]: Object.freeze({
+        eventId: event.eventId,
+        eventHash: event.eventHash,
+      }),
+    }),
+    latestFacts: Object.freeze({
+      ...state.latestFacts,
+      [payload.kind]: payload,
+    }),
+    activeBranchId: event.branchId,
+    activeCheckpoint,
+    checkpoints,
+    candidateIds,
+    candidateSetHash,
+    pendingInteraction,
+    commands,
+    conflicts,
+    commitPermit,
+    authoritativeCommit,
+    rollback,
+    outcome,
+  });
+}
+
+function sameFences(left: RunEventFencesV1, right: RunEventFencesV1): boolean {
+  for (const key of Object.keys(left) as (keyof RunEventFencesV1)[]) {
+    if (left[key] !== right[key]) return false;
+  }
+  return true;
+}
+
+export function reduceDesignRunPresence(
+  state: DesignRunViewStateV2,
+  presence: PresenceTickV1,
+  lastPresenceOrdinalByConnection: Readonly<Record<string, number>>,
+): DesignRunViewStateV2 {
+  const previousOrdinal = lastPresenceOrdinalByConnection[presence.connectionId] ?? -1;
+  const valid =
+    presence.runId === state.runId &&
+    presence.sequence === presence.observedRunSequence &&
+    presence.observedRunSequence <= state.lastDurableSequence &&
+    presence.presenceOrdinal > previousOrdinal &&
+    sameFences(state.fences, presence.fences);
+
+  if (!valid) {
+    return freezeState({
+      ...state,
+      activity: Object.freeze({ ...state.activity, fresh: false }),
+    });
+  }
+
+  return freezeState({
+    ...state,
+    activity: Object.freeze({
+      fresh: true,
+      connectionId: presence.connectionId,
+      presenceOrdinal: presence.presenceOrdinal,
+      observedRunSequence: presence.observedRunSequence,
+      stage: presence.stage,
+      scope: presence.scope,
+      emittedAt: presence.emittedAt,
+    }),
+  });
+}
+
+export function markDesignRunActivityStale(
+  state: DesignRunViewStateV2,
+): DesignRunViewStateV2 {
+  if (!state.activity.fresh) return state;
+  return freezeState({
+    ...state,
+    activity: Object.freeze({ ...state.activity, fresh: false }),
+  });
+}
