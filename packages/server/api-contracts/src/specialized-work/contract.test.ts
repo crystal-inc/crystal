@@ -3,8 +3,8 @@ import {
   SpecializedWorkExecutionRequestSchema,
   SpecializedWorkExecutorEventSchema,
   SpecializedWorkInvocationRequestSchema,
-  SpecializedWorkSettlementStatusSchema,
   SpecializedWorkTerminalResultSchema,
+  specializedWorkContract,
 } from './contract';
 
 describe('specialized work public request and terminal contract', () => {
@@ -89,14 +89,8 @@ describe('specialized work public request and terminal contract', () => {
 
   it.each([
     {
-      kind: 'candidate-ready',
+      kind: 'completed',
       invocationId: 'invocation-1',
-      candidate: {
-        runId: 'run-1',
-        candidateId: 'candidate-1',
-        revision: 2,
-        revisionDigest: 'digest-2',
-      },
     },
     { kind: 'failed', invocationId: 'invocation-1' },
     { kind: 'cancelled', invocationId: 'invocation-1' },
@@ -111,33 +105,31 @@ describe('specialized work public request and terminal contract', () => {
     expect(SpecializedWorkTerminalResultSchema.parse(result)).toEqual(result);
   });
 
-  it('bounds every retained candidate proof field', () => {
-    for (const field of ['runId', 'candidateId', 'revisionDigest'] as const) {
-      expect(
-        SpecializedWorkTerminalResultSchema.safeParse({
-          kind: 'candidate-ready',
-          invocationId: 'invocation-1',
-          candidate: {
-            runId: 'run-1',
-            candidateId: 'candidate-1',
-            revision: 1,
-            revisionDigest: 'digest-1',
-            [field]: 'x'.repeat(513),
-          },
-        }).success,
-      ).toBe(false);
-    }
-  });
+  it('accepts completed work and rejects the former candidate proof', () => {
+    const completed = {
+      kind: 'completed',
+      invocationId: 'canvas-invocation-1',
+    } as const;
 
-  it('exposes only explicit settlement truth states for reconciliation', () => {
-    expect(SpecializedWorkSettlementStatusSchema.options).toEqual([
-      'accepted',
-      'rejected',
-      'pending',
-      'unknown',
-    ]);
+    expect(SpecializedWorkTerminalResultSchema.parse(completed)).toEqual(
+      completed,
+    );
     expect(
-      SpecializedWorkSettlementStatusSchema.safeParse('response-lost').success,
+      SpecializedWorkTerminalResultSchema.safeParse({
+        kind: 'candidate-ready',
+        invocationId: 'canvas-invocation-1',
+        candidate: {
+          runId: 'run-1',
+          candidateId: 'candidate-1',
+          revision: 1,
+          revisionDigest: 'digest-1',
+        },
+      }).success,
     ).toBe(false);
+    expect(Object.keys(specializedWorkContract).sort()).toEqual([
+      'invoke',
+      'observe',
+      'settle',
+    ]);
   });
 });

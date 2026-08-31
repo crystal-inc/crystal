@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   AgentModelSummarySchema,
   AgentModelDiscoverySchema,
+  AgentNodeSchema,
+  AgentTranscriptItemSchema,
   ConversationTurnEventSchema,
   CompleteConversationTurnInputSchema,
   CompleteConversationTurnResultSchema,
@@ -74,6 +76,62 @@ describe('public agent model summary', () => {
 })
 
 describe('provider-neutral conversation turn contract', () => {
+  it('accepts only the explicit canvas work kind on an agent node', () => {
+    expect(AgentNodeSchema.parse({
+      id: 'canvas-child-1',
+      parentId: 'root-1',
+      label: '/root/canvas_worker',
+      status: 'running',
+      workKind: 'canvas',
+      capabilities: { directInput: false, targetedStop: true },
+    })).toMatchObject({ workKind: 'canvas' })
+    expect(AgentNodeSchema.safeParse({
+      id: 'ordinary-child-1',
+      parentId: 'root-1',
+      label: 'Researcher',
+      status: 'running',
+      workKind: 'research',
+      capabilities: { directInput: false, targetedStop: true },
+    }).success).toBe(false)
+    expect(AgentNodeSchema.safeParse({
+      id: 'ordinary-child-2',
+      parentId: 'root-1',
+      label: 'Researcher',
+      status: 'running',
+      capabilities: { directInput: false, targetedStop: true },
+    }).success).toBe(true)
+  })
+
+  it('accepts only an explicit literal root-progress marker on public activities', () => {
+    expect(AgentTranscriptItemSchema.parse({
+      kind: 'activity',
+      id: 'canvas-progress-1',
+      label: 'Adding title cards',
+      status: 'in-progress',
+      rootProgress: true,
+    })).toEqual({
+      kind: 'activity',
+      id: 'canvas-progress-1',
+      label: 'Adding title cards',
+      status: 'in-progress',
+      rootProgress: true,
+    })
+    expect(AgentTranscriptItemSchema.safeParse({
+      kind: 'activity',
+      id: 'unsafe-progress-1',
+      label: 'Command: print secrets',
+      status: 'in-progress',
+      rootProgress: false,
+    }).success).toBe(false)
+    expect(AgentTranscriptItemSchema.safeParse({
+      kind: 'message',
+      id: 'assistant-1',
+      role: 'assistant',
+      content: 'Safe message',
+      rootProgress: true,
+    }).success).toBe(false)
+  })
+
   it('carries native root/child projection and durable terminal results on one stream', () => {
     expect(ConversationTurnEventSchema.parse({
       kind: 'agent.discovered',
