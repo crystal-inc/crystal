@@ -48,10 +48,12 @@ describe('DesignRunEventConsumer', () => {
   it('never acknowledges telemetry presence and ACKs a checkpoint only after its side effect', async () => {
     const transport = gateway();
     const sideEffect = vi.fn(async () => undefined);
+    const stateChanges = vi.fn();
     const consumer = createDesignRunEventConsumer({
       gateway: transport,
       initialSnapshot: snapshot(),
       onReplayableEvent: sideEffect,
+      onViewStateChange: stateChanges,
     });
     const signal = new AbortController().signal;
 
@@ -76,12 +78,21 @@ describe('DesignRunEventConsumer', () => {
       lastAcknowledgedRunSequence: 1,
       lastAppliedCheckpoint: {
         checkpointId: 'checkpoint-1',
-        checkpointHash: event.payload.kind === 'SEMANTIC_CHECKPOINT_READY'
-          ? event.payload.checkpointHash
-          : '',
+        checkpointHash:
+          event.payload.kind === 'SEMANTIC_CHECKPOINT_READY'
+            ? event.payload.checkpointHash
+            : '',
         sequence: 1,
       },
     });
+    expect(stateChanges).toHaveBeenCalledTimes(2);
+    expect(stateChanges).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        activeCheckpoint: expect.objectContaining({
+          checkpointId: 'checkpoint-1',
+        }),
+      }),
+    );
   });
 
   it('keeps a failed checkpoint before the replay and ACK cursors, then retries the same identity', async () => {
@@ -144,12 +155,12 @@ describe('DesignRunEventConsumer', () => {
     const signal = new AbortController().signal;
     await consumer.consume(statusEvent(1), signal);
 
-    await expect(consumer.consume(statusEvent(3), signal)).rejects.toMatchObject(
-      {
-        code: 'DURABLE_SEQUENCE_GAP',
-        reopenAfter: 1,
-      },
-    );
+    await expect(
+      consumer.consume(statusEvent(3), signal),
+    ).rejects.toMatchObject({
+      code: 'DURABLE_SEQUENCE_GAP',
+      reopenAfter: 1,
+    });
   });
 
   it('rejects a snapshot that forgets an already durable server ACK watermark', async () => {
@@ -216,12 +227,13 @@ describe('DesignRunEventStream watchdog', () => {
           };
         },
       })),
-      snapshot: vi.fn((_input, signal): Promise<RunSnapshotV1> =>
-        new Promise<RunSnapshotV1>((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), {
-            once: true,
-          });
-        }),
+      snapshot: vi.fn(
+        (_input, signal): Promise<RunSnapshotV1> =>
+          new Promise<RunSnapshotV1>((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), {
+              once: true,
+            });
+          }),
       ),
     });
     const statuses: string[] = [];

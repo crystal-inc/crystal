@@ -30,3 +30,18 @@ export {
   type DesignRunEventStreamV2,
   type DesignRunStreamCursorsV2,
 } from './eventStream';
+export {
+  createDesignRunDependencies,
+  type DesignRunDependenciesV2,
+  type DesignRunProjectionLifecycleV2,
+} from './designRunDependencies';
+export {
+  createDesignRunSessionRegistry,
+  DesignRunCommandBindingError,
+  DesignRunCommandDispatchError,
+  DesignRunSessionError,
+  type DesignRunCommandIntentV2,
+  type DesignRunSessionStateV2,
+  type DesignRunSessionV2,
+} from './designRunSession';
+export { useDesignRun } from './useDesignRun';
