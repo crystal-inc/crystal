@@ -71,14 +71,15 @@ import {
   WorkspacePreviewRuntimeProvider,
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
+import { DesignRunApplicationProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import type { ProductComposition, ProductScreens } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
 const FrontierEvaluatorRoute = import.meta.env.DEV
   ? lazy(() =>
-      import(
-        '@/features/frontier-evaluator/FrontierEvaluatorRoute'
-      ).then((module) => ({ default: module.FrontierEvaluatorRoute })),
+      import('@/features/frontier-evaluator/FrontierEvaluatorRoute').then(
+        (module) => ({ default: module.FrontierEvaluatorRoute }),
+      ),
     )
   : null;
 
@@ -232,11 +233,15 @@ function ProductRuntime({ composition }: ProductAppProps) {
   return (
     <ApiProvider>
       <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-        <WorkspacePreviewRuntimeProvider
-          service={composition.services.workspacePreview}
+        <DesignRunApplicationProvider
+          runtime={composition.services.designAgent ?? null}
         >
-          {routes}
-        </WorkspacePreviewRuntimeProvider>
+          <WorkspacePreviewRuntimeProvider
+            service={composition.services.workspacePreview}
+          >
+            {routes}
+          </WorkspacePreviewRuntimeProvider>
+        </DesignRunApplicationProvider>
       </WorkspaceCatalogProvider>
     </ApiProvider>
   );
@@ -252,7 +257,7 @@ export function ProductApp({ composition }: ProductAppProps) {
     return (
       <Suspense
         fallback={
-          <main aria-label="Frontier blinded evaluator">
+          <main aria-label='Frontier blinded evaluator'>
             Loading blinded candidate renders…
           </main>
         }

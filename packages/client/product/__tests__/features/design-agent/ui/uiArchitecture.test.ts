@@ -27,6 +27,7 @@ describe('design run UI architecture', () => {
     expect(source).not.toContain('import.meta.env.DEV');
     expect(chatSource).not.toContain('import.meta.env.DEV');
     expect(chatSource).toContain('<DesignRunPanel {...designRun} />');
+    expect(chatSource).toContain('useDesignRunWorkspacePanel()');
     expect(source).not.toMatch(
       /commitAcceptedCandidate|applyCandidateOperations/,
     );

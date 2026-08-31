@@ -4,6 +4,7 @@ import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from './features/workspace-preview/generation/types';
+import type { DesignRunProductRuntimeV2 } from './features/design-agent/DesignRunWorkspaceProvider';
 
 export type ProductScreen<Props> =
   | ComponentType<Props>
@@ -50,6 +51,11 @@ export interface WorkspacePreviewService {
 export interface ProductServices {
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
+  /**
+   * Present only after authenticated v2 composition has supplied every frozen
+   * client dependency. Absence is fail-closed; no local design runtime is used.
+   */
+  designAgent?: DesignRunProductRuntimeV2;
 }
 
 /**

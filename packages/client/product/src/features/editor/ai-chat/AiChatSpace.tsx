@@ -2,12 +2,9 @@ import { useRef, useState } from 'react';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
-import {
-  DesignRunPanel,
-  type DesignRunPanelProps,
-} from '@/features/design-agent/ui/DesignRunPanel';
+import { DesignRunPanel } from '@/features/design-agent/ui/DesignRunPanel';
+import { useDesignRunWorkspacePanel } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { AiChatInput } from '@/features/editor/ui/ai';
-import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
 
 export interface AiChatSpaceProps {
@@ -15,23 +12,6 @@ export interface AiChatSpaceProps {
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
   onRecordPrompt(content: string): void;
-  /** Durable v2 design generation. Its start input intentionally has no model. */
-  readonly designRun?: DesignRunPanelProps;
-  /**
-   * The live draft, when this build can run one. Absent means the panel is chat only — the draft
-   * route answers 403 outside development, so a production surface that offered generation would be
-   * promising something that cannot happen.
-   *
-   * Passed in rather than started here: the run must outlive both this component (which is keyed by
-   * task id, so switching tasks remounts it) and the panel being closed. A draft projects onto the
-   * CANVAS, so it has to keep going while the user looks at their document.
-   */
-  readonly draft?: Readonly<{
-    state: LiveDraftStateV1;
-    start(prompt: string, model: string): boolean;
-    finish(): void;
-    cancel(): void;
-  }>;
 }
 
 export function AiChatSpace({
@@ -39,21 +19,14 @@ export function AiChatSpace({
   availableModels,
   onSelectModel,
   onRecordPrompt,
-  designRun,
-  draft,
 }: AiChatSpaceProps) {
+  const designRun = useDesignRunWorkspacePanel();
   const [value, setValue] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
-  const submissionDisabled =
-    draft?.state.kind === 'drafting' || draft?.state.kind === 'ready';
   const modelSelectionDisabled =
-    availableModels.length === 0 ||
-    task.messages.length > 0 ||
-    submissionDisabled;
+    availableModels.length === 0 || task.messages.length > 0;
 
   const handleSubmit = (content: string) => {
-    const accepted = draft?.start(content, task.selectedModel) ?? true;
-    if (!accepted) return;
     onRecordPrompt(content);
     setValue('');
     requestAnimationFrame(() => {
@@ -64,17 +37,8 @@ export function AiChatSpace({
   return (
     <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
       <AiChatTranscript messages={task.messages} endRef={bottomRef} />
-      {designRun === undefined ? null : <DesignRunPanel {...designRun} />}
+      {designRun === null ? null : <DesignRunPanel {...designRun} />}
       <div className='shrink-0 px-3 pb-3 pt-2'>
-        {draft ? (
-          <div className='pb-2'>
-            <LiveDraftStatus
-              state={draft.state}
-              onFinish={draft.finish}
-              onCancel={draft.cancel}
-            />
-          </div>
-        ) : null}
         <div className='pb-2'>
           <div className='pb-1 text-label text-foreground-secondary'>
             Chat model
@@ -96,7 +60,6 @@ export function AiChatSpace({
           value={value}
           onValueChange={setValue}
           onSubmit={handleSubmit}
-          disabled={submissionDisabled}
           autoFocus
         />
       </div>
