@@ -19,8 +19,17 @@ import {
 } from '@/features/workspace-catalog';
 import {
   createFakeWorkspaceCatalog,
+  fakeProjectId,
+  fakeTeamId,
   fakeUserId,
 } from '../../workspace-catalog/_fakeCatalog';
+
+/** Imports land in a project like any other workspace. */
+const importLocation = {
+  kind: 'project',
+  teamId: fakeTeamId,
+  projectId: fakeProjectId,
+} as const;
 
 // Mock ONLY the network I/O boundary (`renderWebLayers`). The real
 // `importWebPage` orchestration (convert → open WorkspaceDoc via
@@ -104,7 +113,9 @@ describe('ImportFromWebButton', () => {
     renderWebLayers.mockResolvedValue(captureResult(sampleTree));
     const onImported = vi.fn();
 
-    renderButton(<ImportFromWebButton onImported={onImported} />);
+    renderButton(
+      <ImportFromWebButton onImported={onImported} location={importLocation} />,
+    );
     await typeAndImport('https://example.com');
 
     await waitFor(() =>
@@ -130,7 +141,9 @@ describe('ImportFromWebButton', () => {
     );
     const onImported = vi.fn();
 
-    renderButton(<ImportFromWebButton onImported={onImported} />);
+    renderButton(
+      <ImportFromWebButton onImported={onImported} location={importLocation} />,
+    );
     await typeAndImport('https://example.com');
 
     // The summary appears with the count + the warning list...
@@ -149,7 +162,9 @@ describe('ImportFromWebButton', () => {
     renderWebLayers.mockRejectedValue(new ORPCError('UNSAFE_URL'));
     const onImported = vi.fn();
 
-    renderButton(<ImportFromWebButton onImported={onImported} />);
+    renderButton(
+      <ImportFromWebButton onImported={onImported} location={importLocation} />,
+    );
     await typeAndImport('https://blocked.example');
 
     const alert = await screen.findByRole('alert');
@@ -160,14 +175,18 @@ describe('ImportFromWebButton', () => {
   });
 
   it('disables the Import button until a URL is entered', async () => {
-    renderButton(<ImportFromWebButton onImported={vi.fn()} />);
+    renderButton(
+      <ImportFromWebButton onImported={vi.fn()} location={importLocation} />,
+    );
     await openModal();
     const button = screen.getByRole('button', { name: 'Import' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('keeps the modal and its dismissal controls within a narrow viewport gutter', async () => {
-    renderButton(<ImportFromWebButton onImported={vi.fn()} />);
+    renderButton(
+      <ImportFromWebButton onImported={vi.fn()} location={importLocation} />,
+    );
     await openModal();
 
     const dialog = screen.getByRole('dialog', {

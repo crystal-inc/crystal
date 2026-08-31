@@ -136,16 +136,7 @@ export async function listWorkspaces(
         ) {
           return false;
         }
-        if (query.kind === 'drafts') {
-          return (
-            workspace.location.kind === 'draft' &&
-            workspace.location.ownerId === query.userId
-          );
-        }
-        return (
-          workspace.location.kind === 'project' &&
-          workspace.location.projectId === query.projectId
-        );
+        return workspace.location.projectId === query.projectId;
       })
       .map((workspace) => ({ ...workspace, lastOpenedAt: null, thumbnail: null }));
   }

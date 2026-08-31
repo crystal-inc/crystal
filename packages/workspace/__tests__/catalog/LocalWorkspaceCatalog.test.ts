@@ -6,6 +6,7 @@ import {
   WORKSPACE_CATALOG_ROOT_KEYS,
   workspaceVisitKey,
   type ProjectId,
+  type TeamId,
   type UserId,
   type WorkspaceId,
 } from '../../src/catalog';
@@ -15,6 +16,42 @@ import { defineWorkspaceCatalogContract } from './_WorkspaceCatalog.contract';
 const projectId = (value: string) => value as ProjectId;
 const userId = (value: string) => value as UserId;
 const workspaceId = (value: string) => value as WorkspaceId;
+
+
+/**
+ * Every workspace lives in a project, so a placement needs one. A case gets its
+ * OWN project rather than the bootstrap-seeded one, whose listing already holds
+ * the seeded workspace and would report it beside the case's own.
+ */
+async function ownProject(
+  catalog: Awaited<ReturnType<typeof createLocalWorkspaceCatalog>>,
+  teamId: TeamId,
+  actorId: UserId,
+  key: string,
+): Promise<ProjectId> {
+  const project = await catalog.createProject({
+    id: `${key}-project` as ProjectId,
+    teamId,
+    name: key,
+    actorId,
+    at: 0,
+  });
+  return project.id;
+}
+
+/**
+ * The bootstrap-seeded project, for cases that need a valid placement but never
+ * list it back — creating one would be an extra mutation, and the notification
+ * cases here count those.
+ */
+async function seededProjectId(
+  catalog: Awaited<ReturnType<typeof createLocalWorkspaceCatalog>>,
+  teamId: TeamId,
+): Promise<ProjectId> {
+  const [project] = await catalog.listProjects(teamId);
+  if (!project) throw new Error('Local catalog bootstrapped without a project');
+  return project.id;
+}
 
 function deleteDatabase(name: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -109,9 +146,9 @@ describe('LocalWorkspaceCatalog', () => {
         id: workspaceId('subscription-workspace'),
         name: 'Second mutation',
         location: {
-          kind: 'draft',
+          kind: 'project',
           teamId: team.id,
-          ownerId: identity.userId,
+          projectId: await seededProjectId(first, team.id),
         },
         actorId: identity.userId,
         at: 2,
@@ -168,14 +205,13 @@ describe('LocalWorkspaceCatalog', () => {
     const dbName = 'designer-workspace-catalog-v1:test:default-workspace';
     const generateId = vi
       .fn<() => string>()
-      .mockReturnValueOnce('draft-user')
-      .mockReturnValueOnce('draft-team')
-      .mockReturnValueOnce('draft-project')
-      .mockReturnValueOnce('draft-workspace');
+      .mockReturnValueOnce('seed-user')
+      .mockReturnValueOnce('seed-team')
+      .mockReturnValueOnce('seed-project')
+      .mockReturnValueOnce('seed-workspace');
     const catalog = await createLocalWorkspaceCatalog({ dbName, generateId });
 
     try {
-      const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
 
       const [project] = await catalog.listProjects(team.id);
@@ -188,7 +224,7 @@ describe('LocalWorkspaceCatalog', () => {
         }),
       ).resolves.toEqual([
         expect.objectContaining({
-          id: 'draft-workspace',
+          id: 'seed-workspace',
           name: 'Untitled',
           location: {
             kind: 'project',
@@ -198,14 +234,6 @@ describe('LocalWorkspaceCatalog', () => {
           trashedAt: null,
         }),
       ]);
-      // Nothing lands in Drafts: the seeded workspace belongs to the project.
-      await expect(
-        catalog.listWorkspaces({
-          kind: 'drafts',
-          teamId: team.id,
-          userId: identity.userId,
-        }),
-      ).resolves.toEqual([]);
     } finally {
       await catalog.destroy();
       await deleteDatabase(dbName);
@@ -356,7 +384,7 @@ describe('LocalWorkspaceCatalog', () => {
       await expect(reopened.getLocalIdentity()).resolves.toEqual(identity);
       await reopened.destroy();
       expect(inspectResources(dbName)).toBe(0);
-      // Four ids per bootstrap — user, team, first project, first draft — generated once
+      // Four ids per bootstrap — user, team, first project, first workspace — generated once
       // however many times the catalog is reopened.
       expect(generateId).toHaveBeenCalledTimes(4);
     } finally {
@@ -486,18 +514,14 @@ describe('LocalWorkspaceCatalog', () => {
         actorId: identity.userId,
         at: 10,
       });
-      const draft = await first.createWorkspace({
-        id: workspaceId('persisted-draft'),
-        name: 'Persisted draft',
-        location: {
-          kind: 'draft',
-          teamId: team.id,
-          ownerId: identity.userId,
-        },
+      const workspace = await first.createWorkspace({
+        id: workspaceId('persisted-workspace'),
+        name: 'Persisted workspace',
+        location: { kind: 'project', teamId: team.id, projectId: project.id },
         actorId: identity.userId,
         at: 11,
       });
-      await first.recordVisit(draft.id, identity.userId, 12);
+      await first.recordVisit(workspace.id, identity.userId, 12);
       await first.destroy();
 
       const reopened = await createLocalWorkspaceCatalog({
@@ -521,7 +545,7 @@ describe('LocalWorkspaceCatalog', () => {
           }),
         ).resolves.toEqual([
           expect.objectContaining({
-            id: draft.id,
+            id: workspace.id,
             lastOpenedAt: 12,
           }),
         ]);
@@ -566,13 +590,6 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       const identity = await catalog.getLocalIdentity();
       const team = await catalog.getCurrentTeam();
-      await expect(
-        catalog.listWorkspaces({
-          kind: 'drafts',
-          teamId: team.id,
-          userId: identity.userId,
-        }),
-      ).resolves.toEqual([]);
       await expect(
         catalog.listWorkspaces({
           kind: 'recent',
@@ -638,9 +655,9 @@ describe('LocalWorkspaceCatalog', () => {
         id: workspaceId('cross-document-workspace'),
         name: 'Concurrent visits',
         location: {
-          kind: 'draft',
+          kind: 'project',
           teamId: team.id,
-          ownerId: identity.userId,
+          projectId: await seededProjectId(first, team.id),
         },
         actorId: identity.userId,
         at: 21,
@@ -766,9 +783,9 @@ describe('LocalWorkspaceCatalog', () => {
       id: workspaceId('visit-workspace'),
       name: 'Visit',
       location: {
-        kind: 'draft',
+        kind: 'project',
         teamId: team.id,
-        ownerId: identity.userId,
+        projectId: await seededProjectId(catalog, team.id),
       },
       actorId: identity.userId,
       at: 1,
@@ -848,10 +865,16 @@ describe('LocalWorkspaceCatalog', () => {
     try {
       const team = await catalog.getCurrentTeam();
       const identity = await catalog.getLocalIdentity();
+      const home = await ownProject(
+        catalog,
+        team.id,
+        identity.userId,
+        'unreadable',
+      );
       const readable = await catalog.createWorkspace({
         id: 'readable' as WorkspaceId,
         name: 'Readable',
-        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        location: { kind: 'project', teamId: team.id, projectId: home },
         actorId: identity.userId,
         at: 1,
       });
@@ -862,12 +885,14 @@ describe('LocalWorkspaceCatalog', () => {
       const reopened = await createLocalWorkspaceCatalog({ dbName });
 
       try {
-        const drafts = await reopened.listWorkspaces({
-          kind: 'drafts',
+        const workspaces = await reopened.listWorkspaces({
+          kind: 'project',
           teamId: team.id,
-          userId: identity.userId,
+          projectId: home,
         });
-        expect(drafts.map((workspace) => workspace.id)).toEqual([readable.id]);
+        expect(workspaces.map((workspace) => workspace.id)).toEqual([
+          readable.id,
+        ]);
       } finally {
         await reopened.destroy();
       }

@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import type {
   LocalIdentity,
   Project,
+  ProjectId,
   Team,
   TeamId,
   UserId,
@@ -12,6 +13,7 @@ import type {
 
 export const fakeUserId = 'test-user' as UserId;
 export const fakeTeamId = 'test-team' as TeamId;
+export const fakeProjectId = 'test-project' as ProjectId;
 
 export function createFakeWorkspaceCatalog() {
   const identity: LocalIdentity = { userId: fakeUserId };
