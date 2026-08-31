@@ -1,0 +1,361 @@
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  CheckpointArtifactV1,
+  RunEventFencesV1,
+} from '@repo/api-contracts';
+import {
+  encodeNativeSceneSnapshot,
+  type NativeSceneSnapshotV4,
+} from '@repo/engine/serialization';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
+import { hashCanonicalJsonValue } from '@repo/shared';
+import {
+  CheckpointArtifactError,
+  checkpointManifestHash,
+  checkpointPlacementHash,
+  prepareCheckpointArtifact,
+  type CheckpointArtifactExpectationsV2,
+  type CheckpointResourcePreparerV2,
+} from '@/features/design-agent/checkpointArtifact';
+
+const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
+
+function fences(override: Partial<RunEventFencesV1> = {}): RunEventFencesV1 {
+  return {
+    runEpoch: 2,
+    intentRevision: 3,
+    intentRevisionId: 'intent-revision-3',
+    intentHash: digest('1'),
+    cancelEpoch: 1,
+    baseDocumentVersion: 7,
+    baseDocumentHash: digest('2'),
+    contextProfileHash: digest('3'),
+    policyVersion: 4,
+    policyHash: digest('4'),
+    branchVersion: 5,
+    leaseGeneration: 6,
+    checkpointHash: digest('5'),
+    candidateId: 'candidate-1',
+    candidateHash: digest('6'),
+    evaluationId: null,
+    evaluationHash: null,
+    approvalId: null,
+    approvalHash: null,
+    conflictId: null,
+    conflictHash: null,
+    authoritativeCommitId: null,
+    authoritativeCommitHash: null,
+    rollbackResultId: null,
+    rollbackResultHash: null,
+    outcomeId: null,
+    outcomeHash: null,
+    ...override,
+  };
+}
+
+function sceneSnapshot(rootX = 20): NativeSceneSnapshotV4 {
+  const graph = createStandaloneSceneGraph();
+  const root = createTestNode('frame');
+  root.id = 'root';
+  root.name = 'root';
+  root.components.transform.x = rootX;
+  const child = createTestNode('rect');
+  child.id = 'child';
+  child.name = 'child';
+  graph.addNode(root);
+  graph.addNode(child, root.id);
+  return encodeNativeSceneSnapshot(graph, [root.id]);
+}
+
+function artifact(
+  override: Partial<CheckpointArtifactV1> = {},
+  snapshot = sceneSnapshot(),
+): CheckpointArtifactV1 {
+  const serializedDocument = JSON.stringify(snapshot);
+  const resources = [
+    {
+      resourceId: 'font-1',
+      contentHash: digest('7'),
+      mediaType: 'font/woff2',
+      byteLength: 12,
+    },
+  ];
+  const artifactHash = hashCanonicalJsonValue({
+    serializedDocument,
+    resources,
+  });
+  const manifest: CheckpointArtifactV1['manifest'] = {
+    schemaVersion: 1,
+    runId: 'run-1',
+    checkpointId: 'checkpoint-1',
+    checkpointHash: digest('5'),
+    candidateId: 'candidate-1',
+    candidateHash: digest('6'),
+    artifactId: 'artifact-1',
+    artifactHash,
+    rootIds: ['root'],
+    dependencyHashes: [digest('7'), digest('8')],
+    validationHash: digest('9'),
+    fences: fences(),
+    createdAt: '2026-08-31T08:00:00.000Z',
+  };
+  const checkpointHash = checkpointManifestHash(manifest, 'branch-1');
+  return {
+    schemaVersion: 1,
+    manifest: {
+      ...manifest,
+      checkpointHash,
+      fences: { ...manifest.fences, checkpointHash },
+    },
+    serializedDocument,
+    resources,
+    ...override,
+  };
+}
+
+function expectations(
+  checkpoint = artifact(),
+): CheckpointArtifactExpectationsV2 {
+  const snapshot = JSON.parse(
+    checkpoint.serializedDocument,
+  ) as NativeSceneSnapshotV4;
+  return {
+    runId: checkpoint.manifest.runId,
+    checkpointId: checkpoint.manifest.checkpointId,
+    checkpointHash: checkpoint.manifest.checkpointHash,
+    candidateId: checkpoint.manifest.candidateId,
+    candidateHash: checkpoint.manifest.candidateHash,
+    artifactId: checkpoint.manifest.artifactId,
+    branchId: 'branch-1',
+    fences: checkpoint.manifest.fences,
+    placementHash: checkpointPlacementHash(
+      snapshot,
+      checkpoint.manifest.rootIds,
+    ),
+    rendererCapabilityId: 'native-scene-v4',
+  };
+}
+
+function resourcePreparer(dispose = vi.fn()): CheckpointResourcePreparerV2 {
+  return {
+    prepare: vi.fn(async (resources: CheckpointArtifactV1['resources']) => ({
+      resources: resources.map((resource) => ({ ...resource })),
+      dispose,
+    })),
+  };
+}
+
+describe('checkpoint artifact validation', () => {
+  it('verifies the complete immutable artifact and prepares parent-first ghosts off-scene', async () => {
+    const checkpoint = artifact();
+    const preparer = resourcePreparer();
+    const renderer = {
+      capabilityId: 'native-scene-v4',
+      assertSupported: vi.fn(),
+    };
+
+    const prepared = await prepareCheckpointArtifact({
+      artifact: checkpoint,
+      expectations: expectations(checkpoint),
+      resourcePreparer: preparer,
+      dependencyVerifier: {
+        verify: vi.fn(async () => [digest('7'), digest('8')]),
+      },
+      renderer,
+      signal: new AbortController().signal,
+    });
+
+    expect(prepared.ghosts.map(({ node }) => node.id)).toEqual([
+      'root',
+      'child',
+    ]);
+    expect(prepared.ghosts.map(({ parentId }) => parentId)).toEqual([
+      null,
+      'root',
+    ]);
+    expect(prepared.ghosts[0]?.node.components.transform.x).toBe(20);
+    expect(prepared.manifest.fences).toEqual(checkpoint.manifest.fences);
+    expect(prepared.placementHash).toBe(expectations(checkpoint).placementHash);
+    expect(renderer.assertSupported).toHaveBeenCalledTimes(1);
+    expect(preparer.prepare).toHaveBeenCalledWith(checkpoint.resources, {
+      signal: expect.any(AbortSignal),
+      runId: 'run-1',
+      checkpointId: 'checkpoint-1',
+      artifactId: 'artifact-1',
+    });
+  });
+
+  it.each([
+    [
+      'cross-owner run',
+      (value: CheckpointArtifactV1) => ({
+        ...value,
+        manifest: { ...value.manifest, runId: 'foreign-run' },
+      }),
+    ],
+    [
+      'stale complete fence bundle',
+      (value: CheckpointArtifactV1) => ({
+        ...value,
+        manifest: {
+          ...value.manifest,
+          fences: { ...value.manifest.fences, runEpoch: 99 },
+        },
+      }),
+    ],
+    [
+      'tampered artifact bytes',
+      (value: CheckpointArtifactV1) => ({
+        ...value,
+        serializedDocument: `${value.serializedDocument} `,
+      }),
+    ],
+  ])('rejects %s', async (_name, mutate) => {
+    const checkpoint = artifact();
+    await expect(
+      prepareCheckpointArtifact({
+        artifact: mutate(checkpoint),
+        expectations: expectations(checkpoint),
+        resourcePreparer: resourcePreparer(),
+        dependencyVerifier: { verify: async () => [digest('7'), digest('8')] },
+        renderer: {
+          capabilityId: 'native-scene-v4',
+          assertSupported: () => {},
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toBeInstanceOf(CheckpointArtifactError);
+  });
+
+  it('rejects a resource whose fetched bytes do not match its immutable metadata', async () => {
+    const checkpoint = artifact();
+    await expect(
+      prepareCheckpointArtifact({
+        artifact: checkpoint,
+        expectations: expectations(checkpoint),
+        resourcePreparer: {
+          prepare: async () => ({
+            resources: [
+              {
+                ...checkpoint.resources[0]!,
+                contentHash: digest('0'),
+              },
+            ],
+            dispose: () => {},
+          }),
+        },
+        dependencyVerifier: { verify: async () => [digest('7'), digest('8')] },
+        renderer: {
+          capabilityId: 'native-scene-v4',
+          assertSupported: () => {},
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'RESOURCE_HASH_MISMATCH' });
+  });
+
+  it('fails closed when roots/resources are not dependency-closed and disposes prepared resources', async () => {
+    const checkpoint = artifact();
+    const dispose = vi.fn();
+    await expect(
+      prepareCheckpointArtifact({
+        artifact: checkpoint,
+        expectations: expectations(checkpoint),
+        resourcePreparer: resourcePreparer(dispose),
+        dependencyVerifier: { verify: async () => [digest('7')] },
+        renderer: {
+          capabilityId: 'native-scene-v4',
+          assertSupported: () => {},
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'DEPENDENCY_CLOSURE_MISMATCH' });
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects stale placement and unsupported renderer capability before publication', async () => {
+    const checkpoint = artifact();
+    await expect(
+      prepareCheckpointArtifact({
+        artifact: checkpoint,
+        expectations: {
+          ...expectations(checkpoint),
+          placementHash: digest('0'),
+        },
+        resourcePreparer: resourcePreparer(),
+        dependencyVerifier: { verify: async () => [digest('7'), digest('8')] },
+        renderer: {
+          capabilityId: 'native-scene-v4',
+          assertSupported: () => {},
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'PLACEMENT_MISMATCH' });
+
+    await expect(
+      prepareCheckpointArtifact({
+        artifact: checkpoint,
+        expectations: {
+          ...expectations(checkpoint),
+          rendererCapabilityId: 'future-renderer-v5',
+        },
+        resourcePreparer: resourcePreparer(),
+        dependencyVerifier: { verify: async () => [digest('7'), digest('8')] },
+        renderer: {
+          capabilityId: 'native-scene-v4',
+          assertSupported: () => {},
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'RENDERER_CAPABILITY_MISMATCH' });
+  });
+
+  it('recomputes the server checkpoint hash when the durable event supplies branch identity', async () => {
+    const checkpoint = artifact();
+    const branchId = 'branch-1';
+    const checkpointHash = checkpointManifestHash(
+      checkpoint.manifest,
+      branchId,
+    );
+    const bound: CheckpointArtifactV1 = {
+      ...checkpoint,
+      manifest: {
+        ...checkpoint.manifest,
+        checkpointHash,
+        fences: {
+          ...checkpoint.manifest.fences,
+          checkpointHash,
+        },
+      },
+    };
+    const tampered: CheckpointArtifactV1 = {
+      ...bound,
+      manifest: {
+        ...bound.manifest,
+        validationHash: digest('0'),
+      },
+    };
+
+    await expect(
+      prepareCheckpointArtifact({
+        artifact: tampered,
+        expectations: {
+          ...expectations(bound),
+          branchId,
+        },
+        resourcePreparer: resourcePreparer(),
+        dependencyVerifier: {
+          verify: async () => [digest('7'), digest('8')],
+        },
+        renderer: {
+          capabilityId: 'native-scene-v4',
+          assertSupported: () => {},
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'CHECKPOINT_HASH_MISMATCH' });
+  });
+});
