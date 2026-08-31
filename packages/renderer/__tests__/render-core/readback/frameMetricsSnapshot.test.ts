@@ -7,6 +7,7 @@ import {
   FRAME_METRICS_CONTENT_BYTES,
   FRAME_METRICS_PHANTOM_BYTES,
   FRAME_METRICS_PHANTOM_US_BYTES,
+  FRAME_METRICS_PRE_RESIDUAL_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
   type PaintBreakdown,
@@ -19,9 +20,10 @@ import {
  * the snapshot diagnostics — 2 u32 counts (variant / effect-node), then 5 u32
  * ghost / stale-tile counters + 2 u32 content-staleness counters + 2 u32
  * phantom-pixel + 1 u32 phantomUs, then the 20 u32 paint-breakdown counters,
- * 2 u32 text pre-pass counters, 1 u32 retainedTiles and the final f64
- * vramRetainedEst (unparsed). Pins the TS parser to the Rust encoder's byte
- * layout — a field reorder / type change on either side fails here.
+ * 2 u32 text pre-pass counters, 1 u32 retainedTiles, the f64 vramRetainedEst
+ * (unparsed) and finally the 6 u32 frame-timing residual-closure fields. Pins the
+ * TS parser to the Rust encoder's byte layout — a field reorder / type change on
+ * either side fails here.
  */
 function buildBuffer(
   leadingU32: readonly number[],
@@ -33,6 +35,7 @@ function buildBuffer(
   paintU32: readonly number[],
   textInstrU32: readonly number[],
   retainedU32: readonly number[],
+  residualU32: readonly number[],
 ): ArrayBuffer {
   expect(leadingU32.length).toBe(15);
   expect(f64.length).toBe(6);
@@ -45,6 +48,9 @@ function buildBuffer(
   expect(paintU32.length).toBe(20);
   expect(textInstrU32.length).toBe(2);
   expect(retainedU32.length).toBe(1);
+  // overrideTextUs / assetUpgradeUs / evictionUs / housekeepingUs / stalenessUs /
+  // unattributedFrameUs.
+  expect(residualU32.length).toBe(6);
   const buf = new ArrayBuffer(FRAME_METRICS_BYTES);
   const view = new DataView(buf);
   let o = 0;
@@ -60,7 +66,11 @@ function buildBuffer(
     view.setUint32(o, v, true);
     o += 4;
   }
-  o += 8; // final f64 vramRetainedEst — written by Rust, not parsed here
+  o += 8; // f64 vramRetainedEst — written by Rust, not parsed here
+  for (const v of residualU32) {
+    view.setUint32(o, v, true);
+    o += 4;
+  }
   expect(o).toBe(FRAME_METRICS_BYTES);
   return buf;
 }
@@ -87,6 +97,9 @@ describe('parseFrameMetrics', () => {
       [501, 502],
       // retainedTiles.
       [503],
+      // overrideTextUs / assetUpgradeUs / evictionUs / housekeepingUs / stalenessUs
+      // / unattributedFrameUs — distinct so a transposed pair is caught.
+      [601, 602, 603, 604, 605, 606],
     );
 
     const snap = parseFrameMetrics(buf);
@@ -116,11 +129,17 @@ describe('parseFrameMetrics', () => {
       decodeUs: 22,
       instanceSnapshotUs: 23,
       textLayoutUs: 24,
+      overrideTextUs: 601,
       tilePaintUs: 26,
       blitVisibleUs: 27,
       blitChromeUs: 29,
       flushSubmitUs: 30,
+      assetUpgradeUs: 602,
+      housekeepingUs: 604,
+      evictionUs: 603,
+      stalenessUs: 605,
       totalFrameUs: 310,
+      unattributedFrameUs: 606,
       imageUploads: 13,
       blankVisibleTiles: 99,
       blitStretchMilli: 1400,
@@ -178,6 +197,7 @@ describe('parseFrameMetrics', () => {
       [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       [0, 0],
       [0],
+      [0, 0, 0, 0, 0, 0],
     );
     expect(parseFrameMetrics(buf).vramResourceBytes).toBe(fiveGiB);
   });
@@ -264,5 +284,75 @@ describe('parseFrameMetrics', () => {
       blurLayers: 3,
     };
     expect(snap.paint).toEqual(expected);
+  });
+
+  it('parses the frame-timing residual-closure block at its own offsets', () => {
+    // A full-length buffer with ONLY the residual block stamped — proves the six
+    // u32 after the retained-VRAM f64 decode at the offsets the Rust packer writes.
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_BYTES));
+    view.setUint32(304, 11, true); // overrideTextUs
+    view.setUint32(308, 22, true); // assetUpgradeUs
+    view.setUint32(312, 33, true); // evictionUs
+    view.setUint32(316, 44, true); // housekeepingUs
+    view.setUint32(320, 55, true); // stalenessUs
+    view.setUint32(324, 66, true); // unattributedFrameUs
+    const snap = parseFrameMetrics(view.buffer);
+    expect(snap.overrideTextUs).toBe(11);
+    expect(snap.assetUpgradeUs).toBe(22);
+    expect(snap.evictionUs).toBe(33);
+    expect(snap.housekeepingUs).toBe(44);
+    expect(snap.stalenessUs).toBe(55);
+    expect(snap.unattributedFrameUs).toBe(66);
+    // The block sits AFTER every pre-existing field, so nothing that came before it
+    // moved — spot-check the two ends of the older layout.
+    expect(snap.frameType).toBe(0);
+    expect(snap.retainedTiles).toBe(0);
+  });
+
+  it('tolerates a pre-residual buffer (older wasm), defaulting the new timers to 0', () => {
+    // A buffer that carries everything through the retained-VRAM f64 but NOT the
+    // residual-closure block — the layout as it shipped before CRY-132.
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_PRE_RESIDUAL_BYTES));
+    view.setUint32(292, 4, true); // retainedTiles — prove the older tail still reads
+    const snap = parseFrameMetrics(view.buffer);
+    expect(snap.retainedTiles).toBe(4);
+    expect(snap.overrideTextUs).toBe(0);
+    expect(snap.assetUpgradeUs).toBe(0);
+    expect(snap.evictionUs).toBe(0);
+    expect(snap.housekeepingUs).toBe(0);
+    expect(snap.stalenessUs).toBe(0);
+    expect(snap.unattributedFrameUs).toBe(0);
+  });
+
+  it('carries a residual the profiler can reconstruct from the passes it decoded', () => {
+    // The residual is computed in Rust, but it must be CONSISTENT with the pass
+    // fields on the wire: an overlay that re-derives `total − Σ(passes)` from the
+    // decoded snapshot has to land on the same number, or the two disagree in front
+    // of the user. This buffer carries a self-consistent frame; the check is the
+    // arithmetic contract between the decoded fields, not a re-implementation.
+    const view = new DataView(new ArrayBuffer(FRAME_METRICS_BYTES));
+    view.setUint32(124, 6_000, true); // tilePaintUs
+    view.setUint32(128, 1_000, true); // blitVisibleUs
+    view.setUint32(140, 10_000, true); // totalFrameUs
+    view.setUint32(316, 500, true); // housekeepingUs
+    view.setUint32(324, 2_500, true); // unattributedFrameUs = 10000 − 7500
+    const snap = parseFrameMetrics(view.buffer);
+    const passes =
+      snap.reindexUs +
+      snap.decodeUs +
+      snap.instanceSnapshotUs +
+      snap.textLayoutUs +
+      snap.overrideTextUs +
+      snap.tilePaintUs +
+      snap.phantomUs +
+      snap.blitVisibleUs +
+      snap.blitChromeUs +
+      snap.flushSubmitUs +
+      snap.assetUpgradeUs +
+      snap.housekeepingUs +
+      snap.evictionUs +
+      snap.stalenessUs;
+    expect(passes).toBe(7_500);
+    expect(snap.totalFrameUs - passes).toBe(snap.unattributedFrameUs);
   });
 });

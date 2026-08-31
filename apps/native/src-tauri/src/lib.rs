@@ -12,11 +12,15 @@
 mod build_identity;
 mod commands;
 mod detached_renderer;
+#[cfg(debug_assertions)]
+pub mod native_profile_trace;
 mod platform;
 mod plugin_artifact_store;
 mod plugin_network;
 
 use std::collections::HashMap;
+#[cfg(any(test, all(target_os = "macos", feature = "e2e-runtime")))]
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
@@ -24,6 +28,13 @@ use tauri::Manager;
 use render_core::native_api::{ExportTicket, RenderHost};
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
+#[cfg(debug_assertions)]
+use render_core::trace::NativeTraceControl;
+#[cfg(debug_assertions)]
+use render_core::trace::{NativeTraceRuntime, NativeTraceWatchdog, TraceRecorderConfig};
+
+#[cfg(debug_assertions)]
+use native_profile_trace::NativeProfileTraceAdapter;
 
 /// Shared app state: the render host + the main-thread layer handle.
 pub(crate) struct AppState {
@@ -40,6 +51,14 @@ pub(crate) struct AppState {
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
+    #[cfg(debug_assertions)]
+    pub(crate) native_trace: Mutex<Option<NativeTraceControl>>,
+    #[cfg(debug_assertions)]
+    pub(crate) native_watchdog: Mutex<Option<NativeTraceWatchdog>>,
+    #[cfg(debug_assertions)]
+    pub(crate) native_profile_trace: Mutex<Option<NativeProfileTraceAdapter>>,
+    #[cfg(debug_assertions)]
+    pub(crate) native_trace_lifecycle: Arc<Mutex<()>>,
     #[cfg(target_os = "macos")]
     pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
 }
@@ -114,9 +133,44 @@ fn validate_worktree_identifier(actual_identifier: &str) -> Result<(), String> {
     ))
 }
 
+#[cfg(any(test, all(target_os = "macos", feature = "e2e-runtime")))]
+fn bundled_resource_dir(executable: &Path) -> Result<PathBuf, String> {
+    let macos_dir = executable
+        .parent()
+        .filter(|path| path.file_name().is_some_and(|name| name == "MacOS"))
+        .ok_or_else(|| {
+            format!(
+                "native E2E executable is not inside a macOS app bundle: {}",
+                executable.display()
+            )
+        })?;
+    let contents_dir = macos_dir
+        .parent()
+        .filter(|path| path.file_name().is_some_and(|name| name == "Contents"))
+        .ok_or_else(|| {
+            format!(
+                "native E2E executable has no Contents directory: {}",
+                executable.display()
+            )
+        })?;
+    let app_bundle = contents_dir.parent().filter(|path| {
+        path.extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+    });
+    if app_bundle.is_none() {
+        return Err(format!(
+            "native E2E executable has no .app bundle parent: {}",
+            executable.display()
+        ));
+    }
+    Ok(contents_dir.join("Resources"))
+}
+
 #[cfg(test)]
-mod worktree_identifier_tests {
-    use super::validate_worktree_identifier;
+mod native_bundle_profile_tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{bundled_resource_dir, validate_worktree_identifier};
 
     #[test]
     fn accepts_the_exact_worktree_identifier() {
@@ -145,6 +199,19 @@ mod worktree_identifier_tests {
         );
 
         assert!(validate_worktree_identifier(&identifier).is_err());
+    }
+
+    #[test]
+    fn resolves_resources_from_a_directly_spawned_macos_bundle_executable() {
+        assert_eq!(
+            bundled_resource_dir(Path::new("/tmp/Crystal.app/Contents/MacOS/Crystal")),
+            Ok(PathBuf::from("/tmp/Crystal.app/Contents/Resources")),
+        );
+    }
+
+    #[test]
+    fn rejects_an_executable_outside_a_macos_bundle() {
+        assert!(bundled_resource_dir(Path::new("/tmp/Crystal")).is_err());
     }
 }
 
@@ -229,6 +296,8 @@ pub fn run() {
         .plugin(tauri_plugin_wdio_webdriver::init());
     #[cfg(feature = "e2e-runtime")]
     let builder = builder.plugin(tauri_plugin_crystal_e2e_runtime::init());
+    #[cfg(debug_assertions)]
+    let builder = builder.plugin(tauri_plugin_crystal_dev_profile::init());
 
     builder
         // Native file export (save dialog + fs write) for the native ClientHost.
@@ -239,11 +308,22 @@ pub fn run() {
             detached_sessions: production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(HashMap::new())),
             main_layer: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_watchdog: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_profile_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace_lifecycle: Arc::new(Mutex::new(())),
             #[cfg(target_os = "macos")]
             toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
         })
         .setup(|app| {
-            let plugin_artifact_store_root = app.path().app_data_dir()?.join("plugins");
+            let app_data_dir = app.path().app_data_dir().map_err(|error| {
+                std::io::Error::other(format!("failed to resolve application data directory: {error}"))
+            })?;
+            let plugin_artifact_store_root = app_data_dir.join("plugins");
             let plugin_artifact_store =
                 plugin_artifact_store::FileSystemPluginArtifactStore::open_or_create(
                     plugin_artifact_store_root,
@@ -254,9 +334,26 @@ pub fn run() {
             ));
 
             #[cfg(target_os = "macos")]
-            app.manage(platform::macos::sandbox::PlatformSandboxState::new(
-                &app.path().resource_dir()?,
-            ));
+            {
+                #[cfg(feature = "e2e-runtime")]
+                let resource_dir = bundled_resource_dir(
+                    &std::env::current_exe().map_err(|error| {
+                        std::io::Error::other(format!(
+                            "failed to resolve native E2E executable: {error}"
+                        ))
+                    })?,
+                )
+                .map_err(std::io::Error::other)?;
+                #[cfg(not(feature = "e2e-runtime"))]
+                let resource_dir = app.path().resource_dir().map_err(|error| {
+                    std::io::Error::other(format!(
+                        "failed to resolve application resource directory: {error}"
+                    ))
+                })?;
+                app.manage(platform::macos::sandbox::PlatformSandboxState::new(
+                    &resource_dir,
+                ));
+            }
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
@@ -279,10 +376,46 @@ pub fn run() {
                     ..Default::default()
                 };
 
-                match platform::apple::host::spawn_render_host(render_layer, (dev_w, dev_h), viewport)
-                {
+                #[cfg(debug_assertions)]
+                let (native_profile_trace, native_trace, native_watchdog, runtime) = {
+                    let coordinator =
+                        tauri_plugin_crystal_dev_profile::coordinator(app.handle());
+                    let adapter = NativeProfileTraceAdapter::new(Arc::new(coordinator))?;
+                    let runtime = NativeTraceRuntime::new(
+                        TraceRecorderConfig::default(),
+                        Arc::new(adapter.sink()),
+                    );
+                    let control = runtime.control();
+                    let watchdog = NativeTraceWatchdog::spawn(control.clone())?;
+                    (adapter, control, watchdog, runtime)
+                };
+
+                match platform::apple::host::spawn_render_host(
+                    render_layer,
+                    (dev_w, dev_h),
+                    viewport,
+                    #[cfg(debug_assertions)]
+                    runtime,
+                ) {
                     Ok(host) => {
                         let state = app.state::<AppState>();
+                        #[cfg(debug_assertions)]
+                        {
+                            *state
+                                .native_trace
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner()) = Some(native_trace);
+                            *state
+                                .native_watchdog
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner()) =
+                                Some(native_watchdog);
+                            *state
+                                .native_profile_trace
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner()) =
+                                Some(native_profile_trace);
+                        }
                         *state.host.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(Arc::new(host));
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -362,6 +495,12 @@ pub fn run() {
             commands::set_canvas_active,
             commands::set_toolbar_glass_rects,
             commands::host_platform,
+            #[cfg(debug_assertions)]
+            commands::profile_trace_start,
+            #[cfg(debug_assertions)]
+            commands::profile_trace_heartbeat,
+            #[cfg(debug_assertions)]
+            commands::profile_trace_stop,
             plugin_artifact_store::plugin_artifact_store_list,
             plugin_artifact_store::plugin_artifact_store_read,
             plugin_artifact_store::plugin_artifact_store_activate,
@@ -424,6 +563,28 @@ pub fn run() {
                     .take();
                 if let Some(host) = host {
                     host.shutdown();
+                }
+                #[cfg(debug_assertions)]
+                {
+                    let native_watchdog = state
+                        .native_watchdog
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .take();
+                    if let Some(watchdog) = native_watchdog {
+                        watchdog.shutdown();
+                    }
+                    state
+                        .native_trace
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .take();
+                    let native_profile_trace = state
+                        .native_profile_trace
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner())
+                        .take();
+                    drop(native_profile_trace);
                 }
                 state
                     .export_tickets

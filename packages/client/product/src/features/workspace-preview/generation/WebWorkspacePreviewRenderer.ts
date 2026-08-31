@@ -2,20 +2,14 @@ import { LocalScene } from '@repo/engine/scene';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { WorkspaceDoc } from '@repo/workspace';
 import { loadEditorRenderCoreForPreview } from '@/features/editor/core/render-core/previewRenderCoreAdapter';
-import {
-  WORKSPACE_PREVIEW_HEIGHT,
-  WORKSPACE_PREVIEW_WIDTH,
-} from '../config';
+import { WORKSPACE_PREVIEW_HEIGHT, WORKSPACE_PREVIEW_WIDTH } from '../config';
 import { collectPreviewResources } from './collectPreviewResources';
 import {
   createPreviewHostLease,
   type PreviewHostLease,
   type PreviewHostLeaseDependencies,
 } from './PreviewHostLease';
-import {
-  createPreviewJobQueue,
-  type PreviewJobQueue,
-} from './PreviewJobQueue';
+import { createPreviewJobQueue, type PreviewJobQueue } from './PreviewJobQueue';
 import {
   renderWorkspacePreviewJob,
   type RenderWorkspacePreviewJobDependencies,
@@ -27,8 +21,7 @@ import type {
 import { workspacePreviewViewport } from './workspacePreviewViewport';
 
 export interface WebWorkspacePreviewRendererDependencies
-  extends PreviewHostLeaseDependencies,
-    RenderWorkspacePreviewJobDependencies {}
+  extends PreviewHostLeaseDependencies, RenderWorkspacePreviewJobDependencies {}
 
 /** A small facade over renderer-lifetime queueing, host ownership, and one job. */
 export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
@@ -73,12 +66,12 @@ export class WebWorkspacePreviewRenderer implements WorkspacePreviewRenderer {
 }
 
 export function createBrowserWorkspacePreviewRenderer(
-  canvas?: HTMLCanvasElement,
+  createCanvas: () => HTMLCanvasElement = browserDependencies.createCanvas,
 ): WorkspacePreviewRenderer {
   return new WebWorkspacePreviewRenderer(
-    canvas
-      ? { ...browserDependencies, createCanvas: () => canvas }
-      : browserDependencies,
+    createCanvas === browserDependencies.createCanvas
+      ? browserDependencies
+      : { ...browserDependencies, createCanvas },
   );
 }
 

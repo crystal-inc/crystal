@@ -5,6 +5,7 @@ import {
   withCornerValue,
 } from '@repo/shared';
 import { createSetPropertyIntent } from '@repo/engine/operations';
+import { countedResolveSceneTarget } from '../helpers/countedResolveSceneTarget';
 import {
   affineBoxCenter,
   getRotatedCornersWorld,
@@ -13,7 +14,6 @@ import {
 } from '@repo/engine/geometry';
 import { type CornerRadius } from '@repo/engine/nodes';
 import {
-  resolveSceneTarget,
   type ResolvedSceneTarget,
   type SceneTarget,
 } from '@repo/engine/scene';
@@ -94,7 +94,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
   private resolveTarget(target: SceneTarget): ResolvedSceneTarget | null {
     return (
-      resolveSceneTarget({
+      countedResolveSceneTarget({
         pageId: this.context.state.getActivePageId(),
         graph: effectiveSceneGraph(
           this.context.state.getGraph(),

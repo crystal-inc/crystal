@@ -69,7 +69,7 @@ export function AiChatInput({
       id={id}
       aria-label='AI prompt'
       radius={TOOLBAR_SURFACE_RADIUS}
-      className={`relative w-full p-3 focus-within:ring-2 focus-within:ring-primary/30 ${
+      className={`relative z-30 w-full p-3 focus-within:ring-2 focus-within:ring-primary/30 ${
         attachments.length > 0 ? 'h-[192px]' : 'h-24'
       }`}
     >

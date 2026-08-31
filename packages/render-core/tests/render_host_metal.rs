@@ -4,7 +4,8 @@
 //! green. Grown further in Task 7 (the on-screen present loop).
 
 use render_core::native_api::{
-    BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy, RenderHost,
+    BuiltTarget, FramePresentOutcome, HostConfig, HostDead, OffscreenTarget, RenderDrivePolicy,
+    RenderHost,
 };
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
@@ -157,8 +158,9 @@ impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
         self.attempts.fetch_add(1, Ordering::SeqCst) > 0
     }
 
-    fn end_frame(&mut self, ctx: &mut skia_safe::gpu::DirectContext) {
+    fn end_frame(&mut self, ctx: &mut skia_safe::gpu::DirectContext) -> FramePresentOutcome {
         ctx.flush_and_submit();
+        FramePresentOutcome::Presented
     }
 }
 
@@ -278,8 +280,28 @@ fn host_export_parity_smoke() {
     let metrics = host.read_frame_metrics().unwrap();
     assert_eq!(
         metrics.len(),
-        render_core::render::engine::FRAME_METRICS_BYTES,
-        "frame-metrics buffer is the fixed wire layout"
+        render_core::render::engine::FRAME_METRICS_BYTES
+            + render_core::native_api::NATIVE_GPU_METRICS_BYTES
+            + render_core::native_api::NATIVE_PRESENT_METRICS_BYTES,
+        "frame-metrics buffer is the shared wire layout plus both native blocks"
+    );
+    let gpu_magic_at = render_core::render::engine::FRAME_METRICS_BYTES;
+    assert_eq!(
+        u32::from_le_bytes(metrics[gpu_magic_at..gpu_magic_at + 4].try_into().unwrap()),
+        render_core::native_api::NATIVE_GPU_METRICS_MAGIC,
+        "the first appended block identifies the native GPU metrics"
+    );
+    // The present block deliberately stays at the tail so readers can find it
+    // without knowing which optional blocks precede it.
+    let present_magic_at = metrics.len() - render_core::native_api::NATIVE_PRESENT_METRICS_BYTES;
+    assert_eq!(
+        u32::from_le_bytes(
+            metrics[present_magic_at..present_magic_at + 4]
+                .try_into()
+                .unwrap()
+        ),
+        render_core::native_api::NATIVE_PRESENT_METRICS_MAGIC,
+        "the tail block identifies the native present metrics"
     );
 
     // ── text read-backs on a MISSING id → documented wasm miss conventions ────

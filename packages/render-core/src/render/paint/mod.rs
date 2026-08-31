@@ -500,16 +500,17 @@ struct BorrowedOverrideLayers<'context, 'scene> {
 impl<'a> OverrideContext<'a> {
     /// Wrap an instance's `componentProperties` values as an override lens.
     pub fn new(values: &'a [(u32, PropValue)]) -> Self {
-        Self::from_parts(values, &[])
+        Self::from_parts(0, values, &[])
     }
 
     pub(crate) fn from_parts(
+        owner: u32,
         values: &'a [(u32, PropValue)],
         normalized: &'a [InstanceNodeOverride],
     ) -> Self {
         Self {
-            owner: 0,
-            values_source: ComponentValuesSource::Shape(0),
+            owner,
+            values_source: ComponentValuesSource::Shape(owner),
             values,
             appearance: None,
             normalized,

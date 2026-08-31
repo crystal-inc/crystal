@@ -1,4 +1,5 @@
 import type { WorkspacePreviewRenderer } from './types';
+import { WORKSPACE_PREVIEW_WEBGL_ATTRIBUTES } from '@/features/editor/core/render-core/loadPreviewRenderCore';
 import { createBrowserWorkspacePreviewRenderer } from './WebWorkspacePreviewRenderer';
 
 /**
@@ -19,15 +20,22 @@ import { createBrowserWorkspacePreviewRenderer } from './WebWorkspacePreviewRend
  * then publishes a runtime without a generator, and previews baked elsewhere
  * still load and display.
  */
-export function createWorkspacePreviewRenderer(options: {
-  createCanvas(): HTMLCanvasElement;
-} = {
-  createCanvas: () => document.createElement('canvas'),
-}): WorkspacePreviewRenderer | null {
+export function createWorkspacePreviewRenderer(
+  options: {
+    createCanvas(): HTMLCanvasElement;
+  } = {
+    createCanvas: () => document.createElement('canvas'),
+  },
+): WorkspacePreviewRenderer | null {
   try {
-    const canvas = options.createCanvas();
-    if (!canvas.getContext('webgl2')) return null;
-    return createBrowserWorkspacePreviewRenderer(canvas);
+    const probeCanvas = options.createCanvas();
+    const probeContext = probeCanvas.getContext(
+      'webgl2',
+      WORKSPACE_PREVIEW_WEBGL_ATTRIBUTES,
+    );
+    if (!probeContext) return null;
+    probeContext.getExtension('WEBGL_lose_context')?.loseContext();
+    return createBrowserWorkspacePreviewRenderer(options.createCanvas);
   } catch {
     return null;
   }

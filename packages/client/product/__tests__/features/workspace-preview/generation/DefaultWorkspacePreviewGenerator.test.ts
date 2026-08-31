@@ -46,11 +46,12 @@ function fixture(
   const repository = {
     // The real `markStale` settles the manifest on the requested target and
     // returns it, so the generator reads the aimed state in one round trip.
-    markStale: vi.fn(async (input: { sourceRevision: string; firstPageId: string | null }) =>
-      manifest({
-        targetRevision: input.sourceRevision,
-        firstPageId: input.firstPageId,
-      }),
+    markStale: vi.fn(
+      async (input: { sourceRevision: string; firstPageId: string | null }) =>
+        manifest({
+          targetRevision: input.sourceRevision,
+          firstPageId: input.firstPageId,
+        }),
     ),
     getManifest: vi.fn(async () => null),
     readAsset: vi.fn(),
@@ -140,6 +141,19 @@ describe('DefaultWorkspacePreviewGenerator', () => {
     expect(f.repository.beginGeneration).not.toHaveBeenCalled();
   });
 
+  it('bypasses only the minimum interval for a final lifecycle flush', async () => {
+    const f = fixture({
+      markStale: vi.fn(async () => manifest({ generatedAt: 50 })),
+    });
+
+    await expect(
+      f.generator.generateSnapshot(checkpoint(), {
+        bypassMinInterval: true,
+      }),
+    ).resolves.toEqual({ status: 'committed' });
+    expect(f.repository.beginGeneration).toHaveBeenCalledOnce();
+  });
+
   it('skips a manifest already rendered at this revision', async () => {
     const f = fixture({
       markStale: vi.fn(async () =>
@@ -205,7 +219,9 @@ describe('DefaultWorkspacePreviewGenerator', () => {
 
   it('releases the lease on a render failure and stays capturable afterwards', async () => {
     const f = fixture();
-    vi.mocked(f.renderer.render).mockRejectedValueOnce(new Error('context lost'));
+    vi.mocked(f.renderer.render).mockRejectedValueOnce(
+      new Error('context lost'),
+    );
 
     await expect(f.generator.generateSnapshot(checkpoint())).rejects.toThrow(
       'context lost',
@@ -252,7 +268,10 @@ describe('DefaultWorkspacePreviewGenerator', () => {
               resolve({ bytes: new Uint8Array([1]), mimeType: 'image/jpeg' });
           }),
       )
-      .mockResolvedValueOnce({ bytes: new Uint8Array([2]), mimeType: 'image/jpeg' });
+      .mockResolvedValueOnce({
+        bytes: new Uint8Array([2]),
+        mimeType: 'image/jpeg',
+      });
     vi.mocked(f.source.open)
       .mockResolvedValueOnce(first as never)
       .mockResolvedValueOnce(second as never);

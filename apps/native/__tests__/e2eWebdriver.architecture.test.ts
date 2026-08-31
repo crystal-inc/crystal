@@ -45,6 +45,7 @@ describe('test-only embedded WebDriver', () => {
     )?.[1];
     expect(tauriFeatures).toBeDefined();
     expect((JSON.parse(tauriFeatures ?? '[]') as string[]).sort()).toEqual([
+      'dynamic-acl',
       'macos-private-api',
       'protocol-asset',
     ]);
@@ -118,7 +119,7 @@ describe('test-only embedded WebDriver', () => {
     const lib = readFileSync(resolve(pluginRoot, 'src/lib.rs'), 'utf8');
 
     expect(cargo).toMatch(
-      /\[workspace\][\s\S]*members\s*=\s*\[\s*"plugins\/tauri-plugin-crystal-e2e-runtime",?\s*\]/,
+      /\[workspace\][\s\S]*?members\s*=\s*\[[^\]]*"plugins\/tauri-plugin-crystal-e2e-runtime"[^\]]*\]/,
     );
     expect(pluginCargo).toContain('name = "tauri-plugin-crystal-e2e-runtime"');
     expect(pluginCargo).toContain('links = "tauri-plugin-crystal-e2e-runtime"');

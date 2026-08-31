@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -79,9 +79,7 @@ describe('ProductApp dashboard routing', () => {
       expect(
         screen.queryByRole('complementary', { name: 'Side panel' }),
       ).toBeNull();
-      expect(
-        screen.queryByRole('button', { name: /side panel/i }),
-      ).toBeNull();
+      expect(screen.queryByRole('button', { name: /side panel/i })).toBeNull();
       expect(
         screen.queryByRole('button', { name: /zoom|view options/i }),
       ).toBeNull();
@@ -97,6 +95,26 @@ describe('ProductApp dashboard routing', () => {
       await screen.findByRole('navigation', { name: 'Dashboard navigation' }),
     ).toBeTruthy();
     expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('opens the product profiler from the dashboard shortcut', async () => {
+    renderProduct('/');
+    await screen.findByRole('region', { name: 'Workspace dashboard' });
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'P',
+          metaKey: true,
+          shiftKey: true,
+        }),
+      );
+    });
+
+    expect(
+      screen.getByRole('dialog', { name: 'Editor devtools' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/canvas inactive/)).toBeTruthy();
   });
 
   it('preserves the injected editor screen outside dashboard routes', async () => {

@@ -37,6 +37,31 @@ const expectedForbiddenMarkers = [
   'Refresh E2E editor probe',
   'Apply E2E viewport',
   'E2E pending clipboard precondition',
+  'profiler-trace-v2',
+  'CanvasTraceRecorder',
+  'profile_trace_start',
+  'profile_trace_heartbeat',
+  'profile_trace_stop',
+  'recorder-core-batch-mean-per-frame-v1',
+  'inner-scene-build-v1',
+  'CAUSAL_PROFILER_FOUNDATION_RESULT',
+  'CAUSAL_PROFILER_CANVAS_DIAGNOSTIC_RESULT',
+  'causalProfilerFoundation.bench.test.ts',
+  'causalProfilerCanvasDiagnostic.bench.test.ts',
+  'packages/renderer/src/render-core/trace/canvasTraceDiagnosticHarness.ts',
+  'Continuous profile recording',
+  'continuous profile',
+  'continuous recording unavailable in this host',
+  'persistence degraded — retrying the last unacknowledged batch',
+  'packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts',
+  'apps/native/src/host/tauriRenderCoreHost.ts',
+  'apps/native/src/host/render-core/NativeInvokeQueue.ts',
+  'packages/render-core/src/native_api/frame_commit.rs',
+  'packages/render-core/src/native_api/loop.rs',
+  'packages/render-core/src/trace/recorder.rs',
+  'packages/render-core/src/trace/sink.rs',
+  'apps/native/src-tauri/src/native_profile_trace.rs',
+  'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
 ] as const;
 const expectedProductFlowMarkers = [
   'Canvas work',
@@ -159,16 +184,20 @@ describe('production bundle targets', () => {
     });
   });
 
-  it.each(expectedForbiddenMarkers)(
-    'rejects the emitted development-only marker %s',
-    async (marker) => {
+  it.each(
+    expectedForbiddenMarkers.flatMap((marker) =>
+      ['js', 'mjs', 'cjs'].map((extension) => [marker, extension] as const),
+    ),
+  )(
+    'rejects the emitted development-only marker %s case-insensitively from .%s',
+    async (marker, extension) => {
       expect(boundary?.assertEmittedJavaScriptClean).toBeTypeOf('function');
       if (!boundary) return;
 
       await withTempDirectory(async (directory) => {
         await writeFile(
-          join(directory, 'chunk.mjs'),
-          `export const fixture = ${JSON.stringify(marker)};`,
+          join(directory, `chunk.${extension}`),
+          `export const fixture = ${JSON.stringify(marker.toUpperCase())};`,
         );
 
         await expect(
