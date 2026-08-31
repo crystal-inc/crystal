@@ -69,18 +69,22 @@ describe('page tab visual states', () => {
     // stylesheet's business and changes without this test.
     const active = screen.getByRole('tab', { name: 'Page 1' });
     const inactive = screen.getByRole('tab', { name: 'Page 2' });
+    const strip = screen.getByRole('tablist', { name: 'Pages' });
     const activeWrapper = active.parentElement;
     expect(active.dataset.connected).toBe('true');
     expect(inactive.dataset.connected).toBe('false');
+    expect(strip.classList.contains('items-center')).toBe(true);
+    expect(strip.classList.contains('pt-[6px]')).toBe(true);
+    expect(strip.classList.contains('pb-[7px]')).toBe(true);
+    expect(active.classList.contains('h-[37px]')).toBe(true);
+    expect(inactive.classList.contains('h-[30px]')).toBe(true);
+    expect(active.classList.contains('self-start')).toBe(true);
+    expect(active.classList.contains('pb-[7px]')).toBe(true);
+    expect(active.classList.contains('pb-px')).toBe(false);
     expect(
       activeWrapper?.style.getPropertyValue('--page-tab-connected-bg'),
     ).toBe('#f7f7f7');
-    expect(
-      Array.from(
-        activeWrapper?.querySelectorAll('[data-page-tab-shoulder]') ?? [],
-        (shoulder) => shoulder.getAttribute('data-page-tab-shoulder'),
-      ),
-    ).toEqual(['left', 'right']);
+    expect(activeWrapper?.querySelector('[data-page-tab-shoulder]')).toBeNull();
     expect(
       activeWrapper?.querySelector('[data-native-toolbar-glass="tabBlur"]'),
     ).toBeNull();

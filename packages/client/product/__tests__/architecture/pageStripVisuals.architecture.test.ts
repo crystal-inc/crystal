@@ -47,50 +47,10 @@ function tokenValue(block: Block, property: string): string {
     .trim();
 }
 
-function ruleDeclarations(selector: string): Map<string, string> {
-  const stylesheet = parse(styles, { context: 'stylesheet' });
-  if (stylesheet.type !== 'StyleSheet') {
-    throw new Error(`Expected a stylesheet, received ${stylesheet.type}`);
-  }
-  const rule = (stylesheet as StyleSheet).children
-    .toArray()
-    .find(
-      (node) =>
-        node.type === 'Rule' && generate(node.prelude).trim() === selector,
-    );
-  if (!rule || rule.type !== 'Rule') {
-    throw new Error(`Missing ${selector} rule in index.css`);
-  }
-  return new Map(
-    rule.block.children
-      .toArray()
-      .flatMap((node) =>
-        node.type === 'Declaration'
-          ? [
-              [
-                node.property,
-                generate(node.value).replace(/\s+/g, ' ').trim(),
-              ] as const,
-            ]
-          : [],
-      ),
-  );
-}
-
 const neutralMix = (percentage: number) =>
   `color-mix(in srgb, var(--foreground) ${percentage}%, transparent)`;
 
 describe('page-strip visual tokens', () => {
-  it('fades connected-tab shoulders into the work surface', () => {
-    const shoulder = ruleDeclarations('.page-tab-shoulder-surface');
-    expect(shoulder.get('mask-image')).toBe(
-      'linear-gradient(to top,transparent,#000)',
-    );
-    expect(shoulder.get('-webkit-mask-image')).toBe(
-      'linear-gradient(to top,transparent,#000)',
-    );
-  });
-
   it('reuses the SegmentedControl track and active-segment surfaces in both themes', () => {
     for (const tokenTheme of [scopeBlock(':root'), scopeBlock('.dark')]) {
       expect(tokenValue(tokenTheme, '--page-group-bg')).toBe(

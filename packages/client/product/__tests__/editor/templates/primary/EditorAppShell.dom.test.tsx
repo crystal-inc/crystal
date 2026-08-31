@@ -235,6 +235,7 @@ describe('primary editor AppShell composition', () => {
       name: 'Workspace actions',
     });
 
+    expect(pagesTitlebar.style.height).toBe('42px');
     // The bar no longer paints itself: `TitlebarSurface` does, because it is
     // the only thing that knows where to stop for the active tab.
     expect(pagesTitlebar.style.backgroundColor).toBe('transparent');
@@ -365,7 +366,7 @@ describe('primary editor AppShell composition', () => {
     expect(column?.classList.contains('[&>*]:pointer-events-auto')).toBe(true);
   });
 
-  it('left-aligns the pages clear of the workspace and uses the 12px trailing-edge rhythm', () => {
+  it('clears the page strip from the workspace name past the tab shoulder', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const play = screen.getByRole('button', { name: 'Play preview' });
@@ -374,15 +375,22 @@ describe('primary editor AppShell composition', () => {
     const pagesViewport = pagesRail?.firstElementChild;
 
     expect(pagesRail?.classList.contains('absolute')).toBe(false);
+    // 24px: the active first tab flares a 12px shoulder into this gap, so
+    // half of it is eaten by the flare. At the old 6px the shoulder touched
+    // the name's zone and the white run of bar around "‹ name" read as a
+    // raised tab of its own, demoting the real active tab — a cutout to the
+    // DARKER canvas — to looking inactive beside it.
     expect(pagesRail?.classList.contains('ml-6')).toBe(true);
+    expect(pagesRail?.classList.contains('ml-1.5')).toBe(false);
     expect(pagesRail?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
     expect(trailing?.classList.contains('mr-3')).toBe(true);
+    expect(trailing?.classList.contains('pt-[6px]')).toBe(false);
     expect((trailing as HTMLElement | null)?.style.width).toBe('264px');
   });
 
-  it('returns a failed workspace load to the Agent dashboard', async () => {
+  it('returns a failed workspace load to the dashboard', async () => {
     const user = userEvent.setup();
     bootstrap.current = { state: 'error', error: 'Unavailable' };
     render(<PrimaryLayout workspaceId='workspace-1' />);
@@ -391,7 +399,7 @@ describe('primary editor AppShell composition', () => {
       screen.getByRole('button', { name: 'Back to workspaces' }),
     );
 
-    expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'agent' });
+    expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'dashboard' });
   });
 
   it('routes workspace panel actions through the shared shell controller', async () => {
@@ -405,6 +413,15 @@ describe('primary editor AppShell composition', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+  });
+
+  it('starts a fresh project closed despite a legacy open-workspace preference', () => {
+    localStorage.setItem('editor:panel:workSpace:collapsed', 'false');
+
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
   });
 
   it('keeps the canvas outside shell Main while shell controls remain interactive', async () => {
@@ -618,6 +635,9 @@ describe('primary editor AppShell composition', () => {
     const resizeHandle = within(inspector).getByRole('separator', {
       name: 'Resize panel',
     });
+    // The handle belongs directly to the unclipped overlay, so its invisible
+    // proximity target can straddle the surface edge toward the canvas.
+    expect(resizeHandle.parentElement).toBe(inspector);
 
     fireEvent.pointerDown(resizeHandle, { clientX: 300, pointerId: 1 });
     fireEvent.pointerMove(resizeHandle, { clientX: 240, pointerId: 1 });
@@ -637,7 +657,7 @@ describe('primary editor AppShell composition', () => {
     ).toBe('324');
   });
 
-  it('persists editor collapse controls only through editor storage keys', async () => {
+  it('persists inspector visibility without persisting workspace visibility', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -645,9 +665,7 @@ describe('primary editor AppShell composition', () => {
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
 
-    expect(
-      localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.workSpaceCollapsed}`),
-    ).toBe('true');
+    expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBeNull();
     expect(
       localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.inspectorCollapsed}`),
     ).toBe('true');

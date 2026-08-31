@@ -188,7 +188,7 @@ export function TopBarPages() {
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) clear();
       }}
-      className='pointer-events-auto -mb-px flex h-[calc(100%+1px)] min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden'
+      className='pointer-events-auto -mb-px flex h-[calc(100%+1px)] min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden pb-[7px] pt-[6px]'
     >
       <DragProvider
         getDragGroup={getDragGroup}
@@ -272,8 +272,9 @@ export function TopBarPages() {
         aria-label='Add page'
         title='Add page'
         onClick={() => {
-          void addPage()
-            .catch((error) => console.error('Add page failed:', error));
+          void addPage().catch((error) =>
+            console.error('Add page failed:', error),
+          );
         }}
         className={cn(
           TOP_BAR_ICON_BUTTON_BASE_CLASS_NAME,
