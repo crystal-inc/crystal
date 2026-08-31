@@ -76,6 +76,13 @@ interface DropLineProps {
   indent?: number;
 }
 
+/**
+ * The drop indicator. Drawn in `--foreground` rather than `--primary`: a list
+ * row is already tinted by selection and hover, and the accent blue read as one
+ * more state among those instead of as the line the pointer is placing. The
+ * foreground token inverts with the theme, so it stays the highest-contrast
+ * mark on the panel in both.
+ */
 function DropLine({ position, indent }: DropLineProps) {
   const indented = indent !== undefined;
   return (
@@ -87,8 +94,8 @@ function DropLine({ position, indent }: DropLineProps) {
       )}
       style={indented ? { marginLeft: indent, marginRight: 8 } : undefined}
     >
-      <div className="absolute inset-0 bg-primary rounded-full" />
-      <div className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full border-2 border-primary bg-transparent" />
+      <div className="absolute inset-0 bg-foreground rounded-full" />
+      <div className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full border-2 border-foreground bg-transparent" />
     </div>
   );
 }

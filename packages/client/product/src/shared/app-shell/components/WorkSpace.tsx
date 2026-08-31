@@ -76,7 +76,7 @@ export function AppShellWorkSpace({
   return (
     <section
       aria-label={ariaLabel}
-      className='app-shell-panel-enter relative min-h-0 shrink-0 overflow-hidden pointer-events-auto'
+      className='app-shell-panel-enter relative min-h-0 shrink-0 overflow-visible pointer-events-auto'
       // No background of its own: the framed variant's gutter must show the
       // shell through it, while the flush surface paints the whole slot. A
       // framed gutter comes OUT of the panel's width rather than being added to
@@ -84,26 +84,34 @@ export function AppShellWorkSpace({
       // the space does.
       style={enterStyle}
     >
+      {/* The animated slot stays overflow-visible so the resize target can
+       * straddle its canvas edge. This inner layer alone clips the fixed-width
+       * surface while the slot reveals it from zero. */}
       <div
-        className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
-        style={{ ...surfaceBounds, width: surfaceWidth }}
+        data-app-shell-work-space-clip=''
+        className='absolute inset-0 overflow-hidden'
       >
-        {children}
-      </div>
-      {variant === 'framed' ? (
         <div
-          aria-hidden='true'
-          data-app-shell-work-space-border=''
-          className='pointer-events-none absolute'
-          style={{
-            ...WORK_SPACE_SURFACE_BOUNDS,
-            width: surfaceWidth,
-            border: '1px solid var(--panel-border)',
-            zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
-          }}
-        />
-      ) : null}
-      <Panel.ResizeHandle />
+          className='absolute flex min-h-0 min-w-0 flex-col overflow-hidden bg-app-surface'
+          style={{ ...surfaceBounds, width: surfaceWidth }}
+        >
+          {children}
+        </div>
+        {variant === 'framed' ? (
+          <div
+            aria-hidden='true'
+            data-app-shell-work-space-border=''
+            className='pointer-events-none absolute'
+            style={{
+              ...WORK_SPACE_SURFACE_BOUNDS,
+              width: surfaceWidth,
+              border: '1px solid var(--panel-border)',
+              zIndex: APP_SHELL_FOREGROUND_Z_INDEX,
+            }}
+          />
+        ) : null}
+      </div>
+      <Panel.ResizeHandle indicatorOffset={WORK_SURFACE_GUTTER} />
     </section>
   );
 }

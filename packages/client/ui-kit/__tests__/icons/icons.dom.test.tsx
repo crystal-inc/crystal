@@ -2,6 +2,7 @@ import { createRef } from 'react';
 import { cleanup, render } from '@testing-library/react';
 import {
   FrameAltEmpty,
+  HomeSimpleDoor,
   Message,
   NavArrowLeft,
   Palette,
@@ -63,6 +64,7 @@ const VENDOR_ICON_EXPORTS = [
   'GripVertical',
   'Group',
   'Hand',
+  'Home',
   'ImageIcon',
   'LayoutGrid',
   'Link',
@@ -121,6 +123,7 @@ const REQUESTED_ICON_MAPPINGS = [
   ['ChevronLeft', icons.ChevronLeft, NavArrowLeft],
   ['PanelLeftClose', icons.PanelLeftClose, SidebarCollapse],
   ['PanelLeftOpen', icons.PanelLeftOpen, SidebarExpand],
+  ['Home', icons.Home, HomeSimpleDoor],
 ] as const;
 
 afterEach(() => cleanup());

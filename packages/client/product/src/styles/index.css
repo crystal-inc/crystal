@@ -130,6 +130,35 @@
   body {
     overscroll-behavior: none;
   }
+
+  /* A design tool is pointed at, not read. Every surface here is a target for a
+     drag — a layer row, a panel label, a toolbar, the canvas itself — and a
+     drag that begins a millimetre off its handle would otherwise sweep a blue
+     selection across the panel instead of moving the thing under the cursor.
+     Selection is therefore off by default and restored only where the user is
+     meant to type.
+
+     The exception list is the one `isTypingInInput` recognises in
+     `shared/utils/keyboard.ts` (INPUT / TEXTAREA / SELECT plus a live
+     contenteditable, which is what the canvas ProseMirror editor mounts), so
+     the two statements of "this is a text-entry surface" cannot drift apart.
+     `contenteditable="false"` is deliberately NOT restored — it is markup that
+     turns editing OFF.
+
+     In `@layer base`, so a region holding prose someone would reasonably copy
+     can opt back in with Tailwind's `select-text` utility. */
+  body {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  select,
+  [contenteditable]:not([contenteditable='false']) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
 }
 
 @keyframes app-shell-panel-enter {
@@ -160,6 +189,31 @@
 @media (prefers-reduced-motion: reduce) {
   .app-shell-panel-enter,
   .agent-context-bar-enter {
+    animation: none;
+  }
+}
+
+@keyframes ai-flow-cursor-idle {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-0.7deg);
+  }
+  46% {
+    transform: translate3d(0, -1px, 0) rotate(0.9deg);
+  }
+  72% {
+    transform: translate3d(0, -0.25px, 0) rotate(0.15deg);
+  }
+}
+
+.ai-flow-cursor-idle {
+  animation: ai-flow-cursor-idle 2.6s ease-in-out infinite;
+  transform-origin: 3px 3px;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-flow-cursor-idle {
     animation: none;
   }
 }
@@ -321,17 +375,9 @@
   --constraint-idle: #171e3c;
 
   /* Scrollbar (light) */
-  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
-  --scrollbar-thumb-hover: color-mix(
-    in srgb,
-    var(--foreground) 32%,
-    transparent
-  );
-  --scrollbar-thumb-active: color-mix(
-    in srgb,
-    var(--foreground) 45%,
-    transparent
-  );
+  --scrollbar-thumb: var(--panel-input-bg);
+  --scrollbar-thumb-hover: var(--panel-input-bg);
+  --scrollbar-thumb-active: var(--panel-input-bg);
 
   /* Primary active */
   --primary-gradient: linear-gradient(
@@ -363,12 +409,6 @@
   box-shadow: var(--primary-shadow);
 }
 
-/* Blend the connected tab's concave shoulders into the work surface. */
-.page-tab-shoulder-surface {
-  mask-image: linear-gradient(to top, transparent, #000);
-  -webkit-mask-image: linear-gradient(to top, transparent, #000);
-}
-
 /*
  * Constraints pin — a transparent hit target laid over each arm (and the centre)
  * of the constraints glyph. The glyph beneath shows state; this only captures
@@ -388,17 +428,17 @@
 
 /*
  * Themed thin scrollbar — used by ScrollArea. Track is transparent; thumb
- * picks up `--foreground` at three opacities (idle / hover / active). Lives
- * here rather than inline on the component so the consumer's theme drives
- * the color, and so the @repo/ui-kit ScrollArea source stays short.
+ * uses the same `--panel-input-bg` surface as property inputs in every state.
+ * Lives here rather than inline on the component so the consumer's theme
+ * drives the color, and so the @repo/ui-kit ScrollArea source stays short.
  */
 .scrollbar-themed {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 .scrollbar-themed::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 4px;
+  height: 4px;
 }
 .scrollbar-themed::-webkit-scrollbar-track,
 .scrollbar-themed::-webkit-scrollbar-corner {
@@ -527,18 +567,10 @@
      visible on the dark panel; the same arm/cap/dot color-mix ratios apply. */
   --constraint-idle: #d3dbf5;
 
-  /* Scrollbar (dark) — same color-mix recipe, picks up dark --foreground. */
-  --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
-  --scrollbar-thumb-hover: color-mix(
-    in srgb,
-    var(--foreground) 32%,
-    transparent
-  );
-  --scrollbar-thumb-active: color-mix(
-    in srgb,
-    var(--foreground) 45%,
-    transparent
-  );
+  /* Scrollbar (dark) — the dark-theme property-input surface. */
+  --scrollbar-thumb: var(--panel-input-bg);
+  --scrollbar-thumb-hover: var(--panel-input-bg);
+  --scrollbar-thumb-active: var(--panel-input-bg);
 
   /* Primary button glass */
   --primary-gradient: linear-gradient(

@@ -57,9 +57,9 @@ describe('ContourShadowLayers', () => {
     expect(rect?.style.top).toBe('-4px');
     expect(rect?.style.bottom).toBe('2px');
     expect(leftBand?.style.top).toBe('-4px');
-    expect(leftBand?.style.transform).toBe('translateX(40px) scaleX(170)');
+    expect(leftBand?.style.transform).toBe('translateX(40px) scaleX(146)');
     expect(rightBand?.style.top).toBe('-4px');
-    expect(rightBand?.style.transform).toBe('translateX(348px) scaleX(512)');
+    expect(rightBand?.style.transform).toBe('translateX(372px) scaleX(488)');
     expect(tab?.style.width).toBe('186px');
     expect(tab?.style.transform).toBe('translateX(186px)');
     expect(tab?.style.borderImageSource).toBe('');
