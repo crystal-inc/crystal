@@ -4,7 +4,7 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
 function cursorScale(phase: string): number {
-  return phase === 'pressed' || phase === 'dragging' ? 0.92 : 1;
+  return phase === 'pressed' || phase === 'dragging' ? 0.94 : 1;
 }
 
 /** Pointer-transparent task cursors projected over the renderer surface. */
@@ -33,7 +33,7 @@ export function AiFlowCursorOverlay() {
         height: clip.height,
       }}
     >
-      {presences.map((presence) => {
+      {presences.map((presence, index) => {
         const cursor = presence.cursor;
         if (presence.status !== 'working' || !cursor?.visible) return null;
         const x = cursor.point.x * viewportScale + viewportX - clip.x;
@@ -45,22 +45,46 @@ export function AiFlowCursorOverlay() {
             data-ai-flow-cursor-phase={cursor.phase}
             className='pointer-events-none absolute left-0 top-0'
             style={{
-              transform: `translate3d(${x}px, ${y}px, 0) scale(${cursorScale(cursor.phase)})`,
-              transformOrigin: '2px 2px',
+              transform: `translate3d(${x}px, ${y}px, 0)`,
               willChange: 'transform',
             }}
           >
-            <AiFlowCursorGlyph
-              color={presence.color}
-              size={20}
-              className='block drop-shadow-sm'
-            />
-            <span
-              className='absolute left-3 top-3 whitespace-nowrap rounded-sm px-1.5 py-0.5 text-[10px] font-medium leading-none text-white shadow-sm'
-              style={{ backgroundColor: presence.color }}
+            <div
+              data-ai-flow-cursor-tilt
+              style={{
+                transform: `rotate(${cursor.tilt ?? 0}deg) translateY(-1px)`,
+                transformOrigin: '3px 3px',
+                willChange: 'transform',
+              }}
             >
-              {presence.label}
-            </span>
+              <div
+                data-ai-flow-cursor-idle
+                className={`${cursor.phase === 'released' ? 'ai-flow-cursor-idle' : ''} motion-reduce:animate-none`}
+                style={{ animationDelay: `${index * -380}ms` }}
+              >
+                <div
+                  data-ai-flow-cursor-press
+                  className='transition-transform duration-100 ease-out motion-reduce:transition-none'
+                  style={{
+                    transform: `scale(${cursorScale(cursor.phase)})`,
+                    transformOrigin: '3px 3px',
+                  }}
+                >
+                  <div className='relative h-6 w-6 drop-shadow-sm'>
+                    <AiFlowCursorGlyph
+                      size={24}
+                      strokeWidth={4.5}
+                      className='absolute inset-0 block text-white dark:text-[#111318]'
+                    />
+                    <AiFlowCursorGlyph
+                      size={24}
+                      strokeWidth={1.5}
+                      className='absolute inset-0 block text-[#111318] dark:text-white'
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         );
       })}

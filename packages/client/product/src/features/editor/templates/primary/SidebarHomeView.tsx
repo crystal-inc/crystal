@@ -7,6 +7,10 @@ import {
   useCanvasTokensRequested,
   useSceneRootIds,
 } from '@/features/editor/core/hooks';
+import {
+  EDITOR_STORAGE_KEYS,
+  editorPanelPersistence,
+} from '@/features/editor/core/storage/editorStorage';
 import { Layers } from '@/features/editor/ui/layers';
 import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
 import {
@@ -16,13 +20,12 @@ import {
   PROPERTIES_PANEL_DEFAULT_WIDTH,
   RIGHT_PANEL_MODULE_RADIUS,
   WORK_SURFACE_GUTTER,
+  useAppShellLeftPanelController,
 } from '@/shared/app-shell';
 import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
 import { useAiFlowDemoPresence } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
-import { AiFlowCursorGlyph } from '@/features/editor/ai-chat/AiFlowCursorGlyph';
-import type { AiFlowSubagentPresence } from '@/features/editor/ai-chat/aiFlowDemoRun';
 import { useWorkSpace } from './WorkSpaceContext';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
@@ -261,30 +264,26 @@ const COLUMN_BOTTOM_INSET = 80;
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 
 const ACTION_CONTROL_CLASS =
-  'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
+  'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
 
-function AiFlowTaskCursorStack({
-  presences,
+function AiFlowTaskStatus({
+  running,
 }: Readonly<{
-  presences: readonly AiFlowSubagentPresence[];
+  running: boolean;
 }>) {
-  if (presences.length === 0) return null;
+  if (!running) return null;
 
   return (
     <span
       aria-hidden='true'
-      data-ai-flow-task-cursor-stack
-      className='isolate flex shrink-0 -space-x-[5px]'
+      data-ai-flow-task-status
+      className='ml-auto flex shrink-0 items-center'
     >
-      {presences.map((presence) => (
-        <AiFlowCursorGlyph
-          key={`${presence.taskId}:${presence.subagentId}`}
-          data-ai-flow-task-cursor={presence.subagentId}
-          color={presence.status === 'working' ? presence.color : '#A3A3A3'}
-          size={13}
-          className='relative shrink-0'
-        />
-      ))}
+      <span
+        aria-hidden='true'
+        data-ai-flow-task-loading
+        className='block h-[13px] w-[13px] shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent text-foreground-subtle motion-reduce:animate-none'
+      />
     </span>
   );
 }
@@ -300,14 +299,29 @@ function AiFlowTaskCursorStack({
  */
 export function SidebarHomeView() {
   const workSpace = useWorkSpace();
-  const aiFlowPresence = useAiFlowDemoPresence();
-  const aiFlowPresencesByTask = new Map<
-    string,
-    readonly AiFlowSubagentPresence[]
-  >();
-  for (const presence of aiFlowPresence.presences) {
-    const taskPresences = aiFlowPresencesByTask.get(presence.taskId) ?? [];
-    aiFlowPresencesByTask.set(presence.taskId, [...taskPresences, presence]);
+  const tasksWidth = useAppShellLeftPanelController({
+    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    persistence: editorPanelPersistence({
+      sizeKey: EDITOR_STORAGE_KEYS.sidebarTasksWidth,
+    }),
+  });
+  const layersWidth = useAppShellLeftPanelController({
+    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    persistence: editorPanelPersistence({
+      sizeKey: EDITOR_STORAGE_KEYS.sidebarLayersWidth,
+    }),
+  });
+  const tokensWidth = useAppShellLeftPanelController({
+    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    persistence: editorPanelPersistence({
+      sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
+    }),
+  });
+  const { runningTaskIds } = useAiFlowDemoPresence();
+  const aiFlowRunningTaskIds = new Set(runningTaskIds);
+  for (const task of workSpace.tasks) {
+    const run = workSpace.agentRun(task.id).state;
+    if (run.kind === 'running') aiFlowRunningTaskIds.add(task.id);
   }
   const rootLayerIds = useSceneRootIds();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
@@ -364,7 +378,13 @@ export function SidebarHomeView() {
     readonly resizable: boolean;
   }> = [
     ...(hasTasks
-      ? [{ module: 'tasks' as const, floor: MODULE_MIN_HEIGHT, resizable: true }]
+      ? [
+          {
+            module: 'tasks' as const,
+            floor: MODULE_MIN_HEIGHT,
+            resizable: true,
+          },
+        ]
       : []),
     ...(hasLayers
       ? [
@@ -518,7 +538,6 @@ export function SidebarHomeView() {
           // stops here, so that is where "as far down as it goes" is.
           bottom: COLUMN_BOTTOM_INSET,
           gap: CONTROL_ROW_INSET,
-          width: PROPERTIES_PANEL_DEFAULT_WIDTH,
         }}
       >
         <div
@@ -573,12 +592,11 @@ export function SidebarHomeView() {
           // its own edge on the rare column where Tasks is all there is.
           <SidebarModuleRegion
             module={tasksHeight}
+            width={tasksWidth}
+            widthHandleLabel='Resize Tasks width'
+            surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             below={
-              hasLayers
-                ? layersHeight
-                : canvasTokensShown
-                  ? tokensHeight
-                  : null
+              hasLayers ? layersHeight : canvasTokensShown ? tokensHeight : null
             }
             handle={ruleFor('tasks', 'Resize Tasks')}
             shrink={0}
@@ -646,12 +664,10 @@ export function SidebarHomeView() {
                           onClick={() => workSpace.selectTask(task.id)}
                           onDoubleClick={() => setEditingTaskId(task.id)}
                         >
-                          <AiFlowTaskCursorStack
-                            presences={
-                              aiFlowPresencesByTask.get(task.id) ?? []
-                            }
-                          />
                           <span className='truncate'>{task.title}</span>
+                          <AiFlowTaskStatus
+                            running={aiFlowRunningTaskIds.has(task.id)}
+                          />
                         </AppShell.Menu.Button>
                       )}
                     </RenameDuplicateDeleteMenu>
@@ -667,6 +683,9 @@ export function SidebarHomeView() {
           // the last to be asked for height it is not using.
           <SidebarModuleRegion
             module={layersHeight}
+            width={layersWidth}
+            widthHandleLabel='Resize Layers width'
+            surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             below={canvasTokensShown ? tokensHeight : null}
             handle={ruleFor('layers', 'Resize Layers')}
             shrink={1}
@@ -736,6 +755,9 @@ export function SidebarHomeView() {
           // way is what holds the top edge still.
           <SidebarModuleRegion
             module={tokensHeight}
+            width={tokensWidth}
+            widthHandleLabel='Resize Tokens width'
+            surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             handle={ruleFor('tokens', 'Resize Tokens')}
             shrink={100}
             // The same number the rule above was bounded by, not a second

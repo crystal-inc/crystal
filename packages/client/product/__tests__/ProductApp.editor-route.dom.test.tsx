@@ -6,6 +6,7 @@ import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
   createFakeWorkspaceCatalog,
+  fakeProjectId,
   fakeTeamId,
   fakeUserId,
 } from './features/workspace-catalog/_fakeCatalog';
@@ -41,7 +42,7 @@ function summary(name: string): WorkspaceSummary {
   return {
     id: workspaceId as WorkspaceSummary['id'],
     name,
-    location: { kind: 'draft', teamId: fakeTeamId, ownerId: fakeUserId },
+    location: { kind: 'project', teamId: fakeTeamId, projectId: fakeProjectId },
     sortKey: 'a',
     thumbnail: null,
     createdBy: fakeUserId,
@@ -99,57 +100,43 @@ describe('ProductApp editor route composition', () => {
     expect(
       await screen.findByRole('banner', { name: 'Editor titlebar' }),
     ).toBeTruthy();
-    expect(await screen.findByText('Landing page')).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: 'Go to dashboard' }),
+    ).toBeTruthy();
   });
 
-  it('uses the compact titlebar rhythm for the workspace identity', async () => {
+  it('places the square Home control directly after the traffic lights', async () => {
     renderWithCatalog();
 
-    const titlebar = await screen.findByRole('banner', {
-      name: 'Editor titlebar',
+    const home = await screen.findByRole('button', {
+      name: 'Go to dashboard',
     });
-    const name = await screen.findByText('Landing page');
-    const identity = name.parentElement;
-    const cluster = identity?.parentElement;
-    const backButton = screen.getByRole('button', {
-      name: 'Back to dashboard',
-    });
-    const backIcon = backButton.querySelector('svg');
+    const cluster = home.parentElement;
+    const icon = home.querySelector('svg');
 
-    expect(cluster?.style.marginLeft).toBe('112px');
+    expect(cluster?.style.marginLeft).toBe('89px');
+    expect(cluster?.classList.contains('h-full')).toBe(true);
+    expect(cluster?.classList.contains('pt-[6px]')).toBe(false);
+    expect(home.classList.contains('size-[30px]')).toBe(true);
+    expect(home.classList.contains('px-3')).toBe(false);
+    expect(home.classList.contains('min-w-0')).toBe(false);
+    expect(icon?.getAttribute('width')).toBe('16');
+    expect(icon?.getAttribute('height')).toBe('16');
     expect(
-      backButton.compareDocumentPosition(name) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(identity?.classList.contains('gap-1.5')).toBe(true);
-    expect(name.classList.contains('text-label')).toBe(true);
-    expect(backIcon?.getAttribute('width')).toBe('16');
-    expect(backIcon?.getAttribute('height')).toBe('16');
-    expect(backIcon?.getAttribute('stroke-width')).toBe('1.5');
+      screen.queryByRole('button', { name: 'Switch workspace' }),
+    ).toBeNull();
+    expect(screen.queryByText('Landing page')).toBeNull();
   });
 
-  it('renames the open workspace from the editor top bar', async () => {
+  it('returns to the dashboard from the Home control', async () => {
     const user = userEvent.setup();
-    const { catalog } = renderWithCatalog();
+    renderWithCatalog();
 
-    await user.click(await screen.findByText('Landing page'));
-    const field = await screen.findByRole('textbox', {
-      name: 'Workspace name',
-    });
-    expect(field.classList.contains('h-full')).toBe(true);
-    expect(field.classList.contains('text-label')).toBe(true);
-    expect(field.classList.contains('rounded-[8px]')).toBe(true);
-    await user.clear(field);
-    await user.type(field, 'Renamed{Enter}');
-
-    await waitFor(() =>
-      expect(catalog.renameWorkspace).toHaveBeenCalledWith({
-        id: workspaceId,
-        name: 'Renamed',
-        actorId: fakeUserId,
-        at: expect.any(Number),
-      }),
+    await user.click(
+      await screen.findByRole('button', { name: 'Go to dashboard' }),
     );
+
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 
   it('gives the editor route a preview runtime to bake through', async () => {
@@ -166,14 +153,17 @@ describe('ProductApp editor route composition', () => {
       throw new Error('IndexedDB unavailable');
     });
 
-    // The document lives in its own database, so a catalog failure degrades the
-    // name to a labelled, inert one instead of replacing the route.
-    expect(await screen.findByText('Name unavailable')).toBeTruthy();
+    // The Home control does not depend on the catalog, so the route remains
+    // navigable even when workspace metadata cannot be opened.
     expect(
       screen.getByRole('banner', { name: 'Editor titlebar' }),
     ).toBeTruthy();
-    // Nothing offers a rename that could not be honored.
-    expect(screen.queryByRole('button', { name: /rename/i })).toBeNull();
+    expect(
+      await screen.findByRole('button', { name: 'Go to dashboard' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: 'Switch workspace' }),
+    ).toBeNull();
     expect(screen.queryByText('IndexedDB unavailable')).toBeNull();
   });
 });

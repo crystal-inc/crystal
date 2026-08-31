@@ -54,7 +54,10 @@ function Harness({
   );
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  vi.useRealTimers();
+  cleanup();
+});
 
 describe('AiChatInput', () => {
   it('shows a focus ring around the prompt composer', () => {
@@ -65,6 +68,20 @@ describe('AiChatInput', () => {
     expect(prompt.classList.contains('focus-within:ring-primary/30')).toBe(
       true,
     );
+    expect(prompt.style.borderRadius).toBe('12px');
+    expect(
+      screen.getByRole('button', { name: 'Send' }).classList.contains(
+        'rounded-[12px]',
+      ),
+    ).toBe(true);
+  });
+
+  it('uses the shared 14px title size for prompt text and its placeholder', () => {
+    render(<Harness onSubmit={vi.fn()} />);
+
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(input.classList.contains('text-title')).toBe(true);
+    expect(input.classList.contains('text-label')).toBe(false);
   });
 
   it('shows attachment previews and forwards their composer actions', async () => {
@@ -86,14 +103,12 @@ describe('AiChatInput', () => {
     expect(image.src).toBe('asset://hero');
     expect(image.classList.contains('size-[84px]')).toBe(true);
     expect(image.parentElement?.classList.contains('border')).toBe(true);
-    expect(
-      image.parentElement?.classList.contains('border-border/60'),
-    ).toBe(true);
+    expect(image.parentElement?.classList.contains('border-border/60')).toBe(
+      true,
+    );
     expect(screen.getByText('brief.md')).toBeTruthy();
     expect(
-      screen
-        .getByLabelText('Attached files')
-        .classList.contains('h-[84px]'),
+      screen.getByLabelText('Attached files').classList.contains('h-[84px]'),
     ).toBe(true);
     expect(
       screen
@@ -104,7 +119,11 @@ describe('AiChatInput', () => {
     await user.click(screen.getByRole('button', { name: 'Remove hero.png' }));
     expect(onRemoveAttachment).toHaveBeenCalledWith('attachment-image');
 
-    await user.click(screen.getByRole('button', { name: 'Add attachments' }));
+    const addAttachments = screen.getByRole('button', {
+      name: 'Add attachments',
+    });
+    expect(addAttachments.classList.contains('rounded-[12px]')).toBe(true);
+    await user.click(addAttachments);
     expect(onAddAttachments).toHaveBeenCalledOnce();
   });
 
@@ -252,11 +271,18 @@ describe('AiChatInput', () => {
     });
 
     expect(send.disabled).toBe(true);
-    expect(send.classList.contains('disabled:opacity-50')).toBe(true);
-    expect(send.classList.contains('disabled:bg-app-control-hover')).toBe(
-      false,
+    expect(send.classList.contains('disabled:opacity-50')).toBe(false);
+    expect(send.classList.contains('disabled:bg-[var(--panel-input-bg)]')).toBe(
+      true,
     );
-    expect(send.classList.contains('disabled:opacity-100')).toBe(false);
+    expect(send.classList.contains('disabled:text-foreground/35')).toBe(true);
+    expect(send.classList.contains('disabled:opacity-100')).toBe(true);
+    const icon = send.querySelector('svg');
+    expect(icon?.getAttribute('width')).toBe('16');
+    expect(icon?.getAttribute('stroke-width')).toBe('1.5');
+    expect(icon?.querySelector('path')?.getAttribute('d')).toBe(
+      'M9 6L15 12L9 18',
+    );
 
     await user.type(screen.getByRole('textbox', { name: 'Ask AI' }), '   ');
 
@@ -302,14 +328,85 @@ describe('AiChatInput', () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(onStop).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', {
-        name: 'Stop generation',
-      }).disabled,
-    ).toBe(false);
+    const stop = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Stop generation',
+    });
+    expect(stop.disabled).toBe(false);
+    expect(stop.classList.contains('rounded-[12px]')).toBe(true);
+    expect(stop.firstElementChild?.classList.contains('rounded-[2px]')).toBe(
+      true,
+    );
 
-    await user.click(screen.getByRole('button', { name: 'Stop generation' }));
+    await user.click(stop);
     expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it('recalls the previous prompt with ArrowUp only from an empty composer', () => {
+    const onValueChange = vi.fn();
+    const view = render(
+      <AiChatInput
+        id='test-ai-input'
+        value=''
+        previousValue='Previous prompt'
+        onValueChange={onValueChange}
+      />,
+    );
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(onValueChange).toHaveBeenCalledWith('Previous prompt');
+
+    onValueChange.mockClear();
+    view.rerender(
+      <AiChatInput
+        id='test-ai-input'
+        value='Current draft'
+        previousValue='Previous prompt'
+        onValueChange={onValueChange}
+      />,
+    );
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('cancels a running action only after two Escape presses', () => {
+    vi.useFakeTimers();
+    const onStop = vi.fn();
+    render(
+      <AiChatInput
+        id='test-ai-input'
+        value=''
+        onValueChange={vi.fn()}
+        action='stop'
+        onStop={onStop}
+        cancelOnDoubleEscape
+      />,
+    );
+    const input = screen.getByRole('textbox', { name: 'Ask AI' });
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onStop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(400);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it('places a leading control immediately before the primary action', () => {
+    render(
+      <AiChatInput
+        id='test-ai-input'
+        value=''
+        onValueChange={vi.fn()}
+        actionLeading={<span data-testid='leading-control'>Model</span>}
+      />,
+    );
+    const actions = screen.getByRole('group', { name: 'Composer actions' });
+    const leading = screen.getByTestId('leading-control');
+    const send = screen.getByRole('button', { name: 'Send' });
+
+    expect(Array.from(actions.children)).toEqual([leading, send]);
+    expect(actions.classList.contains('right-3')).toBe(true);
+    expect(actions.classList.contains('gap-3')).toBe(true);
   });
 
   it('disables both accessible submission controls and refuses programmatic submission', () => {

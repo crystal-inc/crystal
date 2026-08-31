@@ -4,7 +4,6 @@ import {
   Panel,
   type PanelContextValue,
 } from '@/shared/panel';
-import { CONTROL_ROW_INSET } from '@/shared/app-shell';
 import type {
   SidebarModuleDragRange,
   SidebarModuleHeight,
@@ -13,35 +12,14 @@ import type {
 /**
  * Where a module's grip sits.
  *
- * `gap` puts it in the column's own gap, BELOW the card — the rule between two
- * cards, which is what a reader reaches for to change how the space above and
- * below it is divided. The RULE goes at the gap's exact centre and the hit
- * strip is centred on the rule, so what the reader grabs is where they see it.
+ * `gap` means the gesture also resizes the card below by the inverse amount.
+ * The control still belongs to this card and stays on its bottom border: the
+ * two cards are separate surfaces, not two halves of a shared container.
  *
  * `edge` puts it ON the card's bottom edge, for the LAST module in the column,
- * where the gap below is not a gap between two things but the empty rest of the
- * canvas. A grip floating out there would belong to nothing, so here the rule
- * IS the edge and the strip sits just inside it.
+ * where there is no lower card to resize in the opposite direction.
  */
 export type SidebarModuleHandlePlacement = 'gap' | 'edge';
-
-/**
- * Where a `gap` grip's hit strip starts, measured up from the card's bottom
- * edge — i.e. how far the strip's own bottom hangs below that edge.
- *
- * The rule belongs at the gap's centre, the strip belongs centred on the rule,
- * and the strip's rule is drawn across its middle (`linePlacement: 'center'`).
- * So the strip's centre and the gap's centre are the same point, and its bottom
- * is half a strip past it.
- *
- * With a 6px gap and a 6px strip these come out equal and the strip fills the
- * gap exactly, touching both cards and covering neither. A gap NARROWER than
- * the strip leaves it overlapping each card by half the difference, which is
- * the right trade: a rule that overlaps a card is wrong, a few pixels of
- * grabbable area over one is not.
- */
-const GAP_HANDLE_DROP =
-  CONTROL_ROW_INSET / 2 + PANEL_RESIZE_HANDLE_THICKNESS / 2;
 
 export interface SidebarModuleHandle {
   placement: SidebarModuleHandlePlacement;
@@ -55,6 +33,12 @@ export interface SidebarModuleHandle {
 
 interface SidebarModuleRegionProps {
   module: SidebarModuleHeight;
+  /** Independent horizontal controller for this card, never for the stack. */
+  width: PanelContextValue;
+  /** Accessible name of this card's own right-edge width control. */
+  widthHandleLabel: string;
+  /** The card radius the hover affordance follows around either corner. */
+  surfaceRadius: number;
   /** The next visible module, when this region's rule sits between two cards. */
   below?: SidebarModuleHeight | null;
   children: ReactNode;
@@ -124,6 +108,9 @@ interface SidebarModuleRegionProps {
  */
 export function SidebarModuleRegion({
   module,
+  width,
+  widthHandleLabel,
+  surfaceRadius,
   below = null,
   children,
   handle,
@@ -139,6 +126,7 @@ export function SidebarModuleRegion({
         elementRef={module.regionRef}
         style={{
           height: undefined,
+          width: width.state.size,
           flexShrink: shrink,
           // Three states, and the middle one is the whole of the fix: squeeze
           // freely (Layers), claim a stated floor while pinned (Tokens), or
@@ -147,14 +135,18 @@ export function SidebarModuleRegion({
           minHeight: shrinkPastContent ? 0 : pinned ? pinnedClaim : undefined,
         }}
       >
-        {children}
+        <Panel.Provider {...width}>
+          {children}
+          <Panel.ResizeHandle
+            label={widthHandleLabel}
+            surfaceRadius={surfaceRadius}
+          />
+        </Panel.Provider>
 
         {handle === null ? null : (
-          /* The grip's own strip, so the handle inside it can be positioned
-           * OUTSIDE the region — a `gap` grip sits in the space between two
-           * cards, which the handle's own `bottom-0` could never reach on its
-           * own. An absolutely positioned box is a containing block, so the
-           * handle anchors here rather than to the region.
+          /* The grip's own strip is a containing block, so the handle anchors
+           * to this card's bottom border rather than to another positioned
+           * ancestor. Its proximity target straddles that border invisibly.
            *
            * The column ignores the pointer and hands it back per card, so a
            * grip that did not take it back would not be grabbable. */
@@ -172,6 +164,7 @@ export function SidebarModuleRegion({
               above={module}
               below={below}
               handle={handle}
+              surfaceRadius={surfaceRadius}
             />
           </div>
         )}
@@ -198,20 +191,19 @@ function SidebarModuleResizeHandle({
   above,
   below,
   handle,
+  surfaceRadius,
 }: {
   above: SidebarModuleHeight;
   below: SidebarModuleHeight | null;
   handle: SidebarModuleHandle;
+  surfaceRadius: number;
 }) {
   const gesture = useRef<PairedResizeGesture | null>(null);
   const paired =
     handle.placement === 'gap' && below !== null && below.resizable;
 
   const resizeHandle = (
-    <Panel.ResizeHandle
-      label={handle.label}
-      linePlacement={handle.placement === 'gap' ? 'center' : 'edge'}
-    />
+    <Panel.ResizeHandle label={handle.label} surfaceRadius={surfaceRadius} />
   );
 
   if (!paired || below === null) return resizeHandle;
@@ -311,18 +303,15 @@ function pairedRange(
 /**
  * Where the grip's strip is pinned within the region.
  *
- * A `gap` grip hangs below the region's bottom edge, far enough for its rule to
- * land at the centre of the gap. An `edge` grip sits at the bottom of what the
- * reader can SEE — which is the region's own bottom edge, except where a pinned
- * module paints past it: then the region has been squeezed by the column and
- * the card runs on to the pinned height, so the grip is measured from the top
- * instead. The two agree wherever the region was not squeezed.
+ * Both placements stay on the bottom border of the card they resize. For a
+ * pinned last module that paints past the height claimed by its region, that
+ * visible border is measured from the top; everywhere else it is the region's
+ * own bottom edge.
  */
 function handleOffset(
   placement: SidebarModuleHandlePlacement,
   height: number | null,
 ): { top: number } | { bottom: number } {
-  if (placement === 'gap') return { bottom: -GAP_HANDLE_DROP };
-  if (height === null) return { bottom: 0 };
+  if (placement === 'gap' || height === null) return { bottom: 0 };
   return { top: height - PANEL_RESIZE_HANDLE_THICKNESS };
 }

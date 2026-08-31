@@ -7,6 +7,7 @@ import {
   type AiFlowDemoMessage,
   type AiFlowSubagentDescriptor,
 } from '@/features/editor/ai-chat/aiFlowDemoRun';
+import type { AiChatTimingActivity } from '@/features/ai-agent/domain/aiTask';
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
@@ -22,13 +23,184 @@ describe('createAiFlowDemoRun', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it('posts the working timer after accepting the prompt and before canvas setup', () => {
+    const order: string[] = [];
+    const run = createAiFlowDemoRun({
+      createCanvasSession: ({ subagent }) => {
+        order.push(`setup:${subagent.id}`);
+        return {
+          play: () => new Promise<void>(() => undefined),
+          dispose: () => undefined,
+        };
+      },
+      postMessage: (_taskId, message) => {
+        order.push(
+          message.activity?.kind === 'run-timing'
+            ? `timing:${message.activity.status}:${message.activity.elapsedSeconds}`
+            : 'message',
+        );
+      },
+      updateAgentActivity: () => undefined,
+      updateTimingActivity: () => undefined,
+    });
+
+    run.start('task-1', () => order.push('prompt'));
+
+    expect(order.slice(0, 3)).toEqual([
+      'prompt',
+      'timing:working:0',
+      'setup:layout',
+    ]);
+  });
+
+  it('publishes changed elapsed seconds on each timer tick', async () => {
+    const updates: AiChatTimingActivity[] = [];
+    const run = createAiFlowDemoRun({
+      createCanvasSession: () => ({
+        play: () => new Promise<void>(() => undefined),
+        dispose: () => undefined,
+      }),
+      postMessage: () => undefined,
+      updateAgentActivity: () => undefined,
+      updateTimingActivity: (_taskId, _messageId, activity) =>
+        updates.push(activity),
+    });
+
+    run.start('task-1');
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(updates).toEqual([
+      { kind: 'run-timing', status: 'working', elapsedSeconds: 1 },
+      { kind: 'run-timing', status: 'working', elapsedSeconds: 2 },
+      { kind: 'run-timing', status: 'working', elapsedSeconds: 3 },
+    ]);
+  });
+
+  it('completes the timer at the exact elapsed second and freezes it', async () => {
+    const updates: AiChatTimingActivity[] = [];
+    const run = createAiFlowDemoRun({
+      createCanvasSession: () => ({
+        play: async () => undefined,
+        dispose: () => undefined,
+      }),
+      postMessage: () => undefined,
+      updateAgentActivity: () => undefined,
+      updateTimingActivity: (_taskId, _messageId, activity) =>
+        updates.push(activity),
+    });
+
+    run.start('task-1');
+    await vi.advanceTimersByTimeAsync(4_800);
+    expect(updates.at(-1)).toEqual({
+      kind: 'run-timing',
+      status: 'completed',
+      elapsedSeconds: 4,
+    });
+
+    const frozenUpdateCount = updates.length;
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(updates).toHaveLength(frozenUpdateCount);
+  });
+
+  it('stops the timer before publishing cancellation copy', () => {
+    const events: string[] = [];
+    const run = createAiFlowDemoRun({
+      createCanvasSession: () => ({
+        play: () => new Promise<void>(() => undefined),
+        dispose: () => undefined,
+      }),
+      postMessage: (_taskId, message) => events.push(message.content),
+      updateAgentActivity: () => undefined,
+      updateTimingActivity: (_taskId, _messageId, activity) =>
+        events.push(`${activity.status}:${activity.elapsedSeconds}`),
+    });
+
+    run.start('task-1');
+    run.cancel('task-1');
+
+    expect(events.slice(-2)).toEqual([
+      'stopped:0',
+      'Stopped. Changes already added to the canvas were kept.',
+    ]);
+  });
+
+  it('keeps timer message ids and updates scoped to their task', async () => {
+    const timingMessages: Array<{ taskId: string; messageId: string }> = [];
+    const updates: Array<{
+      taskId: string;
+      messageId: string;
+      activity: AiChatTimingActivity;
+    }> = [];
+    const run = createAiFlowDemoRun({
+      createCanvasSession: () => ({
+        play: () => new Promise<void>(() => undefined),
+        dispose: () => undefined,
+      }),
+      postMessage: (taskId, message) => {
+        if (message.activity?.kind === 'run-timing')
+          timingMessages.push({ taskId, messageId: message.id });
+      },
+      updateAgentActivity: () => undefined,
+      updateTimingActivity: (taskId, messageId, activity) =>
+        updates.push({ taskId, messageId, activity }),
+    });
+
+    run.start('task-1');
+    run.start('task-2');
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(new Set(timingMessages.map(({ messageId }) => messageId)).size).toBe(
+      2,
+    );
+    expect(updates).toEqual(
+      timingMessages.map(({ taskId, messageId }) => ({
+        taskId,
+        messageId,
+        activity: {
+          kind: 'run-timing',
+          status: 'working',
+          elapsedSeconds: 1,
+        },
+      })),
+    );
+  });
+
+  it('clears timers silently when disposed', async () => {
+    const updates: AiChatTimingActivity[] = [];
+    const run = createAiFlowDemoRun({
+      createCanvasSession: () => ({
+        play: () => new Promise<void>(() => undefined),
+        dispose: () => undefined,
+      }),
+      postMessage: () => undefined,
+      updateAgentActivity: () => undefined,
+      updateTimingActivity: (_taskId, _messageId, activity) =>
+        updates.push(activity),
+    });
+
+    run.start('task-1');
+    await vi.advanceTimersByTimeAsync(1_000);
+    run.dispose();
+    const disposedUpdateCount = updates.length;
+    await vi.advanceTimersByTimeAsync(3_000);
+
+    expect(updates).toHaveLength(disposedUpdateCount);
+    expect(updates.at(-1)).toEqual({
+      kind: 'run-timing',
+      status: 'working',
+      elapsedSeconds: 1,
+    });
+  });
+
   it('starts one independent working presence and canvas session per subagent', async () => {
     const descriptors: AiFlowSubagentDescriptor[] = [];
+    const compositionIds: unknown[] = [];
     const plays = new Map<string, ReturnType<typeof deferred<void>>>();
     const playbacks = new Map<string, AiFlowDemoCanvasPlayback>();
     const run = createAiFlowDemoRun({
       createCanvasSession: (descriptor) => {
         descriptors.push(descriptor.subagent);
+        compositionIds.push(Reflect.get(descriptor, 'compositionId'));
         const play = deferred();
         plays.set(descriptor.subagent.id, play);
         return {
@@ -41,6 +213,7 @@ describe('createAiFlowDemoRun', () => {
       },
       postMessage: () => undefined,
       updateAgentActivity: () => undefined,
+      updateTimingActivity: () => undefined,
     });
 
     expect(run.start('task-1')).toBe(true);
@@ -50,6 +223,8 @@ describe('createAiFlowDemoRun', () => {
       'content',
       'visual',
     ]);
+    expect(new Set(compositionIds).size).toBe(1);
+    expect(compositionIds[0]).toEqual(expect.any(String));
     expect(run.getState()).toEqual({
       runningTaskIds: ['task-1'],
       presences: [
@@ -98,6 +273,7 @@ describe('createAiFlowDemoRun', () => {
     const plays = new Map<string, ReturnType<typeof deferred<void>>>();
     const progressUpdates: (readonly AiFlowDemoAgent[])[] = [];
     const messages: AiFlowDemoMessage[] = [];
+    const timingUpdates: AiChatTimingActivity[] = [];
     const run = createAiFlowDemoRun({
       createCanvasSession: ({ subagent }) => {
         const play = deferred();
@@ -107,6 +283,8 @@ describe('createAiFlowDemoRun', () => {
       postMessage: (_taskId, message) => messages.push(message),
       updateAgentActivity: (_taskId, _messageId, agents) =>
         progressUpdates.push(agents),
+      updateTimingActivity: (_taskId, _messageId, activity) =>
+        timingUpdates.push(activity),
     });
 
     run.start('task-1');
@@ -134,11 +312,12 @@ describe('createAiFlowDemoRun', () => {
       expect.objectContaining({ id: 'visual', status: 'done' }),
     ]);
     expect(messages.map((message) => message.content)).not.toContain(
-      'Done — the test flow added the design to your canvas.',
+      'Done — the Orbit workspace is ready on the canvas.',
     );
     expect(messages.at(-1)?.content).toBe(
       'The test flow finished with some changes that could not be added to the canvas.',
     );
+    expect(timingUpdates.at(-1)?.status).toBe('stopped');
   });
 
   it('keeps different task runs independent when one is cancelled', async () => {
@@ -153,6 +332,7 @@ describe('createAiFlowDemoRun', () => {
       }),
       postMessage: () => undefined,
       updateAgentActivity: () => undefined,
+      updateTimingActivity: () => undefined,
     });
 
     expect(run.start('task-1')).toBe(true);
@@ -216,12 +396,13 @@ describe('createAiFlowDemoRun', () => {
       },
       postMessage: () => undefined,
       updateAgentActivity: () => undefined,
+      updateTimingActivity: () => undefined,
     });
 
     run.start('task-1');
     await vi.advanceTimersByTimeAsync(4_800);
     plays.get('layout')!.resolve(undefined);
-    await vi.runAllTimersAsync();
+    await vi.advanceTimersByTimeAsync(0);
     run.cancel('task-1');
     expect(run.getState()).toEqual({
       runningTaskIds: [],
@@ -248,6 +429,7 @@ describe('createAiFlowDemoRun', () => {
       createCanvasSession: () => ({ play, dispose }),
       postMessage: (_taskId, message) => messages.push(message),
       updateAgentActivity: () => undefined,
+      updateTimingActivity: () => undefined,
     });
 
     run.start('task-1');
@@ -256,7 +438,16 @@ describe('createAiFlowDemoRun', () => {
 
     expect(dispose).toHaveBeenCalledTimes(3);
     expect(play).not.toHaveBeenCalled();
-    expect(messages).toEqual([]);
+    expect(messages).toEqual([
+      expect.objectContaining({
+        content: '',
+        activity: {
+          kind: 'run-timing',
+          status: 'working',
+          elapsedSeconds: 0,
+        },
+      }),
+    ]);
     expect(run.getState()).toEqual({ runningTaskIds: [], presences: [] });
   });
 
@@ -265,6 +456,7 @@ describe('createAiFlowDemoRun', () => {
     const messages: AiFlowDemoMessage[] = [];
     const setupOrder: string[] = [];
     let attempts = 0;
+    const timingUpdates: AiChatTimingActivity[] = [];
     const run = createAiFlowDemoRun({
       createCanvasSession: () => {
         setupOrder.push('create canvas');
@@ -277,6 +469,10 @@ describe('createAiFlowDemoRun', () => {
         messages.push(message);
       },
       updateAgentActivity: () => undefined,
+      updateTimingActivity: (_taskId, _messageId, activity) => {
+        setupOrder.push(`timing ${activity.status}`);
+        timingUpdates.push(activity);
+      },
     });
 
     expect(
@@ -287,14 +483,21 @@ describe('createAiFlowDemoRun', () => {
     ).toBe(true);
     expect(setupOrder).toEqual([
       'accepted',
+      'post failure',
       'create canvas',
       'create canvas',
+      'timing stopped',
       'post failure',
     ]);
     expect(dispose).toHaveBeenCalledOnce();
     expect(messages.at(-1)?.content).toBe(
       'The test flow stopped because the canvas could not be updated.',
     );
+    expect(timingUpdates.at(-1)).toEqual({
+      kind: 'run-timing',
+      status: 'stopped',
+      elapsedSeconds: 0,
+    });
     expect(run.getState()).toEqual({ runningTaskIds: [], presences: [] });
   });
 });

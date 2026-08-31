@@ -17,12 +17,14 @@ export const EDITOR_STORAGE_KEYS = {
   canvasAccessibility: 'canvasAccessibility',
   sidebarView: 'sidebarView',
   sidebarWidth: 'panel:sidebar:width',
+  sidebarTasksWidth: 'panel:sidebar:tasks:width',
+  sidebarLayersWidth: 'panel:sidebar:layers:width',
+  sidebarTokensWidth: 'panel:sidebar:tokens:width',
   /** Whether the whole sidebar cluster is folded away (the titlebar toggle). */
   sidebarCollapsed: 'panelsCollapsed',
   inspectorWidth: 'panel:inspector:width',
   inspectorCollapsed: 'panel:inspector:collapsed',
   workSpaceWidth: 'panel:workSpace:width',
-  workSpaceCollapsed: 'panel:workSpace:collapsed',
   /** Whether the reader dismissed the canvas-side Tokens module. */
   canvasTokensRequested: 'canvasTokensRequested',
   /** Height of the Token Themes + Sets region above the Tokens list. */

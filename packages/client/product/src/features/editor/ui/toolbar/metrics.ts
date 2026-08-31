@@ -1,6 +1,6 @@
 export const TOOLBAR_EDGE_GAP = 12;
 export const TOOLBAR_MENU_GAP = 8;
-export const TOOLBAR_SURFACE_RADIUS = 10;
+export const TOOLBAR_SURFACE_RADIUS = 12;
 export const TOOLBAR_SURFACE_VERTICAL_INSET = 4;
 export const TOOLBAR_SURFACE_PADDING_CLASS_NAME = 'p-1';
 

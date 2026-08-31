@@ -8,7 +8,6 @@ import {
   type Conversation,
 } from '@/features/conversations';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
-import type { LiveDraftStateV1 } from '@/features/live-draft';
 import { renderWithDoc } from '../../_test-utils';
 import {
   agentNode,
@@ -78,10 +77,8 @@ function reopenedTask(input: {
 }
 
 function Harness({
-  draft,
   initialTask = INITIAL_TASK,
 }: Readonly<{
-  draft?: React.ComponentProps<typeof AiChatSpace>['draft'];
   initialTask?: AiTask;
 }> = {}) {
   const [task, setTask] = useState<AiTask>(initialTask);
@@ -103,7 +100,6 @@ function Harness({
 
   return (
     <AiChatSpace
-      draft={draft}
       task={task}
       availableModels={AVAILABLE_MODELS}
       onSelectModel={(selectedModel) =>
@@ -116,10 +112,8 @@ function Harness({
 
 function PresentationHarness({
   agentRun,
-  draft,
 }: Readonly<{
   agentRun: NonNullable<React.ComponentProps<typeof AiChatSpace>['agentRun']>;
-  draft: NonNullable<React.ComponentProps<typeof AiChatSpace>['draft']>;
 }>) {
   const [showChat, setShowChat] = useState(true);
   return (
@@ -134,7 +128,6 @@ function PresentationHarness({
           onSelectModel={vi.fn()}
           onSendMessage={vi.fn()}
           agentRun={agentRun}
-          draft={draft}
         />
       ) : (
         <section aria-label='Tokens'>Tokens</section>
@@ -159,7 +152,27 @@ function HeaderHarness() {
 afterEach(cleanup);
 
 describe('AiChatSpace', () => {
-  it('delegates only to the durable conversation owner when draft UI is present', async () => {
+  it('keeps native canvas work headless in the running conversation', async () => {
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={runningAgentRun('root-native-canvas', {
+          'root-native-canvas': agentNode({
+            id: 'root-native-canvas',
+            parentId: null,
+            label: 'Root',
+          }),
+        })}
+      />,
+    );
+
+    expect(screen.queryByText('Editing canvas')).toBeNull();
+  });
+
+  it('delegates prompt submission only to the durable conversation owner', async () => {
     const user = userEvent.setup();
     const onSendMessage = vi.fn(() => true);
     await renderWithDoc(
@@ -168,11 +181,6 @@ describe('AiChatSpace', () => {
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
         onSendMessage={onSendMessage}
-        draft={{
-          state: { kind: 'idle' },
-          finish: () => undefined,
-          cancel: () => undefined,
-        }}
       />,
     );
 
@@ -195,11 +203,6 @@ describe('AiChatSpace', () => {
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
         onSendMessage={onSendMessage}
-        draft={{
-          state: { kind: 'idle' },
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
       />,
     );
 
@@ -283,35 +286,6 @@ describe('AiChatSpace', () => {
           },
           reset: vi.fn(),
         }}
-        draft={{
-          state: {
-            kind: 'drafting',
-            slots: [
-              { sectionId: 'hero', intent: 'Hero', complete: true },
-              { sectionId: 'pricing', intent: 'Pricing', complete: false },
-            ],
-            timeline: [
-              {
-                itemId: 'draft-message',
-                seq: 1,
-                kind: 'message',
-                provenance: 'model',
-                status: 'active',
-                text: 'Building the next canvas revision',
-              },
-              {
-                itemId: 'draft-activity',
-                seq: 2,
-                kind: 'activity',
-                provenance: 'host',
-                status: 'active',
-                text: 'Validating the draft',
-              },
-            ],
-          },
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
       />,
     );
 
@@ -325,9 +299,6 @@ describe('AiChatSpace', () => {
     expect(
       screen.getByRole('button', { name: 'Open Canvas child' }),
     ).toBeTruthy();
-    expect(screen.getByText('Building the next canvas revision')).toBeTruthy();
-    expect(screen.getByText(/Validating the draft/)).toBeTruthy();
-    expect(screen.getByRole('list', { name: 'Planned sections' })).toBeTruthy();
   });
 
   it('submits a text-chat prompt through the same durable owner', async () => {
@@ -355,9 +326,11 @@ describe('AiChatSpace', () => {
   it('unlocks active root input before the accepted turn is terminal', async () => {
     const user = userEvent.setup();
     let failInitialSubmission!: (error: Error) => void;
-    const initialSubmissionPending = new Promise<boolean>((_resolve, reject) => {
-      failInitialSubmission = reject;
-    });
+    const initialSubmissionPending = new Promise<boolean>(
+      (_resolve, reject) => {
+        failInitialSubmission = reject;
+      },
+    );
     let finishActiveSubmission!: () => void;
     const activeSubmissionPending = new Promise<boolean>((resolve) => {
       finishActiveSubmission = () => resolve(true);
@@ -463,7 +436,7 @@ describe('AiChatSpace', () => {
     expect(sendMessage).toHaveBeenCalledWith('First fix the tests');
   });
 
-  it('still records the durable prompt while another draft is active', async () => {
+  it('records another durable prompt while the conversation is active', async () => {
     const user = userEvent.setup();
     const onSendMessage = vi.fn(() => true);
     await renderWithDoc(
@@ -472,11 +445,6 @@ describe('AiChatSpace', () => {
         availableModels={AVAILABLE_MODELS}
         onSelectModel={vi.fn()}
         onSendMessage={onSendMessage}
-        draft={{
-          state: { kind: 'drafting', slots: [], timeline: [] },
-          finish: () => undefined,
-          cancel: () => undefined,
-        }}
       />,
     );
     const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
@@ -493,42 +461,6 @@ describe('AiChatSpace', () => {
     expect(onSendMessage).toHaveBeenCalledWith('Record this request');
     expect(input.value).toBe('');
     expect(input.disabled).toBe(false);
-  });
-
-  it('reports the planned sections and lets a running draft be cancelled', async () => {
-    const user = userEvent.setup();
-    const cancel = vi.fn();
-    const drafting: LiveDraftStateV1 = {
-      kind: 'drafting',
-      slots: [
-        { sectionId: 's1', intent: 'Hero', complete: true },
-        { sectionId: 's2', intent: 'Pricing table', complete: false },
-      ],
-      timeline: [],
-    };
-    await renderWithDoc(
-      <Harness
-        draft={{
-          state: drafting,
-          finish: vi.fn(),
-          cancel,
-        }}
-      />,
-    );
-
-    const sections = screen.getByRole('list', { name: 'Planned sections' });
-    expect(within(sections).getByText('Hero')).toBeTruthy();
-    expect(within(sections).getByText('Pricing table')).toBeTruthy();
-    expect(
-      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
-        .disabled,
-    ).toBe(false);
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
-    ).toBe(true);
-
-    await user.click(screen.getByRole('button', { name: 'Cancel draft' }));
-    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
   it('offers only available models and changes the selection before work begins', async () => {
@@ -548,14 +480,40 @@ describe('AiChatSpace', () => {
     expect(modelSelect.textContent).toContain('GPT-5.6 Terra');
   });
 
-  it('locks model selection after a message exists', async () => {
+  it('places the plain model control immediately before Send inside the composer', async () => {
+    await renderWithDoc(
+      <Harness initialTask={{ ...INITIAL_TASK, messages: [] }} />,
+    );
+
+    const composer = screen.getByRole('region', { name: 'AI prompt' });
+    const actions = within(composer).getByRole('group', {
+      name: 'Composer actions',
+    });
+    const modelSelect = within(composer).getByRole('combobox', {
+      name: 'AI model',
+    });
+    const send = within(composer).getByRole('button', { name: 'Send' });
+
+    expect(Array.from(actions.children)).toEqual([modelSelect, send]);
+    expect(modelSelect.style.background).toBe('transparent');
+    expect(modelSelect.classList.contains('rounded-md')).toBe(false);
+    expect(modelSelect.classList.contains('text-app-label-muted')).toBe(true);
+    expect(
+      modelSelect
+        .querySelector('svg')
+        ?.classList.contains('text-app-label-muted'),
+    ).toBe(true);
+  });
+
+  it('changes the selected model after a message exists', async () => {
+    const user = userEvent.setup();
     await renderWithDoc(<Harness />);
 
-    expect(
-      screen
-        .getByRole('combobox', { name: 'AI model' })
-        .getAttribute('aria-disabled'),
-    ).toBe('true');
+    const modelSelect = screen.getByRole('combobox', { name: 'AI model' });
+    expect(modelSelect.getAttribute('aria-disabled')).toBeNull();
+    await user.click(modelSelect);
+    await user.click(screen.getByRole('option', { name: 'GPT-5.6 Terra' }));
+    expect(modelSelect.textContent).toContain('GPT-5.6 Terra');
   });
 
   it('keeps a reopened nonterminal turn uncertain and disables another send', async () => {
@@ -583,15 +541,6 @@ describe('AiChatSpace', () => {
         error: 'The agent could not complete this turn',
       }),
       message: 'The agent could not complete this turn',
-      disabled: false,
-    },
-    {
-      name: 'interrupted',
-      task: reopenedTask({
-        status: 'interrupted',
-        error: 'The agent turn was interrupted',
-      }),
-      message: 'The agent turn was interrupted',
       disabled: false,
     },
     {
@@ -626,14 +575,42 @@ describe('AiChatSpace', () => {
     },
   );
 
+  it('suppresses the generic interrupted-turn notice without disabling the input', async () => {
+    await renderWithDoc(
+      <Harness
+        initialTask={reopenedTask({
+          status: 'interrupted',
+          error: 'The agent turn was interrupted',
+        })}
+      />,
+    );
+
+    expect(screen.queryByText('The agent turn was interrupted')).toBeNull();
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
+        .disabled,
+    ).toBe(false);
+  });
+
+  it('keeps a specific interrupted-turn error visible', async () => {
+    await renderWithDoc(
+      <Harness
+        initialTask={reopenedTask({
+          status: 'interrupted',
+          error: 'The provider connection closed unexpectedly',
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('alert').textContent).toBe(
+      'The provider connection closed unexpectedly',
+    );
+  });
+
   it.each([
     {
       status: 'failed' as const,
       message: 'The agent could not complete this turn',
-    },
-    {
-      status: 'interrupted' as const,
-      message: 'The agent turn was interrupted',
     },
   ])(
     'keeps an earlier $status turn visible after a later successful turn',
@@ -704,15 +681,10 @@ describe('AiChatSpace', () => {
     },
   );
 
-  it('retains the selected model when the draft reports a provider failure', async () => {
+  it('retains the selected model while the chat is idle', async () => {
     await renderWithDoc(
       <Harness
         initialTask={{ ...INITIAL_TASK, selectedModel: 'claude-opus' }}
-        draft={{
-          state: { kind: 'failed' },
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
       />,
     );
 
@@ -721,81 +693,11 @@ describe('AiChatSpace', () => {
     ).toContain('Claude Opus');
   });
 
-  it('forwards explicit acceptance for a ready draft', async () => {
-    const user = userEvent.setup();
-    const finish = vi.fn();
-    const ready: LiveDraftStateV1 = {
-      kind: 'ready',
-      candidate: {
-        kind: 'candidate',
-        candidateId: 'cand-1',
-        rootIds: ['root-1'],
-        operations: [{ kind: 'insertNode' }],
-        snapshot: { schemaVersion: 3 },
-        resources: { schemaVersion: 1 },
-      },
-      projection: {
-        runId: 'run-1',
-        candidateId: 'cand-1',
-        revision: 1,
-        revisionDigest: `sha256:${'1'.repeat(64)}`,
-      },
-      committing: false,
-      timeline: [],
-    };
-
-    await renderWithDoc(
-      <Harness
-        draft={{
-          state: ready,
-          finish,
-          cancel: vi.fn(),
-        }}
-      />,
-    );
-
-    expect(
-      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
-        .disabled,
-    ).toBe(false);
-    await user.click(screen.getByRole('button', { name: 'Keep draft' }));
-    expect(finish).toHaveBeenCalledOnce();
-  });
-
-  it('is chat only when the build cannot run a draft', async () => {
+  it('is chat only and exposes no draft progress region', async () => {
     await renderWithDoc(<Harness />);
 
     expect(screen.queryByRole('region', { name: 'Draft progress' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
-  });
-
-  it.each([
-    { kind: 'idle' } as const,
-    { kind: 'failed' } as const,
-    { kind: 'kept', rootIds: ['root-1'] } as const,
-  ])('keeps submission enabled in $kind state', async (state) => {
-    const user = userEvent.setup();
-    await renderWithDoc(
-      <Harness
-        draft={{
-          state,
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
-      />,
-    );
-
-    expect(
-      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
-        .disabled,
-    ).toBe(false);
-    await user.type(
-      screen.getByRole('textbox', { name: 'Ask AI' }),
-      'Continue the conversation',
-    );
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Send' }).disabled,
-    ).toBe(false);
   });
 
   it('presents the transcript without repeating titlebar task controls', async () => {
@@ -825,10 +727,40 @@ describe('AiChatSpace', () => {
       userMessage.closest('[data-message-role]')?.classList.contains('ml-auto'),
     ).toBe(true);
     expect(
+      userMessage
+        .closest('[data-message-role]')
+        ?.classList.contains('bg-[var(--panel-input-bg)]'),
+    ).toBe(true);
+    expect(
+      userMessage
+        .closest('[data-message-role]')
+        ?.classList.contains('bg-app-control-hover'),
+    ).toBe(false);
+    expect(
+      userMessage
+        .closest('[data-message-role]')
+        ?.classList.contains('rounded-[12px]'),
+    ).toBe(true);
+    expect(
+      userMessage
+        .closest('[data-message-role]')
+        ?.classList.contains('rounded-[10px]'),
+    ).toBe(false);
+    expect(
+      userMessage
+        .closest('[data-message-role]')
+        ?.classList.contains('rounded-br-md'),
+    ).toBe(false);
+    expect(
       assistantMessage
         .closest('[data-message-role]')
         ?.classList.contains('bg-app-control-hover'),
     ).toBe(false);
+    for (const message of [userMessage, assistantMessage]) {
+      const container = message.closest('[data-message-role]');
+      expect(container?.classList.contains('text-label')).toBe(true);
+      expect(container?.classList.contains('text-title')).toBe(false);
+    }
   });
 
   it('overlays the native root transcript without hiding durable conversation messages', async () => {
@@ -882,6 +814,412 @@ describe('AiChatSpace', () => {
     expect(
       within(transcript).getByText('I am working on the next turn.'),
     ).toBeTruthy();
+  });
+
+  it('presents a provider delegation with the shared timer and one container per subagent', async () => {
+    const startedAt = Date.now();
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            timing: { startedAt },
+            projection: {
+              runId: 'run-provider-ui',
+              rootNodeId: 'root-provider-ui',
+              diagnostics: [],
+              nodes: {
+                'root-provider-ui': agentNode({
+                  id: 'root-provider-ui',
+                  parentId: null,
+                  label: 'Root',
+                  transcript: [
+                    {
+                      kind: 'delegation',
+                      id: 'provider-delegation',
+                      childNodeIds: ['layout-agent', 'content-agent'],
+                      label: 'Building the interface',
+                      status: 'in-progress',
+                    },
+                  ],
+                }),
+                'layout-agent': agentNode({
+                  id: 'layout-agent',
+                  parentId: 'root-provider-ui',
+                  label: 'Layout agent',
+                }),
+                'content-agent': agentNode({
+                  id: 'content-agent',
+                  parentId: 'root-provider-ui',
+                  label: 'Content agent',
+                  status: 'completed',
+                  targetedStop: false,
+                }),
+              },
+            },
+          },
+          reset: vi.fn(),
+          cancel: vi.fn(),
+          stop: vi.fn(),
+        }}
+      />,
+    );
+
+    const timer = screen.getByRole('timer');
+    expect(timer.textContent).toMatch(/^Working for \d+s$/);
+    expect(timer.classList.contains('-mb-2')).toBe(true);
+    expect(timer.classList.contains('text-label')).toBe(true);
+    expect(timer.classList.contains('text-title')).toBe(false);
+    const activity = screen.getByRole('status', {
+      name: '1 subagent working',
+    });
+    expect(within(activity).getByText('Layout agent')).toBeTruthy();
+    expect(within(activity).getByText('Content agent')).toBeTruthy();
+    expect(within(activity).getByText('Working')).toBeTruthy();
+    expect(within(activity).getByText('Done')).toBeTruthy();
+    expect(screen.queryByText('In progress')).toBeNull();
+    expect(
+      activity.closest('[data-transcript-item-kind="delegation"]')?.classList,
+    ).not.toContain('border');
+  });
+
+  it('surfaces current canvas-child progress in root and keeps the full transcript navigable', async () => {
+    const user = userEvent.setup();
+    const childTranscript = [
+      {
+        kind: 'message' as const,
+        id: 'canvas-child-message',
+        role: 'assistant' as const,
+        content: 'Building the hero section',
+      },
+      {
+        kind: 'activity' as const,
+        id: 'canvas-child-activity',
+        label: 'Adding title cards',
+        status: 'in-progress' as const,
+        rootProgress: true as const,
+      },
+    ];
+    const view = await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={runningAgentRun('root-canvas-progress', {
+          'root-canvas-progress': agentNode({
+            id: 'root-canvas-progress',
+            parentId: null,
+            label: 'Root',
+            transcript: [
+              {
+                kind: 'delegation',
+                id: 'canvas-progress-delegation',
+                childNodeIds: ['canvas-progress-child'],
+                label: 'Canvas work',
+                status: 'in-progress',
+              },
+            ],
+          }),
+          'canvas-progress-child': agentNode({
+            id: 'canvas-progress-child',
+            parentId: 'root-canvas-progress',
+            label: 'Canvas child',
+            transcript: childTranscript,
+          }),
+        })}
+      />,
+    );
+
+    const rootTranscript = screen.getByRole('log', { name: 'Conversation' });
+    expect(within(rootTranscript).getByText('Adding title cards')).toBeTruthy();
+    expect(
+      within(rootTranscript).queryByText('Building the hero section'),
+    ).toBeNull();
+
+    await user.click(
+      within(rootTranscript).getByRole('button', {
+        name: 'Open Canvas child',
+      }),
+    );
+    expect(
+      within(rootTranscript).getByText('Building the hero section'),
+    ).toBeTruthy();
+    expect(within(rootTranscript).getByText('Adding title cards')).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Back to Root' }));
+    view.rerender(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={runningAgentRun('root-canvas-progress', {
+          'root-canvas-progress': agentNode({
+            id: 'root-canvas-progress',
+            parentId: null,
+            label: 'Root',
+            transcript: [
+              {
+                kind: 'delegation',
+                id: 'canvas-progress-delegation',
+                childNodeIds: ['canvas-progress-child'],
+                label: 'Canvas work',
+                status: 'in-progress',
+              },
+            ],
+          }),
+          'canvas-progress-child': agentNode({
+            id: 'canvas-progress-child',
+            parentId: 'root-canvas-progress',
+            label: 'Canvas child',
+            transcript: [
+              {
+                kind: 'activity',
+                id: 'canvas-child-activity',
+                label: 'Adding title cards',
+                status: 'completed',
+                rootProgress: true,
+              },
+              {
+                kind: 'message',
+                id: 'canvas-child-later-message',
+                role: 'assistant',
+                content: 'Polishing the final rail',
+              },
+            ],
+          }),
+        })}
+      />,
+    );
+
+    expect(
+      within(rootTranscript).getByText('Polishing the final rail'),
+    ).toBeTruthy();
+    expect(within(rootTranscript).queryByText('Adding title cards')).toBeNull();
+  });
+
+  it('shows an active child missing from delegation without duplicating declared children', async () => {
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={runningAgentRun('root-fallback', {
+          'root-fallback': agentNode({
+            id: 'root-fallback',
+            parentId: null,
+            label: 'Root',
+            transcript: [
+              {
+                kind: 'delegation',
+                id: 'declared-delegation',
+                childNodeIds: ['declared-child'],
+                label: 'Declared work',
+                status: 'in-progress',
+              },
+            ],
+          }),
+          'declared-child': agentNode({
+            id: 'declared-child',
+            parentId: 'root-fallback',
+            label: 'Declared child',
+          }),
+          'undeclared-child': agentNode({
+            id: 'undeclared-child',
+            parentId: 'root-fallback',
+            label: 'Undeclared child',
+          }),
+          'finished-undeclared-child': agentNode({
+            id: 'finished-undeclared-child',
+            parentId: 'root-fallback',
+            label: 'Finished undeclared child',
+            status: 'completed',
+            targetedStop: false,
+          }),
+        })}
+      />,
+    );
+
+    expect(
+      screen.getAllByRole('button', { name: 'Open Declared child' }),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole('button', { name: 'Open Undeclared child' }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole('button', {
+        name: 'Open Finished undeclared child',
+      }),
+    ).toBeNull();
+  });
+
+  it('renders only in-progress provider activity and hides internal diagnostics', async () => {
+    const command = `Command: /bin/zsh -lc "sed -n '1,240p' '/Users/example/very/long/path/SKILL.md'"`;
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            projection: {
+              runId: 'run-compact-activity',
+              rootNodeId: 'root-compact-activity',
+              diagnostics: [
+                {
+                  level: 'info',
+                  code: 'codex.unknown-notification',
+                  message: 'Codex sent an unsupported App Server notification.',
+                },
+                {
+                  level: 'warning',
+                  code: 'provider.warning',
+                  message: 'The provider connection was briefly interrupted.',
+                },
+              ],
+              nodes: {
+                'root-compact-activity': agentNode({
+                  id: 'root-compact-activity',
+                  parentId: null,
+                  label: 'Root',
+                  transcript: [
+                    {
+                      kind: 'activity',
+                      id: 'reasoning-activity',
+                      label: 'Reasoning',
+                      status: 'in-progress',
+                    },
+                    {
+                      kind: 'activity',
+                      id: 'command-activity',
+                      label: command,
+                      status: 'completed',
+                    },
+                    {
+                      kind: 'activity',
+                      id: 'failed-activity',
+                      label: 'Tool failed',
+                      status: 'failed',
+                    },
+                  ],
+                }),
+              },
+            },
+          },
+          reset: vi.fn(),
+          cancel: vi.fn(),
+          stop: vi.fn(),
+        }}
+      />,
+    );
+
+    const activityRows = screen
+      .getByRole('log', { name: 'Conversation' })
+      .querySelectorAll('[data-transcript-item-kind="activity"]');
+    expect(activityRows).toHaveLength(1);
+    for (const row of activityRows) {
+      expect(row.classList).not.toContain('bg-app-control-hover');
+      expect(row.className).not.toMatch(/rounded/);
+      expect(row.classList).toContain('text-app-label-muted');
+      expect(row.classList).toContain('min-h-6');
+      expect(row.classList).toContain('-mt-4');
+      expect(row.classList).toContain('gap-1.5');
+    }
+    expect(screen.getByText('Reasoning')).toBeTruthy();
+    expect(screen.queryByText(command)).toBeNull();
+    expect(screen.queryByText('Tool failed')).toBeNull();
+    expect(
+      screen.queryByText('Codex sent an unsupported App Server notification.'),
+    ).toBeNull();
+    const warning = screen.getByText(
+      'The provider connection was briefly interrupted.',
+    );
+    expect(
+      warning.closest('[aria-label="Agent diagnostics"]')?.className,
+    ).not.toMatch(/bg-app-control-hover|rounded/);
+  });
+
+  it('renders a provider failure as a transparent inline alert', async () => {
+    const reset = vi.fn();
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'failed',
+            projection: null,
+            message: 'The provider stopped unexpectedly.',
+          },
+          reset,
+        }}
+      />,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('The provider stopped unexpectedly.');
+    expect(alert.classList).not.toContain('bg-app-control-hover');
+    expect(alert.className).not.toMatch(/rounded/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(reset).toHaveBeenCalledOnce();
+  });
+
+  it('moves full provider cancellation into the composer and requires two Escape presses', async () => {
+    const user = userEvent.setup();
+    const cancel = vi.fn();
+    await renderWithDoc(
+      <AiChatSpace
+        task={{ ...INITIAL_TASK, messages: [] }}
+        availableModels={AVAILABLE_MODELS}
+        onSelectModel={vi.fn()}
+        onSendMessage={vi.fn()}
+        agentRun={{
+          state: {
+            kind: 'running',
+            timing: { startedAt: Date.now() },
+            projection: {
+              runId: 'run-cancel',
+              rootNodeId: 'root-cancel',
+              diagnostics: [],
+              nodes: {
+                'root-cancel': agentNode({
+                  id: 'root-cancel',
+                  parentId: null,
+                  label: 'Root',
+                  targetedStop: false,
+                }),
+              },
+            },
+          },
+          reset: vi.fn(),
+          cancel,
+          stop: vi.fn(),
+        }}
+      />,
+    );
+
+    const composer = screen.getByRole('textbox', { name: 'Ask AI' });
+    expect(
+      screen.getByRole('button', { name: 'Stop generation' }),
+    ).toBeTruthy();
+    expect(screen.queryByText('Stop')).toBeNull();
+
+    await user.click(composer);
+    await user.keyboard('{Escape}');
+    expect(cancel).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(cancel).toHaveBeenCalledOnce();
   });
 
   it('keeps a pending root steer below the transcript that was already streamed', async () => {
@@ -948,7 +1286,7 @@ describe('AiChatSpace', () => {
     ]);
   });
 
-  it('replaces root with child semantic activity in the same stable transcript renderer', async () => {
+  it('replaces root with current child activity in the same stable transcript renderer', async () => {
     const user = userEvent.setup();
     await renderWithDoc(
       <AiChatSpace
@@ -1046,7 +1384,6 @@ describe('AiChatSpace', () => {
     const transcript = screen.getByRole('log', { name: 'Conversation' });
     expect(transcriptItemIds(transcript)).toEqual([
       'root-message',
-      'root-command',
       'root-delegation',
     ]);
 
@@ -1061,28 +1398,28 @@ describe('AiChatSpace', () => {
     expect(
       within(transcript).getByText('Codex is editing the canvas.'),
     ).toBeTruthy();
-    expect(within(transcript).getByText('Running command')).toBeTruthy();
-    expect(within(transcript).getByText('Searching the web')).toBeTruthy();
+    expect(within(transcript).queryByText('Running command')).toBeNull();
+    expect(within(transcript).queryByText('Searching the web')).toBeNull();
     expect(within(transcript).getByText('Using canvas tool')).toBeTruthy();
-    expect(within(transcript).getByText('Changing canvas file')).toBeTruthy();
+    expect(within(transcript).queryByText('Changing canvas file')).toBeNull();
     expect(transcriptItemIds(transcript)).toEqual([
       'codex-message',
-      'codex-command',
-      'codex-search',
       'codex-tool',
-      'codex-file-change',
     ]);
 
-    await user.click(
-      screen.getByRole('button', { name: 'Back to Root agent' }),
-    );
+    const backToRoot = screen.getByRole('button', {
+      name: 'Back to Root agent',
+    });
+    expect(backToRoot.classList.contains('text-label')).toBe(true);
+    expect(backToRoot.classList.contains('text-title')).toBe(false);
+    await user.click(backToRoot);
 
     expect(
       within(transcript).getByText('Root is delegating the canvas work.'),
     ).toBeTruthy();
     expect(
-      within(transcript).queryByText('Codex is editing the canvas.'),
-    ).toBeNull();
+      within(transcript).getByText('Codex is editing the canvas.'),
+    ).toBeTruthy();
 
     await user.click(
       within(transcript).getByRole('button', { name: 'Open Claude child' }),
@@ -1100,7 +1437,7 @@ describe('AiChatSpace', () => {
     ]);
   });
 
-  it('navigates recursive children while listing only active direct children', async () => {
+  it('navigates recursive children from their individual activity containers', async () => {
     const user = userEvent.setup();
     await renderWithDoc(
       <AiChatSpace
@@ -1176,17 +1513,12 @@ describe('AiChatSpace', () => {
       />,
     );
 
-    const rootActiveAgents = screen.getByRole('list', {
-      name: 'Active agents',
-    });
     expect(
-      within(rootActiveAgents).getByRole('button', {
-        name: 'Open active agent Active child',
-      }),
+      screen.getByRole('button', { name: 'Open Active child' }),
     ).toBeTruthy();
     expect(
-      within(rootActiveAgents).queryByRole('button', {
-        name: 'Open active agent Completed child',
+      screen.queryByRole('button', {
+        name: 'Open active agent Active child',
       }),
     ).toBeNull();
 
@@ -1197,13 +1529,8 @@ describe('AiChatSpace', () => {
     await user.click(screen.getByRole('button', { name: 'Back to Root' }));
 
     await user.click(screen.getByRole('button', { name: 'Open Active child' }));
-    const childActiveAgents = screen.getByRole('list', {
-      name: 'Active agents',
-    });
     expect(
-      within(childActiveAgents).getByRole('button', {
-        name: 'Open active agent Grandchild',
-      }),
+      screen.getByRole('button', { name: 'Open Grandchild' }),
     ).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Open Grandchild' }));
@@ -1211,9 +1538,13 @@ describe('AiChatSpace', () => {
     await user.click(
       screen.getByRole('button', { name: 'Back to Active child' }),
     );
-    expect(screen.getByText('Grandchild work')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Open Grandchild' }),
+    ).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Back to Root' }));
-    expect(screen.getByText('Active child work')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Open Active child' }),
+    ).toBeTruthy();
   });
 
   it('preserves the exact root draft in child presentation without lifecycle callbacks', async () => {
@@ -1221,7 +1552,6 @@ describe('AiChatSpace', () => {
     const onSendMessage = vi.fn(() => true);
     const stop = vi.fn();
     const reset = vi.fn();
-    const cancelDraft = vi.fn();
     const view = await renderWithDoc(
       <AiChatSpace
         task={{ ...INITIAL_TASK, messages: [] }}
@@ -1265,11 +1595,6 @@ describe('AiChatSpace', () => {
           },
           { reset, stop },
         )}
-        draft={{
-          state: { kind: 'idle' },
-          finish: vi.fn(),
-          cancel: cancelDraft,
-        }}
       />,
     );
 
@@ -1296,20 +1621,13 @@ describe('AiChatSpace', () => {
     view.unmount();
     expect(stop).not.toHaveBeenCalled();
     expect(reset).not.toHaveBeenCalled();
-    expect(cancelDraft).not.toHaveBeenCalled();
   });
 
   it('remounts continued presentation state without emitting lifecycle callbacks', async () => {
     const user = userEvent.setup();
     const stop = vi.fn();
     const reset = vi.fn();
-    const cancelDraft = vi.fn();
     const controls = { stop, reset };
-    const draft = {
-      state: { kind: 'idle' as const },
-      finish: vi.fn(),
-      cancel: cancelDraft,
-    };
     const rootNode = (content: string) =>
       agentNode({
         id: 'root-presentation',
@@ -1331,7 +1649,6 @@ describe('AiChatSpace', () => {
           { 'root-presentation': rootNode('Before hide') },
           controls,
         )}
-        draft={draft}
       />,
     );
 
@@ -1347,7 +1664,6 @@ describe('AiChatSpace', () => {
           { 'root-presentation': rootNode('Continued while hidden') },
           controls,
         )}
-        draft={draft}
       />,
     );
     expect(screen.queryByText('Continued while hidden')).toBeNull();
@@ -1357,10 +1673,9 @@ describe('AiChatSpace', () => {
 
     expect(stop).not.toHaveBeenCalled();
     expect(reset).not.toHaveBeenCalled();
-    expect(cancelDraft).not.toHaveBeenCalled();
   });
 
-  it('labels canvas work without leaking internal or child text into root history', async () => {
+  it('keeps completed and stopped child finals out of root while preserving child navigation', async () => {
     const user = userEvent.setup();
     await renderWithDoc(
       <AiChatSpace
@@ -1395,9 +1710,9 @@ describe('AiChatSpace', () => {
               {
                 kind: 'delegation',
                 id: 'canvas-delegation',
-                childNodeIds: ['canvas-worker'],
+                childNodeIds: ['canvas-worker', 'stopped-canvas-worker'],
                 label: 'Canvas work',
-                status: 'completed',
+                status: 'failed',
               },
             ],
             transcriptTurnIdByItemId: {
@@ -1419,31 +1734,25 @@ describe('AiChatSpace', () => {
               },
             ],
           }),
-        })}
-        draft={{
-          state: {
-            kind: 'drafting',
-            slots: [
-              { sectionId: 'hero', intent: 'Hero section', complete: false },
-            ],
-            timeline: [
+          'stopped-canvas-worker': agentNode({
+            id: 'stopped-canvas-worker',
+            parentId: 'root-canvas-boundary',
+            label: 'Stopped canvas worker',
+            status: 'interrupted',
+            targetedStop: false,
+            transcript: [
               {
-                itemId: 'frontier-internal',
-                seq: 1,
                 kind: 'message',
-                provenance: 'model',
-                status: 'active',
-                text: 'Internal Frontier section text',
+                id: 'stopped-child-final',
+                role: 'assistant',
+                content: 'Stopped child private final',
               },
             ],
-          },
-          finish: vi.fn(),
-          cancel: vi.fn(),
-        }}
+          }),
+        })}
       />,
     );
 
-    expect(screen.getByText('Editing canvas')).toBeTruthy();
     const rootTranscript = screen.getByRole('log', { name: 'Conversation' });
     expect(
       within(rootTranscript).getAllByText('Root authored final response'),
@@ -1452,10 +1761,8 @@ describe('AiChatSpace', () => {
       within(rootTranscript).queryByText('Internal child final'),
     ).toBeNull();
     expect(
-      within(rootTranscript).queryByText('Internal Frontier section text'),
+      within(rootTranscript).queryByText('Stopped child private final'),
     ).toBeNull();
-    expect(screen.getByText('Internal Frontier section text')).toBeTruthy();
-
     await user.click(
       within(rootTranscript).getByRole('button', {
         name: 'Open Canvas worker',
@@ -1466,6 +1773,18 @@ describe('AiChatSpace', () => {
     ).toBeTruthy();
     expect(
       within(rootTranscript).queryByText('Root authored final response'),
+    ).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Back to Root' }));
+    await user.click(
+      within(rootTranscript).getByRole('button', {
+        name: 'Open Stopped canvas worker',
+      }),
+    );
+    expect(
+      within(rootTranscript).getByText('Stopped child private final'),
+    ).toBeTruthy();
+    expect(
+      within(rootTranscript).queryByText('Internal child final'),
     ).toBeNull();
   });
 
@@ -1660,7 +1979,6 @@ describe('AiChatSpace', () => {
 
   it('keeps the prompt editable and surfaces a persistence failure', async () => {
     const user = userEvent.setup();
-    const cancelDraft = vi.fn();
     await renderWithDoc(
       <AiChatSpace
         task={INITIAL_TASK}
@@ -1668,11 +1986,6 @@ describe('AiChatSpace', () => {
         onSelectModel={vi.fn()}
         onSendMessage={async () => {
           throw new Error('Conversation storage is unavailable');
-        }}
-        draft={{
-          state: { kind: 'idle' },
-          finish: vi.fn(),
-          cancel: cancelDraft,
         }}
       />,
     );
@@ -1688,19 +2001,34 @@ describe('AiChatSpace', () => {
     );
     expect(input.value).toBe('Keep this prompt');
     expect(input.disabled).toBe(false);
-    expect(cancelDraft).not.toHaveBeenCalled();
+  });
+
+  it('uses the shared 14px title scale for the AI task title', async () => {
+    await renderWithDoc(<HeaderHarness />);
+
+    const heading = screen.getByRole('heading', {
+      level: 2,
+      name: 'Untitled task',
+    });
+
+    expect(heading.classList.contains('text-title')).toBe(true);
+    expect(heading.classList.contains('text-label')).toBe(false);
+    expect(heading.classList.contains('font-medium')).toBe(true);
   });
 
   it('renames the task through the actions menu', async () => {
     const user = userEvent.setup();
     await renderWithDoc(<HeaderHarness />);
 
-    await user.click(
-      screen.getByRole('button', { name: 'Actions for Untitled task' }),
-    );
+    const actions = screen.getByRole('button', {
+      name: 'Actions for Untitled task',
+    });
+    expect(actions.classList.contains('rounded-[12px]')).toBe(true);
+    await user.click(actions);
     await user.click(await screen.findByRole('menuitem', { name: 'Rename' }));
 
     const input = screen.getByRole('textbox', { name: 'Task name' });
+    expect(input.classList.contains('rounded-[12px]')).toBe(true);
     await user.clear(input);
     await user.type(input, 'Toolbar polish{Enter}');
 
