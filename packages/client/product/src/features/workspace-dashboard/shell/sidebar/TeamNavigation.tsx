@@ -1,5 +1,9 @@
 import type { MouseEvent } from 'react';
-import { useCurrentTeam } from '@/features/workspace-catalog';
+import type { TeamId } from '@repo/workspace';
+import {
+  useCurrentTeam,
+  useDraftWorkspaces,
+} from '@/features/workspace-catalog';
 import { useNavigation } from '@/navigation/RouterProvider';
 import type { Route } from '@/navigation/routes';
 import { AppShell } from '@/shared/app-shell';
@@ -13,24 +17,8 @@ import { AiHistoryPanel } from '../../ai-history/AiHistoryPanel';
 // that is not there. Restoring it later is adding a header back, not rebuilding
 // this component.
 export function TeamNavigation() {
-  const { route, navigate } = useNavigation();
   const currentTeam = useCurrentTeam();
   const team = currentTeam.data;
-
-  const navigateTo =
-    (nextRoute: Route) => (event: MouseEvent<HTMLAnchorElement>) => {
-      if (
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      ) {
-        return;
-      }
-      event.preventDefault();
-      navigate(nextRoute);
-    };
 
   if (currentTeam.isPending) {
     return (
@@ -73,18 +61,45 @@ export function TeamNavigation() {
     <>
       {/* No section wrapper: these links continue the personal list as one flat
           run. The history below brings its own spacing. */}
-      <AppShell.Menu.Nav aria-label='Collections navigation'>
-        {TEAM_NAVIGATION_ITEMS.map((item) => (
-          <NavigationLink
-            key={item.label}
-            item={item}
-            active={item.activeScreens.has(route.screen)}
-            onClick={navigateTo(item.route)}
-          />
-        ))}
-      </AppShell.Menu.Nav>
+      <TeamCollectionNavigation teamId={team.id} />
 
       <AiHistoryPanel teamId={team.id} />
     </>
+  );
+}
+
+function TeamCollectionNavigation({ teamId }: { teamId: TeamId }) {
+  const { route, navigate } = useNavigation();
+  const drafts = useDraftWorkspaces(teamId);
+  const visibleItems = TEAM_NAVIGATION_ITEMS.filter(
+    (item) =>
+      item.route.screen !== 'drafts' || (drafts.data?.length ?? 0) > 0,
+  );
+  const navigateTo =
+    (nextRoute: Route) => (event: MouseEvent<HTMLAnchorElement>) => {
+      if (
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      navigate(nextRoute);
+    };
+
+  return (
+    <AppShell.Menu.Nav aria-label='Collections navigation'>
+      {visibleItems.map((item) => (
+        <NavigationLink
+          key={item.label}
+          item={item}
+          active={item.activeScreens.has(route.screen)}
+          onClick={navigateTo(item.route)}
+        />
+      ))}
+    </AppShell.Menu.Nav>
   );
 }
