@@ -9,13 +9,19 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: radial-gradient(
-    ellipse 135% 120% at 50% -18%,
+  background: linear-gradient(
+    180deg in oklab,
     #FCFBF9 0%,
-    #F7F7F5 27%,
-    #DEDEDC 48%,
-    #959593 66%,
-    #3A3A3A 82%,
+    #FAFAF8 10%,
+    #F5F5F3 20%,
+    #ECECEA 30%,
+    #DDDDDB 40%,
+    #C5C5C3 50%,
+    #A1A19F 60%,
+    #777775 70%,
+    #4B4B4A 80%,
+    #2B2B2B 88%,
+    #141414 95%,
     #050505 100%
   );
 }
@@ -24,23 +30,35 @@
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: repeating-linear-gradient(
-    90deg,
-    rgb(255 255 255 / 0%) 0,
-    rgb(255 255 255 / 0%) 8px,
-    rgb(255 255 255 / 16%) 9px,
-    rgb(255 255 255 / 0%) 10px
+  background: linear-gradient(
+    180deg,
+    rgb(0 0 0 / 4%) 0%,
+    rgb(0 0 0 / 2%) 34%,
+    rgb(255 255 255 / 5%) 58%,
+    rgb(255 255 255 / 10%) 100%
   );
   content: '';
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 8%,
-    rgb(0 0 0 / 12%) 27%,
-    #000 55%,
-    rgb(0 0 0 / 70%) 92%,
-    transparent 100%
+  mask-image: repeating-linear-gradient(
+    90deg,
+    transparent 0 11px,
+    #000 11px 12px
   );
-  opacity: 0.42;
+  opacity: 0.8;
+}
+
+.panel::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 78% 54% at 50% 100%,
+    rgb(0 0 0 / 11%) 0%,
+    rgb(0 0 0 / 6%) 40%,
+    transparent 76%
+  );
+  content: '';
+  filter: blur(34px);
+  transform: scale(1.04);
 }
 
 .copy {
