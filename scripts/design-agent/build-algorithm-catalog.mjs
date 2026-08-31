@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
@@ -10,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
   buildGraph,
@@ -17,11 +19,16 @@ import {
 } from '../../docs/research/design-frontier/validate-algorithm-v0.2.implementation.mjs';
 import { run as validateAlgorithm } from '../../docs/research/design-frontier/validate-algorithm-v0.2.runner.mjs';
 import { verifyFreeze } from './verify-freeze.mjs';
+import { loadVerifiedRuntimeAuthorizationAddendum } from './verify-runtime-authorization-addendum.mjs';
 
 const FROZEN_NODE_COUNT = 1313;
 const FROZEN_EDGE_COUNT = 3253;
 const FREEZE_RELATIVE_PATH =
   'docs/research/design-frontier/design-agent-v0.2-greenfield-no-context-freeze.json';
+const AUTHORIZATION_ADDENDUM_RELATIVE_PATH =
+  'docs/research/design-frontier/design-agent-v0.2-runtime-authorization-addendum.json';
+const AUTHORIZATION_FREEZE_RELATIVE_PATH =
+  'docs/research/design-frontier/design-agent-v0.2-runtime-authorization-addendum-freeze.json';
 const SCENE_RELATIVE_PATH =
   'docs/research/design-frontier/frontier-design-agent-executable-algorithm-v0.2.excalidraw';
 const MANIFEST_RELATIVE_PATH =
@@ -33,45 +40,6 @@ const PROFILE_OUTPUT_RELATIVE_PATH =
 const TYPESCRIPT_OUTPUT_RELATIVE_PATH =
   '.private/crystal-server/apps/server/src/features/frontier-run/v2/generated/algorithm-v0.2.catalog.ts';
 
-const RETAINED_GREENFIELD_IDS = [
-  'alg2_m_call_a',
-  'alg2_a_no_existing_ds',
-  'alg2_a_greenfield_seed',
-  'alg2_a_result_gaps',
-  'alg2_m_context_gate',
-  'alg2_m_call_b',
-];
-
-const REQUEST_EVIDENCE_IDS = [
-  'alg2_a_n00',
-  'alg2_a_n01',
-  'alg2_a_n02',
-  'alg2_a_input_partial_redaction',
-  'alg2_a_input_policy_error',
-  'alg2_a_input_policy_gate',
-  'alg2_a_creative_classify',
-  'alg2_a_creative_scope',
-  'alg2_a_taste_modalities',
-  'alg2_a_pre_reference_direction',
-  'alg2_a_near_refs',
-  'alg2_a_far_refs',
-  'alg2_a_reference_extract',
-  'alg2_a_similarity_gate',
-  'alg2_a_ref_narrow',
-  'alg2_a_ref_transform',
-  'alg2_a_ref_remove',
-  'alg2_a_ref_review',
-  'alg2_a_transform_log',
-  'alg2_a_creative_evidence',
-  'alg2_a_result_awaiting',
-  'alg2_a_result_abstained',
-  'alg2_a_result_blocked',
-  'alg2_a_outcome_await_bus',
-  'alg2_a_outcome_abstain_bus',
-  'alg2_a_outcome_block_bus',
-];
-
-const DISABLED_MACHINE_PREFIXES = ['alg2_mm_', 'alg2_brf_', 'alg2_brr_'];
 const INHERITED_MEMORY_IDS = new Set([
   'alg2_m_task6_memory_receipt_freeze',
   'alg2_m_task6_memory_receipt_audit',
@@ -103,14 +71,6 @@ const CAPABILITY_PRIORITY = [
   'CORE',
 ];
 
-export const GREENFIELD_NO_CONTEXT_PROFILE = Object.freeze({
-  id: 'GREENFIELD_NO_CONTEXT',
-  retainedGreenfieldIds: Object.freeze([...RETAINED_GREENFIELD_IDS]),
-  requestEvidenceIds: Object.freeze([...REQUEST_EVIDENCE_IDS]),
-  disabledMachinePrefixes: Object.freeze([...DISABLED_MACHINE_PREFIXES]),
-  profileSettlementAdapterEdgeIds: Object.freeze([]),
-});
-
 export class CatalogInvariantError extends Error {
   constructor(code, detail) {
     super(`${code}: ${detail}`);
@@ -137,6 +97,61 @@ function readJson(path, label) {
   }
 }
 
+function deepFreeze(value) {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) {
+    return value;
+  }
+  for (const key of Reflect.ownKeys(value)) deepFreeze(value[key]);
+  return Object.freeze(value);
+}
+
+function loadRuntimeAuthorizationBundle(repoRoot) {
+  const resolvedRoot = resolve(repoRoot);
+  const addendumPath = join(resolvedRoot, AUTHORIZATION_ADDENDUM_RELATIVE_PATH);
+  const freezePath = join(resolvedRoot, AUTHORIZATION_FREEZE_RELATIVE_PATH);
+  const verified = loadVerifiedRuntimeAuthorizationAddendum(
+    resolvedRoot,
+    addendumPath,
+    freezePath,
+  );
+  const bundle = deepFreeze({
+    addendum: structuredClone(verified.addendum),
+    dossierFreeze: structuredClone(verified.dossierFreeze),
+    manifest: structuredClone(verified.manifest),
+    scene: structuredClone(verified.scene),
+    source: {
+      freezeManifest: AUTHORIZATION_FREEZE_RELATIVE_PATH,
+      addendum: structuredClone(verified.freeze.addendum),
+      authorizationSchemaVersion: verified.freeze.authorizationSchemaVersion,
+      profileDefinitionSha256: verified.freeze.profileDefinitionSha256,
+    },
+  });
+  return bundle;
+}
+
+const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, '../..');
+const CANONICAL_AUTHORIZATION_BUNDLE =
+  loadRuntimeAuthorizationBundle(DEFAULT_REPO_ROOT);
+const CANONICAL_AUTHORIZATION_ADDENDUM =
+  CANONICAL_AUTHORIZATION_BUNDLE.addendum;
+const RETAINED_GREENFIELD_IDS = Object.freeze([
+  ...CANONICAL_AUTHORIZATION_ADDENDUM.profileDefinition.retainedGreenfieldIds,
+]);
+const REQUEST_EVIDENCE_IDS = Object.freeze([
+  ...CANONICAL_AUTHORIZATION_ADDENDUM.profileDefinition.requestEvidenceIds,
+]);
+const DISABLED_MACHINE_PREFIXES = Object.freeze([
+  ...CANONICAL_AUTHORIZATION_ADDENDUM.profileDefinition.disabledMachinePrefixes,
+]);
+const PROFILE_SETTLEMENT_ADAPTER_EDGE_IDS = Object.freeze([
+  ...CANONICAL_AUTHORIZATION_ADDENDUM.profileDefinition
+    .profileSettlementAdapterEdgeIds,
+]);
+
+export const GREENFIELD_NO_CONTEXT_PROFILE = deepFreeze(
+  structuredClone(CANONICAL_AUTHORIZATION_ADDENDUM.profileDefinition),
+);
+
 function sameArray(actual, expected) {
   if (!Array.isArray(actual) || actual.length !== expected.length) return false;
   const expectedOwnKeys = [
@@ -158,8 +173,19 @@ function normalizeProfile(profileSource) {
   if (!profileSource || typeof profileSource !== 'object') {
     fail('PROFILE_SOURCE_INVALID', 'expected an object');
   }
-  const keys = Object.keys(profileSource).sort();
-  const expectedKeys = [...PROFILE_KEYS].sort();
+  if (Object.getPrototypeOf(profileSource) !== Object.prototype) {
+    fail('CATALOG_SHAPE_INVALID', 'profile: non-plain object');
+  }
+  for (const key of Reflect.ownKeys(profileSource)) {
+    if (
+      typeof key !== 'string' ||
+      !Object.prototype.propertyIsEnumerable.call(profileSource, key)
+    ) {
+      fail('CATALOG_SHAPE_INVALID', 'profile: hidden or symbol key');
+    }
+  }
+  const keys = Reflect.ownKeys(profileSource);
+  const expectedKeys = PROFILE_KEYS;
   if (!sameArray(keys, expectedKeys)) {
     fail(
       'PROFILE_SOURCE_KEYS_MISMATCH',
@@ -173,8 +199,14 @@ function normalizeProfile(profileSource) {
     ['retainedGreenfieldIds', RETAINED_GREENFIELD_IDS],
     ['requestEvidenceIds', REQUEST_EVIDENCE_IDS],
     ['disabledMachinePrefixes', DISABLED_MACHINE_PREFIXES],
-    ['profileSettlementAdapterEdgeIds', []],
+    ['profileSettlementAdapterEdgeIds', PROFILE_SETTLEMENT_ADAPTER_EDGE_IDS],
   ]) {
+    if (
+      Array.isArray(profileSource[field]) &&
+      Object.getPrototypeOf(profileSource[field]) !== Array.prototype
+    ) {
+      fail('CATALOG_SHAPE_INVALID', `profile.${field}: custom array prototype`);
+    }
     if (!sameArray(profileSource[field], expected)) {
       fail('PROFILE_CLASSIFICATION_MISMATCH', field);
     }
@@ -359,7 +391,148 @@ function materializePassiveContracts(manifest, nodeRows, nodeOrder) {
     .sort((left, right) => left.order - right.order);
 }
 
-function materializeCatalog(graph, manifest, profileSource, source) {
+function materializeProfileAdapters(addendum) {
+  return addendum.profileAdapters.map(
+    ({ physicalRouteSuppressed, ...adapter }, order) => ({
+      order,
+      ...adapter,
+      suppressesPhysicalRoute: physicalRouteSuppressed,
+    }),
+  );
+}
+
+function materializeRuntimeIngressBindings(addendum) {
+  return addendum.runtimeIngressBindings.map((binding, order) => ({
+    order,
+    ...binding,
+  }));
+}
+
+function authorizationByKind(addendum) {
+  return new Map(
+    addendum.resultAuthorization.authorizationKinds.map((authorization) => [
+      authorization.kind,
+      authorization.allowedResultKinds,
+    ]),
+  );
+}
+
+function materializeNodeAuthorizations(
+  nodes,
+  edges,
+  manifest,
+  addendum,
+  profileAdapters,
+  runtimeIngressBindings,
+) {
+  const allowedByKind = authorizationByKind(addendum);
+  const passiveNodeIds = new Set(manifest.passiveDeadEnds);
+  const task6SinkIds = new Set(
+    manifest.task6Oracle.contracts.TASK6_EXACT_SINK_IDS,
+  );
+  const readOnlySinkIds = new Set(
+    addendum.steplessInventories.readOnlyDeliverySinkNodeIds,
+  );
+  const observationSinkIds = new Set(
+    addendum.steplessInventories.observationSinkNodeIds,
+  );
+  const terminalDeliverySinkIds = new Set(
+    addendum.steplessInventories.terminalDeliverySinkNodeIds,
+  );
+  const waitByNodeId = new Map(
+    addendum.waitContracts.map((contract) => [contract.nodeId, contract]),
+  );
+  const suppressedPhysicalEdgeIds = new Set(
+    profileAdapters
+      .filter(({ suppressesPhysicalRoute }) => suppressesPhysicalRoute)
+      .map(({ sourceEdgeId }) => sourceEdgeId),
+  );
+  const executablePhysicalSources = new Set(
+    edges
+      .filter(
+        ({ id, disposition }) =>
+          disposition === 'EXECUTABLE' && !suppressedPhysicalEdgeIds.has(id),
+      )
+      .map(({ source }) => source),
+  );
+  const adapterSources = new Set(
+    profileAdapters.map(({ sourceNodeId }) => sourceNodeId),
+  );
+  const runtimeIngressSources = new Set(
+    runtimeIngressBindings.map(({ sourceNodeId }) => sourceNodeId),
+  );
+
+  function authorization(
+    row,
+    authorizationKind,
+    { waitContractId = null, steplessReason = null } = {},
+  ) {
+    const allowedResultKinds = allowedByKind.get(authorizationKind);
+    if (!allowedResultKinds) {
+      fail('AUTHORIZATION_KIND_UNDECLARED', authorizationKind);
+    }
+    return {
+      ...row,
+      authorizationKind,
+      allowedResultKinds: [...allowedResultKinds],
+      waitContractId,
+      steplessReason,
+      terminalOwnerModule: authorizationKind === 'M_TERMINAL_ONLY' ? 'M' : null,
+    };
+  }
+
+  return nodes.map((row) => {
+    if (row.disposition === 'DISABLED_BY_PROFILE') {
+      return authorization(row, 'STEPLESS', {
+        steplessReason: 'DISABLED_BY_PROFILE',
+      });
+    }
+    if (passiveNodeIds.has(row.id)) {
+      return authorization(row, 'STEPLESS', {
+        steplessReason: 'PASSIVE_CONTRACT',
+      });
+    }
+    if (
+      task6SinkIds.has(row.id) ||
+      readOnlySinkIds.has(row.id) ||
+      observationSinkIds.has(row.id) ||
+      terminalDeliverySinkIds.has(row.id)
+    ) {
+      const steplessReason = readOnlySinkIds.has(row.id)
+        ? 'READ_ONLY_DELIVERY_SINK'
+        : observationSinkIds.has(row.id)
+          ? 'OBSERVATION_SINK'
+          : 'TERMINAL_DELIVERY_SINK';
+      return authorization(row, 'STEPLESS', { steplessReason });
+    }
+    if (row.id === addendum.terminalAuthority.nodeId) {
+      return authorization(row, 'M_TERMINAL_ONLY');
+    }
+    const waitContract = waitByNodeId.get(row.id);
+    if (waitContract) {
+      return authorization(row, 'WAIT_ONLY', {
+        waitContractId: waitContract.contractId,
+      });
+    }
+    if (
+      executablePhysicalSources.has(row.id) ||
+      adapterSources.has(row.id) ||
+      runtimeIngressSources.has(row.id)
+    ) {
+      return authorization(row, 'FOLLOW_ONLY');
+    }
+    fail('UNCLASSIFIED_EXECUTABLE_NODE', row.id);
+  });
+}
+
+function materializeCatalog(
+  graph,
+  manifest,
+  profileSource,
+  source,
+  authorizationAddendum,
+  authorizationSource,
+) {
   const profile = normalizeProfile(profileSource);
   if (graph.nodes.size !== FROZEN_NODE_COUNT) {
     fail('NODE_COUNT_MISMATCH', `${graph.nodes.size}/${FROZEN_NODE_COUNT}`);
@@ -371,21 +544,34 @@ function materializeCatalog(graph, manifest, profileSource, source) {
     fail('ALGORITHM_VERSION_MISMATCH', String(manifest.version));
   }
 
-  const nodes = materializeNodes(graph, profile);
-  const nodeRows = new Map(nodes.map((row) => [row.id, row]));
-  if (nodeRows.size !== FROZEN_NODE_COUNT) {
-    fail('DUPLICATE_NODE_ID', `${nodeRows.size}/${FROZEN_NODE_COUNT}`);
+  const baseNodes = materializeNodes(graph, profile);
+  const baseNodeRows = new Map(baseNodes.map((row) => [row.id, row]));
+  if (baseNodeRows.size !== FROZEN_NODE_COUNT) {
+    fail('DUPLICATE_NODE_ID', `${baseNodeRows.size}/${FROZEN_NODE_COUNT}`);
   }
-  const edges = materializeEdges(graph, nodeRows, profile);
+  const edges = materializeEdges(graph, baseNodeRows, profile);
   if (new Set(edges.map(({ id }) => id)).size !== FROZEN_EDGE_COUNT) {
     fail('DUPLICATE_EDGE_ID', 'physical edge IDs are not unique');
   }
   for (const id of profile.retainedGreenfieldIds) {
-    const row = nodeRows.get(id);
+    const row = baseNodeRows.get(id);
     if (!row || row.disposition !== 'EXECUTABLE') {
       fail('RETAINED_GREENFIELD_NODE_DISABLED', id);
     }
   }
+  const profileAdapters = materializeProfileAdapters(authorizationAddendum);
+  const runtimeIngressBindings = materializeRuntimeIngressBindings(
+    authorizationAddendum,
+  );
+  const nodes = materializeNodeAuthorizations(
+    baseNodes,
+    edges,
+    manifest,
+    authorizationAddendum,
+    profileAdapters,
+    runtimeIngressBindings,
+  );
+  const nodeRows = new Map(nodes.map((row) => [row.id, row]));
   const nodeOrder = new Map(nodes.map(({ id, order }) => [id, order]));
 
   return {
@@ -393,9 +579,30 @@ function materializeCatalog(graph, manifest, profileSource, source) {
     version: manifest.version,
     profileId: profile.id,
     source,
+    authorizationSource,
+    resultAuthorization: structuredClone(
+      authorizationAddendum.resultAuthorization,
+    ),
+    terminalAuthorityNodeId: authorizationAddendum.terminalAuthority.nodeId,
+    terminalAuthorityModule: authorizationAddendum.terminalAuthority.module,
+    mStageCheckpointContract: structuredClone(
+      authorizationAddendum.mStageCheckpointContract,
+    ),
+    waitContracts: structuredClone(authorizationAddendum.waitContracts),
+    profileAdapters,
+    runtimeIngressBindings,
     counts: {
       nodes: FROZEN_NODE_COUNT,
       edges: FROZEN_EDGE_COUNT,
+      authorizationRows: nodes.length,
+      waitNodes: nodes.filter(
+        ({ authorizationKind }) => authorizationKind === 'WAIT_ONLY',
+      ).length,
+      terminalAuthorityNodes: nodes.filter(
+        ({ authorizationKind }) => authorizationKind === 'M_TERMINAL_ONLY',
+      ).length,
+      profileAdapters: profileAdapters.length,
+      runtimeIngressBindings: runtimeIngressBindings.length,
       decisions: manifest.decisions.length,
       loops: manifest.loops.length,
       passiveContracts: manifest.passiveDeadEnds.length,
@@ -435,22 +642,45 @@ function runRealValidator(scenePath, manifestPath) {
   }
 }
 
-export function buildCatalog(
-  scenePath,
-  manifestPath,
-  profileSource = GREENFIELD_NO_CONTEXT_PROFILE,
-  source = null,
-) {
-  runRealValidator(scenePath, manifestPath);
-  const graph = buildGraph(readScene(scenePath));
+function graphFromVerifiedScene(scene) {
+  const graph = buildGraph(scene);
   if (graph.rawSceneIssues.length !== 0) {
     fail('DUPLICATE_NODE_ID', JSON.stringify(graph.rawSceneIssues));
   }
+  return graph;
+}
+
+function buildCatalogWithAuthorization(
+  scenePath,
+  manifestPath,
+  profileSource,
+  source,
+  authorizationBundle,
+) {
+  runRealValidator(scenePath, manifestPath);
+  const graph = graphFromVerifiedScene(readScene(scenePath));
   return materializeCatalog(
     graph,
     readJson(manifestPath, 'algorithm manifest'),
     profileSource,
     source,
+    authorizationBundle.addendum,
+    authorizationBundle.source,
+  );
+}
+
+export function buildCatalog(
+  scenePath,
+  manifestPath,
+  profileSource = GREENFIELD_NO_CONTEXT_PROFILE,
+) {
+  const authorizationBundle = loadRuntimeAuthorizationBundle(DEFAULT_REPO_ROOT);
+  return buildCatalogWithAuthorization(
+    scenePath,
+    manifestPath,
+    profileSource,
+    null,
+    authorizationBundle,
   );
 }
 
@@ -477,38 +707,109 @@ function frozenSource(freeze) {
 export function buildFrozenCatalog(
   repoRoot = resolve(import.meta.dirname, '../..'),
 ) {
-  const freezePath = join(repoRoot, FREEZE_RELATIVE_PATH);
-  verifyFreeze(repoRoot, freezePath, { requireCodeBaseline: false });
-  const freeze = readJson(freezePath, 'freeze manifest');
-  return buildCatalog(
-    join(repoRoot, SCENE_RELATIVE_PATH),
-    join(repoRoot, MANIFEST_RELATIVE_PATH),
-    GREENFIELD_NO_CONTEXT_PROFILE,
-    frozenSource(freeze),
+  const resolvedRoot = resolve(repoRoot);
+  const freezePath = join(resolvedRoot, FREEZE_RELATIVE_PATH);
+  const scenePath = join(resolvedRoot, SCENE_RELATIVE_PATH);
+  const manifestPath = join(resolvedRoot, MANIFEST_RELATIVE_PATH);
+  verifyFreeze(resolvedRoot, freezePath, { requireCodeBaseline: false });
+  runRealValidator(scenePath, manifestPath);
+  const authorizationBundle = loadRuntimeAuthorizationBundle(repoRoot);
+  return materializeCatalog(
+    graphFromVerifiedScene(authorizationBundle.scene),
+    authorizationBundle.manifest,
+    authorizationBundle.addendum.profileDefinition,
+    frozenSource(authorizationBundle.dossierFreeze),
+    authorizationBundle.addendum,
+    authorizationBundle.source,
   );
 }
 
-function duplicateId(rows) {
+function assertClosedData(value, path = 'catalog', seen = new Set()) {
+  if (value === null) return;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      fail('CATALOG_SHAPE_INVALID', `${path}: non-finite number`);
+    }
+    return;
+  }
+  if (typeof value === 'string' || typeof value === 'boolean') return;
+  if (typeof value !== 'object') {
+    fail('CATALOG_SHAPE_INVALID', `${path}: non-JSON scalar`);
+  }
+  if (seen.has(value)) fail('CATALOG_SHAPE_INVALID', `${path}: cyclic value`);
+  seen.add(value);
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) {
+      fail('CATALOG_SHAPE_INVALID', `${path}: custom array prototype`);
+    }
+    const ownKeys = Reflect.ownKeys(value);
+    const expectedKeys = [
+      ...Array.from({ length: value.length }, (_, index) => String(index)),
+      'length',
+    ];
+    if (!isDeepStrictEqual(ownKeys, expectedKeys)) {
+      fail('CATALOG_SHAPE_INVALID', `${path}: sparse or extended array`);
+    }
+    value.forEach((child, index) =>
+      assertClosedData(child, `${path}[${index}]`, seen),
+    );
+    seen.delete(value);
+    return;
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) {
+    fail('CATALOG_SHAPE_INVALID', `${path}: non-plain object`);
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    if (
+      typeof key !== 'string' ||
+      !Object.prototype.propertyIsEnumerable.call(value, key)
+    ) {
+      fail('CATALOG_SHAPE_INVALID', `${path}: hidden or symbol key`);
+    }
+    assertClosedData(value[key], `${path}.${key}`, seen);
+  }
+  seen.delete(value);
+}
+
+function duplicateId(rows, idField = 'id') {
   const seen = new Set();
-  for (const { id } of rows) {
+  for (const row of rows) {
+    const id = row?.[idField];
+    if (typeof id !== 'string') {
+      fail('CATALOG_SHAPE_INVALID', `${idField}: expected string`);
+    }
     if (seen.has(id)) return id;
     seen.add(id);
   }
   return undefined;
 }
 
-function compareRows(actualRows, expectedRows, kind, fields) {
+function compareRows(actualRows, expectedRows, kind, fields, idField = 'id') {
+  if (!Array.isArray(actualRows) || actualRows.length !== expectedRows.length) {
+    fail(
+      `${kind}_COUNT_MISMATCH`,
+      `${actualRows?.length}/${expectedRows.length}`,
+    );
+  }
   for (let index = 0; index < expectedRows.length; index += 1) {
     const actual = actualRows[index];
     const expected = expectedRows[index];
-    if (actual.id !== expected.id) {
-      fail(`${kind}_ORDER_MISMATCH`, `${index}:${actual.id}/${expected.id}`);
+    if (
+      !isDeepStrictEqual(Reflect.ownKeys(actual), Reflect.ownKeys(expected))
+    ) {
+      fail(`${kind}_KEYS_MISMATCH`, String(actual?.[idField] ?? index));
+    }
+    if (actual[idField] !== expected[idField]) {
+      fail(
+        `${kind}_ORDER_MISMATCH`,
+        `${index}:${actual[idField]}/${expected[idField]}`,
+      );
     }
     for (const [field, code] of fields) {
-      if (actual[field] !== expected[field]) {
+      if (!isDeepStrictEqual(actual[field], expected[field])) {
         fail(
           code,
-          `${actual.id}:${String(actual[field])}/${String(expected[field])}`,
+          `${actual[idField]}:${String(actual[field])}/${String(expected[field])}`,
         );
       }
     }
@@ -524,6 +825,7 @@ export function assertCatalogProjection(
   if (!actual || typeof actual !== 'object') {
     fail('CATALOG_SHAPE_INVALID', 'expected an object');
   }
+  assertClosedData(actual);
   if (!Array.isArray(actual.nodes) || !Array.isArray(actual.edges)) {
     fail('CATALOG_SHAPE_INVALID', 'nodes and edges must be arrays');
   }
@@ -531,6 +833,43 @@ export function assertCatalogProjection(
   if (duplicateNode) fail('DUPLICATE_NODE_ID', duplicateNode);
   const duplicateEdge = duplicateId(actual.edges);
   if (duplicateEdge) fail('DUPLICATE_EDGE_ID', duplicateEdge);
+  if (!Array.isArray(actual.profileAdapters)) {
+    fail('CATALOG_SHAPE_INVALID', 'profileAdapters must be an array');
+  }
+  const duplicateAdapter = duplicateId(actual.profileAdapters, 'adapterId');
+  if (duplicateAdapter) {
+    fail('PROFILE_ADAPTER_ID_DUPLICATE', duplicateAdapter);
+  }
+  if (!Array.isArray(actual.runtimeIngressBindings)) {
+    fail('CATALOG_SHAPE_INVALID', 'runtimeIngressBindings must be an array');
+  }
+  const duplicateIngress = duplicateId(
+    actual.runtimeIngressBindings,
+    'bindingId',
+  );
+  if (duplicateIngress) {
+    fail('RUNTIME_INGRESS_ID_DUPLICATE', duplicateIngress);
+  }
+  const physicalEdgeIds = new Set(actual.edges.map(({ id }) => id));
+  const collidingIngress = actual.runtimeIngressBindings.find(({ bindingId }) =>
+    physicalEdgeIds.has(bindingId),
+  );
+  if (collidingIngress) {
+    fail('RUNTIME_INGRESS_PHYSICAL_EDGE_COLLISION', collidingIngress.bindingId);
+  }
+  if (!Array.isArray(actual.waitContracts)) {
+    fail('CATALOG_SHAPE_INVALID', 'waitContracts must be an array');
+  }
+  if (
+    actual.waitContracts.some(
+      (contract) =>
+        contract === null ||
+        typeof contract !== 'object' ||
+        Array.isArray(contract),
+    )
+  ) {
+    fail('CATALOG_SHAPE_INVALID', 'waitContracts rows must be objects');
+  }
   if (actual.nodes.length !== FROZEN_NODE_COUNT) {
     fail('NODE_COUNT_MISMATCH', `${actual.nodes.length}/${FROZEN_NODE_COUNT}`);
   }
@@ -538,20 +877,45 @@ export function assertCatalogProjection(
     fail('EDGE_COUNT_MISMATCH', `${actual.edges.length}/${FROZEN_EDGE_COUNT}`);
   }
 
-  const graph = buildGraph(readScene(scenePath));
+  const canonicalScenePath = join(DEFAULT_REPO_ROOT, SCENE_RELATIVE_PATH);
+  const canonicalManifestPath = join(DEFAULT_REPO_ROOT, MANIFEST_RELATIVE_PATH);
+  if (
+    realpathSync(scenePath) !== realpathSync(canonicalScenePath) ||
+    realpathSync(manifestPath) !== realpathSync(canonicalManifestPath)
+  ) {
+    fail(
+      'CATALOG_INPUT_REFERENCE_MISMATCH',
+      'projection inputs must resolve to the frozen scene and manifest',
+    );
+  }
+  const canonicalFreezePath = join(DEFAULT_REPO_ROOT, FREEZE_RELATIVE_PATH);
+  verifyFreeze(DEFAULT_REPO_ROOT, canonicalFreezePath, {
+    requireCodeBaseline: false,
+  });
+  runRealValidator(canonicalScenePath, canonicalManifestPath);
+  const authorizationBundle = loadRuntimeAuthorizationBundle(DEFAULT_REPO_ROOT);
   const expected = materializeCatalog(
-    graph,
-    readJson(manifestPath, 'algorithm manifest'),
+    graphFromVerifiedScene(authorizationBundle.scene),
+    authorizationBundle.manifest,
     profileSource,
-    actual.source,
+    frozenSource(authorizationBundle.dossierFreeze),
+    authorizationBundle.addendum,
+    authorizationBundle.source,
   );
   compareRows(actual.nodes, expected.nodes, 'NODE', [
+    ['order', 'NODE_ORDER_MISMATCH'],
     ['label', 'NODE_LABEL_MISMATCH'],
     ['capabilityClass', 'NODE_CAPABILITY_CLASS_MISMATCH'],
     ['disposition', 'NODE_DISPOSITION_MISMATCH'],
     ['profileRule', 'NODE_PROFILE_RULE_MISMATCH'],
+    ['authorizationKind', 'NODE_AUTHORIZATION_KIND_MISMATCH'],
+    ['allowedResultKinds', 'NODE_ALLOWED_RESULT_KINDS_MISMATCH'],
+    ['waitContractId', 'NODE_WAIT_CONTRACT_ID_MISMATCH'],
+    ['steplessReason', 'NODE_STEPLESS_REASON_MISMATCH'],
+    ['terminalOwnerModule', 'NODE_TERMINAL_OWNER_MISMATCH'],
   ]);
   compareRows(actual.edges, expected.edges, 'EDGE', [
+    ['order', 'EDGE_ORDER_MISMATCH'],
     ['source', 'EDGE_SOURCE_MISMATCH'],
     ['target', 'EDGE_TARGET_MISMATCH'],
     ['label', 'EDGE_LABEL_MISMATCH'],
@@ -559,15 +923,86 @@ export function assertCatalogProjection(
     ['disposition', 'EDGE_DISPOSITION_MISMATCH'],
     ['profileRule', 'EDGE_PROFILE_RULE_MISMATCH'],
   ]);
+  compareRows(
+    actual.profileAdapters,
+    expected.profileAdapters,
+    'PROFILE_ADAPTER',
+    [
+      ['order', 'PROFILE_ADAPTER_ORDER_MISMATCH'],
+      ['sourceNodeId', 'PROFILE_ADAPTER_SOURCE_MISMATCH'],
+      ['sourceEdgeId', 'PROFILE_ADAPTER_EDGE_MISMATCH'],
+      ['sourceGuard', 'PROFILE_ADAPTER_GUARD_MISMATCH'],
+      [
+        'replacedPhysicalTargetNodeId',
+        'PROFILE_ADAPTER_REPLACED_TARGET_MISMATCH',
+      ],
+      ['adapterTargetNodeId', 'PROFILE_ADAPTER_TARGET_MISMATCH'],
+      ['artifactEffect', 'PROFILE_ADAPTER_ARTIFACT_EFFECT_MISMATCH'],
+      ['suppressesPhysicalRoute', 'PROFILE_ADAPTER_SUPPRESSION_MISMATCH'],
+    ],
+    'adapterId',
+  );
+  compareRows(
+    actual.runtimeIngressBindings,
+    expected.runtimeIngressBindings,
+    'RUNTIME_INGRESS',
+    [
+      ['order', 'RUNTIME_INGRESS_ORDER_MISMATCH'],
+      ['bindingKind', 'RUNTIME_INGRESS_KIND_MISMATCH'],
+      ['sourceNodeId', 'RUNTIME_INGRESS_SOURCE_MISMATCH'],
+      ['sourceState', 'RUNTIME_INGRESS_STATE_MISMATCH'],
+      ['targetNodeId', 'RUNTIME_INGRESS_TARGET_MISMATCH'],
+      ['waitContractId', 'RUNTIME_INGRESS_WAIT_CONTRACT_MISMATCH'],
+      ['originVariantId', 'RUNTIME_INGRESS_ORIGIN_MISMATCH'],
+      ['physicalEdge', 'RUNTIME_INGRESS_PHYSICAL_FLAG_MISMATCH'],
+    ],
+    'bindingId',
+  );
+  for (const [field, code] of [
+    ['schemaVersion', 'CATALOG_SCHEMA_VERSION_MISMATCH'],
+    ['version', 'ALGORITHM_VERSION_MISMATCH'],
+    ['profileId', 'PROFILE_ID_MISMATCH'],
+    ['source', 'DOSSIER_SOURCE_MISMATCH'],
+    ['authorizationSource', 'AUTHORIZATION_SOURCE_MISMATCH'],
+    ['resultAuthorization', 'RESULT_AUTHORIZATION_MISMATCH'],
+    ['counts', 'CATALOG_COUNTS_MISMATCH'],
+    ['mStageCheckpointContract', 'M_STAGE_CHECKPOINT_CONTRACT_MISMATCH'],
+  ]) {
+    if (!isDeepStrictEqual(actual[field], expected[field])) {
+      fail(code, field);
+    }
+  }
+  if (
+    actual.terminalAuthorityNodeId !== expected.terminalAuthorityNodeId ||
+    actual.terminalAuthorityModule !== expected.terminalAuthorityModule
+  ) {
+    fail('TERMINAL_AUTHORITY_MISMATCH', actual.terminalAuthorityNodeId);
+  }
+  const actualTask7Join = actual.waitContracts?.find(
+    ({ contractKind }) => contractKind === 'TASK7_ORACLE_JOIN',
+  );
+  const expectedTask7Join = expected.waitContracts.find(
+    ({ contractKind }) => contractKind === 'TASK7_ORACLE_JOIN',
+  );
+  if (!isDeepStrictEqual(actualTask7Join, expectedTask7Join)) {
+    fail('TASK7_WAIT_CONTRACT_JOIN_MISMATCH', 'C wait contract differs');
+  }
+  if (!isDeepStrictEqual(actual.waitContracts, expected.waitContracts)) {
+    fail('WAIT_CONTRACTS_MISMATCH', 'generated contracts differ');
+  }
   for (const field of ['decisions', 'loops', 'passiveContracts']) {
-    if (JSON.stringify(actual[field]) !== JSON.stringify(expected[field])) {
+    if (!isDeepStrictEqual(actual[field], expected[field])) {
       fail(`${field.toUpperCase()}_MISMATCH`, 'generated rows differ');
     }
+  }
+  if (!isDeepStrictEqual(Reflect.ownKeys(actual), Reflect.ownKeys(expected))) {
+    fail('CATALOG_ROOT_KEYS_MISMATCH', 'catalog roots differ');
   }
   return true;
 }
 
 export function renderProfileJson(catalog) {
+  assertClosedData(catalog);
   return formatGenerated(`${JSON.stringify(catalog, null, 2)}\n`, 'json');
 }
 
@@ -602,12 +1037,13 @@ function renderTypeScriptValue(value, depth) {
   return `{\n${entries
     .map(
       ([key, child]) =>
-        `${childIndent}${quoteTypeScriptString(key)}: ${renderTypeScriptValue(child, depth + 1)},`,
+        `${childIndent}[${quoteTypeScriptString(key)}]: ${renderTypeScriptValue(child, depth + 1)},`,
     )
     .join('\n')}\n${indent}}`;
 }
 
 export function renderTypeScriptCatalog(catalog) {
+  assertClosedData(catalog);
   const source = `// Generated by scripts/design-agent/build-algorithm-catalog.mjs. Do not edit.\n\nfunction freezeCatalogValue<const T>(value: T): Readonly<T> {\n  if (value !== null && typeof value === 'object') {\n    for (const child of Object.values(value)) freezeCatalogValue(child)\n    Object.freeze(value)\n  }\n  return value\n}\n\n// prettier-ignore\nexport const ALGORITHM_V0_2_CATALOG = freezeCatalogValue(\n  ${renderTypeScriptValue(catalog, 1)} as const,\n)\n`;
   return formatGenerated(source, 'typescript');
 }

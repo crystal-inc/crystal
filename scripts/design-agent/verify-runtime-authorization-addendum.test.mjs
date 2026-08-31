@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { verifyFreeze } from './verify-freeze.mjs';
 import {
   RuntimeAuthorizationAddendumError,
+  loadVerifiedRuntimeAuthorizationAddendum,
   validateRuntimeAuthorizationAddendumSource,
   verifyRuntimeAuthorizationAddendum,
 } from './verify-runtime-authorization-addendum.mjs';
@@ -173,6 +174,52 @@ test('returns an immutable verification result', () => {
   );
 
   assert.equal(Object.isFrozen(result), true);
+});
+
+test('returns the exact verified addendum and freeze from one read', () => {
+  const bundle = loadVerifiedRuntimeAuthorizationAddendum(
+    repoRoot,
+    addendumPath,
+    addendumFreezePath,
+  );
+
+  assert.deepEqual(bundle.addendum, exactAddendum);
+  assert.deepEqual(bundle.freeze, exactAddendumFreeze);
+  assert.deepEqual(
+    bundle.dossierFreeze,
+    JSON.parse(readFileSync(dossierFreezePath, 'utf8')),
+  );
+  assert.deepEqual(
+    bundle.manifest,
+    JSON.parse(
+      readFileSync(
+        join(
+          repoRoot,
+          'docs/research/design-frontier/algorithm-v0.2-graph-manifest.json',
+        ),
+        'utf8',
+      ),
+    ),
+  );
+  assert.deepEqual(
+    bundle.scene,
+    JSON.parse(
+      readFileSync(
+        join(
+          repoRoot,
+          'docs/research/design-frontier/frontier-design-agent-executable-algorithm-v0.2.excalidraw',
+        ),
+        'utf8',
+      ),
+    ),
+  );
+  assert.equal(Object.isFrozen(bundle), true);
+  assert.equal(Object.isFrozen(bundle.addendum), true);
+  assert.equal(Object.isFrozen(bundle.freeze), true);
+  assert.equal(Object.isFrozen(bundle.dossierFreeze), true);
+  assert.equal(Object.isFrozen(bundle.manifest), true);
+  assert.equal(Object.isFrozen(bundle.scene), true);
+  assert.equal(Object.isFrozen(bundle.addendum.waitContracts[0]), true);
 });
 
 test('exports a stable named verifier error', () => {

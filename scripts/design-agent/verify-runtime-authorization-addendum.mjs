@@ -1844,6 +1844,7 @@ function loadGraphContext(rootDir, verifiedSources) {
   const physicalGraph = buildGraph(scene.value);
   return {
     manifest: verifiedSources.graphManifest.value,
+    scene: scene.value,
     graph: {
       ...physicalGraph,
       edgesById: new Map(physicalGraph.edges.map((edge) => [edge.id, edge])),
@@ -1888,7 +1889,7 @@ export function validateRuntimeAuthorizationAddendumSource(repoRoot, addendum) {
   return deepFreeze(structuredClone(addendum));
 }
 
-export function verifyRuntimeAuthorizationAddendum(
+function verifyRuntimeAuthorizationAddendumBundle(
   repoRoot,
   addendumPath,
   freezePath,
@@ -1913,6 +1914,11 @@ export function verifyRuntimeAuthorizationAddendum(
     freezePath,
     'freeze argument',
   );
+  verifyFreeze(
+    rootDir,
+    resolveInsideRoot(rootDir, DOSSIER_FREEZE_RELATIVE_PATH, 'dossier freeze'),
+    { requireCodeBaseline: false },
+  );
   const { bytes: addendumBytes, value: addendum } = readJsonWithBytes(
     resolvedAddendumPath,
     'addendum',
@@ -1929,14 +1935,40 @@ export function verifyRuntimeAuthorizationAddendum(
     addendum,
     freeze,
   );
-  verifyFreeze(
-    rootDir,
-    resolveInsideRoot(rootDir, DOSSIER_FREEZE_RELATIVE_PATH, 'dossier freeze'),
-    { requireCodeBaseline: false },
-  );
-  const { graph, manifest } = loadGraphContext(rootDir, verifiedSources);
+  const { graph, manifest, scene } = loadGraphContext(rootDir, verifiedSources);
   validateSemantics(addendum, freeze, graph, manifest);
 
+  return deepFreeze({
+    addendum: structuredClone(addendum),
+    freeze: structuredClone(freeze),
+    dossierFreeze: structuredClone(verifiedSources.dossierFreeze.value),
+    manifest: structuredClone(manifest),
+    scene: structuredClone(scene),
+  });
+}
+
+export function loadVerifiedRuntimeAuthorizationAddendum(
+  repoRoot,
+  addendumPath,
+  freezePath,
+) {
+  return verifyRuntimeAuthorizationAddendumBundle(
+    repoRoot,
+    addendumPath,
+    freezePath,
+  );
+}
+
+export function verifyRuntimeAuthorizationAddendum(
+  repoRoot,
+  addendumPath,
+  freezePath,
+) {
+  const { addendum } = verifyRuntimeAuthorizationAddendumBundle(
+    repoRoot,
+    addendumPath,
+    freezePath,
+  );
   return Object.freeze({
     ok: true,
     algorithmVersion: addendum.algorithmVersion,
