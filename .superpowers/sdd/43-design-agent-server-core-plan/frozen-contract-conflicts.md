@@ -110,6 +110,28 @@ and SetProps remain independent and implementable.
   coverage remains stopped until an approved exact assignment or derivation
   rule exists; implementation and inventory verification remain independent.
 
+## FC-45-09: checkpoint recovery cannot recompute the frozen checkpoint hash
+
+- The server's sole checkpoint-hash preimage includes `branchId` in addition to
+  run, branch version, candidate/artifact identities, roots, dependencies,
+  validation, and the full fence bundle. The resulting manifest deliberately
+  publishes only the hash and those other values; `SemanticCheckpointManifestV1`
+  has no `branchId` field.
+- A live `SEMANTIC_CHECKPOINT_READY` event may supply the branch identity through
+  its common header, so the client can bind that event to the manifest and
+  artifact while the event remains available. `RunSnapshotV1.activeCheckpoint`,
+  however, contains only checkpoint/candidate IDs and hashes and also omits the
+  branch identity.
+- On snapshot-only recovery/remount the browser can validate the strict artifact
+  schema, artifact hash, manifest/event identities that are exposed, dependency
+  closure, and all published fences, but it cannot independently recompute the
+  server's checkpoint hash without inventing the absent `branchId`.
+- Evidence: `frontier-candidate/domain/checkpoint.ts#buildSemanticCheckpoint`,
+  `frontier-run/v2/snapshots.ts#SemanticCheckpointManifestSchema`,
+  `frontier-run/v2/snapshots.ts#ActiveCheckpointSchema`, and the nullable
+  `ReplayableRunEventSchema.branchId` header. U4 therefore fails closed for the
+  impossible recomputation while preserving all independently verifiable checks.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
