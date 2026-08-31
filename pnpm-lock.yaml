@@ -349,8 +349,8 @@ importers:
         specifier: 6.2.1
         version: 6.2.1(@opentelemetry/api@1.9.1)
       yjs:
-        specifier: 13.6.32
-        version: 13.6.32
+        specifier: 13.6.30
+        version: 13.6.30
       zod:
         specifier: 'catalog:'
         version: 3.25.76
@@ -7364,10 +7364,6 @@ packages:
 
   yjs@13.6.30:
     resolution: {integrity: sha512-vv/9h42eCMC81ZHDFswuu/MKzkl/vyq1BhaNGfHyOonwlG4CJbQF4oiBBJPvfdeCt/PlVDWh7Nov9D34YY09uQ==}
-    engines: {node: '>=16.0.0', npm: '>=8.0.0'}
-
-  yjs@13.6.32:
-    resolution: {integrity: sha512-lfiJIIC4Xayt5ItynE407ehlE03pCjeOc4hkR4yxxvvNJ4kuiN25B0g+Qp8XagYz361LLL7DCzR5bvFJ81QKtQ==}
     engines: {node: '>=16.0.0', npm: '>=8.0.0'}
 
   yocto-queue@0.1.0:
@@ -14601,10 +14597,6 @@ snapshots:
       fd-slicer: 1.1.0
 
   yjs@13.6.30:
-    dependencies:
-      lib0: 0.2.117
-
-  yjs@13.6.32:
     dependencies:
       lib0: 0.2.117
 
