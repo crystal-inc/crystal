@@ -178,6 +178,22 @@ export {
   type CommitDesignAgentTransactionResultV1,
 } from './commitDesignAgentTransaction';
 export {
+  CausalInverseContractError,
+  deriveCausalInverse,
+  hashCausalInverseSourceArtifact,
+  type CausalInverseArtifactRefV1,
+  type CausalInverseClassificationV1,
+  type CausalInverseDerivationInputV1,
+  type CausalInverseDerivationResultV1,
+  type CausalInverseHeadObservationV1,
+  type CausalInverseOriginalEffectV1,
+  type CausalInverseSourceArtifactBodyV1,
+  type CausalInverseSourceArtifactV1,
+  type CausalInverseSourceOperationV1,
+  type MaterializedCausalInverseArtifactV1,
+  type MaterializedCausalInverseOperationV1,
+} from './causalInverse';
+export {
   inspectRawWorkspaceUpdateProtection,
   type DesignAgentCommitReceiptLookupV1,
   type RawWorkspaceUpdateProtectionResultV1,
