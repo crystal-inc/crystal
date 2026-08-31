@@ -5,7 +5,6 @@ import type { PersistedTeam } from '@repo/workspace';
 import type {
   CreateProjectInput,
   CreateWorkspaceInput,
-  DraftWorkspaceQuery,
   LocalIdentity,
   MoveWorkspaceInput,
   ProjectId,
@@ -54,37 +53,25 @@ describe('WorkspaceCatalog domain types', () => {
     void [invalidUser, invalidTeam, invalidProject, invalidWorkspace];
   });
 
-  it('narrows workspace placement by its discriminant', () => {
+  it('places every workspace in a project', () => {
     const readLocation = (location: WorkspaceLocation) => {
-      if (location.kind === 'draft') {
-        expectTypeOf(location.ownerId).toEqualTypeOf<UserId>();
-        expectTypeOf<
-          HasKey<typeof location, 'projectId'>
-        >().toEqualTypeOf<false>();
-        return;
-      }
-
+      expectTypeOf(location.kind).toEqualTypeOf<'project'>();
       expectTypeOf(location.projectId).toEqualTypeOf<ProjectId>();
       expectTypeOf<HasKey<typeof location, 'ownerId'>>().toEqualTypeOf<false>();
     };
 
     expectTypeOf(readLocation).parameter(0).toEqualTypeOf<WorkspaceLocation>();
+    expectTypeOf<WorkspaceLocation>().toEqualTypeOf<ProjectWorkspaceLocation>();
   });
 
-  it('defines explicit Recent, current-user Draft, and Project query variants', () => {
+  it('defines explicit Recent and Project query variants', () => {
     expectTypeOf<WorkspaceQuery>().toEqualTypeOf<
-      RecentWorkspaceQuery | DraftWorkspaceQuery | ProjectWorkspaceQuery
+      RecentWorkspaceQuery | ProjectWorkspaceQuery
     >();
 
     const readQuery = (query: WorkspaceQuery) => {
       switch (query.kind) {
         case 'recent':
-          expectTypeOf(query.userId).toEqualTypeOf<UserId>();
-          expectTypeOf<
-            HasKey<typeof query, 'projectId'>
-          >().toEqualTypeOf<false>();
-          break;
-        case 'drafts':
           expectTypeOf(query.userId).toEqualTypeOf<UserId>();
           expectTypeOf<
             HasKey<typeof query, 'projectId'>
@@ -174,7 +161,7 @@ describe('WorkspaceCatalog domain types', () => {
     >();
   });
 
-  it('does not allow a project location to carry Draft ownership', () => {
+  it('does not allow a project location to carry per-user ownership', () => {
     expectTypeOf<
       HasKey<ProjectWorkspaceLocation, 'ownerId'>
     >().toEqualTypeOf<false>();

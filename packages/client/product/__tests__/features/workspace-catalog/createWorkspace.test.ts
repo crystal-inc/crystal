@@ -55,12 +55,13 @@ afterEach(async () => {
 });
 
 describe('workspace catalog application creation', () => {
-  it('creates an Untitled draft with exactly the injected canonical id', async () => {
+  it('creates an Untitled workspace with exactly the injected canonical id', async () => {
     const fake = makeCatalog();
     const generateId = vi.fn(() => 'canonical-workspace-id');
 
     const workspace = await createWorkspace({
       catalog: fake.catalog,
+      location: { kind: 'project', teamId, projectId },
       generateId,
       now: () => 42,
     });
@@ -70,7 +71,7 @@ describe('workspace catalog application creation', () => {
     expect(fake.catalog.createWorkspace).toHaveBeenCalledWith({
       id: 'canonical-workspace-id',
       name: 'Untitled',
-      location: { kind: 'draft', teamId, ownerId: userId },
+      location: { kind: 'project', teamId, projectId },
       actorId: userId,
       at: 42,
     });
@@ -78,12 +79,16 @@ describe('workspace catalog application creation', () => {
 
   it.each([
     {
-      label: 'draft',
-      location: { kind: 'draft', teamId, ownerId: userId },
+      label: 'seeded project',
+      location: { kind: 'project', teamId, projectId },
     },
     {
-      label: 'project',
-      location: { kind: 'project', teamId, projectId },
+      label: 'another project',
+      location: {
+        kind: 'project',
+        teamId,
+        projectId: 'other-project' as ProjectId,
+      },
     },
   ] satisfies Array<{ label: string; location: WorkspaceLocation }>)(
     'registers a populated $label import at its requested location',
@@ -122,6 +127,7 @@ describe('workspace catalog application creation', () => {
     await expect(
       registerImportedWorkspace({
         catalog: fake.catalog,
+        location: { kind: 'project', teamId, projectId },
         workspaceName: 'Broken',
         generateId: () => 'failed-import-id' as WorkspaceId,
         populate: async () => {
