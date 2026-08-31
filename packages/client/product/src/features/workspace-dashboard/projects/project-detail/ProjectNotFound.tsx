@@ -5,7 +5,7 @@ import { CollectionPage } from '../../workspace-collection/collection-page';
 
 export function ProjectNotFound() {
   const { navigate } = useNavigation();
-  const projectsRoute = { screen: 'projects' as const };
+  const dashboardRoute = { screen: 'dashboard' as const };
   const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (
       event.button !== 0 ||
@@ -17,7 +17,7 @@ export function ProjectNotFound() {
       return;
     }
     event.preventDefault();
-    navigate(projectsRoute);
+    navigate(dashboardRoute);
   };
 
   return (
@@ -26,20 +26,20 @@ export function ProjectNotFound() {
       <CollectionPage.Content>
         <div
           role='alert'
-          className='flex flex-col items-start gap-3 rounded-xl bg-app-surface p-4 text-foreground'
+          className='flex flex-col items-start gap-3 rounded-[12px] bg-app-surface p-4 text-foreground'
         >
-          <h2 className='font-display text-title font-medium'>
+          <h1 className='font-display text-title font-medium'>
             Project not found
-          </h2>
+          </h1>
           <p className='text-section-label text-foreground-muted'>
             This project doesn&apos;t exist or is no longer available.
           </p>
           <a
-            href={routeToPath(projectsRoute)}
+            href={routeToPath(dashboardRoute)}
             onClick={handleClick}
             className='text-section-label font-medium text-foreground underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
           >
-            Back to Projects
+            Back to Dashboard
           </a>
         </div>
       </CollectionPage.Content>

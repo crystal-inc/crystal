@@ -52,6 +52,9 @@ export function ProjectWorkspaces({
     return (
       <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
         <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
+          <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
+            {project.name}
+          </h1>
           {actions}
         </CollectionPage.Toolbar>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
@@ -66,6 +69,9 @@ export function ProjectWorkspaces({
     return (
       <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
         <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
+          <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
+            {project.name}
+          </h1>
           {actions}
         </CollectionPage.Toolbar>
         {createMutation.isError ? <CreateWorkspaceError /> : null}
@@ -86,6 +92,9 @@ export function ProjectWorkspaces({
     return (
       <CollectionPage.Frame aria-label={`${project.name} workspace collection`}>
         <CollectionPage.Toolbar aria-label={`${project.name} actions`}>
+          <h1 className='min-w-0 flex-1 truncate text-title font-medium text-foreground'>
+            {project.name}
+          </h1>
           {actions}
         </CollectionPage.Toolbar>
         {createMutation.isError ? <CreateWorkspaceError /> : null}

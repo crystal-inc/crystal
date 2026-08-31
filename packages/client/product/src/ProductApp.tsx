@@ -3,13 +3,9 @@ import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
-  AgentPage,
-  DraftsPage,
+  DashboardPage,
   ProjectPage,
-  ProjectsPage,
-  RecentPage,
   WorkspaceAppShell,
-  WorkspaceSidebar,
   WorkspaceTopBar,
 } from '@/features/workspace-dashboard';
 
@@ -104,10 +100,7 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
   const EditorScreen = screens.editor ?? PrimaryLayout;
 
   switch (route.screen) {
-    case 'agent':
-    case 'recent':
-    case 'drafts':
-    case 'projects':
+    case 'dashboard':
     case 'project':
       return <WorkspaceDashboard route={route} />;
     case 'editor':
@@ -173,7 +166,7 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
     >
       <RequireWorkspacePreviewRuntime>
         <WorkspaceAppShell
-          sidebar={<WorkspaceSidebar />}
+          route={route}
           titlebar={<WorkspaceTopBar route={route} />}
         >
           <DashboardRouteContent route={route} />
@@ -192,14 +185,8 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
 
 function DashboardRouteContent({ route }: { route: DashboardRoute }) {
   switch (route.screen) {
-    case 'agent':
-      return <AgentPage />;
-    case 'recent':
-      return <RecentPage />;
-    case 'drafts':
-      return <DraftsPage />;
-    case 'projects':
-      return <ProjectsPage />;
+    case 'dashboard':
+      return <DashboardPage />;
     case 'project':
       return <ProjectPage projectId={route.projectId} />;
   }

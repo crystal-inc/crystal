@@ -23,7 +23,10 @@ import type {
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { fakeTeamId, fakeUserId } from '../../workspace-catalog/_fakeCatalog';
+import {
+  fakeTeamId,
+  fakeUserId,
+} from '../../workspace-catalog/_fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -101,16 +104,7 @@ function createStatefulCatalog(options: {
           return false;
         }
         if (query.kind === 'recent') return item.lastOpenedAt !== null;
-        if (query.kind === 'drafts') {
-          return (
-            item.location.kind === 'draft' &&
-            item.location.ownerId === query.userId
-          );
-        }
-        return (
-          item.location.kind === 'project' &&
-          item.location.projectId === query.projectId
-        );
+        return item.location.projectId === query.projectId;
       })
       .map((item) => ({ ...item, location: { ...item.location } }));
 
@@ -191,7 +185,7 @@ function createStatefulCatalog(options: {
 }
 
 function renderRoute(
-  path: '/recent' | '/drafts' | '/projects/launch-project',
+  path: '/' | '/projects/launch-project',
   catalog: WorkspaceCatalog,
 ) {
   window.history.replaceState(null, '', path);
@@ -252,7 +246,7 @@ describe('workspace collection actions', () => {
         }),
       ],
     });
-    renderRoute('/recent', state.catalog);
+    renderRoute('/', state.catalog);
 
     const cardLink = await screen.findByRole(
       'link',
@@ -287,7 +281,7 @@ describe('workspace collection actions', () => {
       'Show in project',
       'Move to trash',
     ]);
-    expect(window.location.pathname).toBe('/recent');
+    expect(window.location.pathname).toBe('/');
     fireEvent.keyDown(menu, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
     expect(document.activeElement).toBe(overflow);
@@ -315,7 +309,7 @@ describe('workspace collection actions', () => {
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
     ).toEqual(overflowActions);
-    expect(window.location.pathname).toBe('/recent');
+    expect(window.location.pathname).toBe('/');
     expect(editorScreen).not.toHaveBeenCalled();
   });
 
@@ -330,7 +324,7 @@ describe('workspace collection actions', () => {
         }),
       ],
     });
-    renderRoute('/recent', state.catalog);
+    renderRoute('/', state.catalog);
 
     const overflow = await screen.findByRole(
       'button',
@@ -353,7 +347,7 @@ describe('workspace collection actions', () => {
     // The button sits OUTSIDE the card's own context-menu trigger in the DOM,
     // so this gesture belongs to one menu and reaches no other.
     expect(screen.getAllByRole('menu')).toHaveLength(1);
-    expect(window.location.pathname).toBe('/recent');
+    expect(window.location.pathname).toBe('/');
 
     // And a second right click cannot shut what the first opened. This is the
     // half the opening gesture alone cannot prove: with the menu already open,
@@ -367,18 +361,18 @@ describe('workspace collection actions', () => {
     const state = createStatefulCatalog({
       workspaces: [
         workspace('first', 'First workspace', {
-          kind: 'draft',
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
         workspace('second', 'Existing name', {
-          kind: 'draft',
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
       ],
     });
-    renderRoute('/drafts', state.catalog);
+    renderRoute('/projects/launch-project', state.catalog);
 
     await openOverflow('First workspace');
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -421,14 +415,14 @@ describe('workspace collection actions', () => {
     await waitFor(() =>
       expect(
         screen.getAllByRole('link', {
-          name: 'Open Existing name, Draft',
+          name: 'Open Existing name, Project workspace',
         }),
       ).toHaveLength(2),
     );
     expect(
       screen.queryByRole('dialog', { name: 'Rename workspace' }),
     ).toBeNull();
-    expect(window.location.pathname).toBe('/drafts');
+    expect(window.location.pathname).toBe('/projects/launch-project');
   });
 
   it('associates a failed rename mutation with the invalid input and does not retry it', async () => {
@@ -436,16 +430,16 @@ describe('workspace collection actions', () => {
     const state = createStatefulCatalog({
       workspaces: [
         workspace('failed-rename', 'Original name', {
-          kind: 'draft',
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
       ],
     });
     state.catalog.renameWorkspace = vi.fn(async () => {
       throw new Error('Nope');
     });
-    renderRoute('/drafts', state.catalog);
+    renderRoute('/projects/launch-project', state.catalog);
 
     await openOverflow('Original name');
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -471,14 +465,14 @@ describe('workspace collection actions', () => {
     const state = createStatefulCatalog({
       workspaces: [
         workspace('slow-rename', 'Slow rename', {
-          kind: 'draft',
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
       ],
     });
     state.catalog.renameWorkspace = vi.fn(() => pending.promise);
-    renderRoute('/drafts', state.catalog);
+    renderRoute('/projects/launch-project', state.catalog);
 
     await openOverflow('Slow rename');
     await user.click(screen.getByRole('menuitem', { name: 'Rename' }));
@@ -516,19 +510,19 @@ describe('workspace collection actions', () => {
     const state = createStatefulCatalog({
       workspaces: [
         workspace('slow-move', 'Slow move', {
-          kind: 'draft',
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
       ],
     });
     state.catalog.moveWorkspace = vi.fn(() => pending.promise);
-    renderRoute('/drafts', state.catalog);
+    renderRoute('/projects/launch-project', state.catalog);
 
     await openOverflow('Slow move');
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
     await user.click(
-      await screen.findByRole('radio', { name: 'Launch, Project' }),
+      await screen.findByRole('radio', { name: 'Archive, Project' }),
     );
     await user.click(screen.getByRole('button', { name: 'Move' }));
 
@@ -551,7 +545,7 @@ describe('workspace collection actions', () => {
     );
   });
 
-  it('lists only valid alternative destinations and moves a Project workspace into the current user Drafts', async () => {
+  it('lists only valid alternative destinations and moves a workspace into another Project', async () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({
       workspaces: [
@@ -570,11 +564,6 @@ describe('workspace collection actions', () => {
       name: 'Move workspace',
     });
     expect(
-      within(dialog).getByRole('radio', {
-        name: 'Drafts, Personal space',
-      }),
-    ).toBeTruthy();
-    expect(
       within(dialog).getByRole('radio', { name: 'Archive, Project' }),
     ).toBeTruthy();
     expect(
@@ -584,9 +573,7 @@ describe('workspace collection actions', () => {
     expect(within(dialog).queryByRole('radio', { name: /Foreign/ })).toBeNull();
 
     await user.click(
-      within(dialog).getByRole('radio', {
-        name: 'Drafts, Personal space',
-      }),
+      within(dialog).getByRole('radio', { name: 'Archive, Project' }),
     );
     await user.click(within(dialog).getByRole('button', { name: 'Move' }));
 
@@ -596,9 +583,9 @@ describe('workspace collection actions', () => {
           id: 'launch-brief',
           actorId: fakeUserId,
           location: {
-            kind: 'draft',
+            kind: 'project',
             teamId: fakeTeamId,
-            ownerId: fakeUserId,
+            projectId: archiveId,
           },
         }),
       ),
@@ -616,18 +603,19 @@ describe('workspace collection actions', () => {
   it('disables Move when no valid alternative destination exists', async () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({
-      projects: [],
+      // The route's own project and nothing else, so Move has nowhere to go.
+      projects: [project(launchId, 'Launch')],
       workspaces: [
-        workspace('only-draft', 'Only draft', {
-          kind: 'draft',
+        workspace('only-here', 'Only here', {
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
       ],
     });
-    renderRoute('/drafts', state.catalog);
+    renderRoute('/projects/launch-project', state.catalog);
 
-    await openOverflow('Only draft');
+    await openOverflow('Only here');
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
     const dialog = await screen.findByRole('dialog', {
       name: 'Move workspace',
@@ -645,17 +633,15 @@ describe('workspace collection actions', () => {
     ).toBe(true);
   });
 
-  it('distinguishes personal Drafts from same-named Projects and moves by exact Project ID when names collide', async () => {
+  it('distinguishes same-named Projects and moves by exact Project ID when names collide', async () => {
     const user = userEvent.setup();
     const sharedAlphaId = 'shared-alpha-project' as ProjectId;
     const sharedBetaId = 'shared-beta-project' as ProjectId;
-    const draftsProjectId = 'drafts-project' as ProjectId;
     const state = createStatefulCatalog({
       projects: [
         project(launchId, 'Launch'),
         project(sharedAlphaId, 'Shared'),
         project(sharedBetaId, 'Shared'),
-        project(draftsProjectId, 'Drafts'),
       ],
       workspaces: [
         workspace('ambiguous-workspace', 'Ambiguous workspace', {
@@ -673,19 +659,8 @@ describe('workspace collection actions', () => {
       name: 'Move workspace',
     });
 
-    expect(within(dialog).getByText('Personal space')).toBeTruthy();
     expect(within(dialog).getByText('Project · shared-a')).toBeTruthy();
     expect(within(dialog).getByText('Project · shared-b')).toBeTruthy();
-    expect(
-      within(dialog).getByRole('radio', {
-        name: 'Drafts, Personal space',
-      }),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByRole('radio', {
-        name: 'Drafts, Project',
-      }),
-    ).toBeTruthy();
     expect(
       within(dialog).getByRole('radio', {
         name: 'Shared, Project · shared-a',
@@ -717,18 +692,18 @@ describe('workspace collection actions', () => {
     const state = createStatefulCatalog({
       workspaces: [
         workspace('visited-draft', 'Visited draft', {
-          kind: 'draft',
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
       ],
     });
-    renderRoute('/recent', state.catalog);
+    renderRoute('/', state.catalog);
 
     await openOverflow('Visited draft');
     await user.click(screen.getByRole('menuitem', { name: 'Move…' }));
     await user.click(
-      await screen.findByRole('radio', { name: 'Launch, Project' }),
+      await screen.findByRole('radio', { name: 'Archive, Project' }),
     );
     await user.click(screen.getByRole('button', { name: 'Move' }));
 
@@ -742,7 +717,7 @@ describe('workspace collection actions', () => {
         name: 'Open Visited draft, Project workspace',
       }),
     ).toBeTruthy();
-    expect(window.location.pathname).toBe('/recent');
+    expect(window.location.pathname).toBe('/');
   });
 
   it('trashes through confirmation using only catalog metadata and shows the empty collection state', async () => {
@@ -751,13 +726,13 @@ describe('workspace collection actions', () => {
     const state = createStatefulCatalog({
       workspaces: [
         workspace('throwaway', 'Throwaway', {
-          kind: 'draft',
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
       ],
     });
-    renderRoute('/drafts', state.catalog);
+    renderRoute('/projects/launch-project', state.catalog);
 
     await openOverflow('Throwaway');
     await user.click(screen.getByRole('menuitem', { name: 'Move to trash' }));
@@ -777,14 +752,14 @@ describe('workspace collection actions', () => {
       ),
     );
     expect(
-      await screen.findByRole('heading', { name: 'No drafts yet' }),
+      await screen.findByRole('heading', { name: 'No workspaces yet' }),
     ).toBeTruthy();
     expect(deleteDatabase).not.toHaveBeenCalled();
     expect(state.catalog.destroy).not.toHaveBeenCalled();
     expect(editorScreen).not.toHaveBeenCalled();
   });
 
-  it('shows Show in project only for Project workspaces on Recent and navigates to the typed Project route', async () => {
+  it('offers Show in project on the dashboard and navigates to the typed Project route', async () => {
     const user = userEvent.setup();
     const state = createStatefulCatalog({
       workspaces: [
@@ -793,21 +768,14 @@ describe('workspace collection actions', () => {
           teamId: fakeTeamId,
           projectId: launchId,
         }),
-        workspace('draft-workspace', 'Draft workspace', {
-          kind: 'draft',
+        workspace('other-workspace', 'Other workspace', {
+          kind: 'project',
           teamId: fakeTeamId,
-          ownerId: fakeUserId,
+          projectId: launchId,
         }),
       ],
     });
-    renderRoute('/recent', state.catalog);
-
-    await openOverflow('Draft workspace');
-    expect(
-      screen.queryByRole('menuitem', { name: 'Show in project' }),
-    ).toBeNull();
-    fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    renderRoute('/', state.catalog);
 
     await openOverflow('Project workspace');
     await user.click(screen.getByRole('menuitem', { name: 'Show in project' }));
