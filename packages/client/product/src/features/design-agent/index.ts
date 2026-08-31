@@ -45,3 +45,11 @@ export {
   type DesignRunSessionV2,
 } from './designRunSession';
 export { useDesignRun } from './useDesignRun';
+export {
+  DesignRunApplicationProvider,
+  DesignRunWorkspaceProvider,
+  useDesignRunWorkspacePanel,
+  type DesignRunProductRuntimeV2,
+  type DesignRunWorkspaceBindingV2,
+  type DesignRunWorkspaceUiSnapshotV2,
+} from './DesignRunWorkspaceProvider';

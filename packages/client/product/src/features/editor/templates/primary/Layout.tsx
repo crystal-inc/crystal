@@ -47,7 +47,7 @@ import {
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
 import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
-import { liveDraftDependencies, useLiveDraft } from '@/features/live-draft';
+import { DesignRunWorkspaceProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
@@ -144,7 +144,12 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
         <RequireWorkspacePreviewRuntime>
           <WorkspacePreviewLifecycle workspace={boot.doc} />
         </RequireWorkspacePreviewRuntime>
-        <PrimaryEditor back={back} forward={forward} />
+        <DesignRunWorkspaceProvider
+          workspaceId={workspaceId}
+          documentId={boot.doc.id}
+        >
+          <PrimaryEditor back={back} forward={forward} />
+        </DesignRunWorkspaceProvider>
       </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
   );
@@ -203,24 +208,6 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
     activeView.kind === 'chat'
       ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
       : null;
-  /*
-   * ONE run for the whole editor, created here rather than inside the panel.
-   * `AiChatSpace` is keyed by task id and unmounts when the panel closes, and a
-   * draft projects onto the CANVAS — a run owned by the panel would be disposed
-   * mid-stream by switching tasks or collapsing the panel, abandoning a draft the
-   * user can still see. The hook owns that run under the task that started it, so
-   * switching tasks keeps the run alive without showing its terminal state in an
-   * unrelated conversation.
-   *
-   * DEV-only, like the editor devtools: the draft route answers 403 outside
-   * development by design, so offering generation in a shipped build would promise
-   * something that cannot happen. `AiChatSpace` renders chat alone without it.
-   */
-  const liveDraft = useLiveDraft(
-    liveDraftDependencies(),
-    activeTask?.id ?? null,
-  );
-  const draft = import.meta.env.DEV ? liveDraft : undefined;
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
@@ -359,7 +346,6 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                           independent of what the cluster happens to contain. */}
                         <div className='pointer-events-none ml-6 flex h-full min-w-0 grow items-center'>
                           <div className='pointer-events-auto h-full min-w-0 max-w-[50vw]'>
-
                             <TopBarPages />
                           </div>
                         </div>
@@ -402,7 +388,6 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                               onRecordPrompt={(content) =>
                                 workSpace.recordPrompt(activeTask.id, content)
                               }
-                              draft={draft}
                             />
                           ) : (
                             <WorkSpaceTokens />
