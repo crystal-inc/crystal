@@ -1,0 +1,428 @@
+import * as Y from 'yjs';
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  CheckpointArtifactV1,
+  ReplayableRunEventV1,
+  RunEventFencesV1,
+} from '@repo/api-contracts';
+import { LocalScene } from '@repo/engine/scene';
+import {
+  createStandaloneSceneGraph,
+  createTestNode,
+} from '@repo/engine/testing';
+import type {
+  CheckpointArtifactExpectationsV2,
+  PreparedCheckpointArtifactV2,
+} from '@/features/design-agent/checkpointArtifact';
+import {
+  CheckpointProjectionError,
+  createCheckpointProjection,
+  type CheckpointPublicationV2,
+} from '@/features/design-agent/checkpointProjection';
+import {
+  createDesignRunViewState,
+  reduceDesignRunEvent,
+} from '@/features/design-agent/designRunReducer';
+import {
+  checkpointEvent,
+  digest,
+  snapshot,
+  statusEvent,
+} from './_eventFixtures';
+
+function publication(
+  checkpointId: string,
+  sequence: number,
+): CheckpointPublicationV2 {
+  const checkpointHash = digest(sequence === 1 ? '5' : '7');
+  const candidateHash = digest(sequence === 1 ? '6' : '8');
+  const fences: RunEventFencesV1 = {
+    ...snapshot().fences,
+    branchVersion: sequence,
+    checkpointHash,
+    candidateId: `candidate-${sequence}`,
+    candidateHash,
+  };
+  return Object.freeze({
+    runId: 'run-1',
+    sequence,
+    checkpointId,
+    checkpointHash,
+    candidateId: `candidate-${sequence}`,
+    candidateHash,
+    artifactId: `artifact-${sequence}`,
+    branchId: 'branch-1',
+    fences,
+  });
+}
+
+function fakeArtifact(checkpointId: string): CheckpointArtifactV1 {
+  return { manifest: { checkpointId } } as unknown as CheckpointArtifactV1;
+}
+
+function prepared(
+  request: CheckpointPublicationV2,
+  dispose = vi.fn(),
+): PreparedCheckpointArtifactV2 {
+  const root = createTestNode('frame');
+  root.id = `root-${request.sequence}`;
+  root.name = request.checkpointId;
+  const child = createTestNode('rect');
+  child.id = `child-${request.sequence}`;
+  child.name = `child-${request.checkpointId}`;
+  child.parentId = root.id;
+  return Object.freeze({
+    manifest: {
+      schemaVersion: 1 as const,
+      runId: request.runId,
+      checkpointId: request.checkpointId,
+      checkpointHash: request.checkpointHash,
+      candidateId: request.candidateId,
+      candidateHash: request.candidateHash,
+      artifactId: request.artifactId ?? `artifact-${request.sequence}`,
+      artifactHash: digest('9'),
+      rootIds: [root.id],
+      dependencyHashes: [],
+      validationHash: digest('0'),
+      fences: request.fences,
+      createdAt: '2026-08-31T08:00:00.000Z',
+    },
+    ghosts: Object.freeze([
+      Object.freeze({ node: root, parentId: null, index: 'a0' }),
+      Object.freeze({ node: child, parentId: root.id, index: 'a0' }),
+    ]),
+    resources: Object.freeze({ resources: Object.freeze([]), dispose }),
+    placementHash: digest('a'),
+    rendererCapabilityId: 'native-scene-v4',
+    dispose,
+  });
+}
+
+function setup(
+  options: Readonly<{
+    maxAttempts?: number;
+    prepare?: (
+      artifact: unknown,
+      expectations: CheckpointArtifactExpectationsV2,
+      signal: AbortSignal,
+    ) => Promise<PreparedCheckpointArtifactV2>;
+    readCheckpoint?: (input: {
+      checkpointId: string;
+    }) => Promise<CheckpointArtifactV1>;
+  }> = {},
+) {
+  const graph = createStandaloneSceneGraph();
+  const localScene = new LocalScene(graph);
+  const listeners = new Set<() => void>();
+  const readCheckpoint = vi.fn(
+    options.readCheckpoint ??
+      (async ({ checkpointId }) => fakeArtifact(checkpointId)),
+  );
+  const prepare = vi.fn(
+    options.prepare ??
+      (async (_artifact, expectations) =>
+        prepared({
+          runId: expectations.runId,
+          sequence:
+            Number(expectations.checkpointId.replace('checkpoint-', '')) || 1,
+          checkpointId: expectations.checkpointId,
+          checkpointHash: expectations.checkpointHash,
+          candidateId: expectations.candidateId,
+          candidateHash: expectations.candidateHash,
+          artifactId: expectations.artifactId,
+          branchId: expectations.branchId,
+          fences: expectations.fences,
+        })),
+  );
+  const sleep = vi.fn(async () => {});
+  const projection = createCheckpointProjection({
+    gateway: { readCheckpoint },
+    artifactPreparer: { prepare },
+    getTarget: () => ({ localScene }),
+    subscribeTarget: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    resolveExpectations: () => ({
+      placementHash: digest('a'),
+      rendererCapabilityId: 'native-scene-v4',
+    }),
+    retry: {
+      maxAttempts: options.maxAttempts ?? 1,
+      delayMs: () => 1,
+      sleep,
+    },
+    initialViewActive: true,
+  });
+  return { projection, localScene, readCheckpoint, prepare, sleep, listeners };
+}
+
+describe('checkpoint LocalScene projection', () => {
+  it('publishes one owner batch without changing WorkspaceDoc state', async () => {
+    const { projection, localScene } = setup();
+    const document = new Y.Doc();
+    document.getMap('canonical').set('value', 'unchanged');
+    const before = Y.encodeStateVector(document);
+    const changes: string[] = [];
+    localScene.subscribe((change) => changes.push(change.kind));
+
+    await projection.publishCheckpoint(
+      publication('checkpoint-1', 1),
+      new AbortController().signal,
+    );
+
+    expect(changes).toEqual(['batch']);
+    expect(localScene.getEffectiveNode('root-1')?.name).toBe('checkpoint-1');
+    expect(localScene.getEffectiveParent('child-1')).toBe('root-1');
+    expect(Y.encodeStateVector(document)).toEqual(before);
+    expect(projection.getSnapshot().lastGoodCheckpoint?.checkpointId).toBe(
+      'checkpoint-1',
+    );
+  });
+
+  it('keeps the last-good owner visible and blocks the replay cursor when a newer artifact fails', async () => {
+    const prepare = vi.fn(
+      async (
+        _artifact: unknown,
+        expectations: CheckpointArtifactExpectationsV2,
+      ) => {
+        if (expectations.checkpointId === 'checkpoint-2') {
+          throw new Error('resource incomplete');
+        }
+        return prepared(publication('checkpoint-1', 1));
+      },
+    );
+    const { projection, localScene } = setup({ prepare });
+    await projection.publishCheckpoint(
+      publication('checkpoint-1', 1),
+      new AbortController().signal,
+    );
+
+    await expect(
+      projection.publishCheckpoint(
+        publication('checkpoint-2', 2),
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(CheckpointProjectionError);
+
+    expect(localScene.getEffectiveNode('root-1')?.name).toBe('checkpoint-1');
+    expect(localScene.getEffectiveNode('root-2')).toBeUndefined();
+    expect(projection.getSnapshot()).toMatchObject({
+      lastGoodCheckpoint: { checkpointId: 'checkpoint-1' },
+      blockedCheckpoint: { checkpointId: 'checkpoint-2', sequence: 2 },
+    });
+  });
+
+  it('retries the exact immutable checkpoint and completes before its caller can ACK', async () => {
+    let reads = 0;
+    const { projection, readCheckpoint, sleep } = setup({
+      maxAttempts: 2,
+      readCheckpoint: async ({ checkpointId }) => {
+        reads += 1;
+        if (reads === 1) throw new Error('transient fetch failure');
+        return fakeArtifact(checkpointId);
+      },
+    });
+    const requested = publication('checkpoint-1', 1);
+
+    await expect(
+      projection.publishCheckpoint(requested, new AbortController().signal),
+    ).resolves.toMatchObject({ kind: 'APPLIED' });
+
+    expect(readCheckpoint).toHaveBeenCalledTimes(2);
+    expect(readCheckpoint.mock.calls[0]![0]).toEqual(
+      readCheckpoint.mock.calls[1]![0],
+    );
+    expect(sleep).toHaveBeenCalledTimes(1);
+    expect(projection.getSnapshot().blockedCheckpoint).toBeNull();
+  });
+
+  it('retains prepared last-good data across view release and reprojects without refetching', async () => {
+    const { projection, localScene, readCheckpoint, prepare } = setup();
+    const cursor = publication('checkpoint-1', 1);
+    await projection.publishCheckpoint(cursor, new AbortController().signal);
+    projection.releaseViews();
+    expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+
+    await projection.reprojectLastGood(cursor, new AbortController().signal);
+
+    expect(localScene.getEffectiveNode('root-1')?.name).toBe('checkpoint-1');
+    expect(readCheckpoint).toHaveBeenCalledTimes(1);
+    expect(prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes off-scene preparation after the last view is released and reprojects it on acquisition', async () => {
+    let releasePreparation!: () => void;
+    const preparationBlocked = new Promise<void>((resolve) => {
+      releasePreparation = resolve;
+    });
+    const prepare = vi.fn(
+      async (
+        _artifact: unknown,
+        expectations: CheckpointArtifactExpectationsV2,
+      ) => {
+        await preparationBlocked;
+        return prepared(publication(expectations.checkpointId, 1));
+      },
+    );
+    const { projection, localScene } = setup({ prepare });
+    const cursor = publication('checkpoint-1', 1);
+    const pending = projection.publishCheckpoint(
+      cursor,
+      new AbortController().signal,
+    );
+    projection.releaseViews();
+    releasePreparation();
+
+    await expect(pending).resolves.toMatchObject({ kind: 'APPLIED' });
+    expect(localScene.isEmpty()).toBe(true);
+    expect(projection.getSnapshot().lastGoodCheckpoint?.checkpointId).toBe(
+      'checkpoint-1',
+    );
+
+    await projection.reprojectLastGood(cursor, new AbortController().signal);
+    expect(localScene.getEffectiveNode('root-1')).toBeDefined();
+  });
+
+  it('coalesces superseded complete checkpoints without splicing their ghosts', async () => {
+    let releaseFirst!: () => void;
+    const firstReady = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const disposedFirst = vi.fn();
+    const prepare = vi.fn(
+      async (
+        _artifact: unknown,
+        expectations: CheckpointArtifactExpectationsV2,
+      ) => {
+        const sequence = expectations.checkpointId === 'checkpoint-1' ? 1 : 2;
+        if (sequence === 1) await firstReady;
+        return prepared(
+          publication(expectations.checkpointId, sequence),
+          sequence === 1 ? disposedFirst : vi.fn(),
+        );
+      },
+    );
+    const { projection, localScene } = setup({ prepare });
+    const first = projection.publishCheckpoint(
+      publication('checkpoint-1', 1),
+      new AbortController().signal,
+    );
+    const second = projection.publishCheckpoint(
+      publication('checkpoint-2', 2),
+      new AbortController().signal,
+    );
+    await expect(second).resolves.toMatchObject({
+      kind: 'APPLIED',
+      checkpointId: 'checkpoint-2',
+    });
+    releaseFirst();
+    await expect(first).resolves.toMatchObject({ kind: 'SUPERSEDED' });
+
+    expect(localScene.getEffectiveNode('root-2')).toBeDefined();
+    expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+    expect(disposedFirst).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not discard an older complete checkpoint merely because a newer preparation fails', async () => {
+    let releaseFirst!: () => void;
+    const firstReady = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const prepare = vi.fn(
+      async (
+        _artifact: unknown,
+        expectations: CheckpointArtifactExpectationsV2,
+      ) => {
+        if (expectations.checkpointId === 'checkpoint-2') {
+          throw new Error('newer checkpoint incomplete');
+        }
+        await firstReady;
+        return prepared(publication('checkpoint-1', 1));
+      },
+    );
+    const { projection, localScene } = setup({ prepare });
+    const first = projection.publishCheckpoint(
+      publication('checkpoint-1', 1),
+      new AbortController().signal,
+    );
+    const second = projection.publishCheckpoint(
+      publication('checkpoint-2', 2),
+      new AbortController().signal,
+    );
+    await expect(second).rejects.toBeInstanceOf(CheckpointProjectionError);
+    releaseFirst();
+
+    await expect(first).resolves.toMatchObject({ kind: 'APPLIED' });
+    expect(localScene.getEffectiveNode('root-1')).toBeDefined();
+    expect(projection.getSnapshot()).toMatchObject({
+      lastGoodCheckpoint: { checkpointId: 'checkpoint-1' },
+      blockedCheckpoint: { checkpointId: 'checkpoint-2' },
+    });
+  });
+
+  it('implements the run projection lifecycle and keeps non-checkpoint/presence work outside scene mutation', async () => {
+    const { projection, readCheckpoint, localScene } = setup();
+    const initial = createDesignRunViewState(snapshot());
+    const status = statusEvent(1);
+    await projection.applyReplayableEvent(
+      status,
+      reduceDesignRunEvent(initial, status),
+      new AbortController().signal,
+    );
+    expect(readCheckpoint).not.toHaveBeenCalled();
+    expect(localScene.isEmpty()).toBe(true);
+
+    const event = checkpointEvent(1) as ReplayableRunEventV1;
+    await projection.applyReplayableEvent(
+      event,
+      reduceDesignRunEvent(initial, event),
+      new AbortController().signal,
+    );
+    expect(readCheckpoint).toHaveBeenCalledTimes(1);
+    expect(projection.getSnapshot().lastGoodCheckpoint?.checkpointId).toBe(
+      'checkpoint-1',
+    );
+  });
+
+  it('blocks ACK-side completion for a durable checkpoint event without hash-preimage branch identity', async () => {
+    const { projection, readCheckpoint } = setup();
+    const event: ReplayableRunEventV1 = {
+      ...checkpointEvent(1),
+      branchId: null,
+    };
+
+    await expect(
+      projection.applyReplayableEvent(
+        event,
+        createDesignRunViewState(snapshot()),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: 'UNVERIFIABLE_CHECKPOINT_IDENTITY' });
+    expect(readCheckpoint).not.toHaveBeenCalled();
+  });
+
+  it('fails closed instead of weakly accepting an unseen snapshot checkpoint without branch identity', async () => {
+    const { projection, readCheckpoint } = setup();
+    const checkpoint = publication('checkpoint-2', 2);
+
+    await expect(
+      projection.reconcileSnapshot(
+        snapshot({
+          snapshotSequence: 2,
+          durableEventHeadSequence: 2,
+          lastCheckpointSequence: 2,
+          fences: checkpoint.fences,
+          activeCheckpoint: {
+            checkpointId: checkpoint.checkpointId,
+            checkpointHash: checkpoint.checkpointHash,
+            candidateId: checkpoint.candidateId,
+            candidateHash: checkpoint.candidateHash,
+          },
+        }),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: 'UNVERIFIABLE_CHECKPOINT_IDENTITY' });
+    expect(readCheckpoint).not.toHaveBeenCalled();
+  });
+});
