@@ -43,6 +43,20 @@ contracts and freeze artifacts are unchanged.
   characters; `RunOutcomeSchema.REJECTED.payload.rejectionReasonCode` permits
   at most 1,000 characters and names a code rather than prose.
 
+## FC-43-05: additive legacy child has no shared-contract representation
+
+- Plan 43 Task B9 Step 5 requires the shared v2 `frontierRun` procedures while
+  retaining old operator/compatibility procedures under an explicit `legacy`
+  child until Plan 45 cutover.
+- The frozen `frontierRunContractV2` is a flat exact nine-operation object and
+  exposes no `legacy` child or extension point.
+- The root `apiContract.frontierRun` already points at this flat v2 contract,
+  while the server router still implements the old flat route set.
+- Adding a `legacy` child changes the frozen shared contract; mounting old
+  operations beside the nine v2 operations violates its exact shape. The
+  additive transport slice therefore remains stopped pending an approved
+  representation. Core M/A/B work and non-transport tests remain independent.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
