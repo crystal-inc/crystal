@@ -1,7 +1,7 @@
-export const PAGE_GROUP_GEOMETRY_CLASS_NAME = 'h-[32px] rounded-[12px]';
+export const PAGE_GROUP_GEOMETRY_CLASS_NAME = 'h-[30px] rounded-[12px]';
 
-export const PAGE_TAB_HEIGHT_CLASS_NAME = 'h-[28px]';
-export const PAGE_TAB_RADIUS_CLASS_NAME = 'rounded-[10px]';
+export const PAGE_TAB_HEIGHT_CLASS_NAME = 'h-[30px]';
+export const PAGE_TAB_RADIUS_CLASS_NAME = 'rounded-[12px]';
 /**
  * How wide a tab is — a BROWSER's answer rather than a label's. Every tab asks
  * for the same comfortable width and they all narrow together as the strip
@@ -24,18 +24,18 @@ export const PAGE_TAB_CAPSULE_SURFACE_CLASS_NAME =
   'bg-[var(--page-tab-active-bg)] text-foreground shadow-[inset_0_0_0_1px_var(--page-tab-active-edge)]';
 
 /**
- * The active tab once it is CONNECTED to the work surface: a 36px shape flush
- * with the bar's bottom edge, plus the one pixel it laps onto the canvas so no
- * hairline shows through the join — 37px of border box, bottom-anchored.
+ * The active tab once it is CONNECTED to the work surface: a 30px control,
+ * followed by a 6px connector flush with the bar's bottom edge, plus the one
+ * pixel it laps onto the canvas so no hairline shows through the join — 37px
+ * of border box, bottom-anchored.
  *
- * The 6px of bottom padding is what keeps its LABEL on the bar's line rather
- * than on its own. The shape runs 6..43 while a plain tab is `h-[28px]`
- * centred in the strip, so centring the label in the shape would drop it 2.5px
- * below every sibling. Padding the content box back to 6..37 puts its middle
- * where theirs already is.
+ * The strip gives ordinary 30px controls 6px above and below. A connected tab
+ * starts on that same top edge, then uses seven pixels below its 30px control
+ * area for the 6px connector and 1px canvas overlap. The label therefore keeps
+ * the same centre as every free-standing control.
  */
 export const PAGE_TAB_CONNECTED_CENTER_CLASS_NAME =
-  'page-tab-connected-surface h-[37px] self-end rounded-t-[10px] rounded-b-none pb-[6px] text-foreground';
+  'h-[37px] self-start rounded-t-[12px] rounded-b-none pb-[7px] text-foreground';
 
 export const PAGE_STRIP_FOCUS_RING_CLASS_NAME =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--page-strip-feedback)]';

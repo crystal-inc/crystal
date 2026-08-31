@@ -27,6 +27,10 @@ import {
   LayerDragController,
   type DropIntent,
 } from '@/features/editor/core/utils/LayerDragController';
+import {
+  isLayerDropNoOp,
+  layerDropIndex,
+} from '@/features/editor/core/utils/layerDropIndex';
 import { eligibleSceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 type SetCollapsedKeys = (
@@ -87,14 +91,9 @@ function applySingleIntent(
         return;
 
       const siblings = graph.getChildIds(intent.newParentId ?? null);
-      const targetIdx = siblings.indexOf(intent.targetId);
-      if (targetIdx === -1) return;
-
-      let insertIdx = intent.type === 'before' ? targetIdx + 1 : targetIdx;
-
-      const srcIdx = siblings.indexOf(sourceId);
-      if (srcIdx !== -1 && srcIdx < insertIdx) insertIdx--;
-      if (insertIdx === srcIdx) return;
+      const insertIdx = layerDropIndex(siblings, intent.type, intent.targetId);
+      if (insertIdx === null) return;
+      if (isLayerDropNoOp(siblings, sourceId, insertIdx)) return;
 
       moveNodePreservingWorldPosition(
         graph,
@@ -171,9 +170,9 @@ async function applyMultiIntent(
   } else {
     targetParentId = intent.newParentId;
     const siblings = graph.getChildIds(intent.newParentId ?? null);
-    const targetIdx = siblings.indexOf(intent.targetId);
-    if (targetIdx === -1) return;
-    dropIndex = intent.type === 'before' ? targetIdx + 1 : targetIdx;
+    const resolved = layerDropIndex(siblings, intent.type, intent.targetId);
+    if (resolved === null) return;
+    dropIndex = resolved;
   }
 
   // Per-id parent guard — if any selected id is rejected by the target

@@ -22,7 +22,7 @@ import { useImportWebPageMutation } from '../mutations/useImportWebPageMutation'
 interface ImportFromWebButtonProps {
   /** Called with the new workspace id once the user proceeds. */
   onImported: (workspaceId: string) => void;
-  location?: WorkspaceLocation;
+  location: WorkspaceLocation;
   children?: ReactNode;
 }
 

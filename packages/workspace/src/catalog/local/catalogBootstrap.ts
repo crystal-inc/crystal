@@ -38,7 +38,7 @@ interface CatalogBootstrap {
   userId: string;
   team: PersistedTeam;
   /**
-   * Absent in catalogs bootstrapped before the first project and draft were
+   * Absent in catalogs bootstrapped before the first project and workspace were
    * seeded. Their payload is already persisted and is never rewritten, so they
    * keep opening without them rather than failing to decode.
    */
@@ -142,10 +142,9 @@ export function applyBootstrap(
       );
     }
 
-    // Inside the seeded project rather than in Drafts, so the project a fresh
-    // catalog opens on is not an empty shelf. Only the catalog record is
-    // written — the document itself is created on first open, exactly as it is
-    // for a workspace made from the add button.
+    // The project a fresh catalog opens on is not an empty shelf. Only the
+    // catalog record is written — the document itself is created on first open,
+    // exactly as it is for a workspace made from the add button.
     const { workspaceId } = bootstrap;
     if (
       workspaceId !== undefined &&

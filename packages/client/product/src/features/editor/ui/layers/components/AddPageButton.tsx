@@ -1,17 +1,14 @@
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { usePageActions } from '@/features/editor/core/hooks';
-import { useLayersContext } from '../context/LayersContext';
 
-/** Section-header action button: adds a new page and immediately opens its
- *  inline rename. The shared `SectionAddButton` carries the look. */
+/** Section-header action button for adding a new page. */
 export function LayersAddPageButton() {
   const { addPage } = usePageActions();
-  const {
-    actions: { setEditingPageId },
-  } = useLayersContext();
 
   const handleClick = () => {
-    addPage().then(setEditingPageId).catch((e) => console.error('Add page failed:', e));
+    void addPage().catch((error) =>
+      console.error('Add page failed:', error),
+    );
   };
 
   return <SectionAddButton label='Add page' onClick={handleClick} />;

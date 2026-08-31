@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 describe('page tab visual states', () => {
-  it('freezes a newly added tab at its rendered width during auto-rename', async () => {
+  it('adds and activates a page without opening inline rename', async () => {
     const frames: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       frames.push(callback);
@@ -44,18 +44,14 @@ describe('page tab visual states', () => {
     await user.click(screen.getByRole('button', { name: 'Add page' }));
 
     const addedTab = await screen.findByRole('tab', { name: 'Untitled' });
-    const tabSlot = addedTab.parentElement?.parentElement as HTMLElement;
     addedTab.getBoundingClientRect = () =>
       DOMRect.fromRect({ width: 81, height: 28 });
     await act(async () => {
       for (const frame of frames.splice(0)) frame(performance.now());
     });
 
-    const pageName = screen.getByRole('textbox', { name: 'Page name' });
-    expect(tabSlot.style.width).toBe('81px');
-    await user.clear(pageName);
-    await user.type(pageName, 'A much longer page name than the original tab');
-    expect(tabSlot.style.width).toBe('81px');
+    expect(addedTab.getAttribute('aria-selected')).toBe('true');
+    expect(screen.queryByRole('textbox', { name: 'Page name' })).toBeNull();
   });
 
   it('connects the active page to the work surface, and only the active one', async () => {
@@ -73,17 +69,28 @@ describe('page tab visual states', () => {
     // stylesheet's business and changes without this test.
     const active = screen.getByRole('tab', { name: 'Page 1' });
     const inactive = screen.getByRole('tab', { name: 'Page 2' });
+    const strip = screen.getByRole('tablist', { name: 'Pages' });
     const activeWrapper = active.parentElement;
-    const blurBand = activeWrapper?.querySelector(
-      '[data-native-toolbar-glass="tabBlur"]',
-    );
-    expect(
-      active.dataset.connected,
-    ).toBe('true');
+    expect(active.dataset.connected).toBe('true');
     expect(inactive.dataset.connected).toBe('false');
-    expect(blurBand?.classList.contains('page-tab-connected-blur-band')).toBe(
-      true,
-    );
+    expect(strip.classList.contains('items-center')).toBe(true);
+    expect(strip.classList.contains('pt-[6px]')).toBe(true);
+    expect(strip.classList.contains('pb-[7px]')).toBe(true);
+    expect(active.classList.contains('h-[37px]')).toBe(true);
+    expect(inactive.classList.contains('h-[30px]')).toBe(true);
+    expect(active.classList.contains('self-start')).toBe(true);
+    expect(active.classList.contains('pb-[7px]')).toBe(true);
+    expect(active.classList.contains('pb-px')).toBe(false);
+    expect(
+      activeWrapper?.style.getPropertyValue('--page-tab-connected-bg'),
+    ).toBe('#f7f7f7');
+    expect(activeWrapper?.querySelector('[data-page-tab-shoulder]')).toBeNull();
+    expect(
+      activeWrapper?.querySelector('[data-native-toolbar-glass="tabBlur"]'),
+    ).toBeNull();
+    expect(
+      inactive.parentElement?.querySelector('[data-page-tab-shoulder]'),
+    ).toBeNull();
     expect(
       inactive.parentElement?.querySelector(
         '[data-native-toolbar-glass="tabBlur"]',

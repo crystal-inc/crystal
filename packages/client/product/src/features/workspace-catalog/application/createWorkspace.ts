@@ -9,7 +9,12 @@ import type {
 
 export interface CreateWorkspaceOptions {
   catalog: WorkspaceCatalog;
-  location?: WorkspaceLocation;
+  /**
+   * Required: every workspace belongs to a project. There is no unlocated
+   * workspace to fall back to, so the caller names the project it is creating
+   * in rather than letting one be chosen here.
+   */
+  location: WorkspaceLocation;
   generateId?: () => string;
   now?: () => number;
 }
@@ -20,21 +25,13 @@ export async function createWorkspace({
   generateId = defaultGenerateId,
   now = Date.now,
 }: CreateWorkspaceOptions): Promise<Workspace> {
-  const [identity, team] = await Promise.all([
-    catalog.getLocalIdentity(),
-    catalog.getCurrentTeam(),
-  ]);
-  const resolvedLocation: WorkspaceLocation = location ?? {
-    kind: 'draft',
-    teamId: team.id,
-    ownerId: identity.userId,
-  };
+  const identity = await catalog.getLocalIdentity();
   const workspaceId = generateId() as WorkspaceId;
 
   return catalog.createWorkspace({
     id: workspaceId,
     name: DEFAULT_WORKSPACE_NAME,
-    location: resolvedLocation,
+    location,
     actorId: identity.userId,
     at: now(),
   });

@@ -18,7 +18,8 @@ import { registerImportedWorkspace } from '@/features/workspace-catalog';
 
 export interface ImportWebPageDeps {
   catalog: WorkspaceCatalog;
-  location?: WorkspaceLocation;
+  /** The project the import lands in — every workspace belongs to one. */
+  location: WorkspaceLocation;
   generateId?: () => string;
   now?: () => number;
   /** Capture a URL → full capture result. Defaults to the oRPC capture client. */

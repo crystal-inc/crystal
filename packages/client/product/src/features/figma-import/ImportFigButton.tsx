@@ -9,7 +9,7 @@ import { useImportFigFileMutation } from './mutations/useImportFigFileMutation';
 
 interface ImportFigButtonProps {
   onImported: (workspaceId: string) => void;
-  location?: WorkspaceLocation;
+  location: WorkspaceLocation;
   children?: ReactNode;
 }
 

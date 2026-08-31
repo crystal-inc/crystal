@@ -69,7 +69,7 @@ export function LayersTree() {
         aria-multiselectable='true'
         className='overflow-x-auto scrollbar-themed'
       >
-        <div className='flex flex-col gap-0.5 px-2 w-max min-w-full'>
+        <div className='flex flex-col gap-0.5 px-1 w-max min-w-full'>
           {flatItems.map((item, index) => {
             const { target, key, node, depth, hasChildren, draggable } = item;
             const nodeId = target.kind === 'node' ? target.nodeId : null;
