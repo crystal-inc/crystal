@@ -57,6 +57,22 @@ contracts and freeze artifacts are unchanged.
   additive transport slice therefore remains stopped pending an approved
   representation. Core M/A/B work and non-transport tests remain independent.
 
+## FC-43-06: `Bind` cannot be lowered to canonical Workspace semantics
+
+- The frozen framed patch protocol carries `Bind` as only `targetId` plus
+  `{ kind: STATE | TOKEN | COMPONENT, refId }`.
+- Workspace `applyToken` additionally requires `tokenSetId`, `tokenPath`, and
+  an optional property `target`; none is derivable from the opaque `refId`.
+- Workspace component-property binding requires an explicit
+  `visible | characters | mainComponent` field and definition identity, while
+  the protocol supplies no field. The Workspace operation vocabulary has no
+  general node-to-declared-state binding primitive either.
+- Consequently B cannot lower all valid frozen `Bind` frames without inventing
+  target semantics or silently performing the wrong canonical operation. The
+  compiler rejects these frames with the typed, explicit
+  `BINDING_NOT_EXPRESSIBLE:<kind>` failure. Move, Remove, Replace, InsertSubtree,
+  and SetProps remain independent and implementable.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
