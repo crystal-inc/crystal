@@ -78,6 +78,7 @@ export type DesignRunEventConsumerOptionsV2 = Readonly<{
   initialSnapshot: RunSnapshotV1;
   onReplayableEvent?: ReplayableSideEffect;
   onSnapshot?: SnapshotSideEffect;
+  onViewStateChange?: (state: DesignRunViewStateV2) => void;
   now?: () => number;
 }>;
 
@@ -110,7 +111,11 @@ export function createDesignRunEventConsumer(
 ): DesignRunEventConsumerV2 {
   const parsedInitial = RunSnapshotSchema.safeParse(options.initialSnapshot);
   if (!parsedInitial.success) {
-    throw new DesignRunEventStreamError('INCOMPATIBLE_SNAPSHOT', 0, parsedInitial.error);
+    throw new DesignRunEventStreamError(
+      'INCOMPATIBLE_SNAPSHOT',
+      0,
+      parsedInitial.error,
+    );
   }
   const runId = parsedInitial.data.runId;
   const now = options.now ?? Date.now;
@@ -222,6 +227,7 @@ export function createDesignRunEventConsumer(
     if (!duplicate) {
       await options.onReplayableEvent?.(event, nextState, signal);
       state = nextState;
+      options.onViewStateChange?.(state);
       cursors = frozenCursors({
         ...cursors,
         lastSeenRunSequence: event.sequence,
@@ -250,6 +256,7 @@ export function createDesignRunEventConsumer(
       cursors.lastPresenceOrdinalByConnection,
     );
     state = nextState;
+    options.onViewStateChange?.(state);
     if (
       nextState.activity.fresh &&
       nextState.activity.connectionId === presence.connectionId &&
@@ -300,6 +307,7 @@ export function createDesignRunEventConsumer(
       }
       await options.onSnapshot?.(parsed.data, signal);
       state = markDesignRunActivityStale(createDesignRunViewState(parsed.data));
+      options.onViewStateChange?.(state);
       cursors = frozenCursors({
         ...cursors,
         lastSeenRunSequence: parsed.data.snapshotSequence,
@@ -310,6 +318,7 @@ export function createDesignRunEventConsumer(
     },
     markConnectionDegraded() {
       state = markDesignRunActivityStale(state);
+      options.onViewStateChange?.(state);
     },
     getViewState: () => state,
     getCursors: () => cursors,
@@ -329,6 +338,7 @@ export type DesignRunEventStreamOptionsV2 = Readonly<{
   connectionId: string;
   onReplayableEvent?: ReplayableSideEffect;
   onSnapshot?: SnapshotSideEffect;
+  onViewStateChange?: (state: DesignRunViewStateV2) => void;
   onConnectionStatus?: (status: DesignRunConnectionStatusV2) => void;
   now?: () => number;
   random?: () => number;
@@ -395,6 +405,7 @@ export function createDesignRunEventStream(
     initialSnapshot: options.initialSnapshot,
     onReplayableEvent: options.onReplayableEvent,
     onSnapshot: options.onSnapshot,
+    onViewStateChange: options.onViewStateChange,
     now,
   });
   let connectionStatus: DesignRunConnectionStatusV2 = 'CONNECTING';
@@ -429,7 +440,8 @@ export function createDesignRunEventStream(
                 {
                   schemaVersion: 1,
                   runId: options.initialSnapshot.runId,
-                  afterSequence: consumer.getCursors().lastAcknowledgedRunSequence,
+                  afterSequence:
+                    consumer.getCursors().lastAcknowledgedRunSequence,
                   connectionId: options.connectionId,
                 },
                 streamSignal,
@@ -451,9 +463,11 @@ export function createDesignRunEventStream(
                   );
                 },
               );
-              const next = iterator.next().then((result) =>
-                Object.freeze({ kind: 'EVENT' as const, result }),
-              );
+              const next = iterator
+                .next()
+                .then((result) =>
+                  Object.freeze({ kind: 'EVENT' as const, result }),
+                );
               const raced = await Promise.race([next, silence]);
               if (timer !== undefined) clearTimeout(timer);
 
@@ -462,7 +476,10 @@ export function createDesignRunEventStream(
                 consumer.markConnectionDegraded();
                 reconnect = true;
                 linked.controller.abort(
-                  new DOMException('runtime silence exceeded 900 ms', 'AbortError'),
+                  new DOMException(
+                    'runtime silence exceeded 900 ms',
+                    'AbortError',
+                  ),
                 );
                 await iterator.return?.();
                 break;
