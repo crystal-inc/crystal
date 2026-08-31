@@ -189,7 +189,44 @@ and SetProps remain independent and implementable.
   candidate, validation/approval pipeline, audit, and canonical transaction,
   but mapping them into the final shared result would require collapsing
   distinct concepts or changing the frozen result schema. Only that dependent
-  result-projection claim is stopped.
+result-projection claim is stopped.
+
+## FC-44-13: C commit receipt cannot construct the authoritative M observation
+
+- `CanonicalCommitReceiptV1` and `DecisionResultSchema.COMMITTED` carry the
+  transaction, commit, result-version, persistence-receipt, content-hash, and
+  authoritative-commit-hash identities.
+- `AuthoritativeCommitV1`, which is the only input accepted by M's receipt
+  projector, additionally requires `canonicalDocumentVersion` and the stable
+  `authoritativeCommitEventId`.
+- Neither missing value is derivable from a hash or from the result version ID,
+  and inventing an event ID would break exact replay/idempotency.
+- M therefore persists the frozen C result but refuses to terminalize it unless
+  C first emits an `AUTHORITATIVE_COMMIT_OBSERVED` artifact whose durable
+  projector supplies the complete authoritative commit. The current C
+  `COMMIT_PERSISTED` producer cannot create that artifact from its frozen
+  receipt alone, so only the dependent committed production route is stopped.
+- Evidence: `frontier-decision/domain/ports/workspace-commit.port.ts`,
+  `frontier-run/v2/domain/module-contracts.ts#CommittedDecisionResultSchema`,
+  `frontier-run/v2/snapshots.ts#AuthoritativeCommitSchema`, and
+  `frontier-run/v2/application/design-run-effect-executor.ts`.
+
+## FC-44-14: C recovery strings have no total RunOutcome mapping
+
+- `DecisionResultSchema.recoveryOptions` accepts arbitrary non-empty strings up
+  to 10,000 characters, while `RunOutcomeSchema.recoveryOptions` accepts only
+  the closed shared `RecoveryOptionSchema` vocabulary.
+- Existing C results use C-local values such as
+  `RECONCILE_CANONICAL_RECEIPT`, which are not members of the shared outcome
+  vocabulary. Copying them fails the frozen outcome schema; silently dropping
+  or renaming them loses frozen C evidence.
+- M therefore requires a separate durable authority to supply an audited,
+  shared-compatible recovery mapping whenever C emits non-empty recovery
+  options. Results with an empty C recovery set remain independently mappable;
+  results without an authoritative mapping fail closed.
+- Evidence: `frontier-run/v2/domain/module-contracts.ts#DecisionResultCommonFields`,
+  `frontier-run/v2/events.ts#OutcomeCommonFields`, and
+  `frontier-run/v2/application/handle-decision-result.ts`.
 
 ## Required authority
 
