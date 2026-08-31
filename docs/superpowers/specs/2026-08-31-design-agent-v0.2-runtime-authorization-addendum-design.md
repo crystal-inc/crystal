@@ -37,12 +37,22 @@ The freeze record binds:
 - profile ID `GREENFIELD_NO_CONTEXT`;
 - the existing dossier freeze-file SHA-256;
 - the existing graph-manifest SHA-256;
-- the generated profile input SHA-256;
+- the canonical profile-definition digest carried by the addendum;
 - the expected authorization schema version.
+
+The generated profile JSON is an output and is never an input to its own
+freeze calculation. The addendum carries the exact profile-definition arrays,
+adapter rows, runtime-ingress rows, and privileged-node inventories from which
+that output is derived; the freeze record hashes the addendum bytes once, so
+the dependency graph is acyclic.
 
 The original strict-freeze result remains six documents, 1,313 nodes, 3,253 edges, and 514 validator tests. A separate addendum verifier runs after the original verifier and must not rewrite or extend the original six-document hash set.
 
-The generator consumes the graph, greenfield profile, existing Task 6/Task 7 contract oracles, and the new addendum. It produces an exact authorization row for every graph node in physical order and embeds the addendum path and hash in both generated JSON and generated TypeScript.
+The generator consumes the graph, the canonical greenfield profile definition
+inside the addendum, existing Task 6/Task 7 contract oracles, and the addendum
+freeze record. It produces an exact authorization row for every graph node in
+physical order and embeds the addendum path and hash in both generated JSON
+and generated TypeScript.
 
 ## 4. Closed result-authorization algebra
 
