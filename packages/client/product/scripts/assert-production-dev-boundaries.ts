@@ -1,48 +1,73 @@
-import { spawn } from "node:child_process";
-import type { SpawnOptions } from "node:child_process";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { extname, join, resolve } from "node:path";
-import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { spawn } from 'node:child_process';
+import type { SpawnOptions } from 'node:child_process';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
-const terminationSignals = ["SIGINT", "SIGTERM"] as const;
-const javaScriptExtensions = new Set([".js", ".mjs", ".cjs"]);
+const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
+const terminationSignals = ['SIGINT', 'SIGTERM'] as const;
+const javaScriptExtensions = new Set(['.js', '.mjs', '.cjs']);
 
 export const targets = [
-  { name: "web", root: "apps/web" },
-  { name: "native", root: "apps/native" },
+  { name: 'web', root: 'apps/web' },
+  { name: 'native', root: 'apps/native' },
 ] as const;
 
 export const forbiddenMarkers = [
-  "CRYSTAL_DEV_AI_EXPERIMENTS",
-  "v1-autocomplete-local",
-  "[ai-devPanel]",
-  "autocomplete.demo-suggestion",
-  "CRYSTAL_EDITOR_DEVTOOLS",
-  "CRYSTAL_EDITOR_DEVTOOLS_TRACE_INSTALL",
-  "editor devtools",
-  "crystal-dev-trace-recording",
-  "Reset E2E fixture:",
-  "E2E reset status",
-  "__FRONTIER_RENDER_E2E_BRIDGE_V1__",
-  "Render frontier capability corpus",
-  "Render frontier missing-font readiness",
-  "Frontier render status",
-  "__FRONTIER_BLINDED_EVALUATOR_DEV_V1__",
-  "/dev/frontier-evaluator",
-  "Frontier blinded evaluator",
-  "__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__",
-  "__FRONTIER_DEV_PROMPT_TO_DESIGN_V1__",
-  "Refresh E2E editor probe",
-  "Apply E2E viewport",
-  "E2E pending clipboard precondition",
+  'CRYSTAL_DEV_AI_EXPERIMENTS',
+  'v1-autocomplete-local',
+  '[ai-devPanel]',
+  'autocomplete.demo-suggestion',
+  'CRYSTAL_EDITOR_DEVTOOLS',
+  'CRYSTAL_EDITOR_DEVTOOLS_TRACE_INSTALL',
+  'editor devtools',
+  'crystal-dev-trace-recording',
+  'Reset E2E fixture:',
+  'E2E reset status',
+  '__FRONTIER_RENDER_E2E_BRIDGE_V1__',
+  'Render frontier capability corpus',
+  'Render frontier missing-font readiness',
+  'Frontier render status',
+  '__FRONTIER_BLINDED_EVALUATOR_DEV_V1__',
+  '/dev/frontier-evaluator',
+  'Frontier blinded evaluator',
+  '__ASSISTED_DRAFT_ATTENDED_SURFACE_DEV_V1__',
+  '__FRONTIER_DEV_PROMPT_TO_DESIGN_V1__',
+  'Refresh E2E editor probe',
+  'Apply E2E viewport',
+  'E2E pending clipboard precondition',
+  'profiler-trace-v2',
+  'CanvasTraceRecorder',
+  'profile_trace_start',
+  'profile_trace_heartbeat',
+  'profile_trace_stop',
+  'recorder-core-batch-mean-per-frame-v1',
+  'inner-scene-build-v1',
+  'CAUSAL_PROFILER_FOUNDATION_RESULT',
+  'CAUSAL_PROFILER_CANVAS_DIAGNOSTIC_RESULT',
+  'causalProfilerFoundation.bench.test.ts',
+  'causalProfilerCanvasDiagnostic.bench.test.ts',
+  'packages/renderer/src/render-core/trace/canvasTraceDiagnosticHarness.ts',
+  'Continuous profile recording',
+  'continuous profile',
+  'continuous recording unavailable in this host',
+  'persistence degraded — retrying the last unacknowledged batch',
+  'packages/client/product/src/features/editor/devtools/tabs/performance/ContinuousProfileRecorder.ts',
+  'apps/native/src/host/tauriRenderCoreHost.ts',
+  'apps/native/src/host/render-core/NativeInvokeQueue.ts',
+  'packages/render-core/src/native_api/frame_commit.rs',
+  'packages/render-core/src/native_api/loop.rs',
+  'packages/render-core/src/trace/recorder.rs',
+  'packages/render-core/src/trace/sink.rs',
+  'apps/native/src-tauri/src/native_profile_trace.rs',
+  'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
 ] as const;
 
 export const requiredProductFlowMarkers = [
-  "Canvas work",
-  "Working on the canvas",
+  'Canvas work',
+  'Working on the canvas',
 ] as const;
 
 interface PackageManagerRuntime {
@@ -54,11 +79,11 @@ interface PackageManagerRuntime {
 interface BuildProcess {
   stderr: {
     setEncoding(encoding: BufferEncoding): void;
-    on(event: "data", listener: (chunk: string) => void): unknown;
+    on(event: 'data', listener: (chunk: string) => void): unknown;
   };
-  once(event: "error", listener: (error: Error) => void): unknown;
+  once(event: 'error', listener: (error: Error) => void): unknown;
   once(
-    event: "close",
+    event: 'close',
     listener: (code: number | null, signal: NodeJS.Signals | null) => void,
   ): unknown;
 }
@@ -86,10 +111,10 @@ interface TerminableChild {
 type TaskkillSpawn = (
   command: string,
   args: string[],
-  options: { stdio: "ignore" },
+  options: { stdio: 'ignore' },
 ) => {
-  once(event: "error", listener: (error: Error) => void): unknown;
-  once(event: "close", listener: (code: number | null) => void): unknown;
+  once(event: 'error', listener: (error: Error) => void): unknown;
+  once(event: 'close', listener: (code: number | null) => void): unknown;
 };
 
 interface BuildRecord {
@@ -127,7 +152,7 @@ export function resolvePackageManagerInvocation(
     };
   }
   return {
-    command: runtime.platform === "win32" ? "pnpm.cmd" : "pnpm",
+    command: runtime.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
     args: [...args],
   };
 }
@@ -158,7 +183,7 @@ async function readEmittedJavaScript(
       `${targetName} production bundle emitted no JavaScript files to scan`,
     );
   }
-  return Promise.all(javaScriptFiles.map((path) => readFile(path, "utf8")));
+  return Promise.all(javaScriptFiles.map((path) => readFile(path, 'utf8')));
 }
 
 export async function assertEmittedJavaScriptClean(
@@ -170,8 +195,9 @@ export async function assertEmittedJavaScriptClean(
     outDir,
   );
   for (const emittedJavaScript of emittedJavaScriptChunks) {
+    const foldedJavaScript = emittedJavaScript.toLowerCase();
     const marker = forbiddenMarkers
-      .filter((candidate) => emittedJavaScript.includes(candidate))
+      .filter((candidate) => foldedJavaScript.includes(candidate.toLowerCase()))
       .sort((left, right) => right.length - left.length)[0];
     if (marker) {
       throw new Error(
@@ -211,7 +237,7 @@ export function startViteBuild(
 ): { child: BuildProcess; completion: Promise<void> } {
   const platform = options.platform ?? process.platform;
   const invocation = resolvePackageManagerInvocation(
-    ["exec", "vite", "build", "--outDir", outDir, "--emptyOutDir"],
+    ['exec', 'vite', 'build', '--outDir', outDir, '--emptyOutDir'],
     {
       env: options.env ?? process.env,
       execPath: options.execPath ?? process.execPath,
@@ -222,19 +248,19 @@ export function startViteBuild(
     options.spawnProcess ?? (spawn as unknown as SpawnBuildProcess);
   const child = spawnProcess(invocation.command, invocation.args, {
     cwd,
-    detached: platform !== "win32",
-    stdio: ["ignore", "ignore", "pipe"],
+    detached: platform !== 'win32',
+    stdio: ['ignore', 'ignore', 'pipe'],
   });
-  let stderr = "";
-  child.stderr.setEncoding("utf8");
-  child.stderr.on("data", (chunk) => {
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', (chunk) => {
     stderr += chunk;
     if (stderr.length > 20_000) stderr = stderr.slice(-20_000);
   });
 
   const completion = new Promise<void>((resolvePromise, reject) => {
-    child.once("error", reject);
-    child.once("close", (code, signal) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
       if (code === 0) {
         resolvePromise();
         return;
@@ -255,12 +281,12 @@ async function runTaskkill(
 ): Promise<void> {
   await new Promise<void>((resolvePromise, reject) => {
     const taskkill = spawnProcess(
-      "taskkill",
-      ["/PID", String(pid), "/T", "/F"],
-      { stdio: "ignore" },
+      'taskkill',
+      ['/PID', String(pid), '/T', '/F'],
+      { stdio: 'ignore' },
     );
-    taskkill.once("error", reject);
-    taskkill.once("close", (code) => {
+    taskkill.once('error', reject);
+    taskkill.once('close', (code) => {
       if (code === 0) resolvePromise();
       else reject(new Error(`taskkill failed with exit ${code}`));
     });
@@ -268,7 +294,7 @@ async function runTaskkill(
 }
 
 function isNoSuchProcess(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ESRCH";
+  return error instanceof Error && 'code' in error && error.code === 'ESRCH';
 }
 
 export async function terminateChildTree(
@@ -289,7 +315,7 @@ export async function terminateChildTree(
   }
 
   const platform = options.platform ?? process.platform;
-  if (platform === "win32") {
+  if (platform === 'win32') {
     try {
       await runTaskkill(
         child.pid,
@@ -323,12 +349,12 @@ export async function cleanupTempDirectories(
     }),
   );
   const failures = results
-    .filter((result) => result.status === "rejected")
+    .filter((result) => result.status === 'rejected')
     .map((result) => result.reason);
   if (failures.length > 0) {
     throw new AggregateError(
       failures,
-      "Failed to clean production-boundary temporary directories",
+      'Failed to clean production-boundary temporary directories',
     );
   }
 }
@@ -425,7 +451,9 @@ export async function runProductionBoundary(): Promise<void> {
   const coordinator = createTerminationCoordinator();
   try {
     for (const target of targets) {
-      const outDir = await mkdtemp(join(tmpdir(), "crystal-production-bundle-"));
+      const outDir = await mkdtemp(
+        join(tmpdir(), 'crystal-production-bundle-'),
+      );
       coordinator.trackTempDirectory(outDir);
       try {
         const build = startViteBuild(resolve(repoRoot, target.root), outDir);

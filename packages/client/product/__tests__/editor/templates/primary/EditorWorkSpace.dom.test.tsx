@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { resetCurrentEditorTransientState } from '@/features/editor/lifecycle/useEditorTransientStateReset';
+import { resetE2EEditorTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 import { renderWithProductData } from '../../../_test-utils';
 
 const bootstrap = vi.hoisted(() => ({
@@ -354,7 +354,7 @@ describe('editor work space', () => {
       canvasWork.connectScope.mock.calls[0]?.[0].scope.conversationId,
     );
 
-    const reset = resetCurrentEditorTransientState();
+    const reset = resetE2EEditorTransientState();
     await Promise.resolve();
     expect(screen.getByRole('region', { name: 'Tokens' })).toBeTruthy();
     releaseReset();
@@ -753,7 +753,7 @@ describe('editor work space', () => {
       expect(region.style.width).toBe('428px');
 
       await act(async () => {
-        await resetCurrentEditorTransientState();
+        await resetE2EEditorTransientState();
       });
 
       expect(screen.queryByRole('region', { name: _surface })).toBeNull();

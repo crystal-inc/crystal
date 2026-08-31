@@ -57,6 +57,8 @@ const E2EWorkspaceLauncher =
     : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
+import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
+import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import {
   RequireWorkspaceCatalog,
@@ -165,19 +167,21 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
       failed={(error) => <p role='alert'>{error.message}</p>}
     >
       <RequireWorkspacePreviewRuntime>
-        <WorkspaceAppShell
-          route={route}
-          titlebar={<WorkspaceTopBar route={route} />}
-        >
-          <DashboardRouteContent route={route} />
-        </WorkspaceAppShell>
-        {E2EWorkspaceLauncher ? (
-          <div className='fixed bottom-0 left-0 z-[100]'>
-            <Suspense fallback={null}>
-              <E2EWorkspaceLauncher />
-            </Suspense>
-          </div>
-        ) : null}
+        <ReactProfilerBoundary id='dashboard'>
+          <WorkspaceAppShell
+            route={route}
+            titlebar={<WorkspaceTopBar route={route} />}
+          >
+            <DashboardRouteContent route={route} />
+          </WorkspaceAppShell>
+          {E2EWorkspaceLauncher ? (
+            <div className='fixed bottom-0 left-0 z-[100]'>
+              <Suspense fallback={null}>
+                <E2EWorkspaceLauncher />
+              </Suspense>
+            </div>
+          ) : null}
+        </ReactProfilerBoundary>
       </RequireWorkspacePreviewRuntime>
     </RequireWorkspaceCatalog>
   );
@@ -210,7 +214,9 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   const routes = (
     <RouterProvider>
-      <AppRoutes screens={composition.screens} />
+      <ReactProfilerBoundary id='route'>
+        <AppRoutes screens={composition.screens} />
+      </ReactProfilerBoundary>
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
     </RouterProvider>
@@ -222,19 +228,26 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // its preview bakes. Neither one is allowed to gate a route — the screens that
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   return (
-    <ApiProvider>
-      <ConversationProvider service={composition.services.conversations}>
-        <WorkspaceCatalogProvider
-          service={composition.services.workspaceCatalog}
-        >
-          <WorkspacePreviewRuntimeProvider
-            service={composition.services.workspacePreview}
-          >
-            {routes}
-          </WorkspacePreviewRuntimeProvider>
-        </WorkspaceCatalogProvider>
-      </ConversationProvider>
-    </ApiProvider>
+    <>
+      <ReactProfilerBoundary id='product'>
+        <ApiProvider>
+          <ConversationProvider service={composition.services.conversations}>
+            <WorkspaceCatalogProvider
+              service={composition.services.workspaceCatalog}
+            >
+              <WorkspacePreviewRuntimeProvider
+                service={composition.services.workspacePreview}
+              >
+                {routes}
+              </WorkspacePreviewRuntimeProvider>
+            </WorkspaceCatalogProvider>
+          </ConversationProvider>
+        </ApiProvider>
+      </ReactProfilerBoundary>
+      {/* One route-independent profiler shell. It sits outside the product
+          boundary so opening the profiler never records the tool itself. */}
+      {import.meta.env.DEV ? <EditorDevtools /> : null}
+    </>
   );
 }
 

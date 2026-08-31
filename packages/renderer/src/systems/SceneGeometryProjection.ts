@@ -34,7 +34,10 @@ import {
   patchedGeometryRead,
   writeGeometryPlan,
 } from './sceneGeometry/readPlan';
+import { NO_STAGE_TIMINGS, type StageTiming } from '../core/frameTiming';
+import { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 import type {
+  GeometryFrameStats,
   GeometryProjectionDiagnostic,
   GeometryProjectionOptions,
   GeometryProjectionResult,
@@ -44,7 +47,11 @@ import type {
   SceneGeometryPlan,
 } from './sceneGeometry/types';
 
+export {
+  ZERO_GEOMETRY_FRAME_STATS,
+} from './sceneGeometry/types';
 export type {
+  GeometryFrameStats,
   GeometryProjectionDiagnostic,
   GeometryProjectionOptions,
   GeometryProjectionResult,
@@ -56,6 +63,16 @@ export type {
 } from './sceneGeometry/types';
 
 const ALL_SENTINEL = '__all__';
+
+/** Freeze an accumulated per-stage map into the result's stage list. */
+function collectStageDurations(
+  stageMs: ReadonlyMap<string, number> | null,
+): readonly StageTiming[] {
+  if (!stageMs) return NO_STAGE_TIMINGS;
+  return Object.freeze(
+    [...stageMs].map(([name, ms]) => Object.freeze({ name, ms })),
+  );
+}
 
 /** Pure coordinator for geometry derived from an effective scene read. */
 export class SceneGeometryProjection {
@@ -93,6 +110,9 @@ export class SceneGeometryProjection {
     let patches: SceneGeometryPlan = new Map();
     let passes = 0;
     let changingStages: string[] = [];
+    // Per-stage wall time, accumulated across passes. `null` on an unmeasured
+    // frame so the loop below takes no clock reading at all.
+    const stageMs = options.measureStages ? new Map<string, number>() : null;
 
     for (let pass = 1; pass <= this.maxPasses; pass += 1) {
       passes = pass;
@@ -100,6 +120,7 @@ export class SceneGeometryProjection {
       changingStages = [];
       for (const stage of this.stages) {
         const beforeStage = patches;
+        const start = stageMs ? performance.now() : 0;
         const desired = stage.project({
           baseRead: read,
           read: patchedGeometryRead(read, patches),
@@ -109,11 +130,22 @@ export class SceneGeometryProjection {
           activeTextCreationProperties: options.activeTextCreationProperties,
         });
         patches = mergeDesiredGeometry(read, patches, desired);
+        if (stageMs) {
+          stageMs.set(
+            stage.name,
+            (stageMs.get(stage.name) ?? 0) + (performance.now() - start),
+          );
+        }
         if (!geometryPlansEqual(beforeStage, patches))
           changingStages.push(stage.name);
       }
       if (geometryPlansEqual(beforePass, patches)) {
-        return { patches, passes, diagnostics: [] };
+        return {
+          patches,
+          passes,
+          diagnostics: [],
+          stageDurations: collectStageDurations(stageMs),
+        };
       }
     }
 
@@ -130,13 +162,21 @@ export class SceneGeometryProjection {
           ),
         },
       ],
+      stageDurations: collectStageDurations(stageMs),
     };
   }
 }
 
+/**
+ * The registered name of {@link SceneGeometrySystem}. Exported because the
+ * engine shell drains its per-frame counters through `getPlugin(name)` and the
+ * two must not drift apart in a string literal.
+ */
+export const SCENE_GEOMETRY_SYSTEM_NAME = 'sceneGeometry';
+
 /** The sole production writer for derived scene geometry. */
 export class SceneGeometrySystem implements EngineSystem {
-  readonly name = 'sceneGeometry';
+  readonly name = SCENE_GEOMETRY_SYSTEM_NAME;
   private context!: SharedEngineContext;
   private readonly projection: SceneGeometryProjection;
   private graph: SceneGraphLike | null = null;
@@ -144,6 +184,20 @@ export class SceneGeometrySystem implements EngineSystem {
   private previousContainerSizes = new Map<string, GeometrySize>();
   private constraintTokens = new Map<string, number>();
   private diagnostics: readonly GeometryProjectionDiagnostic[] = [];
+  /**
+   * What the fixpoint did since the last {@link takeFrameStats} drain. Reset on
+   * read rather than on write, so a frame in which `update` never ran — the
+   * engine skips the systems pass on an empty dirty set — drains zeros instead
+   * of the previous frame's numbers.
+   */
+  private frameStats: GeometryFrameStats = ZERO_GEOMETRY_FRAME_STATS;
+  /**
+   * Whether to bracket the fixpoint's stages this frame. Set by the engine from
+   * "is a profiler sink registered", per frame — so the measurement follows the
+   * profiler being open rather than a build flag, and costs nothing when it is
+   * not.
+   */
+  private measureStages = false;
 
   constructor(
     projection: SceneGeometryProjection = new SceneGeometryProjection(),
@@ -178,6 +232,7 @@ export class SceneGeometrySystem implements EngineSystem {
     const result = this.projection.project(graphGeometryRead(graph), {
       invalidatedIds,
       previousContainerSizes: previousSizes,
+      measureStages: this.measureStages,
       ...(editingNodeId
         ? {
             activeTextCreationProperties: {
@@ -188,6 +243,12 @@ export class SceneGeometrySystem implements EngineSystem {
         : {}),
     });
     this.diagnostics = result.diagnostics;
+    this.frameStats = {
+      patches: result.patches.size,
+      passes: result.passes,
+      nonConvergence: result.diagnostics.length,
+      stages: result.stageDurations,
+    };
 
     if (result.diagnostics.length === 0 && result.patches.size > 0) {
       this.context.state.commitEphemeral(() =>
@@ -203,11 +264,32 @@ export class SceneGeometrySystem implements EngineSystem {
     return this.diagnostics;
   }
 
+  /**
+   * Bracket the fixpoint's stages on subsequent frames (or stop). The engine
+   * mirrors its profiler-sink state here every frame.
+   */
+  setMeasureStages(measure: boolean): void {
+    this.measureStages = measure;
+  }
+
+  /**
+   * Drain what the fixpoint did since the last call. DRAINING, not peeking: the
+   * caller is the per-frame profiler sample, and a frame the systems pass sat
+   * out must report zeros rather than repeating the last frame that ran.
+   */
+  takeFrameStats(): GeometryFrameStats {
+    const stats = this.frameStats;
+    this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
+    return stats;
+  }
+
   destroy(): void {
     this.graph = null;
     this.previousContainerSizes.clear();
     this.constraintTokens.clear();
     this.diagnostics = [];
+    this.frameStats = ZERO_GEOMETRY_FRAME_STATS;
+    this.measureStages = false;
   }
 
   private rebind(graph: SceneGraphLike): void {

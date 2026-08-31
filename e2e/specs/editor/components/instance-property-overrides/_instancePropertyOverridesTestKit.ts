@@ -413,7 +413,9 @@ export async function runInstancePropertyOverrideCase(
 ): Promise<void> {
   const harness = createHarness();
   try {
-    await harness.app.prepareScenario('component-instance-property-overrides');
+    await harness.app.prepareScenario('component-instance-property-overrides', {
+      viewport: { x: 200, y: 0, scale: 1 },
+    });
     await harness.editor.setPanels('open');
     await body(harness);
   } finally {

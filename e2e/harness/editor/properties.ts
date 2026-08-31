@@ -17,7 +17,10 @@ import type { AutomationProfile } from '../core/runtime/automationProfile.ts';
 import type { Input } from '../core/input/input.ts';
 import { KEYBOARD_SEQUENCE_INTERVAL_MS } from '../core/input/motionProfile.ts';
 import { accessibilityAdapterKey } from '../core/runtime/adapters.ts';
-import { inputAdapterKey, type InputAdapterKey } from '../core/runtime/adapters.ts';
+import {
+  inputAdapterKey,
+  type InputAdapterKey,
+} from '../core/runtime/adapters.ts';
 import {
   observedValue,
   retryableObservation,
@@ -52,6 +55,9 @@ export interface PropertyControl {
 }
 
 export type PropertyControlInput = Pick<Input, 'clickControl' | 'keyboard'>;
+type PropertyClickAim = NonNullable<
+  Parameters<PropertyControlInput['clickControl']>[1]
+>['mustBeAimed'];
 
 /**
  * WHERE a property lookup searches for its named control.
@@ -109,10 +115,7 @@ const PROPERTY_VALUE_REPLACEMENT = {
   'macos-native-pointer': 'explicit-clear',
   'macos-w3c': 'explicit-clear',
   'appium-touch': 'explicit-clear',
-} as const satisfies Record<
-  InputAdapterKey,
-  'selection' | 'explicit-clear'
->;
+} as const satisfies Record<InputAdapterKey, 'selection' | 'explicit-clear'>;
 
 async function filterWebInteractiveElements(
   elements: readonly WebdriverIO.Element[],
@@ -260,7 +263,12 @@ async function observeValue(
 ): Promise<WaitObservation<string>> {
   let matches: readonly WebdriverIO.Element[];
   try {
-    matches = await findPropertyControls(target, automationProfile, name, scope);
+    matches = await findPropertyControls(
+      target,
+      automationProfile,
+      name,
+      scope,
+    );
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);
@@ -297,7 +305,12 @@ async function readValue(
   name: string,
   scope: PropertyScope,
 ): Promise<string> {
-  const observation = await observeValue(target, automationProfile, name, scope);
+  const observation = await observeValue(
+    target,
+    automationProfile,
+    name,
+    scope,
+  );
   if (observation.kind === 'value') return observation.value;
   return waitUntilValue(
     () => observeValue(target, automationProfile, name, scope),
@@ -479,6 +492,7 @@ export async function createPropertyControl(
   input: PropertyControlInput,
   name: string,
   scope: PropertyScope = DOCUMENT_SCOPE,
+  clickMustBeAimed?: PropertyClickAim,
 ): Promise<PropertyControl> {
   if (name.trim().length === 0) {
     throw new Error('Property accessible name cannot be empty');
@@ -486,9 +500,7 @@ export async function createPropertyControl(
   await readValue(target, automationProfile, name, scope);
 
   const activateControl = async (
-    options: () => Promise<
-      Parameters<PropertyControlInput['clickControl']>[1]
-    >,
+    options: () => Promise<Parameters<PropertyControlInput['clickControl']>[1]>,
   ): Promise<void> => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -563,10 +575,14 @@ export async function createPropertyControl(
     },
     async click(): Promise<void> {
       // Activation only — a button-like property control, with no typing after
-      // it. Asking for focus here would claim something this does not need.
-      await activateControl(
-        () => propertyPressOptions(target, automationProfile),
-      );
+      // it. Some WebKit disclosures need a real pointer event even though the
+      // native accessibility bridge reports its action as successful.
+      await activateControl(async () => ({
+        ...(await propertyPressOptions(target, automationProfile)),
+        ...(clickMustBeAimed === undefined
+          ? {}
+          : { mustBeAimed: clickMustBeAimed }),
+      }));
     },
     async chooseOption(
       value: string,
@@ -581,8 +597,8 @@ export async function createPropertyControl(
       // itself on mount. Claiming otherwise would also make this click aim at a
       // rect it does not need, and fail when that rect cannot be brought into
       // view.
-      await activateControl(
-        () => propertyPressOptions(target, automationProfile),
+      await activateControl(() =>
+        propertyPressOptions(target, automationProfile),
       );
       if (options.filter === true) {
         await input.keyboard.press('Meta+a');

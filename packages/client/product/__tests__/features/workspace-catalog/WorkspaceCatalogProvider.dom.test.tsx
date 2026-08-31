@@ -22,6 +22,8 @@ vi.mock('@/features/editor/templates/primary', () => ({
 }));
 vi.mock('@/features/editor/devtools/installEditorDevtools', () => ({
   installEditorDevtools: vi.fn(),
+  setEditorTraceEnabled: vi.fn(),
+  subscribeEditorTrace: vi.fn(() => vi.fn()),
 }));
 vi.mock('@/features/editor/devtools/tabs/performance/metricsStream', () => ({
   maybeStartMetricsStream: vi.fn(),

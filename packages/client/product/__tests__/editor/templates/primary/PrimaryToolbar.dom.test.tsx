@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { useReducer, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -6,6 +6,34 @@ import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
+import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
+import { resetE2EEditorToolbarTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
+
+function ResettablePrimaryToolbar({
+  forceAiOpen,
+  onSubmitAiPrompt,
+}: {
+  forceAiOpen: boolean;
+  onSubmitAiPrompt?(content: string): boolean;
+}) {
+  const [resetVersion, resetToolbarTransientState] = useReducer(
+    (version: number) => version + 1,
+    0,
+  );
+  usePublishEditorTransientStateResetPort({
+    resetCanvasWork: async () => undefined,
+    resetWorkspace: () => undefined,
+    resetPanel: () => undefined,
+    resetToolbarTransientState,
+  });
+  return (
+    <PrimaryToolbar
+      key={resetVersion}
+      forceAiOpen={forceAiOpen}
+      onSubmitAiPrompt={onSubmitAiPrompt}
+    />
+  );
+}
 
 const ToolbarWithCanvasSubmit = PrimaryToolbar as ComponentType<{
   forceAiOpen?: boolean;
@@ -105,13 +133,22 @@ describe('PrimaryToolbar', () => {
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
-  it('leaves the prompt unfocused when an empty-page intro forces it open', () => {
-    render(<PrimaryToolbar forceAiOpen />);
+  it('shows the empty-page AI prompt without taking focus from the canvas entry surface', () => {
+    const view = render(<button type='button'>Canvas entry surface</button>);
+    const canvasEntrySurface = screen.getByRole('button', {
+      name: 'Canvas entry surface',
+    });
+    canvasEntrySurface.focus();
 
-    const prompt = screen.getByRole('textbox', { name: 'Ask AI' });
+    view.rerender(
+      <>
+        <button type='button'>Canvas entry surface</button>
+        <PrimaryToolbar forceAiOpen />
+      </>,
+    );
 
-    expect(prompt).toBeTruthy();
-    expect(document.activeElement).not.toBe(prompt);
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+    expect(document.activeElement).toBe(canvasEntrySurface);
   });
 
   it('hands an accepted canvas prompt off and closes its local input', async () => {
@@ -156,6 +193,29 @@ describe('PrimaryToolbar', () => {
     expect(document.body.contains(prompt)).toBe(true);
   });
 
+  it('clears toolbar-local handoff state during the editor transient reset', async () => {
+    const user = userEvent.setup();
+    const onSubmitAiPrompt = vi.fn(() => true);
+    render(
+      <ResettablePrimaryToolbar
+        forceAiOpen
+        onSubmitAiPrompt={onSubmitAiPrompt}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Reset this handoff',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+
+    await act(async () => {
+      resetE2EEditorToolbarTransientState();
+    });
+
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+  });
   it('resets the toolbar-local AI draft when AI mode closes', async () => {
     const user = userEvent.setup();
     render(<PrimaryToolbar />);
@@ -203,6 +263,23 @@ describe('PrimaryToolbar', () => {
         ?.nextElementSibling,
     ).toBe(toolbar);
     expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  });
+
+  it('keeps the tools above the inspector while the taller AI prompt stays below it', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Crystal' }));
+
+    const promptSurface = screen
+      .getByRole('textbox', { name: 'Ask AI' })
+      .closest<HTMLElement>('[data-floating-container]');
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+
+    expect(promptSurface?.classList.contains('relative')).toBe(true);
+    expect(promptSurface?.classList.contains('z-30')).toBe(true);
+    expect(toolbar.classList.contains('relative')).toBe(true);
+    expect(toolbar.classList.contains('z-50')).toBe(true);
   });
 
   it('names every icon-only menu so tools are reachable without sighted queries', () => {

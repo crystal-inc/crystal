@@ -274,6 +274,12 @@ export async function runNativeLifecycle(
     copy(sourceBundlePath, appBundlePath);
     await signMacosApp(appBundlePath, repoRoot, tauriRoot, deps.run);
   };
+  const prepareFrontend = (): Promise<void> =>
+    deps.run({
+      command: 'pnpm',
+      args: ['prepare:wasm'],
+      cwd: nativeRoot,
+    });
 
   if (mode === 'release') {
     const profile = createNativeWorktreeProfile(
@@ -287,6 +293,7 @@ export async function runNativeLifecycle(
       'Crystal.app',
     );
 
+    await prepareFrontend();
     await deps.run({
       command: 'pnpm',
       args: ['build:frontend'],
@@ -315,6 +322,7 @@ export async function runNativeLifecycle(
       ...artifact.profile.configOverlay,
     };
 
+    await prepareFrontend();
     await deps.run({
       command: 'pnpm',
       args: ['--filter', '@repo/render-core', 'build:font-oracle'],

@@ -3,6 +3,10 @@ import type {
   RenderCoreHost,
   SceneRasterizerHostFactoryV1,
 } from '@repo/renderer';
+import type {
+  TraceClockId,
+  TraceProbeId,
+} from '@repo/renderer/render-core/trace';
 
 export type SaveResult = 'saved' | 'cancelled' | 'failed';
 
@@ -69,6 +73,128 @@ export interface ToolbarGlassHost {
   clear(): Promise<void>;
 }
 
+export interface ProfileRecordingStart {
+  startedAtUnixMs: number;
+  platform: string;
+  build: string;
+  /** Facts owned by WebContent. Native hosts add their own facts before persistence. */
+  qualification?: ProfileRecordingQualification;
+  /** Present only for the causal development trace session. */
+  version?: 2;
+}
+
+export type ProfileQualificationCapabilityState =
+  | 'supported'
+  | 'unsupported'
+  | 'unknown';
+
+export interface ProfileProbeQualificationFact {
+  readonly probeId: TraceProbeId;
+  readonly state: ProfileQualificationCapabilityState;
+  readonly trusted: boolean;
+}
+
+export interface ProfileClockQualificationFact {
+  readonly clockId: TraceClockId;
+  readonly state: ProfileQualificationCapabilityState;
+  readonly trusted: boolean;
+  readonly synchronized: boolean;
+}
+
+export interface ProfileRecordingQualification {
+  readonly buildMode: 'development' | 'production' | 'test' | 'unknown';
+  readonly buildIdentity: string;
+  readonly gitIdentity: string;
+  readonly viewport: {
+    readonly deviceWidth: number | 'unknown';
+    readonly deviceHeight: number | 'unknown';
+    readonly devicePixelRatio: number | 'unknown';
+    readonly observedRefreshIntervalMs: number | 'unknown';
+  };
+  readonly profilerMode: 'light' | 'deep';
+  readonly enabledProbes: readonly TraceProbeId[];
+  readonly probes: readonly ProfileProbeQualificationFact[];
+  readonly clocks: readonly ProfileClockQualificationFact[];
+}
+
+export interface ProfileRecordingStop {
+  finishedAtUnixMs: number;
+  seq: number;
+  reactCommitCount: number;
+  renderFrameCount: number;
+  droppedCount: number;
+}
+
+export interface ProfileRecordingSession {
+  sessionId: string;
+  path: string;
+}
+
+export type ProfileRecordingTerminalErrorCode =
+  | 'stale-session'
+  | 'no-active-session';
+
+/** A native session ownership failure that cannot succeed through retry. */
+export class ProfileRecordingTerminalError extends Error {
+  readonly code: ProfileRecordingTerminalErrorCode;
+  readonly terminal = true;
+
+  constructor(code: ProfileRecordingTerminalErrorCode, message: string) {
+    super(message);
+    this.name = 'ProfileRecordingTerminalError';
+    this.code = code;
+  }
+}
+
+export function isProfileRecordingTerminalError(
+  error: unknown,
+): error is ProfileRecordingTerminalError {
+  if (typeof error !== 'object' || error === null) return false;
+  const candidate = error as {
+    code?: unknown;
+    terminal?: unknown;
+  };
+  return (
+    candidate.terminal === true &&
+    (candidate.code === 'stale-session' ||
+      candidate.code === 'no-active-session')
+  );
+}
+
+export interface ProfileRecordingHost {
+  begin(start: ProfileRecordingStart): Promise<ProfileRecordingSession>;
+  append(sessionId: string, ndjson: string): Promise<void>;
+  finish(sessionId: string, stop: ProfileRecordingStop): Promise<string>;
+  startTrace?(
+    sessionId: string,
+    context: ProfileTraceSessionContext,
+  ): Promise<void>;
+  heartbeat?(
+    sessionId: string,
+    heartbeat: ProfileTraceHeartbeat,
+  ): Promise<void>;
+  stopTrace?(sessionId: string): Promise<void>;
+}
+
+export interface ProfileTraceSessionContext {
+  advertisedHeartbeatIntervalMs: number;
+}
+
+export interface ProfileTraceRef {
+  producerId: number;
+  producerSeq: number;
+}
+
+export interface ProfileTraceHeartbeat {
+  heartbeatSeq: number;
+  monotonicMs: number;
+  lastTsRef?: ProfileTraceRef;
+  sceneRevision?: number;
+  viewportRevision?: number;
+  inputSeq?: number;
+  gestureSeq?: number;
+  scenarioStepSeq?: number;
+}
 export interface NativeRenderCoreHost extends RenderCoreHost {
   /**
    * Show or hide the native canvas layer — lifecycle, not geometry.
@@ -118,4 +244,6 @@ export interface ClientHost {
   configureViewport(document: Document): () => void;
   /** Present only when the shell can place native glass below the webview. */
   toolbarGlass?: ToolbarGlassHost;
+  /** Present only when the shell can persist development profile recordings. */
+  profileRecording?: ProfileRecordingHost;
 }

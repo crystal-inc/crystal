@@ -16,7 +16,7 @@ import {
   subscribeFrameMetrics,
   setPhantomCheckOverlay,
 } from './frameMetricsBus';
-import type { ProfilerFrame } from './profilerReducers';
+import { profilerFrameRecord, type ProfilerFrame } from './profilerReducers';
 
 let stop: (() => void) | null = null;
 
@@ -35,11 +35,10 @@ export function startProfilerFeed(url: string, hz = 8): () => void {
       void fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          tMs: Math.round(f.timestampMs),
-          deltaMs: f.deltaMs,
-          ...f.snapshot,
-        }),
+        // The SAME record the NDJSON export writes — the live stream had its own
+        // hand-written field list and answered fewer questions than the overlay
+        // for exactly the reason the export did.
+        body: JSON.stringify(profilerFrameRecord(f)),
         keepalive: true,
       }).catch(() => {
         /* collector down — drop the frame silently, keep rendering */

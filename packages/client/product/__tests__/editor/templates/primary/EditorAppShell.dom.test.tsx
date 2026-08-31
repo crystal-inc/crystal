@@ -323,6 +323,8 @@ describe('primary editor AppShell composition', () => {
     // not move when a floating panel opens.
     expect(centeringWrapper?.classList.contains('inset-x-0')).toBe(true);
     expect(centeringWrapper?.classList.contains('justify-center')).toBe(true);
+    expect(centeringWrapper?.classList.contains('z-30')).toBe(false);
+    expect(centeringWrapper?.classList.contains('z-50')).toBe(false);
     expect(centeringWrapper?.style.bottom).toBe(
       'calc(12px + var(--safe-bottom))',
     );
