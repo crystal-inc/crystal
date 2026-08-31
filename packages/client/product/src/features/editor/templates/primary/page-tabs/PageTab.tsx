@@ -69,7 +69,6 @@ export function PageTab({
       style={wrapperStyle}
     >
       {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
-      {connected ? <ConnectedPageTabShoulders /> : null}
       {editing ? (
         <PageTabNameInput
           name={name}
@@ -152,31 +151,6 @@ export function PageTab({
   );
 }
 
-function ConnectedPageTabShoulders() {
-  return (
-    <>
-      <span
-        aria-hidden='true'
-        data-page-tab-shoulder='left'
-        className='page-tab-shoulder-surface pointer-events-none absolute bottom-px left-[-10px] z-20 h-[10px] w-[11px]'
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at top left, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
-        }}
-      />
-      <span
-        aria-hidden='true'
-        data-page-tab-shoulder='right'
-        className='page-tab-shoulder-surface pointer-events-none absolute right-[-10px] bottom-px z-20 h-[10px] w-[11px]'
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at top right, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
-        }}
-      />
-    </>
-  );
-}
-
 function PageTabNameInput({
   name,
   connected,
@@ -224,7 +198,7 @@ function PageTabNameInput({
         className={cn(
           'h-full w-full min-w-0 appearance-none border-0 bg-transparent px-4 text-label font-[420] leading-[1.25] outline-none',
           connected
-            ? 'rounded-t-[10px] rounded-b-none'
+            ? 'rounded-t-[12px] rounded-b-none'
             : PAGE_TAB_RADIUS_CLASS_NAME,
         )}
       />

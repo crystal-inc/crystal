@@ -21,7 +21,7 @@ export function EditorLoadingSkeleton() {
             <div className='size-3 rounded-full bg-foreground/10' />
             <div className='size-3 rounded-full bg-foreground/10' />
           </div>
-          <div className='absolute bottom-0 left-1/2 flex h-8 w-48 -translate-x-1/2 items-center rounded-t-xl border-x border-t border-border/50 bg-bg px-4'>
+          <div className='absolute bottom-0 left-1/2 flex h-[36px] w-48 -translate-x-1/2 items-center rounded-t-xl border-x border-t border-border/50 bg-bg px-4'>
             <div className='h-2.5 w-24 rounded-full bg-foreground/10' />
           </div>
           <div className='absolute right-4 top-1/2 h-7 w-20 -translate-y-1/2 rounded-xl bg-foreground/[0.07]' />
@@ -29,7 +29,7 @@ export function EditorLoadingSkeleton() {
 
         <div
           data-editor-loading-region='canvas'
-          className='absolute inset-x-[6px] bottom-0 top-[42px] overflow-hidden rounded-t-[10px] bg-bg'
+          className='absolute inset-x-[6px] bottom-0 top-[42px] overflow-hidden rounded-t-[12px] bg-bg'
         >
           <div className='absolute left-1/2 top-1/2 h-[42%] min-h-36 w-[46%] min-w-64 -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border/60 bg-app-surface shadow-sm' />
         </div>
@@ -48,7 +48,7 @@ export function EditorLoadingSkeleton() {
 
         <div
           data-editor-loading-region='inspector'
-          className='absolute right-3 top-[84px] w-[264px] max-w-[calc(100%-24px)] rounded-[10px] border border-border/60 bg-app-surface p-3 shadow-lg'
+          className='absolute right-3 top-[84px] w-[264px] max-w-[calc(100%-24px)] rounded-[12px] border border-border/60 bg-app-surface p-3 shadow-lg'
         >
           <div className='mb-4 flex items-center justify-between'>
             <div className='h-3 w-20 rounded-full bg-foreground/10' />

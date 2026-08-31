@@ -207,7 +207,7 @@ describe('ColorInput live-edit lifecycle', () => {
     const picker = screen.getByTestId('editor-color-picker');
     expect(picker.dataset.anchorTag).toBe('BUTTON');
     expect(picker.dataset.width).toBe('264');
-    expect(picker.dataset.radius).toBe('10');
+    expect(picker.dataset.radius).toBe('12');
     expect(picker.dataset.gap).toBe('12');
     expect(picker.dataset.viewportPadding).toBe('12');
     expect(picker.dataset.placement).toBe('inspector-sidecar');

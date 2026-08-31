@@ -43,9 +43,16 @@ describe('PrimaryToolbar', () => {
     render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const surfaces = toolbar.querySelectorAll<HTMLElement>(
+      '[data-floating-container]',
+    );
     expect(
       screen.getByRole('button', { name: 'Text' }).closest('[role="toolbar"]'),
     ).toBe(toolbar);
+    expect(surfaces).toHaveLength(2);
+    for (const surface of surfaces) {
+      expect(surface.style.borderRadius).toBe('12px');
+    }
   });
 
   it('keeps the logo action inside the tools toolbar, with a decorative mark', () => {
@@ -342,12 +349,18 @@ describe('PrimaryToolbar', () => {
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
 
     const menu = screen.getByRole('menu', { name: 'Move options' });
+    expect(menu.style.borderRadius).toBe('12px');
+    expect(
+      menu.querySelector<HTMLElement>('[data-floating-container]')?.style
+        .borderRadius,
+    ).toBe('12px');
     const moveOption = menu.querySelector<HTMLButtonElement>(
       '[aria-label="Move"]',
     );
     const handOption = menu.querySelector<HTMLButtonElement>(
       '[aria-label="Hand"]',
     );
+    expect(moveOption?.classList.contains('rounded-[12px]')).toBe(true);
 
     // Picking a sub-tool REPLACES the group's choice rather than adding to it,
     // and that is what `menuitemradio` promises a screen reader. Which one is

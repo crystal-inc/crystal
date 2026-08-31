@@ -7,7 +7,7 @@ describe('resolvePageTabWorkSurfaceExtension', () => {
   it('returns tab geometry relative to the work-surface frame', () => {
     expect(
       resolvePageTabWorkSurfaceExtension(
-        { left: 320, top: 0, width: 120, height: 42 },
+        { left: 320, top: 6, width: 120, height: 37 },
         frame,
       ),
     ).toEqual({
@@ -16,8 +16,8 @@ describe('resolvePageTabWorkSurfaceExtension', () => {
       left: 220,
       width: 120,
       height: 36,
-      shoulderRadius: 10,
-      topRadius: 10,
+      shoulderRadius: 12,
+      topRadius: 12,
     });
   });
 
