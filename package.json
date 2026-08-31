@@ -47,6 +47,10 @@
     "design-agent:authorization:freeze": "node scripts/design-agent/verify-runtime-authorization-addendum.mjs docs/research/design-frontier/design-agent-v0.2-runtime-authorization-addendum.json docs/research/design-frontier/design-agent-v0.2-runtime-authorization-addendum-freeze.json",
     "design-agent:catalog": "node scripts/design-agent/build-algorithm-catalog.mjs --write",
     "design-agent:catalog:check": "node scripts/design-agent/build-algorithm-catalog.mjs --check",
+    "design-agent:coverage:inventory": "node scripts/design-agent/validate-implementation-coverage.mjs --inventory-only",
+    "design-agent:coverage:through-plan43": "node scripts/design-agent/validate-implementation-coverage.mjs --through PLAN_43",
+    "design-agent:coverage:through-plan44": "node scripts/design-agent/validate-implementation-coverage.mjs --through PLAN_44",
+    "design-agent:coverage": "node scripts/design-agent/validate-implementation-coverage.mjs --complete",
     "lint:platform-boundaries": "tsx scripts/check-platform-boundaries.ts",
     "gen:delta": "tsx scripts/generate-delta-layout.ts",
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
@@ -58,7 +62,8 @@
   "devDependencies": {
     "prettier": "^3.7.4",
     "tsx": "catalog:",
-    "turbo": "^2.9.14"
+    "turbo": "^2.9.14",
+    "typescript-task6": "npm:typescript@5.9.2"
   },
   "packageManager": "pnpm@9.15.9",
   "engines": {
