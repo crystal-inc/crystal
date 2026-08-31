@@ -27,6 +27,16 @@ import {
   type TokenValue,
 } from '@repo/engine/tokens';
 
+/**
+ * The fixture's own project. Every workspace belongs to one, and the suite
+ * needs a project it can name deterministically rather than whichever the
+ * catalog happened to seed.
+ */
+export const E2E_PROJECT = {
+  id: 'e2e-project',
+  name: 'E2E project',
+} as const;
+
 export const E2E_WORKSPACE = {
   id: 'e2e-workspace',
   name: 'E2E workspace',
