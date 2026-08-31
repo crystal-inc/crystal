@@ -69,9 +69,46 @@ contracts and freeze artifacts are unchanged.
   general node-to-declared-state binding primitive either.
 - Consequently B cannot lower all valid frozen `Bind` frames without inventing
   target semantics or silently performing the wrong canonical operation. The
-  compiler rejects these frames with the typed, explicit
-  `BINDING_NOT_EXPRESSIBLE:<kind>` failure. Move, Remove, Replace, InsertSubtree,
-  and SetProps remain independent and implementable.
+compiler rejects these frames with the typed, explicit
+`BINDING_NOT_EXPRESSIBLE:<kind>` failure. Move, Remove, Replace, InsertSubtree,
+and SetProps remain independent and implementable.
+
+## FC-45-07: mounted collaboration frames lack frozen update identity
+
+- The mounted authenticated WebSocket route `/realtime/workspace` accepts a
+  strict client update frame containing only `{ kind, update }`; the server
+  generates a random update identity after receipt.
+- Its live `remoteUpdate` and `updateAccepted` frames carry sequence/hash data
+  but omit the document ID, document generation, and stable update ID required
+  to reject cross-document/generation frames and correlate duplicate/retried
+  browser updates exactly.
+- A U0 client therefore cannot prove the frozen stable-update-identity and
+  per-frame document/generation invariants against the current protocol. It
+  may implement bootstrap identity checks, gap/hash verification, protected
+  outgoing-root rejection, and sequence/hash deduplication independently, but
+  the transport cannot be called complete until the shared/server frames add
+  these identities and the server preserves the client update ID.
+- Evidence: `apps/server/src/platform/realtime/realtime.fastify-ws.ts` update
+  parsing and `broadcast-update.usecase.ts` ID creation; the frame definitions
+  in `realtime.types.ts` for `remoteUpdate`/`updateAccepted`.
+
+## FC-42-08: delivery-slice assignment is required but not defined
+
+- Plan 42 requires every one of the 4,784 physical coverage rows to carry one
+  exact `PLAN_42 | PLAN_43 | PLAN_44 | PLAN_45` delivery-slice assignment and
+  describes that assignment as generated and reviewed with the profile.
+- None of the frozen dossier artifacts supplies the per-row assignment or a
+  deterministic rule for deriving it, especially the client-observable
+  `PLAN_45` carve-out from server/runtime graph rows.
+- The coverage validator therefore correctly passes its 12 attack tests and
+  inventory-only gate (4,784 rows: 1,313 nodes, 3,253 edges, 201 loops, 17
+  passive contracts), then fails every staged/complete mode with
+  `DELIVERY_SLICE_ASSIGNMENT_UNRESOLVED` instead of emitting a fabricated
+  generated artifact.
+- Assigning rows from module prefixes alone would invent the PLAN_45 boundary
+  and could make an earlier staged gate accept later behavior. Staged/final
+  coverage remains stopped until an approved exact assignment or derivation
+  rule exists; implementation and inventory verification remain independent.
 
 ## Required authority
 
