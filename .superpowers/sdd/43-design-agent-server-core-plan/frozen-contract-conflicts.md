@@ -154,6 +154,43 @@ and SetProps remain independent and implementable.
   can be exhaustive and fail closed, but the dependent production handoff
   remains incomplete until an approved transport supplies these values.
 
+## FC-44-11: permit CAS cannot share the frozen atomic commit boundary
+
+- Plan 44 D7 requires the commit permit CAS to be acquired inside the
+  authoritative WorkspaceDoc commit boundary, so cancel linearization and the
+  single canonical write share one atomic decision.
+- The frozen ports expose `CommitPermitStorePortV1.acquire(...)` and
+  `WorkspaceCommitPortV1.commit(...)` as separate asynchronous operations.
+  Neither accepts a shared transaction/session authority, and the workspace
+  commit input carries only an already-acquired permit receipt.
+- An implementation can enforce the required order, exact preimage, idempotent
+  lookup, and fail-closed reconciliation, but it cannot prove that the permit
+  CAS and WorkspaceDoc mutation committed in the same database/Yjs transaction
+  through these ports. Claiming a common boundary would require inventing an
+  implicit distributed transaction outside the frozen contracts.
+- Evidence: `frontier-decision/domain/commit-permit.ts`,
+  `frontier-decision/domain/ports/workspace-commit.port.ts`, and
+  `frontier-decision/application/execute-validated-decision.ts`. The dependent
+  common-boundary claim remains stopped; cancel-before/after-permit behavior,
+  exact receipt lookup, unknown-outcome reconciliation, and the single atomic
+  WorkspaceDoc writer remain independently implementable and testable.
+
+## FC-44-12: partial rollback result omits the causal classification identities
+
+- The D8 three-way causal inverse computes separate reverted, preserved-later-
+  human-edit, unresolved-conflict, residual-effect, and irreversible-effect
+  identities before it creates the rollback candidate.
+- Frozen `RollbackResultV1.PARTIAL_COMPENSATION` publishes only
+  `compensationReceiptIds` and `residualEffectIds`. It has no fields for the
+  reverted, preserved, or unresolved identity sets, and `RollbackRequestV1`
+  carries no interactive approval/cancel command payload from which they could
+  be reconstructed after the fact.
+- The implementation can preserve those distinctions in the durable rollback
+  candidate, validation/approval pipeline, audit, and canonical transaction,
+  but mapping them into the final shared result would require collapsing
+  distinct concepts or changing the frozen result schema. Only that dependent
+  result-projection claim is stopped.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
