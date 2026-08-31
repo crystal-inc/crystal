@@ -132,6 +132,28 @@ and SetProps remain independent and implementable.
   `ReplayableRunEventSchema.branchId` header. U4 therefore fails closed for the
   impossible recomputation while preserving all independently verifiable checks.
 
+## FC-45-10: command authority and decision-review payload are not delivered
+
+- Plan 45 U5 requires the product to render only server-advertised legal
+  commands and to expose direction differences, semantic diff, dependency
+  closure, validation vectors, affected/protected scope, provenance, and
+  budget/cost truth.
+- `DesignRunViewStateV2` reduces the frozen snapshot/event stream into status,
+  pending interaction identities, candidate identities, conflicts, rollback,
+  outcome, and presence, but neither the frozen transport nor that view state
+  carries an authoritative `allowedCommands` set. Client
+  `commandAvailability()` reports only whether the local binding has enough
+  hashes to encode a command; it is not server authorization or legality.
+- The frozen selection/review/approval events publish identity/hash fences but
+  do not deliver the U5 review artifact bodies named above. Inferring command
+  legality from status or interpreting missing review facts as pass/score would
+  create client authority and fabricated quality evidence.
+- U5 therefore accepts an explicit server-advertised command set as an
+  integration input and intersects it with local binding availability; absent
+  review bodies render named `UNKNOWN / not provided by server` states. The UI
+  can be exhaustive and fail closed, but the dependent production handoff
+  remains incomplete until an approved transport supplies these values.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
