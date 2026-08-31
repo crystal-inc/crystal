@@ -981,7 +981,7 @@ describe('post-insert edit capture session', () => {
   it('contains an observer failure without rejecting the workspace edit', async () => {
     const input = await fixture();
     const session = start(input);
-    vi.spyOn(input.graph, 'getNode').mockImplementationOnce(() => {
+    vi.spyOn(input.graph, 'getNode').mockImplementation(() => {
       throw new Error('raw-observer-failure-sentinel');
     });
 
@@ -1015,7 +1015,7 @@ describe('post-insert edit capture session', () => {
     remote
       .getPages()[0]!
       .sceneGraph.updateComponent('generated-root', 'transform', { x: 1 });
-    vi.spyOn(input.graph, 'getNode').mockImplementationOnce(() => {
+    vi.spyOn(input.graph, 'getNode').mockImplementation(() => {
       throw new Error('raw-remote-observer-failure-sentinel');
     });
 

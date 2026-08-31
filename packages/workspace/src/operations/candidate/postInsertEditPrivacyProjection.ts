@@ -9,7 +9,11 @@ import {
 } from './postInsertEditContract';
 
 export type PostInsertEditTextLengthBucket =
-  '0' | '1-16' | '17-64' | '65-256' | '257+';
+  | '0'
+  | '1-16'
+  | '17-64'
+  | '65-256'
+  | '257+';
 
 export interface PostInsertEditNodeProjectionV1 {
   readonly id: string;
@@ -64,6 +68,7 @@ const COMPONENT_COMPONENTS = new Set<keyof NodeComponents>([
   'componentSet',
   'componentVariant',
   'componentLayer',
+  'componentProperties',
   'instance',
   'instanceOverrides',
 ]);
