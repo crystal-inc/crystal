@@ -9,6 +9,10 @@ export interface AiChatInputProps {
   onSubmit?(value: string): void;
   autoFocus?: boolean;
   disabled?: boolean;
+  regionLabel?: string;
+  inputLabel?: string;
+  submitLabel?: string;
+  placeholder?: string;
 }
 
 /** Multiline AI prompt surface shown above the toolbar while AI mode is on. */
@@ -19,6 +23,10 @@ export function AiChatInput({
   onSubmit,
   autoFocus = false,
   disabled = false,
+  regionLabel = 'AI prompt',
+  inputLabel = 'Ask AI',
+  submitLabel = 'Send',
+  placeholder = 'What would you like to create?',
 }: AiChatInputProps) {
   const submit = () => {
     if (disabled) return;
@@ -30,15 +38,15 @@ export function AiChatInput({
     <FloatingContainer
       as='section'
       id={id}
-      aria-label='AI prompt'
+      aria-label={regionLabel}
       radius={TOOLBAR_SURFACE_RADIUS}
       className='relative h-24 w-full p-3 focus-within:ring-2 focus-within:ring-primary/30'
     >
       <textarea
         autoFocus={autoFocus}
         disabled={disabled}
-        aria-label='Ask AI'
-        placeholder='What would you like to create?'
+        aria-label={inputLabel}
+        placeholder={placeholder}
         value={value}
         onChange={(event) => onValueChange(event.currentTarget.value)}
         onKeyDown={(event) => {
@@ -56,8 +64,8 @@ export function AiChatInput({
       <div className='absolute bottom-1 right-1 flex h-10 w-10 items-center justify-center'>
         <button
           type='button'
-          aria-label='Send'
-          title='Send'
+          aria-label={submitLabel}
+          title={submitLabel}
           disabled={disabled}
           onClick={submit}
           className='flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[10px] bg-[#1A1C1F] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1A1C1F] disabled:cursor-not-allowed disabled:opacity-50'

@@ -2,6 +2,10 @@ import { useRef, useState } from 'react';
 import type { AgentModelSummary } from '@repo/api-contracts';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import {
+  DesignRunPanel,
+  type DesignRunPanelProps,
+} from '@/features/design-agent/ui/DesignRunPanel';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { LiveDraftStatus, type LiveDraftStateV1 } from '@/features/live-draft';
 import { AiChatTranscript } from './AiChatTranscript';
@@ -11,6 +15,8 @@ export interface AiChatSpaceProps {
   availableModels: readonly AgentModelSummary[];
   onSelectModel(model: string): void;
   onRecordPrompt(content: string): void;
+  /** Durable v2 design generation. Its start input intentionally has no model. */
+  readonly designRun?: DesignRunPanelProps;
   /**
    * The live draft, when this build can run one. Absent means the panel is chat only — the draft
    * route answers 403 outside development, so a production surface that offered generation would be
@@ -33,6 +39,7 @@ export function AiChatSpace({
   availableModels,
   onSelectModel,
   onRecordPrompt,
+  designRun,
   draft,
 }: AiChatSpaceProps) {
   const [value, setValue] = useState('');
@@ -57,12 +64,9 @@ export function AiChatSpace({
   return (
     <div className='relative flex h-full min-h-0 flex-col bg-app-surface'>
       <AiChatTranscript messages={task.messages} endRef={bottomRef} />
+      {designRun === undefined ? null : <DesignRunPanel {...designRun} />}
       <div className='shrink-0 px-3 pb-3 pt-2'>
-        {/* `import.meta.env.DEV` and not the prop alone: a runtime prop keeps the
-            reference live, so the status UI would ship to production even though it
-            could never render. As a build-time constant the branch is unreachable
-            and Rollup drops the component. */}
-        {import.meta.env.DEV && draft ? (
+        {draft ? (
           <div className='pb-2'>
             <LiveDraftStatus
               state={draft.state}
@@ -72,6 +76,9 @@ export function AiChatSpace({
           </div>
         ) : null}
         <div className='pb-2'>
+          <div className='pb-1 text-label text-foreground-secondary'>
+            Chat model
+          </div>
           <Select
             aria-label='AI model'
             value={task.selectedModel}
