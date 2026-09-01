@@ -18,6 +18,10 @@ import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
+import {
+  startCanvasNodeDrag,
+  type DragSample,
+} from '../../src/interactions/gestures/NodeDragInteraction/CanvasNodeDragSession';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   emptyComponentIndex,
@@ -91,7 +95,7 @@ function setup() {
   const fireKeydown = (e: Partial<KeyboardEvent>) => { for (const cb of keydownCbs) cb(e as KeyboardEvent); };
   const fireKeyup = (e: Partial<KeyboardEvent>) => { for (const cb of keyupCbs) cb(e as KeyboardEvent); };
 
-  return { drag, graph, getPresence: () => current, fireKeydown, fireKeyup };
+  return { drag, ctx, graph, getPresence: () => current, fireKeydown, fireKeyup };
 }
 
 const RECT = { left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
@@ -163,5 +167,67 @@ describe('NodeDragInteraction — live mid-gesture Shift recompute (snap without
     // Release Shift without moving → free again (50,40).
     fireKeyup({ key: 'Shift', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
     expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
+  });
+});
+
+/**
+ * The same rule at the seam the events feed. A modifier pressed or released
+ * mid-gesture is nothing but ANOTHER SAMPLE at the pointer's current position —
+ * which is why the lock can engage without the pointer moving, and why the
+ * adapter above owns no arithmetic of its own.
+ */
+const LOCK_KEYS = { ...EMPTY_MODIFIERS, shiftKey: true };
+const sample = (x: number, y: number, locked = false): DragSample => ({
+  pointerWorld: { x, y },
+  modifiers: normalizeCanvasModifiers(locked ? LOCK_KEYS : EMPTY_MODIFIERS),
+  heldKeys: locked ? LOCK_KEYS : EMPTY_MODIFIERS,
+});
+
+describe('CanvasNodeDragSession — axis lock is a property of the sample', () => {
+  it.each([
+    { name: 'horizontal', to: { x: 90, y: 80 }, expected: { x: 50, y: 10 } },
+    { name: 'vertical', to: { x: 80, y: 90 }, expected: { x: 10, y: 50 } },
+  ])('locks the dominant $name axis', ({ to, expected }) => {
+    const { ctx, getPresence } = setup();
+    const session = startCanvasNodeDrag(ctx, {
+      primaryId: 'r1',
+      rootIds: ['r1'],
+      anchorWorld: { x: 50, y: 50 },
+      modifiers: normalizeCanvasModifiers(EMPTY_MODIFIERS),
+    });
+
+    session.sample(sample(to.x, to.y, true));
+
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject(
+      expected,
+    );
+  });
+
+  it('engages and releases the lock from a sample that did not move', () => {
+    const { ctx, getPresence } = setup();
+    const session = startCanvasNodeDrag(ctx, {
+      primaryId: 'r1',
+      rootIds: ['r1'],
+      anchorWorld: { x: 50, y: 50 },
+      modifiers: normalizeCanvasModifiers(EMPTY_MODIFIERS),
+    });
+
+    session.sample(sample(90, 80));
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
+
+    session.sample(sample(90, 80, true));
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 10,
+    });
+
+    session.sample(sample(90, 80));
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
   });
 });

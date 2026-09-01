@@ -875,26 +875,77 @@ export class SelectionHandler extends BaseInputHandler {
     this.deferredBoxClick = null;
     const guardedEntry = this.pendingGuardedEntry;
     this.pendingGuardedEntry = null;
-    // Read BEFORE the gesture terminates — its terminal path ends the tracker,
-    // and with it the record of whether the pointer ever travelled.
-    const becameDrag = this.nodeDrag.hasMovedPastThreshold;
 
     const interaction = this.activeInteraction;
     this.activeInteraction = null;
-    const task = interaction?.onPointerUp(event);
 
-    // Both settlements below are owed to a press that turned out to be a plain
-    // CLICK — it never travelled and was not cancelled. The gesture is released
-    // FIRST so the selection it was measured against only changes once nothing
-    // is reading it.
-    const completedClick = !becameDrag && event.type !== 'pointercancel';
-    if (completedClick && guardedEntry !== null) {
+    // WHETHER THIS RELEASE WAS A CLICK IS THE GESTURE'S ANSWER, not a second
+    // measurement taken here. The drag knows whether the pointer ever
+    // travelled; this handler used to read a flag off it moments before its
+    // terminal path erased the tracker that answered, which made the ordering
+    // of two lines the whole difference between a click and a drag.
+    if (interaction === this.nodeDrag) {
+      return this.trackTerminalTask(
+        this.settleNodeDragRelease(event, canvas, deferred, guardedEntry),
+      );
+    }
+
+    const task = interaction?.onPointerUp(event);
+    // No drag ran, so nothing can have travelled: only a cancellation stops
+    // this release from being a click.
+    this.settleClick(event.type !== 'pointercancel', canvas, {
+      event,
+      deferred,
+      guardedEntry,
+    });
+    return this.trackTerminalTask(task);
+  }
+
+  /**
+   * Land the drag, then settle what the release owed the selection.
+   *
+   * ORDER IS THE POINT. The gesture is released FIRST — `finish` resolves only
+   * once its commit has landed and its presence and overlay claims are gone —
+   * so the selection it was measured against changes only when nothing is
+   * reading it any more. That was true when the settlement ran synchronously
+   * beside a fire-and-forget commit, and it has to stay true now that the
+   * settlement waits for the outcome.
+   */
+  private async settleNodeDragRelease(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+    deferred: DeferredBoxClick | null,
+    guardedEntry: SceneTarget | null,
+  ): Promise<void> {
+    const outcome = await this.nodeDrag.finish(event);
+    this.settleClick(outcome.kind === 'click', canvas, {
+      event,
+      deferred,
+      guardedEntry,
+    });
+  }
+
+  /**
+   * Both settlements below are owed to a press that turned out to be a plain
+   * CLICK — it never travelled and was not cancelled.
+   */
+  private settleClick(
+    completedClick: boolean,
+    canvas: HTMLCanvasElement,
+    pending: {
+      event: PointerEvent;
+      deferred: DeferredBoxClick | null;
+      guardedEntry: SceneTarget | null;
+    },
+  ): void {
+    if (!completedClick) return;
+    if (pending.guardedEntry !== null) {
       // The second click of a guarded pair, now complete: enter the child. It
       // outranks the deferred box click, which would re-select the parent this
       // press was already sitting on.
-      this.context.state.select([guardedEntry]);
-    } else if (completedClick && deferred !== null) {
-      this.applyDeferredBoxClick(deferred);
+      this.context.state.select([pending.guardedEntry]);
+    } else if (pending.deferred !== null) {
+      this.applyDeferredBoxClick(pending.deferred);
     }
 
     // WHAT THE POINTER IS OVER IS A FUNCTION OF WHAT IS SELECTED — the drill
@@ -911,8 +962,7 @@ export class SelectionHandler extends BaseInputHandler {
     // Gated on the same completed click as the settlements above. A drag is
     // excluded deliberately: its commit can still be in flight, so hover
     // resolved now would read geometry the release has not finished moving.
-    if (completedClick) this.refreshHoverInPlace(event, canvas);
-    return this.trackTerminalTask(task);
+    this.refreshHoverInPlace(pending.event, canvas);
   }
 
   /** Re-derive hover for a pointer that has not moved, at its current position. */
