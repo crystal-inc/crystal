@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLocalProductServices } from '@/createLocalProductServices';
+import { testProductRuntimeServices } from './features/auth/_testProductRuntime';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
 
 vi.mock('@/features/e2e-fixtures/E2EWorkspaceLauncher', () => ({
@@ -27,6 +28,7 @@ describe('ProductApp E2E fixture composition', () => {
         composition={{
           screens: {},
           services: {
+            ...testProductRuntimeServices,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,

@@ -5,6 +5,7 @@ import type {
   WorkspacePreviewSource,
 } from './features/workspace-preview/generation/types';
 import type { DesignRunProductRuntimeV2 } from './features/design-agent/DesignRunWorkspaceProvider';
+import type { BrowserAuthSession } from './features/auth/authSession';
 
 export type ProductScreen<Props> =
   | ComponentType<Props>
@@ -48,7 +49,14 @@ export interface WorkspacePreviewService {
   mutationOptions: ProductMutationOptions;
 }
 
+export interface ProductAuthService {
+  readonly session: BrowserAuthSession;
+  /** Exact configured provider start URL; absent fails closed in the sign-in surface. */
+  readonly signInHref?: string;
+}
+
 export interface ProductServices {
+  auth: ProductAuthService;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
   /**

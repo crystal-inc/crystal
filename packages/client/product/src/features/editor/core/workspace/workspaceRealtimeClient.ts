@@ -199,6 +199,8 @@ export interface WorkspaceRealtimeClientOptions {
   ) => WorkspaceRealtimeSocket;
   readonly createUpdateId?: () => string;
   readonly scheduleReconnect?: (reconnect: () => void) => () => void;
+  /** Clears the in-memory browser authority after an exact unauthenticated signal. */
+  readonly onAuthenticationRevoked?: () => void;
   readonly readLatestReceipt?: (
     document: WorkspaceDoc,
   ) => DesignAgentCommitReceiptV1 | null;
@@ -761,6 +763,9 @@ export function createWorkspaceRealtimeClient(
       case 'kicked':
         assertDocumentFence(frame, documentId, currentGeneration());
         options.head.setConnectivity('revoked');
+        if (frame.reason === 'unauthenticated') {
+          options.onAuthenticationRevoked?.();
+        }
         rejectHandshake(
           new WorkspaceRealtimeProtocolError(`SESSION_REVOKED:${frame.reason}`),
         );
@@ -779,6 +784,9 @@ export function createWorkspaceRealtimeClient(
           options.head.setConnectivity('revoked');
         } else {
           options.head.setConnectivity('failed');
+        }
+        if (frame.reason === 'unauthenticated') {
+          options.onAuthenticationRevoked?.();
         }
         rejectHandshake(
           new WorkspaceRealtimeProtocolError(`HELLO_REJECTED:${frame.reason}`),
@@ -878,6 +886,7 @@ export function createWorkspaceRealtimeClient(
       const code = socketCloseCode(event);
       if (code === 4401 || code === 4403) {
         options.head.setConnectivity('revoked');
+        if (code === 4401) options.onAuthenticationRevoked?.();
         rejectHandshake(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
         return;
       }

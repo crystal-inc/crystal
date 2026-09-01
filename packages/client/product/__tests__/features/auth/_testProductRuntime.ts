@@ -1,0 +1,40 @@
+import type { ProductServices } from '@/composition';
+
+const authenticatedSnapshot = Object.freeze({
+  status: 'authenticated' as const,
+  principal: Object.freeze({
+    userId: 'test-user',
+    sessionId: 'test-session',
+    email: 'test@crystal.local',
+    roles: Object.freeze(['user' as const]),
+  }),
+});
+
+export const testProductRuntimeServices: Pick<
+  ProductServices,
+  'auth' | 'designAgent'
+> = Object.freeze({
+  auth: Object.freeze({
+    session: Object.freeze({
+      getSnapshot: () => authenticatedSnapshot,
+      subscribe: () => () => undefined,
+      bootstrap: async () => undefined,
+      refresh: async () => undefined,
+      signOut: async () => undefined,
+      requireCsrfToken: () => 'test-csrf-proof',
+      requireRealtimeProtocols: () =>
+        ['crystal-workspace-v1', 'test-csrf-proof'] as const,
+      invalidate: () => undefined,
+    }),
+  }),
+  designAgent: Object.freeze({
+    registry: Object.freeze({
+      forDocument(): never {
+        throw new Error('TEST_DESIGN_SESSION_NOT_MOUNTED');
+      },
+    }),
+    bindDocument(): never {
+      throw new Error('TEST_DESIGN_BINDING_NOT_MOUNTED');
+    },
+  }),
+});

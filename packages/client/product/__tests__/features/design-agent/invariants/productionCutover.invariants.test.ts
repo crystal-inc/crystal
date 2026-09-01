@@ -98,4 +98,24 @@ describe('design-agent production cutover', () => {
         .sort(),
     ).toEqual(['checkpointProjection.ts']);
   });
+
+  it('owns authenticated collaboration and the design registry above the editor panel lifetime', () => {
+    const app = readFileSync(join(sourceRoot, 'ProductApp.tsx'), 'utf8');
+    const layout = readFileSync(
+      join(sourceRoot, 'features/editor/templates/primary/Layout.tsx'),
+      'utf8',
+    );
+
+    expect(app).toContain('<AuthBoundary');
+    expect(app).toContain('<WorkspaceRealtimeProvider');
+    expect(app.match(/<WorkspaceRealtimeProvider\b/g)).toHaveLength(1);
+    expect(app.indexOf('<AuthBoundary')).toBeLessThan(
+      app.indexOf('<DesignRunApplicationProvider'),
+    );
+    expect(app).not.toMatch(/designAgent\s*\?\?\s*null/);
+    expect(app).toContain('DESIGN_AGENT_RUNTIME_MISSING');
+    expect(layout).toMatch(
+      /useBootstrapWorkspace\(workspaceId, realtimeDocument \?\? undefined\)/,
+    );
+  });
 });
