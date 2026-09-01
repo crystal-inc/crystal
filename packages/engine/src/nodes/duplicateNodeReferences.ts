@@ -14,6 +14,7 @@ import type {
   ComponentPropertiesComponent,
   ComponentPropertyDef,
   ComponentPropertyDefsComponent,
+  ComponentPropertyType,
   ComponentSetComponent,
   InstanceComponent,
   NodeComponents,
@@ -53,12 +54,37 @@ export interface DuplicateIdentityMaps {
    *
    * Needed because two reference slots are plain `string`s that may equally
    * hold user content: a component property's value and an instance-swap
-   * default are `string | boolean`, and only the def's type says which. Node
-   * ids are short generated strings, so rewriting such a slot merely because
-   * it equals SOME copied node's id would corrupt a text property. Only a
-   * value naming a copied COMPONENT SET can be a component reference.
+   * default are `string | boolean`. Only a value naming a copied COMPONENT SET
+   * can be a component reference, so this — and never the general node map —
+   * answers them.
+   *
+   * It narrows the target; it does not establish that the slot holds a
+   * reference AT ALL. That is {@link componentPropertyTypes}'s job, and both
+   * are required: node ids are `"1"`, `"2"`, `"12"` (see `generateId`), so a
+   * text property reading `"12"` — a count, a step number, a price — is
+   * string-equal to an ordinary ComponentSet id.
    */
   readonly componentSetIds: ReadonlyMap<string, string>;
+  /**
+   * Source ComponentSet id → (its own def id → that def's declared type).
+   *
+   * The only thing that says whether a `componentProperties.values` entry is a
+   * component reference or user text, and it does not live on the instance
+   * holding the value — it lives on the def, over on the ComponentSet. Keyed
+   * by the owning set for the same reason layer ids are: a def id is unique
+   * inside its own set and nowhere else.
+   *
+   * A def MISSING from here is never rewritten. That covers both ways a def
+   * can be unknown — its set is outside the forest, or the value is reached
+   * through an override addressing a nested instance whose set this pure
+   * function cannot resolve — and in both cases the conservative answer is
+   * also the correct one: a def whose set was not copied cannot have had its
+   * swap target copied either.
+   */
+  readonly componentPropertyTypes: ReadonlyMap<
+    string,
+    ReadonlyMap<string, ComponentPropertyType>
+  >;
   /**
    * Source ComponentSet id → (source layer id → regenerated layer id).
    *
@@ -100,10 +126,25 @@ export function collectDuplicateIdentityMaps(
 ): DuplicateIdentityMaps {
   const structuralNodeIds = new Map<string, string>();
   const componentSetIds = new Map<string, string>();
+  const componentPropertyTypes = new Map<
+    string,
+    Map<string, ComponentPropertyType>
+  >();
   for (const { sourceId, clone } of cloned) {
     structuralNodeIds.set(sourceId, clone.id);
     if (clone.components.componentSet !== undefined) {
       componentSetIds.set(sourceId, clone.id);
+    }
+    // Definitions live on the ComponentSet node itself, so this node's source
+    // id IS the set the defs belong to.
+    const definitions = clone.components.componentPropertyDefs?.definitions;
+    if (definitions !== undefined) {
+      componentPropertyTypes.set(
+        sourceId,
+        new Map(
+          definitions.map((definition) => [definition.id, definition.type]),
+        ),
+      );
     }
   }
 
@@ -137,6 +178,7 @@ export function collectDuplicateIdentityMaps(
   return {
     structuralNodeIds,
     componentSetIds,
+    componentPropertyTypes,
     componentLayerIds,
     unscopedComponentLayerIds: unscoped,
   };
@@ -187,6 +229,7 @@ export function rewriteDuplicateNodeReferences(
   );
   const componentProperties = rewriteComponentProperties(
     source.componentProperties,
+    source.instance?.componentSetId,
     maps,
   );
 
@@ -275,7 +318,7 @@ function rewriteOverride(
   maps: DuplicateIdentityMaps,
 ): InstancePropertyOverride {
   const layerPath = rewriteLayerPath(override.layerPath, rootScope, maps);
-  const value = rewriteOverrideValue(override, maps);
+  const value = rewriteOverrideValue(override, rootScope, maps);
   if (layerPath === override.layerPath && value === override.value) {
     return override;
   }
@@ -320,11 +363,23 @@ function rewriteLayerPath(
 
 function rewriteOverrideValue(
   override: InstancePropertyOverride,
+  rootScope: string | undefined,
   maps: DuplicateIdentityMaps,
 ): InstancePropertyOverride['value'] {
   const value = override.value;
   if (value.kind !== 'value') return value;
-  const referenced = rewrittenReference(override.property, value.value, maps);
+  // An override at the ROOT path sets a property of the instance itself, whose
+  // defs belong to the set it renders. A deeper path sets one on a NESTED
+  // instance, whose set cannot be named without resolving the component tree —
+  // so its def type is unknown and its value is left alone.
+  const propertyOwnerSetId =
+    override.layerPath.length === 0 ? rootScope : undefined;
+  const referenced = rewrittenReference(
+    override.property,
+    value.value,
+    propertyOwnerSetId,
+    maps,
+  );
   if (referenced === null) return value;
   return { ...value, value: referenced } as InstancePropertyOverride['value'];
 }
@@ -336,10 +391,11 @@ function rewriteOverrideValue(
 function rewrittenReference(
   property: PropertyTarget,
   value: unknown,
+  propertyOwnerSetId: string | undefined,
   maps: DuplicateIdentityMaps,
 ): string | null {
   if (typeof value !== 'string') return null;
-  const map = referenceMapFor(property, maps);
+  const map = referenceMapFor(property, propertyOwnerSetId, maps);
   if (map === null) return null;
   const rewritten = map.get(value);
   return rewritten === undefined || rewritten === value ? null : rewritten;
@@ -348,6 +404,7 @@ function rewrittenReference(
 /** Which vocabulary a property target's value is written in, if any. */
 function referenceMapFor(
   property: PropertyTarget,
+  propertyOwnerSetId: string | undefined,
   maps: DuplicateIdentityMaps,
 ): ReadonlyMap<string, string> | null {
   if (property.kind !== 'component-field') return null;
@@ -362,10 +419,17 @@ function referenceMapFor(
       return property.path[0] === 'defaultVariantId'
         ? maps.structuralNodeIds
         : null;
-    case 'componentProperties':
-      // `values[defId]` is `string | boolean`, and only the def's own type says
-      // whether a string is a component id or user text — see `componentSetIds`.
-      return property.path[0] === 'values' ? maps.componentSetIds : null;
+    case 'componentProperties': {
+      // `values[defId]` is `string | boolean`, and the def's own declared type
+      // is the only thing that says which — see `componentPropertyTypes`. The
+      // whole-record target `['values']` carries no def id and no string, so it
+      // is not a reference slot at all.
+      const defId = property.path[1];
+      return defId !== undefined &&
+        isInstanceSwapDef(maps, propertyOwnerSetId, defId)
+        ? maps.componentSetIds
+        : null;
+    }
     default:
       return null;
   }
@@ -413,8 +477,18 @@ function rewriteComponentPropertyDef(
   return rewritten;
 }
 
+/**
+ * Re-point the instance-swap entries of one instance's resolved component
+ * properties, and nothing else.
+ *
+ * `ownerSetId` is the instance's own `componentSetId` — the set that declares
+ * every def these values are keyed by, and so the only place their types can be
+ * read. A `text` entry is user content and is never touched, however
+ * node-id-shaped it looks.
+ */
 function rewriteComponentProperties(
   properties: ComponentPropertiesComponent | undefined,
+  ownerSetId: string | undefined,
   maps: DuplicateIdentityMaps,
 ): ComponentPropertiesComponent | undefined {
   if (properties === undefined) return properties;
@@ -422,11 +496,29 @@ function rewriteComponentProperties(
   const values: Record<string, string | boolean> = {};
   for (const [defId, value] of Object.entries(properties.values)) {
     const next =
-      typeof value === 'string'
+      typeof value === 'string' && isInstanceSwapDef(maps, ownerSetId, defId)
         ? (maps.componentSetIds.get(value) ?? value)
         : value;
     if (next !== value) changed = true;
     values[defId] = next;
   }
   return changed ? { values } : properties;
+}
+
+/**
+ * Whether `defId`, as declared by the ComponentSet `ownerSetId`, is the one
+ * property type whose value is a component reference.
+ *
+ * `false` whenever the owning set is unknown or was not copied — see
+ * {@link DuplicateIdentityMaps.componentPropertyTypes}.
+ */
+function isInstanceSwapDef(
+  maps: DuplicateIdentityMaps,
+  ownerSetId: string | undefined,
+  defId: string,
+): boolean {
+  if (ownerSetId === undefined) return false;
+  return (
+    maps.componentPropertyTypes.get(ownerSetId)?.get(defId) === 'instanceSwap'
+  );
 }
