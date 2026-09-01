@@ -841,6 +841,24 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // The bounds and the excluded set are measured from the SOURCES either way:
     // a copy sits exactly where a Move of its source would have put it, so
     // measuring the copies would be a second derivation of one answer.
+    //
+    // KNOWN LIMIT: A COPY DOES NOT SNAP TO ITS OWN SOURCE. The source ids are
+    // simultaneously the set `getSnapTargets` EXCLUDES, so while a Duplicate is
+    // carried the originals are absent from the targets and
+    // "Option-drag a rectangle, then line the copy's edge up with it" — the way
+    // a row of evenly spaced copies gets built — does not snap.
+    //
+    // Passing the RESULT ids instead does not fix it and would make things
+    // worse: `getSnapTargets` discovers targets by walking each id it is given
+    // for that node's siblings and parent, and a copy is a ghost that the
+    // canonical graph cannot resolve at all, so the call would return ZERO
+    // targets and snapping would be silently off in Duplicate — the very bug
+    // this mode exists to fix. The real fix is for `getSnapTargets` to read the
+    // EFFECTIVE graph, where the ghosts resolve and the sources become ordinary
+    // targets. That is not a local change: the effective graph folds in live
+    // reparent claims, so a Move dwelling over a frame would start snapping to
+    // that frame's children instead of its committed siblings. Changing what a
+    // Move snaps to is its own decision and wants its own measurement.
     if (!sample.modifiers.snapBypass) {
       const combinedBounds = this.multiSelect.computeCombinedBounds(
         { x: nodeStartWorldX, y: nodeStartWorldY },
@@ -1129,10 +1147,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const active = this.active;
     if (!active) return;
     if (this.duplicateCommitted) return;
-    const graph = this.context.state.getGraph();
+    // Filtered against the document the gesture STARTED on, not against
+    // whatever `getGraph()` answers now. Those differ in exactly the case that
+    // makes this matter: a gesture abandoned BECAUSE the document was swapped
+    // under it. The sources are still there, in the document the user is still
+    // looking at, and reading the new one would find none of them and clear the
+    // selection — punishing the user for a swap the gesture already refused to
+    // write into.
     this.applySelection(
       nodeSceneTargets(
-        this.multiSelect.getAllDraggedIds().filter((id) => graph.getNode(id)),
+        this.multiSelect
+          .getAllDraggedIds()
+          .filter((id) => this.beginGraph.getNode(id)),
       ),
     );
   }

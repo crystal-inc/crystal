@@ -56,6 +56,7 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   InteractionLayer,
   type EscapeContext,
+  type InteractionCancelReason,
 } from '../../src/interactions/InteractionLayer';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import {
@@ -2299,5 +2300,117 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     expect(state.setHovered).toHaveBeenLastCalledWith(
       nodeSceneTarget(instance.id),
     );
+  });
+});
+
+/**
+ * THE ONLY ROUTE A NON-POINTER CANCELLATION TAKES.
+ *
+ * A window blur, a page hide, a page or document swap and an interaction reset
+ * all reach a handler through `onCancel` and never through a pointer event, so
+ * this is the one path by which a live Option drag — a presence frame, two
+ * owner-scoped LocalScene claims, and a whole projected duplicate forest — gets
+ * released. The suites elsewhere drive `session.cancel(cause)` directly and
+ * prove what the SESSION does with a cause; these two prove that the cause
+ * reaches it at all.
+ */
+describe('SelectionHandler — the layer abandons a drag with the cause it named', () => {
+  interface CancellableDrag {
+    cancel(reason: InteractionCancelReason): void;
+  }
+
+  function optionDragInProgress(): {
+    harness: Setup;
+    layer: InteractionLayer;
+    drag: CancellableDrag;
+    before: ReturnType<typeof snapshotGraph>;
+  } {
+    const harness = setup(['a'], { initializeHandler: false });
+    const layer = new InteractionLayer();
+    layer.register(harness.handler);
+    layer.initAll(harness.ctx);
+    const before = snapshotGraph(harness.graph);
+
+    layer.route(
+      pointerEvent('pointerdown', {
+        clientX: 50,
+        clientY: 50,
+        altKey: true,
+      }),
+      harness.canvas,
+    );
+    layer.route(
+      pointerEvent('pointermove', {
+        clientX: 90,
+        clientY: 90,
+        altKey: true,
+      }),
+      harness.canvas,
+    );
+
+    // The gesture really is in Duplicate mode before anything abandons it: a
+    // copy is selected, it is not in the document, and the overlay is holding
+    // the projection.
+    const copyIds = [...harness.selectedIds];
+    expect(copyIds).toHaveLength(1);
+    expect(copyIds[0]).not.toBe('a');
+    expect(harness.graph.getNode(copyIds[0]!)).toBeUndefined();
+    expect(harness.ctx.localScene.isEmpty()).toBe(false);
+
+    return {
+      harness,
+      layer,
+      drag: (harness.handler as unknown as { nodeDrag: CancellableDrag })
+        .nodeDrag,
+      before,
+    };
+  }
+
+  function expectAbandoned(
+    harness: Setup,
+    before: ReturnType<typeof snapshotGraph>,
+  ): void {
+    expect(snapshotGraph(harness.graph)).toEqual(before);
+    expect(harness.ctx.localScene.isEmpty()).toBe(true);
+    expect(harness.presence.getLocalPresence()).toBeNull();
+    expect(harness.selectedIds).toEqual(new Set(['a']));
+    expect(harness.state.commit).not.toHaveBeenCalled();
+  }
+
+  it('releases a live Option drag on a window blur, with the cause intact', () => {
+    const { harness, layer, drag, before } = optionDragInProgress();
+    const cancelSpy = vi.spyOn(drag, 'cancel');
+
+    try {
+      // Exactly what `InteractionLayer.handleWindowBlur` does.
+      layer.cancelActive('window-blur');
+
+      // THE CAUSE SURVIVES THE TRIP. The inherited `onCancel` synthesizes a
+      // pointercancel and routes it back through `onPointerUp`, which would
+      // tell the gesture it was abandoned by the POINTER — one answer for
+      // seven different questions.
+      expect(cancelSpy).toHaveBeenCalledWith('window-blur');
+      expectAbandoned(harness, before);
+    } finally {
+      cancelSpy.mockRestore();
+      layer.destroy();
+    }
+  });
+
+  it('releases the drag even when there is nothing to synthesize a release from', () => {
+    // The inherited `onCancel` can only act by MANUFACTURING a pointercancel,
+    // so it returns without doing anything at all when it has no event or no
+    // canvas to manufacture one against — and a drag told nothing keeps its
+    // presence frame, its overlay claims and its whole projected forest alive
+    // with no gesture left to release them.
+    const { harness, layer, before } = optionDragInProgress();
+
+    try {
+      layer.cancelActive('page-hidden', undefined, null);
+
+      expectAbandoned(harness, before);
+    } finally {
+      layer.destroy();
+    }
   });
 });
