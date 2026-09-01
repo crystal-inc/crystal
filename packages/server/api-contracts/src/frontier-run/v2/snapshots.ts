@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { RunCommandSchema } from './commands';
+import { RunCommandKindSchema, RunCommandSchema } from './commands';
+import { ReviewArtifactRefsSchema } from './review';
 import {
   RollbackResultSchema,
   RunOutcomeSchema,
@@ -30,7 +31,16 @@ export const AuthoritativeCommitSchema = z
   })
   .strict();
 
-const ActiveCheckpointSchema = z
+/**
+ * Everything a remount needs to recompute the server's checkpoint hash and to
+ * check a projection before it touches the scene.
+ *
+ * `branchId` is part of the server's hash preimage, and the placement and
+ * renderer expectations must come from here rather than from the artifact being
+ * verified — re-deriving them from that artifact would make the check
+ * self-attesting.
+ */
+export const ActiveCheckpointSchema = z
   .object({
     checkpointId: IdSchema,
     checkpointHash: Sha256Schema,
@@ -38,6 +48,8 @@ const ActiveCheckpointSchema = z
     candidateHash: Sha256Schema,
     branchId: IdSchema,
     artifactId: IdSchema,
+    placementHash: Sha256Schema,
+    rendererCapabilityId: z.string().min(1).max(512),
   })
   .strict();
 
@@ -86,11 +98,17 @@ export const PendingInteractionSchema = z.discriminatedUnion('kind', [
   ConflictInteractionSchema,
 ]);
 
+/**
+ * Rollback is a distinct run linked to the original transaction, never a
+ * mutation of the terminal run that produced it, so both variants publish the
+ * rollback run's own identity.
+ */
 const PendingRollbackSnapshotSchema = z
   .object({
     kind: z.literal('PENDING'),
     originalTransactionId: IdSchema,
     rollbackRequestId: IdSchema,
+    rollbackRunId: IdSchema,
   })
   .strict();
 
@@ -98,6 +116,7 @@ const CompletedRollbackSnapshotSchema = z
   .object({
     kind: z.literal('RESULT'),
     originalTransactionId: IdSchema,
+    rollbackRunId: IdSchema,
     result: RollbackResultSchema,
   })
   .strict();
@@ -127,6 +146,12 @@ export const RunSnapshotSchema = z
     candidateIds: z.array(IdSchema).max(256),
     pendingInteraction: PendingInteractionSchema.nullable(),
     rollback: RollbackSnapshotSchema.nullable(),
+    /**
+     * The commands the server will currently accept. The client intersects this
+     * with local binding availability, which can only remove a command.
+     */
+    allowedCommands: z.array(RunCommandKindSchema).max(16),
+    reviewArtifacts: ReviewArtifactRefsSchema.nullable(),
     authoritativeCommit: AuthoritativeCommitSchema.nullable(),
     outcome: RunOutcomeSchema.nullable(),
     capturedAt: z.string().datetime(),
@@ -319,8 +344,11 @@ export const SemanticCheckpointManifestSchema = z
     checkpointHash: Sha256Schema,
     candidateId: IdSchema,
     candidateHash: Sha256Schema,
+    branchId: IdSchema,
     artifactId: IdSchema,
     artifactHash: Sha256Schema,
+    placementHash: Sha256Schema,
+    rendererCapabilityId: z.string().min(1).max(512),
     rootIds: z.array(IdSchema).min(1).max(10_000),
     dependencyHashes: z.array(Sha256Schema).max(100_000),
     validationHash: Sha256Schema,
@@ -418,6 +446,11 @@ export const CommandReceiptSchema = z
     accepted: z.boolean(),
     eventId: IdSchema.nullable(),
     rejection: RejectedCommandReceiptSchema.nullable(),
+    /**
+     * Non-null exactly for an accepted post-terminal REQUEST_ROLLBACK: the new
+     * rollback run this command created. The original run stays immutable.
+     */
+    linkedRunId: IdSchema.nullable(),
     fences: RunEventFencesSchema,
   })
   .strict()
@@ -475,6 +508,36 @@ export const ReadCheckpointInputSchema = z
     runId: IdSchema,
     checkpointId: IdSchema,
     checkpointHash: Sha256Schema,
+  })
+  .strict();
+
+/**
+ * Read owner-scoped artifact bytes for one run.
+ *
+ * One route serves checkpoint resources and review bodies alike. The grant is
+ * bound to the run, the artifact and its digest, and additionally to the
+ * checkpoint when the artifact is a checkpoint resource.
+ */
+export const ReadRunArtifactInputSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    runId: IdSchema,
+    artifactId: IdSchema,
+    artifactHash: Sha256Schema,
+    checkpointId: IdSchema.nullable(),
+  })
+  .strict();
+
+export const RunArtifactBytesSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    artifactId: IdSchema,
+    artifactHash: Sha256Schema,
+    schemaId: z.string().min(1).max(512),
+    mediaType: z.string().min(1).max(255),
+    byteLength: z.number().int().nonnegative().safe(),
+    /** Base64 payload; the caller verifies the digest again after transport. */
+    body: z.string().max(100_000_000),
   })
   .strict();
 
@@ -659,3 +722,7 @@ export type LocateResumableRunInputV1 = z.infer<
 export type ResumableRunLocatorResultV1 = z.infer<
   typeof ResumableRunLocatorResultSchema
 >;
+
+export type ActiveCheckpointV1 = z.infer<typeof ActiveCheckpointSchema>;
+export type ReadRunArtifactInputV1 = z.infer<typeof ReadRunArtifactInputSchema>;
+export type RunArtifactBytesV1 = z.infer<typeof RunArtifactBytesSchema>;

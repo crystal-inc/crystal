@@ -338,11 +338,14 @@ Invariants the generator enforces:
 `SemanticCheckpointManifestV1` and `RunSnapshotV1.activeCheckpoint` both omit
 it, so snapshot-only recovery cannot recompute the hash.
 
-**Decision — ADDITIVE.** `SemanticCheckpointManifestSchema` and
-`ActiveCheckpointSchema` each gain a required `branchId: IdSchema`.
-`ActiveCheckpointSchema` is additionally **exported** with an
-`ActiveCheckpointV1` type; it is currently module-private, which is why no
-consumer could bind to it.
+**Decision — ADDITIVE.** `SemanticCheckpointManifestSchema` gains a required
+`branchId: IdSchema`, so a snapshot-only remount can recompute the server's
+checkpoint hash from the manifest alone.
+
+`ActiveCheckpointSchema` already carries `branchId` — the dossier entry records
+the state before that was corrected — but it is module-private, which is why no
+consumer could bind to it. It is **exported** together with an
+`ActiveCheckpointV1` type.
 
 The client's `checkpointManifestHash` stops taking `branchId` as a separate
 argument and reads it from the manifest, which removes the only place where the

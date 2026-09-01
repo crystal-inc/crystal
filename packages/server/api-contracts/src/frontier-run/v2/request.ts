@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { RequestEvidenceRefSchema } from './evidence';
-import { IdSchema, Sha256Schema, SequenceSchema } from './identity';
+import {
+  IdSchema,
+  Sha256Schema,
+  SequenceSchema,
+  VersionSchema,
+} from './identity';
 
 const NewArtboardDestinationSchema = z
   .object({
@@ -149,23 +154,72 @@ export const RunRequestSchema = z
     explanationDepth: z.enum(['BASIC', 'EXPANDED', 'DIAGNOSTIC']),
     budget: RunBudgetSchema,
     clientCapabilities: ClientCapabilitiesSchema,
+    /**
+     * Digest of the server-published start policy this request was built
+     * against. The server re-verifies it and rejects a request assembled from
+     * stale budget or policy ranges, so the client never invents them.
+     */
+    policyDefaultsHash: Sha256Schema,
   })
   .strict()
   .superRefine((request, context) => {
     request.attachments.forEach((attachment, index) => {
       if (
         attachment.ownerScope.requestId !== request.requestId ||
-        attachment.ownerScope.workspaceId !== request.workspaceId
+        attachment.ownerScope.workspaceId !== request.workspaceId ||
+        attachment.ownerScope.documentId !== request.documentId
       ) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['attachments', index, 'ownerScope'],
           message:
-            'attachment owner scope must match the enclosing request and workspace',
+            'attachment owner scope must match the enclosing request, workspace and document',
         });
       }
     });
   });
+
+/**
+ * Read the server-published start policy for one document.
+ *
+ * Budget and the legal policy ranges are deployment configuration. Publishing
+ * them keeps the client from inventing a budget, and hash-binding them keeps a
+ * request built against an older policy from being accepted silently.
+ */
+export const ReadStartPolicyInputSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    workspaceId: IdSchema,
+    documentId: IdSchema,
+  })
+  .strict();
+
+export const RunStartPolicySchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    policyVersion: VersionSchema,
+    policyHash: Sha256Schema,
+    policyDefaultsHash: Sha256Schema,
+    budget: RunBudgetSchema,
+    autonomyOptions: z
+      .array(z.enum(['SUGGEST', 'DRAFT', 'DELEGATED_SCOPED']))
+      .min(1)
+      .max(3),
+    latencyOptions: z
+      .array(z.enum(['INTERACTIVE', 'BALANCED', 'QUALITY']))
+      .min(1)
+      .max(3),
+    diversityOptions: z
+      .array(z.enum(['NONE', 'LOW', 'MEDIUM', 'HIGH']))
+      .min(1)
+      .max(4),
+    explanationOptions: z
+      .array(z.enum(['BASIC', 'EXPANDED', 'DIAGNOSTIC']))
+      .min(1)
+      .max(3),
+    maxEvidenceCount: z.number().int().nonnegative().safe(),
+  })
+  .strict();
 
 export type RunDestinationV1 = z.infer<typeof RunDestinationSchema>;
 export type RequestedDesignScopeV1 = z.infer<typeof RequestedDesignScopeSchema>;
@@ -175,3 +229,5 @@ export type UserConstraintV1 = z.infer<typeof UserConstraintSchema>;
 export type RunBudgetV1 = z.infer<typeof RunBudgetSchema>;
 export type ClientCapabilitiesV1 = z.infer<typeof ClientCapabilitiesSchema>;
 export type RunRequestV1 = z.infer<typeof RunRequestSchema>;
+export type ReadStartPolicyInputV1 = z.infer<typeof ReadStartPolicyInputSchema>;
+export type RunStartPolicyV1 = z.infer<typeof RunStartPolicySchema>;
