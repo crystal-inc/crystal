@@ -274,6 +274,61 @@ function advanceStateHash(previous: string, update: Uint8Array): string {
   return `sha256:${sha256(`${previous}\0${hashUpdate(update)}`)}`;
 }
 
+function hasUpdateContent(update: Uint8Array): boolean {
+  try {
+    const decoded = Y.decodeUpdate(update);
+    return decoded.structs.length > 0 || decoded.ds.clients.size > 0;
+  } catch (error) {
+    throw new WorkspaceRealtimeProtocolError(
+      error instanceof Error ? error.message : 'INVALID_YJS_UPDATE',
+    );
+  }
+}
+
+function assertServerStateVectorApplied(
+  document: Y.Doc,
+  encodedServerStateVector: Uint8Array,
+): void {
+  let serverStateVector: Map<number, number>;
+  let appliedStateVector: Map<number, number>;
+  try {
+    serverStateVector = Y.decodeStateVector(encodedServerStateVector);
+    appliedStateVector = Y.decodeStateVector(Y.encodeStateVector(document));
+  } catch (error) {
+    throw new WorkspaceRealtimeProtocolError(
+      error instanceof Error ? error.message : 'INVALID_YJS_STATE_VECTOR',
+    );
+  }
+  for (const [clientId, serverClock] of serverStateVector) {
+    if ((appliedStateVector.get(clientId) ?? 0) < serverClock) {
+      throw new WorkspaceRealtimeProtocolError(
+        'SERVER_STATE_VECTOR_NOT_APPLIED',
+      );
+    }
+  }
+}
+
+function assertBootstrapUpdateCoversServerStateVector(
+  document: WorkspaceDoc,
+  update: Uint8Array,
+  encodedServerStateVector: Uint8Array,
+): void {
+  const verificationDocument = new Y.Doc();
+  try {
+    Y.applyUpdate(
+      verificationDocument,
+      Y.encodeStateAsUpdate(document.ydoc),
+    );
+    Y.applyUpdate(verificationDocument, update);
+    assertServerStateVectorApplied(
+      verificationDocument,
+      encodedServerStateVector,
+    );
+  } finally {
+    verificationDocument.destroy();
+  }
+}
+
 function defaultReadLatestReceipt(
   document: WorkspaceDoc,
 ): DesignAgentCommitReceiptV1 | null {
@@ -378,6 +433,7 @@ export function createWorkspaceRealtimeClient(
   const pending: PendingUpdate[] = [];
   const seenUpdates = new Map<string, SeenUpdate>();
   let socket: WorkspaceRealtimeSocket | null = null;
+  let detachSocketListeners: (() => void) | null = null;
   let socketEpoch = 0;
   let access: RoomAccess | null = null;
   let inFlightUpdateId: string | null = null;
@@ -387,6 +443,14 @@ export function createWorkspaceRealtimeClient(
   let connectionPromise: Promise<void> | null = null;
   let resolveConnection: (() => void) | null = null;
   let rejectConnection: ((error: unknown) => void) | null = null;
+  let cachedStateAtAttach: Uint8Array | null = null;
+  let cachedPendingUpdateId: string | null = null;
+
+  const clearSocketListeners = (): void => {
+    const detach = detachSocketListeners;
+    detachSocketListeners = null;
+    detach?.();
+  };
 
   const rejectHandshake = (error: unknown): void => {
     rejectConnection?.(error);
@@ -413,6 +477,7 @@ export function createWorkspaceRealtimeClient(
     rejectHandshake(error);
     const failedSocket = socket;
     socket = null;
+    clearSocketListeners();
     failedSocket?.close(4400, 'workspace protocol violation');
   };
 
@@ -444,6 +509,56 @@ export function createWorkspaceRealtimeClient(
       return 'duplicate';
     }
     throw new WorkspaceRealtimeProtocolError('UPDATE_IDENTITY_CONFLICT');
+  };
+
+  const enqueueLocalUpdate = (
+    update: Uint8Array,
+    placement: 'front' | 'back' = 'back',
+  ): string => {
+    const protection = inspectRawWorkspaceUpdateProtection(
+      options.document,
+      update,
+    );
+    if (!protection.ok) {
+      throw new WorkspaceRealtimeProtocolError(
+        `LOCAL_UPDATE_REJECTED:${protection.code}`,
+      );
+    }
+    const updateId = createUpdateId();
+    if (!idSchema.safeParse(updateId).success) {
+      throw new WorkspaceRealtimeProtocolError('UPDATE_ID_INVALID');
+    }
+    if (
+      pending.some((item) => item.updateId === updateId) ||
+      seenUpdates.has(updateId)
+    ) {
+      throw new WorkspaceRealtimeProtocolError('UPDATE_ID_REUSED');
+    }
+    const item = Object.freeze({ updateId, update: update.slice() });
+    if (placement === 'front') pending.unshift(item);
+    else pending.push(item);
+    return updateId;
+  };
+
+  const queueCachedStateMissingFromServer = (
+    serverStateVector: Uint8Array,
+  ): void => {
+    if (cachedStateAtAttach === null || cachedPendingUpdateId !== null) return;
+    const cachedDocument = new Y.Doc();
+    try {
+      Y.applyUpdate(cachedDocument, cachedStateAtAttach);
+      const missing = Y.encodeStateAsUpdate(
+        cachedDocument,
+        serverStateVector,
+      );
+      if (!hasUpdateContent(missing)) {
+        cachedStateAtAttach = null;
+        return;
+      }
+      cachedPendingUpdateId = enqueueLocalUpdate(missing, 'front');
+    } finally {
+      cachedDocument.destroy();
+    }
   };
 
   const applyAuthoritativeUpdate = (frame: AuthoritativeUpdateFrame): void => {
@@ -536,6 +651,10 @@ export function createWorkspaceRealtimeClient(
     );
     const index = pending.findIndex((item) => item.updateId === frame.updateId);
     pending.splice(index, 1);
+    if (cachedPendingUpdateId === frame.updateId) {
+      cachedPendingUpdateId = null;
+      cachedStateAtAttach = null;
+    }
     inFlightUpdateId = null;
     publishApplied(frame.generation, frame.serverSeq, frame.stateHash);
     pump();
@@ -552,16 +671,28 @@ export function createWorkspaceRealtimeClient(
     access = frame.kind === 'accepted' ? frame.access : access;
     if (frame.kind === 'accepted') {
       const sync = base64ToBytes(frame.sync);
-      base64ToBytes(frame.stateVector);
+      const stateVector = base64ToBytes(frame.stateVector);
+      assertBootstrapUpdateCoversServerStateVector(
+        options.document,
+        sync,
+        stateVector,
+      );
       Y.applyUpdate(options.document.ydoc, sync, REMOTE_WORKSPACE_ORIGIN);
+      queueCachedStateMissingFromServer(stateVector);
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else if (frame.kind === 'needsFullSnapshot') {
       const snapshot = base64ToBytes(frame.snapshot);
-      base64ToBytes(frame.stateVector);
+      const stateVector = base64ToBytes(frame.stateVector);
       if (hashUpdate(snapshot) !== frame.snapshotUpdateDigest) {
         throw new WorkspaceRealtimeProtocolError('SNAPSHOT_DIGEST_MISMATCH');
       }
+      assertBootstrapUpdateCoversServerStateVector(
+        options.document,
+        snapshot,
+        stateVector,
+      );
       Y.applyUpdate(options.document.ydoc, snapshot, REMOTE_WORKSPACE_ORIGIN);
+      queueCachedStateMissingFromServer(stateVector);
       publishApplied(frame.generation, frame.currentServerSeq, frame.stateHash);
     } else {
       if (
@@ -633,8 +764,12 @@ export function createWorkspaceRealtimeClient(
         rejectHandshake(
           new WorkspaceRealtimeProtocolError(`SESSION_REVOKED:${frame.reason}`),
         );
-        socket?.close(4401, 'session revoked');
-        socket = null;
+        {
+          const rejectedSocket = socket;
+          socket = null;
+          clearSocketListeners();
+          rejectedSocket?.close(4401, 'session revoked');
+        }
         return;
       case 'rejected':
         if (
@@ -648,43 +783,28 @@ export function createWorkspaceRealtimeClient(
         rejectHandshake(
           new WorkspaceRealtimeProtocolError(`HELLO_REJECTED:${frame.reason}`),
         );
-        socket?.close(4401, 'hello rejected');
-        socket = null;
+        {
+          const rejectedSocket = socket;
+          socket = null;
+          clearSocketListeners();
+          rejectedSocket?.close(4401, 'hello rejected');
+        }
     }
   };
 
   const onLocalUpdate = (update: Uint8Array, origin: unknown): void => {
     if (origin === REMOTE_WORKSPACE_ORIGIN || disposed) return;
-    const protection = inspectRawWorkspaceUpdateProtection(
-      options.document,
-      update,
-    );
-    if (!protection.ok) {
-      failProtocol(
-        new WorkspaceRealtimeProtocolError(
-          `LOCAL_UPDATE_REJECTED:${protection.code}`,
-        ),
-      );
-      return;
+    try {
+      enqueueLocalUpdate(update);
+      pump();
+    } catch (error) {
+      failProtocol(error);
     }
-    const updateId = createUpdateId();
-    if (!idSchema.safeParse(updateId).success) {
-      failProtocol(new WorkspaceRealtimeProtocolError('UPDATE_ID_INVALID'));
-      return;
-    }
-    if (
-      pending.some((item) => item.updateId === updateId) ||
-      seenUpdates.has(updateId)
-    ) {
-      failProtocol(new WorkspaceRealtimeProtocolError('UPDATE_ID_REUSED'));
-      return;
-    }
-    pending.push(Object.freeze({ updateId, update: update.slice() }));
-    pump();
   };
 
   const attachDocument = (): void => {
     if (attached) return;
+    cachedStateAtAttach = Y.encodeStateAsUpdate(options.document.ydoc);
     options.document.ydoc.on('update', onLocalUpdate);
     attached = true;
   };
@@ -711,6 +831,7 @@ export function createWorkspaceRealtimeClient(
     );
     const previous = socket;
     socket = null;
+    clearSocketListeners();
     previous?.close(1000, 'workspace reconnect');
     const epoch = ++socketEpoch;
     const nextSocket = createSocket(
@@ -752,6 +873,7 @@ export function createWorkspaceRealtimeClient(
     const onClose = (event: unknown): void => {
       if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
       socket = null;
+      clearSocketListeners();
       inFlightUpdateId = null;
       const code = socketCloseCode(event);
       if (code === 4401 || code === 4403) {
@@ -773,6 +895,11 @@ export function createWorkspaceRealtimeClient(
     nextSocket.addEventListener('open', onOpen);
     nextSocket.addEventListener('message', onMessage);
     nextSocket.addEventListener('close', onClose);
+    detachSocketListeners = () => {
+      nextSocket.removeEventListener('open', onOpen);
+      nextSocket.removeEventListener('message', onMessage);
+      nextSocket.removeEventListener('close', onClose);
+    };
     return connectionPromise;
   }
 
@@ -788,6 +915,7 @@ export function createWorkspaceRealtimeClient(
       const active = socket;
       socket = null;
       socketEpoch += 1;
+      clearSocketListeners();
       active?.close(1000, 'workspace disposed');
       rejectHandshake(
         new WorkspaceRealtimeProtocolError('REALTIME_CLIENT_DISPOSED'),

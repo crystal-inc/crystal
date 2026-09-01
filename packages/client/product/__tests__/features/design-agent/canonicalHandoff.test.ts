@@ -44,6 +44,7 @@ function expected(
     documentId: 'document-1',
     documentGeneration: 1,
     transactionId: 'transaction-1',
+    receiptHash: digest('b'),
     patchHash: digest('a'),
     committedRevision: 'yjs-state:revision-12',
     serverSequence: 8,
@@ -206,6 +207,23 @@ describe('authoritative canonical handoff', () => {
       serverSequence: 8,
       stateHash: digest('d'),
       lastDesignAgentReceipt: receipt({ patchHash: digest('0') }),
+    });
+
+    await expect(pending).rejects.toMatchObject({
+      code: 'RECEIPT_MISMATCH',
+    } satisfies Partial<CanonicalHandoffError>);
+    expect(overlay.clearAfterCanonicalHandoff).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when transaction, patch, and revision match but the authoritative receipt hash differs', async () => {
+    const { authority, overlay, handoff } = setup();
+    publishBase(authority);
+    const pending = handoff.wait(expected(), new AbortController().signal);
+    authority.publishApplied({
+      generation: 1,
+      serverSequence: 8,
+      stateHash: digest('d'),
+      lastDesignAgentReceipt: receipt({ receiptHash: digest('0') }),
     });
 
     await expect(pending).rejects.toMatchObject({

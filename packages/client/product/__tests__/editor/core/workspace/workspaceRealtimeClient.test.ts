@@ -54,6 +54,10 @@ class FakeSocket implements WorkspaceRealtimeSocket {
     this.emit('close', { code, reason });
   }
 
+  listenerCount(type: string): number {
+    return this.listeners.get(type)?.size ?? 0;
+  }
+
   private emit(type: string, event: unknown): void {
     for (const listener of [...(this.listeners.get(type) ?? [])]) {
       listener(event as never);
@@ -178,6 +182,128 @@ describe('authenticated WorkspaceDoc realtime client', () => {
       connectivity: 'online',
     });
     await client.dispose();
+  });
+
+  it('keeps authority unavailable when bootstrap sync does not cover the declared server state vector', async () => {
+    const doc = await openDoc();
+    const server = new Y.Doc();
+    Y.applyUpdate(server, Y.encodeStateAsUpdate(doc.ydoc));
+    const partialSync = captureUpdate(server, () => {
+      server.getMap('meta').set('partial-server-bootstrap', true);
+    });
+    server.getMap('meta').set('server-only-bootstrap', true);
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    socket.open();
+    socket.message(
+      accepted(doc, {
+        stateVector: toBase64(Y.encodeStateVector(server)),
+        snapshotUpdateDigest: `sha256:${sha256(Y.encodeStateAsUpdate(server))}`,
+        sync: toBase64(partialSync),
+      }),
+    );
+
+    await expect(started).rejects.toMatchObject({
+      message: 'SERVER_STATE_VECTOR_NOT_APPLIED',
+    });
+    expect(doc.ydoc.getMap('meta').has('partial-server-bootstrap')).toBe(false);
+    expect(doc.ydoc.getMap('meta').has('server-only-bootstrap')).toBe(false);
+    expect(head.store.getSnapshot()).toMatchObject({
+      serverSequence: null,
+      stateHash: null,
+      connectivity: 'failed',
+    });
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('uploads a permitted edit that existed in the IndexedDB cache before the realtime client attached', async () => {
+    const doc = await openDoc();
+    doc.ydoc.getMap('meta').set('cached-offline-edit', 'preserve-me');
+    const server = new Y.Doc();
+    const socket = new FakeSocket();
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => socket,
+      createUpdateId: vi.fn(() => 'cached-offline-update'),
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    socket.open();
+    const serverSnapshot = Y.encodeStateAsUpdate(server);
+    socket.message(
+      accepted(doc, {
+        stateVector: toBase64(Y.encodeStateVector(server)),
+        snapshotUpdateDigest: `sha256:${sha256(serverSnapshot)}`,
+        sync: toBase64(serverSnapshot),
+      }),
+    );
+    await started;
+
+    const updateFrame = socket.sent
+      .map((frame) => JSON.parse(frame))
+      .find((frame) => frame.kind === 'update');
+    expect(updateFrame).toMatchObject({
+      documentId,
+      generation: 3,
+      updateId: 'cached-offline-update',
+    });
+    Y.applyUpdate(
+      server,
+      Uint8Array.from(Buffer.from(updateFrame.update, 'base64')),
+    );
+    expect(server.getMap('meta').get('cached-offline-edit')).toBe(
+      'preserve-me',
+    );
+    await client.dispose();
+    server.destroy();
+  });
+
+  it('removes listeners from superseded and disposed sockets', async () => {
+    const doc = await openDoc();
+    const first = new FakeSocket();
+    const second = new FakeSocket();
+    const sockets = [first, second];
+    const head = createWorkspaceHeadController(documentId);
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: ['crystal-workspace-v1', 'csrf-proof'],
+      head,
+      webSocketFactory: () => sockets.shift()!,
+      scheduleReconnect: () => () => undefined,
+    });
+    const started = client.start();
+    first.open();
+    first.message(accepted(doc));
+    await started;
+    expect(first.listenerCount('message')).toBe(1);
+
+    const reconnected = client.retryConnection();
+    expect(first.listenerCount('open')).toBe(0);
+    expect(first.listenerCount('message')).toBe(0);
+    expect(first.listenerCount('close')).toBe(0);
+    second.open();
+    second.message(accepted(doc));
+    await reconnected;
+
+    await client.dispose();
+    expect(second.listenerCount('open')).toBe(0);
+    expect(second.listenerCount('message')).toBe(0);
+    expect(second.listenerCount('close')).toBe(0);
   });
 
   it('applies a gap-free remote update before publishing its verified hash and receipt', async () => {

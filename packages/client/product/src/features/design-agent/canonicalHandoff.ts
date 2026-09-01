@@ -30,6 +30,7 @@ export type CanonicalHandoffExpectedV2 = Readonly<{
   documentId: string;
   documentGeneration: number;
   transactionId: string;
+  receiptHash: string;
   patchHash: string;
   committedRevision: string;
   serverSequence: number;
@@ -99,6 +100,7 @@ function validateExpected(expected: CanonicalHandoffExpectedV2): void {
     expected.runId,
     expected.documentId,
     expected.transactionId,
+    expected.receiptHash,
     expected.patchHash,
     expected.committedRevision,
     expected.stateHash,
@@ -153,6 +155,7 @@ function exactReceipt(
 ): boolean {
   return (
     receiptForTransaction(receipt, expected) &&
+    receipt.receiptHash === expected.receiptHash &&
     receipt.patchHash === expected.patchHash &&
     receipt.committedRevision === expected.committedRevision
   );
