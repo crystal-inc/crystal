@@ -171,8 +171,11 @@ export class DesignAgentCommitLedger {
   private readonly owner = Object.freeze({});
   private readonly checkpoints =
     new WeakSet<DesignAgentCommitLedgerCheckpoint>();
+  private readonly root: Y.Map<unknown>;
 
-  constructor(private readonly root: Y.Map<unknown>) {}
+  constructor(root: Y.Map<unknown>) {
+    this.root = root;
+  }
 
   readReceipt(
     lookup: DesignAgentCommitReceiptLookupV1,

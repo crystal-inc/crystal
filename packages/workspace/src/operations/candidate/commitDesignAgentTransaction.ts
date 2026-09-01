@@ -51,8 +51,13 @@ interface DesignAgentCommitTestSeam {
 }
 
 class DesignAgentCommitError extends Error {
+  readonly code: Extract<
+    CommitDesignAgentTransactionResultV1,
+    { kind: 'COMMIT_REJECTED' }
+  >['reason']['code'];
+
   constructor(
-    readonly code: Extract<
+    code: Extract<
       CommitDesignAgentTransactionResultV1,
       { kind: 'COMMIT_REJECTED' }
     >['reason']['code'],
@@ -60,6 +65,7 @@ class DesignAgentCommitError extends Error {
   ) {
     super(message);
     this.name = 'DesignAgentCommitError';
+    this.code = code;
   }
 }
 
