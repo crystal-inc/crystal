@@ -87,6 +87,9 @@ export const ChangedCanonicalVersionTruthSchema = z
     persistenceReceiptId: IdSchema,
     contentHash: Sha256Schema,
     authoritativeCommitHash: Sha256Schema,
+    receiptHash: Sha256Schema,
+    patchHash: Sha256Schema,
+    committedRevision: IdSchema,
   })
   .strict();
 
@@ -694,6 +697,9 @@ const AuthoritativeCommitObservedEventPayloadSchema = z
     canonicalDocumentHash: Sha256Schema,
     persistenceReceiptId: IdSchema,
     authoritativeCommitHash: Sha256Schema,
+    receiptHash: Sha256Schema,
+    patchHash: Sha256Schema,
+    committedRevision: IdSchema,
   })
   .strict();
 

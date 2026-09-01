@@ -24,6 +24,9 @@ export const AuthoritativeCommitSchema = z
     persistenceReceiptId: IdSchema,
     authoritativeCommitEventId: IdSchema,
     authoritativeCommitHash: Sha256Schema,
+    receiptHash: Sha256Schema,
+    patchHash: Sha256Schema,
+    committedRevision: IdSchema,
   })
   .strict();
 
@@ -33,6 +36,8 @@ const ActiveCheckpointSchema = z
     checkpointHash: Sha256Schema,
     candidateId: IdSchema,
     candidateHash: Sha256Schema,
+    branchId: IdSchema,
+    artifactId: IdSchema,
   })
   .strict();
 
