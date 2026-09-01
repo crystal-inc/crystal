@@ -56,6 +56,9 @@ function committedOutcome(): RunOutcomeV1 {
     persistenceReceiptId: 'receipt-1',
     contentHash: digest('7'),
     authoritativeCommitHash: digest('9'),
+    receiptHash: digest('a'),
+    patchHash: digest('b'),
+    committedRevision: 'yjs-state:revision-8',
   };
   return {
     ...commonOutcome,
@@ -319,6 +322,9 @@ describe('projectDesignRunSurface', () => {
         persistenceReceiptId: 'receipt-1',
         authoritativeCommitEventId: 'event-commit-1',
         authoritativeCommitHash: digest('9'),
+        receiptHash: digest('a'),
+        patchHash: digest('b'),
+        committedRevision: 'yjs-state:revision-8',
       },
       commands: [
         {
@@ -358,6 +364,9 @@ describe('projectDesignRunSurface', () => {
         persistenceReceiptId: 'receipt-1',
         authoritativeCommitEventId: 'event-commit-1',
         authoritativeCommitHash: digest('9'),
+        receiptHash: digest('a'),
+        patchHash: digest('b'),
+        committedRevision: 'yjs-state:revision-8',
       },
     };
 

@@ -402,27 +402,79 @@ describe('checkpoint LocalScene projection', () => {
     expect(readCheckpoint).not.toHaveBeenCalled();
   });
 
-  it('fails closed instead of weakly accepting an unseen snapshot checkpoint without branch identity', async () => {
-    const { projection, readCheckpoint } = setup();
+  it('projects an unseen remount snapshot through its exact branch and artifact identity before completing reconciliation', async () => {
+    const { projection, readCheckpoint, prepare, localScene } = setup();
     const checkpoint = publication('checkpoint-2', 2);
 
-    await expect(
-      projection.reconcileSnapshot(
-        snapshot({
-          snapshotSequence: 2,
-          durableEventHeadSequence: 2,
-          lastCheckpointSequence: 2,
-          fences: checkpoint.fences,
-          activeCheckpoint: {
-            checkpointId: checkpoint.checkpointId,
-            checkpointHash: checkpoint.checkpointHash,
-            candidateId: checkpoint.candidateId,
-            candidateHash: checkpoint.candidateHash,
-          },
-        }),
-        new AbortController().signal,
-      ),
-    ).rejects.toMatchObject({ code: 'UNVERIFIABLE_CHECKPOINT_IDENTITY' });
-    expect(readCheckpoint).not.toHaveBeenCalled();
+    await projection.reconcileSnapshot(
+      snapshot({
+        snapshotSequence: 2,
+        durableEventHeadSequence: 2,
+        lastCheckpointSequence: 2,
+        fences: checkpoint.fences,
+        activeCheckpoint: {
+          checkpointId: checkpoint.checkpointId,
+          checkpointHash: checkpoint.checkpointHash,
+          candidateId: checkpoint.candidateId,
+          candidateHash: checkpoint.candidateHash,
+          branchId: checkpoint.branchId,
+          artifactId: checkpoint.artifactId,
+        },
+      }),
+      new AbortController().signal,
+    );
+
+    expect(readCheckpoint).toHaveBeenCalledWith(
+      {
+        schemaVersion: 1,
+        runId: 'run-1',
+        checkpointId: 'checkpoint-2',
+        checkpointHash: checkpoint.checkpointHash,
+      },
+      expect.any(AbortSignal),
+    );
+    expect(prepare).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        branchId: 'branch-1',
+        artifactId: 'artifact-2',
+      }),
+      expect.any(AbortSignal),
+    );
+    expect(localScene.getEffectiveNode('root-2')?.name).toBe('checkpoint-2');
+  });
+
+  it('does not reuse retained last-good data for a snapshot with a different exact artifact identity', async () => {
+    const { projection, readCheckpoint } = setup();
+    const retained = publication('checkpoint-1', 1);
+    await projection.publishCheckpoint(
+      retained,
+      new AbortController().signal,
+    );
+    projection.releaseViews();
+
+    await projection.reconcileSnapshot(
+      snapshot({
+        snapshotSequence: 1,
+        durableEventHeadSequence: 1,
+        lastCheckpointSequence: 1,
+        fences: retained.fences,
+        activeCheckpoint: {
+          checkpointId: retained.checkpointId,
+          checkpointHash: retained.checkpointHash,
+          candidateId: retained.candidateId,
+          candidateHash: retained.candidateHash,
+          branchId: retained.branchId,
+          artifactId: 'artifact-remounted',
+        },
+      }),
+      new AbortController().signal,
+    );
+
+    expect(readCheckpoint).toHaveBeenCalledTimes(2);
+    expect(projection.getSnapshot().lastGoodCheckpoint).toMatchObject({
+      artifactId: 'artifact-remounted',
+      branchId: 'branch-1',
+    });
   });
 });

@@ -63,6 +63,8 @@ function commandSnapshot(): RunSnapshotV1 {
       checkpointHash: digest('5'),
       candidateId: 'candidate-1',
       candidateHash: digest('6'),
+      branchId: 'branch-1',
+      artifactId: 'artifact-1',
     },
     candidateIds: ['candidate-1'],
     pendingInteraction: {
@@ -83,6 +85,9 @@ function commandSnapshot(): RunSnapshotV1 {
       persistenceReceiptId: 'receipt-1',
       authoritativeCommitEventId: 'event-commit-1',
       authoritativeCommitHash: digest('a'),
+      receiptHash: digest('d'),
+      patchHash: digest('e'),
+      committedRevision: 'yjs-state:revision-8',
     },
   });
 }
@@ -357,6 +362,16 @@ describe('DesignRunSessionV2 lifecycle', () => {
     });
     await session.start(request());
 
+    expect(deps.projection.reconcileSnapshot).toHaveBeenCalledWith(
+      expect.objectContaining({
+        activeCheckpoint: expect.objectContaining({
+          branchId: 'branch-1',
+          artifactId: 'artifact-1',
+        }),
+      }),
+      expect.any(AbortSignal),
+    );
+
     expect(streams.options[0]?.onReplayableEvent).toBe(
       deps.projection.applyReplayableEvent,
     );
@@ -365,6 +380,11 @@ describe('DesignRunSessionV2 lifecycle', () => {
     );
 
     await session.acquireView('editor-1');
+    expect(
+      vi.mocked(deps.projection.reconcileSnapshot).mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      vi.mocked(deps.projection.reprojectLastGood).mock.invocationCallOrder[0]!,
+    );
     expect(deps.projection.reprojectLastGood).toHaveBeenCalledWith(
       {
         checkpointId: 'checkpoint-1',
@@ -379,6 +399,33 @@ describe('DesignRunSessionV2 lifecycle', () => {
     expect(deps.projection.releaseViews).toHaveBeenCalledOnce();
     expect(transport.command).not.toHaveBeenCalled();
     expect(session.getState()).toMatchObject({ viewCount: 0, phase: 'ACTIVE' });
+    await session.disposeApplication();
+  });
+
+  it('does not attach a stream or allow checkpoint ACK when initial snapshot projection fails', async () => {
+    const transport = gateway({
+      start: vi.fn(async () => accepted(commandSnapshot())),
+    });
+    const streams = fakeStreamFactory();
+    const deps = dependencies(transport, streams);
+    vi.mocked(deps.projection.reconcileSnapshot).mockRejectedValueOnce(
+      new Error('checkpoint projection failed'),
+    );
+    const session = createDesignRunSessionRegistry(deps).forDocument({
+      workspaceId: 'workspace-1',
+      documentId: 'document-1',
+    });
+
+    await expect(session.start(request())).rejects.toThrow(
+      'checkpoint projection failed',
+    );
+
+    expect(streams.options).toHaveLength(0);
+    expect(transport.acknowledge).not.toHaveBeenCalled();
+    expect(session.getState()).toMatchObject({
+      phase: 'FAILED',
+      runId: null,
+    });
     await session.disposeApplication();
   });
 

@@ -3,9 +3,10 @@ import type { RunEventFencesV1 } from '@repo/api-contracts';
 import type { DesignAgentCommitReceiptV1 } from '@repo/workspace';
 import { createWorkspaceHeadController } from '@/features/editor/core/workspace/workspaceHead';
 import {
+  buildCanonicalHandoffExpected,
   CanonicalHandoffError,
   createCanonicalHandoff,
-  type CanonicalHandoffExpectedV2,
+  type CanonicalHandoffExpectedInputV2,
   type CanonicalHandoffTimerV2,
   type CanonicalRendererSnapshotV2,
   type CanonicalRendererStoreV2,
@@ -28,8 +29,8 @@ function receipt(
 }
 
 function expected(
-  override: Partial<CanonicalHandoffExpectedV2> = {},
-): CanonicalHandoffExpectedV2 {
+  override: Partial<CanonicalHandoffExpectedInputV2> = {},
+): CanonicalHandoffExpectedInputV2 {
   const runFences = fences({
     baseDocumentVersion: 7,
     baseDocumentHash: digest('2'),
@@ -43,12 +44,19 @@ function expected(
     runId: 'run-1',
     documentId: 'document-1',
     documentGeneration: 1,
-    transactionId: 'transaction-1',
-    receiptHash: digest('b'),
-    patchHash: digest('a'),
-    committedRevision: 'yjs-state:revision-12',
-    serverSequence: 8,
-    stateHash: digest('d'),
+    authoritativeCommit: {
+      transactionId: 'transaction-1',
+      commitId: 'commit-1',
+      resultVersionId: 'version-8',
+      canonicalDocumentVersion: 8,
+      canonicalDocumentHash: digest('d'),
+      persistenceReceiptId: 'persistence-receipt-1',
+      authoritativeCommitEventId: 'event-commit-1',
+      authoritativeCommitHash: digest('c'),
+      receiptHash: digest('b'),
+      patchHash: digest('a'),
+      committedRevision: 'yjs-state:revision-12',
+    },
     checkpointId: 'checkpoint-1',
     checkpointHash: digest('5'),
     dependencyIds: ['root-1', 'font-1'],
@@ -135,6 +143,49 @@ function publishBase(
 }
 
 describe('authoritative canonical handoff', () => {
+  it('builds the canonical target from the exact authoritative commit observation', () => {
+    const runFences = expected().fences;
+
+    expect(
+      buildCanonicalHandoffExpected({
+        runId: 'run-1',
+        documentId: 'document-1',
+        documentGeneration: 1,
+        authoritativeCommit: {
+          transactionId: 'transaction-observed',
+          commitId: 'commit-1',
+          resultVersionId: 'version-8',
+          canonicalDocumentVersion: 18,
+          canonicalDocumentHash: digest('e'),
+          persistenceReceiptId: 'persistence-receipt-1',
+          authoritativeCommitEventId: 'event-commit-1',
+          authoritativeCommitHash: digest('c'),
+          receiptHash: digest('b'),
+          patchHash: digest('a'),
+          committedRevision: 'yjs-state:revision-18',
+        },
+        checkpointId: 'checkpoint-1',
+        checkpointHash: digest('5'),
+        dependencyIds: ['root-1'],
+        fences: runFences,
+      }),
+    ).toEqual({
+      runId: 'run-1',
+      documentId: 'document-1',
+      documentGeneration: 1,
+      transactionId: 'transaction-observed',
+      receiptHash: digest('b'),
+      patchHash: digest('a'),
+      committedRevision: 'yjs-state:revision-18',
+      serverSequence: 18,
+      stateHash: digest('e'),
+      checkpointId: 'checkpoint-1',
+      checkpointHash: digest('5'),
+      dependencyIds: ['root-1'],
+      fences: runFences,
+    });
+  });
+
   it('clears only after exact collaboration receipt/head and renderer acknowledgement', async () => {
     const { authority, rendererStore, overlay, handoff } = setup();
     publishBase(authority);

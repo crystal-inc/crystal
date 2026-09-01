@@ -1,4 +1,7 @@
-import type { RunEventFencesV1 } from '@repo/api-contracts';
+import type {
+  AuthoritativeCommitV1,
+  RunEventFencesV1,
+} from '@repo/api-contracts';
 import type { DesignAgentCommitReceiptV1 } from '@repo/workspace';
 import { canonicalJsonStringify } from '@repo/shared';
 import type { WorkspaceHeadStore } from '@/features/editor/core/workspace/workspaceHead';
@@ -41,6 +44,38 @@ export type CanonicalHandoffExpectedV2 = Readonly<{
   fences: RunEventFencesV1;
 }>;
 
+export type CanonicalHandoffExpectedInputV2 = Readonly<{
+  runId: string;
+  documentId: string;
+  documentGeneration: number;
+  authoritativeCommit: AuthoritativeCommitV1;
+  checkpointId: string;
+  checkpointHash: string;
+  dependencyIds: readonly string[];
+  fences: RunEventFencesV1;
+}>;
+
+export function buildCanonicalHandoffExpected(
+  input: CanonicalHandoffExpectedInputV2,
+): CanonicalHandoffExpectedV2 {
+  const commit = input.authoritativeCommit;
+  return Object.freeze({
+    runId: input.runId,
+    documentId: input.documentId,
+    documentGeneration: input.documentGeneration,
+    transactionId: commit.transactionId,
+    receiptHash: commit.receiptHash,
+    patchHash: commit.patchHash,
+    committedRevision: commit.committedRevision,
+    serverSequence: commit.canonicalDocumentVersion,
+    stateHash: commit.canonicalDocumentHash,
+    checkpointId: input.checkpointId,
+    checkpointHash: input.checkpointHash,
+    dependencyIds: Object.freeze([...input.dependencyIds]),
+    fences: Object.freeze({ ...input.fences }),
+  });
+}
+
 export type CanonicalDependencyChangedIntentV2 = Readonly<{
   kind: 'CANONICAL_DEPENDENCY_CHANGED';
   runId: string;
@@ -75,7 +110,7 @@ export class CanonicalHandoffError extends Error {
 
 export interface CanonicalHandoffV2 {
   wait(
-    expected: CanonicalHandoffExpectedV2,
+    expected: CanonicalHandoffExpectedInputV2,
     signal: AbortSignal,
   ): Promise<CanonicalHandoffResultV2>;
 }
@@ -397,12 +432,11 @@ export function createCanonicalHandoff(
   };
 
   return Object.freeze({
-    async wait(expectedInput: CanonicalHandoffExpectedV2, signal: AbortSignal) {
-      const expected: CanonicalHandoffExpectedV2 = Object.freeze({
-        ...expectedInput,
-        dependencyIds: Object.freeze([...expectedInput.dependencyIds]),
-        fences: Object.freeze({ ...expectedInput.fences }),
-      });
+    async wait(
+      expectedInput: CanonicalHandoffExpectedInputV2,
+      signal: AbortSignal,
+    ) {
+      const expected = buildCanonicalHandoffExpected(expectedInput);
       validateExpected(expected);
       if (signal.aborted) throw abortError();
       if (!exactFences(input.runFences.getSnapshot(), expected.fences)) {
