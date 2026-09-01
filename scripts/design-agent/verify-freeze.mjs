@@ -30,6 +30,17 @@ const GRAPH_SCENE_PATH =
 const VALIDATOR_DIRECTORY = 'docs/research/design-frontier';
 const VALIDATOR_TEST_NAME = /^validate-algorithm-v0\.2.*\.test\.mjs$/;
 const GRAPH_NODE_TYPES = new Set(['rectangle', 'ellipse', 'diamond']);
+const COMPLETION_ADDENDUM_FREEZE_PATH =
+  'docs/research/design-frontier/design-agent-v0.2-completion-addendum-freeze.json';
+const COMPLETION_FREEZE_KEYS = Object.freeze([
+  'schemaVersion',
+  'profileId',
+  'approvedAt',
+  'addendum',
+  'sources',
+]);
+const COMPLETION_DOCUMENT_KEYS = Object.freeze(['path', 'sha256']);
+const COMPLETION_SOURCE_KEYS = Object.freeze(['dossierFreeze']);
 
 export class FreezeMismatchError extends Error {
   constructor(message, options) {
@@ -342,6 +353,102 @@ function runFrozenValidatorSuite(rootDir, expectedTestCount) {
   });
 }
 
+/**
+ * Verifies the approved completion addendum against its own freeze manifest.
+ *
+ * The addendum resolves the frozen contract conflicts recorded in the dossier.
+ * It is hashed separately from the six dossier documents so the original freeze
+ * file stays byte-identical — the runtime-authorization addendum already pins
+ * that file's digest, and rewriting it would break that binding.
+ */
+export function verifyCompletionAddendum(rootDir, completionFreezePath) {
+  let realRoot;
+  try {
+    realRoot = realpathSync(rootDir);
+  } catch (error) {
+    mismatch('rootDir: cannot resolve repository root', error);
+  }
+
+  const freeze = readJson(completionFreezePath, 'completion addendum freeze');
+  assertClosedKeys(
+    freeze,
+    COMPLETION_FREEZE_KEYS,
+    'completion addendum freeze',
+  );
+  if (freeze.schemaVersion !== 1) {
+    mismatch('completion addendum freeze schemaVersion: expected 1');
+  }
+  if (freeze.profileId !== 'GREENFIELD_NO_CONTEXT') {
+    mismatch('completion addendum freeze profileId: expected "GREENFIELD_NO_CONTEXT"');
+  }
+  assertIsoCalendarDate(freeze.approvedAt);
+
+  assertClosedKeys(
+    freeze.addendum,
+    COMPLETION_DOCUMENT_KEYS,
+    'completion addendum',
+  );
+  if (
+    typeof freeze.addendum.path !== 'string' ||
+    freeze.addendum.path.length === 0
+  ) {
+    mismatch('completion addendum.path: expected a non-empty string');
+  }
+  assertSha256(freeze.addendum.sha256, 'completion addendum.sha256');
+
+  assertClosedKeys(
+    freeze.sources,
+    COMPLETION_SOURCE_KEYS,
+    'completion addendum sources',
+  );
+  assertClosedKeys(
+    freeze.sources.dossierFreeze,
+    COMPLETION_DOCUMENT_KEYS,
+    'completion addendum sources.dossierFreeze',
+  );
+  if (
+    typeof freeze.sources.dossierFreeze.path !== 'string' ||
+    freeze.sources.dossierFreeze.path.length === 0
+  ) {
+    mismatch(
+      'completion addendum sources.dossierFreeze.path: expected a non-empty string',
+    );
+  }
+  assertSha256(
+    freeze.sources.dossierFreeze.sha256,
+    'completion addendum sources.dossierFreeze.sha256',
+  );
+
+  const addendumPath = resolveInsideRoot(
+    realRoot,
+    freeze.addendum.path,
+    'completion addendum.path',
+  );
+  const actualAddendum = sha256File(addendumPath, freeze.addendum.path);
+  if (actualAddendum !== freeze.addendum.sha256) {
+    mismatch(
+      `completion addendum hash mismatch: ${freeze.addendum.path} expected "${freeze.addendum.sha256}", received "${actualAddendum}"`,
+    );
+  }
+
+  const dossierPath = resolveInsideRoot(
+    realRoot,
+    freeze.sources.dossierFreeze.path,
+    'completion addendum sources.dossierFreeze.path',
+  );
+  const actualDossier = sha256File(
+    dossierPath,
+    freeze.sources.dossierFreeze.path,
+  );
+  if (actualDossier !== freeze.sources.dossierFreeze.sha256) {
+    mismatch(
+      `completion addendum source hash mismatch: ${freeze.sources.dossierFreeze.path} expected "${freeze.sources.dossierFreeze.sha256}", received "${actualDossier}"`,
+    );
+  }
+
+  return actualAddendum;
+}
+
 export function verifyFreeze(rootDir, freezePath, { requireCodeBaseline }) {
   if (typeof requireCodeBaseline !== 'boolean') {
     mismatch('requireCodeBaseline: expected a boolean');
@@ -395,12 +502,22 @@ export function verifyFreeze(rootDir, freezePath, { requireCodeBaseline }) {
     'validator test count',
   );
 
+  const completionAddendumSha256 = verifyCompletionAddendum(
+    realRoot,
+    resolveInsideRoot(
+      realRoot,
+      COMPLETION_ADDENDUM_FREEZE_PATH,
+      'completion addendum freeze path',
+    ),
+  );
+
   return Object.freeze({
     ok: true,
     nodeCount: graph.nodes.size,
     edgeCount: graph.edges.length,
     validatorTestCount,
     documentCount: freeze.documents.length,
+    completionAddendumSha256,
   });
 }
 

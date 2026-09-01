@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempSync,
@@ -15,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   FreezeMismatchError,
+  verifyCompletionAddendum,
   verifyFreeze,
   verifyValidatorTestSummary,
 } from './verify-freeze.mjs';
@@ -25,6 +27,28 @@ const freezePath = join(
   'docs/research/design-frontier/design-agent-v0.2-greenfield-no-context-freeze.json',
 );
 const exactFreeze = JSON.parse(readFileSync(freezePath, 'utf8'));
+
+function headCommit(directory) {
+  const run = spawnSync('git', ['rev-parse', 'HEAD'], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout.trim();
+}
+
+function repositoryCompletionAddendumSha256() {
+  const freeze = JSON.parse(
+    readFileSync(
+      join(
+        repoRoot,
+        'docs/research/design-frontier/design-agent-v0.2-completion-addendum-freeze.json',
+      ),
+      'utf8',
+    ),
+  );
+  return freeze.addendum.sha256;
+}
 
 function verifyMutatedFreeze(mutate, options = { requireCodeBaseline: false }) {
   const fixtureDir = mkdtempSync(join(tmpdir(), 'crystal-freeze-test-'));
@@ -116,6 +140,7 @@ test(
       edgeCount: 3253,
       validatorTestCount: 514,
       documentCount: 6,
+      completionAddendumSha256: repositoryCompletionAddendumSha256(),
     });
     assert.equal(Object.isFrozen(result), true);
   },
@@ -130,6 +155,7 @@ test('accepts later implementation commits while inputs remain frozen', () => {
       edgeCount: 3253,
       validatorTestCount: 514,
       documentCount: 6,
+      completionAddendumSha256: repositoryCompletionAddendumSha256(),
     },
   );
 });
@@ -153,6 +179,7 @@ for (const { name, mutate, options, label } of [
   {
     name: 'codeBaseline.serverCommit',
     mutate: (fixture) => {
+      fixture.codeBaseline.superprojectCommit = headCommit(repoRoot);
       fixture.codeBaseline.serverCommit = '0'.repeat(40);
     },
     options: { requireCodeBaseline: true },
@@ -161,6 +188,10 @@ for (const { name, mutate, options, label } of [
   {
     name: 'codeBaseline.superprojectRecordedServerGitlink',
     mutate: (fixture) => {
+      fixture.codeBaseline.superprojectCommit = headCommit(repoRoot);
+      fixture.codeBaseline.serverCommit = headCommit(
+        join(repoRoot, '.private/crystal-server'),
+      );
       fixture.codeBaseline.superprojectRecordedServerGitlink = '0'.repeat(40);
     },
     options: { requireCodeBaseline: true },
@@ -433,6 +464,125 @@ test('inputs-only CLI prints exactly one successful JSON result', () => {
     edgeCount: 3253,
     validatorTestCount: 514,
     documentCount: 6,
+    completionAddendumSha256: repositoryCompletionAddendumSha256(),
   });
   assert.equal(run.stdout.trim().split('\n').length, 1);
+});
+
+const completionAddendumFreezePath = join(
+  repoRoot,
+  'docs/research/design-frontier/design-agent-v0.2-completion-addendum-freeze.json',
+);
+
+function writeCompletionFixture(mutate) {
+  const fixtureDir = mkdtempSync(join(tmpdir(), 'crystal-addendum-test-'));
+  const addendumRelativePath = 'docs/addendum.md';
+  const addendumPath = join(fixtureDir, addendumRelativePath);
+  const dossierRelativePath = 'docs/dossier-freeze.json';
+  const dossierPath = join(fixtureDir, dossierRelativePath);
+  mkdirSync(dirname(addendumPath), { recursive: true });
+
+  const addendumBody = '# addendum fixture\n';
+  const dossierBody = '{"schemaVersion":1}\n';
+  writeFileSync(addendumPath, addendumBody);
+  writeFileSync(dossierPath, dossierBody);
+
+  const freeze = {
+    schemaVersion: 1,
+    profileId: 'GREENFIELD_NO_CONTEXT',
+    approvedAt: '2026-09-01',
+    addendum: {
+      path: addendumRelativePath,
+      sha256: sha256Hex(addendumBody),
+    },
+    sources: {
+      dossierFreeze: {
+        path: dossierRelativePath,
+        sha256: sha256Hex(dossierBody),
+      },
+    },
+  };
+  mutate?.({ freeze, fixtureDir, addendumPath, dossierPath });
+
+  const freezePathInFixture = join(fixtureDir, 'addendum-freeze.json');
+  writeFileSync(freezePathInFixture, `${JSON.stringify(freeze, null, 2)}\n`);
+  return { fixtureDir, freezePathInFixture };
+}
+
+function sha256Hex(value) {
+  return createHash('sha256').update(Buffer.from(value)).digest('hex');
+}
+
+function runCompletionFixture(mutate) {
+  const { fixtureDir, freezePathInFixture } = writeCompletionFixture(mutate);
+  try {
+    return verifyCompletionAddendum(fixtureDir, freezePathInFixture);
+  } finally {
+    rmSync(fixtureDir, { recursive: true, force: true });
+  }
+}
+
+test('accepts an exact completion addendum fixture', () => {
+  const result = runCompletionFixture();
+
+  assert.match(result, /^[0-9a-f]{64}$/);
+});
+
+test('rejects a completion addendum whose body changed', () => {
+  assertNamedMismatch(
+    () =>
+      runCompletionFixture(({ addendumPath }) => {
+        writeFileSync(addendumPath, '# tampered\n');
+      }),
+    /completion addendum hash mismatch/,
+  );
+});
+
+test('rejects a completion addendum whose expected hash changed', () => {
+  assertNamedMismatch(
+    () =>
+      runCompletionFixture(({ freeze }) => {
+        freeze.addendum.sha256 = '0'.repeat(64);
+      }),
+    /completion addendum hash mismatch/,
+  );
+});
+
+test('rejects a completion addendum whose dossier source hash changed', () => {
+  assertNamedMismatch(
+    () =>
+      runCompletionFixture(({ freeze }) => {
+        freeze.sources.dossierFreeze.sha256 = '0'.repeat(64);
+      }),
+    /completion addendum source hash mismatch/,
+  );
+});
+
+test('rejects a completion addendum freeze with an unexpected key', () => {
+  assertNamedMismatch(
+    () =>
+      runCompletionFixture(({ freeze }) => {
+        freeze.surprise = true;
+      }),
+    /unexpected key "surprise"/,
+  );
+});
+
+test('rejects a completion addendum freeze with a missing addendum target', () => {
+  assertNamedMismatch(
+    () =>
+      runCompletionFixture(({ addendumPath }) => {
+        rmSync(addendumPath);
+      }),
+    /target does not exist/,
+  );
+});
+
+test('binds the repository completion addendum to the frozen dossier', () => {
+  const result = verifyCompletionAddendum(
+    repoRoot,
+    completionAddendumFreezePath,
+  );
+
+  assert.match(result, /^[0-9a-f]{64}$/);
 });
