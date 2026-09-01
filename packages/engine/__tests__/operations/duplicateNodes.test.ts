@@ -977,6 +977,28 @@ describe('PreparedDuplicateForest.project', () => {
     expect(localScene.getEffectiveParent(resultId)).toBe(elsewhere.id);
   });
 
+  it('projects a placed variant root whose ComponentSet moved', () => {
+    // The other side of the same split: the SET's parent is only where the
+    // instance would have landed by default, so a placement does replace it.
+    // The variant is still inside that set, which is what the copy assumes.
+    const graph = createStandaloneSceneGraph();
+    const host = addFrame(graph, 'host');
+    const { set, variant } = addComponentSetWithVariant(graph);
+    const { localScene, overlay } = overlayOver(graph);
+
+    const prepared = prepareOrThrow(graph, [variant.id]);
+    const resultId = prepared.roots[0]!.resultId;
+    graph.moveNode(set.id, host.id);
+
+    const result = prepared.project(
+      overlay,
+      new Map([[resultId, { parentId: host.id }]]),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(localScene.getEffectiveParent(resultId)).toBe(host.id);
+  });
+
   it('projects nothing when a source was removed after preparation', () => {
     const graph = createStandaloneSceneGraph();
     const rect = addRect(graph, 'rect');
@@ -1062,6 +1084,30 @@ describe('PreparedDuplicateForest.materialize', () => {
     expect(prepared.materialize(graph, NO_PLACEMENT)).toEqual({
       ok: false,
       error: { kind: 'stale-source', sourceId: set.id },
+    });
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+  });
+
+  it('still refuses a placed variant root whose variant joined another ComponentSet', () => {
+    // A placement says where the copy LANDS. It cannot excuse the variant's own
+    // parent link, which is whether the variant still belongs to the set whose
+    // id is already baked into the prepared instance — otherwise the copy would
+    // point at a component its source has left.
+    const graph = createStandaloneSceneGraph();
+    const host = addFrame(graph, 'host');
+    const first = addComponentSetWithVariant(graph);
+    const second = addComponentSetWithVariant(graph);
+
+    const prepared = prepareOrThrow(graph, [first.variant.id]);
+    const resultId = prepared.roots[0]!.resultId;
+    graph.moveNode(first.variant.id, second.set.id);
+    const nodesBefore = graph.getAllNodes().size;
+
+    expect(
+      prepared.materialize(graph, new Map([[resultId, { parentId: host.id }]])),
+    ).toEqual({
+      ok: false,
+      error: { kind: 'stale-source', sourceId: first.variant.id },
     });
     expect(graph.getAllNodes().size).toBe(nodesBefore);
   });
