@@ -3,7 +3,15 @@ import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
-import { duplicateNodes } from '../../src/operations/duplicateNodes';
+import { LocalScene } from '../../src/scene/LocalScene';
+import type { SceneGraphLike } from '../../src/scene/SceneGraphLike';
+import {
+  duplicateNodes,
+  prepareDuplicateForest,
+  prepareDuplicateNodes,
+  type DuplicateForestPlacement,
+  type PreparedDuplicateForest,
+} from '../../src/operations/duplicateNodes';
 import {
   canonicalLinearSegment,
   concatAffine,
@@ -575,7 +583,9 @@ describe('duplicateNodes', () => {
     expect(graph.getChildIds(set.id)[0]).toBe(variant.id);
   });
 
-  it('returns slots index-aligned with input: null for missing sources, new id for successful clones', () => {
+  it('duplicates nothing at all when any requested source is missing', () => {
+    // All-or-nothing: a request naming one absent id no longer produces a
+    // partial copy of the ids that happened to resolve.
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 200, y: 75, width: 50, height: 50, rotation: 0 },
@@ -587,11 +597,32 @@ describe('duplicateNodes', () => {
       rect.id,
       'also-missing',
     ]);
-    expect(result).toHaveLength(3);
-    expect(result[0]).toBeNull();
-    expect(result[1]).not.toBeNull();
-    expect(result[1]).not.toBe(rect.id);
-    expect(result[2]).toBeNull();
+    expect(result).toEqual([null, null, null]);
+    expect(graph.getRootIds()).toEqual([rect.id]);
+  });
+
+  it('reports null for a requested id that normalized away under a requested ancestor', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+    });
+    graph.addNode(frame);
+    const child = createNode('rect', {
+      transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 },
+    });
+    graph.addNode(child, frame.id);
+
+    const [frameCopyId, childSlot] = duplicateNodes(graph, [
+      frame.id,
+      child.id,
+    ]);
+
+    expect(frameCopyId).toBeDefined();
+    expect(frameCopyId).not.toBe(frame.id);
+    // The descendant is carried inside the frame copy — it is not a result root
+    // of its own, so its slot holds no id.
+    expect(childSlot).toBeNull();
+    expect(graph.getRootIds()).toEqual([frame.id, frameCopyId]);
   });
 
   it('deep-clone preserves child→parent relationships under new ids', () => {
@@ -621,5 +652,464 @@ describe('duplicateNodes', () => {
       expect(childId).not.toBe(child1.id);
       expect(childId).not.toBe(child2.id);
     }
+  });
+});
+
+// ─── the strict duplicate forest ─────────────────────────────────────────────
+
+type StandaloneGraph = ReturnType<typeof createStandaloneSceneGraph>;
+
+function addFrame(
+  graph: StandaloneGraph,
+  name: string,
+  parentId: string | null = null,
+) {
+  const node = createNode('frame', {
+    transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+  });
+  node.name = name;
+  graph.addNode(node, parentId);
+  return graph.getNode(node.id)!;
+}
+
+function addRect(
+  graph: StandaloneGraph,
+  name: string,
+  parentId: string | null = null,
+) {
+  const node = createNode('rect', {
+    transform: { x: 10, y: 20, width: 30, height: 40, rotation: 0 },
+  });
+  node.name = name;
+  graph.addNode(node, parentId);
+  return graph.getNode(node.id)!;
+}
+
+/** A ComponentSet holding one variant, both under `parentId`. */
+function addComponentSetWithVariant(
+  graph: StandaloneGraph,
+  parentId: string | null = null,
+) {
+  const set = addFrame(graph, 'Set', parentId);
+  graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+  graph.updateComponent(set.id, 'children', {});
+  const variant = addFrame(graph, 'Variant', set.id);
+  graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
+  graph.updateComponent(set.id, 'componentSet', {
+    defaultVariantId: variant.id,
+  });
+  return { set: graph.getNode(set.id)!, variant: graph.getNode(variant.id)! };
+}
+
+function prepareOrThrow(
+  graph: SceneGraphLike,
+  sourceIds: readonly string[],
+): PreparedDuplicateForest {
+  const result = prepareDuplicateForest(graph, sourceIds);
+  if (!result.ok) throw new Error(`prepare failed: ${result.error.kind}`);
+  return result.prepared;
+}
+
+function overlayOver(graph: StandaloneGraph) {
+  const localScene = new LocalScene(graph);
+  return { localScene, overlay: localScene.forOwner(Symbol('forest-test')) };
+}
+
+const NO_PLACEMENT: DuplicateForestPlacement = new Map();
+
+describe('prepareDuplicateForest', () => {
+  it('normalizes an ancestor and descendant to one result root', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = addFrame(graph, 'frame');
+    const child = addRect(graph, 'child', frame.id);
+
+    const result = prepareDuplicateForest(graph, [frame.id, child.id]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.roots.map((root) => root.sourceId)).toEqual([
+      frame.id,
+    ]);
+  });
+
+  it('returns one failure and prepares no nodes when any requested source is missing', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+
+    expect(prepareDuplicateForest(graph, [rect.id, 'missing'])).toEqual({
+      ok: false,
+      error: { kind: 'missing-source', sourceId: 'missing' },
+    });
+    expect(graph.getRootIds()).toEqual([rect.id]);
+  });
+
+  it('keeps result roots in first-request order and collapses repeated ids', () => {
+    const graph = createStandaloneSceneGraph();
+    const first = addRect(graph, 'first');
+    const second = addRect(graph, 'second');
+
+    const prepared = prepareOrThrow(graph, [
+      second.id,
+      first.id,
+      second.id,
+      first.id,
+    ]);
+
+    expect(prepared.roots.map((root) => root.sourceId)).toEqual([
+      second.id,
+      first.id,
+    ]);
+  });
+
+  it('normalizes a descendant away regardless of where it sits in the request', () => {
+    const graph = createStandaloneSceneGraph();
+    const outer = addFrame(graph, 'outer');
+    const inner = addFrame(graph, 'inner', outer.id);
+    const leaf = addRect(graph, 'leaf', inner.id);
+    const sibling = addRect(graph, 'sibling');
+
+    const prepared = prepareOrThrow(graph, [
+      leaf.id,
+      sibling.id,
+      inner.id,
+      outer.id,
+    ]);
+
+    expect(prepared.roots.map((root) => root.sourceId)).toEqual([
+      sibling.id,
+      outer.id,
+    ]);
+  });
+
+  it('rejects an empty request as an invalid root set', () => {
+    const graph = createStandaloneSceneGraph();
+
+    expect(prepareDuplicateForest(graph, [])).toEqual({
+      ok: false,
+      error: { kind: 'invalid-root-set', sourceIds: [] },
+    });
+  });
+
+  it('does not mutate the graph while preparing', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = addFrame(graph, 'frame');
+    addRect(graph, 'child', frame.id);
+    const { variant } = addComponentSetWithVariant(graph);
+    const nodesBefore = graph.getAllNodes().size;
+    const versionBefore = graph.getVersion();
+
+    prepareOrThrow(graph, [frame.id, variant.id]);
+
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+    expect(graph.getVersion()).toBe(versionBefore);
+  });
+
+  it('classifies an unreconstructable variant placement as singular-placement', () => {
+    // No legal document reaches this: every node transform the graph accepts
+    // composes to an invertible affine. The proxy stands in for a degenerate
+    // ancestor so the classification of the defensive branch stays pinned.
+    const graph = createStandaloneSceneGraph();
+    const outer = addFrame(graph, 'outer');
+    const { variant } = addComponentSetWithVariant(graph, outer.id);
+    const degenerate = new Proxy(graph, {
+      get(target, property, receiver) {
+        if (property === 'getNode') {
+          return (id: string) => {
+            const node = target.getNode(id);
+            if (!node || id !== outer.id) return node;
+            return {
+              ...node,
+              components: {
+                ...node.components,
+                transform: {
+                  ...node.components.transform,
+                  rotation: Number.NaN,
+                },
+              },
+            };
+          };
+        }
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as unknown as SceneGraphLike;
+
+    expect(prepareDuplicateForest(degenerate, [variant.id])).toEqual({
+      ok: false,
+      error: { kind: 'singular-placement', sourceId: variant.id },
+    });
+  });
+});
+
+describe('PreparedDuplicateForest.project', () => {
+  it('projects the whole forest as ghosts and leaves the document untouched', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = addFrame(graph, 'frame');
+    addRect(graph, 'child', frame.id);
+    const nodesBefore = graph.getAllNodes().size;
+    const { localScene, overlay } = overlayOver(graph);
+
+    const prepared = prepareOrThrow(graph, [frame.id]);
+    const result = prepared.project(overlay, NO_PLACEMENT);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const [rootId] = result.rootIds;
+    expect(rootId).toBe(prepared.roots[0]!.resultId);
+    expect(localScene.getEffectiveNode(rootId!)).toBeDefined();
+    expect(localScene.getEffectiveParent(rootId!)).toBeNull();
+    expect(
+      localScene.getEffectiveChildEntries(rootId!).map((entry) => entry.id),
+    ).toHaveLength(1);
+    expect(graph.getNode(rootId!)).toBeUndefined();
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+  });
+
+  it('applies the node mapper to every projected ghost', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = addFrame(graph, 'frame');
+    addRect(graph, 'child', frame.id);
+    const { localScene, overlay } = overlayOver(graph);
+
+    const prepared = prepareOrThrow(graph, [frame.id]);
+    prepared.project(overlay, NO_PLACEMENT, {
+      mapNode: (node) => ({
+        ...node,
+        components: {
+          ...node.components,
+          appearance: { ...node.components.appearance, opacity: 0.5 },
+        },
+      }),
+    });
+
+    const rootId = prepared.roots[0]!.resultId;
+    const childId = localScene.getEffectiveChildEntries(rootId)[0]!.id;
+    expect(
+      localScene.getEffectiveNode(rootId)?.components.appearance.opacity,
+    ).toBe(0.5);
+    expect(
+      localScene.getEffectiveNode(childId)?.components.appearance.opacity,
+    ).toBe(0.5);
+  });
+
+  it('chains sibling indices from the base the caller supplies', () => {
+    const graph = createStandaloneSceneGraph();
+    const first = addRect(graph, 'first');
+    const second = addRect(graph, 'second');
+    const { localScene, overlay } = overlayOver(graph);
+
+    const prepared = prepareOrThrow(graph, [first.id, second.id]);
+    prepared.project(overlay, NO_PLACEMENT, {
+      lastSiblingIndex: (parentId) =>
+        localScene.getEffectiveChildEntries(parentId).at(-1)?.index ?? null,
+    });
+
+    expect(
+      localScene.getEffectiveChildEntries(null).map((entry) => entry.id),
+    ).toEqual([
+      first.id,
+      second.id,
+      prepared.roots[0]!.resultId,
+      prepared.roots[1]!.resultId,
+    ]);
+  });
+
+  it('honours a placement parent and root transform', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+    const frame = addFrame(graph, 'frame');
+    const { localScene, overlay } = overlayOver(graph);
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    const resultId = prepared.roots[0]!.resultId;
+    prepared.project(
+      overlay,
+      new Map([[resultId, { parentId: frame.id, transform: { x: 7, y: 9 } }]]),
+    );
+
+    expect(localScene.getEffectiveParent(resultId)).toBe(frame.id);
+    expect(
+      localScene.getEffectiveNode(resultId)?.components.transform,
+    ).toMatchObject({ x: 7, y: 9 });
+  });
+
+  it('projects nothing when a source was removed after preparation', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+    const { localScene, overlay } = overlayOver(graph);
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    graph.removeNode(rect.id);
+
+    expect(prepared.project(overlay, NO_PLACEMENT)).toEqual({
+      ok: false,
+      error: { kind: 'stale-source', sourceId: rect.id },
+    });
+    expect(localScene.isEmpty()).toBe(true);
+  });
+});
+
+describe('PreparedDuplicateForest.materialize', () => {
+  it('adds the prepared forest under the source parents by default', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = addFrame(graph, 'frame');
+    const child = addRect(graph, 'child', frame.id);
+
+    const prepared = prepareOrThrow(graph, [child.id]);
+    const result = prepared.materialize(graph, NO_PLACEMENT);
+
+    expect(result).toEqual({
+      ok: true,
+      rootIds: [prepared.roots[0]!.resultId],
+    });
+    expect(graph.getNode(prepared.roots[0]!.resultId)?.parentId).toBe(frame.id);
+  });
+
+  it('honours a placement parent, index and root transform', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+    const frame = addFrame(graph, 'frame');
+    const existing = addRect(graph, 'existing', frame.id);
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    const resultId = prepared.roots[0]!.resultId;
+    const result = prepared.materialize(
+      graph,
+      new Map([
+        [resultId, { parentId: frame.id, index: 0, transform: { x: 7, y: 9 } }],
+      ]),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(graph.getNode(resultId)?.components.transform).toMatchObject({
+      x: 7,
+      y: 9,
+    });
+    expect(graph.getChildIds(frame.id)).toEqual([resultId, existing.id]);
+  });
+
+  it('writes nothing when a source moved after preparation', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+    const frame = addFrame(graph, 'frame');
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    graph.moveNode(rect.id, frame.id);
+    const nodesBefore = graph.getAllNodes().size;
+
+    expect(prepared.materialize(graph, NO_PLACEMENT)).toEqual({
+      ok: false,
+      error: { kind: 'stale-source', sourceId: rect.id },
+    });
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+  });
+
+  it('writes nothing when the ComponentSet behind a variant duplicate moved', () => {
+    // The instance is placed as a sibling of the SET, so the set's parent link
+    // is part of what the preparation measured.
+    const graph = createStandaloneSceneGraph();
+    const host = addFrame(graph, 'host');
+    const { set, variant } = addComponentSetWithVariant(graph);
+
+    const prepared = prepareOrThrow(graph, [variant.id]);
+    graph.moveNode(set.id, host.id);
+    const nodesBefore = graph.getAllNodes().size;
+
+    expect(prepared.materialize(graph, NO_PLACEMENT)).toEqual({
+      ok: false,
+      error: { kind: 'stale-source', sourceId: set.id },
+    });
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+  });
+
+  it('rejects a placement keyed by something that is not a result root', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    const nodesBefore = graph.getAllNodes().size;
+
+    expect(
+      prepared.materialize(graph, new Map([[rect.id, { parentId: null }]])),
+    ).toEqual({
+      ok: false,
+      error: { kind: 'invalid-root-set', sourceIds: [rect.id] },
+    });
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+  });
+
+  it('writes nothing when a placement names a parent that no longer resolves', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+    const frame = addFrame(graph, 'frame');
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    const resultId = prepared.roots[0]!.resultId;
+    graph.removeNode(frame.id);
+    const nodesBefore = graph.getAllNodes().size;
+
+    expect(
+      prepared.materialize(
+        graph,
+        new Map([[resultId, { parentId: frame.id }]]),
+      ),
+    ).toEqual({
+      ok: false,
+      error: { kind: 'stale-source', sourceId: rect.id },
+    });
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+  });
+
+  it('materializes a direct variant as an instance of its set', () => {
+    const graph = createStandaloneSceneGraph();
+    const { set, variant } = addComponentSetWithVariant(graph);
+
+    const prepared = prepareOrThrow(graph, [variant.id]);
+    const result = prepared.materialize(graph, NO_PLACEMENT);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(
+      graph.getNode(result.rootIds[0]!)?.components.instance,
+    ).toMatchObject({ componentSetId: set.id, variantId: variant.id });
+  });
+
+  it('materializes every root or none when one root is a stale variant', () => {
+    const graph = createStandaloneSceneGraph();
+    const host = addFrame(graph, 'host');
+    const rect = addRect(graph, 'rect');
+    const { set, variant } = addComponentSetWithVariant(graph);
+
+    const prepared = prepareOrThrow(graph, [rect.id, variant.id]);
+    graph.moveNode(set.id, host.id);
+    const nodesBefore = graph.getAllNodes().size;
+
+    expect(prepared.materialize(graph, NO_PLACEMENT).ok).toBe(false);
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+  });
+});
+
+describe('prepareDuplicateNodes (legacy per-id contract)', () => {
+  it('still returns partial slots so unmigrated callers keep working', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+
+    const prepared = prepareDuplicateNodes(graph, ['missing', rect.id]);
+
+    expect(prepared.newIds).toHaveLength(2);
+    expect(prepared.newIds[0]).toBeNull();
+    expect(prepared.newIds[1]).not.toBeNull();
+    expect(prepared.nodes).toHaveLength(1);
+    expect(graph.getAllNodes().size).toBe(1);
+  });
+
+  it('still duplicates an ancestor and its descendant independently', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = addFrame(graph, 'frame');
+    const child = addRect(graph, 'child', frame.id);
+
+    const prepared = prepareDuplicateNodes(graph, [frame.id, child.id]);
+
+    expect(prepared.newIds.filter((id) => id !== null)).toHaveLength(2);
   });
 });
