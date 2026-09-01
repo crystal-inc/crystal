@@ -228,6 +228,43 @@ result-projection claim is stopped.
   `frontier-run/v2/events.ts#OutcomeCommonFields`, and
   `frontier-run/v2/application/handle-decision-result.ts`.
 
+## FC-43-07: provider-effect reservation omits required durable identity
+
+- `ProviderEffectJournalPort.reserve(...)` accepts the run, branch, work-unit,
+  and reservation identities only.
+- The frozen production migration requires every `design_agent_provider_effects`
+  row to carry non-null `provider_id` and `request_hash`. Those values are not
+  derivable from the four reservation identities, and filling them with a
+  placeholder would destroy exact provider/request idempotency before egress.
+- Plan 43 requires the stable effect identity and durable reservation before
+  provider dispatch, so deferring those fields until after the call is not a
+  valid implementation either.
+- Evidence: `frontier-candidate/domain/ports/provider-effect-journal.port.ts`,
+  `platform/persistence/migrations/001_design_agent.sql`, and Plan 43 B6. The
+  dependent production provider-journal adapter remains stopped; provider
+  gateway framing/fencing and independent candidate logic remain testable.
+
+## FC-44-15: rollback is advertised only after the run becomes immutable
+
+- A committed terminal outcome advertises `REQUEST_ROLLBACK` as a recovery
+  option, and the frozen command schema carries the original transaction and
+  commit fences.
+- M's command router rejects every command once `terminalOutcome` exists; its
+  only pre-terminal rollback check allows `REQUEST_ROLLBACK` in `RECONCILING`.
+  The reducer independently makes terminal state immutable. The v2 effect
+  executor also injects DecisionCommitEngine only and has no RollbackEngine
+  route.
+- Mutating or re-terminalizing the original run would violate M's exactly-one
+  outcome and immutable-terminal invariants. The smallest coherent correction
+  is an authenticated, exact-fenced post-terminal command that durably creates
+  a distinct rollback run linked to the original transaction, with M owning
+  the new run and its single outcome. That lifecycle is not represented by the
+  current frozen contracts, so it cannot be inferred locally.
+- Evidence: `frontier-run/v2/application/command-router.ts`,
+  `frontier-run/v2/domain/reduce-design-run.ts`,
+  `frontier-run/v2/domain/terminal-authority.ts`,
+  `frontier-run/v2/frontier-run-v2.module.ts`, and Plan 44 D8.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
