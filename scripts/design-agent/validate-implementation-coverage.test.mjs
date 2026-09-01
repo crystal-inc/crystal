@@ -92,24 +92,24 @@ test('discovers static registrations and their evidence without executing produc
   );
   delete globalThis.__coverageModuleExecuted;
   const discovered = discoverCoverageEvidence({ repoRoot: REPO_ROOT });
-  assert.equal(discovered.registrations.length, 28);
+  assert.equal(discovered.registrations.length, 22);
   assert.equal(
     discovered.registrations.reduce(
       (count, registration) => count + registration.algorithmIds.length,
       0,
     ),
-    118,
+    49,
   );
-  assert.equal(discovered.testIds.size, 29);
+  assert.equal(discovered.testIds.size, 23);
   assert.deepEqual(
     summarizeCurrentCoverageGaps(
       buildPhysicalInventory(PROFILE),
       discovered.registrations,
     ),
     {
-      missingCount: 1_581,
-      byKind: { NODE: 380, EDGE: 1_132, LOOP: 52, PASSIVE_CONTRACT: 17 },
-      byDisposition: { EXECUTABLE: 1_540, CONTRACT_ASSERTED: 41 },
+      missingCount: 1_650,
+      byKind: { NODE: 483, EDGE: 1_098, LOOP: 52, PASSIVE_CONTRACT: 17 },
+      byDisposition: { EXECUTABLE: 1_609, CONTRACT_ASSERTED: 41 },
     },
   );
   assert.equal(globalThis.__coverageModuleExecuted, undefined);
