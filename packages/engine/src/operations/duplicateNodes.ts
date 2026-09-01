@@ -144,17 +144,41 @@ export interface DuplicateForestProjectionOptions {
 type ParentLookup = (id: string) => string | null | undefined;
 
 /**
+ * Why a root recorded one parent link — which decides whether a placement can
+ * make it irrelevant.
+ *
+ *  - `destination` — the link is ONLY where this copy lands when the caller
+ *    supplies no placement of its own. A generic clone's source parent, and a
+ *    variant instance's ComponentSet parent (the instance is created as a
+ *    SIBLING of the set), are both this. An explicit placement replaces the
+ *    fact outright, so it stops being checked for that root.
+ *  - `identity` — the link is part of what the prepared node MEANS, and no
+ *    placement can replace it. A direct variant's own parent is this: it is
+ *    whether the variant is still a child of the very ComponentSet whose id is
+ *    already baked into the prepared instance's `componentSetId`. Move the
+ *    variant into a different set and the copy would point at a component its
+ *    source no longer belongs to — so this is checked however the copy is
+ *    placed.
+ */
+type FingerprintRole = 'destination' | 'identity';
+
+/** One parent link the preparation measured, and why. */
+interface FingerprintRead {
+  readonly nodeId: string;
+  readonly parentId: string | null;
+  readonly role: FingerprintRole;
+}
+
+/**
  * What the preparation READ for one root, so a terminal act can prove it is
  * still true.
  *
- * `reads` holds existence plus the parent link of every node whose placement
- * derivation depended on it: the source root (its parent is where its copy
- * lands by default) and, for a direct variant, its ComponentSet as well — the
- * instance is placed as a SIBLING of the set, so the set's parent is part of
- * the measurement. Nothing else is fingerprinted: the prepared nodes are
- * snapshots, so a source EDITED afterwards yields an out-of-date copy, not an
- * invalid one, and re-fingerprinting content would make a forest go stale on
- * every keystroke.
+ * `reads` holds existence plus the parent link of every node whose derivation
+ * depended on it: the source root and, for a direct variant, its ComponentSet
+ * as well. Nothing else is fingerprinted — the prepared nodes are snapshots, so
+ * a source EDITED afterwards yields an out-of-date copy, not an invalid one,
+ * and re-fingerprinting content would make a forest go stale on every
+ * keystroke.
  *
  * These are always checked against the CANONICAL graph the forest was prepared
  * from, never against a merged overlay. An overlay's effective parent folds in
@@ -163,25 +187,25 @@ type ParentLookup = (id: string) => string | null | undefined;
  * then Option-drags. Reading it as if the document had moved would refuse the
  * whole projection with no visible cause.
  *
- * The parent link constrains only the DEFAULT placement, so it is required only
- * for a root the caller has not placed itself. Existence is required either
- * way: a copy of a deleted node is meaningless, and a variant's instance names
- * its source by id.
+ * EXISTENCE is required for every entry, always: a copy of a deleted node is
+ * meaningless, and a variant's instance names its source by id. The PARENT LINK
+ * is required per entry according to its {@link FingerprintRole} — a placement
+ * excuses this root's `destination` link and nothing else.
  */
 interface RootFingerprint {
   readonly sourceId: string;
   readonly resultId: string;
   /** Where the copy lands when the caller supplies no placement for it. */
   readonly defaultParentId: string | null;
-  /** `(nodeId, parentId)` pairs this root's placement derivation measured. */
-  readonly reads: readonly (readonly [string, string | null])[];
+  /** The parent links this root's preparation measured. */
+  readonly reads: readonly FingerprintRead[];
 }
 
 interface PreparedRootNodes {
   /** The root followed by its descendants, parents before children. */
   readonly nodes: readonly BaseNode[];
-  /** `(nodeId, parentId)` pairs this preparation measured. */
-  readonly reads: readonly (readonly [string, string | null])[];
+  /** The parent links this preparation measured, each with its role. */
+  readonly reads: readonly FingerprintRead[];
 }
 
 type PrepareRootResult =
@@ -362,13 +386,18 @@ export class PreparedDuplicateForest {
     destinationParentOf: ParentLookup,
   ): DuplicateForestFailure | null {
     for (const root of this.fingerprints) {
-      // A root the caller has placed itself no longer depends on where its
-      // source sits — only on the source still being there.
       const placed = placement.has(root.resultId);
-      for (const [id, parentId] of root.reads) {
-        const current = this.sourceGraph.getNode(id)?.parentId;
-        if (current === undefined || (!placed && current !== parentId)) {
-          return { kind: 'stale-source', sourceId: id };
+      for (const read of root.reads) {
+        const current = this.sourceGraph.getNode(read.nodeId)?.parentId;
+        if (current === undefined) {
+          return { kind: 'stale-source', sourceId: read.nodeId };
+        }
+        // A placement replaces where this copy LANDS, and nothing else. Every
+        // other link the root recorded is a precondition of the prepared node
+        // itself and stays checked however the copy is placed.
+        if (placed && read.role === 'destination') continue;
+        if (current !== read.parentId) {
+          return { kind: 'stale-source', sourceId: read.nodeId };
         }
       }
     }
@@ -509,8 +538,11 @@ function prepareVariantAsInstance(
     prepared: {
       nodes: [{ ...instance, parentId: targetParentId }],
       reads: [
-        [variant.id, variant.parentId],
-        [setId, targetParentId],
+        // Whether the variant still belongs to the very set whose id is baked
+        // into the instance above — not a fact about where the copy lands.
+        { nodeId: variant.id, parentId: variant.parentId, role: 'identity' },
+        // Where the instance lands as a sibling of that set, by default.
+        { nodeId: setId, parentId: targetParentId, role: 'destination' },
       ],
     },
   };
@@ -533,7 +565,11 @@ function prepareGeneric(
     ok: true,
     prepared: {
       nodes: [root, ...clones.slice(1)],
-      reads: [[source.id, source.parentId]],
+      // The clone is a self-contained snapshot; the source's parent is only
+      // where the copy lands by default.
+      reads: [
+        { nodeId: source.id, parentId: source.parentId, role: 'destination' },
+      ],
     },
   };
 }
