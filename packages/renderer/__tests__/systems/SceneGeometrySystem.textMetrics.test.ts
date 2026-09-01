@@ -1,0 +1,658 @@
+/**
+ * Scene Geometry sizes text from the CANONICAL measurement (CRY-165).
+ *
+ * Everything here goes through a {@link FixtureTextLayoutMetricsProvider}
+ * installed at the same seam production installs render-core's provider at, so
+ * these tests pin the POLICY — which measured number each resize mode is
+ * allowed to take, when a measurement is taken at all, and what happens when
+ * the answer cannot be trusted — without pinning any particular font's advance.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  createNode,
+  DEFAULT_TEXT_CREATION_PROPERTIES,
+  textSchema,
+  type TextCreationProperties,
+} from '@repo/engine/nodes';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
+import {
+  SceneGeometryProjection,
+  SceneGeometrySystem,
+} from '../../src/systems/SceneGeometryProjection';
+import { graphGeometryRead } from '../../src/systems/sceneGeometry/readPlan';
+import {
+  clearTextIntrinsicMetricsCache,
+  measureTextIntrinsic,
+  textBoxFromMetrics,
+} from '../../src/systems/sceneGeometry/textIntrinsicSize';
+import {
+  FixtureTextLayoutMetricsProvider,
+  setActiveTextLayoutMetricsProvider,
+  TextLayoutMetricsError,
+} from '../../src/text-metrics';
+import type {
+  TextLayoutMetrics,
+  TextLayoutMetricsProvider,
+  TextLayoutMetricsRequest,
+} from '../../src/text-metrics/types';
+import type { CanvasStateProvider } from '../../src/types';
+
+// ---------------------------------------------------------------------------
+// The one canonical result every mode-policy assertion is measured against.
+// Fractional on purpose: nothing downstream may round it.
+// ---------------------------------------------------------------------------
+
+const CANONICAL: TextLayoutMetrics = Object.freeze({
+  revision: 0,
+  logicalSize: Object.freeze({ width: 129.25, height: 121.5 }),
+  firstLine: Object.freeze({ blockSize: 121.5, baselineFromTop: 97.2 }),
+  inkBounds: null,
+});
+
+type AutoResize = 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
+
+function paragraphJSON(text: string): object {
+  return textSchema.nodes
+    .doc!.create(null, [
+      textSchema.nodes.paragraph!.create(
+        null,
+        text ? [textSchema.text(text)] : [],
+      ),
+    ])
+    .toJSON();
+}
+
+function multiParagraphJSON(lines: readonly string[]): object {
+  return textSchema.nodes
+    .doc!.create(
+      null,
+      lines.map((line) =>
+        textSchema.nodes.paragraph!.create(
+          null,
+          line ? [textSchema.text(line)] : [],
+        ),
+      ),
+    )
+    .toJSON();
+}
+
+function writeContent(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  nodeId: string,
+  json: object,
+): void {
+  const fragment = graph.getNode(nodeId)!.components.text!.doc;
+  while (fragment.length > 0) fragment.delete(0);
+  prosemirrorJSONToYXmlFragment(textSchema, json, fragment);
+}
+
+function makeContext(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  editing: {
+    readonly nodeId: string;
+    readonly defaults: TextCreationProperties;
+  } | null = null,
+) {
+  const commitEphemeralMock = vi.fn((fn: () => void) => fn());
+  const state = {
+    getGraph: () => graph,
+    commitEphemeral: commitEphemeralMock,
+    commit: vi.fn(() => Promise.resolve()),
+    getEditingState: () => ({
+      nodeId: editing?.nodeId ?? null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
+    getCreationProperties: ((type) =>
+      type === 'text'
+        ? (editing?.defaults ?? DEFAULT_TEXT_CREATION_PROPERTIES)
+        : null) as CanvasStateProvider['getCreationProperties'],
+  };
+  return { state, commitEphemeralMock };
+}
+
+/**
+ * A provider that answers EVERY request with the same measurement, echoing the
+ * revision it was asked about. Used where a test cares about the box that comes
+ * out rather than about which revision produced it.
+ */
+function constantProvider(
+  metrics: Omit<TextLayoutMetrics, 'revision'>,
+): TextLayoutMetricsProvider & { readonly requests: TextLayoutMetricsRequest[] } {
+  const requests: TextLayoutMetricsRequest[] = [];
+  return {
+    requests,
+    internFont: () => 0,
+    measureText: (request) => {
+      requests.push(request);
+      return { ...metrics, revision: request.revision };
+    },
+  };
+}
+
+function install(provider: TextLayoutMetricsProvider): void {
+  clearTextIntrinsicMetricsCache(provider);
+  setActiveTextLayoutMetricsProvider(provider);
+}
+
+afterEach(() => {
+  setActiveTextLayoutMetricsProvider(null);
+});
+
+function textGraph(
+  mode: AutoResize,
+  box: { readonly width: number; readonly height: number },
+  json: object = paragraphJSON('Hello'),
+) {
+  const graph = createStandaloneSceneGraph();
+  const node = createNode('text', {
+    transform: { x: 0, y: 0, width: box.width, height: box.height, rotation: 0 },
+  });
+  graph.addNode(node);
+  graph.updateComponent(node.id, 'text', { autoResize: mode });
+  writeContent(graph, node.id, json);
+  return { graph, nodeId: node.id };
+}
+
+/**
+ * The box the projection DECIDED on, before the scene graph's own write policy
+ * quantizes it.
+ *
+ * That is where the canonical float has to be intact. `SceneGraph` snaps a
+ * stored transform to whole pixels for every node type but the polylines
+ * (`normalizeTransformForWrite`), and that is the "existing transform/storage
+ * boundary" invariant 12 exempts — the one place quantization is allowed to
+ * happen, exactly once, owned by the model rather than by this stage.
+ */
+function sizeAfter(
+  mode: AutoResize,
+  options: {
+    readonly width: number;
+    readonly height: number;
+    readonly provider: TextLayoutMetricsProvider;
+    readonly text?: string;
+  },
+): { width: number; height: number } {
+  const { graph, nodeId } = textGraph(
+    mode,
+    { width: options.width, height: options.height },
+    paragraphJSON(options.text ?? 'Hello'),
+  );
+  install(options.provider);
+  const projected = new SceneGeometryProjection().project(
+    graphGeometryRead(graph),
+  );
+  const planned = projected.patches.get(nodeId)?.transform;
+  const stored = graph.getNode(nodeId)!.components.transform;
+  return {
+    width: planned?.width ?? stored.width,
+    height: planned?.height ?? stored.height,
+  };
+}
+
+describe('text intrinsic sizing — resize-mode policy', () => {
+  it('gives each mode exactly the measured numbers it owns', () => {
+    const box = { width: 300, height: 80 };
+    const measured = () =>
+      constantProvider({
+        logicalSize: CANONICAL.logicalSize,
+        firstLine: CANONICAL.firstLine,
+        inkBounds: null,
+      });
+
+    expect(sizeAfter('auto-both', { ...box, provider: measured() })).toEqual({
+      width: 129.25,
+      height: 121.5,
+    });
+    expect(sizeAfter('auto-height', { ...box, provider: measured() })).toEqual({
+      width: 300,
+      height: 121.5,
+    });
+    expect(sizeAfter('auto-width', { ...box, provider: measured() })).toEqual({
+      width: 129.25,
+      height: 121.5,
+    });
+    expect(sizeAfter('fixed', { ...box, provider: measured() })).toEqual({
+      width: 300,
+      height: 80,
+    });
+  });
+
+  it('never rounds: a fractional measurement reaches the transform intact', () => {
+    const { width, height } = sizeAfter('auto-both', {
+      width: 300,
+      height: 80,
+      provider: constantProvider({
+        logicalSize: { width: 129.25, height: 121.5 },
+        firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+        inkBounds: null,
+      }),
+    });
+    expect(width).toBe(129.25);
+    expect(Number.isInteger(width)).toBe(false);
+    expect(height).toBe(121.5);
+  });
+
+  it('keeps auto-width on ONE line even when the document has three', () => {
+    // The label mode. Taking the full measured height here would silently turn
+    // it into auto-both, which the product already has under its own name.
+    const { graph, nodeId } = textGraph(
+      'auto-width',
+      { width: 1, height: 1 },
+      multiParagraphJSON(['A', 'B', 'C']),
+    );
+    install(
+      constantProvider({
+        logicalSize: { width: 129.25, height: 364.5 },
+        firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+        inkBounds: null,
+      }),
+    );
+    const projected = new SceneGeometryProjection().project(
+      graphGeometryRead(graph),
+    );
+
+    expect(projected.patches.get(nodeId)?.transform).toMatchObject({
+      width: 129.25,
+      height: 121.5,
+    });
+  });
+
+  it('quantizes only at the scene graph’s own write boundary', () => {
+    // The float survives the whole projection; the model — not this stage —
+    // snaps it once, on the way into storage.
+    const { graph, nodeId } = textGraph('auto-both', { width: 300, height: 80 });
+    install(
+      constantProvider({
+        logicalSize: { width: 129.25, height: 121.5 },
+        firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+        inkBounds: null,
+      }),
+    );
+    const system = new SceneGeometrySystem();
+    system.init({ state: makeContext(graph).state } as never);
+    system.update();
+
+    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+      width: 129,
+      height: 122,
+    });
+  });
+
+  it('falls back to the full measured height when there is no first line', () => {
+    expect(
+      textBoxFromMetrics(
+        'auto-width',
+        {
+          revision: 3,
+          logicalSize: { width: 40, height: 12 },
+          firstLine: null,
+          inkBounds: null,
+        },
+        { width: 999, height: 999 },
+      ),
+    ).toEqual({ width: 40, height: 12 });
+  });
+
+  it('never reads a wrapping mode’s width from the measurement', () => {
+    // In a wrapped mode the provider reports the UNWRAPPED intrinsic width
+    // (render-core's `max_intrinsic_width`), which is not the box the user set.
+    expect(
+      textBoxFromMetrics('auto-height', CANONICAL, { width: 42, height: 7 }),
+    ).toEqual({ width: 42, height: 121.5 });
+  });
+});
+
+describe('text intrinsic sizing — the same-frame guarantee', () => {
+  it('refuses metrics measured against another revision, writing nothing', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 300, height: 80, rotation: 0 },
+    });
+    graph.addNode(node);
+    graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+    writeContent(graph, node.id, paragraphJSON('Hello'));
+
+    const stale: TextLayoutMetricsProvider = {
+      internFont: () => 0,
+      measureText: (request) => ({
+        ...CANONICAL,
+        // One behind — a measurement of the PREVIOUS state, which is exactly
+        // the defect this whole change removes.
+        revision: request.revision + 1,
+      }),
+    };
+    install(stale);
+
+    const system = new SceneGeometrySystem();
+    system.init({ state: makeContext(graph).state } as never);
+    expect(() => system.update()).toThrow(/revision/);
+
+    // Nothing was committed: the box is untouched, not half-sized.
+    expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+      width: 300,
+      height: 80,
+    });
+  });
+
+  it('leaves the box alone when the provider could not answer', () => {
+    // The one failure the stage absorbs: a transport that reports it could not
+    // measure this payload degrades to a stale box, never an invented one.
+    const { graph, nodeId } = textGraph('auto-both', {
+      width: 300,
+      height: 80,
+    });
+    install({
+      internFont: () => 0,
+      measureText: () => {
+        throw new TextLayoutMetricsError('the renderer could not measure it');
+      },
+    });
+
+    const { state, commitEphemeralMock } = makeContext(graph);
+    const system = new SceneGeometrySystem();
+    system.init({ state } as never);
+    expect(() => system.update()).not.toThrow();
+
+    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+      width: 300,
+      height: 80,
+    });
+    expect(commitEphemeralMock.mock.calls.length).toBe(0);
+  });
+
+  it('writes no text geometry at all when no provider is installed', () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 300, height: 80, rotation: 0 },
+    });
+    graph.addNode(node);
+    graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+    writeContent(graph, node.id, paragraphJSON('Hello'));
+
+    setActiveTextLayoutMetricsProvider(null);
+    const { state, commitEphemeralMock } = makeContext(graph);
+    const system = new SceneGeometrySystem();
+    system.init({ state } as never);
+    system.update();
+
+    expect(graph.getNode(node.id)!.components.transform).toMatchObject({
+      width: 300,
+      height: 80,
+    });
+    expect(commitEphemeralMock.mock.calls.length).toBe(0);
+  });
+});
+
+describe('text intrinsic sizing — when a measurement is taken', () => {
+  const text = () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+    });
+    graph.addNode(node);
+    graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+    writeContent(graph, node.id, paragraphJSON('Hello'));
+    return { graph, node };
+  };
+
+  it('measures once for an unchanged payload, however often it is asked', () => {
+    const { graph, node } = text();
+    const provider = constantProvider({
+      logicalSize: { width: 129.25, height: 121.5 },
+      firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+      inkBounds: null,
+    });
+    clearTextIntrinsicMetricsCache(provider);
+
+    const component = graph.getNode(node.id)!.components.text!;
+    const box = { width: 200, height: 40 };
+    const first = measureTextIntrinsic(provider, node.id, component, box);
+    const second = measureTextIntrinsic(provider, node.id, component, box);
+
+    expect(first.measured).toBe(true);
+    expect(second.measured).toBe(false);
+    expect(second.request.revision).toBe(first.request.revision);
+    expect(provider.requests.length).toBe(1);
+  });
+
+  it('re-measures when the document changes, at the next revision', () => {
+    const { graph, node } = text();
+    const provider = constantProvider({
+      logicalSize: { width: 129.25, height: 121.5 },
+      firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+      inkBounds: null,
+    });
+    clearTextIntrinsicMetricsCache(provider);
+    const box = { width: 200, height: 40 };
+
+    const before = measureTextIntrinsic(
+      provider,
+      node.id,
+      graph.getNode(node.id)!.components.text!,
+      box,
+    );
+    writeContent(graph, node.id, paragraphJSON('Hello!'));
+    const after = measureTextIntrinsic(
+      provider,
+      node.id,
+      graph.getNode(node.id)!.components.text!,
+      box,
+    );
+
+    expect(after.measured).toBe(true);
+    expect(after.request.revision).toBe(before.request.revision + 1);
+    expect(provider.requests.length).toBe(2);
+  });
+
+  it('re-measures a wrapping mode when the box width moves, and an unwrapped mode never does', () => {
+    const { graph, node } = text();
+    const provider = constantProvider({
+      logicalSize: { width: 129.25, height: 121.5 },
+      firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+      inkBounds: null,
+    });
+
+    // auto-height WRAPS to the box, so a different width is a different layout.
+    graph.updateComponent(node.id, 'text', { autoResize: 'auto-height' });
+    clearTextIntrinsicMetricsCache(provider);
+    const wrapping = graph.getNode(node.id)!.components.text!;
+    measureTextIntrinsic(provider, node.id, wrapping, {
+      width: 200,
+      height: 40,
+    });
+    const wrapped = measureTextIntrinsic(provider, node.id, wrapping, {
+      width: 120,
+      height: 40,
+    });
+    expect(wrapped.measured).toBe(true);
+
+    // auto-both lays out UNBOUNDED — the width the fixpoint is growing toward
+    // cannot change the answer, so it must not force another layout.
+    graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+    clearTextIntrinsicMetricsCache(provider);
+    const unbounded = graph.getNode(node.id)!.components.text!;
+    measureTextIntrinsic(provider, node.id, unbounded, {
+      width: 200,
+      height: 40,
+    });
+    const grown = measureTextIntrinsic(provider, node.id, unbounded, {
+      width: 129.25,
+      height: 40,
+    });
+    expect(grown.measured).toBe(false);
+  });
+
+  it('passes the box it was given as the wrap constraint', () => {
+    // The stage reads the EFFECTIVE transform — patched, overlaid, or mid
+    // ephemeral gesture — so whatever box it sees is the box the measurement
+    // wraps to, matching what render-core's `effective_layout_box` gives paint.
+    const { graph, node } = text();
+    const provider = constantProvider({
+      logicalSize: { width: 129.25, height: 121.5 },
+      firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+      inkBounds: null,
+    });
+    clearTextIntrinsicMetricsCache(provider);
+    graph.updateComponent(node.id, 'text', { autoResize: 'auto-height' });
+
+    measureTextIntrinsic(
+      provider,
+      node.id,
+      graph.getNode(node.id)!.components.text!,
+      { width: 91.5, height: 33.25 },
+    );
+
+    expect(provider.requests[0]).toMatchObject({
+      boxWidth: 91.5,
+      boxHeight: 33.25,
+      autoResize: 'auto-height',
+    });
+  });
+});
+
+describe('text intrinsic sizing — first-frame lifecycle', () => {
+  /** One text node driven through a series of mutations by a real system. */
+  function scenario(mode: AutoResize = 'auto-both') {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode('text', {
+      transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+    });
+    graph.addNode(node);
+    graph.updateComponent(node.id, 'text', { autoResize: mode });
+    return { graph, nodeId: node.id };
+  }
+
+  /**
+   * A provider that answers from a per-payload table, keyed by the exact bytes
+   * it is handed. Every answer echoes the request's revision, so a test can
+   * assert the box a node ended up with was measured against the payload that
+   * mutation produced — not the previous one.
+   */
+  function payloadProvider(
+    sizeFor: (document: Uint8Array) => { width: number; height: number },
+  ) {
+    const requests: TextLayoutMetricsRequest[] = [];
+    const provider: TextLayoutMetricsProvider = {
+      internFont: () => 0,
+      measureText: (request) => {
+        requests.push(request);
+        const size = sizeFor(request.document);
+        return {
+          revision: request.revision,
+          logicalSize: size,
+          firstLine: { blockSize: size.height, baselineFromTop: size.height },
+          inkBounds: null,
+        };
+      },
+    };
+    return { provider, requests };
+  }
+
+  /** Size grows with the encoded payload's length — a stand-in for "the text changed". */
+  const byLength = () =>
+    payloadProvider((document) => ({
+      width: document.byteLength,
+      height: 121.5,
+    }));
+
+  it.each([
+    ['click-create empty text', () => paragraphJSON('')],
+    ['the first typed character', () => paragraphJSON('A')],
+    ['a kerning-sensitive edit (AV → To)', () => paragraphJSON('To')],
+    ['a longer line', () => paragraphJSON('Hello world')],
+    ['a second paragraph', () => multiParagraphJSON(['A', 'B'])],
+  ])('sizes from the mutation’s own payload: %s', (_label, build) => {
+    const { graph, nodeId } = scenario();
+    const { provider, requests } = byLength();
+    install(provider);
+    const system = new SceneGeometrySystem();
+    system.init({ state: makeContext(graph).state } as never);
+
+    writeContent(graph, nodeId, build());
+    system.update();
+
+    const answered = requests.at(-1)!;
+    expect(graph.getNode(nodeId)!.components.transform.width).toBe(
+      answered.document.byteLength,
+    );
+
+    // A second projection over the settled scene changes nothing and takes no
+    // new measurement — the payload is the same, so the answer must be too.
+    const before = requests.length;
+    system.update();
+    expect(requests.length).toBe(before);
+    expect(graph.getNode(nodeId)!.components.transform.width).toBe(
+      answered.document.byteLength,
+    );
+  });
+
+  it('re-sizes across an edit, an undo and a redo', () => {
+    const { graph, nodeId } = scenario();
+    const { provider, requests } = byLength();
+    install(provider);
+    const system = new SceneGeometrySystem();
+    system.init({ state: makeContext(graph).state } as never);
+
+    const widthAfter = (json: object): number => {
+      writeContent(graph, nodeId, json);
+      system.update();
+      return graph.getNode(nodeId)!.components.transform.width;
+    };
+
+    const short = widthAfter(paragraphJSON('A'));
+    const long = widthAfter(paragraphJSON('A much longer line of text'));
+    // Undo and redo reach geometry as ordinary document states; the box has to
+    // follow the state, not the direction of travel.
+    const undone = widthAfter(paragraphJSON('A'));
+    const redone = widthAfter(paragraphJSON('A much longer line of text'));
+
+    expect(long).toBeGreaterThan(short);
+    expect(undone).toBe(short);
+    expect(redone).toBe(long);
+    for (const request of requests) {
+      expect(request.revision).toBe(requests.indexOf(request));
+    }
+  });
+
+  it('sizes a click-created empty node from the caret’s typing style', () => {
+    // The first frame of a click-created node IS the empty-document case: PM
+    // keeps the pending style in `storedMarks`, so the only way it can reach
+    // the measurement is through the synthesized zero-length run.
+    const { graph, nodeId } = scenario();
+    writeContent(graph, nodeId, paragraphJSON(''));
+
+    const provider = new FixtureTextLayoutMetricsProvider();
+    provider.register(nodeId, 0, {
+      revision: 0,
+      logicalSize: { width: 0, height: 24 },
+      firstLine: { blockSize: 24, baselineFromTop: 19 },
+      inkBounds: null,
+    });
+    install(provider);
+
+    const { state } = makeContext(graph, {
+      nodeId,
+      defaults: {
+        ...DEFAULT_TEXT_CREATION_PROPERTIES,
+        fontSize: 30,
+        lineHeight: { unit: 'px', value: 24 },
+      },
+    });
+    const system = new SceneGeometrySystem();
+    system.init({ state } as never);
+    system.update();
+
+    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+      width: 0,
+      height: 24,
+    });
+    // The style reached the provider inside the DOCUMENT, not beside it — the
+    // request has no channel of its own for it, deliberately, because paint
+    // reads the same flattening.
+    expect(provider.requests[0]).not.toHaveProperty('emptyDocumentStyle');
+    expect(provider.requests[0]!.document.byteLength).toBeGreaterThan(0);
+  });
+});

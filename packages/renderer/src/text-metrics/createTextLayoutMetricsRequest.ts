@@ -3,8 +3,10 @@ import {
   encodeText,
   measureText as measureEncodedTextByteLength,
 } from "../render-core/delta/encodeSections";
-import { flattenTextDoc } from "../render-core/readback/flattenTextDoc";
-import type { LineHeightValue } from "../shapes/text/types";
+import {
+  flattenTextDoc,
+  type FlatTextEmptyParagraphStyle,
+} from "../render-core/readback/flattenTextDoc";
 import type { TextLayoutMetricsRequest } from "./types";
 
 /**
@@ -34,10 +36,15 @@ export interface CreateTextLayoutMetricsRequestInput {
   readonly boxWidth: number;
   /** Transform box height — becomes {@link TextLayoutMetricsRequest.boxHeight}. */
   readonly boxHeight: number;
-  readonly emptyDocumentStyle?: {
-    readonly fontSize: number;
-    readonly lineHeight: LineHeightValue;
-  };
+  /**
+   * The caret's resolved typing style, for the ONE node currently being
+   * edited. It is not a request field — it travels INSIDE `document`, as the
+   * style of the zero-length run `flattenTextDoc` synthesizes for a paragraph
+   * with no text. There is deliberately no second channel for it: the same
+   * flattening feeds paint, and a style that reached measurement by a route
+   * paint cannot take is a style the two would disagree about.
+   */
+  readonly emptyParagraphStyle?: FlatTextEmptyParagraphStyle;
   readonly internFont: (
     family: string,
     weight: number,
@@ -59,7 +66,11 @@ export interface CreateTextLayoutMetricsRequestInput {
 export function createTextLayoutMetricsRequest(
   input: CreateTextLayoutMetricsRequestInput,
 ): TextLayoutMetricsRequest {
-  const flat = flattenTextDoc(input.text, input.internFont);
+  const flat = flattenTextDoc(
+    input.text,
+    input.internFont,
+    input.emptyParagraphStyle,
+  );
   const byteLength = measureEncodedTextByteLength(flat);
   const buffer = new ArrayBuffer(byteLength);
   encodeText(new DataView(buffer), 0, flat);
@@ -71,8 +82,5 @@ export function createTextLayoutMetricsRequest(
     autoResize: input.text.autoResize,
     boxWidth: input.boxWidth,
     boxHeight: input.boxHeight,
-    ...(input.emptyDocumentStyle
-      ? { emptyDocumentStyle: input.emptyDocumentStyle }
-      : {}),
   };
 }

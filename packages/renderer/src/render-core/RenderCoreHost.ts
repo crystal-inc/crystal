@@ -4,6 +4,7 @@ import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
 import type { FrameMetricsCapabilities } from './readback/renderCoreFrameMetrics';
 import type { GpuTimingProbe } from './gpu';
 import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
+import type { TextLayoutMetricsTransport } from './readback/TextLayoutMetricsChannel';
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
@@ -161,6 +162,25 @@ export interface RenderCoreHost {
    * caret/selection consumers fall back to in-thread layout THAT frame.
    */
   layoutSnapshot(nodeId: number): Uint8Array | null;
+  /**
+   * CANONICAL TEXT SIZING (CRY-165). Measure an encoded TEXT delta section
+   * against a box and return the encoded metrics record, or `null` when the
+   * host could not measure it.
+   *
+   * Deliberately NOT a sibling of {@link textExtents} / {@link layoutSnapshot}:
+   * those look a node up BY ID in the layout cache render-core's render
+   * pre-pass fills, so they answer nothing for a payload that has just arrived
+   * and answer the PREVIOUSLY painted layout after an edit — the one-frame lag
+   * this replaces. Here the payload travels IN with the call and no frame need
+   * have been rendered.
+   *
+   * Optional because a host that cannot answer SYNCHRONOUSLY must not pretend
+   * to: an IPC host answering from a warmed cache would reacquire exactly the
+   * lag this exists to remove. A host that omits it leaves Scene Geometry with
+   * no text authority, and Scene Geometry then writes no text box at all
+   * rather than an estimated one.
+   */
+  textLayoutMetrics?: TextLayoutMetricsTransport;
   /**
    * EYEDROPPER PIXEL READ-BACK. The RGBA of a single DEVICE pixel at top-left
    * screen-space `(x, y)` on the painted GL/Skia surface. Returns `null` when the

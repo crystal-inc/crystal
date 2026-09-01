@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createNode,
   textSchema,
@@ -15,7 +15,12 @@ import {
   type GeometryStage,
   type SceneGeometryPlan,
 } from '../../src/systems/SceneGeometryProjection';
+import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
 import type { CanvasStateProvider, DirtyFlags } from '../../src/types';
+
+afterEach(() => {
+  setActiveTextLayoutMetricsProvider(null);
+});
 
 function readGraph(graph: SceneGraphLike): GeometryReadView {
   return {
@@ -231,6 +236,20 @@ describe('SceneGeometryProjection pipeline', () => {
   });
 
   it('projects every text auto-resize mode from one canonical measurement route', () => {
+    // The route is the installed {@link TextLayoutMetricsProvider}, and it is
+    // the ONLY one: with none installed the stage writes nothing at all, so a
+    // mode taking a number it does not own would have to take it from here.
+    const measured = { width: 129.25, height: 364.5 };
+    setActiveTextLayoutMetricsProvider({
+      internFont: () => 0,
+      measureText: (request) => ({
+        revision: request.revision,
+        logicalSize: measured,
+        firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+        inkBounds: null,
+      }),
+    });
+
     const graph = createStandaloneSceneGraph();
     const both = createNode('text', {
       transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
@@ -260,16 +279,17 @@ describe('SceneGeometryProjection pipeline', () => {
     const result = new SceneGeometryProjection().project(readGraph(graph));
 
     expect(result.patches.get(both.id)?.transform).toMatchObject({
-      width: expect.any(Number),
-      height: expect.any(Number),
+      width: 129.25,
+      height: 364.5,
     });
-    expect(result.patches.get(both.id)!.transform!.width).toBeGreaterThan(1);
     expect(result.patches.get(height.id)?.transform).toMatchObject({
       width: 80,
+      height: 364.5,
     });
-    expect(result.patches.get(height.id)!.transform!.height).toBeGreaterThan(1);
-    expect(result.patches.get(width.id)!.transform!.width).toBeGreaterThan(1);
-    expect(result.patches.get(width.id)?.transform?.height).toBe(20);
+    expect(result.patches.get(width.id)?.transform).toMatchObject({
+      width: 129.25,
+      height: 121.5,
+    });
     expect(result.patches.has(fixed.id)).toBe(false);
   });
 

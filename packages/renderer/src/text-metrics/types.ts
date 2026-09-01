@@ -1,5 +1,3 @@
-import type { LineHeightValue } from "../shapes/text/types";
-
 /**
  * A pure description of ONE text node's document, box constraints, and resize
  * policy — everything a deep text-layout implementation needs to answer "how
@@ -28,16 +26,6 @@ export interface TextLayoutMetricsRequest {
   readonly boxWidth: number;
   /** Transform box height — the fit/vertical-align constraint for modes that use one. */
   readonly boxHeight: number;
-  /**
-   * Typing style for a completely empty active document. Empty ProseMirror
-   * paragraphs carry no run marks, so an empty document has no font/line-height
-   * to read out of `document` until the first character materializes those
-   * marks — this is the explicit source until then.
-   */
-  readonly emptyDocumentStyle?: {
-    readonly fontSize: number;
-    readonly lineHeight: LineHeightValue;
-  };
 }
 
 /**
@@ -50,7 +38,12 @@ export interface TextLayoutMetrics {
   /** Echoes {@link TextLayoutMetricsRequest.revision} — the same-frame check. */
   readonly revision: number;
   readonly logicalSize: { readonly width: number; readonly height: number };
-  /** `null` when the document has no lines to report (e.g. empty and no `emptyDocumentStyle`). */
+  /**
+   * `null` when the document has no line to report — a paragraph that reached
+   * the wire carrying no run at all, so there is no style to measure a line
+   * box from. `flattenTextDoc` synthesizes a zero-length run for exactly this
+   * reason, so a document built through it always has one.
+   */
   readonly firstLine: {
     readonly blockSize: number;
     readonly baselineFromTop: number;
@@ -97,4 +90,26 @@ export interface TextLayoutMetricsProvider {
    */
   internFont(family: string, weight: number, italic: boolean): number;
   measureText(request: TextLayoutMetricsRequest): TextLayoutMetrics;
+}
+
+/**
+ * A measurement that did not happen: the provider was asked and could not
+ * answer for this payload.
+ *
+ * THROWN rather than returned, so no caller can mistake a zero-filled result
+ * for a real box, and it lives with the contract rather than with any one
+ * implementation because it is part of what `measureText` may do. Scene
+ * Geometry treats it exactly like having no provider at all: the node's box is
+ * left as it was, this frame. That degrades to a stale box, never to an
+ * invented one — the projection can skip a commit but it cannot un-commit.
+ *
+ * An answer that is present but describes a DIFFERENT revision is not this: it
+ * means the authority is answering about another state, which is a defect
+ * rather than a transient, and Scene Geometry lets that one escape.
+ */
+export class TextLayoutMetricsError extends Error {
+  constructor(message: string) {
+    super(`text layout metrics: ${message}`);
+    this.name = "TextLayoutMetricsError";
+  }
 }
