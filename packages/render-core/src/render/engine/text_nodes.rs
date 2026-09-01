@@ -1,4 +1,4 @@
-use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
+use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
 use crate::scene::shapes_pool::ShapeSource;
@@ -532,6 +532,25 @@ impl RenderState {
             .unwrap_or(0.0)
     }
 
+    /// CANONICAL TEXT-LAYOUT METRICS (CRY-165) for the payload the caller is
+    /// holding, encoded for the cross-host wire. `None` when the payload cannot
+    /// be decoded — never an estimate.
+    ///
+    /// The ONLY thing this borrows from `RenderState` is the font store: the
+    /// registered faces and the fallback chain that decide what the text shapes
+    /// as. It reads no shape, no layout cache and no painted surface, which is
+    /// exactly why it can answer for a payload that has never been rendered.
+    /// Both hosts route through the same `measure_text_layout_payload`, so the
+    /// browser and the native shell cannot answer differently.
+    pub fn text_layout_metrics(
+        &self,
+        document: &[u8],
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+    ) -> Option<[u8; TEXT_LAYOUT_METRICS_BYTES]> {
+        measure_text_layout_payload(&self.fonts, document, box_w, box_h, revision)
+    }
 }
 
 

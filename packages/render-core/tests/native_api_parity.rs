@@ -35,6 +35,10 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "render",
     "selection_rects_len",
     "text_layout_snapshot_len",
+    // The canonical text-metrics record is a FIXED-size buffer whose length the
+    // native reply's `Vec<u8>` already carries; only the browser, which can hand
+    // back nothing but a bare pointer, needs a separate length getter.
+    "text_layout_metrics_len",
     "sample_pixels_len",
     // One addressed take buffer is consumed immediately after each terminal
     // status; the native host publishes the corresponding explicit outcome.

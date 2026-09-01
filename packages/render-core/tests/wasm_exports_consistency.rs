@@ -182,6 +182,27 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
         "RenderCoreModule",
         &["_apply_deltas", "_render", "_export_step", "_sample_pixels"],
     ),
+    // The canonical text-metrics channel (CRY-165). Pinned for the same reason
+    // as the two above: it is the geometry path's only source of truth for how
+    // big a text node is, and a rename that reached only Rust would leave the
+    // editor sizing every text node off an `undefined` call, in the browser,
+    // with `tsc` and every unit test still green.
+    (
+        "../renderer/src",
+        "RenderCoreTextMetricsExports",
+        &["_text_layout_metrics", "_text_layout_metrics_len"],
+    ),
+];
+
+/// The pinned interfaces that ADDRESS the region export. Named rather than
+/// derived from `TS_EXPORT_INTERFACES`, so a `_export_region` member quietly
+/// disappearing from one of them is a FAILURE here instead of a check that
+/// silently stops running. A pinned interface outside this list (the
+/// text-metrics channel) simply has no region call whose parameter order could
+/// drift.
+const REGION_ADAPTER_INTERFACES: &[(&str, &str)] = &[
+    ("../renderer/src", "RenderCoreExportExports"),
+    ("../../apps/web/src", "RenderCoreModule"),
 ];
 
 /// Every `_foo` member declared inside `interface <name>` in a TypeScript file.
@@ -581,7 +602,7 @@ fn region_parameter_order_matches_every_host_adapter() {
     let rust = wasm_api_source::exports();
     assert_eq!(rust.get("export_region"), Some(&expected));
 
-    for (root, interface, _) in TS_EXPORT_INTERFACES {
+    for (root, interface) in REGION_ADAPTER_INTERFACES {
         let declarations = ts_interface_scalar_signatures(root, interface);
         assert_eq!(
             declarations.get("export_region"),

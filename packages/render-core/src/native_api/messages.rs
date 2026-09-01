@@ -238,6 +238,18 @@ pub(crate) enum Msg {
         font_size: f32,
         reply: Reply<f32>,
     },
+    /// CANONICAL TEXT-LAYOUT METRICS (CRY-165). The text payload travels IN, so
+    /// unlike `TextExtents` this asks nothing of the per-node layout cache and
+    /// nothing of the painted scene. Replies with the encoded metrics record,
+    /// or an EMPTY buffer when the payload could not be decoded — never an
+    /// estimate. Deliberately absent from `is_readback` below.
+    TextLayoutMetrics {
+        document: Vec<u8>,
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+        reply: Reply<Vec<u8>>,
+    },
     ExportNode {
         request: NodeExportRequest,
         accepted: Reply<ExportRequestId>,
@@ -295,6 +307,14 @@ impl Msg {
     /// that revision directly. Draining the on-screen schedule here would delay
     /// the short acceptance reply behind unrelated canvas work. Direct PDF still
     /// reads synchronous render caches and therefore retains the drain.
+    ///
+    /// `TextLayoutMetrics` is NOT a read-back, and that is load-bearing rather
+    /// than an omission. It carries its own payload and reads only the font
+    /// store, so there is nothing a pending render could change about its
+    /// answer. Listing it here would make every measurement first drain the
+    /// previous frame to `Full` — silently reacquiring, on native only, exactly
+    /// the one-frame lag the canonical measurement exists to remove, and making
+    /// the two hosts disagree about when geometry is correct.
     pub(crate) fn is_readback(&self) -> bool {
         matches!(
             self,
