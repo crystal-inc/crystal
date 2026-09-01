@@ -29,7 +29,6 @@ export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {
   addPreparedDuplicateNodes,
-  duplicateNodes,
   prepareDuplicateForest,
   prepareDuplicateNodes,
   PreparedDuplicateForest,

@@ -6,7 +6,6 @@ import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
 import { LocalScene } from '../../src/scene/LocalScene';
 import type { SceneGraphLike } from '../../src/scene/SceneGraphLike';
 import {
-  duplicateNodes,
   prepareDuplicateForest,
   prepareDuplicateNodes,
   type DuplicateForestPlacement,
@@ -108,7 +107,15 @@ function maxCornerDistance(
   );
 }
 
-describe('duplicateNodes', () => {
+// The legacy per-id `duplicateNodes` wrapper (a thin pass-through onto
+// `prepareDuplicateForest` + `materialize`) was removed once the product
+// command migrated onto the forest directly. These tests exercise the exact
+// same underlying clone/rewrite machinery through `materializeOrThrow` below
+// — a one-shot prepare-then-materialize helper — so the content and geometry
+// coverage they pin (text docs, transform basis, variant placement under
+// rotated/skewed ancestors, deep clone parent links) survives the wrapper's
+// removal unchanged.
+describe('prepareDuplicateForest + materialize — clone content and geometry', () => {
   it.each([
     ['rotation', 41, { rotation: 41, skew: -13 }],
     ['skew', 22, { rotation: 17, skew: 22 }],
@@ -129,7 +136,7 @@ describe('duplicateNodes', () => {
       graph.addNode(source);
       graph.updateComponent(source.id, 'transform', { [field]: value });
 
-      const [duplicateId] = duplicateNodes(graph, [source.id]);
+      const [duplicateId] = materializeOrThrow(graph, [source.id]);
 
       expect(graph.getNode(duplicateId!)?.components.transform).toMatchObject(
         expected,
@@ -142,7 +149,7 @@ describe('duplicateNodes', () => {
     const source = createRichTextNode();
     graph.addNode(source);
 
-    const [duplicateId] = duplicateNodes(graph, [source.id]);
+    const [duplicateId] = materializeOrThrow(graph, [source.id]);
     const original = graph.getNode(source.id)!;
     const duplicate = graph.getNode(duplicateId!)!;
 
@@ -166,7 +173,7 @@ describe('duplicateNodes', () => {
     const text = createRichTextNode();
     graph.addNode(text, frame.id);
 
-    const [duplicateFrameId] = duplicateNodes(graph, [frame.id]);
+    const [duplicateFrameId] = materializeOrThrow(graph, [frame.id]);
     const [duplicateTextId] = graph.getChildIds(duplicateFrameId!);
     const original = graph.getNode(text.id)!;
     const duplicate = graph.getNode(duplicateTextId!)!;
@@ -197,7 +204,7 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(child, source.id);
 
-    const [newId] = duplicateNodes(graph, [source.id]);
+    const [newId] = materializeOrThrow(graph, [source.id]);
     expect(newId).toBeDefined();
     expect(newId).not.toBe(source.id);
 
@@ -221,7 +228,7 @@ describe('duplicateNodes', () => {
     graph.addNode(a);
     graph.addNode(b);
 
-    const newIds = duplicateNodes(graph, [a.id, b.id]);
+    const newIds = materializeOrThrow(graph, [a.id, b.id]);
     expect(newIds).toHaveLength(2);
     expect(newIds[0]).not.toBe(a.id);
     expect(newIds[1]).not.toBe(b.id);
@@ -240,7 +247,7 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(source);
 
-    const [duplicateId] = duplicateNodes(graph, [source.id]);
+    const [duplicateId] = materializeOrThrow(graph, [source.id]);
     const duplicate = graph.getNode(duplicateId!)!;
 
     expect(duplicate.components.transform).toEqual(geometry.transform);
@@ -267,7 +274,7 @@ describe('duplicateNodes', () => {
       defaultVariantId: variant.id,
     });
 
-    const [newId] = duplicateNodes(graph, [variant.id]);
+    const [newId] = materializeOrThrow(graph, [variant.id]);
     expect(newId).toBeDefined();
 
     const newNode = graph.getNode(newId!)!;
@@ -313,7 +320,7 @@ describe('duplicateNodes', () => {
       graph.updateComponent(variant.id, 'transform', { [field]: value });
       const before = worldCorners(graph, variant.id);
 
-      const [instanceId] = duplicateNodes(graph, [variant.id]);
+      const [instanceId] = materializeOrThrow(graph, [variant.id]);
 
       expectSamePoints(
         worldCorners(graph, instanceId!),
@@ -356,7 +363,7 @@ describe('duplicateNodes', () => {
 
     const before = worldCorners(graph, variant.id);
 
-    const [newId] = duplicateNodes(graph, [variant.id]);
+    const [newId] = materializeOrThrow(graph, [variant.id]);
     expect(graph.getNode(newId!)!.parentId).toBe(rotated.id);
 
     // Same four corners on screen: position AND orientation carried across,
@@ -435,7 +442,7 @@ describe('duplicateNodes', () => {
       mapAffinePoint(oldManualWorld, point),
     );
 
-    const [instanceId] = duplicateNodes(graph, [variant.id]);
+    const [instanceId] = materializeOrThrow(graph, [variant.id]);
     const instanceCorners = worldCorners(graph, instanceId!);
     const oldManualPlacementDistance = maxCornerDistance(
       sourceCorners,
@@ -469,7 +476,7 @@ describe('duplicateNodes', () => {
       defaultVariantId: variant.id,
     });
 
-    const [newId] = duplicateNodes(graph, [variant.id]);
+    const [newId] = materializeOrThrow(graph, [variant.id]);
 
     expect(graph.getNode(newId!)!.components.transform.rotation).toBe(-30);
   });
@@ -501,7 +508,7 @@ describe('duplicateNodes', () => {
     const variantWorld = getWorldTransform(graph, variant.id);
     expect(variantWorld).toMatchObject({ x: 110, y: 70 });
 
-    const [newId] = duplicateNodes(graph, [variant.id]);
+    const [newId] = materializeOrThrow(graph, [variant.id]);
     const newWorld = getWorldTransform(graph, newId!);
 
     // Instance must land at the SAME world position as the source variant
@@ -538,7 +545,7 @@ describe('duplicateNodes', () => {
     const variantWorld = getWorldTransform(graph, variant.id);
     expect(variantWorld).toMatchObject({ x: 90, y: 120 });
 
-    const [newId] = duplicateNodes(graph, [variant.id]);
+    const [newId] = materializeOrThrow(graph, [variant.id]);
     const newNode = graph.getNode(newId!)!;
     const newWorld = getWorldTransform(graph, newId!);
 
@@ -573,7 +580,7 @@ describe('duplicateNodes', () => {
       defaultVariantId: variant.id,
     });
 
-    const [newId] = duplicateNodes(graph, [variant.id]);
+    const [newId] = materializeOrThrow(graph, [variant.id]);
     expect(newId).toBeDefined();
 
     const newNode = graph.getNode(newId!)!;
@@ -585,47 +592,14 @@ describe('duplicateNodes', () => {
     expect(graph.getChildIds(set.id)[0]).toBe(variant.id);
   });
 
-  it('duplicates nothing at all when any requested source is missing', () => {
-    // All-or-nothing: a request naming one absent id no longer produces a
-    // partial copy of the ids that happened to resolve.
-    const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', {
-      transform: { x: 200, y: 75, width: 50, height: 50, rotation: 0 },
-    });
-    graph.addNode(rect);
-
-    const result = duplicateNodes(graph, [
-      'does-not-exist',
-      rect.id,
-      'also-missing',
-    ]);
-    expect(result).toEqual([null, null, null]);
-    expect(graph.getRootIds()).toEqual([rect.id]);
-  });
-
-  it('reports null for a requested id that normalized away under a requested ancestor', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-    });
-    graph.addNode(frame);
-    const child = createNode('rect', {
-      transform: { x: 5, y: 5, width: 20, height: 20, rotation: 0 },
-    });
-    graph.addNode(child, frame.id);
-
-    const [frameCopyId, childSlot] = duplicateNodes(graph, [
-      frame.id,
-      child.id,
-    ]);
-
-    expect(frameCopyId).toBeDefined();
-    expect(frameCopyId).not.toBe(frame.id);
-    // The descendant is carried inside the frame copy — it is not a result root
-    // of its own, so its slot holds no id.
-    expect(childSlot).toBeNull();
-    expect(graph.getRootIds()).toEqual([frame.id, frameCopyId]);
-  });
+  // "duplicates nothing at all when any requested source is missing" and
+  // "reports null for a requested id that normalized away under a requested
+  // ancestor" moved to the `prepareDuplicateForest` describe below — the
+  // forest's all-or-nothing failure and root-normalization are now pinned
+  // directly against `prepareDuplicateForest`, not through this convenience
+  // wrapper (see "returns one failure and prepares no nodes when any
+  // requested source is missing" and "normalizes an ancestor and descendant
+  // to one result root").
 
   it('deep-clone preserves child→parent relationships under new ids', () => {
     const graph = createStandaloneSceneGraph();
@@ -642,7 +616,7 @@ describe('duplicateNodes', () => {
     });
     graph.addNode(child2, root.id);
 
-    const [newRootId] = duplicateNodes(graph, [root.id]);
+    const [newRootId] = materializeOrThrow(graph, [root.id]);
     expect(newRootId).toBeDefined();
 
     const newRootChildren = graph.getChildIds(newRootId!);
@@ -964,6 +938,25 @@ function prepareOrThrow(
   const result = prepareDuplicateForest(graph, sourceIds);
   if (!result.ok) throw new Error(`prepare failed: ${result.error.kind}`);
   return result.prepared;
+}
+
+/**
+ * Prepare and materialize `sourceIds` in one step, throwing on either
+ * failure. Convenience for the content/geometry assertions above, where
+ * preparation and materialization always succeed by construction — the
+ * failure paths themselves are covered by the `prepareDuplicateForest` /
+ * `PreparedDuplicateForest.materialize` describes below. Mirrors the
+ * removed legacy `duplicateNodes(graph, sourceIds)` call shape so those
+ * tests needed no assertion-level changes, only this call site.
+ */
+function materializeOrThrow(
+  graph: SceneGraphLike,
+  sourceIds: readonly string[],
+): readonly string[] {
+  const prepared = prepareOrThrow(graph, sourceIds);
+  const result = prepared.materialize(graph, new Map());
+  if (!result.ok) throw new Error(`materialize failed: ${result.error.kind}`);
+  return result.rootIds;
 }
 
 function overlayOver(graph: StandaloneGraph) {

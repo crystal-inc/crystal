@@ -15,6 +15,7 @@ import { updateComponent } from '@/features/editor/core/operations/updateCompone
 import { updateNode } from '@/features/editor/core/operations/updateNode';
 
 import { createTestNode } from '@repo/engine/testing';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { sceneSelectionNodeIds } from '@/features/editor/core/selection/sceneSelection';
 
 /**
@@ -246,6 +247,53 @@ describe('duplicateNodes (surface)', () => {
       ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
     ]).toEqual([cloneId]);
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('duplicates every requested root in ONE undo entry and selects every result', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createTestNode('rect'), id: 'a' });
+      graph.addNode({ ...createTestNode('rect'), id: 'b' });
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await duplicateNodes({ nodeIds: ['a', 'b'] });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data!.rootIds).toHaveLength(2);
+    for (const rootId of res.data!.rootIds) {
+      expect(graph.getNode(rootId)).toBeDefined();
+    }
+    // Originals still present alongside their copies.
+    expect(graph.getNode('a')).toBeDefined();
+    expect(graph.getNode('b')).toBeDefined();
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual(res.data!.rootIds);
+    // ONE labeled undo entry for the whole multi-root duplicate.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('returns duplicate-failed without graph or selection mutation for a stale source', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'a' }));
+    useSelectionStore.getState().setSelection(nodeSceneTargets(['a']));
+    const baseline = doc.undo.undoStackLength;
+    const nodesBefore = graph.getAllNodes().size;
+
+    const res = await duplicateNodes({ nodeIds: ['a', 'missing'] });
+
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe('duplicate-failed');
+    // No partial copy — the graph is exactly as it was.
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+    // Selection untouched by the rejected command.
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual(['a']);
+    // No undo entry for a rejected op (no mutation happened).
+    expect(doc.undo.undoStackLength).toBe(baseline);
   });
 });
 
