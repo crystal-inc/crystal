@@ -28,7 +28,8 @@ export type DesignRunCheckpointViewV2 = Readonly<{
   checkpointHash: string;
   candidateId: string;
   candidateHash: string;
-  artifactId: string | null;
+  artifactId: string;
+  branchId: string | null;
 }>;
 
 export type DesignRunCommandViewV2 = Readonly<{
@@ -125,7 +126,8 @@ function checkpointFromSnapshot(
     checkpointHash: snapshot.activeCheckpoint.checkpointHash,
     candidateId: snapshot.activeCheckpoint.candidateId,
     candidateHash: snapshot.activeCheckpoint.candidateHash,
-    artifactId: null,
+    artifactId: snapshot.activeCheckpoint.artifactId,
+    branchId: snapshot.activeCheckpoint.branchId,
   });
 }
 
@@ -145,7 +147,7 @@ export function createDesignRunViewState(
     lastDurableEventHash: snapshot.durableEventHeadHash,
     durableEventsBySequence: Object.freeze({}),
     latestFacts: Object.freeze({}),
-    activeBranchId: null,
+    activeBranchId: activeCheckpoint?.branchId ?? null,
     activeCheckpoint,
     checkpoints: Object.freeze(activeCheckpoint === null ? [] : [activeCheckpoint]),
     candidateIds: Object.freeze([...snapshot.candidateIds]),
@@ -236,6 +238,7 @@ export function reduceDesignRunEvent(
         candidateId: payload.candidateId,
         candidateHash: payload.candidateHash,
         artifactId: payload.artifactId,
+        branchId: event.branchId,
       });
       checkpoints = Object.freeze([...checkpoints, activeCheckpoint]);
       break;
@@ -316,6 +319,9 @@ export function reduceDesignRunEvent(
         persistenceReceiptId: payload.persistenceReceiptId,
         authoritativeCommitEventId: event.eventId,
         authoritativeCommitHash: payload.authoritativeCommitHash,
+        receiptHash: payload.receiptHash,
+        patchHash: payload.patchHash,
+        committedRevision: payload.committedRevision,
       });
       break;
     case 'ROLLBACK_RESULT':

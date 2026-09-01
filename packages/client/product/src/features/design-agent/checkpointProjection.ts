@@ -25,7 +25,7 @@ export type CheckpointPublicationV2 = Readonly<{
   checkpointHash: string;
   candidateId: string;
   candidateHash: string;
-  artifactId?: string;
+  artifactId: string;
   branchId: string;
   fences: RunEventFencesV1;
 }>;
@@ -294,9 +294,7 @@ export function createCheckpointProjection(
       checkpointHash: immutable.checkpointHash,
       candidateId: immutable.candidateId,
       candidateHash: immutable.candidateHash,
-      ...(immutable.artifactId === undefined
-        ? {}
-        : { artifactId: immutable.artifactId }),
+      artifactId: immutable.artifactId,
       branchId: immutable.branchId,
       fences: immutable.fences,
       placementHash: localExpectations.placementHash,
@@ -443,7 +441,11 @@ export function createCheckpointProjection(
       lastGood?.cursor.runId === runSnapshot.runId &&
       lastGood.cursor.checkpointId === checkpoint.checkpointId &&
       lastGood.cursor.checkpointHash === checkpoint.checkpointHash &&
-      lastGood.cursor.sequence === sequence
+      lastGood.cursor.sequence === sequence &&
+      lastGood.cursor.candidateId === checkpoint.candidateId &&
+      lastGood.cursor.candidateHash === checkpoint.candidateHash &&
+      lastGood.cursor.branchId === checkpoint.branchId &&
+      lastGood.cursor.artifactId === checkpoint.artifactId
     ) {
       if (installed === null) {
         await reprojectLastGood(
@@ -457,11 +459,20 @@ export function createCheckpointProjection(
       }
       return;
     }
-    // Frozen RunSnapshotV1.activeCheckpoint omits branchId even though the
-    // server checkpointHash preimage includes it. A previously unseen snapshot
-    // checkpoint therefore cannot be recomputed safely; keep last-good and let
-    // replay recovery supply the durable event identity.
-    throw new CheckpointProjectionError('UNVERIFIABLE_CHECKPOINT_IDENTITY');
+    await publishCheckpoint(
+      {
+        runId: runSnapshot.runId,
+        sequence,
+        checkpointId: checkpoint.checkpointId,
+        checkpointHash: checkpoint.checkpointHash,
+        candidateId: checkpoint.candidateId,
+        candidateHash: checkpoint.candidateHash,
+        artifactId: checkpoint.artifactId,
+        branchId: checkpoint.branchId,
+        fences: runSnapshot.fences,
+      },
+      signal,
+    );
   };
 
   return Object.freeze({

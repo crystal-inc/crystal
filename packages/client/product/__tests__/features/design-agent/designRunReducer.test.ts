@@ -5,7 +5,13 @@ import {
   createDesignRunViewState,
   reduceDesignRunEvent,
 } from '../../../src/features/design-agent/designRunReducer';
-import { digest, snapshot, statusEvent } from './_eventFixtures';
+import {
+  checkpointEvent,
+  digest,
+  fences,
+  snapshot,
+  statusEvent,
+} from './_eventFixtures';
 
 const statuses = [
   'AUTHORIZING',
@@ -82,5 +88,65 @@ describe('designRunReducer', () => {
     });
     expect(source.status).toBe('CREATED');
     expect(Object.isFrozen(state)).toBe(true);
+  });
+
+  it('restores exact checkpoint branch and artifact identity from a snapshot', () => {
+    const state = createDesignRunViewState(
+      snapshot({
+        snapshotSequence: 1,
+        durableEventHeadSequence: 1,
+        lastCheckpointSequence: 1,
+        activeCheckpoint: {
+          checkpointId: 'checkpoint-1',
+          checkpointHash: digest('5'),
+          candidateId: 'candidate-1',
+          candidateHash: digest('6'),
+          branchId: 'branch-1',
+          artifactId: 'artifact-1',
+        },
+      }),
+    );
+
+    expect(state).toMatchObject({
+      activeBranchId: 'branch-1',
+      activeCheckpoint: {
+        branchId: 'branch-1',
+        artifactId: 'artifact-1',
+      },
+    });
+  });
+
+  it('retains every exact authoritative commit receipt field from the durable event', () => {
+    const event = {
+      ...checkpointEvent(1),
+      fences: fences({
+        authoritativeCommitId: 'commit-1',
+        authoritativeCommitHash: digest('c'),
+      }),
+      payload: {
+        kind: 'AUTHORITATIVE_COMMIT_OBSERVED' as const,
+        transactionId: 'transaction-1',
+        commitId: 'commit-1',
+        resultVersionId: 'version-8',
+        canonicalDocumentVersion: 8,
+        canonicalDocumentHash: digest('d'),
+        persistenceReceiptId: 'persistence-receipt-1',
+        authoritativeCommitHash: digest('c'),
+        receiptHash: digest('b'),
+        patchHash: digest('a'),
+        committedRevision: 'yjs-state:revision-8',
+      },
+    };
+
+    const state = reduceDesignRunEvent(
+      createDesignRunViewState(snapshot()),
+      event,
+    );
+
+    expect(state.authoritativeCommit).toMatchObject({
+      receiptHash: digest('b'),
+      patchHash: digest('a'),
+      committedRevision: 'yjs-state:revision-8',
+    });
   });
 });

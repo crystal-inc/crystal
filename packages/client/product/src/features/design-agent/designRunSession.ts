@@ -516,6 +516,10 @@ function createSession(
   };
 
   const attach = async (initialSnapshot: RunAcceptedV1['snapshot']) => {
+    await dependencies.projection.reconcileSnapshot(
+      initialSnapshot,
+      applicationController.signal,
+    );
     const viewState = createDesignRunViewState(initialSnapshot);
     retainedCheckpoint =
       initialSnapshot.activeCheckpoint === null
