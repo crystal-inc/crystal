@@ -656,33 +656,6 @@ export interface PreparedDuplicateNodes {
 }
 
 /**
- * Duplicate one or more nodes in the scene, through the strict forest.
- *
- * Returns an array index-aligned with `nodeIds`. A slot holds the new root id
- * when that id IS a result root, and `null` when it is not — either because the
- * whole request failed (all-or-nothing: nothing is written and every slot is
- * null) or because the id normalized away under a requested ancestor, whose
- * copy already contains it.
- *
- * Does NOT wrap in any atomic transaction — callers are responsible for
- * grouping mutations into a single undo entry if desired.
- */
-export function duplicateNodes(
-  graph: SceneGraphLike,
-  nodeIds: readonly string[],
-): (string | null)[] {
-  const prepared = prepareDuplicateForest(graph, nodeIds);
-  if (!prepared.ok) return nodeIds.map(() => null);
-  if (!prepared.prepared.materialize(graph, new Map()).ok) {
-    return nodeIds.map(() => null);
-  }
-  const bySource = new Map(
-    prepared.prepared.roots.map((root) => [root.sourceId, root.resultId]),
-  );
-  return nodeIds.map((id) => bySource.get(id) ?? null);
-}
-
-/**
  * Build duplicate snapshots without mutating the document graph, one per
  * requested id.
  *

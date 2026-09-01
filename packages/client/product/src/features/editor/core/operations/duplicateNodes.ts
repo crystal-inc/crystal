@@ -2,45 +2,74 @@ import type {
   DuplicateNodesInput,
   OperationResult,
 } from '@repo/workspace/operations';
-import { duplicateNodes as engineDuplicateNodes } from '@repo/engine/operations';
+import {
+  prepareDuplicateForest,
+  type DuplicateForestFailure,
+} from '@repo/engine/operations';
+import { nodeSceneTargets } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
-import { nodeSceneTargets } from '@repo/engine/scene';
 
 export interface DuplicateNodesData {
   rootIds: string[];
 }
 
-async function _duplicateNodes(
-  input: DuplicateNodesInput,
-): Promise<OperationResult<DuplicateNodesData>> {
-  try {
-    const graph = requireGraph();
-    // Engine returns slots index-aligned with input (null for missing
-    // sources); strip nulls for the success surface.
-    const rootIds = engineDuplicateNodes(graph, input.nodeIds).filter(
-      (id): id is string => id !== null,
-    );
-    if (rootIds.length > 0) {
-      useSelectionStore.getState().setSelection(nodeSceneTargets(rootIds));
+/**
+ * Convert the engine's typed duplicate-forest failure into the operation's
+ * `duplicate-failed` error, with enough detail to identify the offending
+ * source id. This is the ONLY conversion this module performs — a
+ * programming error (a thrown exception) is never caught here and never
+ * laundered into an expected duplicate failure.
+ */
+function duplicateFailure(
+  error: DuplicateForestFailure,
+): OperationResult<DuplicateNodesData> {
+  return {
+    ok: false,
+    error: { code: 'duplicate-failed', message: duplicateFailureMessage(error) },
+  };
+}
+
+function duplicateFailureMessage(error: DuplicateForestFailure): string {
+  switch (error.kind) {
+    case 'missing-source':
+      return `Duplicate failed: source node "${error.sourceId}" does not exist.`;
+    case 'invalid-root-set':
+      return error.sourceIds.length === 0
+        ? 'Duplicate failed: no nodes were selected.'
+        : `Duplicate failed: "${error.sourceIds.join(', ')}" is not part of this duplicate.`;
+    case 'singular-placement':
+      return `Duplicate failed: "${error.sourceId}" has no finite placement to duplicate into.`;
+    case 'stale-source':
+      return `Duplicate failed: source "${error.sourceId}" changed before the duplicate could be applied.`;
+    default: {
+      const exhaustive: never = error;
+      throw new Error(
+        `Unhandled duplicate forest failure: ${(exhaustive as DuplicateForestFailure).kind}`,
+      );
     }
-    return { ok: true, data: { rootIds } };
-  } catch (e) {
-    return {
-      ok: false,
-      error: {
-        code: 'duplicate-failed',
-        message: e instanceof Error ? e.message : String(e),
-      },
-    };
   }
 }
 
 /**
- * Canonical duplicateNodes — wraps engine.duplicateNodes in a single atomic
- * undo entry and updates the selection to the newly created clones.
+ * Canonical duplicateNodes — the strict duplicate forest end to end.
+ *
+ * Preparation runs BEFORE `runWorkspaceAction` opens the mutation: a
+ * preparation failure (missing source, empty selection, an unreconstructable
+ * variant placement) never opens an undo entry at all. Materialization runs
+ * INSIDE the action so the whole forest lands as exactly one `Duplicate`
+ * step, or — on a concurrently-stale source caught by the forest's own
+ * preflight — nothing at all (no graph write means no undo entry, matching
+ * every other all-or-nothing surface op in this file).
+ *
+ * Every root's placement is omitted (`new Map()`), so each copy lands under
+ * its own source's parent — a destination `canAcceptChild` already accepted
+ * for the source, and therefore legal for the copy by construction. See
+ * `DuplicateRootPlacement.parentId`'s documented precondition: an EXPLICIT
+ * placement would owe its own `canAcceptChildInGraph` check, but "no
+ * placement" carries none to owe.
  */
 export async function duplicateNodes(
   input: DuplicateNodesInput,
@@ -52,5 +81,23 @@ export async function duplicateNodes(
       error: { code: 'no-doc', message: 'No active workspace document' },
     };
   }
-  return runWorkspaceAction(doc, 'Duplicate', () => _duplicateNodes(input));
+
+  const prepared = prepareDuplicateForest(requireGraph(), input.nodeIds);
+  if (!prepared.ok) return duplicateFailure(prepared.error);
+
+  return runWorkspaceAction(
+    doc,
+    'Duplicate',
+    (): OperationResult<DuplicateNodesData> => {
+      const materialized = prepared.prepared.materialize(
+        requireGraph(),
+        new Map(),
+      );
+      if (!materialized.ok) return duplicateFailure(materialized.error);
+      useSelectionStore
+        .getState()
+        .setSelection(nodeSceneTargets(materialized.rootIds));
+      return { ok: true, data: { rootIds: [...materialized.rootIds] } };
+    },
+  );
 }
