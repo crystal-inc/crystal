@@ -28,6 +28,8 @@ import {
   alignNodes,
   distributeNodes,
   planEditIntent,
+  prepareDuplicateForest,
+  type DuplicateForestPlacement,
 } from '@repo/engine/operations';
 import {
   DEFAULT_LAYOUT_CONFIG,
@@ -57,6 +59,9 @@ function getEffectiveNode(
 ): BaseNode | undefined {
   return localScene.getEffectiveNode(id) ?? mainScene.getNode(id);
 }
+
+/** Duplicate previews place every root at the forest's own destination. */
+const NO_PLACEMENT: DuplicateForestPlacement = new Map();
 
 /**
  * Reduces the appearance opacity of a ghost node so it reads as a preview.
@@ -514,22 +519,22 @@ export function applyOpToLocalScene(
     }
 
     case 'duplicateNodes': {
-      // Deep-clone each source subtree with fresh ids and add the clones as
-      // ghosts under the source's parent — matches the generic duplicate path
-      // (variant→instance specialisation is left to the committed op; the
-      // preview shows a plain deep clone, which renders identically).
-      for (const id of op.input.nodeIds) {
-        if (!mainScene.getNode(id)) continue;
-        const clones = deepCloneSubtree(mainScene, id, 'independent');
-        const root = clones[0];
-        if (!root) continue;
-        // deepCloneSubtree nulls the root's parentId — re-point it at the
-        // source's parent so the duplicate previews next to the original.
-        clones[0] = { ...root, parentId: mainScene.getNode(id)!.parentId };
-        for (const c of clones) {
-          localScene.addGhost(patchOpacity(c, 0.5), c.parentId ?? null);
-        }
-      }
+      // The preview shows exactly what the committed op would write: the same
+      // duplicate forest, prepared from the same sources, with each root at the
+      // forest's own default destination (its source's parent, or — for a
+      // direct variant — a sibling of the ComponentSet the resulting instance
+      // points at). No placement is supplied, so no `canAcceptChildInGraph`
+      // check is owed; see `DuplicateRootPlacement.parentId`.
+      //
+      // Preparation is all-or-nothing, and so is this preview: a typed failure
+      // (a source that vanished, an empty request, a variant with no finite
+      // placement) draws NOTHING rather than a partial forest that the commit
+      // would refuse to match.
+      const prepared = prepareDuplicateForest(mainScene, op.input.nodeIds);
+      if (!prepared.ok) return;
+      prepared.prepared.project(localScene, NO_PLACEMENT, {
+        mapNode: (node) => patchOpacity(node, 0.5),
+      });
       return;
     }
 
