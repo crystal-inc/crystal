@@ -16,6 +16,7 @@ import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import { isApplePlatformUA } from '@repo/shared';
 import {
   emptyComponentIndex,
   nodeIdsFromTargets,
@@ -181,12 +182,20 @@ export function down(x: number, y: number): PointerEvent {
   return new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0 });
 }
 
-export function altDown(x: number, y: number): PointerEvent {
+/**
+ * A press holding the DEEP-SELECT modifier, spelled the way this platform
+ * spells it — Cmd on Apple, Ctrl elsewhere. Derived from the same predicate the
+ * handler reads, so a suite asks for the meaning rather than pinning one
+ * platform's key.
+ */
+export function primaryDown(x: number, y: number): PointerEvent {
   return new PointerEvent('pointerdown', {
     clientX: x,
     clientY: y,
     button: 0,
-    altKey: true,
+    ...(isApplePlatformUA(navigator.userAgent)
+      ? { metaKey: true }
+      : { ctrlKey: true }),
   });
 }
 

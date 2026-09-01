@@ -17,8 +17,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import {
-  altDown,
   down,
+  primaryDown,
   makeCanvas,
   makeHarness,
   move,
@@ -516,13 +516,13 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
   });
 
   /**
-   * ...and so does the handler's OWN grab, which the Alt escape hatch settles
-   * on before any interaction is offered the press. Alt means "select the thing
-   * I am pointing at, not the unit it belongs to", so it is the one press whose
-   * answer nothing downstream can stand in for: the drill would give the frame
-   * where Alt gives the child.
+   * ...and so does the handler's OWN grab, which the drill escape hatch settles
+   * on before any interaction is offered the press. The primary modifier means
+   * "select the thing I am pointing at, not the unit it belongs to", so it is
+   * the one press whose answer nothing downstream can stand in for: the drill
+   * would give the group where the modifier gives the child.
    */
-  it('lets Alt reach inside a dragged GROUP, where the group is drawn', () => {
+  it('lets the primary modifier reach inside a dragged GROUP, where the group is drawn', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({
       ...createNode('group', {
@@ -546,9 +546,10 @@ describe('SelectionHandler.updateHover — a gesture in flight', () => {
     h.setPresence(dragPresence(graph, 'g', 300, 0));
 
     // The child is drawn at 350..450; its committed place is 50..150. A plain
-    // press there would take the group, which is the atomic unit; Alt is what
-    // asks for the child instead, and only the handler's own grab can answer it.
-    handler.onPointerDown(altDown(400, 100), canvas);
+    // press there would take the group, which is the atomic unit; the primary
+    // modifier asks for the child instead, and only the handler's own grab can
+    // answer it.
+    handler.onPointerDown(primaryDown(400, 100), canvas);
 
     expect(h.selection.selectedIds).toEqual(new Set(['c']));
   });

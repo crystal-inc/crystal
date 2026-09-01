@@ -14,6 +14,7 @@ import {
   type SceneTargetKey,
 } from '@repo/engine/scene';
 import { hasComponent, isTextEditable } from '@repo/engine/nodes';
+import { normalizeCanvasModifiers, type CanvasModifiers } from '@repo/shared';
 import type { InputGesture } from '../../render-core/latency';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
@@ -27,6 +28,7 @@ import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
+import type { NodeDragOrigin } from '../gestures/NodeDragInteraction/NodeDragOrigin';
 import {
   MarqueeInteraction,
   type MarqueeState,
@@ -101,10 +103,23 @@ interface InstanceBodyHit {
  * a multi-selection collapse the selection and drag that member alone —
  * destroying the far commoner gesture to serve the rarer one.
  *
- * Shift / Alt state machine for hit-node interactions:
- * - alt-click   → select(rawHitId), drill past component-set wrappers
+ * THIS IS THE ONLY POINTING ADAPTER. Which element a press is on, what it
+ * selects, and what a drag out of it will carry are one answer, resolved here
+ * and handed to `NodeDragInteraction` as a `NodeDragOrigin`. The drag module
+ * used to hit-test and drill again inside its own `onPointerDown`, which made
+ * it a second adapter that agreed with this one only until either changed —
+ * a press this handler resolved to a guarded parent was re-resolved there
+ * straight back into the child the guard exists to keep behind a double click.
+ *
+ * Modifier state machine for hit-node interactions:
+ * - primary-click (Cmd on Apple, Ctrl elsewhere)
+ *               → select(rawHitId), drill past component-set wrappers
  *                 (single-step, identical to double-click but on a single
- *                 click with alt held)
+ *                 click with the modifier held), and arm the move on it
+ * - Option/Alt  → NOT a selection modifier at all. It says the gesture is a
+ *                 DUPLICATE rather than a Move, so a press carrying it selects
+ *                 and grabs exactly what an unmodified press would, and a click
+ *                 that never travels is an ordinary click
  * - shift-click → defer toggle to pointerup
  * - shift-drag on an already-selected node → drag that node with Shift
  *                                             modifier semantics
@@ -137,11 +152,6 @@ export class SelectionHandler extends BaseInputHandler {
    * handle sitting on the box's own edge is a resize and not a drag of the box.
    */
   private controlInteractions: CanvasInteraction[] = [];
-  /**
-   * What the press means once no control claimed it and it fell outside every
-   * selection box: grab the element under it, or rubber-band from empty canvas.
-   */
-  private canvasInteractions: CanvasInteraction[] = [];
   private activeInteraction: CanvasInteraction | null = null;
   /**
    * One selection gesture may be persisting after its pointer stream ended.
@@ -227,11 +237,14 @@ export class SelectionHandler extends BaseInputHandler {
       new CornerRadiusInteraction(context),
       this.transformInteraction,
     ];
-    this.canvasInteractions = [this.nodeDrag, this.marqueeInteraction];
   }
 
   private get interactions(): CanvasInteraction[] {
-    return [...this.controlInteractions, ...this.canvasInteractions];
+    return [
+      ...this.controlInteractions,
+      this.nodeDrag,
+      this.marqueeInteraction,
+    ];
   }
 
   canHandle(event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
@@ -287,6 +300,10 @@ export class SelectionHandler extends BaseInputHandler {
     const canvasX = event.clientX - canvasRect.left;
     const canvasY = event.clientY - canvasRect.top;
     const worldPoint = screenToWorld(canvasX, canvasY, viewport);
+    // What the held keys MEAN, read once for this press and passed on to the
+    // gesture it arms. Every modifier question below is asked of this record
+    // rather than of a raw key, so "Option duplicates" is stated in one place.
+    const modifiers = normalizeCanvasModifiers(event);
 
     const textEditing = this.context.textEditing;
     const editingState = this.context.state.getEditingState();
@@ -342,16 +359,14 @@ export class SelectionHandler extends BaseInputHandler {
       // click stays a pure select (a zero-move drag commits nothing); a drag
       // moves the container — label and body share one drag path.
       if (this.context.state.getActiveTool().activeTool === 'move') {
-        if (this.nodeDrag.beginDragFor(event, labelHitId, worldPoint)) {
-          this.activeInteraction = this.nodeDrag;
-        }
+        this.armDrag(labelHitId, worldPoint, modifiers);
       }
       return;
     }
 
     // Controls are painted above the selected body, so they own the press
-    // before body-level modifier semantics (Alt drill / Shift toggle). This is
-    // also what lets a resize begin with either modifier already held.
+    // before body-level modifier semantics (the primary drill / Shift toggle).
+    // This is also what lets a resize begin with either modifier already held.
     for (const interaction of this.controlInteractions) {
       if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
         this.activeInteraction = interaction;
@@ -366,7 +381,9 @@ export class SelectionHandler extends BaseInputHandler {
       : null;
     const instanceHit =
       rawHitId !== null &&
-      (event.altKey || selectedIds.has(rawHitId) || ordinaryHitId === rawHitId)
+      (modifiers.primary ||
+        selectedIds.has(rawHitId) ||
+        ordinaryHitId === rawHitId)
         ? this.resolveInstanceBodyHit(rawHitId, worldPoint)
         : null;
     const drilledTarget =
@@ -400,13 +417,25 @@ export class SelectionHandler extends BaseInputHandler {
     this.lastPointerDownTime = now;
     this.lastPointerDownTargetKey = hitKey;
 
-    // Alt-click bypasses the drill gate: selects whatever the raw hit was,
-    // including containers with children. This is the explicit "select this
-    // container itself" escape hatch (also reachable via the label).
-    if (event.altKey && rawHitId && this.clickCount === 1) {
-      this.context.state.select([
-        instanceHit?.raw.target ?? nodeSceneTarget(rawHitId),
-      ]);
+    // The PRIMARY modifier (Cmd on Apple, Ctrl elsewhere) bypasses the drill
+    // gate: it selects whatever the raw hit was, including containers with
+    // children. This is the explicit "select the thing I am pointing at"
+    // escape hatch (also reachable via the label).
+    //
+    // It ARMS THE MOVE on that deep target too, which the Alt branch this
+    // replaced never did — and that omission was the bug. A press that returns
+    // without arming a gesture cannot become a drag at all, so holding the
+    // modifier turned every drag into a click. The drill decides WHICH element
+    // the gesture is on; it does not decide that there is no gesture.
+    if (modifiers.primary && rawHitId && this.clickCount === 1) {
+      const deepTarget = instanceHit?.raw.target ?? nodeSceneTarget(rawHitId);
+      this.context.state.select([deepTarget]);
+      if (
+        deepTarget.kind === 'node' &&
+        this.context.state.getActiveTool().activeTool === 'move'
+      ) {
+        this.armDrag(deepTarget.nodeId, worldPoint, modifiers);
+      }
       return;
     }
 
@@ -508,34 +537,104 @@ export class SelectionHandler extends BaseInputHandler {
 
     // The selection box's interior: arm the move WITHOUT touching the selection
     // and leave what the press means to the release.
-    if (this.tryGrabSelectionBox(event, worldPoint, { labelHitId, hitNodeId }))
+    if (
+      this.tryGrabSelectionBox(worldPoint, modifiers, {
+        labelHitId,
+        hitNodeId,
+      })
+    )
       return;
 
     // A guarded press no selection box claimed. The parent is what this press
-    // selects AND what any drag out of it must move, so both are settled here:
-    // falling through to the canvas interactions would let NodeDragInteraction
-    // resolve the body a second time and drill straight back into the child the
-    // guard exists to keep behind a double click.
+    // selects AND what any drag out of it must move, so both are settled here
+    // rather than left to the body grab below, which would drill straight back
+    // into the child the guard exists to keep behind a double click.
     if (guarded?.guardedChild != null && hitTarget !== null) {
       this.context.state.select([hitTarget]);
       if (
         hitNodeId !== null &&
-        this.context.state.getActiveTool().activeTool === 'move' &&
-        this.nodeDrag.beginDragFor(event, hitNodeId, worldPoint)
+        this.context.state.getActiveTool().activeTool === 'move'
       ) {
-        this.activeInteraction = this.nodeDrag;
+        this.armDrag(hitNodeId, worldPoint, modifiers);
       }
       return;
     }
 
-    // Neither a control nor the selection — grab the element under the pointer,
-    // or rubber-band from empty canvas.
-    for (const interaction of this.canvasInteractions) {
-      if (interaction.onPointerDown(event, worldPoint, canvasRect)) {
-        this.activeInteraction = interaction;
-        return;
-      }
+    // Neither a control nor the selection — grab the element under the pointer…
+    if (this.tryGrabBody(rawHitId, worldPoint, modifiers)) return;
+
+    // …or rubber-band from empty canvas.
+    if (this.marqueeInteraction.onPointerDown(event, worldPoint, canvasRect)) {
+      this.activeInteraction = this.marqueeInteraction;
     }
+  }
+
+  /**
+   * Arm the move gesture on an ALREADY-RESOLVED node, from the press that
+   * resolved it. The roots are read here, after every selection write this
+   * press was going to make, so what the gesture carries is the selection the
+   * user is looking at rather than the one held a moment earlier.
+   */
+  private armDrag(
+    primaryId: string,
+    anchorWorld: Point,
+    modifiers: CanvasModifiers,
+  ): boolean {
+    const origin: NodeDragOrigin = {
+      primaryId,
+      rootIds: [...selectedNodeIds(this.context.state.getSelection())],
+      anchorWorld,
+      modifiers,
+    };
+    if (!this.nodeDrag.beginDragFor(origin)) return false;
+    this.activeInteraction = this.nodeDrag;
+    return true;
+  }
+
+  /**
+   * The element under the pointer, resolved to what a press on it GRABS, then
+   * selected and armed. Returns false when the press resolved to nothing, and
+   * the marquee takes it.
+   *
+   * This is the rule the drag module used to state for itself. It reuses the
+   * ONE hit already taken at the top of `onPointerDown`, so the press and the
+   * gesture it starts cannot disagree about which element they are on.
+   */
+  private tryGrabBody(
+    rawHitId: string | null,
+    worldPoint: Point,
+    modifiers: CanvasModifiers,
+  ): boolean {
+    if (rawHitId === null) return false;
+    const state = this.context.state;
+    if (state.getActiveTool().activeTool !== 'move') return false;
+
+    // Re-read the selection: a double-click that fell through to here has
+    // already changed it, and the drill scope is a function of what is selected.
+    const { graph } = this.pointingScene();
+    const selectedIds = selectedNodeIds(state.getSelection());
+
+    // An already-selected node is grabbed as ITSELF rather than drilled into —
+    // no press on a selected element resolves to something else. The interior of
+    // a selected element is normally claimed before this by the selection-box
+    // grab; what still arrives here is the reach OUTSIDE the drawn shape that
+    // `hitTestGrab` forgives — the grab allowance, and the band a visible stroke
+    // paints past the transform box.
+    const nodeId = selectedIds.has(rawHitId)
+      ? rawHitId
+      : findClickTarget(graph, rawHitId, selectedIds);
+    if (nodeId === null) return false;
+
+    // Shift only reaches here for a hit the guarded branch above left unclaimed
+    // (it returns for every `hitTarget`), and it keeps its toggle meaning.
+    if (modifiers.axisLock) {
+      state.toggleSelect(nodeSceneTarget(nodeId));
+    } else if (!selectedIds.has(nodeId)) {
+      state.select([nodeSceneTarget(nodeId)]);
+    }
+
+    if (!graph.getNode(nodeId)) return false;
+    return this.armDrag(nodeId, worldPoint, modifiers);
   }
 
   /**
@@ -565,11 +664,11 @@ export class SelectionHandler extends BaseInputHandler {
    * there it drags like anything else.
    */
   private tryGrabSelectionBox(
-    event: PointerEvent,
     worldPoint: Point,
+    modifiers: CanvasModifiers,
     hits: DeferredBoxClick,
   ): boolean {
-    if (event.shiftKey) return false;
+    if (modifiers.axisLock) return false;
     if (this.context.state.getActiveTool().activeTool !== 'move') return false;
 
     const selectedIds = new Set(
@@ -600,9 +699,8 @@ export class SelectionHandler extends BaseInputHandler {
         : (scopes[scopeIndex]!.scope.members[0]?.id ?? null);
     if (grabbed === null) return false;
 
-    if (!this.nodeDrag.beginDragFor(event, grabbed, worldPoint)) return false;
+    if (!this.armDrag(grabbed, worldPoint, modifiers)) return false;
     this.deferredBoxClick = hits;
-    this.activeInteraction = this.nodeDrag;
     return true;
   }
 
@@ -630,10 +728,12 @@ export class SelectionHandler extends BaseInputHandler {
         this.clearPendingShiftState();
 
         if (dragTargetId !== null) {
-          if (this.nodeDrag.beginDragFor(event, dragTargetId, startPoint)) {
-            this.activeInteraction = this.nodeDrag;
-            this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
-          }
+          const armed = this.armDrag(
+            dragTargetId,
+            startPoint,
+            normalizeCanvasModifiers(event),
+          );
+          if (armed) this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
           return;
         }
 

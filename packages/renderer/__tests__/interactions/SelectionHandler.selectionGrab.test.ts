@@ -298,7 +298,7 @@ function pointerEvent(
 async function click(
   s: Setup,
   point: { x: number; y: number },
-  opts: { shiftKey?: boolean } = {},
+  opts: { shiftKey?: boolean; altKey?: boolean } = {},
 ): Promise<void> {
   s.handler.onPointerDown(
     pointerEvent('pointerdown', {
@@ -314,16 +314,32 @@ async function click(
   );
 }
 
-/** Press, move well past the drag threshold, release — a DRAG. */
+/**
+ * Press, move well past the drag threshold, release — a DRAG.
+ *
+ * TWO moves, not one. A pointer emits a stream, and the difference is
+ * observable: a duplicate drag creates its copy at the move that CROSSES the
+ * threshold and re-anchors the gesture there, so the travel that carries the
+ * copy away is whatever moves follow. A single jump would stage a copy and set
+ * it down exactly on top of its source.
+ */
 async function drag(
   s: Setup,
   from: { x: number; y: number },
   by: { dx: number; dy: number },
-  opts: { shiftKey?: boolean } = {},
+  opts: { shiftKey?: boolean; altKey?: boolean } = {},
 ): Promise<void> {
   const to = { x: from.x + by.dx, y: from.y + by.dy };
+  const via = {
+    x: from.x + Math.sign(by.dx) * 2,
+    y: from.y + Math.sign(by.dy) * 2,
+  };
   s.handler.onPointerDown(
     pointerEvent('pointerdown', { clientX: from.x, clientY: from.y, ...opts }),
+    s.canvas,
+  );
+  s.handler.onPointerMove(
+    pointerEvent('pointermove', { clientX: via.x, clientY: via.y, ...opts }),
     s.canvas,
   );
   s.handler.onPointerMove(
@@ -571,6 +587,45 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
   });
 
   describe('the modifier paths keep their own semantics', () => {
+    /**
+     * THE BUG THIS TASK EXISTS FOR. Option-dragging an ordinary selected
+     * element left nothing behind, because the press never reached a gesture at
+     * all: the handler's Alt branch claimed it as a deep-select and returned.
+     *
+     * The box is not offered to Shift — that is a selection operation — but it
+     * IS offered to Option, because Option changes what the drag DOES rather
+     * than what the press selects.
+     */
+    it('Option-dragging from inside the box duplicates the selection', async () => {
+      const s = setup(['a']);
+      const before = new Set(s.graph.getAllNodes().keys());
+
+      await drag(s, ON_A, { dx: 50, dy: 50 }, { altKey: true });
+
+      const added = [...s.graph.getAllNodes().keys()].filter(
+        (id) => !before.has(id),
+      );
+      expect(added).toHaveLength(1);
+      // The source stays exactly where it was; the copy is what travelled.
+      // How FAR it travelled is not asserted: the copy is created at the move
+      // that crosses the threshold and is carried by the moves after it, so
+      // the offset is the pointer's remaining travel, not the whole drag.
+      expect(worldXY(s.graph, 'a')).toEqual({ x: A.x, y: A.y });
+      const copy = worldXY(s.graph, added[0]!);
+      expect(copy.x).toBeGreaterThan(A.x);
+      expect(copy.y).toBeGreaterThan(A.y);
+    });
+
+    it('Option-clicking without travelling leaves no copy and selects normally', async () => {
+      const s = setup(['a', 'b']);
+      const before = new Set(s.graph.getAllNodes().keys());
+
+      await click(s, ON_A, { altKey: true });
+
+      expect([...s.graph.getAllNodes().keys()]).toEqual([...before]);
+      expect(s.selectedIds).toEqual(new Set(['a']));
+    });
+
     it('shift-click on a selected element inside the box still toggles it off', async () => {
       const s = setup(['a', 'b']);
 

@@ -25,6 +25,7 @@ import {
 } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
+import { EMPTY_MODIFIERS, normalizeCanvasModifiers } from '@repo/shared';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
@@ -329,20 +330,43 @@ function setup(
   };
 }
 
-function pdown(
+/**
+ * Arm the gesture the way the product now arms it.
+ *
+ * WHICH element a press is on, and what it selects, is `SelectionHandler`'s
+ * single answer — this module no longer hit-tests or drills inside its own
+ * `onPointerDown`, because two pointing adapters agreed only until one of them
+ * changed. These tests are about what the gesture DOES once armed, so they
+ * state the resolved origin directly rather than re-deriving it from a
+ * pointer position.
+ *
+ * `rootIds` defaults to the primary alone; a multi-selection drag names the
+ * whole set, exactly as the handler snapshots it after applying its selection
+ * rule.
+ */
+function press(
+  drag: NodeDragInteraction,
+  primaryId: string,
   x: number,
   y: number,
-  opts: { altKey?: boolean; shiftKey?: boolean } = {},
-): PointerEvent {
-  return new PointerEvent('pointerdown', {
-    clientX: x,
-    clientY: y,
-    button: 0,
-    pointerId: 1,
-    altKey: opts.altKey,
-    shiftKey: opts.shiftKey,
+  opts: {
+    rootIds?: readonly string[];
+    altKey?: boolean;
+    shiftKey?: boolean;
+  } = {},
+): boolean {
+  return drag.beginDragFor({
+    primaryId,
+    rootIds: opts.rootIds ?? [primaryId],
+    anchorWorld: { x, y },
+    modifiers: normalizeCanvasModifiers({
+      ...EMPTY_MODIFIERS,
+      altKey: opts.altKey ?? false,
+      shiftKey: opts.shiftKey ?? false,
+    }),
   });
 }
+
 function pmove(
   x: number,
   y: number,
@@ -378,7 +402,7 @@ describe('NodeDragInteraction — translation via presence', () => {
     graph.updateComponent(locked, 'appearance', { locked: true });
 
     expect(
-      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
+      press(drag, 'r1', 50, 50, { rootIds: selected }),
     ).toBe(false);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
 
@@ -397,7 +421,7 @@ describe('NodeDragInteraction — translation via presence', () => {
 
     // Grab r1's interior (it's selected → grabbable from anywhere inside).
     expect(
-      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
+      press(drag, 'r1', 50, 50),
     ).toBe(true);
     // Drag by (+40, +30). Cursor world == client at scale 1.
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
@@ -424,7 +448,7 @@ describe('NodeDragInteraction — translation via presence', () => {
       select: ['r1', 'r2'],
     });
 
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    press(drag, 'r1', 50, 50);
     drag.onPointerMove(pmove(70, 70), { x: 70, y: 70 }, canvasRect);
 
     const ov = presence.current!.overrides;
@@ -446,7 +470,7 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
       select: ['r1'],
     });
 
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    press(drag, 'r1', 50, 50);
     // Drag r1 well into the frame f1 (at 400..700, 0..300). Move r1's box so it
     // overlaps the frame past the threshold.
     drag.onPointerMove(pmove(500, 150), { x: 500, y: 150 }, canvasRect);
@@ -535,7 +559,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     const { graph, localScene, drag } = frameChildSetup();
 
     // Grab child at world center (350,50), drag far left to empty canvas (50,200).
-    drag.onPointerDown(pdown(350, 50), { x: 350, y: 50 }, RECT);
+    press(drag, 'child', 350, 50);
     drag.onPointerMove(pmove(50, 200), { x: 50, y: 200 }, RECT);
 
     // Leaving the frame is IMMEDIATE — claim to root, graph untouched.
@@ -615,7 +639,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     const { graph, drag } = groupChildSetup();
 
     // Grab child at world center (350,50), drag far to empty canvas (50,200).
-    drag.onPointerDown(pdown(350, 50), { x: 350, y: 50 }, RECT);
+    press(drag, 'child', 350, 50);
     drag.onPointerMove(pmove(50, 200), { x: 50, y: 200 }, RECT);
 
     await drag.onPointerUp(pup());
@@ -633,11 +657,7 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
       select: ['c1', 'c2'],
     });
 
-    drag.onPointerDown(
-      pdown(50, 50, { altKey: true }),
-      { x: 50, y: 50 },
-      canvasRect,
-    );
+    press(drag, 'c1', 50, 50, { rootIds: ['c1', 'c2'], altKey: true });
     // Cross the duplication threshold, then move the primary copy beyond the
     // secondary copy. The merged preview reverses their preparation order.
     drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
@@ -667,7 +687,7 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
 
     // c1 sits at local x 0..100; c2 at 110..210 (mid 160), c3 at 220..320.
     // Grab c1 at its center (world 50,50) and drag right past c2's midpoint.
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    press(drag, 'c1', 50, 50);
     drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
 
     // c1 reordered in the overlay; graph child order is untouched.
@@ -689,7 +709,7 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     // Grab c1 at its center (world 50,50), drag right so its parent-local target
     // (200) sits past c2's midpoint (160) but before c3's midpoint (270). The
     // midpoint reorder lands c1 at the end → merged order [c2, c3, c1].
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    press(drag, 'c1', 50, 50);
     drag.onPointerMove(pmove(250, 50), { x: 250, y: 50 }, canvasRect);
 
     const ov = presence.current!.overrides;
@@ -725,7 +745,7 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
       select: ['r1'],
     });
 
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    press(drag, 'r1', 50, 50);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
     await drag.onPointerUp(pup());
 
@@ -747,7 +767,7 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
       select: ['r1'],
     });
 
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    press(drag, 'r1', 50, 50);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
     await drag.onPointerUp(pcancel());
 
@@ -760,15 +780,13 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
   });
 
   it('a zero-distance click (pointerdown → up, NO move) does NOT commit or touch the graph', async () => {
-    const { drag, graph, presence, localScene, rec, canvasRect } = setup({
+    const { drag, graph, presence, localScene, rec } = setup({
       select: ['r1'],
     });
 
     // Grab r1 but never move — a pure select. `beginDrag` arms moveState on
     // pointerdown for any hit node, so this exercises the zero-distance guard.
-    expect(
-      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect),
-    ).toBe(true);
+    expect(press(drag, 'r1', 50, 50)).toBe(true);
     await drag.onPointerUp(pup());
 
     // NO commit: writing the node's unchanged transform would be a CRDT no-op that
@@ -789,7 +807,7 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
         withFrame: true,
         select: ['r1'],
       });
-      drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+      press(drag, 'r1', 50, 50);
       drag.onPointerMove(pmove(500, 150), { x: 500, y: 150 }, canvasRect);
       vi.advanceTimersByTime(50);
       await drag.onPointerUp(pup());
@@ -813,11 +831,7 @@ describe('NodeDragInteraction — alt-duplicate', () => {
     });
     const before = graph.getRootIds().length;
 
-    drag.onPointerDown(
-      pdown(50, 50, { altKey: true }),
-      { x: 50, y: 50 },
-      canvasRect,
-    );
+    press(drag, 'r1', 50, 50, { altKey: true });
     drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
 
     const copyId = [...localScene.ghostIds()].find((id) => id !== 'r1')!;
@@ -841,11 +855,7 @@ describe('NodeDragInteraction — alt-duplicate', () => {
       [...graph.getAllNodes()].map(([id, node]) => [id, structuredClone(node)]),
     );
 
-    drag.onPointerDown(
-      pdown(50, 50, { altKey: true }),
-      { x: 50, y: 50 },
-      canvasRect,
-    );
+    press(drag, 'r1', 50, 50, { altKey: true });
     drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
     drag.onPointerMove(pmove(100, 100), { x: 100, y: 100 }, canvasRect);
     drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
@@ -868,11 +878,7 @@ describe('NodeDragInteraction — alt-duplicate', () => {
     });
     const before = graph.getRootIds().length;
 
-    drag.onPointerDown(
-      pdown(50, 50, { altKey: true }),
-      { x: 50, y: 50 },
-      canvasRect,
-    );
+    press(drag, 'r1', 50, 50, { altKey: true });
     // First move crosses the threshold → duplication consumed, drag target swaps.
     drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
     // Second move drags the copy.
@@ -907,7 +913,7 @@ describe('NodeDragInteraction — snap feeds presence', () => {
     });
     // r2 sits at x=200. Drag r1 so its left edge lands at ~197 → within the 6px
     // threshold of r2's left edge (200) → snaps to 200.
-    drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
+    press(drag, 'r1', 50, 50);
     // Move so r1's new x = 197 (delta dx from start 10 → +187, cursor 50→237).
     drag.onPointerMove(pmove(237, 50), { x: 237, y: 50 }, canvasRect);
 
