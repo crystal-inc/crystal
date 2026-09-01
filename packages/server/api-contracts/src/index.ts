@@ -1,5 +1,4 @@
 import { captureContract } from './capture/contract';
-import { frontierDevContract } from './frontier-dev/contract';
 import { aiContract } from './ai/contract';
 import { frontierRunContractV2 } from './frontier-run/v2/contract';
 
@@ -21,13 +20,11 @@ export * from './ai/contract';
 type ApiContract = {
   ai: typeof aiContract;
   capture: typeof captureContract;
-  frontierDev: typeof frontierDevContract;
   frontierRun: typeof frontierRunContractV2;
 };
 
 export const apiContract: ApiContract = {
   ai: aiContract,
   capture: captureContract,
-  frontierDev: frontierDevContract,
   frontierRun: frontierRunContractV2,
 };
