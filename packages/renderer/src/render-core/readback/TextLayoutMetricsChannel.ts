@@ -50,10 +50,11 @@
  * `an_empty_paragraph_measures_the_line_box_its_style_implies` and
  * `an_empty_paragraph_scales_with_its_font_size`.
  */
-import type {
-  TextLayoutMetrics,
-  TextLayoutMetricsProvider,
-  TextLayoutMetricsRequest,
+import {
+  TextLayoutMetricsError,
+  type TextLayoutMetrics,
+  type TextLayoutMetricsProvider,
+  type TextLayoutMetricsRequest,
 } from '../../text-metrics/types';
 
 /**
@@ -91,16 +92,13 @@ export const TEXT_LAYOUT_METRICS_BYTES = 48;
 const MAX_REVISION = 0xffffffff;
 
 /**
- * A measurement that did not happen. Thrown rather than returned so a caller
- * cannot accidentally treat a zero-filled result as a real box; Scene Geometry
- * catches it and SKIPS the geometry commit for that node this frame.
+ * A measurement that did not happen. Defined with the SEAM
+ * (`text-metrics/types.ts`) rather than here, because "the provider could not
+ * answer" is part of what `measureText` may do rather than a property of this
+ * one implementation — and Scene Geometry has to recognise it whichever
+ * provider raised it. Re-exported so this channel's own surface is unchanged.
  */
-export class TextLayoutMetricsError extends Error {
-  constructor(message: string) {
-    super(`text layout metrics: ${message}`);
-    this.name = 'TextLayoutMetricsError';
-  }
-}
+export { TextLayoutMetricsError } from '../../text-metrics/types';
 
 /**
  * Move one measurement across a host boundary: the encoded TEXT delta section

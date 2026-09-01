@@ -46,6 +46,20 @@ function nonConvergenceFailure(
   });
 }
 
+/**
+ * Settle a candidate scene's derived geometry before it is rasterized.
+ *
+ * TEXT SIZING, in one sentence: the default projection carries no explicit
+ * environment, so its text stage uses whatever provider is registered at the
+ * ambient seam — the editor canvas's, when a canvas is open, and none at all in
+ * a headless process. Neither is wrong for what this does (a measurement is
+ * pure over a payload and a font store, so the canvas's authority answers a
+ * candidate's text as well as it answers its own), but neither is scoped to
+ * THIS scene either: a candidate naming a font the canvas never loaded is
+ * measured against a fallback face, and with no provider at all the candidate's
+ * text keeps the box it was authored with. Pass an explicitly-environed
+ * `projection` when a caller has a better authority to name.
+ */
 export function prepareCandidateRenderGeometry(
   graph: SceneGraph,
   projection: SceneGeometryProjection = new SceneGeometryProjection({

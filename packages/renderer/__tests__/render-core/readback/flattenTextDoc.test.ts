@@ -1,0 +1,130 @@
+/**
+ * `flattenTextDoc` is the ONE place the render-core boundary turns a text
+ * node's ProseMirror document into wire paragraphs — and it is shared: paint
+ * reaches it through `collectNodeSections`, geometry through
+ * `createTextLayoutMetricsRequest`. That sharing is what these tests are about.
+ *
+ * The subject is R16: a paragraph with no text child used to encode `spans: []`,
+ * and render-core sizes a paragraph carrying no run from an unstyled 17px
+ * default — in geometry AND in paint alike, because the two read the same
+ * bytes. Synthesizing one zero-length run here fixes both at once; synthesizing
+ * it anywhere else would fix one and re-split the authority.
+ */
+import { describe, expect, it } from 'vitest';
+import { flattenTextDoc } from '../../../src/render-core/readback/flattenTextDoc';
+import {
+  makeFragmentFromParagraphs,
+  makeFragmentFromPlainText,
+} from '../../shapes/text/_fixtures';
+
+const CONTAINER = {
+  autoResize: 'auto-both' as const,
+  verticalAlign: 'top' as const,
+  textTruncation: 'none' as const,
+  maxLines: null,
+};
+
+function interner(): (family: string, weight: number, italic: boolean) => number {
+  const ids = new Map<string, number>();
+  return (family, weight, italic) => {
+    const key = `${family}|${weight}|${italic}`;
+    if (!ids.has(key)) ids.set(key, ids.size);
+    return ids.get(key)!;
+  };
+}
+
+describe('flattenTextDoc — the empty paragraph', () => {
+  it('gives a caret-only document one styled run rather than none', () => {
+    const flat = flattenTextDoc(
+      { ...CONTAINER, doc: makeFragmentFromPlainText('') },
+      interner(),
+    );
+
+    // Index 0 specifically: render-core seeds the ParagraphStyle default from
+    // `spans.first()`, so a run anywhere else would not be read.
+    expect(flat.paragraphs).toHaveLength(1);
+    const [span, ...rest] = flat.paragraphs[0]!.spans;
+    expect(rest).toEqual([]);
+    expect(span).toMatchObject({
+      text: '',
+      fontId: 0,
+      fontSize: 16,
+      fontWeight: 400,
+      fontStyle: 'normal',
+      lineHeightUnit: 'auto',
+    });
+  });
+
+  it('gives a blank line BETWEEN two paragraphs the same treatment', () => {
+    // The second real defect the seeding fix removed: `"A\n\nB"` measured two
+    // full lines plus a 17px stub.
+    const flat = flattenTextDoc(
+      { ...CONTAINER, doc: makeFragmentFromParagraphs(['A', '', 'B']) },
+      interner(),
+    );
+
+    expect(flat.paragraphs.map((p) => p.spans.map((s) => s.text))).toEqual([
+      ['A'],
+      [''],
+      ['B'],
+    ]);
+  });
+
+  it('takes the caret’s style when one is supplied, and the engine defaults otherwise', () => {
+    const styled = flattenTextDoc(
+      { ...CONTAINER, doc: makeFragmentFromPlainText('') },
+      interner(),
+      {
+        fontFamily: 'Lobster',
+        fontWeight: 700,
+        italic: true,
+        fontSize: 30,
+        lineHeight: { unit: 'px', value: 24 },
+      },
+    );
+
+    expect(styled.paragraphs[0]!.spans[0]).toMatchObject({
+      text: '',
+      fontSize: 30,
+      fontWeight: 700,
+      fontStyle: 'italic',
+      lineHeight: 24,
+      lineHeightUnit: 'px',
+    });
+  });
+
+  it('leaves a paragraph that HAS text exactly as it was', () => {
+    // The synthesis must be invisible to every document that already carries a
+    // run — this is shared paint code.
+    const flat = flattenTextDoc(
+      { ...CONTAINER, doc: makeFragmentFromPlainText('Hello') },
+      interner(),
+      {
+        fontFamily: 'Lobster',
+        fontWeight: 700,
+        italic: true,
+        fontSize: 30,
+        lineHeight: { unit: 'px', value: 24 },
+      },
+    );
+
+    expect(flat.paragraphs[0]!.spans).toHaveLength(1);
+    expect(flat.paragraphs[0]!.spans[0]).toMatchObject({
+      text: 'Hello',
+      fontSize: 16,
+      fontWeight: 400,
+      fontStyle: 'normal',
+    });
+  });
+
+  it('keeps the synthesized run at the empty paragraph’s own PM position', () => {
+    const flat = flattenTextDoc(
+      { ...CONTAINER, doc: makeFragmentFromParagraphs(['A', '', 'B']) },
+      interner(),
+    );
+
+    // PM positions: <p>1 A 2</p> <p>4 5</p> <p>6 B 7</p> — the blank
+    // paragraph's content sits at 4, where a caret in it would be.
+    expect(flat.paragraphs.map((p) => p.spans[0]!.pmStart)).toEqual([1, 4, 6]);
+  });
+});

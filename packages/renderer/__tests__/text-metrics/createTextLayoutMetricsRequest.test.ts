@@ -92,26 +92,49 @@ describe("createTextLayoutMetricsRequest", () => {
     expect(request.revision).toBe(42);
   });
 
-  it("carries the active empty-document style when supplied", () => {
+  it("carries the caret's typing style INSIDE the document, not beside it", () => {
+    // The style of an empty paragraph reaches the provider as the style of the
+    // synthesized zero-length run. There is deliberately no request field for
+    // it: paint reads the same flattening, and a style that arrived by a route
+    // paint cannot take is a style the two would disagree about.
+    const style = {
+      fontFamily: "Lobster",
+      fontWeight: 700,
+      italic: true,
+      fontSize: 24,
+      lineHeight: { unit: "px", value: 30 } as const,
+    };
     const request = createTextLayoutMetricsRequest(
       baseInput({
         text: { ...BASE_TEXT, doc: makeFragmentFromPlainText("") },
-        emptyDocumentStyle: {
-          fontSize: 24,
-          lineHeight: { unit: "px", value: 30 },
-        },
+        emptyParagraphStyle: style,
       }),
     );
 
-    expect(request.emptyDocumentStyle).toEqual({
-      fontSize: 24,
-      lineHeight: { unit: "px", value: 30 },
-    });
-  });
-
-  it("omits the empty-document style entirely when none is supplied", () => {
-    const request = createTextLayoutMetricsRequest(baseInput());
     expect(request).not.toHaveProperty("emptyDocumentStyle");
+    expect(request).not.toHaveProperty("emptyParagraphStyle");
+
+    const plain = createTextLayoutMetricsRequest(
+      baseInput({ text: { ...BASE_TEXT, doc: makeFragmentFromPlainText("") } }),
+    );
+    // Same empty document, different typing style ⇒ different bytes.
+    expect([...request.document]).not.toEqual([...plain.document]);
+
+    const flat = flattenTextDoc(
+      { ...BASE_TEXT, doc: makeFragmentFromPlainText("") },
+      createInterner(),
+      style,
+    );
+    expect(flat.paragraphs[0]!.spans).toEqual([
+      expect.objectContaining({
+        text: "",
+        fontSize: 24,
+        fontWeight: 700,
+        fontStyle: "italic",
+        lineHeight: 30,
+        lineHeightUnit: "px",
+      }),
+    ]);
   });
 
   it("returns a plain Uint8Array document with no extra measured fields on the request", () => {

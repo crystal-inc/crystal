@@ -1074,6 +1074,11 @@ function createSceneRasterizerLifecycle(
 ): SceneRasterizerV1 {
   const createSession = hostFactory.createSession.bind(hostFactory);
   const now = hooks?.now ?? (() => performance.now());
+  // Built once, ahead of any session, so it cannot be given this rasterizer's
+  // own core as its text authority — see `prepareCandidateRenderGeometry` for
+  // what that means for text sizing here. Scoping a provider per session would
+  // mean building the projection per session, which is a change to this
+  // lifecycle rather than to the stage.
   const projection =
     hooks?.projection ??
     new SceneGeometryProjection({

@@ -38,6 +38,30 @@ interface ResolvedMarks {
   span: Omit<FlatTextSpan, 'fontId' | 'pmStart' | 'text'>;
 }
 
+/**
+ * The typing style a paragraph with NO runs is measured and painted at.
+ *
+ * An empty ProseMirror paragraph carries no run marks — PM keeps the pending
+ * style in the editor's `storedMarks`, not in the document — so the only style
+ * this function could otherwise resolve for it is the engine defaults. That is
+ * the right answer for every paragraph except the one the caret is sitting in:
+ * a node created by clicking with a 30px typing size must size to a 30px line
+ * on its FIRST frame, before any character exists to carry the mark.
+ *
+ * Optional, and supplied only by a caller that actually knows the caret's
+ * style (Scene Geometry, for the one locally edited node). Everything else
+ * omits it and gets the engine defaults, which is what a blank line between
+ * two paragraphs should be measured at.
+ */
+export interface FlatTextEmptyParagraphStyle {
+  readonly fontFamily: string;
+  readonly fontWeight: number;
+  readonly italic: boolean;
+  readonly fontSize: number;
+  /** Tagged `LineHeightValue` — `{ unit: 'auto' | 'px' | 'percent', value? }`. */
+  readonly lineHeight: unknown;
+}
+
 /** Map a list ancestor's bullet style to the wire `listStyle` enum value. */
 function listStyleOf(listItem: PmNode | undefined, list: PmNode | undefined): FlatTextParagraph['listStyle'] {
   if (list === undefined) return 'none';
@@ -170,6 +194,49 @@ function resolveMarks(marks: PmNode['marks']): ResolvedMarks {
 }
 
 /**
+ * The zero-length run a paragraph with no text gets, so it is measured and
+ * painted as the line box its style implies rather than collapsing.
+ *
+ * SkParagraph sizes a paragraph containing no text from the `ParagraphStyle`
+ * DEFAULT style, and render-core seeds that default from the paragraph's FIRST
+ * span (`build_paragraph`, `empty_paragraph_first_line` reads `spans.first()`).
+ * A paragraph that reaches the wire with `spans: []` therefore has nothing to
+ * seed the default from and collapses to an unstyled 17px line — in geometry
+ * AND in paint, since both read this one function. Emitting one empty-text span
+ * at index 0 is what makes a click-created node sizeable on its first frame and
+ * what gives a blank line between two paragraphs its real height.
+ *
+ * It is a real run record with an empty text slice: nothing about the wire
+ * changes, and `pmStart` still points at the (empty) inline position, so a
+ * read-back mapping a PM position to a span lands where it should.
+ */
+function emptyParagraphSpan(
+  style: FlatTextEmptyParagraphStyle | undefined,
+  pmStart: number,
+  internFont: (family: string, weight: number, italic: boolean) => number,
+): FlatTextSpan {
+  const resolved = resolveMarks(undefined);
+  const family = style?.fontFamily ?? resolved.family;
+  const weight = style?.fontWeight ?? resolved.weight;
+  const italic = style?.italic ?? resolved.italic;
+  const lineHeight =
+    style === undefined
+      ? { value: resolved.span.lineHeight, unit: resolved.span.lineHeightUnit }
+      : resolveLineHeight(style.lineHeight);
+  return {
+    ...resolved.span,
+    fontSize: style?.fontSize ?? resolved.span.fontSize,
+    fontWeight: weight,
+    fontStyle: italic ? 'italic' : 'normal',
+    lineHeight: lineHeight.value,
+    lineHeightUnit: lineHeight.unit,
+    fontId: internFont(family, weight, italic),
+    pmStart,
+    text: '',
+  };
+}
+
+/**
  * Flatten a text node's container config + PM doc into a {@link FlatTextDoc}.
  * `internFont(family, weight, italic) → fontId` maps each run's font tuple to
  * the compact u32 the wire + `register_font` (A.4) key on.
@@ -178,10 +245,14 @@ function resolveMarks(marks: PmNode['marks']): ResolvedMarks {
  * `collectParagraphs`): position 0 is inside the doc node before its first
  * child; every non-doc block contributes +1 open / +1 close; text contributes
  * `text.length`. Each span's `pmStart` is the cursor at its first character.
+ *
+ * A paragraph with no text runs gets one synthesized zero-length run — see
+ * {@link emptyParagraphSpan} and {@link FlatTextEmptyParagraphStyle}.
  */
 export function flattenTextDoc(
   config: Pick<TextComponent, 'autoResize' | 'verticalAlign' | 'textTruncation' | 'maxLines' | 'doc'>,
   internFont: (family: string, weight: number, italic: boolean) => number,
+  emptyParagraphStyle?: FlatTextEmptyParagraphStyle,
 ): FlatTextDoc {
   const root = textFragmentToPmJson(config.doc as Y.XmlFragment) as unknown as PmNode;
   const paragraphs: FlatTextParagraph[] = [];
@@ -197,6 +268,7 @@ export function flattenTextDoc(
     if (node.type === 'paragraph') {
       const attrs = node.attrs ?? {};
       const spans: FlatTextSpan[] = [];
+      const paragraphContentStart = pmCursor;
       for (const inline of node.content ?? []) {
         if (inline.type === 'text') {
           const text = inline.text ?? '';
@@ -211,6 +283,15 @@ export function flattenTextDoc(
         } else {
           pmCursor += 1; // opaque inline leaf
         }
+      }
+      if (spans.length === 0) {
+        spans.push(
+          emptyParagraphSpan(
+            emptyParagraphStyle,
+            paragraphContentStart,
+            internFont,
+          ),
+        );
       }
       const align = attrs.textAlign;
       paragraphs.push({

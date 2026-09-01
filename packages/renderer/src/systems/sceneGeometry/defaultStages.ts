@@ -2,7 +2,7 @@ import {
   getAutoLayoutConfig,
   getParentingConfig,
   hasComponent,
-  type TextComponent,
+  type TextCreationProperties,
   type TransformComponent,
 } from '@repo/engine/nodes';
 import {
@@ -14,9 +14,13 @@ import {
   type LayoutChildInput,
 } from '@repo/engine/layout';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
-import { layoutTextDoc } from '../../shapes/text/layout';
-import { logicalToPhysical } from '../../shapes/text/logicalToPhysical';
-import type { LayoutResult, LineHeightValue } from '../../shapes/text/types';
+import { getActiveTextLayoutMetricsProvider } from '../../text-metrics/activeTextLayoutMetricsProvider';
+import { TextLayoutMetricsError } from '../../text-metrics/types';
+import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
+import {
+  measureTextIntrinsic,
+  textBoxFromMetrics,
+} from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
   geometryDepth,
@@ -41,58 +45,54 @@ function setDesiredTransform(
   plan.set(id, { ...plan.get(id), transform });
 }
 
-function physicalTextSize(
-  text: TextComponent,
-  transform: TransformComponent,
-  emptyDocumentStyle?: {
-    readonly fontSize: number;
-    readonly lineHeight: LineHeightValue;
-  },
-  environment?: GeometryProjectionEnvironment,
-): { width: number; height: number; singleLineHeight: number } {
-  const layout = layoutTextDoc(text.doc, {
-    boxWidth: transform.width,
-    boxHeight: transform.height,
-    autoResize: text.autoResize,
-    verticalAlign: text.verticalAlign,
-    textTruncation: text.textTruncation,
-    maxLines: text.maxLines,
-    emptyDocumentStyle,
-  }, environment);
-  const toPhysical = (
-    inlineSize: number,
-    blockSize: number,
-    writingMode: LayoutResult['writingMode'],
-  ) => {
-    const rect = logicalToPhysical({
-      inlineStart: 0,
-      blockStart: 0,
-      inlineSize,
-      blockSize,
-      writingMode,
-      containerInlineSize: inlineSize,
-    });
-    return { width: rect.width, height: rect.height };
-  };
-  const both = toPhysical(
-    layout.inlineSize,
-    layout.blockSize,
-    layout.writingMode,
-  );
-  const firstLine = layout.lines[0]?.blockSize ?? layout.blockSize;
-  const single = toPhysical(layout.inlineSize, firstLine, layout.writingMode);
+/**
+ * The caret's typing style for the ONE locally edited node, in the shape
+ * `flattenTextDoc` synthesizes an empty paragraph's run from.
+ *
+ * Italic is absent from `TextCreationProperties` — the product's creation
+ * memory carries family, weight, size, line height and tracking — so the
+ * synthesized run is upright. The first typed character materializes the real
+ * marks and this stops being consulted.
+ */
+function caretParagraphStyle(
+  properties: TextCreationProperties,
+): FlatTextEmptyParagraphStyle {
   return {
-    width: both.width,
-    height: both.height,
-    singleLineHeight: single.height,
+    fontFamily: properties.fontFamily,
+    fontWeight: properties.fontWeight,
+    italic: false,
+    fontSize: properties.fontSize,
+    lineHeight: properties.lineHeight,
   };
 }
 
+/**
+ * Size every non-fixed text node from the canonical measurement — the same
+ * SkParagraph layout that paints the glyphs — in the frame the change lands.
+ *
+ * The stage owns the resize-mode policy and nothing else; the measurement and
+ * its gating live in `textIntrinsicSize.ts`. Three properties are load-bearing:
+ *
+ * - **The box it measures against is the box it reads**, i.e. the EFFECTIVE
+ *   one. `read` is the projection's patched view over the graph (and, in a
+ *   live-edit projection, over the LocalScene overlay), so a gesture in flight
+ *   supplies the live width and the paragraph wraps to the width the user is
+ *   dragging — the same box render-core's `effective_layout_box` gives paint.
+ *   Reading `baseRead` here would re-wrap to the committed width and text
+ *   would reflow differently during a drag than after it.
+ * - **No provider means no patch.** Never an estimated box and never a stale
+ *   one: the node keeps whatever box it already had until an authority exists.
+ * - **No rounding.** The measurement is canonical; `129.25` reaches the
+ *   transform as `129.25`.
+ */
 const textIntrinsicStage: GeometryStage = {
   name: 'text-intrinsic',
   project(context) {
     const { read, affectedIds, activeTextCreationProperties, environment } = context;
     const plan = new Map<string, NodeComponentOverride>();
+    const provider =
+      environment?.textLayoutMetrics ?? getActiveTextLayoutMetricsProvider();
+    if (!provider) return plan;
     for (const id of orderedGeometryIds(
       read,
       affectedIds,
@@ -111,41 +111,30 @@ const textIntrinsicStage: GeometryStage = {
         activeTextCreationProperties?.nodeId === id
           ? activeTextCreationProperties.value
           : undefined;
-      const measured = physicalTextSize(
-        node.components.text,
+      let metrics;
+      try {
+        ({ metrics } = measureTextIntrinsic(
+          provider,
+          id,
+          node.components.text,
+          transform,
+          activeProperties ? caretParagraphStyle(activeProperties) : undefined,
+        ));
+      } catch (error) {
+        // "The provider could not answer" is the ONE failure this stage
+        // absorbs, and it absorbs it exactly the way it absorbs having no
+        // provider at all: leave the box alone this frame. Anything else — a
+        // measurement of the WRONG state above all — escapes, because a box
+        // written from it would be wrong in a way nothing downstream could
+        // attribute, and a thrown frame is cheaper to find than that.
+        if (error instanceof TextLayoutMetricsError) continue;
+        throw error;
+      }
+      const { width, height } = textBoxFromMetrics(
+        node.components.text.autoResize,
+        metrics,
         transform,
-        activeProperties
-          ? {
-              fontSize: activeProperties.fontSize,
-              lineHeight: activeProperties.lineHeight,
-            }
-          : undefined,
-        environment,
       );
-      let width = transform.width;
-      let height = transform.height;
-      if (node.components.text.autoResize === 'auto-both') {
-        width = measured.width;
-        height = measured.height;
-      } else if (node.components.text.autoResize === 'auto-height') {
-        height = measured.height;
-      } else {
-        width = measured.width;
-        height = measured.singleLineHeight;
-      }
-      const ownsIntrinsicWidth =
-        node.components.text.autoResize === 'auto-both' ||
-        node.components.text.autoResize === 'auto-width';
-      if (ownsIntrinsicWidth) {
-        // The measured advance is a lower bound. Ceil fractional widths so
-        // the content-driven box can never end up narrower than its glyphs.
-        width = Math.ceil(width);
-      } else {
-        width = Math.round(width);
-      }
-      // Every non-fixed text mode owns its measured height. Ceil it for the
-      // same reason: the integer box must contain the complete line block.
-      height = Math.ceil(height);
       if (width !== transform.width || height !== transform.height) {
         setDesiredTransform(plan, id, { ...transform, width, height });
       }

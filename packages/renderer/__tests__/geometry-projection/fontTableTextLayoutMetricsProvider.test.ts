@@ -7,7 +7,11 @@ import {
   type MeasurableFontFace,
 } from '../../src/geometry-projection/fontTableMeasure';
 import { createTextLayoutMetricsRequest } from '../../src/text-metrics/createTextLayoutMetricsRequest';
-import { makeFragmentFromPlainText, makeFragmentFromSpec } from '../shapes/text/_fixtures';
+import {
+  makeFragmentFromParagraphs,
+  makeFragmentFromPlainText,
+  makeFragmentFromSpec,
+} from '../shapes/text/_fixtures';
 
 // The renderer's vitest environment is jsdom, where `import.meta.url` is an http URL rather than a
 // file one, so the font is resolved from the package root (vitest's cwd) instead — same fixture
@@ -77,7 +81,7 @@ describe('createFontTableTextLayoutMetricsProvider', () => {
     expect(long.logicalSize.width).toBeGreaterThan(short.logicalSize.width);
   });
 
-  it('uses the empty-document style for an empty document', () => {
+  it('sizes an empty document from the caret style carried by its synthesized run', () => {
     const provider = createFontTableTextLayoutMetricsProvider(faces());
     const request = createTextLayoutMetricsRequest({
       nodeId: 'n2',
@@ -85,7 +89,13 @@ describe('createFontTableTextLayoutMetricsProvider', () => {
       text: { ...BASE_TEXT, doc: makeFragmentFromPlainText('') },
       boxWidth: 1000,
       boxHeight: 1000,
-      emptyDocumentStyle: { fontSize: 20, lineHeight: { unit: 'px', value: 30 } },
+      emptyParagraphStyle: {
+        fontFamily: 'Inter',
+        fontWeight: 400,
+        italic: false,
+        fontSize: 20,
+        lineHeight: { unit: 'px', value: 30 },
+      },
       internFont: provider.internFont,
     });
 
@@ -96,7 +106,9 @@ describe('createFontTableTextLayoutMetricsProvider', () => {
     expect(metrics.inkBounds).toBeNull();
   });
 
-  it('returns a fully empty result for an empty document with no empty-document style', () => {
+  it('sizes an empty document with no caret style from the engine defaults', () => {
+    // Never a collapsed 0-height box: the synthesized run always carries a
+    // style, so the paragraph is the line box that style implies.
     const provider = createFontTableTextLayoutMetricsProvider(faces());
     const request = createTextLayoutMetricsRequest({
       nodeId: 'n3',
@@ -107,12 +119,33 @@ describe('createFontTableTextLayoutMetricsProvider', () => {
       internFont: provider.internFont,
     });
 
-    expect(provider.measureText(request)).toEqual({
-      revision: 1,
-      logicalSize: { width: 0, height: 0 },
-      firstLine: null,
-      inkBounds: null,
-    });
+    const metrics = provider.measureText(request);
+    expect(metrics.logicalSize.width).toBe(0);
+    // Default 16px at the auto multiplier.
+    expect(metrics.logicalSize.height).toBeCloseTo(19.2, 5);
+    expect(metrics.firstLine?.blockSize).toBeCloseTo(19.2, 5);
+    expect(metrics.inkBounds).toBeNull();
+  });
+
+  it('gives a blank line between two paragraphs its own full height', () => {
+    // The collapse R16 exists to remove: a paragraph reaching the wire with no
+    // run at all is sized from an unstyled default rather than from its style.
+    const provider = createFontTableTextLayoutMetricsProvider(faces());
+    const measure = (lines: string[]) =>
+      provider.measureText(
+        createTextLayoutMetricsRequest({
+          nodeId: 'n5',
+          revision: 1,
+          text: { ...BASE_TEXT, doc: makeFragmentFromParagraphs(lines) },
+          boxWidth: 1000,
+          boxHeight: 1000,
+          internFont: provider.internFont,
+        }),
+      );
+
+    const twoLines = measure(['A', 'B']).logicalSize.height;
+    const withBlank = measure(['A', '', 'B']).logicalSize.height;
+    expect(withBlank).toBeCloseTo((twoLines / 2) * 3, 5);
   });
 
   it('throws when a request references a font id this provider never interned', () => {

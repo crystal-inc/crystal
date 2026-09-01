@@ -111,6 +111,34 @@ const ambientPerturbations: readonly {
   },
 ];
 
+/**
+ * A deterministic stand-in for the canonical text authority. Every text node
+ * measures 26 × 10 with a 10px first line — the numbers matter only in that
+ * they are FIXED, so a projection's output depends on the explicit environment
+ * and on nothing ambient.
+ */
+function stubTextLayoutMetrics(
+  onMeasure?: () => void,
+): GeometryProjectionEnvironment["textLayoutMetrics"] {
+  const ids = new Map<string, number>();
+  return {
+    internFont: (family, weight, italic) => {
+      const key = `${family}:${weight}:${italic}`;
+      if (!ids.has(key)) ids.set(key, ids.size);
+      return ids.get(key)!;
+    },
+    measureText: (request) => {
+      onMeasure?.();
+      return {
+        revision: request.revision,
+        logicalSize: { width: 26, height: 10 },
+        firstLine: { blockSize: 10, baselineFromTop: 8 },
+        inkBounds: null,
+      };
+    },
+  };
+}
+
 function makeEnvironment(
   overrides: Partial<GeometryProjectionEnvironment> = {},
 ): GeometryProjectionEnvironment {
@@ -124,14 +152,7 @@ function makeEnvironment(
     resolveAutoLayoutBaseline: () => undefined,
     compareCodeUnits,
     createStages: createDefaultGeometryStages,
-    textLayoutMetrics: {
-      internFont: () => {
-        throw new Error("textLayoutMetrics is not used by these stages");
-      },
-      measureText: () => {
-        throw new Error("textLayoutMetrics is not used by these stages");
-      },
-    },
+    textLayoutMetrics: stubTextLayoutMetrics(),
     ...overrides,
   });
 }
@@ -216,6 +237,7 @@ describe("projectSceneGeometry", () => {
         calls.push(`segment:${text}`);
         return text.length === 0 ? [] : [0];
       },
+      textLayoutMetrics: stubTextLayoutMetrics(() => calls.push("metrics")),
       resolveAutoLayoutBaseline: (node) => {
         calls.push(`baseline:${node.id}`);
         return node.id === first.id ? 3 : 9;
@@ -238,10 +260,13 @@ describe("projectSceneGeometry", () => {
 
     expect(result.diagnostics).toEqual([]);
     expect(calls).toContain("stages");
-    expect(calls).toContain("coverage");
+    // Text intrinsic sizing goes through the environment's own metrics
+    // authority — not through `createMeasureContext` / coverage fallback /
+    // grapheme segmentation, which the default stages no longer reach (they
+    // remain the environment's contract for `resolveTextFirstLineBaseline`).
+    expect(calls).toContain("metrics");
     expect(calls).toContain("baseline:z-text");
     expect(calls).toContain("baseline:a-text");
-    expect(calls.some((call) => call.startsWith("segment:AB"))).toBe(true);
     expect(calls.some((call) => call.startsWith("compare:"))).toBe(true);
     expect(result.patches.map((patch) => patch.nodeId)).toEqual([
       "z-text",

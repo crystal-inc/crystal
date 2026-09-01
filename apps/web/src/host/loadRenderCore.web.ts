@@ -17,6 +17,7 @@ import {
   type FrameMetricsSnapshot,
 } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
+import { createRenderCoreTextLayoutMetricsTransport } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
 import {
   createGpuTimingChannel,
   readGpuTimingOptIn,
@@ -166,6 +167,18 @@ export interface RenderCoreModule {
   _text_layout_snapshot_len: (id: number) => number;
   _text_extents: (id: number) => number;
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
+  // Canonical text SIZING (CRY-165). Unlike the read-backs above, this takes the
+  // payload rather than a node id, so it answers for scene state that has not
+  // been rendered — which is the whole point. Returns a byte pointer to a static
+  // `_text_layout_metrics_len`-byte record, or 0 when the payload was rejected.
+  _text_layout_metrics: (
+    ptr: number,
+    len: number,
+    boxW: number,
+    boxH: number,
+    revision: number,
+  ) => number;
+  _text_layout_metrics_len: () => number;
   // Addressed, resumable raster-export channel.
   _export_node: (
     id: number,
@@ -395,6 +408,19 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * the live heap; `null` on a cache miss (len 0 / zero pointer).
    */
   layoutSnapshot: (nodeId: number) => Uint8Array | null;
+  /**
+   * CANONICAL TEXT SIZING (CRY-165) — measure an encoded TEXT delta section
+   * against a box, in this call, with nothing rendered. The payload travels IN,
+   * so unlike `textExtents` / `layoutSnapshot` it can answer for scene state the
+   * renderer has never painted, which is what lets a text box be correct on the
+   * frame the edit lands rather than the one after it.
+   */
+  textLayoutMetrics: (
+    document: Uint8Array,
+    boxWidth: number,
+    boxHeight: number,
+    revision: number,
+  ) => Uint8Array | null;
   /**
    * FULL-FRAME READ-BACK (9c.1 shadow-SSIM harness). Read the ENTIRE painted
    * surface — a `width × height` device-pixel rect at top-left (0, 0) — off the
@@ -854,6 +880,10 @@ export async function loadRenderCore(
       // overwritten by the next snapshot call.
       return module.HEAPU8.slice(ptr, ptr + len);
     },
+    // Canonical text sizing. The heap dance and the `_len`-after-call ORDER
+    // CONTRACT are the module's, so the shared channel owns both: this host
+    // only names which module they run against.
+    textLayoutMetrics: createRenderCoreTextLayoutMetricsTransport(module),
     sampleFrame: (width: number, height: number) => {
       if (width <= 0 || height <= 0) return null;
       const ptr = module._sample_pixels(0, 0, width, height);

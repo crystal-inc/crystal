@@ -10,7 +10,6 @@ import {
   TEXT_SPAN_RECORD_SIZE,
 } from '../render-core/generated/deltaLayoutV2';
 import { APPROXIMATE_BASELINE_RATIO, AUTO_LINE_HEIGHT_MULTIPLIER } from '../shapes/text/measure';
-import type { LineHeightValue } from '../shapes/text/types';
 import type {
   TextLayoutMetrics,
   TextLayoutMetricsProvider,
@@ -369,12 +368,6 @@ function resolveLineHeightPx(
   return fontSize * AUTO_LINE_HEIGHT_MULTIPLIER;
 }
 
-function resolveTaggedLineHeightPx(fontSize: number, value: LineHeightValue): number {
-  if (value.unit === 'px') return value.value;
-  if (value.unit === 'percent') return (value.value / 100) * fontSize;
-  return fontSize * AUTO_LINE_HEIGHT_MULTIPLIER;
-}
-
 /**
  * A ready-made, HarfBuzz-backed {@link TextLayoutMetricsProvider} built on this module's font-table
  * shaping — so an explicit `GeometryProjectionEnvironment` can supply its required
@@ -456,38 +449,31 @@ export function createFontTableTextLayoutMetricsProvider(
         resolveLineHeightPx(span.fontSize, span.lineHeight, span.lineHeightUnit),
       );
     }
+    if (!sawText) {
+      // A paragraph with no text is still a LINE, and its height is the one its
+      // style implies. Mirrors render-core's `build_paragraph`, which seeds the
+      // `ParagraphStyle` default from the paragraph's FIRST span for exactly
+      // this case — `flattenTextDoc` synthesizes that span, so there always is
+      // one, and a blank line between two paragraphs keeps its real height.
+      const first = paragraph.spans[0];
+      if (first) {
+        blockSize = resolveLineHeightPx(
+          first.fontSize,
+          first.lineHeight,
+          first.lineHeightUnit,
+        );
+      }
+    }
     return { width, blockSize };
   }
 
   return {
     internFont,
     measureText(request: TextLayoutMetricsRequest): TextLayoutMetrics {
+      // No empty-document special case: an empty paragraph arrives carrying the
+      // zero-length run `flattenTextDoc` synthesizes, so `measureParagraph`
+      // sizes it from that run's own style like every other line.
       const paragraphs = decodeFlatTextDocument(request.document);
-      const hasText = paragraphs.some((paragraph) =>
-        paragraph.spans.some((span) => span.text.length > 0),
-      );
-
-      if (!hasText) {
-        if (!request.emptyDocumentStyle) {
-          return {
-            revision: request.revision,
-            logicalSize: { width: 0, height: 0 },
-            firstLine: null,
-            inkBounds: null,
-          };
-        }
-        const blockSize = resolveTaggedLineHeightPx(
-          request.emptyDocumentStyle.fontSize,
-          request.emptyDocumentStyle.lineHeight,
-        );
-        return {
-          revision: request.revision,
-          logicalSize: { width: 0, height: blockSize },
-          firstLine: { blockSize, baselineFromTop: blockSize * APPROXIMATE_BASELINE_RATIO },
-          inkBounds: null,
-        };
-      }
-
       let width = 0;
       let height = 0;
       let firstBlockSize: number | null = null;
@@ -496,7 +482,7 @@ export function createFontTableTextLayoutMetricsProvider(
         width = Math.max(width, measured.width);
         if (index > 0) height += paragraph.paragraphSpacing;
         height += measured.blockSize;
-        if (firstBlockSize === null && paragraph.spans.some((span) => span.text.length > 0)) {
+        if (firstBlockSize === null && measured.blockSize > 0) {
           firstBlockSize = measured.blockSize;
         }
       });
