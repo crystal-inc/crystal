@@ -4,6 +4,7 @@ import {
   createTauriRenderCoreHost,
   type TauriInvoke,
 } from '../../src/host/tauriRenderCoreHost';
+import { inertTextMeasurement } from './_inertTextMeasurement';
 import type { NativeFrameMetricsSnapshot } from '../../src/host/render-core/NativeReadCache';
 import {
   NATIVE_PRESENT_METRICS_BYTES,
@@ -14,7 +15,11 @@ import {
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 function make(invoke: TauriInvoke, onHostDead?: (reason: string) => void) {
-  return createTauriRenderCoreHost({ invoke, onHostDead });
+  return createTauriRenderCoreHost({
+    invoke,
+    onHostDead,
+    textMeasurement: inertTextMeasurement(),
+  });
 }
 
 function makeWithReadiness(
@@ -22,7 +27,12 @@ function makeWithReadiness(
   onReady: () => void,
   onHostDead?: (reason: string) => void,
 ) {
-  return createTauriRenderCoreHost({ invoke, onHostDead, onReady });
+  return createTauriRenderCoreHost({
+    invoke,
+    onHostDead,
+    onReady,
+    textMeasurement: inertTextMeasurement(),
+  });
 }
 
 // ── frame-commit decoding ───────────────────────────────────────────────────

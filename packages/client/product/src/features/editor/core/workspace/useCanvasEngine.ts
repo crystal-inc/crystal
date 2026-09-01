@@ -337,6 +337,14 @@ export function useCanvasEngine(
      * If the Tauri host can't be constructed (IPC absent), its init throws, or the
      * host dies mid-session (`onHostDead`), we surface the typed fatal state —
      * there is no fallback rung to descend to.
+     *
+     * The engine is started only after `host.whenReady`, which is the same shape
+     * the WASM path has always had (nothing is projected until `loadRenderCore`
+     * resolves) and for the same reason: the native host also holds an
+     * in-webview render-core, for text MEASUREMENT, and Scene Geometry writes no
+     * text box at all while there is no measurement authority. A node created in
+     * that window would keep the size it was seeded with — `0 × 0` for a
+     * click-created text node — because nothing would mark it dirty again.
      */
     function mountNative(): void {
       if (cancelled) return;
@@ -353,8 +361,9 @@ export function useCanvasEngine(
       container!.appendChild(canvas);
       glCanvas = canvas;
 
+      let host;
       try {
-        const host = renderer.createHost({
+        host = renderer.createHost({
           // Native IPC is asynchronous. Do not publish a ready renderer until
           // Rust has acknowledged the first complete scene delta.
           onReady: markReady,
@@ -362,7 +371,26 @@ export function useCanvasEngine(
           // lower rung. Surfaces the typed fatal state.
           onHostDead: (reason) => fatal(`native render host died (${reason})`),
         });
-        nativeHost = host;
+      } catch (err) {
+        fatal('native render host init threw', err);
+        return;
+      }
+      nativeHost = host;
+      // Constructed above so its own preparation is already in flight; started
+      // below only once that preparation has landed.
+      void Promise.resolve(host.whenReady).then(
+        () => startNativeEngine(host, canvas),
+        (err) => fatal('native render host failed to prepare', err),
+      );
+    }
+
+    /** Build and start the engine over an already-prepared native host. */
+    function startNativeEngine(
+      host: NativeRenderCoreHost,
+      canvas: HTMLCanvasElement,
+    ): void {
+      if (cancelled || host !== nativeHost) return;
+      try {
         const renderEngine = createRenderCoreEngine(host, canvas);
         engine = renderEngine;
         // Initialization is synchronous; it pushes fonts/background/text-layout

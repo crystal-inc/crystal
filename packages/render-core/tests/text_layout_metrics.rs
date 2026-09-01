@@ -20,7 +20,7 @@
 
 use render_core::render::text::{
     measure_text_layout, measure_text_layout_payload, paint_text, InkBounds, TextLayoutMetrics,
-    TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
+    TextMeasurementStore, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
 };
 use render_core::render::text::{layout_text, layout_width};
 use render_core::scene::paint_data::{
@@ -398,6 +398,72 @@ fn parity_font_store() -> FontStore {
     store
 }
 
+/// The MEASUREMENT-ONLY store the native shell's in-webview wasm instance runs,
+/// seeded through its own registration entrypoint with the same face the other
+/// two sides get. Deliberately built by CALLING `register_font` rather than by
+/// composing a `FontStore` by hand: the alias that registration derives is the
+/// join between the font channel and a text span's numeric `font_id`, so a test
+/// that spelled the alias itself would prove the layout matches while leaving
+/// the one thing that can actually diverge unmeasured.
+fn parity_measurement_store() -> TextMeasurementStore {
+    let mut store = TextMeasurementStore::new();
+    assert!(
+        store.register_font(1, 1, LOBSTER, 400, 0, 0),
+        "the measurement store decodes a face pushed over the registration channel",
+    );
+    store
+}
+
+/// The measurement-only path is the SHARED path.
+///
+/// It matters more here than the phrase usually does. On native this store is
+/// the only thing that sizes a text node — the painting core is behind an async
+/// IPC boundary and cannot answer inside the frame that needs the answer — so
+/// "same Rust, same font bytes" is a claim about two DIFFERENT compiled
+/// instances of render-core agreeing, and it is only worth anything tested.
+#[test]
+fn the_measurement_only_store_matches_the_shared_entrypoint() {
+    for (label, document) in parity_payloads() {
+        let expected = measure_text_layout_payload(&parity_font_store(), &document, 0.0, f32::MAX, 7)
+            .unwrap_or_else(|| panic!("{label}: the shared entrypoint measures"));
+        let actual = parity_measurement_store()
+            .measure(&document, 0.0, f32::MAX, 7)
+            .unwrap_or_else(|| panic!("{label}: the measurement store measures"));
+        assert_eq!(
+            actual, expected,
+            "{label}: a surfaceless measurement must equal the painting core's, byte for byte",
+        );
+    }
+
+    // …and a payload it cannot read is "no measurement", never a zero record.
+    assert!(
+        parity_measurement_store()
+            .measure(&[0u8; 3], 0.0, f32::MAX, 1)
+            .is_none(),
+        "a truncated payload has no measurement",
+    );
+}
+
+/// A face that never arrived measures against the SAME fallback on both sides.
+///
+/// This is the failure the structural font fan-out exists to prevent, stated as
+/// a measurement: a store that had been built without the bundled faces would
+/// still answer finitely and plausibly here, and differ from the painting core
+/// by exactly the amount Inter differs from whatever it found instead.
+#[test]
+fn an_unregistered_family_falls_back_identically_in_the_measurement_store() {
+    let document = text_section_bytes(REFERENCE, 99, 0.0);
+    let expected = measure_text_layout_payload(&FontStore::with_bundled(), &document, 0.0, f32::MAX, 4)
+        .expect("the shared entrypoint measures");
+    assert_eq!(
+        TextMeasurementStore::new()
+            .measure(&document, 0.0, f32::MAX, 4)
+            .expect("the measurement store measures"),
+        expected,
+        "an unresolved family must fall back to the same bundled face on both sides",
+    );
+}
+
 #[test]
 fn the_shared_entrypoint_is_deterministic_for_identical_payloads_and_fonts() {
     // Both hosts call `measure_text_layout_payload`; the ONLY thing that varies
@@ -493,6 +559,62 @@ mod native_host {
                 .is_empty(),
             "a truncated payload replies with an empty buffer",
         );
+
+        host.shutdown();
+    }
+
+    /// THE Task-4 claim, end to end: the surfaceless store the native shell
+    /// measures with and the Metal render host that paints agree byte for byte.
+    ///
+    /// These are the two instances that actually run side by side on native —
+    /// one compiled to wasm inside the webview, one on the render thread — and
+    /// they are fed here the way the product feeds them: the same serialized
+    /// TEXT section, and the same font bytes pushed through each side's own
+    /// registration entrypoint with the same `(family_id, face_id, weight,
+    /// style, flags)` tuple. Nothing about the aliasing, the fallback chain or
+    /// the layout is asserted separately; the encoded record covers all three,
+    /// and a byte-for-byte equality is stronger than any tolerance a comparison
+    /// of logical fields could state.
+    #[test]
+    fn the_measurement_store_and_the_native_host_agree() {
+        let Some(host) = spawn() else {
+            eprintln!("text_layout_metrics measurement parity: no Metal device; skipping");
+            return;
+        };
+        host.register_font(1, 1, LOBSTER.to_vec(), 400, 0, 0).unwrap();
+        let measurement = parity_measurement_store();
+
+        for (label, document) in parity_payloads() {
+            let painted = host
+                .text_layout_metrics(&document, 0.0, f32::MAX, 7)
+                .expect("the host is alive");
+            let measured = measurement
+                .measure(&document, 0.0, f32::MAX, 7)
+                .unwrap_or_else(|| panic!("{label}: the measurement store measures"));
+            assert_eq!(
+                measured.to_vec(),
+                painted,
+                "{label}: the in-webview measurement instance and the Metal painting host \
+                 must return the same record",
+            );
+        }
+
+        // The same equality under a WRAPPING constraint, where the box width is
+        // an input to the layout rather than ignored: a mode that wraps is the
+        // case where two stores could still agree on an unbounded line and
+        // disagree the moment a break has to be chosen.
+        let document = text_section_bytes(REFERENCE, 1, 0.0);
+        for box_w in [120.0f32, 400.0, 900.0] {
+            assert_eq!(
+                measurement
+                    .measure(&document, box_w, f32::MAX, 11)
+                    .expect("the measurement store measures")
+                    .to_vec(),
+                host.text_layout_metrics(&document, box_w, f32::MAX, 11)
+                    .expect("the host is alive"),
+                "wrapping at box width {box_w} must break identically on both instances",
+            );
+        }
 
         host.shutdown();
     }

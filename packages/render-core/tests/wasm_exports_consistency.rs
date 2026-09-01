@@ -192,6 +192,21 @@ const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[
         "RenderCoreTextMetricsExports",
         &["_text_layout_metrics", "_text_layout_metrics_len"],
     ),
+    // The native shell's MEASUREMENT-ONLY instance. Same reason again, and one
+    // degree worse: on native these three exports are the ONLY thing that sizes
+    // a text node, because the painting core is on the far side of an async IPC
+    // boundary and cannot answer inside the frame. A rename reaching only Rust
+    // would leave native text at whatever box it already had — which for a
+    // click-created node is 0 × 0 — with `tsc` and every unit test green.
+    (
+        "../../apps/native/src",
+        "RenderCoreTextMeasurementExports",
+        &[
+            "_measure_register_font",
+            "_measure_text_layout_metrics",
+            "_measure_text_layout_metrics_len",
+        ],
+    ),
 ];
 
 /// The pinned interfaces that ADDRESS the region export. Named rather than

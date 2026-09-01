@@ -27,6 +27,7 @@ use crate::text::doc::{TextData, TextParagraph};
 
 mod layout;
 mod lists;
+mod measurement;
 mod metrics;
 mod paint;
 mod readback;
@@ -38,6 +39,7 @@ mod textcase;
 mod tests;
 
 pub use layout::{effective_layout_box, layout_text, layout_width};
+pub use measurement::TextMeasurementStore;
 pub use metrics::{
     encode_text_layout_metrics, measure_text_layout, measure_text_layout_payload,
     metrics_from_cached, FirstLineMetrics, InkBounds, TextLayoutMetrics,
