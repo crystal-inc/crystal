@@ -20,7 +20,10 @@ import {
   SceneGeometryProjection,
   SceneGeometrySystem,
 } from '../../src/systems/SceneGeometryProjection';
-import { graphGeometryRead } from '../../src/systems/sceneGeometry/readPlan';
+import {
+  graphGeometryRead,
+  writeGeometryPlan,
+} from '../../src/systems/sceneGeometry/readPlan';
 import {
   clearTextIntrinsicMetricsCache,
   measureTextIntrinsic,
@@ -157,14 +160,17 @@ function textGraph(
 }
 
 /**
- * The box the projection DECIDED on, before the scene graph's own write policy
- * quantizes it.
+ * The box the projection DECIDED on — the plan `SceneGeometryProjection`
+ * produces, before it is ever written to the graph.
  *
- * That is where the canonical float has to be intact. `SceneGraph` snaps a
- * stored transform to whole pixels for every node type but the polylines
- * (`normalizeTransformForWrite`), and that is the "existing transform/storage
- * boundary" invariant 12 exempts — the one place quantization is allowed to
- * happen, exactly once, owned by the model rather than by this stage.
+ * For an axis a mode OWNS this is already the value `textBoxFromMetrics`
+ * computed, INCLUDING its ceil: the lower-bound guarantee has to survive
+ * being read back off the plan, not just off final storage, or a test could
+ * pass by accident when the two happen to agree. `SceneGraph` separately
+ * snaps every stored transform to whole pixels for every node type but the
+ * polylines (`normalizeTransformForWrite`) — the "existing transform/storage
+ * boundary" invariant 12 exempts — but for a content-owned axis that boundary
+ * now receives an integer and has nothing left to do.
  */
 function sizeAfter(
   mode: AutoResize,
@@ -202,17 +208,19 @@ describe('text intrinsic sizing — resize-mode policy', () => {
         inkBounds: null,
       });
 
+    // CANONICAL measures 129.25 x 121.5 — every axis a mode owns is ceiled
+    // (130 x 122), never rounded to nearest or left fractional.
     expect(sizeAfter('auto-both', { ...box, provider: measured() })).toEqual({
-      width: 129.25,
-      height: 121.5,
+      width: 130,
+      height: 122,
     });
     expect(sizeAfter('auto-height', { ...box, provider: measured() })).toEqual({
       width: 300,
-      height: 121.5,
+      height: 122,
     });
     expect(sizeAfter('auto-width', { ...box, provider: measured() })).toEqual({
-      width: 129.25,
-      height: 121.5,
+      width: 130,
+      height: 122,
     });
     expect(sizeAfter('fixed', { ...box, provider: measured() })).toEqual({
       width: 300,
@@ -220,7 +228,7 @@ describe('text intrinsic sizing — resize-mode policy', () => {
     });
   });
 
-  it('never rounds: a fractional measurement reaches the transform intact', () => {
+  it('never narrows: a fractional measurement never reaches the transform below its own content', () => {
     const { width, height } = sizeAfter('auto-both', {
       width: 300,
       height: 80,
@@ -230,9 +238,27 @@ describe('text intrinsic sizing — resize-mode policy', () => {
         inkBounds: null,
       }),
     });
-    expect(width).toBe(129.25);
-    expect(Number.isInteger(width)).toBe(false);
-    expect(height).toBe(121.5);
+    // Ceiled, not rounded: 129.25 -> 130 (rounding to nearest would give 129,
+    // a box a quarter-pixel narrower than the glyphs it holds), 121.5 -> 122.
+    expect(width).toBe(130);
+    expect(width).toBeGreaterThanOrEqual(129.25);
+    expect(height).toBe(122);
+    expect(height).toBeGreaterThanOrEqual(121.5);
+  });
+
+  it('leaves an already-integral measurement untouched', () => {
+    // Ceiling a value that is already a whole pixel must not grow it further.
+    const { width, height } = sizeAfter('auto-both', {
+      width: 300,
+      height: 80,
+      provider: constantProvider({
+        logicalSize: { width: 130, height: 120 },
+        firstLine: { blockSize: 120, baselineFromTop: 96 },
+        inkBounds: null,
+      }),
+    });
+    expect(width).toBe(130);
+    expect(height).toBe(120);
   });
 
   it('keeps auto-width on ONE line even when the document has three', () => {
@@ -255,14 +281,15 @@ describe('text intrinsic sizing — resize-mode policy', () => {
     );
 
     expect(projected.patches.get(nodeId)?.transform).toMatchObject({
-      width: 129.25,
-      height: 121.5,
+      width: 130,
+      height: 122,
     });
   });
 
-  it('quantizes only at the scene graph’s own write boundary', () => {
-    // The float survives the whole projection; the model — not this stage —
-    // snaps it once, on the way into storage.
+  it('quantizes to a box that always contains its content, and storage leaves it untouched', () => {
+    // `textBoxFromMetrics` ceils before this ever reaches the plan, so the
+    // scene graph's own write boundary — which still runs, for every node
+    // type — has nothing left to round: the stored box IS the ceiled one.
     const { graph, nodeId } = textGraph('auto-both', { width: 300, height: 80 });
     install(
       constantProvider({
@@ -276,7 +303,7 @@ describe('text intrinsic sizing — resize-mode policy', () => {
     system.update();
 
     expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
-      width: 129,
+      width: 130,
       height: 122,
     });
   });
@@ -301,7 +328,45 @@ describe('text intrinsic sizing — resize-mode policy', () => {
     // (render-core's `max_intrinsic_width`), which is not the box the user set.
     expect(
       textBoxFromMetrics('auto-height', CANONICAL, { width: 42, height: 7 }),
-    ).toEqual({ width: 42, height: 121.5 });
+    ).toEqual({ width: 42, height: 122 });
+  });
+});
+
+describe('text intrinsic sizing — convergence', () => {
+  it('a second projection over an unchanged node emits no transform patch', () => {
+    // This is the property Fix 2 actually restores: the old code rounded a
+    // measured 129.25 to a stored 129, so a FRESH projection over that
+    // already-settled node recomputed 129.25 again, found it unequal to the
+    // stored 129, and re-emitted the same transform write and delta upsert
+    // forever. Ceiling the measured value BEFORE it reaches the plan makes it
+    // an integer the storage boundary's rounding cannot move — so the second
+    // projection's recomputation compares equal to what is already stored.
+    const { graph, nodeId } = textGraph('auto-both', { width: 300, height: 80 });
+    install(
+      constantProvider({
+        logicalSize: { width: 129.25, height: 121.5 },
+        firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
+        inkBounds: null,
+      }),
+    );
+
+    const projection = new SceneGeometryProjection();
+
+    const first = projection.project(graphGeometryRead(graph));
+    expect(first.patches.get(nodeId)?.transform).toMatchObject({
+      width: 130,
+      height: 122,
+    });
+    writeGeometryPlan(graph, first.patches);
+    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+      width: 130,
+      height: 122,
+    });
+
+    // Nothing about the node changed since the first projection — same
+    // document, same mode, same box — so the second run must write nothing.
+    const second = projection.project(graphGeometryRead(graph));
+    expect(second.patches.has(nodeId)).toBe(false);
   });
 });
 

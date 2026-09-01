@@ -15,7 +15,11 @@ import { effectiveBodyParentOffset } from '../preview/effectiveBodyParentOffset'
 import { setActiveTextLayoutSource } from '../readback/activeTextLayoutSource';
 import { installTextLayoutSource } from '../readback/installTextLayoutSource';
 import { installTextLayoutMetricsProvider } from '../readback/installTextLayoutMetricsProvider';
-import { setActiveTextLayoutMetricsProvider } from '../../text-metrics/activeTextLayoutMetricsProvider';
+import {
+  getActiveTextLayoutMetricsProvider,
+  setActiveTextLayoutMetricsProvider,
+} from '../../text-metrics/activeTextLayoutMetricsProvider';
+import { clearTextIntrinsicMetricsCache } from '../../systems/sceneGeometry/textIntrinsicSize';
 import type { RenderCoreHost } from '../RenderCoreHost';
 
 export interface RenderCoreGraphBindingHost {
@@ -51,6 +55,16 @@ export class RenderCoreGraphBinding {
     getCore: () => this.host.getCore(),
     getSerializer: () => this.serializer,
     markDirty: () => this.host.markDirty(),
+    // A font landing after Scene Geometry has already measured against a
+    // fallback face is exactly the one-frame-late defect CRY-165 removed for
+    // the payload itself — the cached measurement is the other half of it.
+    // `onFontPushed` fires on every push into render-core's font table (the
+    // channel's single choke point for that), so this is invalidation-safe
+    // for any future font-registration path without a counter to remember.
+    onFontPushed: () => {
+      const provider = getActiveTextLayoutMetricsProvider();
+      if (provider) clearTextIntrinsicMetricsCache(provider);
+    },
   });
 
   private readonly assetPushChannel = createAssetPushChannel({

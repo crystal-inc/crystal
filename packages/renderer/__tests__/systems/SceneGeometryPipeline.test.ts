@@ -239,6 +239,10 @@ describe('SceneGeometryProjection pipeline', () => {
     // The route is the installed {@link TextLayoutMetricsProvider}, and it is
     // the ONLY one: with none installed the stage writes nothing at all, so a
     // mode taking a number it does not own would have to take it from here.
+    // The measurement is fractional on purpose — every axis a mode owns is
+    // ceiled (129.25 -> 130, 364.5 -> 365, 121.5 -> 122), restoring the
+    // lower-bound guarantee that a box must never be narrower than its own
+    // content (see `textIntrinsicSize.ts#ceilContentExtent`).
     const measured = { width: 129.25, height: 364.5 };
     setActiveTextLayoutMetricsProvider({
       internFont: () => 0,
@@ -279,16 +283,16 @@ describe('SceneGeometryProjection pipeline', () => {
     const result = new SceneGeometryProjection().project(readGraph(graph));
 
     expect(result.patches.get(both.id)?.transform).toMatchObject({
-      width: 129.25,
-      height: 364.5,
+      width: 130,
+      height: 365,
     });
     expect(result.patches.get(height.id)?.transform).toMatchObject({
       width: 80,
-      height: 364.5,
+      height: 365,
     });
     expect(result.patches.get(width.id)?.transform).toMatchObject({
-      width: 129.25,
-      height: 121.5,
+      width: 130,
+      height: 122,
     });
     expect(result.patches.has(fixed.id)).toBe(false);
   });
