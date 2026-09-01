@@ -1602,6 +1602,167 @@ mod canonical_metrics {
         );
     }
 
+    #[test]
+    fn mixed_span_letter_spacing_removes_only_the_two_ends() {
+        // THE CONVENTION, pinned. Skia puts S/2 on each side of every cluster,
+        // so a boundary between two runs gets the AVERAGE of their rates and the
+        // two ENDS get half of the first and half of the last. "ABCD" split as
+        // ["AB" at +40%, "CD" at 0%] therefore wants:
+        //     A|B  (40 + 40)/2 = 40
+        //     B|C  (40 +  0)/2 = 20
+        //     C|D  ( 0 +  0)/2 =  0
+        //   internal total ......... 60
+        // Skia's own total is 2×40 + 2×0 = 80, of which the ends are
+        // (40 + 0)/2 = 20. Removing only the LAST run's rate would remove 0 and
+        // leave the width 20 px wide — which is exactly the case that
+        // distinguishes the two conventions.
+        let fonts = FontStore::with_bundled();
+        let base = width("ABCD");
+
+        let mut mixed = payload("ABCD", AUTO, 0.0);
+        mixed.paragraphs[0].spans = vec![
+            styled("AB", AUTO, 40.0),
+            TextSpan {
+                pm_start: 2,
+                ..styled("CD", AUTO, 0.0)
+            },
+        ];
+        let measured = measure_text_layout(&fonts, &mixed, 0.0, f32::MAX, 1).logical_width;
+
+        assert!(
+            (measured - base - 60.0).abs() < 0.01,
+            "mixed +40%/0% over 4 clusters must add the three INTERNAL boundaries \
+             (40 + 20 + 0 = 60), not Skia's 80 and not the 80 that removing only the \
+             last run's rate would leave: base {base}, measured {measured}, \
+             delta {}",
+            measured - base,
+        );
+
+        // Reversing the two rates is the mirror image, and pins that the rule
+        // reads BOTH ends rather than one of them by luck:
+        //     A|B (0+0)/2=0, B|C (0+40)/2=20, C|D (40+40)/2=40 → 60 again.
+        let mut reversed = payload("ABCD", AUTO, 0.0);
+        reversed.paragraphs[0].spans = vec![
+            styled("AB", AUTO, 0.0),
+            TextSpan {
+                pm_start: 2,
+                ..styled("CD", AUTO, 40.0)
+            },
+        ];
+        let mirrored = measure_text_layout(&fonts, &reversed, 0.0, f32::MAX, 1).logical_width;
+        assert!(
+            (mirrored - measured).abs() < 0.01,
+            "the rule is symmetric in the two ends: {measured} vs {mirrored}",
+        );
+    }
+
+    // ── the empty document: a click-created node's FIRST frame ──────────────
+
+    #[test]
+    fn an_empty_paragraph_measures_the_line_box_its_style_implies() {
+        // A click-created Auto-box node has an empty document, and its first
+        // visible frame must already be the right size. Skia sizes a paragraph
+        // with no text from the ParagraphStyle DEFAULT (≈14 px → a 17 px line,
+        // whatever the run declared) and emits no line metrics at all; both are
+        // corrected, so a zero-length run carrying a real style measures exactly
+        // the line box that same style produces with text in it.
+        let fonts = FontStore::with_bundled();
+        for (label, line_height, reference) in [
+            ("100px Auto", AUTO, "A"),
+            ("100px / 150px", (150.0, LineHeightUnit::Px), "A"),
+        ] {
+            let mut empty = payload("", line_height, 0.0);
+            empty.paragraphs[0].spans = vec![styled("", line_height, 0.0)];
+            let measured = measure_text_layout(&fonts, &empty, 0.0, f32::MAX, 1);
+
+            let mut with_text = payload(reference, line_height, 0.0);
+            with_text.paragraphs[0].spans = vec![styled(reference, line_height, 0.0)];
+            let expected = measure_text_layout(&fonts, &with_text, 0.0, f32::MAX, 1);
+
+            assert_eq!(
+                measured.logical_width, 0.0,
+                "{label}: an empty document occupies no width",
+            );
+            assert!(
+                (measured.logical_height - expected.logical_height).abs() < 0.01,
+                "{label}: the empty block height must be the styled line height \
+                 ({}), not Skia's default: {}",
+                expected.logical_height,
+                measured.logical_height,
+            );
+            let first = measured
+                .first_line
+                .unwrap_or_else(|| panic!("{label}: an empty document still has a line to type on"));
+            let reference_first = expected.first_line.expect("reference line");
+            assert!(
+                (first.block_size - reference_first.block_size).abs() < 0.01
+                    && (first.baseline_from_top - reference_first.baseline_from_top).abs() < 0.01,
+                "{label}: the caret's line box must match the one text lands in: \
+                 {first:?} vs {reference_first:?}",
+            );
+            assert!(
+                measured.ink_bounds.is_none(),
+                "{label}: an empty document paints nothing",
+            );
+        }
+    }
+
+    #[test]
+    fn an_empty_paragraph_scales_with_its_font_size() {
+        // Two sizes, so the answer cannot be a constant that happens to fit one.
+        let fonts = FontStore::with_bundled();
+        let measure_empty = |size: f32| {
+            let mut empty = payload("", AUTO, 0.0);
+            empty.paragraphs[0].spans = vec![TextSpan {
+                font_size: size,
+                ..styled("", AUTO, 0.0)
+            }];
+            measure_text_layout(&fonts, &empty, 0.0, f32::MAX, 1)
+        };
+        let large = measure_empty(100.0);
+        let small = measure_empty(24.0);
+        assert!((large.logical_height - 121.0).abs() < 0.01, "{}", large.logical_height);
+        assert!((small.logical_height - 29.0).abs() < 0.01, "{}", small.logical_height);
+    }
+
+    #[test]
+    fn a_blank_line_between_two_paragraphs_keeps_its_full_height() {
+        // The same defect, in a payload that is not empty at all: a blank line
+        // used to collapse to Skia's 17 px default while the lines around it
+        // measured 121. Geometry and PAINT stack the same heights here, because
+        // the fix is in the shared paragraph construction rather than in the
+        // metrics extraction.
+        let fonts = FontStore::with_bundled();
+        let mut doc = payload("A
+
+B", AUTO, 0.0);
+        for para in doc.paragraphs.iter_mut() {
+            if para.spans.first().is_some_and(|span| span.text.is_empty()) {
+                para.spans = vec![styled("", AUTO, 0.0)];
+            }
+        }
+        let metrics = measure_text_layout(&fonts, &doc, 0.0, f32::MAX, 1);
+        assert!(
+            (metrics.logical_height - INTER_AUTO_LINE_HEIGHT * 3.0).abs() < 0.01,
+            "three line boxes, one of them blank: {}",
+            metrics.logical_height,
+        );
+    }
+
+    #[test]
+    fn a_paragraph_with_no_run_at_all_reports_no_line_rather_than_a_guess() {
+        // Zero spans carries no style, so there is nothing to measure a line box
+        // in — and inventing one would be exactly the estimate this whole change
+        // exists to remove. The caller synthesizes a zero-length run carrying the
+        // caret's resolved style; until it does, the honest answer is "no line".
+        let fonts = FontStore::with_bundled();
+        let mut styleless = payload("", AUTO, 0.0);
+        styleless.paragraphs[0].spans = Vec::new();
+        let metrics = measure_text_layout(&fonts, &styleless, 0.0, f32::MAX, 1);
+        assert!(metrics.first_line.is_none());
+        assert_eq!(metrics.logical_width, 0.0);
+    }
+
     // ── ink bounds: legal overhang, raster-free ─────────────────────────────
 
     #[test]

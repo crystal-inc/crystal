@@ -108,6 +108,27 @@ pub(super) fn build_paragraph(
         pstyle.set_max_lines(n);
         pstyle.set_ellipsis("\u{2026}");
     }
+    // EMPTY-PARAGRAPH LINE BOX (CRY-165). SkParagraph sizes a paragraph with no
+    // TEXT from the ParagraphStyle's DEFAULT text style, never from a pushed run
+    // style — a zero-length run is dropped before it can reach line
+    // construction. Left unset, that default is Skia's own (≈14 px), so a blank
+    // line inside a 100 px document measured 17 px whatever font, size or line
+    // height its run declared: a blank line between two paragraphs collapsed to
+    // a seventh of its height, and a click-created empty node had no line box to
+    // be sized from at all.
+    //
+    // Seeding the default from the paragraph's first span fixes both. It is
+    // INERT for any paragraph that has text — a run's own pushed style always
+    // wins — and that was verified rather than assumed: laid-out height, line
+    // metrics and intrinsic width are bit-identical with and without it, at two
+    // font sizes and under both Auto and explicit line heights.
+    if let Some(first) = para.spans.first() {
+        let base = span_to_text_style(fonts, first);
+        pstyle.set_text_style(&match style_transform {
+            Some(transform) => transform(&base),
+            None => base,
+        });
+    }
     // `new` takes `impl Into<FontCollection>`; the collection is ref-counted, so
     // a clone is cheap and shares the underlying provider (spike-proven shape).
     let mut builder = ParagraphBuilder::new(&pstyle, fonts.collection().clone());
