@@ -153,6 +153,28 @@ mod protocol_tests {
         ));
     }
 
+    /// The canonical text measurement (CRY-165) carries its own payload and
+    /// reads only the font store, so a missing background makes nothing about it
+    /// unanswerable. Intercepting it here would make a text node's SIZE depend
+    /// on whether the canvas had been handed a colour yet — a different cause
+    /// with the same symptom as the one-frame-late readback this measurement
+    /// exists to replace. Its twin at the other end of the lifecycle is
+    /// `Msg::is_readback`, which omits it for the same reason.
+    #[test]
+    fn a_text_measurement_before_background_still_reaches_the_state_handler() {
+        let (reply, _keep_alive) = mpsc::sync_channel(1);
+        assert!(matches!(
+            reply_empty_to_unready_readback(Msg::TextLayoutMetrics {
+                document: Vec::new(),
+                box_w: 0.0,
+                box_h: f32::MAX,
+                revision: 1,
+                reply,
+            }),
+            Some(Msg::TextLayoutMetrics { .. })
+        ));
+    }
+
     /// A message that can DELIVER the background must never be answered off the
     /// "no background yet" list — intercepting one withholds the very thing the
     /// list is waiting for, and the loop then parks forever on a blank canvas

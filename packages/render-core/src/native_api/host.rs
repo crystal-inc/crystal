@@ -723,6 +723,31 @@ impl RenderHost {
         })
     }
 
+    /// CANONICAL TEXT-LAYOUT METRICS (CRY-165) for `document` — the TEXT delta
+    /// section bytes of the payload being measured. Returns the encoded metrics
+    /// record, or an EMPTY buffer when the payload could not be decoded; the
+    /// caller reports "no measurement" and never substitutes an estimate.
+    ///
+    /// The payload travels with the request, so this asks nothing of the
+    /// painted scene and is not classified as a read-back — the loop answers it
+    /// without first draining the previous frame.
+    pub fn text_layout_metrics(
+        &self,
+        document: &[u8],
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+    ) -> Result<Vec<u8>, HostDead> {
+        let document = document.to_vec();
+        self.request(|reply| Msg::TextLayoutMetrics {
+            document,
+            box_w,
+            box_h,
+            revision,
+            reply,
+        })
+    }
+
     pub fn cancellation_handle(&self) -> RenderHostCancellation {
         RenderHostCancellation {
             control: Arc::clone(&self.control),

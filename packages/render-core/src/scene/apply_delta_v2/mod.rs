@@ -72,6 +72,26 @@ pub struct AppliedDelta {
     pub dirty_variants: Vec<u32>,
 }
 
+/// Parse a STANDALONE TEXT section — the same bytes the `text` section of an
+/// UPSERT record carries — into a `TextData`.
+///
+/// This exists so the canonical text-layout measurement (CRY-165) can be handed
+/// a text payload directly, without a delta record, a node id, or a scene to
+/// apply it to. It deliberately reuses `parse_text` rather than restating the
+/// wire: there is exactly ONE decoder for the text section, so a measurement
+/// and a paint can never disagree about what the bytes meant. Every read stays
+/// bounds-checked, so a malformed or hostile buffer returns `Err`, never a
+/// panic.
+///
+/// The section must be the WHOLE buffer: trailing bytes are not an error here
+/// (the section is self-describing and `parse_text` stops at its own end), but
+/// a caller passing anything other than one encoded section gets whatever that
+/// prefix decodes to, exactly as the record path would.
+pub fn parse_text_section(buf: &[u8]) -> Result<crate::text::doc::TextData, DeltaError> {
+    let mut cursor = Cursor::new(buf, 0, buf.len());
+    text::parse_text(&mut cursor)
+}
+
 /// Validate the header, then apply every record to `pool`. A BULK header
 /// clears the pool first (full reset). Header-level failures (magic/version)
 /// return `Err` before any mutation; a RECORD-level failure mid-buffer leaves

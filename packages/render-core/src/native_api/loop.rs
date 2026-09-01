@@ -847,6 +847,16 @@ pub(crate) fn run_thread(
     drop(ctx);
 }
 
+/// Answer the read-backs that CANNOT be answered before the host has a
+/// background (and therefore a paintable surface) with their documented empty
+/// value, and let everything else through to the state handler.
+///
+/// `TextLayoutMetrics` is deliberately in the "everything else" half. It reads
+/// only the font store — no surface, no layout cache, no painted frame — so
+/// there is nothing about it that a missing background makes unanswerable, and
+/// intercepting it would make a text node's SIZE depend on whether the canvas
+/// had been given a colour yet. That is the same reason it is absent from
+/// `Msg::is_readback`, stated at the other end of the same lifecycle.
 pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
     match message {
         Msg::SavedLayerCount { reply } => {
@@ -1218,6 +1228,24 @@ fn handle(
             reply,
         } => {
             let _ = reply.send(state.measure_label(&text, font_size));
+            false
+        }
+        Msg::TextLayoutMetrics {
+            document,
+            box_w,
+            box_h,
+            revision,
+            reply,
+        } => {
+            // An undecodable payload replies with an EMPTY buffer, which the
+            // host reads as "no measurement". Never a zero-filled record: a
+            // caller that mistook zeros for a measurement would collapse the
+            // node's box instead of leaving it alone.
+            let encoded = state
+                .text_layout_metrics(&document, box_w, box_h, revision)
+                .map(|bytes| bytes.to_vec())
+                .unwrap_or_default();
+            let _ = reply.send(encoded);
             false
         }
         Msg::NodeExportGeometry {
