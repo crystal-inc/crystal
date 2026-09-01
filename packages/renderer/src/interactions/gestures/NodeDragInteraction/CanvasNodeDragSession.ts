@@ -9,10 +9,20 @@
  * sibling reflow, the placement and the one labeled commit are all decided in
  * this one place from those samples.
  *
+ * OPTION IS A MODE, NOT AN ARMING. Every sample says whether the gesture is
+ * currently a Move or a Duplicate, so the key can go down and come up as often
+ * as the user likes and the gesture follows. Both modes measure from the SAME
+ * frozen anchor — the press — so switching between them never moves the thing
+ * under the cursor, and neither one is off the snap grid: Option changes WHAT
+ * is carried and nothing else. The copies are prepared ONCE, on the first
+ * post-threshold Duplicate sample, and reused for the rest of the gesture, so a
+ * toggled key never mints a second set of ids.
+ *
  * THE OVERLAY MODEL IS UNCHANGED. Nothing here writes the document until the
  * terminal: translation rides presence as a WORLD override per node, structure
- * rides an owner-scoped `LocalScene` claim, and the graph learns about the
- * gesture exactly once, inside `gesture.commit('Move', …)`. A cancelled drag
+ * rides an owner-scoped `LocalScene` claim, the duplicate forest is projected
+ * as ghosts into a second owner-scoped claim, and the graph learns about the
+ * gesture exactly once, inside `gesture.commit(<mode>, …)`. A cancelled drag
  * therefore snaps back with nothing to undo, because there was never anything
  * to undo.
  *
@@ -31,29 +41,36 @@ import {
 import {
   findDropTargetContainer,
   indexBetween,
+  nodeSceneTargets,
+  sceneTargetKey,
+  type OverlayOwner,
   type OwnedLocalScene,
   type SceneGraphLike,
+  type SceneTarget,
 } from '@repo/engine/scene';
-import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
+import {
+  canAcceptChildInGraph,
+  getAutoLayoutConfig,
+  hasComponent,
+} from '@repo/engine/nodes';
 import {
   applyPreparedSiblingReparent,
   maybeAbsorbAfterPlace,
+  prepareDuplicateForest,
   prepareSiblingAbsorption,
   pruneEmptyAncestors,
-  type PreparedSiblingReparent,
+  type DuplicateForestFailure,
+  type DuplicateForestPlacement,
   type DuplicateRootPlacement,
+  type PreparedDuplicateForest,
+  type PreparedSiblingReparent,
 } from '@repo/engine/operations';
 import {
   resolveAutoLayout,
   type LayoutChildInput,
   type LayoutConfig,
 } from '@repo/engine/layout';
-import {
-  EMPTY_MODIFIERS,
-  hasMod,
-  type CanvasModifiers,
-  type ModifierState,
-} from '@repo/shared';
+import type { CanvasModifiers } from '@repo/shared';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
@@ -63,14 +80,11 @@ import type { InteractionCancelReason } from '../../InteractionLayer';
 import type { NodeDragOrigin } from './NodeDragOrigin';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
-import {
-  AltDragDuplicator,
-  type AltDragTerminalPlacement,
-} from './AltDragDuplicator';
 import { MultiSelectDrag } from './MultiSelectDrag';
 import { DragSnapHelper } from './DragSnapHelper';
 import {
   buildDragPlacementPlan,
+  type DragMode,
   type DragPlacementPlan,
   type DragReorderPlacement,
 } from './DragPlacementPlan';
@@ -84,6 +98,21 @@ import { FRAME_ENTER_DELAY, DROP_OVERLAP_THRESHOLD } from '../../../config';
  * a second list here would be a second answer to the same question.
  */
 export type DragCancelCause = InteractionCancelReason;
+
+/**
+ * Why a drag that reached its terminal wrote nothing after all.
+ *
+ * The duplicate forest's own failure vocabulary, plus the two invariants a
+ * gesture holds that a forest cannot see: it must land in the DOCUMENT and on
+ * the PAGE it was started on. `illegal-destination` is the placement check the
+ * engine deliberately leaves to whoever chose the destination — see
+ * `DuplicateRootPlacement.parentId`.
+ */
+export type DragFailureReason =
+  | DuplicateForestFailure['kind']
+  | 'graph-changed'
+  | 'page-changed'
+  | 'illegal-destination';
 
 /**
  * What a release means, said by the gesture rather than measured a second time
@@ -113,13 +142,13 @@ export type NodeDragOutcome =
   | { readonly kind: 'no-change' }
   | {
       readonly kind: 'committed';
-      readonly operation: 'Move' | 'Duplicate';
+      readonly operation: DragMode;
       readonly rootIds: readonly string[];
       /** Whether the pointer ever crossed `MIN_DRAG_THRESHOLD`. */
       readonly travelled: boolean;
     }
   | { readonly kind: 'cancelled'; readonly reason: DragCancelCause }
-  | { readonly kind: 'failed'; readonly reason: string };
+  | { readonly kind: 'failed'; readonly reason: DragFailureReason };
 
 /**
  * Whether this release still owes the selection what a plain click would have
@@ -157,15 +186,23 @@ export interface DragSample {
   readonly pointerWorld: Point;
   /** What the held keys MEAN — see `normalizeCanvasModifiers`. */
   readonly modifiers: CanvasModifiers;
-  /**
-   * The raw keys behind {@link modifiers}, defaulting to nothing held.
-   *
-   * TODO(task-6): delete this field and read `modifiers.snapBypass`. It exists
-   * only so the snap-bypass truth table below survives this refactor verbatim;
-   * see {@link snapBypassHeld}.
-   */
-  readonly heldKeys?: ModifierState;
 }
+
+/**
+ * What the gesture is carrying, this frame.
+ *
+ * The two variants differ only in WHAT the carried roots are: ids already in
+ * the document, or the result roots of a forest that is still a projection.
+ * Everything downstream — the anchor, the axis lock, the snap, the dwell, the
+ * reorder, the placement — reads `rootIds` and never asks which it got.
+ */
+export type DragSubject =
+  | { readonly mode: 'Move'; readonly rootIds: readonly string[] }
+  | {
+      readonly mode: 'Duplicate';
+      readonly forest: PreparedDuplicateForest;
+      readonly rootIds: readonly string[];
+    };
 
 export interface CanvasNodeDragSession {
   /** Feed one complete reading of the gesture's inputs. */
@@ -183,22 +220,8 @@ export interface CanvasNodeDragSession {
   cancel(cause: DragCancelCause): void;
 }
 
-/**
- * Whether this drag is currently off the snap grid.
- *
- * TODO(task-6): this is TODAY'S rule, stated verbatim so nothing about snapping
- * moves in the change that separated deep-select from duplicate. It is wrong
- * twice over — Option is the DUPLICATE modifier and must not disable snapping,
- * and the bypass is physical Control rather than either mod key — and Task 6
- * owns replacing it with `CanvasModifiers.snapBypass` alone. It cannot be
- * expressed through `normalizeCanvasModifiers` in the meantime: on a non-Apple
- * platform no normalized field carries `metaKey`, so routing it through the
- * vocabulary would silently change the truth table rather than preserve it.
- */
-function snapBypassHeld(sample: DragSample): boolean {
-  const keys = sample.heldKeys ?? EMPTY_MODIFIERS;
-  return keys.altKey || hasMod(keys);
-}
+/** Nothing is placed while the forest is only being previewed. */
+const NO_PLACEMENT: DuplicateForestPlacement = new Map();
 
 /**
  * Intended reorder position for the primary node within an auto-layout parent,
@@ -211,22 +234,71 @@ interface ReorderIntent {
 }
 
 /**
+ * The copies, prepared once and kept for the whole gesture.
+ *
+ * PREPARED ONCE is a correctness property, not a saving. The result ids are
+ * what the user sees selected, what the presence frame overrides, and what the
+ * terminal writes; re-preparing on an Option toggle would silently replace all
+ * three, so a copy the user had already positioned would be swapped for a
+ * different node with the same shape. The overlay is a SECOND owner capability
+ * so that releasing Option can drop the duplicate frame's ghosts and claims
+ * without touching the Move claims the session holds on its own.
+ */
+interface DuplicateFrame {
+  readonly forest: PreparedDuplicateForest;
+  /**
+   * The projection's identity. A capability is INVALIDATED by its own `clear`,
+   * so releasing Option retires the one in hand and re-pressing it takes a
+   * fresh capability over the same owner — same projection, same ghosts, and
+   * still nothing of the session's own Move claims.
+   */
+  readonly owner: OverlayOwner;
+  overlay: OwnedLocalScene;
+  /** Source root id → the id of its copy, for the roots the forest kept. */
+  readonly resultBySource: ReadonlyMap<string, string>;
+  /** The result roots, in the forest's own order. */
+  readonly rootIds: readonly string[];
+  /**
+   * The copy the gesture LEADS with. Normally the primary's own copy; when the
+   * primary normalized away because an ancestor of it was selected too, the
+   * first result root instead — the copy the pointer is inside either way.
+   */
+  readonly primaryResultId: string;
+  /**
+   * Where the forest itself puts each result root when nobody places it.
+   *
+   * Read back from the overlay after the first projection rather than guessed
+   * from the source, because they differ: a ComponentSet VARIANT duplicates
+   * into an INSTANCE that is a sibling of the set, not a second child of it.
+   */
+  readonly defaultParentByResult: Map<string, string | null>;
+}
+
+/**
  * The gesture's mutable half.
  *
  * `null` when the press resolved to a node that is not in the scene — the
- * gesture still exists (it owns key subscriptions and a duplicate arming its
- * caller made) but has nothing to carry, and every act below is inert.
+ * gesture still exists (it owns key subscriptions) but has nothing to carry,
+ * and every act below is inert.
  *
- * TODO(task-6): today's Alt path REBUILDS this record mid-gesture when the
- * threshold-cross swaps the dragged node for its copy, which re-anchors the
- * drag at the crossing point. That is why the capture-once fields sit here
- * rather than beside the origin. Task 6's live mode switch removes the rebuild.
+ * THE ANCHOR FIELDS ARE WRITTEN ONCE. `nodeStartWorld*` and `cursorStartWorld`
+ * are captured at `begin` and never rewritten, which is the whole of why a mode
+ * switch cannot move anything: both modes subtract the same press position from
+ * the same pointer position. The pre-Task-6 Alt path rebuilt this record when
+ * the threshold-cross swapped the dragged node for its copy, which re-anchored
+ * the drag at the crossing point and left every copy trailing the pointer by
+ * however far it had travelled before the threshold.
  */
 interface DragActive {
   /** The live-edit session owns presence previews and the single atomic commit. */
   gesture: NodeLiveEditSession;
+  /** The session's own projection — the Move claims, never the copies. */
+  readonly owner: OverlayOwner;
   overlay: OwnedLocalScene;
+  /** The SOURCE element the press resolved to. Never swapped. */
   nodeId: string;
+  /** The roots the press said this gesture carries, as the handler snapshotted them. */
+  sourceRootIds: readonly string[];
   nodeStartWorldX: number;
   nodeStartWorldY: number;
   excludeIds: Set<string>;
@@ -234,7 +306,7 @@ interface DragActive {
   lastTargetX: number;
   lastTargetY: number;
   /**
-   * Preview parent for the primary dragged node. `null` = root. Mirrors the
+   * Preview parent for the primary CARRIED element. `null` = root. Mirrors the
    * LocalScene reparent target (or the node's committed parent when no
    * reparent is in flight). Drives the dwell state machine.
    */
@@ -261,9 +333,19 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private readonly dwell: FrameEnterDwell;
   private readonly multiSelect = new MultiSelectDrag();
   private readonly snap: DragSnapHelper;
-  private readonly altDuplicate: AltDragDuplicator;
   private readonly cursor = new DragTracker();
+  /** The document and page this gesture is allowed to land in. */
+  private readonly beginGraph: SceneGraphLike;
+  private readonly beginPageId: string;
   private active: DragActive | null = null;
+  /** The copies, once anything has asked for them. Prepared at most once. */
+  private duplicate: DuplicateFrame | null = null;
+  /** Whether Duplicate is the mode currently on screen. */
+  private duplicateVisible = false;
+  /** Raised once a Duplicate has actually landed, so the release keeps it selected. */
+  private duplicateCommitted = false;
+  /** The selection this session has asserted, so it never asserts it twice. */
+  private appliedSelectionKey = '';
   /**
    * Raised the instant a terminal is taken, and BEFORE the terminal's own
    * synchronous work runs — that work publishes presence, and a subscriber that
@@ -276,11 +358,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.context = context;
     this.dropHighlight = new DropHighlight(context);
     this.snap = new DragSnapHelper(context);
-    this.altDuplicate = new AltDragDuplicator(context);
+    this.beginGraph = context.state.getGraph();
+    this.beginPageId = context.state.getActivePageId();
     this.dwell = new FrameEnterDwell(FRAME_ENTER_DELAY, (frameId) => {
-      // Dwell fired — preview the primary node inside `frameId` via LocalScene.
-      // No graph mutation: the renderer's merged view places the node under the
-      // claimed parent, the real reparent waits for the terminal commit.
+      // Dwell fired — preview the carried element inside `frameId` via
+      // LocalScene. No graph mutation: the renderer's merged view places the
+      // node under the claimed parent, the real reparent waits for the terminal
+      // commit.
       if (!this.active) return;
       this.setPreviewParent(frameId);
       // Reposition under the new preview parent and re-publish presence so the
@@ -289,39 +373,25 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       this.dropHighlight.set(frameId);
     });
 
-    this.beginDrag(origin.primaryId, origin.anchorWorld);
-
-    // Option/Alt drag: arm with every root the press resolved, so the entire
-    // selection is duplicated once the pointer crosses the drag threshold.
-    //
-    // TODO(task-6): duplication is armed ONCE, at the press, and consumed by
-    // the threshold cross — releasing Option mid-drag cannot undo it and
-    // pressing Option mid-drag cannot start it. Task 6 replaces this whole
-    // helper with a live mode derived from each sample; it is left exactly as
-    // it was so this change carries no duplicate behaviour of its own.
-    if (origin.modifiers.duplicate) {
-      this.altDuplicate.arm(
-        [...origin.rootIds],
-        origin.primaryId,
-        origin.anchorWorld,
-      );
-    }
+    this.beginDrag(origin);
   }
 
   sample(sample: DragSample): void {
     if (this.ended) return;
     if (!this.active) return;
 
-    // Resolve pending alt-drag duplication once the pointer crosses threshold.
-    // Copies stay in the owner-scoped LocalScene projection until terminal
-    // materialization, so threshold-cross never opens an undo entry.
-    if (this.altDuplicate.isPending) {
-      const newId = this.altDuplicate.tryConsume(sample.pointerWorld);
-      if (newId) this.swapDragTarget(newId, sample.pointerWorld);
-      if (this.altDuplicate.isPending) return;
-    }
+    const info = this.cursor.update(sample.pointerWorld);
+    if (!info) return;
 
-    if (!this.cursor.update(sample.pointerWorld)) return;
+    // THE MODE IS A PROPERTY OF THE SAMPLE. Held Option means Duplicate — but
+    // only once the gesture is a drag at all, so an Option CLICK still leaves
+    // nothing behind.
+    const wanted: DragMode =
+      sample.modifiers.duplicate && info.pastThreshold ? 'Duplicate' : 'Move';
+    // A switch applies and publishes this very sample itself — and a failed
+    // preparation ends the gesture outright rather than continuing in a mode it
+    // cannot draw, which is the other way this returns true.
+    if (this.switchMode(wanted, sample)) return;
 
     if (this.applySample(sample)) this.publishPreview();
   }
@@ -332,6 +402,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   }): Promise<NodeDragOutcome> {
     if (this.terminal !== null) return this.terminal;
     if (input.finalSample) this.sample(input.finalSample);
+    if (this.terminal !== null) return this.terminal;
     // Taken BEFORE `settle` runs, and `settle` freezes its plan before its own
     // first `await`: from here on the gesture is settled, and a sample or a
     // cancel arriving late finds a terminal already taken and is ignored.
@@ -346,6 +417,25 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     this.terminal = Promise.resolve<NodeDragOutcome>({
       kind: 'cancelled',
       reason: cause,
+    });
+    this.dwell.cancel();
+    this.release();
+  }
+
+  /**
+   * End the gesture because something it depends on stopped being true.
+   *
+   * Distinct from {@link cancel}: nobody abandoned this gesture, it simply
+   * cannot be honoured. It writes nothing for the same reason a cancellation
+   * does — a duplicate forest is all-or-nothing, so half of one is not an
+   * option — and the release puts the source selection back.
+   */
+  private abort(reason: DragFailureReason): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.terminal = Promise.resolve<NodeDragOutcome>({
+      kind: 'failed',
+      reason,
     });
     this.dwell.cancel();
     this.release();
@@ -375,6 +465,9 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       this.setPreviewParent(flushedFrame);
       this.publishPreview();
     }
+    // Nothing may run on a timer past this line: the plan below is the answer,
+    // and a dwell firing into it would be a second one.
+    this.dwell.cancel();
 
     const effectiveGraph = this.effectiveGraph();
     const plan = this.buildPlan(active, {
@@ -382,7 +475,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       graph: effectiveGraph,
     });
     const nodeId = active.nodeId;
-    const stagedRootIds = [...this.altDuplicate.stagedRootIds];
     const reparented = plan.primaryParentId !== active.originalParentId;
 
     // ZERO-DISTANCE GUARD: a pure click (or a drag returned to its start) must
@@ -398,6 +490,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // targets are measured against a NEW parent, so the position compare is
     // meaningful only for the same-parent case — which is exactly the
     // zero-distance click this guards against.)
+    //
+    // It reads the same way for a Duplicate: the targets are the COPIES' and
+    // the comparison lands on the ghosts, which sit exactly where their sources
+    // do until the pointer carries them, so a copy set down on top of its
+    // original writes nothing either.
     const moved = [...plan.worldTargets].some(([id, target]) => {
       const node = effectiveGraph.getNode(id);
       const transform = node?.components.transform;
@@ -427,43 +524,273 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       return travelled ? { kind: 'no-change' } : { kind: 'click' };
     }
 
+    // PREFLIGHT, before the atomic rather than inside it: a gesture that cannot
+    // be honoured must leave no history entry at all, not an empty one.
+    const invariant = this.preflight(plan, effectiveGraph);
+    if (invariant !== null) {
+      state.tryReleaseLock(nodeId);
+      this.release();
+      return { kind: 'failed', reason: invariant };
+    }
+
     const rootIds = this.carriedRootIds();
-    const staged = stagedPlacement(plan, nodeId);
+    const frame = plan.mode === 'Duplicate' ? this.duplicate : null;
+    // A holder rather than a `let`: the assignment happens inside a callback,
+    // which is exactly the shape TypeScript narrows away.
+    const forestResult: { failure: DuplicateForestFailure | null } = {
+      failure: null,
+    };
     try {
       // The `finalize` REPLACES the primitive's default override write with the
       // reparent-aware body below (world-position-preserving `moveNode` + local
       // transform writes + reorder + prune), run inside the primitive's single
       // atomic. await ensures the commit lands before maybeAbsorbAfterPlace
       // reads the updated graph — prevents post-gesture flicker.
-      await active.gesture.commit('Move', (graph) => {
+      await active.gesture.commit(plan.mode, (graph) => {
         applyDragPlacementPlan(graph, {
           plan,
           state,
           nodeId,
           originalParentId: active.originalParentId,
-          stagedRootIds,
-          materializeStagedRoots: (target) =>
-            this.altDuplicate.materialize(target, staged),
+          materializeDuplicates: frame
+            ? (target) => {
+                const result = frame.forest.materialize(
+                  target,
+                  plan.rootPlacements,
+                );
+                forestResult.failure = result.ok ? null : result.error;
+                return result.ok;
+              }
+            : null,
         });
       });
-      if (stagedRootIds.length > 0) this.altDuplicate.markCommitted();
+      if (plan.mode === 'Duplicate' && forestResult.failure === null) {
+        this.duplicateCommitted = true;
+      }
     } finally {
       state.tryReleaseLock(nodeId);
       this.release();
     }
-    // TODO(task-6): an Alt-drag reports `'Move'` too. That is faithful to the
-    // history label this gesture has always written — the label is literally
-    // `'Move'` above — but it is the wrong NAME for what happened, and Task 6
-    // is where the label and the operation both become `'Duplicate'`.
-    return { kind: 'committed', operation: 'Move', rootIds, travelled };
+    const failure = forestResult.failure;
+    if (failure !== null) return { kind: 'failed', reason: failure.kind };
+    return { kind: 'committed', operation: plan.mode, rootIds, travelled };
   }
 
-  /** The roots this gesture carries — the staged copies, else the dragged set. */
+  /**
+   * Prove the gesture may still land, before any of it does.
+   *
+   * Three questions the plan cannot answer for itself. Whether this is still
+   * the same DOCUMENT and the same PAGE the press happened on — a gesture that
+   * outlived either would write into a document nobody is looking at. And, for
+   * a Duplicate, whether the sources are still there and whether every
+   * destination the plan names will actually accept the copy it is about to be
+   * handed: the engine writes the parent link it is given, and
+   * `SceneGraph.addNode` does not check placement rules, so nothing between
+   * here and the document catches an illegal one.
+   *
+   * The `canAcceptChild` question is asked with the projected COPY as the
+   * child, against the EFFECTIVE scene rather than the canonical one — the copy
+   * is a ghost, so the canonical graph would report it as having no descendants
+   * and the relational validators (instance-cycle prevention above all) would
+   * pass a check they had not actually made.
+   */
+  private preflight(
+    plan: DragPlacementPlan,
+    effectiveGraph: SceneGraphLike,
+  ): DragFailureReason | null {
+    const state = this.context.state;
+    const graph = state.getGraph();
+    if (graph !== this.beginGraph) return 'graph-changed';
+    if (state.getActivePageId() !== this.beginPageId) return 'page-changed';
+    if (plan.mode !== 'Duplicate') return null;
+
+    const frame = this.duplicate;
+    if (!frame) return 'invalid-root-set';
+    for (const { sourceId } of frame.forest.roots) {
+      if (!graph.getNode(sourceId)) return 'missing-source';
+    }
+    for (const [resultId, placement] of plan.rootPlacements) {
+      // The page root accepts anything the document allows at all, and the
+      // engine's own `rootOnly` rule is a child-side fact `canAcceptChild`
+      // checks only against a concrete parent.
+      if (placement.parentId === null) continue;
+      const parent = graph.getNode(placement.parentId);
+      if (!parent) return 'stale-source';
+      const child = frame.overlay.getEffectiveNode(resultId);
+      if (!child) return 'stale-source';
+      if (!canAcceptChildInGraph(effectiveGraph, parent, child)) {
+        return 'illegal-destination';
+      }
+    }
+    return null;
+  }
+
+  /** What the gesture is carrying, this frame. */
+  private subject(): DragSubject {
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    return frame
+      ? { mode: 'Duplicate', forest: frame.forest, rootIds: frame.rootIds }
+      : { mode: 'Move', rootIds: this.multiSelect.getAllDraggedIds() };
+  }
+
+  /** The roots this gesture carries — the copies, else the dragged set. */
   private carriedRootIds(): readonly string[] {
-    const staged = this.altDuplicate.stagedRootIds;
-    return staged.length > 0
-      ? [...staged]
-      : this.multiSelect.getAllDraggedIds();
+    return this.subject().rootIds;
+  }
+
+  /** The element the gesture LEADS with — the one whose reparent is previewed. */
+  private carriedPrimaryId(): string {
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    return frame ? frame.primaryResultId : this.active!.nodeId;
+  }
+
+  /** The overlay that owns the carried element's structural claims. */
+  private structureOverlay(): OwnedLocalScene {
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    return frame ? frame.overlay : this.active!.overlay;
+  }
+
+  /**
+   * Move the gesture between its two modes, and say whether it moved.
+   *
+   * NOTHING GEOMETRIC HAPPENS HERE. No hit test, no `beginDrag`, no re-anchor:
+   * the frozen press stays the press. What changes is only WHICH ids the
+   * gesture carries, which projection draws them, and which of the two the
+   * selection names — and then the very sample that asked for the switch is
+   * applied through the ordinary path, so the target, the snap, the drop target
+   * and the reorder are all recomputed for the newly carried element from
+   * inputs that did not move.
+   *
+   * Returns true when it took the sample, which is also how a REFUSED switch
+   * reports itself: a forest that could not be prepared ends the gesture rather
+   * than leaving it in a mode it cannot draw.
+   */
+  private switchMode(next: DragMode, sample: DragSample): boolean {
+    const active = this.active;
+    if (!active) return false;
+    const current: DragMode = this.duplicateVisible ? 'Duplicate' : 'Move';
+    if (next === current) return false;
+
+    if (next === 'Duplicate') {
+      const frame = this.ensureDuplicateFrame(active);
+      if (!frame) return true;
+      if (!this.projectDuplicate(frame)) return true;
+      this.duplicateVisible = true;
+    } else {
+      // Only the duplicate frame's own ghosts and claims go; the session's
+      // Move claims live on a different owner and were never touched.
+      this.duplicate?.overlay.clear();
+      this.duplicateVisible = false;
+    }
+
+    this.restartPresenceFrame(active);
+    // Re-state the structural claim on whatever is carried NOW. The preview
+    // parent itself is unchanged — it was decided by the pointer, which has not
+    // moved — so this puts the same claim on a different id.
+    this.setPreviewParent(active.previewParentId);
+    if (this.applySample(sample)) this.publishPreview();
+    return true;
+  }
+
+  /**
+   * The copies, prepared on demand and then never again.
+   *
+   * Preparation touches nothing and is deliberately LATE — a drag that never
+   * holds Option never pays for it, and one that holds Option from the press
+   * still pays only once the pointer has made a drag of it.
+   */
+  private ensureDuplicateFrame(active: DragActive): DuplicateFrame | null {
+    if (this.duplicate) return this.duplicate;
+    const result = prepareDuplicateForest(
+      this.context.state.getGraph(),
+      active.sourceRootIds,
+    );
+    if (!result.ok) {
+      this.abort(result.error.kind);
+      return null;
+    }
+    const forest = result.prepared;
+    const resultBySource = new Map(
+      forest.roots.map(({ sourceId, resultId }) => [sourceId, resultId]),
+    );
+    const rootIds = forest.roots.map(({ resultId }) => resultId);
+    const owner = Symbol('node-drag-duplicate');
+    const frame: DuplicateFrame = {
+      forest,
+      owner,
+      overlay: this.context.localScene.forOwner(owner),
+      resultBySource,
+      rootIds,
+      primaryResultId: resultBySource.get(active.nodeId) ?? rootIds[0]!,
+      defaultParentByResult: new Map(),
+    };
+    this.duplicate = frame;
+    return frame;
+  }
+
+  /**
+   * Draw the copies, with NO placement of their own.
+   *
+   * The forest's own answer for where each copy belongs is the right one for a
+   * preview — the copy starts life exactly on top of its source, and what
+   * carries it away is the presence override, the same one that carries a Move.
+   * Placing them here as well would be a second statement of the same
+   * arithmetic, running once per Option press instead of once per gesture.
+   */
+  private projectDuplicate(frame: DuplicateFrame): boolean {
+    // The capability in hand may have been retired by the last Option release.
+    frame.overlay = this.context.localScene.forOwner(frame.owner);
+    const projected = frame.forest.project(frame.overlay, NO_PLACEMENT, {
+      lastSiblingIndex: (parentId) =>
+        this.context.localScene.getEffectiveChildEntries(parentId).at(-1)
+          ?.index ?? null,
+    });
+    if (!projected.ok) {
+      this.abort(projected.error.kind);
+      return false;
+    }
+    if (frame.defaultParentByResult.size === 0) {
+      for (const resultId of frame.rootIds) {
+        frame.defaultParentByResult.set(
+          resultId,
+          frame.overlay.getEffectiveParent(resultId) ?? null,
+        );
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Start the presence frame over, on the ids the gesture carries NOW.
+   *
+   * A live-edit session accumulates its overrides by id and has no way to drop
+   * one, so a frame that had carried the copies would keep publishing them
+   * after Option was released. Re-arming is what the pre-Task-6 threshold cross
+   * did too, minus the re-anchor: the presence session is a frame, not the
+   * gesture.
+   */
+  private restartPresenceFrame(active: DragActive): void {
+    // Releasing a live-edit session clears — and so RETIRES — the overlay
+    // capability it was handed, so the next frame takes a fresh one over the
+    // same owner.
+    active.gesture.cancel();
+    active.overlay = this.context.localScene.forOwner(active.owner);
+    active.gesture = this.newGestureSession(active.overlay);
+    active.gesture.begin(this.carriedRootIds());
+  }
+
+  private newGestureSession(overlay: OwnedLocalScene): NodeLiveEditSession {
+    // `overlay: 'presence'` forces the presence backend (drag overrides carry
+    // WORLD coords the presence render path converts) AND is what makes
+    // `begin(nodeIds)` seed the in-flight frame, so a handle/label observer
+    // sees the gesture before the first sample.
+    return new NodeLiveEditSession({
+      presence: this.context.presence,
+      state: this.context.state,
+      localScene: overlay,
+      overlay: 'presence',
+      kind: 'drag',
+    });
   }
 
   /**
@@ -471,16 +798,16 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
    * run the dwell / reorder state machine. Everything it decides lands in
    * `active`, from which {@link buildPlan} reads.
    *
-   * Returns whether there is anything to preview: a primary that has left the
-   * scene mid-gesture leaves the last published frame standing rather than
-   * republishing the rest of the selection around a hole.
+   * Returns whether there is anything to preview: a carried element that has
+   * left the scene mid-gesture leaves the last published frame standing rather
+   * than republishing the rest of the selection around a hole.
    */
   private applySample(sample: DragSample): boolean {
     const active = this.active;
     if (!active) return false;
 
-    const { nodeId, nodeStartWorldX, nodeStartWorldY, cursorStartWorld } =
-      active;
+    const { nodeStartWorldX, nodeStartWorldY, cursorStartWorld } = active;
+    const carriedId = this.carriedPrimaryId();
     const worldPoint = sample.pointerWorld;
     let dx = worldPoint.x - cursorStartWorld.x;
     let dy = worldPoint.y - cursorStartWorld.y;
@@ -504,11 +831,17 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
 
     const graph = this.context.state.getGraph();
     const effectiveGraph = this.effectiveGraph();
-    const node = effectiveGraph.getNode(nodeId);
+    const node = effectiveGraph.getNode(carriedId);
     if (!node) return false;
 
-    // Snap using combined bounds of all dragged nodes.
-    if (!snapBypassHeld(sample)) {
+    // SNAP, in both modes and by the same call. Option says what is carried; it
+    // does not say the gesture is off the grid — that is physical Control, and
+    // it is the one thing `snapBypass` means.
+    //
+    // The bounds and the excluded set are measured from the SOURCES either way:
+    // a copy sits exactly where a Move of its source would have put it, so
+    // measuring the copies would be a second derivation of one answer.
+    if (!sample.modifiers.snapBypass) {
       const combinedBounds = this.multiSelect.computeCombinedBounds(
         { x: nodeStartWorldX, y: nodeStartWorldY },
         lockedCursor,
@@ -528,7 +861,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     active.lastTargetX = targetWorldX;
     active.lastTargetY = targetWorldY;
 
-    // Auto-layout fast path: when the node's committed parent is an auto-layout
+    // Auto-layout fast path: when the carried element's parent is an auto-layout
     // frame, drag reorders siblings along the layout axis via the owned overlay
     // instead of free-positioning + reparent. No graph mutation.
     const parentNode = node.parentId
@@ -537,7 +870,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const parentLayout = parentNode?.components.children?.layout;
     if (parentLayout) {
       this.reorderInAutoLayout(
-        nodeId,
+        carriedId,
         targetWorldX,
         targetWorldY,
         node.parentId!,
@@ -593,6 +926,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     active: DragActive,
     { terminal, graph }: { terminal: boolean; graph: SceneGraphLike },
   ): DragPlacementPlan {
+    const subject = this.subject();
     const worldTargets = new Map<string, Point>();
 
     // Emit a WORLD target, skipping a node that has vanished from the scene.
@@ -601,15 +935,29 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       worldTargets.set(id, { x, y });
     };
 
-    // Primary — the WORLD target.
-    setTarget(active.nodeId, active.lastTargetX, active.lastTargetY);
-
-    // Secondary selected nodes track the primary's world delta (they never
-    // reparent).
+    // Every carried root tracks the primary's world delta (they never reparent
+    // on their own). The primary itself is emitted from the target the sample
+    // computed, verbatim, rather than reconstructed from a delta — the two are
+    // the same number in exact arithmetic and not always in floating point.
     const correctedDx = active.lastTargetX - active.nodeStartWorldX;
     const correctedDy = active.lastTargetY - active.nodeStartWorldY;
-    for (const [id, startWorld] of this.multiSelect.getStartPositions()) {
-      setTarget(id, startWorld.x + correctedDx, startWorld.y + correctedDy);
+
+    if (subject.mode === 'Duplicate') {
+      const frame = this.duplicate!;
+      for (const { sourceId, resultId } of frame.forest.roots) {
+        if (sourceId === active.nodeId) {
+          setTarget(resultId, active.lastTargetX, active.lastTargetY);
+          continue;
+        }
+        const start = this.multiSelect.getStartPositions().get(sourceId);
+        if (!start) continue;
+        setTarget(resultId, start.x + correctedDx, start.y + correctedDy);
+      }
+    } else {
+      setTarget(active.nodeId, active.lastTargetX, active.lastTargetY);
+      for (const [id, startWorld] of this.multiSelect.getStartPositions()) {
+        setTarget(id, startWorld.x + correctedDx, startWorld.y + correctedDy);
+      }
     }
 
     // Displaced-sibling reflow during an auto-layout reorder drag: resolved flow
@@ -632,7 +980,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         }
       : null;
 
-    const rootPlacements = this.stagedRootPlacements(
+    const rootPlacements = this.duplicateRootPlacements(
       graph,
       active,
       worldTargets,
@@ -640,39 +988,52 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     );
 
     return buildDragPlacementPlan({
+      mode: subject.mode,
       worldTargets,
       rootPlacements,
       primaryParentId: active.previewParentId,
       reorder,
       siblingReflow: active.siblingReflow,
       absorptions: terminal ? this.prepareAbsorptions(rootPlacements) : [],
-      carriedRootIds: this.carriedRootIds(),
+      carriedRootIds: subject.rootIds,
     });
   }
 
   /**
-   * Where each STAGED duplicate copy lands, in the local space of the parent it
-   * lands under.
+   * Where each duplicate copy lands, in the local space of the parent it lands
+   * under.
    *
    * Empty for a plain Move: a Move places no root, it writes the world targets
    * above through the commit's own world→local conversion.
+   *
+   * The LEADING copy is the only one whose parent the gesture chooses — it is
+   * the one the pointer is inside, and the only one the dwell resolved a frame
+   * for. Every other copy keeps the parent the forest measured, which is why
+   * that parent is read back from the projection rather than assumed to be the
+   * source's: duplicating a ComponentSet VARIANT produces an INSTANCE that is a
+   * sibling of the set, not a second child of it.
    */
-  private stagedRootPlacements(
+  private duplicateRootPlacements(
     graph: SceneGraphLike,
     active: DragActive,
     worldTargets: ReadonlyMap<string, Point>,
     reorder: DragReorderPlacement | null,
   ): ReadonlyMap<string, DuplicateRootPlacement> {
     const placements = new Map<string, DuplicateRootPlacement>();
-    const primaryIndex = reorder?.order.indexOf(active.nodeId);
-    for (const id of this.altDuplicate.stagedRootIds) {
-      const node = graph.getNode(id);
-      const target = worldTargets.get(id);
-      if (!node || !target) continue;
-      const isPrimary = id === active.nodeId;
-      const parentId = isPrimary ? active.previewParentId : node.parentId;
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    if (!frame) return placements;
+    const primaryIndex = reorder?.order.indexOf(frame.primaryResultId);
+    const reparented = active.previewParentId !== active.originalParentId;
+    for (const resultId of frame.rootIds) {
+      const target = worldTargets.get(resultId);
+      if (!target) continue;
+      const isPrimary = resultId === frame.primaryResultId;
+      const parentId =
+        isPrimary && reparented
+          ? active.previewParentId
+          : (frame.defaultParentByResult.get(resultId) ?? null);
       const offset = getParentWorldOffset(graph, parentId);
-      placements.set(id, {
+      placements.set(resultId, {
         parentId,
         transform: { x: target.x - offset.x, y: target.y - offset.y },
         ...(isPrimary && primaryIndex !== undefined && primaryIndex >= 0
@@ -686,28 +1047,28 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   /**
    * Sibling absorptions the terminal applies inside the same atomic.
    *
-   * Only staged roots need them prepared up front: a materialized node is not
-   * readable through the transaction shadow, so the plan is captured from the
-   * final merged preview instead. A plain Move absorbs through
+   * Only duplicate roots need them prepared up front: a materialized node is
+   * not readable through the transaction shadow, so the plan is captured from
+   * the final merged preview instead. A plain Move absorbs through
    * `maybeAbsorbAfterPlace` against the graph it has just written.
    */
   private prepareAbsorptions(
     rootPlacements: ReadonlyMap<string, DuplicateRootPlacement>,
   ): readonly PreparedSiblingReparent[] {
-    const stagedRootIds = this.altDuplicate.stagedRootIds;
-    if (stagedRootIds.length === 0) return [];
+    const frame = this.duplicateVisible ? this.duplicate : null;
+    if (!frame || rootPlacements.size === 0) return [];
     const rootTransforms = new Map<string, Point>();
     for (const [id, placement] of rootPlacements) {
       if (placement.transform) rootTransforms.set(id, placement.transform);
     }
     const terminalGraph = this.effectiveGraph(rootTransforms);
     const unavailableChildIds = new Set([
-      ...stagedRootIds,
-      ...this.altDuplicate.stagedSourceNodeIds,
+      ...frame.rootIds,
+      ...this.active!.sourceRootIds,
     ]);
     const absorptions: PreparedSiblingReparent[] = [];
-    for (const stagedRootId of stagedRootIds) {
-      const prepared = prepareSiblingAbsorption(terminalGraph, stagedRootId);
+    for (const resultId of frame.rootIds) {
+      const prepared = prepareSiblingAbsorption(terminalGraph, resultId);
       if (!prepared) continue;
       const children = prepared.children.filter(({ id }) => {
         if (unavailableChildIds.has(id)) return false;
@@ -722,19 +1083,19 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   /**
    * Preview the plan on the gesture. Each `preview` merges into the primitive's
    * accumulator and re-publishes the whole presence frame (kind `'drag'`) — the
-   * drag's node set is stable within one gesture, so the accumulator lands on
-   * exactly the dragged + displaced ids.
+   * drag's node set is stable within one mode frame, so the accumulator lands
+   * on exactly the carried + displaced ids.
    *
    * A drag override carries the FULL transform component (see
    * {@link NodeComponentOverride}): the node's committed width/height/rotation
-   * (unchanged by a translation) plus the plan's WORLD x/y. The body backends
-   * convert world → their own local frame; chrome reads it verbatim.
+   * (unchanged by a translation) plus the plan's WORLD x/y.
    */
   private publishPreview(): void {
     const active = this.active;
     if (!active) return;
     const graph = this.effectiveGraph();
     const plan = this.buildPlan(active, { terminal: false, graph });
+    this.applySelection(plan.selection);
     for (const [id, target] of plan.worldTargets) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -745,12 +1106,48 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     }
   }
 
+  /**
+   * Assert what the visible plan says is selected — once per change, never per
+   * sample. A Move drag's selection is already what its plan says, so a gesture
+   * that never sees Option never writes a selection at all.
+   */
+  private applySelection(selection: readonly SceneTarget[]): void {
+    const key = selection.map(sceneTargetKey).join(' ');
+    if (key === this.appliedSelectionKey) return;
+    this.appliedSelectionKey = key;
+    this.context.state.select(selection);
+  }
+
+  /**
+   * Put the sources back, for a gesture that ends without landing its copies.
+   *
+   * A no-op unless the session actually moved the selection — which it only
+   * does for a Duplicate — so a cancelled Move leaves the selection exactly as
+   * it found it, without a write to say so.
+   */
+  private restoreSourceSelection(): void {
+    const active = this.active;
+    if (!active) return;
+    if (this.duplicateCommitted) return;
+    const graph = this.context.state.getGraph();
+    this.applySelection(
+      nodeSceneTargets(
+        this.multiSelect.getAllDraggedIds().filter((id) => graph.getNode(id)),
+      ),
+    );
+  }
+
   private findDropTarget(
     draggedBounds: Bounds,
     excludeIds: Set<string>,
   ): string | null {
     const graph = this.context.state.getGraph();
     const { isEscapeLocked } = this.context.state.getLocks();
+    // The SOURCE is what the destination is asked about, in both modes. A copy
+    // is not in the graph, so a container asked about it would find no child to
+    // run `canAcceptChild` against and would accept anything — which is how a
+    // section's copy used to be offered a plain frame it may never live in. The
+    // copy is the same kind of thing as its source, so the source answers for it.
     return findDropTargetContainer(
       graph,
       draggedBounds,
@@ -762,11 +1159,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   }
 
   /**
-   * Reorder the primary node within its auto-layout parent via the owned overlay.
-   * Computes the insertion index by sibling midpoints (same as the legacy graph
-   * path), then writes a fractional index between the neighbours at that slot so
-   * the renderer's merged child sort places the node there. Records the intended
-   * full sibling order for the commit.
+   * Reorder the carried element within its auto-layout parent via the owned
+   * overlay. Computes the insertion index by sibling midpoints (same as the
+   * legacy graph path), then writes a fractional index between the neighbours at
+   * that slot so the renderer's merged child sort places the node there. Records
+   * the intended full sibling order for the commit.
    */
   private reorderInAutoLayout(
     nodeId: string,
@@ -830,9 +1227,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     const nextIndex = nextId ? indexOf(nextId) : null;
     const fractional = indexBetween(prevIndex, nextIndex);
 
-    const structureOverlay =
-      this.altDuplicate.overlayFor(nodeId) ?? this.active!.overlay;
-    structureOverlay.reorder(nodeId, fractional);
+    this.structureOverlay().reorder(nodeId, fractional);
     this.active!.reorderIntent = { parentId, order: newOrder };
 
     // Recompute the live sibling reflow against the now-updated merged order so
@@ -898,12 +1293,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
   private setPreviewParent(parentId: string | null): void {
     const active = this.active;
     if (!active) return;
-    const structureOverlay =
-      this.altDuplicate.overlayFor(active.nodeId) ?? active.overlay;
+    const structureOverlay = this.structureOverlay();
+    const carriedId = this.carriedPrimaryId();
     if (parentId === active.originalParentId) {
       // Back to the committed parent — drop any reparent claim so the renderer
-      // falls back to the real parent.
-      structureOverlay.releaseReparent(active.nodeId);
+      // falls back to the real parent (for a copy, to the parent the forest
+      // projected it under).
+      structureOverlay.releaseReparent(carriedId);
     } else {
       // Reparent claim to a frame OR to root (null) — both supported by
       // LocalScene. Preview-only; the real moveNode waits for commit.
@@ -915,7 +1311,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       // gated on `enabled`, so the body would render under the COMMITTED parent
       // with a preview-parent-local override → a constant frame-offset jump). As
       // the active gesture we own the overlay, so re-enable it for our claim.
-      structureOverlay.reparent(active.nodeId, parentId);
+      structureOverlay.reparent(carriedId, parentId);
     }
     active.previewParentId = parentId;
   }
@@ -925,32 +1321,42 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
    * both the terminal's `finally` and every cancellation land here.
    */
   private release(): void {
+    // Put the sources back BEFORE the projection goes, so nothing is ever
+    // selected that is neither in the document nor on screen.
+    this.restoreSourceSelection();
     // Cancel the gesture FIRST — the primitive owns presence, so this nulls the
     // presence frame (and releases any of its own overrides). Idempotent after a
     // commit/cancel already ran on this gesture. The reparent + reorder claims
     // share the same owner capability, so the gesture terminal path also
     // releases this session's reparent and reorder claims.
     this.active?.gesture.cancel();
+    this.duplicate?.overlay.clear();
+    this.duplicate = null;
+    this.duplicateVisible = false;
     this.dropHighlight.set(null);
     this.snap.clearGuides();
     this.multiSelect.clear();
-    this.altDuplicate.clear();
     this.cursor.end();
     this.active = null;
   }
 
-  /** Set up the carried state for dragging a given node from a pointer position. */
-  private beginDrag(nodeId: string, worldPoint: Point): void {
+  /** Set up the carried state for the press this gesture was armed with. */
+  private beginDrag(origin: NodeDragOrigin): void {
+    const nodeId = origin.primaryId;
+    const worldPoint = origin.anchorWorld;
     const graph = this.context.state.getGraph();
     const effectiveGraph = this.effectiveGraph();
     const node = effectiveGraph.getNode(nodeId);
     if (!node) return;
-    const worldPos = graph.getNode(nodeId)
+    // A press normally lands on a committed node; it can land on another
+    // owner's projection, which the cached world transform knows nothing about.
+    const committed = graph.getNode(nodeId) !== undefined;
+    const worldPos = committed
       ? this.context.worldTransformCache.get(graph, nodeId)
       : getWorldTransform(effectiveGraph, nodeId);
-    const descendantIds = graph.getNode(nodeId)
-      ? graph.getDescendants(nodeId).map((descendant) => descendant.id)
-      : this.altDuplicate.getDescendantIds(nodeId);
+    const descendantIds = (committed ? graph : effectiveGraph)
+      .getDescendants(nodeId)
+      .map((descendant) => descendant.id);
 
     this.multiSelect.init(
       nodeId,
@@ -959,25 +1365,18 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       effectiveGraph,
     );
 
-    // Arm the live-edit session. `overlay: 'presence'` forces the presence
-    // backend (drag overrides carry WORLD coords the presence render path
-    // converts) AND is what makes `begin(nodeIds)` seed the in-flight frame, so a
-    // handle/label observer sees the gesture before the first sample.
-    const overlay = this.context.localScene.forOwner(Symbol('node-drag'));
-    const gesture = new NodeLiveEditSession({
-      presence: this.context.presence,
-      state: this.context.state,
-      localScene: overlay,
-      overlay: 'presence',
-      kind: 'drag',
-    });
+    const owner = Symbol('node-drag');
+    const overlay = this.context.localScene.forOwner(owner);
+    const gesture = this.newGestureSession(overlay);
     gesture.begin(this.multiSelect.getAllDraggedIds());
 
     const parentId = node.parentId ?? null;
     this.active = {
       gesture,
+      owner,
       overlay,
       nodeId,
+      sourceRootIds: [...origin.rootIds],
       nodeStartWorldX: worldPos.x,
       nodeStartWorldY: worldPos.y,
       excludeIds: new Set([nodeId, ...descendantIds]),
@@ -989,6 +1388,14 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       siblingReflow: new Map(),
       cursorStartWorld: { x: worldPoint.x, y: worldPoint.y },
     };
+
+    // Seeded with what a Move plan would say, so a gesture that never leaves
+    // Move mode never asserts a selection at all.
+    this.appliedSelectionKey = nodeSceneTargets(
+      this.multiSelect.getAllDraggedIds(),
+    )
+      .map(sceneTargetKey)
+      .join(' ');
 
     this.cursor.begin(worldPoint);
     this.dropHighlight.set(null);
@@ -1004,42 +1411,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       rootTransforms,
     );
   }
-
-  /**
-   * Swap the dragged node mid-gesture, after alt-drag duplication.
-   *
-   * TODO(task-6): this RE-ANCHORS the gesture at the crossing point, so a copy
-   * trails the pointer by however far it travelled before the threshold. Left
-   * exactly as it was — Task 6 replaces the whole arming-at-the-press model with
-   * a mode derived per sample, and changing the anchoring here first would
-   * change duplicate behaviour inside a change that must not.
-   */
-  private swapDragTarget(newNodeId: string, worldPoint: Point): void {
-    this.dropHighlight.set(null);
-    // Cancel the outgoing gesture (clears its seeded presence frame + any
-    // overrides on the original node) and drop any stale overlay claim before
-    // re-arming a fresh gesture on the freshly duplicated copy.
-    this.active?.gesture.cancel();
-    this.beginDrag(newNodeId, worldPoint);
-  }
-}
-
-/** The staged copies' placement, in the shape the alt-drag materializer speaks. */
-function stagedPlacement(
-  plan: DragPlacementPlan,
-  primaryId: string,
-): AltDragTerminalPlacement {
-  const rootTransforms = new Map<string, { x: number; y: number }>();
-  let primaryIndex: number | undefined;
-  for (const [id, placement] of plan.rootPlacements) {
-    if (placement.transform) rootTransforms.set(id, placement.transform);
-    if (id === primaryId) primaryIndex = placement.index;
-  }
-  return {
-    finalPrimaryParentId: plan.primaryParentId,
-    rootTransforms,
-    ...(primaryIndex !== undefined ? { primaryIndex } : {}),
-  };
 }
 
 /**
@@ -1053,28 +1424,34 @@ function applyDragPlacementPlan(
     readonly state: SharedEngineContext['state'];
     readonly nodeId: string;
     readonly originalParentId: string | null;
-    readonly stagedRootIds: readonly string[];
-    readonly materializeStagedRoots: (graph: SceneGraphLike) => void;
+    /** Writes the copies, or `null` for a Move. Returns whether it succeeded. */
+    readonly materializeDuplicates: ((graph: SceneGraphLike) => boolean) | null;
   },
 ): void {
-  const { plan, state, nodeId, originalParentId, stagedRootIds } = input;
-  const stagedRootSet = new Set(stagedRootIds);
+  const { plan, state, nodeId, originalParentId } = input;
+  const duplicating = plan.mode === 'Duplicate';
   const reparented = plan.primaryParentId !== originalParentId;
 
-  // 1. Materialize staged Alt-drag copies in their FINAL state. Newly added Yjs
+  // 1. Materialize the duplicate forest in its FINAL state. Newly added Yjs
   // nodes are not visible through SceneGraph's shadow until the outer atomic
   // closes, so their parent/transform/index must be authored on the detached
-  // snapshots rather than patched after addNode.
-  input.materializeStagedRoots(graph);
-  // 2. Reparent the primary node if the preview moved it to a new parent.
-  if (stagedRootIds.length === 0 && reparented) {
+  // snapshots rather than patched after addNode. A refused forest writes
+  // nothing at all — and stops the rest of the plan, which describes a document
+  // the copies were supposed to be in.
+  if (input.materializeDuplicates && !input.materializeDuplicates(graph)) {
+    return;
+  }
+  // 2. Reparent the primary node if the preview moved it to a new parent. A
+  //    Duplicate moves nothing: its source stayed where it was.
+  if (!duplicating && reparented) {
     state.moveNode(nodeId, plan.primaryParentId);
   }
   // 3. Write final positions. The plan's targets are WORLD; convert to LOCAL
   //    relative to each node's now-committed parent. The primary was reparented
-  //    in step 2, so every node's current `parentId` IS its final parent.
+  //    in step 2, so every node's current `parentId` IS its final parent. Roots
+  //    the plan PLACED are skipped — step 1 already authored their transform.
   for (const [id, target] of plan.worldTargets) {
-    if (stagedRootSet.has(id)) continue;
+    if (plan.rootPlacements.has(id)) continue;
     const node = graph.getNode(id);
     if (!node) continue;
     const offset = getParentWorldOffset(graph, node.parentId);
@@ -1097,16 +1474,16 @@ function applyDragPlacementPlan(
   }
   // 5. The primary node left `originalParentId` — prune it if it can't exist
   //    empty (a group), cascading up. Same commit → one undo step.
-  if (stagedRootIds.length === 0 && reparented) {
+  if (!duplicating && reparented) {
     pruneEmptyAncestors(graph, originalParentId);
   }
-  // 6. Placement absorption belongs to the same undoable gesture. Staged roots
-  //    use plans captured from the final merged preview because the materialized
-  //    nodes are not readable through the transaction shadow.
+  // 6. Placement absorption belongs to the same undoable gesture. Duplicate
+  //    roots use plans captured from the final merged preview because the
+  //    materialized nodes are not readable through the transaction shadow.
   for (const prepared of plan.absorptions) {
     applyPreparedSiblingReparent(graph, prepared);
   }
-  if (stagedRootIds.length === 0) maybeAbsorbAfterPlace(graph, nodeId);
+  if (!duplicating) maybeAbsorbAfterPlace(graph, nodeId);
 }
 
 /**

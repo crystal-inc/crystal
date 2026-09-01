@@ -7,7 +7,6 @@ import { LocalScene } from '../../src/scene/LocalScene';
 import type { SceneGraphLike } from '../../src/scene/SceneGraphLike';
 import {
   prepareDuplicateForest,
-  prepareDuplicateNodes,
   type DuplicateForestPlacement,
   type PreparedDuplicateForest,
 } from '../../src/operations/duplicateNodes';
@@ -1464,31 +1463,6 @@ describe('PreparedDuplicateForest.materialize', () => {
 
     expect(prepared.materialize(graph, NO_PLACEMENT).ok).toBe(false);
     expect(graph.getAllNodes().size).toBe(nodesBefore);
-  });
-});
-
-describe('prepareDuplicateNodes (legacy per-id contract)', () => {
-  it('still returns partial slots so unmigrated callers keep working', () => {
-    const graph = createStandaloneSceneGraph();
-    const rect = addRect(graph, 'rect');
-
-    const prepared = prepareDuplicateNodes(graph, ['missing', rect.id]);
-
-    expect(prepared.newIds).toHaveLength(2);
-    expect(prepared.newIds[0]).toBeNull();
-    expect(prepared.newIds[1]).not.toBeNull();
-    expect(prepared.nodes).toHaveLength(1);
-    expect(graph.getAllNodes().size).toBe(1);
-  });
-
-  it('still duplicates an ancestor and its descendant independently', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = addFrame(graph, 'frame');
-    const child = addRect(graph, 'child', frame.id);
-
-    const prepared = prepareDuplicateNodes(graph, [frame.id, child.id]);
-
-    expect(prepared.newIds.filter((id) => id !== null)).toHaveLength(2);
   });
 });
 

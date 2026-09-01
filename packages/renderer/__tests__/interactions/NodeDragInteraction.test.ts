@@ -208,7 +208,7 @@ function setup(
     withFrame?: boolean;
     second?: boolean;
     autoLayout?: boolean;
-    nodeType?: 'rect' | 'text';
+    nodeType?: 'rect' | 'text' | 'section';
     select: string[];
   } = { select: ['r1'] },
 ): Setup {
@@ -377,13 +377,15 @@ function press(
 function pmove(
   x: number,
   y: number,
-  opts: { metaKey?: boolean } = {},
+  opts: { metaKey?: boolean; altKey?: boolean; ctrlKey?: boolean } = {},
 ): PointerEvent {
   return new PointerEvent('pointermove', {
     clientX: x,
     clientY: y,
     pointerId: 1,
     metaKey: opts.metaKey,
+    altKey: opts.altKey,
+    ctrlKey: opts.ctrlKey,
   });
 }
 function pup(): PointerEvent {
@@ -663,8 +665,16 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     press(drag, 'c1', 50, 50, { rootIds: ['c1', 'c2'], altKey: true });
     // Cross the duplication threshold, then move the primary copy beyond the
     // secondary copy. The merged preview reverses their preparation order.
-    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
-    drag.onPointerMove(pmove(500, 60), { x: 500, y: 60 }, canvasRect);
+    drag.onPointerMove(
+      pmove(60, 60, { altKey: true }),
+      { x: 60, y: 60 },
+      canvasRect,
+    );
+    drag.onPointerMove(
+      pmove(500, 60, { altKey: true }),
+      { x: 500, y: 60 },
+      canvasRect,
+    );
 
     const stagedIds = [...localScene.ghostIds()];
     expect(stagedIds).toHaveLength(2);
@@ -679,7 +689,7 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     await drag.onPointerUp(pup());
 
     expect(graph.getChildIds('al')).toEqual(previewOrder);
-    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(rec.commits).toEqual([{ label: 'Duplicate' }]);
   });
 
   it('dragging a child past a sibling midpoint writes the owned local projection', () => {
@@ -835,23 +845,36 @@ describe('NodeDragInteraction — alt-duplicate', () => {
     const before = graph.getRootIds().length;
 
     press(drag, 'r1', 50, 50, { altKey: true });
-    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+    drag.onPointerMove(
+      pmove(60, 60, { altKey: true }),
+      { x: 60, y: 60 },
+      canvasRect,
+    );
 
     const copyId = [...localScene.ghostIds()].find((id) => id !== 'r1')!;
     expect([...localScene.ghostIds()]).toHaveLength(1);
     expect(graph.getRootIds()).toHaveLength(before);
 
-    drag.onPointerMove(pmove(90, 90), { x: 90, y: 90 }, canvasRect);
+    drag.onPointerMove(
+      pmove(90, 90, { altKey: true }),
+      { x: 90, y: 90 },
+      canvasRect,
+    );
     await drag.onPointerUp(pup());
 
-    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(rec.commits).toEqual([{ label: 'Duplicate' }]);
     expect(graph.getNode(copyId)?.components.text).toBeDefined();
     expect(graph.getNode(copyId)!.components.text!.doc).not.toBe(
       graph.getNode('r1')!.components.text!.doc,
     );
   });
 
-  it('discards an Alt-drag copy returned to its staged start without a commit', async () => {
+  it('discards an Alt-drag copy returned to the point it was grabbed at without a commit', async () => {
+    // The copy now travels the SAME distance a Move would, measured from the
+    // press, so "back where it started" is the press point rather than
+    // wherever the threshold happened to be crossed. Landing a copy exactly on
+    // top of its source writes nothing, for the same reason a Move that ends
+    // where it began writes nothing: the document would not change.
     const { drag, graph, localScene, presence, selectedIds, rec, canvasRect } =
       setup({ select: ['r1'] });
     const before = new Map(
@@ -859,9 +882,21 @@ describe('NodeDragInteraction — alt-duplicate', () => {
     );
 
     press(drag, 'r1', 50, 50, { altKey: true });
-    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
-    drag.onPointerMove(pmove(100, 100), { x: 100, y: 100 }, canvasRect);
-    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+    drag.onPointerMove(
+      pmove(60, 60, { altKey: true }),
+      { x: 60, y: 60 },
+      canvasRect,
+    );
+    drag.onPointerMove(
+      pmove(100, 100, { altKey: true }),
+      { x: 100, y: 100 },
+      canvasRect,
+    );
+    drag.onPointerMove(
+      pmove(50, 50, { altKey: true }),
+      { x: 50, y: 50 },
+      canvasRect,
+    );
 
     expect([...localScene.ghostIds()]).toHaveLength(1);
     await drag.onPointerUp(pup());
@@ -882,15 +917,23 @@ describe('NodeDragInteraction — alt-duplicate', () => {
     const before = graph.getRootIds().length;
 
     press(drag, 'r1', 50, 50, { altKey: true });
-    // First move crosses the threshold → duplication consumed, drag target swaps.
-    drag.onPointerMove(pmove(60, 60), { x: 60, y: 60 }, canvasRect);
+    // First move crosses the threshold → the Duplicate subject appears.
+    drag.onPointerMove(
+      pmove(60, 60, { altKey: true }),
+      { x: 60, y: 60 },
+      canvasRect,
+    );
     // Second move drags the copy.
-    drag.onPointerMove(pmove(90, 90), { x: 90, y: 90 }, canvasRect);
+    drag.onPointerMove(
+      pmove(90, 90, { altKey: true }),
+      { x: 90, y: 90 },
+      canvasRect,
+    );
 
-    // Threshold-cross is projection-only; the document is still untouched.
+    // The Duplicate subject is projection-only; the document is still untouched.
     expect(graph.getRootIds().length).toBe(before);
 
-    // Presence now overrides the COPY (the new primary), not the original.
+    // Presence now overrides the COPY (the carried root), not the original.
     const copyId = [...localScene.ghostIds()].find((id) => id !== 'r1')!;
     expect(presence.current!.overrides.has(copyId)).toBe(true);
     // Original stays put in the graph.
@@ -898,11 +941,15 @@ describe('NodeDragInteraction — alt-duplicate', () => {
 
     await drag.onPointerUp(pup());
 
-    expect(rec.commits).toEqual([{ label: 'Move' }]);
+    expect(rec.commits).toEqual([{ label: 'Duplicate' }]);
     expect(graph.getRootIds().length).toBe(before + 1);
+    // NO THRESHOLD LAG. The copy lands where a Move of the same gesture would
+    // have put the source: grabbed at (50,50) with the node at (10,10), a
+    // pointer at (90,90) carries it to (50,50). The pre-Task-6 duplicator
+    // re-anchored at the threshold crossing and landed on (40,40) instead.
     expect(graph.getNode(copyId)?.components.transform).toMatchObject({
-      x: 40,
-      y: 40,
+      x: 50,
+      y: 50,
     });
     expect(localScene.isEmpty()).toBe(true);
   });
@@ -1071,7 +1118,6 @@ describe('CanvasNodeDragSession — Move', () => {
     session.sample({
       pointerWorld: { x: 90, y: 80 },
       modifiers: AXIS_LOCK_MODIFIERS,
-      heldKeys: AXIS_LOCK_KEYS,
     });
 
     // +40 x dominates +30 y → y collapses to the node's start.
@@ -1237,6 +1283,478 @@ describe('CanvasNodeDragSession — Move', () => {
     expect(s.graph.getNode('r2')!.components.transform).toMatchObject({
       x: 220,
       y: 30,
+    });
+  });
+});
+
+/**
+ * OPTION IS A MODE, NOT AN ARMING. It can go down and come up as often as the
+ * user likes inside one press, and what the release writes is whichever of the
+ * two modes was VISIBLE when the pointer lifted.
+ *
+ * Everything below states that as one contract: the two modes measure from the
+ * SAME press, so switching between them never moves the thing under the cursor;
+ * the copies are prepared ONCE and reused; the document learns nothing until
+ * the terminal; and the mode that is visible owns the selection while it is.
+ */
+const DUPLICATE_KEYS = { ...EMPTY_MODIFIERS, altKey: true };
+const DUPLICATE_MODIFIERS = normalizeCanvasModifiers(DUPLICATE_KEYS);
+/** PHYSICAL Control — the snap bypass, on every platform. */
+const SNAP_BYPASS_MODIFIERS = normalizeCanvasModifiers({
+  ...EMPTY_MODIFIERS,
+  ctrlKey: true,
+});
+const DUPLICATE_AND_BYPASS_MODIFIERS = normalizeCanvasModifiers({
+  ...EMPTY_MODIFIERS,
+  altKey: true,
+  ctrlKey: true,
+});
+
+type SampledMode = 'Move' | 'Duplicate';
+
+/** One complete reading, in the mode its held keys mean. */
+function inMode(mode: SampledMode, x: number, y: number): DragSample {
+  return {
+    pointerWorld: { x, y },
+    modifiers: mode === 'Duplicate' ? DUPLICATE_MODIFIERS : MOVE_MODIFIERS,
+  };
+}
+
+/** The ids currently projected as duplicate ghosts. */
+function ghostIdsOf(s: Setup): string[] {
+  return [...s.localScene.ghostIds()];
+}
+
+function snapshotGraph(s: Setup): Map<string, unknown> {
+  return new Map(
+    [...s.graph.getAllNodes()].map(([id, node]) => [id, structuredClone(node)]),
+  );
+}
+
+describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mode', () => {
+  /**
+   * One pointer position per step. They differ on purpose: a mode switch that
+   * re-anchored the gesture would show up as a target that no longer matches
+   * the pointer, and a switch at the SAME position could not tell the two apart.
+   */
+  const POSITIONS = [
+    { x: 90, y: 90 },
+    { x: 140, y: 140 },
+    { x: 90, y: 90 },
+    { x: 200, y: 200 },
+  ] as const;
+
+  const SEQUENCES = [
+    {
+      name: 'Move → Duplicate',
+      modes: ['Move', 'Duplicate'] as readonly SampledMode[],
+      final: 'Duplicate' as const,
+    },
+    {
+      name: 'Duplicate → Move',
+      modes: ['Duplicate', 'Move'] as readonly SampledMode[],
+      final: 'Move' as const,
+    },
+    {
+      name: 'Move → Duplicate → Move → Duplicate',
+      modes: [
+        'Move',
+        'Duplicate',
+        'Move',
+        'Duplicate',
+      ] as readonly SampledMode[],
+      final: 'Duplicate' as const,
+    },
+  ];
+
+  it.each(SEQUENCES)('$name', async ({ modes, final }) => {
+    const s = setup({ second: true, select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+    const duplicateFrames: string[][] = [];
+
+    modes.forEach((mode, step) => {
+      const point = POSITIONS[step]!;
+      session.sample(inMode(mode, point.x, point.y));
+
+      const carried = mode === 'Duplicate' ? ghostIdsOf(s) : ['r1'];
+      if (mode === 'Duplicate') {
+        expect(carried).toHaveLength(1);
+        duplicateFrames.push(carried);
+      } else {
+        expect(ghostIdsOf(s)).toEqual([]);
+      }
+
+      // NO JUMP AND NO LAG. Whichever mode is live, the carried element sits
+      // exactly where a plain Move from the SAME press would have put it —
+      // grabbed at (50,50) with the element at (10,10), so the target trails
+      // the pointer by exactly 40 on each axis, forever.
+      expect(
+        s.presence.current!.overrides.get(carried[0]!)!.transform,
+      ).toMatchObject({ x: point.x - 40, y: point.y - 40 });
+
+      // The document learns nothing until the terminal, in either mode.
+      expect(s.graph.getAllNodes().size).toBe(2);
+      expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+      expect(s.rec.commits).toEqual([]);
+
+      // The mode that is VISIBLE owns the selection while it is.
+      expect(s.selectedIds).toEqual(new Set(carried));
+    });
+
+    // ONE PREPARATION, REUSED. A second one would mint fresh ids, so identical
+    // result ids across two separate Duplicate frames is the observable proof
+    // that the forest was prepared once and cached across the toggle.
+    for (const frame of duplicateFrames.slice(1)) {
+      expect(frame).toEqual(duplicateFrames[0]);
+    }
+
+    const landing = POSITIONS[modes.length - 1]!;
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    // ONE history entry, labeled by the mode that was visible at the release.
+    expect(outcome).toMatchObject({
+      kind: 'committed',
+      operation: final,
+      travelled: true,
+    });
+    expect(s.rec.commits).toEqual([{ label: final }]);
+
+    if (final === 'Duplicate') {
+      expect(s.graph.getAllNodes().size).toBe(3);
+      const copyId = (outcome as { rootIds: readonly string[] }).rootIds[0]!;
+      expect([copyId]).toEqual(duplicateFrames[0]);
+      expect(s.graph.getNode(copyId)!.components.transform).toMatchObject({
+        x: landing.x - 40,
+        y: landing.y - 40,
+      });
+      expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+      expect(s.selectedIds).toEqual(new Set([copyId]));
+    } else {
+      expect(s.graph.getAllNodes().size).toBe(2);
+      expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+        x: landing.x - 40,
+        y: landing.y - 40,
+      });
+      expect(s.selectedIds).toEqual(new Set(['r1']));
+    }
+
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.presence.current).toBeNull();
+  });
+
+  it('does not duplicate until the pointer has crossed the drag threshold', async () => {
+    // An Option CLICK leaves no copy. The threshold is what tells a press apart
+    // from a drag, and the mode cannot appear before the gesture is one.
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(inMode('Duplicate', 50.5, 50.5));
+
+    expect(ghostIdsOf(s)).toEqual([]);
+    expect(s.selectedIds).toEqual(new Set(['r1']));
+
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toMatchObject({ kind: 'committed', operation: 'Move' });
+    expect(s.graph.getAllNodes().size).toBe(1);
+  });
+
+  it('a plain Move never writes the selection', () => {
+    // The plan is the authority for what is selected in BOTH modes, which is
+    // only worth having if the mode that changes nothing writes nothing.
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(90, 90));
+    session.sample(at(140, 140));
+
+    expect(s.state.select).not.toHaveBeenCalled();
+  });
+
+  it('writes the selection once per MODE CHANGE, not once per sample', () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(inMode('Move', 90, 90));
+    session.sample(inMode('Duplicate', 100, 100));
+    session.sample(inMode('Duplicate', 110, 110));
+    session.sample(inMode('Move', 120, 120));
+
+    expect(vi.mocked(s.state.select).mock.calls).toHaveLength(2);
+  });
+
+  it('keeps snapping active while Option is held', () => {
+    // THE HEADLINE. Option turns a Move into a Duplicate and does nothing else:
+    // the copy runs through the very same `DragSnapHelper` the source would.
+    const s = setup({ second: true, select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    // r2 sits at x=200; land the copy's left edge at 197 → inside the threshold.
+    session.sample(inMode('Duplicate', 237, 50));
+
+    const copyId = ghostIdsOf(s)[0]!;
+    expect(s.presence.current!.overrides.get(copyId)!.transform!.x).toBe(200);
+    expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
+  });
+
+  it.each([
+    { name: 'a Move', modifiers: SNAP_BYPASS_MODIFIERS, duplicating: false },
+    {
+      name: 'a Duplicate',
+      modifiers: DUPLICATE_AND_BYPASS_MODIFIERS,
+      duplicating: true,
+    },
+  ])(
+    'physical Control bypasses the snap during $name',
+    ({ modifiers, duplicating }) => {
+      const s = setup({ second: true, select: ['r1'] });
+      const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+      session.sample({ pointerWorld: { x: 237, y: 50 }, modifiers });
+
+      const carried = duplicating ? ghostIdsOf(s)[0]! : 'r1';
+      expect(s.presence.current!.overrides.get(carried)!.transform!.x).toBe(
+        197,
+      );
+    },
+  );
+
+  it('carries every root of a multi-selection as its own copy', async () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+
+    session.sample(inMode('Duplicate', 90, 90));
+    expect(ghostIdsOf(s)).toHaveLength(2);
+
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toMatchObject({
+      kind: 'committed',
+      operation: 'Duplicate',
+    });
+    expect(s.graph.getAllNodes().size).toBe(4);
+    const [first, second] = (outcome as { rootIds: readonly string[] }).rootIds;
+    expect(s.graph.getNode(first!)!.components.transform).toMatchObject({
+      x: 50,
+      y: 50,
+    });
+    expect(s.graph.getNode(second!)!.components.transform).toMatchObject({
+      x: 240,
+      y: 50,
+    });
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+    expect(s.graph.getNode('r2')!.components.transform).toMatchObject({
+      x: 200,
+      y: 10,
+    });
+  });
+
+  it('reparents the copy into the frame it dwelled over and leaves the source alone', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+      session.sample(inMode('Duplicate', 500, 150));
+      vi.advanceTimersByTime(50);
+
+      const copyId = ghostIdsOf(s)[0]!;
+      expect(s.localScene.getEffectiveParentId(copyId)).toBe('f1');
+      expect(s.graph.getNode('r1')!.parentId).toBeNull();
+
+      const outcome = await session.finish({ cause: 'pointer-up' });
+
+      expect(outcome).toMatchObject({
+        kind: 'committed',
+        operation: 'Duplicate',
+      });
+      // target world (460,110) → local to f1 at (400,0) = (60,110).
+      expect(s.graph.getNode(copyId)!.parentId).toBe('f1');
+      expect(s.graph.getNode(copyId)!.components.transform).toMatchObject({
+        x: 60,
+        y: 110,
+      });
+      // The source is not the thing being carried, so nothing about it moved.
+      expect(s.graph.getNode('r1')!.parentId).toBeNull();
+      expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+        x: 10,
+        y: 10,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { name: 'a Move', mode: 'Move' as const },
+    { name: 'a Duplicate', mode: 'Duplicate' as const },
+  ])(
+    'does not offer $name a container the element may not enter',
+    ({ mode }) => {
+      // A section may only live inside another section. Before Task 6 the copy's
+      // id was not in the graph, so `findDropTargetContainer` had no child to run
+      // `canAcceptChild` against and offered the frame anyway.
+      vi.useFakeTimers();
+      try {
+        const s = setup({
+          withFrame: true,
+          nodeType: 'section',
+          select: ['r1'],
+        });
+        const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+        session.sample(inMode(mode, 500, 150));
+        vi.advanceTimersByTime(50);
+
+        const carried = mode === 'Duplicate' ? ghostIdsOf(s)[0]! : 'r1';
+        expect(s.localScene.getEffectiveParentId(carried)).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
+
+describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
+  const CAUSES = [
+    'pointer-cancel',
+    'lost-capture',
+    'window-blur',
+    'page-hidden',
+    'context-changed',
+    'reset',
+    'destroy',
+  ] as const;
+
+  it.each(CAUSES.map((cause) => ({ cause })))(
+    '$cause leaves the document, the overlay, presence and the selection as they were',
+    ({ cause }) => {
+      const s = setup({ second: true, select: ['r1'] });
+      const before = snapshotGraph(s);
+      const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+      session.sample(inMode('Duplicate', 90, 90));
+      expect(ghostIdsOf(s)).toHaveLength(1);
+
+      session.cancel(cause);
+
+      expect(snapshotGraph(s)).toEqual(before);
+      expect(s.localScene.isEmpty()).toBe(true);
+      expect(s.presence.current).toBeNull();
+      expect(s.selectedIds).toEqual(new Set(['r1']));
+      expect(s.rec.commits).toEqual([]);
+    },
+  );
+
+  it('disposing the interaction abandons a live Duplicate', () => {
+    const s = setup({ select: ['r1'] });
+    const before = snapshotGraph(s);
+
+    press(s.drag, 'r1', 50, 50, { altKey: true });
+    s.drag.onPointerMove(
+      pmove(90, 90, { altKey: true }),
+      { x: 90, y: 90 },
+      s.canvasRect,
+    );
+    expect(ghostIdsOf(s)).toHaveLength(1);
+
+    s.drag.destroy();
+
+    expect(snapshotGraph(s)).toEqual(before);
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.presence.current).toBeNull();
+    expect(s.selectedIds).toEqual(new Set(['r1']));
+    expect(s.rec.commits).toEqual([]);
+  });
+
+  it('fails rather than materializing when a source disappeared under the preview', async () => {
+    const s = setup({ second: true, select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(inMode('Duplicate', 90, 90));
+    s.graph.removeNode('r1');
+
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toEqual({ kind: 'failed', reason: 'missing-source' });
+    expect(s.rec.commits).toEqual([]);
+    expect(s.graph.getAllNodes().size).toBe(1);
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.presence.current).toBeNull();
+    // The copies are gone, so the selection returns to whatever survived.
+    expect(s.selectedIds).toEqual(new Set());
+  });
+
+  it('fails rather than committing into a page the gesture did not start on', async () => {
+    const s = setup({ second: true, select: ['r1'] });
+    const before = snapshotGraph(s);
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(inMode('Duplicate', 90, 90));
+    s.state.getActivePageId = () => 'page-2';
+
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toEqual({ kind: 'failed', reason: 'page-changed' });
+    expect(s.rec.commits).toEqual([]);
+    expect(snapshotGraph(s)).toEqual(before);
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.presence.current).toBeNull();
+    expect(s.selectedIds).toEqual(new Set(['r1']));
+  });
+
+  it('fails rather than committing into a document the gesture did not start on', async () => {
+    const s = setup({ second: true, select: ['r1'] });
+    const before = snapshotGraph(s);
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(inMode('Duplicate', 90, 90));
+    const elsewhere = createStandaloneSceneGraph();
+    s.state.getGraph = () => elsewhere;
+
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toEqual({ kind: 'failed', reason: 'graph-changed' });
+    expect(s.rec.commits).toEqual([]);
+    expect(snapshotGraph(s)).toEqual(before);
+    expect(elsewhere.getAllNodes().size).toBe(0);
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.presence.current).toBeNull();
+  });
+
+  it('ignores an Option release that arrives after the terminal has started', async () => {
+    const s = setup({ second: true, select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(inMode('Duplicate', 90, 90));
+    const copyId = ghostIdsOf(s)[0]!;
+
+    // The terminal freezes the mode synchronously, before its first await.
+    const terminal = session.finish({ cause: 'pointer-up' });
+    session.sample(inMode('Move', 90, 90));
+    const outcome = await terminal;
+
+    expect(outcome).toMatchObject({
+      kind: 'committed',
+      operation: 'Duplicate',
+    });
+    expect(s.rec.commits).toEqual([{ label: 'Duplicate' }]);
+    expect(s.graph.getNode(copyId)!.components.transform).toMatchObject({
+      x: 50,
+      y: 50,
+    });
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
     });
   });
 });
