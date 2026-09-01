@@ -1,9 +1,11 @@
 import { createLocalWorkspaceCatalog, WorkspaceDoc } from '@repo/workspace';
 import type { ProductServices } from './composition';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
+import { browserAuthSession } from './features/auth/authSession';
 
 export function createLocalProductServices(): ProductServices {
   return {
+    auth: { session: browserAuthSession },
     workspaceCatalog: {
       createWorkspaceCatalog: createLocalWorkspaceCatalog,
       queryOptions: {

@@ -19,6 +19,7 @@ import type {
   WorkspaceSummary,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
+import { testProductRuntimeServices } from '../../auth/_testProductRuntime';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
   createFakeWorkspaceCatalog,
@@ -102,6 +103,7 @@ function renderProjects(catalog: WorkspaceCatalog) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          ...testProductRuntimeServices,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,

@@ -2,6 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
+import { testProductRuntimeServices } from '../../auth/_testProductRuntime';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { createFakeWorkspaceCatalog } from '../../workspace-catalog/_fakeCatalog';
 
@@ -25,6 +26,7 @@ function renderDashboard(path: string) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          ...testProductRuntimeServices,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,

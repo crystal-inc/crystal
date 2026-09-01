@@ -1,9 +1,10 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ProductApp } from '@/ProductApp';
+import { ProductApp, ProductCompositionError } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import { createFakeWorkspaceCatalog } from './features/workspace-catalog/_fakeCatalog';
+import { testProductRuntimeServices } from './features/auth/_testProductRuntime';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -29,6 +30,7 @@ function renderProduct(path: string) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          ...testProductRuntimeServices,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -48,6 +50,63 @@ afterEach(() => {
 });
 
 describe('ProductApp dashboard routing', () => {
+  it('fails closed before mounting product services when the production design runtime is absent', () => {
+    const localServices = createLocalProductServices();
+
+    expect(() =>
+      render(
+        <ProductApp composition={{ screens: {}, services: localServices }} />,
+      ),
+    ).toThrow(ProductCompositionError);
+  });
+
+  it('withholds every product service behind the authenticated root boundary', async () => {
+    const localServices = createLocalProductServices();
+    const createWorkspaceCatalog = vi.fn(localServices.workspaceCatalog.createWorkspaceCatalog);
+    const bootstrap = vi.fn(async () => undefined);
+    const unauthenticated = Object.freeze({ status: 'unauthenticated' as const });
+
+    render(
+      <ProductApp
+        composition={{
+          screens: {},
+          services: {
+            ...localServices,
+            ...testProductRuntimeServices,
+            auth: {
+              signInHref:
+                'https://api.crystal.test/auth/oidc/company/start',
+              session: {
+                getSnapshot: () => unauthenticated,
+                subscribe: () => () => undefined,
+                bootstrap,
+                refresh: async () => undefined,
+                signOut: async () => undefined,
+                requireCsrfToken: () => {
+                  throw new Error('AUTH_SESSION_NOT_READY');
+                },
+                requireRealtimeProtocols: () => {
+                  throw new Error('AUTH_SESSION_NOT_READY');
+                },
+                invalidate: () => undefined,
+              },
+            },
+            workspaceCatalog: {
+              ...localServices.workspaceCatalog,
+              createWorkspaceCatalog,
+            },
+          },
+        }}
+      />,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Sign in to Crystal' }),
+    ).toBeTruthy();
+    expect(bootstrap).toHaveBeenCalledOnce();
+    expect(createWorkspaceCatalog).not.toHaveBeenCalled();
+  });
+
   it('mounts the mandatory preview runtime for the ready catalog', async () => {
     const { catalog } = renderProduct('/');
 

@@ -23,7 +23,10 @@ import {
   useCanvasInspectorDisclosure,
 } from './InspectorControls';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
-import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  WorkspaceDocProvider,
+  useOptionalWorkspaceDoc,
+} from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
   useCanvasTokensActions,
@@ -99,7 +102,8 @@ const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
   useZoomKeyboard();
-  const boot = useBootstrapWorkspace(workspaceId);
+  const realtimeDocument = useOptionalWorkspaceDoc();
+  const boot = useBootstrapWorkspace(workspaceId, realtimeDocument ?? undefined);
   const { navigate, back, forward } = useNavigation();
 
   if (boot.state === 'error') {
@@ -128,30 +132,33 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
     );
   }
 
-  return (
-    <WorkspaceDocProvider value={boot.doc}>
-      <WorkspaceSurfaceProvider value={boot.surface}>
-        {/*
-          Two product-wide acquisitions this open document feeds. Each gate
-          mounts its owner when its acquisition is ready — on a cold deep link
-          that is after the editor is already on screen — and neither withholds
-          the editor: a catalog that never opens leaves the name inert, and a
-          host that cannot bake leaves the card without a picture.
-        */}
-        <RequireWorkspaceCatalog>
-          <WorkspaceVisitRecorder workspaceId={workspaceId} />
-        </RequireWorkspaceCatalog>
-        <RequireWorkspacePreviewRuntime>
-          <WorkspacePreviewLifecycle workspace={boot.doc} />
-        </RequireWorkspacePreviewRuntime>
-        <DesignRunWorkspaceProvider
-          workspaceId={workspaceId}
-          documentId={boot.doc.id}
-        >
-          <PrimaryEditor back={back} forward={forward} />
-        </DesignRunWorkspaceProvider>
-      </WorkspaceSurfaceProvider>
-    </WorkspaceDocProvider>
+  const content = (
+    <WorkspaceSurfaceProvider value={boot.surface}>
+      {/*
+        Two product-wide acquisitions this open document feeds. Each gate
+        mounts its owner when its acquisition is ready — on a cold deep link
+        that is after the editor is already on screen — and neither withholds
+        the editor: a catalog that never opens leaves the name inert, and a
+        host that cannot bake leaves the card without a picture.
+      */}
+      <RequireWorkspaceCatalog>
+        <WorkspaceVisitRecorder workspaceId={workspaceId} />
+      </RequireWorkspaceCatalog>
+      <RequireWorkspacePreviewRuntime>
+        <WorkspacePreviewLifecycle workspace={boot.doc} />
+      </RequireWorkspacePreviewRuntime>
+      <DesignRunWorkspaceProvider
+        workspaceId={workspaceId}
+        documentId={boot.doc.id}
+      >
+        <PrimaryEditor back={back} forward={forward} />
+      </DesignRunWorkspaceProvider>
+    </WorkspaceSurfaceProvider>
+  );
+  return realtimeDocument === null ? (
+    <WorkspaceDocProvider value={boot.doc}>{content}</WorkspaceDocProvider>
+  ) : (
+    content
   );
 }
 

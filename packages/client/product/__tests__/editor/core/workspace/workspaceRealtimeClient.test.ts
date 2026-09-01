@@ -121,6 +121,7 @@ async function startConnected(input: {
   doc: WorkspaceDoc;
   socket?: FakeSocket;
   readLatestReceipt?: (doc: WorkspaceDoc) => DesignAgentCommitReceiptV1 | null;
+  onAuthenticationRevoked?: () => void;
 }) {
   const socket = input.socket ?? new FakeSocket();
   const head = createWorkspaceHeadController(input.doc.id);
@@ -135,6 +136,7 @@ async function startConnected(input: {
     createUpdateId: vi.fn(() => 'update-local-1'),
     scheduleReconnect: () => () => undefined,
     readLatestReceipt: input.readLatestReceipt,
+    onAuthenticationRevoked: input.onAuthenticationRevoked,
   });
   const started = client.start();
   socket.open();
@@ -144,6 +146,34 @@ async function startConnected(input: {
 }
 
 describe('authenticated WorkspaceDoc realtime client', () => {
+  it('revokes the browser session when an established socket later closes as unauthenticated', async () => {
+    const doc = await openDoc();
+    const onAuthenticationRevoked = vi.fn();
+    const { client, socket } = await startConnected({
+      doc,
+      onAuthenticationRevoked,
+    });
+
+    socket.serverClose(4401, 'session expired');
+
+    expect(onAuthenticationRevoked).toHaveBeenCalledOnce();
+    await client.dispose();
+  });
+
+  it('does not erase a valid browser session when only document access is forbidden', async () => {
+    const doc = await openDoc();
+    const onAuthenticationRevoked = vi.fn();
+    const { client, socket } = await startConnected({
+      doc,
+      onAuthenticationRevoked,
+    });
+
+    socket.serverClose(4403, 'document forbidden');
+
+    expect(onAuthenticationRevoked).not.toHaveBeenCalled();
+    await client.dispose();
+  });
+
   it('authenticates with cookie-bearing WebSocket protocols and never derives authority from IDB', async () => {
     const doc = await openDoc();
     const socket = new FakeSocket();

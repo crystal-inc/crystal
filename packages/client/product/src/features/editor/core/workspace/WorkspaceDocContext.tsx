@@ -4,9 +4,9 @@
  * subscriptions go through the scene-store shim (`useSceneNode`, etc.) —
  * the shim handles page switches automatically.
  *
- * Bootstrap lives in `PrimaryLayout` via `useBootstrapWorkspace`: open the
- * doc, await IDB sync, then render `<WorkspaceDocProvider value={doc}>`
- * around the editor tree.
+ * The editor route publishes the authenticated realtime document. Primary
+ * layout attaches renderer state to that exact instance; isolated layout tests
+ * may still publish a standalone document through the same provider.
  */
 
 import {
@@ -39,6 +39,10 @@ export function useWorkspaceDoc(): WorkspaceDoc {
   const doc = use(WorkspaceDocCtx);
   if (!doc) throw new Error('WorkspaceDocProvider missing in the tree');
   return doc;
+}
+
+export function useOptionalWorkspaceDoc(): WorkspaceDoc | null {
+  return use(WorkspaceDocCtx);
 }
 
 export function useTokenStore(): TokenStore {

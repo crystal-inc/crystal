@@ -9,6 +9,7 @@ import {
   fakeTeamId,
   fakeUserId,
 } from './features/workspace-catalog/_fakeCatalog';
+import { testProductRuntimeServices } from './features/auth/_testProductRuntime';
 
 /**
  * The editor route, composed by `ProductApp` itself.
@@ -22,12 +23,18 @@ import {
 vi.mock('@/features/editor/templates/primary', async () => {
   const { TopBarWorkspace } =
     await import('@/features/editor/templates/primary/TopBarWorkspace');
+  const { useWorkspaceDoc } =
+    await import('@/features/editor/core/workspace/WorkspaceDocContext');
   return {
-    PrimaryLayout: () => (
-      <header aria-label='Editor titlebar'>
-        <TopBarWorkspace panelCloseVisible={false} />
-      </header>
-    ),
+    PrimaryLayout: () => {
+      const document = useWorkspaceDoc();
+      return (
+        <header aria-label='Editor titlebar'>
+          <span data-testid='renderer-document'>{document.id}</span>
+          <TopBarWorkspace panelCloseVisible={false} />
+        </header>
+      );
+    },
   };
 });
 
@@ -64,6 +71,7 @@ function renderEditorRoute(
       composition={{
         screens: {},
         services: {
+          ...testProductRuntimeServices,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog,
@@ -99,6 +107,9 @@ describe('ProductApp editor route composition', () => {
       await screen.findByRole('banner', { name: 'Editor titlebar' }),
     ).toBeTruthy();
     expect(await screen.findByText('Landing page')).toBeTruthy();
+    expect((await screen.findByTestId('renderer-document')).textContent).toBe(
+      workspaceId,
+    );
   });
 
   it('uses the compact titlebar rhythm for the workspace identity', async () => {

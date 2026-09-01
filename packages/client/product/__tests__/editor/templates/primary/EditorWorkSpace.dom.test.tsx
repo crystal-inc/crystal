@@ -79,6 +79,7 @@ vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
   // workspace's identity to scope per-document preferences (the canvas
   // column's module heights). Its id is all any of them needs.
   useWorkspaceDoc: () => ({ id: 'workspace-1' }),
+  useOptionalWorkspaceDoc: () => null,
 }));
 
 vi.mock('@/features/editor/core/workspace/WorkspaceSurfaceProvider', () => ({

@@ -72,7 +72,14 @@ import {
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { DesignRunApplicationProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
-import type { ProductComposition, ProductScreens } from './composition';
+import { AuthBoundary } from '@/features/auth';
+import { env } from '@/env';
+import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import type {
+  ProductAuthService,
+  ProductComposition,
+  ProductScreens,
+} from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
 const FrontierEvaluatorRoute = import.meta.env.DEV
@@ -99,7 +106,19 @@ function maybeInstallProfilerFeed(): void {
   );
 }
 
-function AppRoutes({ screens }: { screens: ProductScreens }) {
+function workspaceRealtimeEndpoint(apiUrl: string): string {
+  const endpoint = new URL('/realtime/workspace', apiUrl);
+  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
+  return endpoint.toString();
+}
+
+function AppRoutes({
+  screens,
+  auth,
+}: {
+  screens: ProductScreens;
+  auth: ProductAuthService;
+}) {
   const { route } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
 
@@ -116,7 +135,22 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
       // mount-effect for the new id without per-effect dependency
       // choreography.
       return (
-        <EditorScreen key={route.workspaceId} workspaceId={route.workspaceId} />
+        <WorkspaceRealtimeProvider
+          key={route.workspaceId}
+          documentId={route.workspaceId}
+          endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
+          webSocketProtocols={auth.session.requireRealtimeProtocols()}
+          onAuthenticationRevoked={auth.session.invalidate}
+          fallback={
+            <main className='min-h-screen bg-bg flex items-center justify-center'>
+              <p className='text-title text-foreground-muted' role='status'>
+                Opening workspace…
+              </p>
+            </main>
+          }
+        >
+          <EditorScreen workspaceId={route.workspaceId} />
+        </WorkspaceRealtimeProvider>
       );
     case 'bench':
       return (
@@ -207,6 +241,15 @@ interface ProductAppProps {
   composition: ProductComposition;
 }
 
+export class ProductCompositionError extends Error {
+  readonly code = 'DESIGN_AGENT_RUNTIME_MISSING' as const;
+
+  constructor() {
+    super('Authenticated design-agent runtime is missing from product composition');
+    this.name = 'ProductCompositionError';
+  }
+}
+
 function ProductRuntime({ composition }: ProductAppProps) {
   // DEV-only: when the page URL carries `?stream[=port]`, forward each frame's
   // profiler snapshot to a local collector so it can be watched live. No-op
@@ -217,9 +260,15 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
+  const designAgent = composition.services.designAgent;
+  if (designAgent === undefined) throw new ProductCompositionError();
+
   const routes = (
     <RouterProvider>
-      <AppRoutes screens={composition.screens} />
+      <AppRoutes
+        screens={composition.screens}
+        auth={composition.services.auth}
+      />
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
     </RouterProvider>
@@ -231,19 +280,24 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // its preview bakes. Neither one is allowed to gate a route — the screens that
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
   return (
-    <ApiProvider>
-      <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
-        <DesignRunApplicationProvider
-          runtime={composition.services.designAgent ?? null}
-        >
-          <WorkspacePreviewRuntimeProvider
-            service={composition.services.workspacePreview}
+    <AuthBoundary
+      session={composition.services.auth.session}
+      signInHref={composition.services.auth.signInHref}
+    >
+      <ApiProvider>
+        <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
+          <DesignRunApplicationProvider
+            runtime={designAgent}
           >
-            {routes}
-          </WorkspacePreviewRuntimeProvider>
-        </DesignRunApplicationProvider>
-      </WorkspaceCatalogProvider>
-    </ApiProvider>
+            <WorkspacePreviewRuntimeProvider
+              service={composition.services.workspacePreview}
+            >
+              {routes}
+            </WorkspacePreviewRuntimeProvider>
+          </DesignRunApplicationProvider>
+        </WorkspaceCatalogProvider>
+      </ApiProvider>
+    </AuthBoundary>
   );
 }
 

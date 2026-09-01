@@ -43,6 +43,7 @@ vi.mock('@/shared/api/queryClient', async () => {
 });
 
 import { ProductApp } from '@/ProductApp';
+import { testProductRuntimeServices } from '../auth/_testProductRuntime';
 import type { WorkspaceCatalogService } from '@/composition';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
@@ -217,6 +218,7 @@ describe('WorkspaceCatalogProvider', () => {
         composition={{
           screens: {},
           services: {
+            ...testProductRuntimeServices,
             workspaceCatalog: createService(createWorkspaceCatalog),
             workspacePreview: createLocalProductServices().workspacePreview,
           },

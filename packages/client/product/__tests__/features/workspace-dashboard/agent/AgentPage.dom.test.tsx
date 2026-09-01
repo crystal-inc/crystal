@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project, ProjectId } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
+import { testProductRuntimeServices } from '../../auth/_testProductRuntime';
 import { createLocalProductServices } from '@/createLocalProductServices';
 import {
   createFakeWorkspaceCatalog,
@@ -43,6 +44,7 @@ function renderAgent() {
         composition={{
           screens: { editor: editorScreen },
           services: {
+            ...testProductRuntimeServices,
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,
