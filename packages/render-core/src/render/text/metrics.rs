@@ -14,37 +14,24 @@
 //!     raster ink and never from separately measured characters.
 //!   * **first line** — block size + baseline, so a caller can align the first
 //!     line without re-deriving font metrics.
-//!   * **ink bounds** — where the glyphs actually LAND, node-local. Legal
+//!   * **ink bounds** — where the node's marks actually LAND, node-local. Legal
 //!     overhang (a swash, an accent at a small line height, a synthesized
-//!     oblique) sits OUTSIDE the logical box: `x`/`y` may be negative and the
-//!     extent may exceed the logical size. That is not a bug to clamp — it is
-//!     what paint invalidation and export attribution need in order to not clip
-//!     a glyph the node legitimately draws outside itself.
+//!     oblique, an authored underline offset) sits OUTSIDE the logical box:
+//!     `x`/`y` may be negative and the extent may exceed the logical size. That
+//!     is not a bug to clamp — it is what paint invalidation, culling, and
+//!     export attribution need in order to not clip a mark the node
+//!     legitimately draws outside itself.
 //!
-//! ## Ink bounds are RASTER-FREE
+//! ## Ink is measured ONCE, at layout time, in `ink.rs`
 //!
-//! The Task-1 spike derived ink by rasterising the payload and scanning for
-//! dark pixels. That mirrored how the Figma reference corpus was measured, and
-//! it was the right instrument for a spike — but allocating a surface and
-//! reading pixels per text node per frame would be catastrophic on the geometry
-//! path, and it makes the answer resolution-dependent. Here the bounds are
-//! unioned from POSITIONED GLYPH BOUNDS off the already-laid-out paragraph
-//! (`Paragraph::extended_visit` → per-run `origin` + per-glyph `positions` and
-//! tight `bounds`), which is exact, cheap and independent of any surface.
-//!
-//! `readback.rs`'s `get_rects_for_range(.., RectHeightStyle::Max, ..)` is NOT
-//! the primitive wanted here: it yields LINE boxes, not ink.
-//!
-//! The raster-free result is a slight SUPERSET of the dark-pixel scan — Skia's
-//! glyph bounds are integral and include the anti-aliased fringe the scan's
-//! threshold drops — by about one pixel per side, which is the tolerance the
-//! reference corpus itself declares. Conservative is the correct direction for
-//! an invalidation input.
-//!
-//! Two things the ink bounds deliberately do NOT cover, because neither is a
-//! glyph: the text STROKE (metrics lay out with `stroke: None`; stroke reach is
-//! a separate, uniform outset the caller already owns) and DECORATIONS
-//! (underline / strike / the D5 self-painted offset segments).
+//! This module does not compute ink; it reports `CachedText::paint_ink`. The
+//! measurement lives with the layout because its primitives
+//! (`Paragraph::extended_visit` for glyphs, `get_rects_for_range` for the
+//! decoration bands) are pre-pass primitives, and because the tile index, the
+//! per-tile cull and the export framing need the same number without being able
+//! to lay anything out. One measurement, four consumers — see `ink.rs` for what
+//! it covers (glyphs plus authored decorations) and what it deliberately leaves
+//! to the caller (the text stroke, which is already a painted outset).
 //!
 //! ## The trailing-letter-spacing correction (spec invariant 6)
 //!
@@ -82,6 +69,7 @@ use crate::scene::paint_data::LetterSpacingUnit;
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::FontStore;
 
+use super::ink::InkBounds;
 use super::layout::{layout_text, layout_width};
 use super::style::build_paragraph;
 use super::CachedText;
@@ -100,16 +88,6 @@ pub const TEXT_LAYOUT_METRICS_BYTES: usize = 48;
 pub struct FirstLineMetrics {
     pub block_size: f32,
     pub baseline_from_top: f32,
-}
-
-/// Where the glyphs land, in the node's own space. May be negative and may
-/// exceed the logical size — see the module doc.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct InkBounds {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
 }
 
 /// One coherent measurement of one text payload.
@@ -226,64 +204,6 @@ fn paragraph_logical_width(paragraph: &Paragraph, x_origin: f32, source: &TextPa
     corrected.max(0.0)
 }
 
-/// Union the positioned glyph bounds of ONE laid-out paragraph, in that
-/// paragraph's own space. `None` when the paragraph draws no glyph with area.
-fn paragraph_ink(paragraph: &mut Paragraph) -> Option<InkBounds> {
-    let mut min_x = f32::INFINITY;
-    let mut min_y = f32::INFINITY;
-    let mut max_x = f32::NEG_INFINITY;
-    let mut max_y = f32::NEG_INFINITY;
-
-    paragraph.extended_visit(|_line, info| {
-        let Some(info) = info else {
-            // `None` marks the end of a line; there is no run to measure.
-            return;
-        };
-        let origin = info.origin();
-        for (bounds, position) in info.bounds().iter().zip(info.positions().iter()) {
-            if bounds.is_empty() {
-                // A space (and any zero-area glyph) contributes no ink.
-                continue;
-            }
-            let x = origin.x + position.x;
-            let y = origin.y + position.y;
-            min_x = min_x.min(x + bounds.left);
-            min_y = min_y.min(y + bounds.top);
-            max_x = max_x.max(x + bounds.right);
-            max_y = max_y.max(y + bounds.bottom);
-        }
-    });
-
-    if !(min_x.is_finite() && min_y.is_finite() && max_x.is_finite() && max_y.is_finite()) {
-        return None;
-    }
-    Some(InkBounds {
-        x: min_x,
-        y: min_y,
-        width: max_x - min_x,
-        height: max_y - min_y,
-    })
-}
-
-/// Union two ink boxes.
-fn union_ink(a: Option<InkBounds>, b: Option<InkBounds>) -> Option<InkBounds> {
-    match (a, b) {
-        (None, other) | (other, None) => other,
-        (Some(a), Some(b)) => {
-            let x = a.x.min(b.x);
-            let y = a.y.min(b.y);
-            let right = (a.x + a.width).max(b.x + b.width);
-            let bottom = (a.y + a.height).max(b.y + b.height);
-            Some(InkBounds {
-                x,
-                y,
-                width: right - x,
-                height: bottom - y,
-            })
-        }
-    }
-}
-
 /// Extract the canonical metrics from an ALREADY laid-out `CachedText`.
 ///
 /// `text` is the payload the cache was laid out from; it supplies the per-run
@@ -292,27 +212,18 @@ fn union_ink(a: Option<InkBounds>, b: Option<InkBounds>) -> Option<InkBounds> {
 /// paragraphs, so cache slot `i` corresponds to `text.paragraphs[i]`.
 pub fn metrics_from_cached(
     fonts: &FontStore,
-    cached: &mut CachedText,
+    cached: &CachedText,
     text: &TextData,
     revision: u32,
 ) -> TextLayoutMetrics {
     let mut logical_width = 0.0_f32;
-    let mut ink: Option<InkBounds> = None;
 
     for slot in 0..cached.paragraphs.len() {
         let x_origin = cached.x_origins[slot];
-        let block_offset = cached.block_offsets[slot];
         if let Some(source) = text.paragraphs.get(slot) {
             let width = paragraph_logical_width(&cached.paragraphs[slot], x_origin, source);
             logical_width = logical_width.max(width);
         }
-        let paragraph_ink = paragraph_ink(&mut cached.paragraphs[slot]).map(|b| InkBounds {
-            x: b.x + x_origin,
-            y: b.y + block_offset,
-            width: b.width,
-            height: b.height,
-        });
-        ink = union_ink(ink, paragraph_ink);
     }
 
     // The first line, or — for a paragraph Skia emits no line metrics for, which
@@ -337,7 +248,10 @@ pub fn metrics_from_cached(
         logical_width,
         logical_height: cached.total_height,
         first_line,
-        ink_bounds: ink,
+        // Measured once, at layout time, and read here — the SAME number the
+        // tile index, the tile cull and the export framing cover, so the wire's
+        // answer and the invalidation region cannot describe two regions.
+        ink_bounds: cached.paint_ink,
     }
 }
 
@@ -360,8 +274,8 @@ pub fn measure_text_layout(
     revision: u32,
 ) -> TextLayoutMetrics {
     let constraint = layout_width(text.auto_resize, box_w);
-    let mut cached = layout_text(fonts, text, constraint, box_h, revision as u64, None);
-    metrics_from_cached(fonts, &mut cached, text, revision)
+    let cached = layout_text(fonts, text, constraint, box_h, revision as u64, None);
+    metrics_from_cached(fonts, &cached, text, revision)
 }
 
 /// Encode one measurement for the cross-host wire. All fields little-endian, in

@@ -147,7 +147,14 @@ impl RenderState {
         scale: f32,
         contents_only: bool,
     ) -> Option<(i32, i32, i32, i32)> {
-        compute_node_export_geometry(&self.pool, &self.modifiers, id, scale, contents_only)
+        compute_node_export_geometry(
+            &self.pool,
+            &self.modifiers,
+            &TextLayouts(&self.text_layout, &self.text_override_layout),
+            id,
+            scale,
+            contents_only,
+        )
     }
 
     /// ENQUEUE an offscreen export of node `id`'s subtree at `scale`× its world
@@ -297,8 +304,22 @@ impl RenderState {
                 paint_clip: Some(raster_geometry.exact_clip),
             });
         }
-        let (device_left, device_top, dw, dh) =
-            compute_node_export_geometry(pool, modifiers, id, scale, contents_only)?;
+        let (device_left, device_top, dw, dh) = compute_node_export_geometry(
+            pool,
+            modifiers,
+            // FRAMING reads the frame's text cache, which the BAKE deliberately
+            // does not (see `TextLayouts`): the surface size has to be known
+            // before the job lays its own text out, and this is the only laid-out
+            // text that exists at accept time. It is a working set, so a text node
+            // the current frame never laid out contributes its box — exactly what
+            // the framing did before text overhang was accounted for at all, never
+            // anything smaller. TODO(CRY-165): frame after the Prepare phase so
+            // the job's own layouts, not the camera, decide the surface.
+            &TextLayouts(&self.text_layout, &self.text_override_layout),
+            id,
+            scale,
+            contents_only,
+        )?;
         let origin_x = device_left as f32 / scale;
         let origin_y = device_top as f32 / scale;
         let parent_world = parent_world_matrix(pool, modifiers, id);
