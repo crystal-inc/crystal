@@ -18,6 +18,43 @@ pub struct FontFlags {
     pub is_fallback: bool,
 }
 
+impl FontFlags {
+    /// The registration channel's flag byte: bit 0 fallback, bit 1 emoji. The
+    /// same byte on both host wires, decoded HERE so a second decoder cannot
+    /// disagree about which bit means what.
+    pub fn from_bits(flags: u8) -> Self {
+        Self {
+            is_fallback: flags & 0b01 != 0,
+            is_emoji: flags & 0b10 != 0,
+        }
+    }
+}
+
+/// THE run→family alias. A text span on the wire carries only a numeric
+/// `font_id`, and a face resolves for that span if — and only if — it was
+/// registered under the alias this function derives. It is therefore not a
+/// formatting detail but the join between the font channel and the scene: a
+/// second spelling of it registers faces nothing will ever look up.
+///
+/// MUST match the TypeScript `fontAlias` in `registerFont.ts`.
+pub fn font_family_alias(family_id: u32, weight: u32, style: u8) -> String {
+    let slant = if style == 1 { "italic" } else { "normal" };
+    format!("{family_id}-{weight}-{slant}")
+}
+
+/// The alias one PHYSICAL face is registered under. A logical family may be
+/// implemented by several faces (unicode subsets); the canonical face keeps the
+/// family's own alias and every other face is suffixed, so registrations never
+/// replace each other.
+pub fn font_face_alias(family_id: u32, face_id: u32, weight: u32, style: u8) -> String {
+    let family = font_family_alias(family_id, weight, style);
+    if face_id == family_id {
+        family
+    } else {
+        format!("{family}@{face_id}")
+    }
+}
+
 /// The font registry. EMSCRIPTEN-SAFE PATTERN:
 /// `FontMgr::new()` is used ONLY to decode bytes into a `Typeface`
 /// (`new_from_data` works for that even on wasm, where building a font manager

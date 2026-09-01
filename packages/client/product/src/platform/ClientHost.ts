@@ -178,6 +178,22 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
    */
   setCanvasActive(active: boolean): void;
   teardown(): void;
+  /**
+   * Resolves when this host's own asynchronous preparation is complete, or
+   * rejects when it cannot be. The mount awaits it before starting the engine.
+   *
+   * The web path has always had this shape — `load()` returns a promise and
+   * nothing is projected until it resolves — while the native host constructs
+   * synchronously and had nothing to wait for. It does now: it holds an
+   * in-webview render-core for text measurement, and Scene Geometry writes NO
+   * text box while there is no measurement authority. Starting the engine first
+   * would leave a text node created in that window at the size it was seeded
+   * with, which for a click-created node is `0 × 0`.
+   *
+   * Optional, so a host with nothing to prepare (and every existing test
+   * double) needs no change.
+   */
+  readonly whenReady?: Promise<void>;
 }
 
 export interface WebRenderCoreLoadCallbacksV1 {

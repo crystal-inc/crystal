@@ -15,6 +15,7 @@ import {
 } from '@repo/renderer/render-core/trace';
 import { createNativeProfileRecordingHost } from './profileRecording';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
+import { createNativeTextMeasurementCore } from './render-core/textMeasurementCore';
 import { applyNativePlatformClass } from './nativePlatformClass';
 import { configureTauriViewport } from './tauriViewportLock';
 import { createDetachedRenderCoreHostNative } from './detached-renderer/createDetachedRenderCoreHost.native';
@@ -106,6 +107,12 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
             invoke(command, args as Parameters<typeof invoke>[1]),
           onReady,
           onHostDead,
+          // Native drives TWO render-cores: Metal paints through `invoke` above,
+          // and this in-webview wasm instance measures text synchronously —
+          // which the IPC transport cannot do, and which Scene Geometry requires
+          // in the frame an edit lands. Created per host so it is torn down with
+          // it; the load starts here and the mount awaits `host.whenReady`.
+          textMeasurement: createNativeTextMeasurementCore(),
           ...(trace === null
             ? {}
             : {

@@ -4,15 +4,10 @@ use super::tiles::{drop_tile, update_subtree_tiles};
 use super::RenderState;
 use crate::render::effects::painted_outset;
 use crate::scene::shape::Kind;
+use crate::text::fonts::font_family_alias;
 use crate::tiles::grid::{bounds_overlap, tile_baked_world_rect, Bounds, Tile};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-
-/// The canonical run→font alias. MUST match the TS `fontAlias` in registerFont.ts.
-fn font_alias(id: u32, weight: u32, style: u8) -> String {
-    let s = if style == 1 { "italic" } else { "normal" };
-    format!("{id}-{weight}-{s}")
-}
 
 fn evict_text_layouts_for_nodes<T, U, K>(
     text_layout: &mut HashMap<u32, T>,
@@ -106,7 +101,7 @@ impl RenderState {
         style: u8,
         flags: u8,
     ) {
-        let family_alias = font_alias(family_id, weight, style);
+        let family_alias = font_family_alias(family_id, weight, style);
         let registration = Arc::new(FontRegistration::new(
             FontKey::for_face(family_id, face_id, weight, style),
             bytes.to_vec(),
