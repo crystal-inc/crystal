@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   createNode as createEngineNode,
+  createInstanceNode,
+  type BaseNode,
   type CreateNodeInit,
   type NodeType,
   type TransformComponent,
@@ -27,6 +29,104 @@ function createNode(
     ...init,
     transform: { ...TEST_TRANSFORM, ...init?.transform },
   });
+}
+
+/** Name a freshly built node so a copy of it can be found by name. */
+function named(node: BaseNode, name: string): BaseNode {
+  node.name = name;
+  return node;
+}
+
+/**
+ * An outer ComponentSet whose variant holds BOTH an inner ComponentSet and an
+ * instance of that inner set — the reference a copy of the outer set has to
+ * follow into its own copies rather than leaving pointed at the original.
+ */
+function componentSetWithNestedInstance() {
+  const graph = createStandaloneSceneGraph();
+
+  const outerSet = named(
+    createNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+    }),
+    'Outer set',
+  );
+  graph.addNode(outerSet);
+  const outerVariant = named(
+    createNode('frame', { componentVariant: { coordinates: {} } }),
+    'Outer variant',
+  );
+  graph.addNode(outerVariant, outerSet.id);
+  graph.updateComponent(outerSet.id, 'componentSet', {
+    defaultVariantId: outerVariant.id,
+  });
+
+  const innerSet = named(
+    createNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+    }),
+    'Inner set',
+  );
+  graph.addNode(innerSet, outerVariant.id);
+  const innerVariant = named(
+    createNode('frame', { componentVariant: { coordinates: {} } }),
+    'Inner variant',
+  );
+  graph.addNode(innerVariant, innerSet.id);
+  graph.updateComponent(innerSet.id, 'componentSet', {
+    defaultVariantId: innerVariant.id,
+  });
+
+  const nested = named(
+    createInstanceNode({
+      transform: { ...TEST_TRANSFORM },
+      componentSetId: innerSet.id,
+      variantId: innerVariant.id,
+    }),
+    'Nested instance',
+  );
+  graph.addNode(nested, outerVariant.id);
+
+  return {
+    graph,
+    outerSet: graph.getNode(outerSet.id)!,
+    innerSet: graph.getNode(innerSet.id)!,
+    nested: graph.getNode(nested.id)!,
+  };
+}
+
+/** A root-level ComponentSet plus an instance of it living outside the set. */
+function setWithExternalInstance() {
+  const graph = createStandaloneSceneGraph();
+  const set = named(
+    createNode('frame', {
+      componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+    }),
+    'Set',
+  );
+  graph.addNode(set);
+  const variant = named(
+    createNode('frame', { componentVariant: { coordinates: {} } }),
+    'Variant',
+  );
+  graph.addNode(variant, set.id);
+  graph.updateComponent(set.id, 'componentSet', {
+    defaultVariantId: variant.id,
+  });
+  const instance = named(
+    createInstanceNode({
+      transform: { ...TEST_TRANSFORM, x: 250 },
+      componentSetId: set.id,
+      variantId: variant.id,
+    }),
+    'Instance',
+  );
+  graph.addNode(instance);
+  return {
+    graph,
+    set: graph.getNode(set.id)!,
+    instance: graph.getNode(instance.id)!,
+  };
 }
 
 const throwingTransformCases = [
@@ -1485,6 +1585,111 @@ describe('applyOpToLocalScene', () => {
       expect(ghost.type).toBe('rect');
       expect(ghost.parentId).toBe(parent.id);
       expect(ghost.id).not.toBe(rect.id);
+    });
+
+    it('duplicateNodes previews a direct variant as an instance ghost', () => {
+      const graph = createStandaloneSceneGraph();
+      const set = createNode('frame', {
+        transform: { x: 0, y: 0, width: 200, height: 200 },
+        componentSet: { defaultVariantId: 'placeholder', variantAxes: [] },
+      });
+      graph.addNode(set);
+      const variant = createNode('frame', {
+        transform: { x: 30, y: 40 },
+        componentVariant: { coordinates: {} },
+      });
+      graph.addNode(variant, set.id);
+      graph.updateComponent(set.id, 'componentSet', {
+        defaultVariantId: variant.id,
+      });
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'duplicateNodes', input: { nodeIds: [variant.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
+
+      const ghostIds = [...localScene.ghostIds()];
+      expect(ghostIds).toHaveLength(1);
+      const ghost = localScene.getNode(ghostIds[0]!)!;
+      // The committed op makes an INSTANCE placed as a sibling of the set,
+      // carrying the variant's own world placement — so does the preview.
+      expect(ghost.components.instance).toMatchObject({
+        componentSetId: set.id,
+        variantId: variant.id,
+      });
+      expect(ghost.parentId).toBe(null);
+      expect(ghost.components.transform).toMatchObject({ x: 30, y: 40 });
+      expect(ghost.components.appearance.opacity).toBe(0.5);
+      expect(graph.getAllNodes().size).toBe(2);
+    });
+
+    it('duplicateNodes previews a whole ComponentSet as its complete remapped forest', () => {
+      const { graph, outerSet, innerSet, nested } =
+        componentSetWithNestedInstance();
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'duplicateNodes', input: { nodeIds: [outerSet.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
+
+      const ghosts = [...localScene.ghostIds()].map(
+        (id) => localScene.getNode(id)!,
+      );
+      expect(ghosts).toHaveLength(5);
+      expect(ghosts.every((g) => g.components.appearance.opacity === 0.5)).toBe(
+        true,
+      );
+      const copiedInner = ghosts.find((g) => g.name === 'Inner set')!;
+      const copiedNested = ghosts.find((g) => g.name === 'Nested instance')!;
+      expect(copiedInner.id).not.toBe(innerSet.id);
+      expect(copiedNested.components.instance?.componentSetId).toBe(
+        copiedInner.id,
+      );
+      // The document is never mutated by a preview.
+      expect(graph.getAllNodes().size).toBe(5);
+      expect(
+        graph.getNode(nested.id)!.components.instance!.componentSetId,
+      ).toBe(innerSet.id);
+    });
+
+    it('duplicateNodes repoints a previewed instance at the previewed ComponentSet', () => {
+      const { graph, set, instance } = setWithExternalInstance();
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'duplicateNodes', input: { nodeIds: [set.id, instance.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
+
+      const ghosts = [...localScene.ghostIds()].map(
+        (id) => localScene.getNode(id)!,
+      );
+      const copiedSet = ghosts.find((g) => g.name === 'Set')!;
+      const copiedInstance = ghosts.find((g) => g.name === 'Instance')!;
+      expect(copiedSet.id).not.toBe(set.id);
+      expect(copiedInstance.components.instance?.componentSetId).toBe(
+        copiedSet.id,
+      );
+    });
+
+    it('duplicateNodes previews nothing when one source is missing', () => {
+      const graph = createStandaloneSceneGraph();
+      const rect = createNode('rect');
+      graph.addNode(rect);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'duplicateNodes', input: { nodeIds: [rect.id, 'gone'] } },
+        localScene.forOwner('test'),
+        graph,
+      );
+
+      expect(localScene.isEmpty()).toBe(true);
     });
 
     it('alignSelection overrides transforms to align the selection', () => {

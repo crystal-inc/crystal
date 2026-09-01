@@ -14,11 +14,13 @@ import {
   computeSubPathsBounds,
   normalizeSubPaths,
 } from '@repo/engine/paths';
-import { deepCloneSubtree, nodeSceneTarget } from '@repo/engine/scene';
+import { nodeSceneTarget } from '@repo/engine/scene';
 import {
   maybeAbsorbAfterPlace,
   maybeCleanupNode,
+  prepareDuplicateForest,
   removeNodesPreservingComponentInstances,
+  type DuplicateForestPlacement,
 } from '@repo/engine/operations';
 
 import type { SharedEngineContext } from '../core/EnginePlugin';
@@ -171,17 +173,46 @@ export async function handleBooleanOp(
 }
 
 /**
- * Place clones of the given source nodes in the graph — the "internal
+ * How far a pasted root sits from where the duplicate itself lands, in world
+ * units on both axes — the visible nudge that keeps a paste from hiding
+ * underneath what it was copied from.
+ */
+const PASTE_OFFSET = 20;
+
+/** Paste places every root at the forest's own default destination. */
+const NO_PLACEMENT: DuplicateForestPlacement = new Map();
+
+/**
+ * Place copies of the given source nodes in the graph — the "internal
  * paste" half of Cmd+V (the other half is external content like SVG
  * markup / images, handled by `ClipboardHandler.onPaste`).
  *
- * Variant → instance, ComponentSet → deep clone, others → deep clone.
- * Each clone is offset by (+20, +20) from its source. Returns the ids
- * of the new top-level nodes so the caller can update selection.
+ * WHAT a copy is belongs to `prepareDuplicateForest` and nowhere else: a direct
+ * variant becomes an instance of its set placed as a sibling of it, anything
+ * else — a whole ComponentSet, an existing instance, a plain shape — becomes an
+ * independent deep clone whose references into the copied material follow the
+ * copies while references outside it stay put. One forest carries the whole
+ * paste, so an instance and the ComponentSet it points at, pasted together,
+ * arrive pointing at each other's copies. Preparation is all-or-nothing: a
+ * clipboard id that no longer resolves pastes NOTHING rather than the survivors.
  *
- * Lives here (not inline in `ClipboardHandler`) because it leans on
- * engine APIs (`deepCloneSubtree`, `hasComponent`, `maybeAbsorbAfterPlace`,
- * `createInstance`) that the interaction layer otherwise stays clear of.
+ * WHERE a copy lands is this function's own policy, and it is the same one
+ * sentence for every kind of root: twenty world units right and down from where
+ * the duplicate itself lands, measured in that root's own parent space. For an
+ * ordinary node the duplicate lands exactly on its source, so this is the
+ * familiar +20/+20 from the source. For a direct variant the duplicate is an
+ * instance carrying the variant's own world placement out into the set's parent
+ * space, so the copy appears beside the VARIANT that was copied — previously it
+ * was offset from the SET's box instead, which put every variant of one set's
+ * paste in the same spot.
+ *
+ * No placement is supplied to the forest, so no `canAcceptChildInGraph` check is
+ * owed here: every root lands at the destination the forest itself chose (see
+ * `DuplicateRootPlacement.parentId`'s documented precondition, which an ABSENT
+ * placement cannot violate).
+ *
+ * Returns the ids of the surviving copy roots so the caller can update the
+ * selection.
  */
 export function pasteNodeIds(
   context: SharedEngineContext,
@@ -189,63 +220,50 @@ export function pasteNodeIds(
 ): string[] {
   if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
-  const newIds: string[] = [];
-  // Track every clone id created in this paste — roots AND descendants —
-  // so the cleanup pass at the end can sweep degenerate child clones too,
-  // not just the top-level roots. Without this, an empty text node nested
-  // inside a pasted frame would persist past the paste action.
-  const allCloneIds: string[] = [];
 
-  for (const id of nodeIds) {
-    const node = graph.getNode(id);
-    if (!node) continue;
+  const prepared = prepareDuplicateForest(graph, nodeIds);
+  if (!prepared.ok) return [];
+  const materialized = prepared.prepared.materialize(graph, NO_PLACEMENT);
+  if (!materialized.ok) return [];
+  const rootIds = materialized.rootIds;
 
-    // Variant (component inside a set) → create instance with this variant active
-    if (hasComponent(node, 'componentVariant')) {
-      const parent = graph.getParent(node.id);
-      if (parent && hasComponent(parent, 'componentSet')) {
-        const t = parent.components.transform;
-        context.state.createInstance(
-          parent.id,
-          { x: t.x + 20, y: t.y + 20 },
-          node.id,
-        );
-        continue;
-      }
-    }
-
-    // ComponentSet or regular node → deep clone
-    const clones = deepCloneSubtree(graph, id, 'independent');
-    if (clones.length === 0) continue;
-
-    clones[0]!.components.transform = {
-      ...clones[0]!.components.transform,
-      x: clones[0]!.components.transform.x + 20,
-      y: clones[0]!.components.transform.y + 20,
-    };
-
-    const parentId = node.parentId;
-    context.state.addNode(clones[0]!, parentId);
-    newIds.push(clones[0]!.id);
-    allCloneIds.push(clones[0]!.id);
-    maybeAbsorbAfterPlace(context.state.getGraph(), clones[0]!.id);
-
-    for (let i = 1; i < clones.length; i++) {
-      context.state.addNode(clones[i]!, clones[i]!.parentId);
-      allCloneIds.push(clones[i]!.id);
+  // The forest's whole node set, read back from the graph now that it is
+  // written. Collected BEFORE absorption so a pre-existing sibling that a
+  // pasted section merely absorbed never enters the cleanup sweep below.
+  const pastedIds: string[] = [];
+  for (const rootId of rootIds) {
+    pastedIds.push(rootId);
+    for (const descendant of graph.getDescendants(rootId)) {
+      pastedIds.push(descendant.id);
     }
   }
 
-  // Cleanup any degenerate clone (empty text doc, zero-size shape) — applied
-  // across the FULL clone set, not just the paste roots. `maybeCleanupNode`
-  // no-ops on ids that have already disappeared (a removeNode call upstream
-  // is recursive), so the order here doesn't matter — the descendants-of-
+  for (const rootId of rootIds) {
+    const transform = graph.getNode(rootId)?.components.transform;
+    if (!transform) continue;
+    graph.updateComponent(rootId, 'transform', {
+      x: transform.x + PASTE_OFFSET,
+      y: transform.y + PASTE_OFFSET,
+    });
+  }
+
+  // Absorption runs once the whole forest is placed and offset, so a pasted
+  // section sweeps the siblings it visibly covers — including the other roots
+  // of the same paste, which the old add-then-absorb-per-root loop could only
+  // see if they happened to come earlier in the request.
+  for (const rootId of rootIds) {
+    maybeAbsorbAfterPlace(graph, rootId);
+  }
+
+  // Cleanup any degenerate copy (empty text doc, zero-size shape) — applied
+  // across the FULL forest, not just its roots. `maybeCleanupNode` no-ops on
+  // ids that have already disappeared (a removeNode call upstream is
+  // recursive), so the order here doesn't matter — the descendants-of-
   // already-removed-parents case folds into a free no-op.
-  const updatedGraph = context.state.getGraph();
-  for (const id of allCloneIds) {
-    maybeCleanupNode(updatedGraph, id);
+  for (const id of pastedIds) {
+    maybeCleanupNode(graph, id);
   }
-  return newIds.filter((id) => updatedGraph.getNode(id) !== undefined);
+  return rootIds.filter((id) => graph.getNode(id) !== undefined);
 }
 
 /**
