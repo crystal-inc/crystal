@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AckReceiptSchema,
   AckRunEventsInputSchema,
+  AuthoritativeCommitSchema,
   CompleteEvidenceUploadInputSchema,
   EvidenceUploadGrantSchema,
   LocateResumableRunInputSchema,
@@ -174,6 +175,9 @@ const changedCanonicalTruth = () => ({
   persistenceReceiptId: id('persistence-receipt'),
   contentHash: hash('1'),
   authoritativeCommitHash: hash('2'),
+  receiptHash: hash('2'),
+  patchHash: hash('4'),
+  committedRevision: id('version'),
 });
 
 const lookupCanonicalTruth = () => ({
@@ -458,6 +462,8 @@ const validSnapshot = (overrides: Record<string, unknown> = {}) => ({
     checkpointHash: hash('f'),
     candidateId: id('candidate'),
     candidateHash: hash('0'),
+    branchId: id('branch'),
+    artifactId: id('artifact'),
   },
   candidateIds: [id('candidate')],
   pendingInteraction: null,
@@ -477,6 +483,9 @@ const validAuthoritativeCommit = () => ({
   persistenceReceiptId: id('persistence-receipt'),
   authoritativeCommitEventId: id('commit-event'),
   authoritativeCommitHash: hash('2'),
+  receiptHash: hash('2'),
+  patchHash: hash('4'),
+  committedRevision: id('version'),
 });
 
 const validTerminalSnapshot = (
@@ -952,6 +961,9 @@ describe('replayable and ephemeral event envelopes', () => {
           canonicalDocumentHash: hash('1'),
           persistenceReceiptId: id('persistence-receipt'),
           authoritativeCommitHash: hash('2'),
+          receiptHash: hash('2'),
+          patchHash: hash('4'),
+          committedRevision: id('version'),
         },
       }),
     ).toThrow();
@@ -1108,6 +1120,9 @@ describe('replayable and ephemeral event envelopes', () => {
             canonicalDocumentHash: hash('1'),
             persistenceReceiptId: id('persistence-receipt'),
             authoritativeCommitHash: hash('2'),
+            receiptHash: hash('2'),
+            patchHash: hash('4'),
+            committedRevision: id('version'),
           },
         }),
         mutations: [
@@ -1551,6 +1566,33 @@ describe('terminal outcomes and rollback facts', () => {
 });
 
 describe('snapshot, checkpoint and recovery locator bounds', () => {
+  it('requires snapshot checkpoint identity sufficient for unseen remount projection', () => {
+    expect(() =>
+      RunSnapshotSchema.parse({
+        ...validSnapshot(),
+        activeCheckpoint: {
+          checkpointId: id('checkpoint'),
+          checkpointHash: hash('f'),
+          candidateId: id('candidate'),
+          candidateHash: hash('0'),
+          branchId: id('branch'),
+          artifactId: id('checkpoint-artifact'),
+        },
+      }),
+    ).not.toThrow();
+  });
+
+  it('carries the exact receipt, patch and revision identity needed for canonical handoff', () => {
+    expect(() =>
+      AuthoritativeCommitSchema.parse({
+        ...validAuthoritativeCommit(),
+        receiptHash: hash('2'),
+        patchHash: hash('3'),
+        committedRevision: id('version'),
+      }),
+    ).not.toThrow();
+  });
+
   it('accepts a monotonic snapshot with independent durable cursors', () => {
     expect(RunSnapshotSchema.parse(validSnapshot())).toMatchObject({
       snapshotSequence: 12,
