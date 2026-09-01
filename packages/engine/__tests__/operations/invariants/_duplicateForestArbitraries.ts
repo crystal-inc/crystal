@@ -50,6 +50,7 @@ export interface DuplicateForestScene {
 }
 
 const SWAP_DEF_ID = 'swap';
+const TEXT_DEF_ID = 'text';
 
 /**
  * Layer ids are deliberately SHARED across families — `layer-0` names a
@@ -172,19 +173,25 @@ export function buildDuplicateForestScene(
     });
     const swapTarget =
       family.swapsFamilyAt === null ? undefined : setIds[family.swapsFamilyAt];
-    if (swapTarget !== undefined) {
-      graph.updateComponent(setId, 'componentPropertyDefs', {
-        definitions: [
-          {
-            id: SWAP_DEF_ID,
-            name: 'Slot',
-            type: 'instanceSwap',
-            defaultValue: swapTarget,
-            preferredValues: [swapTarget],
-          },
-        ],
-      });
-    }
+    // Every family declares a TEXT property, and only some declare an
+    // instance-swap one — so a family that declares no swap def still has an
+    // instance carrying a `swap` VALUE, which must then be left alone.
+    graph.updateComponent(setId, 'componentPropertyDefs', {
+      definitions: [
+        { id: TEXT_DEF_ID, name: 'Label', type: 'text', defaultValue: 'label' },
+        ...(swapTarget === undefined
+          ? []
+          : [
+              {
+                id: SWAP_DEF_ID,
+                name: 'Slot',
+                type: 'instanceSwap' as const,
+                defaultValue: swapTarget,
+                preferredValues: [swapTarget],
+              },
+            ]),
+      ],
+    });
     return variantIds;
   });
 
@@ -217,8 +224,12 @@ export function buildDuplicateForestScene(
         ? undefined
         : setIds[instance.swapsFamilyAt];
     if (swapTarget !== undefined) {
+      // The TEXT value is deliberately the very same string as the swap value —
+      // a ComponentSet's node id. Node ids are `"1"`, `"2"`, `"12"`, so this is
+      // an ordinary thing for a text property to say, and only the def's type
+      // distinguishes the two entries.
       graph.updateComponent(node.id, 'componentProperties', {
-        values: { [SWAP_DEF_ID]: swapTarget },
+        values: { [TEXT_DEF_ID]: swapTarget, [SWAP_DEF_ID]: swapTarget },
       });
     }
     candidates.push(node.id);
@@ -300,6 +311,20 @@ function expectFollowsCopy(
   copyReference: string,
 ): void {
   expect(copyReference).toBe(pairs.get(sourceReference) ?? sourceReference);
+}
+
+/** The component-property types one ComponentSet declares, by def id. */
+function declaredPropertyTypes(
+  graph: SceneGraphLike,
+  setId: string | undefined,
+): ReadonlyMap<string, string> {
+  const definitions =
+    setId === undefined
+      ? undefined
+      : graph.getNode(setId)?.components.componentPropertyDefs?.definitions;
+  return new Map(
+    (definitions ?? []).map((definition) => [definition.id, definition.type]),
+  );
 }
 
 /** The logical layer ids reachable anywhere under `setId`. */
@@ -387,9 +412,25 @@ export function assertDuplicateReferencesResolve(
     const sourceValues = source.components.componentProperties?.values;
     const copyValues = copy.components.componentProperties?.values;
     if (sourceValues !== undefined && copyValues !== undefined) {
+      // Read the def's TYPE from the set the source instance points at — the
+      // only thing that says whether a string here is a component reference or
+      // user text. A `text` value must survive verbatim however node-id-shaped
+      // it is. So must a value whose def is not knowably a swap: the def table
+      // travels with the DECLARING SET, so a set left outside the copy takes
+      // its types with it and the value is left alone (documented on
+      // `DuplicateIdentityMaps.componentPropertyTypes`).
+      const declaringSetId = sourceInstance?.componentSetId;
+      const declared = declaredPropertyTypes(graph, declaringSetId);
+      const typesAreKnown =
+        declaringSetId !== undefined && pairs.has(declaringSetId);
       for (const [defId, value] of Object.entries(sourceValues)) {
         if (typeof value !== 'string') continue;
-        expectFollowsCopy(pairs, value, copyValues[defId] as string);
+        const copied = copyValues[defId] as string;
+        if (typesAreKnown && declared.get(defId) === 'instanceSwap') {
+          expectFollowsCopy(pairs, value, copied);
+        } else {
+          expect(copied).toBe(value);
+        }
       }
     }
 

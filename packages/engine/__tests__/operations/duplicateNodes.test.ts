@@ -831,6 +831,80 @@ function nestedComponentFamilies() {
   };
 }
 
+const TEXT_DEF_ID = 'badge';
+
+/**
+ * One frame holding a ComponentSet and an instance of it, where the instance's
+ * TEXT component property says the ComponentSet's own node id.
+ *
+ * That is an ordinary thing for a text property to say: `generateId` hands out
+ * `"1"`, `"2"`, `"12"`, so a badge showing a count, a step number or a price is
+ * string-equal to some node's id. Both properties are given the SAME value, so
+ * only the def's declared type can tell the reference from the content.
+ */
+function componentSetWithSelfNamingTextProperty() {
+  const graph = createStandaloneSceneGraph();
+  const host = addFrame(graph, 'Host');
+
+  const set = addFrame(graph, 'Set', host.id);
+  graph.updateComponent(set.id, 'children', {});
+  graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+  const variant = addFrame(graph, 'Variant', set.id);
+  graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
+  graph.updateComponent(set.id, 'componentSet', {
+    defaultVariantId: variant.id,
+    variantAxes: [],
+  });
+  graph.updateComponent(set.id, 'componentPropertyDefs', {
+    definitions: [
+      { id: TEXT_DEF_ID, name: 'Badge', type: 'text', defaultValue: 'Badge' },
+      {
+        id: SWAP_DEF_ID,
+        name: 'Slot',
+        type: 'instanceSwap',
+        defaultValue: set.id,
+        preferredValues: [set.id],
+      },
+    ],
+  });
+
+  const instance = addFrame(graph, 'Instance', host.id);
+  graph.updateComponent(instance.id, 'instance', {
+    componentSetId: set.id,
+    variantId: variant.id,
+  });
+  graph.updateComponent(instance.id, 'componentProperties', {
+    values: { [TEXT_DEF_ID]: set.id, [SWAP_DEF_ID]: set.id },
+  });
+  graph.updateComponent(instance.id, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: [],
+        property: componentFieldTarget('componentProperties', [
+          'values',
+          TEXT_DEF_ID,
+        ]),
+        value: { kind: 'value', value: set.id },
+      },
+      {
+        layerPath: [],
+        property: componentFieldTarget('componentProperties', [
+          'values',
+          SWAP_DEF_ID,
+        ]),
+        value: { kind: 'value', value: set.id },
+      },
+    ],
+  });
+
+  return {
+    graph,
+    host,
+    set: graph.getNode(set.id)!,
+    instance: graph.getNode(instance.id)!,
+  };
+}
+
 const SHARED_LAYER = componentLayerId('shared-layer');
 
 /**
@@ -1632,5 +1706,53 @@ describe('duplicate forest component references', () => {
     expect(
       copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
     ).toEqual([SHARED_LAYER]);
+  });
+
+  it('rewrites an instance-swap value but never a text value equal to the same copied ComponentSet id', () => {
+    const { graph, host, set, instance } =
+      componentSetWithSelfNamingTextProperty();
+    const originalSetId = set.id;
+
+    const result = prepareDuplicateForest(graph, [host.id]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const copiedHostId = result.prepared.roots[0]!.resultId;
+    const [copiedSetId, copiedInstanceId] = graph.getChildIds(copiedHostId);
+    const copiedSet = graph.getNode(copiedSetId!)!;
+    const copiedInstance = graph.getNode(copiedInstanceId!)!;
+    expect(copiedSet.components.componentSet).toBeDefined();
+    expect(copiedSet.id).not.toBe(originalSetId);
+
+    const values = copiedInstance.components.componentProperties!.values;
+    // The def's declared type is the ONLY thing separating these two entries —
+    // both say the same string, and the copy must move exactly one of them.
+    expect(values[SWAP_DEF_ID]).toBe(copiedSet.id);
+    expect(values[TEXT_DEF_ID]).toBe(originalSetId);
+
+    // The same rule at the override payload: an override that RESOLVES a
+    // component property carries the same string in the same two vocabularies.
+    const overrides = copiedInstance.components.instanceOverrides!.properties;
+    const overrideFor = (defId: string) =>
+      overrides.find(
+        (override) =>
+          override.property.kind === 'component-field' &&
+          override.property.component === 'componentProperties' &&
+          override.property.path[1] === defId,
+      )!;
+    expect(overrideFor(SWAP_DEF_ID).value).toEqual({
+      kind: 'value',
+      value: copiedSet.id,
+    });
+    expect(overrideFor(TEXT_DEF_ID).value).toEqual({
+      kind: 'value',
+      value: originalSetId,
+    });
+
+    // The source instance is untouched by either decision.
+    expect(
+      graph.getNode(instance.id)!.components.componentProperties!.values,
+    ).toEqual({ [TEXT_DEF_ID]: originalSetId, [SWAP_DEF_ID]: originalSetId });
   });
 });
