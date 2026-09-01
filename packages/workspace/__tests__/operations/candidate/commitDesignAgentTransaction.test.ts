@@ -17,9 +17,9 @@ import {
   type CandidateCommitCapabilityV1,
   type CandidateCommitDependencyReadSetV1,
   type CandidateCommitDependencyStateV1,
-  type CommitAcceptedCandidateInput,
   type FrontierArtifactKindV1,
 } from '../../../src/operations/candidate';
+import type { CommitAcceptedCandidateInput } from '../../../src/operations/candidate/commitAcceptedCandidate';
 import {
   commitDesignAgentTransaction,
   commitDesignAgentTransactionForTesting,
