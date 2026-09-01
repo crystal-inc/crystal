@@ -1824,9 +1824,15 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       const preview = vi
         .mocked(presence.setLocalPresence)
         .mock.calls.at(-1)?.[0];
+      // The copy travels exactly the pointer's own distance from the PRESS —
+      // grabbed at (450,390) and released at (650,650), so +200/+260 from the
+      // frame's (400,400). It used to land on (580,640), twenty short on each
+      // axis: the copy was created by the move that crossed the drag threshold
+      // and the gesture re-anchored there, spending that first (20,20) on
+      // making the copy rather than on carrying it.
       expect(preview?.overrides.get(stagedCopyId)?.transform).toMatchObject({
-        x: 580,
-        y: 640,
+        x: 600,
+        y: 660,
       });
 
       // A long gesture must not rely on UndoManager's capture timeout to merge
@@ -1838,8 +1844,8 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
       await vi.waitFor(() => expect(state.commit).toHaveBeenCalledTimes(1));
 
       expect(graph.getNode(stagedCopyId)?.components.transform).toMatchObject({
-        x: 580,
-        y: 640,
+        x: 600,
+        y: 660,
       });
 
       layer.route(

@@ -22,6 +22,7 @@ import {
   BaseInputHandler,
   type EscapeContext,
   type EscapeResolution,
+  type InteractionCancelReason,
 } from '../InteractionLayer';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { PathEditInteraction } from '../gestures/PathEditInteraction';
@@ -1046,6 +1047,37 @@ export class SelectionHandler extends BaseInputHandler {
     this.pendingShiftToggleTarget = null;
     this.pendingShiftStartPoint = null;
     this.pendingShiftDragTargetId = null;
+  }
+
+  /**
+   * Abandon what is in flight, keeping the CAUSE the layer named.
+   *
+   * The base class turns every cancellation into a synthetic pointercancel and
+   * routes it back through `onPointerUp`. That is right for a gesture whose
+   * only two endings are "released" and "not released", and it loses two things
+   * a drag needs: which of the layer's seven causes ended it, and — when the
+   * layer has no pointer event to synthesize from, as a window blur or a reset
+   * does not — the cancellation itself, because the base returns without doing
+   * anything at all. A drag holds a live preview and, under Option, a whole
+   * projected duplicate forest, so being left holding both is not an option.
+   *
+   * An abandoned stream settles nothing, so the deferred box click and the
+   * guarded entry are dropped rather than applied — exactly what
+   * `settleClick(false, …)` would have done on the base's path.
+   */
+  onCancel(
+    reason: InteractionCancelReason,
+    event?: PointerEvent,
+    canvas?: HTMLCanvasElement,
+  ): void | Promise<void> {
+    if (this.activeInteraction === this.nodeDrag) {
+      this.activeInteraction = null;
+      this.deferredBoxClick = null;
+      this.pendingGuardedEntry = null;
+      this.nodeDrag.cancel(reason);
+      return;
+    }
+    return super.onCancel(reason, event, canvas);
   }
 
   get marquee(): MarqueeState | null {

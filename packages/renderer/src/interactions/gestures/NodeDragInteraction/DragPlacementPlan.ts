@@ -14,9 +14,11 @@
  * Nothing downstream may recompute a placement, because there is no input left
  * to recompute it from — the sample is gone by then.
  *
- * It is deliberately mode-agnostic. A Move and a Duplicate differ in WHAT they
- * carry, never in where the carried thing lands, so both produce this same
- * shape and Task 6 adds a mode rather than a second plan.
+ * The plan is mode-AWARE but not mode-SHAPED. A Move and a Duplicate differ in
+ * WHAT they carry, never in where the carried thing lands, so both produce this
+ * same value with the same fields; {@link DragPlacementPlan.mode} says which of
+ * the two the sample was, and that one field is what the terminal reads for its
+ * history label. There is no second plan and no second pipeline.
  */
 import type { Point } from '@repo/engine/geometry';
 import { nodeSceneTargets, type SceneTarget } from '@repo/engine/scene';
@@ -25,6 +27,14 @@ import type {
   PreparedSiblingReparent,
 } from '@repo/engine/operations';
 
+/**
+ * What a drag is doing to the things it carries.
+ *
+ * The two spellings are the same string the history entry is labeled with, so
+ * the label cannot drift from the mode that produced it.
+ */
+export type DragMode = 'Move' | 'Duplicate';
+
 /** The sibling order a completed auto-layout reorder means to write. */
 export interface DragReorderPlacement {
   readonly parentId: string;
@@ -32,6 +42,12 @@ export interface DragReorderPlacement {
 }
 
 export interface DragPlacementPlan {
+  /**
+   * Which of the two things this sample was doing — and, verbatim, the label
+   * its commit lands under. Frozen with the rest of the plan, so an Option
+   * release racing the terminal cannot relabel a write already decided.
+   */
+  readonly mode: DragMode;
   /**
    * The WORLD position every node the gesture displaces ends up at — the
    * primary, the other carried roots, and the siblings an auto-layout reorder
@@ -60,14 +76,17 @@ export interface DragPlacementPlan {
    * prepared duplicate forest can consume it unchanged.
    *
    * PRECONDITION: `parentId` is a destination the gesture has already accepted
-   * for that root. Today every parent here comes from the dwell/drop-target
-   * machinery, whose `findDropTargetContainer` is `canAcceptChild`-aware, so
-   * the check is already made for the PRIMARY's destination. A root placed
-   * under its own unchanged parent needs no check. TODO(task-6): the duplicate
-   * forest places roots the drop-target machinery never resolved a parent for,
-   * and owes them an explicit `canAcceptChildInGraph` before writing — the
-   * engine writes the parent link it is handed and nothing below catches an
-   * illegal one.
+   * for that root. Two things establish it, and the terminal re-establishes
+   * BOTH before it writes. The PRIMARY's destination comes from the
+   * dwell/drop-target machinery, whose `findDropTargetContainer` runs
+   * `canAcceptChild` against the element being carried — the SOURCE, even when
+   * a copy is what lands, because the copy is not in the graph to be asked
+   * about and is the same kind of thing. Every OTHER root lands under the
+   * parent the duplicate forest itself measured, which is where that root's own
+   * family already sits. The terminal then re-checks every entry here with
+   * `canAcceptChildInGraph` against the projected copy, because the engine
+   * writes the parent link it is handed and nothing below catches an illegal
+   * one.
    *
    * Empty for a plain Move, which writes its roots through {@link worldTargets}
    * and the commit-time world→local conversion.
@@ -91,11 +110,21 @@ export interface DragPlacementPlan {
    * pointer move.
    */
   readonly absorptions: readonly PreparedSiblingReparent[];
-  /** What is selected while this plan is the visible one. */
+  /**
+   * What is selected while this plan is the visible one — the roots the gesture
+   * is CARRYING, which in Duplicate mode are the copies and in Move mode the
+   * originals.
+   *
+   * The plan is the authority for this in both modes. That is only worth having
+   * because the session asserts it exactly once per change: a Move drag's
+   * selection is already what the plan says, so a pure Move writes nothing at
+   * all, and toggling Option writes once each way.
+   */
   readonly selection: readonly SceneTarget[];
 }
 
 export interface DragPlacementPlanInput {
+  readonly mode: DragMode;
   readonly worldTargets: ReadonlyMap<string, Point>;
   readonly rootPlacements: ReadonlyMap<string, DuplicateRootPlacement>;
   readonly primaryParentId: string | null;
@@ -118,6 +147,7 @@ export function buildDragPlacementPlan(
   input: DragPlacementPlanInput,
 ): DragPlacementPlan {
   return Object.freeze({
+    mode: input.mode,
     worldTargets: new Map(input.worldTargets),
     rootPlacements: new Map(input.rootPlacements),
     primaryParentId: input.primaryParentId,

@@ -32,24 +32,16 @@ import type { NodeDragOrigin } from './NodeDragOrigin';
 import {
   startCanvasNodeDrag,
   type CanvasNodeDragSession,
+  type DragCancelCause,
   type DragSample,
   type NodeDragOutcome,
 } from './CanvasNodeDragSession';
 
 const MOVE_PROPERTY = componentFieldTarget('transform', ['x']);
 
-/** One reading of the held keys, in both spellings the session speaks. */
+/** One reading of the held keys, as the meanings a canvas gesture speaks in. */
 function sampleAt(pointerWorld: Point, event: ModifierState): DragSample {
-  return {
-    pointerWorld,
-    modifiers: normalizeCanvasModifiers(event),
-    heldKeys: {
-      metaKey: event.metaKey,
-      ctrlKey: event.ctrlKey,
-      altKey: event.altKey,
-      shiftKey: event.shiftKey,
-    },
-  };
+  return { pointerWorld, modifiers: normalizeCanvasModifiers(event) };
 }
 
 export class NodeDragInteraction implements CanvasInteraction {
@@ -172,19 +164,28 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   /**
-   * Teardown. A gesture still holding the pointer is abandoned outright.
+   * Abandon the gesture, naming the cause the input layer gave.
    *
-   * A gesture whose TERMINAL is already in flight is left alone, and that is a
-   * deliberate change: `cancel` refuses a session that has taken its terminal,
-   * so disposal can no longer null the presence frame and drop the overlay
-   * claims out from under a commit that is still awaiting. The commit's own
-   * `finally` releases all of it a moment later, on the same path a normal
-   * release takes.
+   * The cause is not decoration: a drag holds a live preview and, under Option,
+   * a whole projected duplicate forest, and `SelectionHandler` reports which of
+   * the layer's cancellations ended it so the reason survives into the outcome
+   * instead of being flattened into a synthetic pointercancel.
+   *
+   * A gesture whose TERMINAL is already in flight is left alone: `cancel`
+   * refuses a session that has taken its terminal, so nothing here can null the
+   * presence frame or drop the overlay claims out from under a commit that is
+   * still awaiting. The commit's own `finally` releases all of it a moment
+   * later, on the same path a normal release takes.
    */
-  destroy(): void {
-    this.session?.cancel('destroy');
+  cancel(cause: DragCancelCause): void {
+    this.session?.cancel(cause);
     this.session = null;
     this.releaseKeys();
+  }
+
+  /** Teardown. A gesture still holding the pointer is abandoned outright. */
+  destroy(): void {
+    this.cancel('destroy');
   }
 
   private releaseKeys(): void {

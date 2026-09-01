@@ -317,11 +317,12 @@ async function click(
 /**
  * Press, move well past the drag threshold, release — a DRAG.
  *
- * TWO moves, not one. A pointer emits a stream, and the difference is
- * observable: a duplicate drag creates its copy at the move that CROSSES the
- * threshold and re-anchors the gesture there, so the travel that carries the
- * copy away is whatever moves follow. A single jump would stage a copy and set
- * it down exactly on top of its source.
+ * TWO moves, not one. A pointer emits a stream, and a gesture that reads only
+ * its last event is a gesture nobody has tested against one. The short lead-in
+ * is deliberately the move that crosses the drag threshold, so a duplicate drag
+ * has its copy prepared on one sample and carried by the next — which is
+ * exactly the sequence that used to leave the copy trailing the pointer by the
+ * lead-in, and no longer does.
  */
 async function drag(
   s: Setup,
@@ -645,19 +646,22 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
       expect(added).toHaveLength(1);
       // The source stays exactly where it was; the copy is what travelled.
       expect(worldXY(s.graph, 'a')).toEqual({ x: A.x, y: A.y });
-      // 48, NOT 50 — and the two units are the point of the number. The copy
-      // is created by the move that CROSSES the drag threshold, and
-      // `swapDragTarget` re-anchors the gesture there, so what carries the copy
-      // is the travel AFTER the crossing: the 2-unit lead-in this suite's
-      // `drag` emits is spent creating it. Pinned exactly rather than as "it
-      // moved", because that lag is a property of today's duplicator that the
-      // placement plan replacing it must change deliberately, not inherit
-      // silently — and because a re-anchor at the PRESS point would land on 50
-      // and pass any looser assertion.
+      // 50, EXACTLY — the same distance a Move of the same gesture would have
+      // travelled. It used to be 48: the copy was created by the move that
+      // CROSSED the drag threshold and `swapDragTarget` re-anchored the gesture
+      // there, so the 2-unit lead-in this suite's `drag` emits was spent
+      // creating the copy rather than carrying it, and the copy trailed the
+      // pointer by that lead-in forever after. Option is now a MODE over one
+      // unmoving anchor: nothing re-anchors, so nothing lags. Pinned exactly
+      // rather than as "it moved", because a re-anchor anywhere would still
+      // pass a looser assertion.
       expect(worldXY(s.graph, added[0]!)).toEqual({
-        x: A.x + 48,
-        y: A.y + 48,
+        x: A.x + 50,
+        y: A.y + 50,
       });
+      // And it lands as a Duplicate in history, not as a Move.
+      expect(s.rec.commits).toEqual([{ label: 'Duplicate' }]);
+      expect(s.selectedIds).toEqual(new Set(added));
     });
 
     it('Option-clicking without travelling leaves no copy and selects normally', async () => {

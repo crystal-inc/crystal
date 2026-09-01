@@ -28,9 +28,7 @@ export {
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {
-  addPreparedDuplicateNodes,
   prepareDuplicateForest,
-  prepareDuplicateNodes,
   PreparedDuplicateForest,
   type DuplicateForestApplyResult,
   type DuplicateForestFailure,
@@ -40,7 +38,6 @@ export {
   type DuplicateForestRoot,
   type DuplicateRootPlacement,
   type PrepareDuplicateForestResult,
-  type PreparedDuplicateNodes,
 } from './duplicateNodes';
 export {
   insertAtWorldPoint,

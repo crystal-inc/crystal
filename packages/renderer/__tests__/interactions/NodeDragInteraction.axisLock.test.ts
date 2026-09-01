@@ -180,7 +180,6 @@ const LOCK_KEYS = { ...EMPTY_MODIFIERS, shiftKey: true };
 const sample = (x: number, y: number, locked = false): DragSample => ({
   pointerWorld: { x, y },
   modifiers: normalizeCanvasModifiers(locked ? LOCK_KEYS : EMPTY_MODIFIERS),
-  heldKeys: locked ? LOCK_KEYS : EMPTY_MODIFIERS,
 });
 
 describe('CanvasNodeDragSession — axis lock is a property of the sample', () => {
