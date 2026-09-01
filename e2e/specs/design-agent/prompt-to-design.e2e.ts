@@ -33,18 +33,23 @@ describe('Design Agent prompt-to-design vertical', () => {
       (value) => value.state === 'COMPLETED',
       'completed happy-vertical server audit',
     );
-    expect(observation.providerEffectIdentities.length).toBeGreaterThan(1);
-    expect(observation.canonicalTransactionIds).toHaveLength(1);
+    expect(observation.providerEffects.length).toBeGreaterThan(1);
+    expect(observation.canonicalEvidence).toHaveLength(1);
     expect(observation.terminalOutcomeCodes).toEqual(['COMMITTED']);
     expect(observation.checkpointIds.length).toBeGreaterThan(0);
     assertGapFreeDurableSequence(observation);
     assertTruthfulPresence(observation);
+    const canonical = observation.canonicalEvidence[0]!;
+    expect(canonical.actorId).toBe(fixture.activation.actorId);
+    expect(canonical.workspaceId).toBe(fixture.activation.workspaceId);
+    expect(canonical.documentId).toBe(fixture.activation.documentId);
+    const details = await designAgent.detailsText();
+    expect(details).toContain(canonical.runId);
+    expect(details).toContain(canonical.receipt.commitId);
+    await designAgent.waitForAbsent('Candidate selection');
     assertAuditMarkers(observation, [
       'PARALLEL_EFFECTS_COMPLETED',
       'CHECKPOINT_PROJECTED_BEFORE_ACK',
-      'AUTHORITATIVE_RECEIPT_OBSERVED',
-      'CANONICAL_HANDOFF_OBSERVED',
-      'OVERLAY_RELEASED_AFTER_RECEIPT',
       'EXACTLY_ONE_TERMINAL_OUTCOME',
     ]);
   });
@@ -73,8 +78,8 @@ describe('Design Agent prompt-to-design vertical', () => {
         (value) => value.state === 'COMPLETED',
         `${requestKind} profile terminal audit`,
       );
-      expect(observation.providerEffectIdentities).toHaveLength(0);
-      expect(observation.canonicalTransactionIds).toHaveLength(0);
+      expect(observation.providerEffects).toHaveLength(0);
+      expect(observation.canonicalEvidence).toHaveLength(0);
       expect(observation.terminalOutcomeCodes).toEqual(['NEEDS_CONTEXT']);
       assertAuditMarkers(observation, [
         'PROFILE_BLOCKED_BEFORE_PROVIDER_DISPATCH',

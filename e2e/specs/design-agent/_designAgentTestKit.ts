@@ -4,6 +4,7 @@ import { browser } from '@wdio/globals';
 import {
   findAllElements,
   isRetryableElementLookupError,
+  waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
 } from '../../harness/core/accessibility/element.ts';
 import {
@@ -32,6 +33,7 @@ export interface DesignAgentTestKit {
   selectFirstEvidence(): Promise<void>;
   startPrompt(prompt: string): Promise<number>;
   click(name: string): Promise<void>;
+  waitForAbsent(name: string): Promise<void>;
   chooseFirstCandidate(): Promise<void>;
   chooseFirstPartialOperation(): Promise<void>;
   fillSteeringInstruction(instruction: string): Promise<void>;
@@ -141,6 +143,10 @@ async function firstCandidateButton(): Promise<WebdriverIO.Element> {
 export function assertGapFreeDurableSequence(
   observation: DesignAgentFixtureObservationV1,
 ): void {
+  assert.ok(
+    observation.durableSequences.length >= 2,
+    'gap-free durable history requires at least two observed events',
+  );
   observation.durableSequences.forEach((sequence, index) => {
     if (index === 0) return;
     assert.equal(sequence, observation.durableSequences[index - 1]! + 1);
@@ -160,12 +166,51 @@ export function assertTruthfulPresence(
     assert.equal(tick.sequence, tick.observedRunSequence);
     if (index === 0) return;
     const previous = observation.presenceTicks[index - 1]!;
+    const gap = Date.parse(tick.emittedAt) - Date.parse(previous.emittedAt);
     assert.equal(tick.presenceOrdinal, previous.presenceOrdinal + 1);
     assert.ok(
-      Date.parse(tick.emittedAt) - Date.parse(previous.emittedAt) < 1_000,
+      gap > 0 && gap < 1_000,
       `presence gap must stay below 1,000 ms: ${previous.emittedAt} -> ${tick.emittedAt}`,
     );
   });
+}
+
+export function assertFrozenHeartbeatSchedule(
+  observation: DesignAgentFixtureObservationV1,
+): void {
+  const heartbeats = observation.timingEvidence.heartbeats;
+  assert.ok(
+    heartbeats.length >= 3,
+    'heartbeat schedule evidence requires at least three observed heartbeats',
+  );
+  heartbeats.forEach((heartbeat, index) => {
+    if (index === 0) return;
+    const previous = heartbeats[index - 1]!;
+    assert.equal(
+      Date.parse(heartbeat.scheduledAt) - Date.parse(previous.scheduledAt),
+      750,
+      'runtime heartbeat schedule must advance by exactly 750 ms',
+    );
+  });
+}
+
+export function assertConnectionDegradedDeadline(
+  observation: DesignAgentFixtureObservationV1,
+): void {
+  const transitions = observation.timingEvidence.connectionDegradedTransitions;
+  assert.ok(
+    transitions.length > 0,
+    'runtime-silence scenario requires a CONNECTION_DEGRADED transition',
+  );
+  for (const transition of transitions) {
+    const silence =
+      Date.parse(transition.connectionDegradedAt) -
+      Date.parse(transition.silenceStartedAt);
+    assert.ok(
+      silence > 0 && silence <= 900,
+      `CONNECTION_DEGRADED must appear within 900 ms; observed ${silence} ms`,
+    );
+  }
 }
 
 export function assertAuditMarkers(
@@ -239,6 +284,12 @@ export function createDesignAgentTestKit(): DesignAgentTestKit {
       );
     },
     click,
+    waitForAbsent: (name) =>
+      waitForAbsentByAccessibleName(
+        harness.target,
+        harness.automationProfile,
+        name,
+      ),
     async chooseFirstCandidate() {
       await harness.input.clickControl(await firstCandidateButton());
     },
