@@ -30,6 +30,11 @@ import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
+import {
+  startCanvasNodeDrag,
+  type CanvasNodeDragSession,
+  type DragSample,
+} from '../../src/interactions/gestures/NodeDragInteraction/CanvasNodeDragSession';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 import {
   emptyComponentIndex,
@@ -174,6 +179,7 @@ interface Setup {
   graph: SceneGraph;
   localScene: LocalScene;
   drag: NodeDragInteraction;
+  ctx: SharedEngineContext;
   state: CanvasStateProvider;
   presence: PresenceRecorder;
   selectedIds: Set<string>;
@@ -322,6 +328,7 @@ function setup(
     graph,
     localScene,
     drag,
+    ctx,
     state,
     presence,
     selectedIds,
@@ -916,5 +923,284 @@ describe('NodeDragInteraction — snap feeds presence', () => {
     // Snapped to 200 in the override; graph untouched.
     expect(presence.current!.overrides.get('r1')!.transform!.x).toBe(200);
     expect(graph.getNode('r1')!.components.transform.x).toBe(10);
+  });
+});
+
+/**
+ * The gesture as a SESSION, driven by full samples rather than by DOM events.
+ *
+ * `NodeDragInteraction` is the adapter that turns pointer and key events into
+ * these samples; everything the gesture actually decides — threshold, axis
+ * lock, snapping, dwell, auto-layout reorder, sibling reflow, the terminal
+ * placement and the single labeled commit — lives behind this interface. These
+ * cases state the Move contract at that seam, so a later change to the event
+ * plumbing cannot quietly move a rule with it.
+ */
+const MOVE_MODIFIERS = normalizeCanvasModifiers(EMPTY_MODIFIERS);
+const AXIS_LOCK_KEYS = { ...EMPTY_MODIFIERS, shiftKey: true };
+const AXIS_LOCK_MODIFIERS = normalizeCanvasModifiers(AXIS_LOCK_KEYS);
+
+function startSession(
+  s: Setup,
+  primaryId: string,
+  anchor: { x: number; y: number },
+  rootIds?: readonly string[],
+): CanvasNodeDragSession {
+  return startCanvasNodeDrag(s.ctx, {
+    primaryId,
+    rootIds: rootIds ?? [primaryId],
+    anchorWorld: anchor,
+    modifiers: MOVE_MODIFIERS,
+  });
+}
+
+function at(x: number, y: number): DragSample {
+  return { pointerWorld: { x, y }, modifiers: MOVE_MODIFIERS };
+}
+
+describe('CanvasNodeDragSession — Move', () => {
+  it('commits one Move for a travelled gesture and releases the projection', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample({
+      pointerWorld: { x: 90, y: 90 },
+      modifiers: MOVE_MODIFIERS,
+    });
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toEqual({
+      kind: 'committed',
+      operation: 'Move',
+      rootIds: ['r1'],
+    });
+    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.presence.current).toBeNull();
+    // r1 started at (10,10); the pointer travelled (+40,+40).
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 50,
+      y: 50,
+    });
+  });
+
+  it('reports a release that never travelled as a click and writes nothing', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toEqual({ kind: 'click' });
+    expect(s.rec.commits).toEqual([]);
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.presence.current).toBeNull();
+  });
+
+  it('is NOT a click once the pointer travelled, even back to where it began', async () => {
+    // The deferred selection-box click is owed to a press that never MOVED, not
+    // to one that happened to write nothing — a drag out and back changes no
+    // transform, and must still not re-decide the selection on release.
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(90, 90));
+    session.sample(at(50, 50));
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toEqual({ kind: 'no-change' });
+    expect(s.rec.commits).toEqual([]);
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+  });
+
+  it('applies a final sample handed to finish before it freezes', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(60, 60));
+    await session.finish({ cause: 'pointer-up', finalSample: at(90, 90) });
+
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 50,
+      y: 50,
+    });
+  });
+
+  it('locks the dominant axis while the axis-lock modifier is held', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample({
+      pointerWorld: { x: 90, y: 80 },
+      modifiers: AXIS_LOCK_MODIFIERS,
+      heldKeys: AXIS_LOCK_KEYS,
+    });
+
+    // +40 x dominates +30 y → y collapses to the node's start.
+    expect(s.presence.current!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 10,
+    });
+  });
+
+  it('snaps the carried box to a sibling edge', async () => {
+    const s = setup({ second: true, select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    // r2 sits at x=200; land r1's left edge at 197 → inside the snap threshold.
+    session.sample(at(237, 50));
+
+    expect(s.presence.current!.overrides.get('r1')!.transform!.x).toBe(200);
+    expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
+  });
+
+  it('reparents into the frame it dwelled over', async () => {
+    vi.useFakeTimers();
+    try {
+      const s = setup({ withFrame: true, select: ['r1'] });
+      const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+      session.sample(at(500, 150));
+      vi.advanceTimersByTime(50);
+      expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
+      expect(s.graph.getNode('r1')!.parentId).toBeNull();
+
+      const outcome = await session.finish({ cause: 'pointer-up' });
+
+      expect(outcome).toEqual({
+        kind: 'committed',
+        operation: 'Move',
+        rootIds: ['r1'],
+      });
+      expect(s.graph.getNode('r1')!.parentId).toBe('f1');
+      // target world (460,110) → local to f1 at (400,0) = (60,110).
+      expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+        x: 60,
+        y: 110,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('commits the merged order after an auto-layout reorder', async () => {
+    const s = setup({ autoLayout: true, select: ['c1'] });
+    const session = startSession(s, 'c1', { x: 50, y: 50 });
+
+    session.sample(at(250, 50));
+    const previewOrder = s.localScene
+      .getEffectiveChildEntries('al')
+      .map(({ id }) => id);
+    expect(previewOrder).not.toEqual(['c1', 'c2', 'c3']);
+
+    await session.finish({ cause: 'pointer-up' });
+
+    expect(s.graph.getChildIds('al')).toEqual(previewOrder);
+    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+  });
+
+  it('finalizes the visible move when the cause is Escape', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(90, 90));
+    const outcome = await session.finish({ cause: 'escape' });
+
+    expect(outcome).toEqual({
+      kind: 'committed',
+      operation: 'Move',
+      rootIds: ['r1'],
+    });
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 50,
+      y: 50,
+    });
+  });
+
+  it.each([
+    { name: 'pointer cancellation', cause: 'pointer-cancel' as const },
+    { name: 'a window blur', cause: 'window-blur' as const },
+  ])('cancels on $name without a graph write', ({ cause }) => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(90, 90));
+    session.cancel(cause);
+
+    expect(s.rec.commits).toEqual([]);
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 10,
+      y: 10,
+    });
+    expect(s.localScene.isEmpty()).toBe(true);
+    expect(s.presence.current).toBeNull();
+  });
+
+  it('is one-shot: a repeated terminal returns the same promise and commits once', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(90, 90));
+    const first = session.finish({ cause: 'pointer-up' });
+    const second = session.finish({ cause: 'pointer-up' });
+
+    expect(second).toBe(first);
+    await first;
+    // A cancellation arriving after the terminal is ignored.
+    session.cancel('pointer-cancel');
+    expect(await session.finish({ cause: 'escape' })).toEqual({
+      kind: 'committed',
+      operation: 'Move',
+      rootIds: ['r1'],
+    });
+    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 50,
+      y: 50,
+    });
+  });
+
+  it('ignores samples arriving after the terminal', async () => {
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(90, 90));
+    await session.finish({ cause: 'pointer-up' });
+    session.sample(at(300, 300));
+
+    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 50,
+      y: 50,
+    });
+    expect(s.presence.current).toBeNull();
+  });
+
+  it('carries every root of a multi-selection by the primary delta', async () => {
+    const s = setup({ second: true, select: ['r1', 'r2'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
+
+    session.sample(at(70, 70));
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toEqual({
+      kind: 'committed',
+      operation: 'Move',
+      rootIds: ['r1', 'r2'],
+    });
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 30,
+      y: 30,
+    });
+    expect(s.graph.getNode('r2')!.components.transform).toMatchObject({
+      x: 220,
+      y: 30,
+    });
   });
 });
