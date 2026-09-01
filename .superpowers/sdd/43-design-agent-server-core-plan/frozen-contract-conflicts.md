@@ -459,6 +459,59 @@ result-projection claim is stopped.
   `design_agent_provider_frames` in
   `platform/persistence/migrations/001_design_agent.sql`, and Plan 43 B6.
 
+## Independent implementation blocker: production C/RB composition is incomplete
+
+- The production root registers `decisionCommitEngine` and `rollbackEngine`,
+  but does not register all concrete dependencies which their module factories
+  require. Decision still requires `validatorSet`, `canonicalHead`, the
+  authoritative `workspaceCommit`, `authorizationAuthority`,
+  `decisionCandidateState`, `decisionControl`, `decisionCanonicalTruth`, and
+  `previewMaterializer`. Rollback additionally requires
+  `rollbackDecisionState`, `reader`, and `principal`.
+- The production-composition test currently checks the registration names but
+  cannot reach those factories: lifecycle resolution stops earlier at
+  FC-44-16 (`designArtifactTenantAuthorityV2`). The same test also asserts that
+  the legacy `workspaceCommit` registration is absent, so the missing canonical
+  commit port must be registered from the authoritative document transaction,
+  not restored from the retired candidate adapter.
+- The existing authoritative workspace-commit adapter can reconcile receipts,
+  but its `commitAuthority` input has no production implementation that turns a
+  prepared canonical artifact into the single durable document command/CAS.
+  FC-43-23 blocks inventing that artifact payload. The other missing C/RB ports
+  likewise require real production adapters rather than presence-only stubs.
+- This is a concrete composition defect distinct from the frozen identity and
+  canonical-safety blockers. Once those frozen blockers are resolved, the
+  lifecycle must continue resolving through C and RB in the same fail-closed
+  composition test.
+- Evidence: `frontier-decision.module.ts`, `frontier-rollback.module.ts`,
+  `authoritative-workspace-commit.adapter.ts`, and
+  `integration/design-agent/production-composition.test.ts`.
+
+## Independent verification blocker: Design Agent live E2E has no authority plane
+
+- The checked-in E2E registry is closed and covers all 39 frozen scenarios, but
+  the harness consumes `/v1/design-agent/scenarios` from an external control
+  plane that this repository does not implement or launch. The orchestration
+  does not start PostgreSQL, Redis, MinIO, the server, or a scripted provider
+  for this suite.
+- Receipt, collaboration-head, and `browserObservation` evidence are currently
+  returned by that same absent control plane. The browser does not independently
+  read and hash its projected WorkspaceDoc state, so a self-consistent fixture
+  response could satisfy the canonical oracle without proving the real browser
+  projection.
+- Remaining `auditMarkers` are untyped strings for many concurrency,
+  checkpoint, authorization-denial, replay, repair, approval, recovery, and
+  rollback behaviors. They must be replaced by real requests, durable event
+  observations, and independently read state rather than expanded with more
+  marker names.
+- The current web E2E build also stops before launch on six pre-existing React
+  type-identity errors in product/UI-kit files unchanged since the required
+  superproject baseline. This build issue is independent of the missing Design
+  Agent control plane.
+- Evidence: `e2e/harness/design-agent/fixtureControl.ts`,
+  `e2e/specs/design-agent/_designAgentTestKit.ts`, the three Design Agent E2E
+  specs, and the final `pnpm e2e:web -- --suite design-agent` run.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
