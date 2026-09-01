@@ -57,6 +57,28 @@ export interface DuplicateForestRoot {
  * {@link DuplicateForestProjectionOptions.lastSiblingIndex}).
  */
 export interface DuplicateRootPlacement {
+  /**
+   * PRECONDITION THE CALLER OWES: this parent must already have been accepted
+   * for this root by `canAcceptChildInGraph(graph, parent, child)` (from
+   * `@repo/engine/nodes`). The forest WRITES this parent link and checks only
+   * that the parent still resolves — the scene graph does not enforce placement
+   * rules either, so a destination nobody checked produces an illegal document
+   * silently: a child inside a read-only `instance`, or a `section` under a
+   * plain frame, both of which `canAcceptChild` refuses.
+   *
+   * The forest cannot run the check itself, for two reasons. It EXECUTES a
+   * placement rather than choosing one — the code that resolved this
+   * destination (`findDropTargetContainer`, the paste target, the layer-drag
+   * controller) is the code that knows what the user aimed at and can offer an
+   * alternative when the answer is no. And its child is a DETACHED node that is
+   * not in any graph, so `getDescendants(child.id)` comes back empty and the
+   * relational validators — instance-cycle prevention above all — would return
+   * a pass they have not actually established. A check that silently
+   * under-checks is worse than an absent one.
+   *
+   * Omitting a placement for a root is always safe: the copy then lands under
+   * the source's own parent, which already accepts the source.
+   */
   readonly parentId: string | null;
   readonly index?: number;
   readonly transform?: Readonly<{ x: number; y: number }>;
@@ -110,27 +132,50 @@ export interface DuplicateForestProjectionOptions {
 }
 
 /**
- * Reads a node's parent link in the world a terminal act is about to write
- * into. `undefined` means the node is not there at all; `null` means it is at
- * the root. Each terminal validates against ITS OWN world — `materialize`
- * against the graph, `project` against the effective scene — so a forest
- * carried to a different page or a different document simply fails to resolve
- * its sources instead of writing into the wrong one.
+ * Reads a node's parent link — `undefined` when the node is not there at all,
+ * `null` when it is at the root.
+ *
+ * Used ONLY to resolve a placement DESTINATION, in whichever world the terminal
+ * act is about to write into: the graph for `materialize`, the merged effective
+ * scene for `project`, where a ghost parent is a legal destination. The
+ * staleness half of the preflight never goes through this — see
+ * {@link RootFingerprint}.
  */
 type ParentLookup = (id: string) => string | null | undefined;
 
 /**
- * What the preparation READ, so a terminal act can prove it is still true.
+ * What the preparation READ for one root, so a terminal act can prove it is
+ * still true.
  *
- * Existence plus the parent link, for every node whose parent link the
- * placement derivation depended on: each source root (its parent is where its
- * copy lands by default) and, for a direct variant, its ComponentSet as well
- * (the instance is placed as a SIBLING of the set, so the set's parent is part
- * of the measurement). Nothing else is fingerprinted — the prepared nodes are
- * snapshots taken at preparation time, and a source edited afterwards produces
- * an out-of-date copy, not an invalid one.
+ * `reads` holds existence plus the parent link of every node whose placement
+ * derivation depended on it: the source root (its parent is where its copy
+ * lands by default) and, for a direct variant, its ComponentSet as well — the
+ * instance is placed as a SIBLING of the set, so the set's parent is part of
+ * the measurement. Nothing else is fingerprinted: the prepared nodes are
+ * snapshots, so a source EDITED afterwards yields an out-of-date copy, not an
+ * invalid one, and re-fingerprinting content would make a forest go stale on
+ * every keystroke.
+ *
+ * These are always checked against the CANONICAL graph the forest was prepared
+ * from, never against a merged overlay. An overlay's effective parent folds in
+ * every owner's reparent claims, and a claim is a PREVIEW of a move nobody has
+ * made — a Move drag dwelling over a frame holds one on the very node the user
+ * then Option-drags. Reading it as if the document had moved would refuse the
+ * whole projection with no visible cause.
+ *
+ * The parent link constrains only the DEFAULT placement, so it is required only
+ * for a root the caller has not placed itself. Existence is required either
+ * way: a copy of a deleted node is meaningless, and a variant's instance names
+ * its source by id.
  */
-type SourceFingerprints = ReadonlyMap<string, string | null>;
+interface RootFingerprint {
+  readonly sourceId: string;
+  readonly resultId: string;
+  /** Where the copy lands when the caller supplies no placement for it. */
+  readonly defaultParentId: string | null;
+  /** `(nodeId, parentId)` pairs this root's placement derivation measured. */
+  readonly reads: readonly (readonly [string, string | null])[];
+}
 
 interface PreparedRootNodes {
   /** The root followed by its descendants, parents before children. */
@@ -157,20 +202,32 @@ type PrepareRootResult =
  * which is the exact partial state this class exists to rule out.
  */
 export class PreparedDuplicateForest {
+  /**
+   * The graph the forest was prepared from — the one authority on whether its
+   * sources are still what was measured. Held for the life of the forest, which
+   * is one gesture or one command; a gesture that outlives its page cancels
+   * rather than materializing, and a forest carried to another graph fails its
+   * own staleness check because its sources do not resolve there.
+   */
+  private readonly sourceGraph: SceneGraphLike;
   private readonly forestRoots: readonly DuplicateForestRoot[];
   private readonly nodes: readonly BaseNode[];
-  private readonly fingerprints: SourceFingerprints;
+  private readonly fingerprints: readonly RootFingerprint[];
   private readonly resultRootIds: ReadonlySet<string>;
 
   private constructor(
-    roots: readonly DuplicateForestRoot[],
+    sourceGraph: SceneGraphLike,
+    fingerprints: readonly RootFingerprint[],
     nodes: readonly BaseNode[],
-    fingerprints: SourceFingerprints,
   ) {
-    this.forestRoots = roots;
-    this.nodes = nodes;
+    this.sourceGraph = sourceGraph;
     this.fingerprints = fingerprints;
-    this.resultRootIds = new Set(roots.map((root) => root.resultId));
+    this.nodes = nodes;
+    this.forestRoots = fingerprints.map(({ sourceId, resultId }) => ({
+      sourceId,
+      resultId,
+    }));
+    this.resultRootIds = new Set(fingerprints.map((root) => root.resultId));
   }
 
   /**
@@ -185,22 +242,23 @@ export class PreparedDuplicateForest {
     const sources = normalizeDuplicateRoots(graph, sourceIds);
     if ('kind' in sources) return { ok: false, error: sources };
 
-    const roots: DuplicateForestRoot[] = [];
+    const fingerprints: RootFingerprint[] = [];
     const nodes: BaseNode[] = [];
-    const fingerprints = new Map<string, string | null>();
     for (const source of sources) {
       const result = prepareRoot(graph, source);
       if (!result.ok) return { ok: false, error: result.error };
       const root = result.prepared.nodes[0]!;
-      roots.push({ sourceId: source.id, resultId: root.id });
+      fingerprints.push({
+        sourceId: source.id,
+        resultId: root.id,
+        defaultParentId: root.parentId,
+        reads: result.prepared.reads,
+      });
       nodes.push(...result.prepared.nodes);
-      for (const [id, parentId] of result.prepared.reads) {
-        fingerprints.set(id, parentId);
-      }
     }
     return {
       ok: true,
-      prepared: new PreparedDuplicateForest(roots, nodes, fingerprints),
+      prepared: new PreparedDuplicateForest(graph, fingerprints, nodes),
     };
   }
 
@@ -212,6 +270,13 @@ export class PreparedDuplicateForest {
   /**
    * Add the whole forest to `overlay` as ghosts. The document graph is never
    * touched — this is what a live preview draws.
+   *
+   * A placement's `parentId` is a destination the CALLER has already accepted
+   * with `canAcceptChildInGraph`; see {@link DuplicateRootPlacement.parentId}.
+   * A ghost is not a document node, so a preview drawn into a destination the
+   * document would refuse simply shows the user a move that the terminal
+   * `materialize` will then reject — which is why the precondition is owed
+   * here too, not only on the write.
    */
   project(
     overlay: OwnedLocalScene,
@@ -245,6 +310,18 @@ export class PreparedDuplicateForest {
    * Write the whole forest into `graph` as one batch. A failed preflight writes
    * nothing at all.
    *
+   * `graph` must be the graph the forest was prepared from; a foreign graph is
+   * a caller bug rather than a supported mode, and only its coarsest form (the
+   * roots' destination parents missing there) is detected.
+   *
+   * PRECONDITION THE CALLER OWES: every placement's `parentId` must already
+   * have been accepted for its root by `canAcceptChildInGraph`. This method
+   * writes the parent link it is given and validates only that the parent still
+   * resolves — `SceneGraph.addNode` does not check placement rules either, so
+   * nothing between here and the document will catch an illegal destination.
+   * See {@link DuplicateRootPlacement.parentId} for why the check belongs to
+   * whoever chose the destination.
+   *
    * Does NOT open an atomic transaction — the caller groups this with whatever
    * else its action does into a single undo entry.
    */
@@ -272,20 +349,27 @@ export class PreparedDuplicateForest {
   }
 
   /**
-   * Prove the whole request can be honoured before any of it is. Two questions,
-   * both asked of the world the terminal is about to write into: are the
-   * sources still the nodes that were measured, and does every placement name a
-   * root of THIS forest and a destination that still exists?
+   * Prove the whole request can be honoured before any of it is.
+   *
+   * Three questions, and the first is asked of a different world than the other
+   * two. Whether the SOURCES are still what was measured is a fact about the
+   * canonical graph and is read there ({@link RootFingerprint}); whether every
+   * placement names a root of THIS forest and a DESTINATION that resolves is a
+   * fact about the world being written into, and is read through `parentOf`.
    */
   private preflight(
     placement: DuplicateForestPlacement,
-    parentOf: ParentLookup,
+    destinationParentOf: ParentLookup,
   ): DuplicateForestFailure | null {
-    for (const [id, parentId] of this.fingerprints) {
-      // `undefined` (the node is gone) never equals a recorded `string | null`,
-      // so one comparison covers both "gone" and "moved".
-      if (parentOf(id) !== parentId) {
-        return { kind: 'stale-source', sourceId: id };
+    for (const root of this.fingerprints) {
+      // A root the caller has placed itself no longer depends on where its
+      // source sits — only on the source still being there.
+      const placed = placement.has(root.resultId);
+      for (const [id, parentId] of root.reads) {
+        const current = this.sourceGraph.getNode(id)?.parentId;
+        if (current === undefined || (!placed && current !== parentId)) {
+          return { kind: 'stale-source', sourceId: id };
+        }
       }
     }
     for (const resultId of placement.keys()) {
@@ -293,9 +377,10 @@ export class PreparedDuplicateForest {
         return { kind: 'invalid-root-set', sourceIds: [resultId] };
       }
     }
-    for (const root of this.forestRoots) {
-      const parentId = placement.get(root.resultId)?.parentId;
-      if (parentId != null && parentOf(parentId) === undefined) {
+    for (const root of this.fingerprints) {
+      const placed = placement.get(root.resultId);
+      const parentId = placed ? placed.parentId : root.defaultParentId;
+      if (parentId !== null && destinationParentOf(parentId) === undefined) {
         return { kind: 'stale-source', sourceId: root.sourceId };
       }
     }

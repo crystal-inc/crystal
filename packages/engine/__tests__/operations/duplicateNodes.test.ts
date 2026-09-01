@@ -933,6 +933,50 @@ describe('PreparedDuplicateForest.project', () => {
     ).toMatchObject({ x: 7, y: 9 });
   });
 
+  it('projects while another owner holds a reparent claim on a source', () => {
+    // The live drag flow: a Move drag dwelling over frame B claims the rect for
+    // B, and the user then holds Option. A claim is a PREVIEW of a move nobody
+    // has made, so reading the merged parent would refuse the whole projection
+    // with no visible cause. Staleness is a fact about the canonical graph.
+    const graph = createStandaloneSceneGraph();
+    const frameA = addFrame(graph, 'A');
+    const frameB = addFrame(graph, 'B');
+    const rect = addRect(graph, 'rect', frameA.id);
+    const { localScene, overlay } = overlayOver(graph);
+    const dragStructure = localScene.forOwner(Symbol('drag-structure'));
+    dragStructure.reparent(rect.id, frameB.id);
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    const result = prepared.project(overlay, NO_PLACEMENT);
+
+    expect(result.ok).toBe(true);
+    const resultId = prepared.roots[0]!.resultId;
+    expect(localScene.getEffectiveNode(resultId)).toBeDefined();
+    expect(localScene.getEffectiveParent(resultId)).toBe(frameA.id);
+  });
+
+  it('projects a root the caller placed itself even after its source moved', () => {
+    // Where the copy lands is the placement's business, so the source's parent
+    // link no longer constrains anything — only its existence does.
+    const graph = createStandaloneSceneGraph();
+    const home = addFrame(graph, 'home');
+    const elsewhere = addFrame(graph, 'elsewhere');
+    const rect = addRect(graph, 'rect', home.id);
+    const { localScene, overlay } = overlayOver(graph);
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    graph.moveNode(rect.id, elsewhere.id);
+    const resultId = prepared.roots[0]!.resultId;
+
+    const result = prepared.project(
+      overlay,
+      new Map([[resultId, { parentId: elsewhere.id }]]),
+    );
+
+    expect(result.ok).toBe(true);
+    expect(localScene.getEffectiveParent(resultId)).toBe(elsewhere.id);
+  });
+
   it('projects nothing when a source was removed after preparation', () => {
     const graph = createStandaloneSceneGraph();
     const rect = addRect(graph, 'rect');
@@ -1018,6 +1062,31 @@ describe('PreparedDuplicateForest.materialize', () => {
     expect(prepared.materialize(graph, NO_PLACEMENT)).toEqual({
       ok: false,
       error: { kind: 'stale-source', sourceId: set.id },
+    });
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+  });
+
+  it('still refuses a placed root whose source was deleted', () => {
+    // Placing a root relaxes the parent-link half of its fingerprint, never the
+    // existence half: a copy of a deleted node is meaningless, and a variant's
+    // instance names its source by id.
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+    const frame = addFrame(graph, 'frame');
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    const resultId = prepared.roots[0]!.resultId;
+    graph.removeNode(rect.id);
+    const nodesBefore = graph.getAllNodes().size;
+
+    expect(
+      prepared.materialize(
+        graph,
+        new Map([[resultId, { parentId: frame.id }]]),
+      ),
+    ).toEqual({
+      ok: false,
+      error: { kind: 'stale-source', sourceId: rect.id },
     });
     expect(graph.getAllNodes().size).toBe(nodesBefore);
   });
