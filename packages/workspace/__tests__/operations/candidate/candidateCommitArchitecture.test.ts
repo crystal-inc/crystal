@@ -53,9 +53,9 @@ function filesContaining(
 }
 
 describe('candidate commit architecture', () => {
-  it('exposes the legacy boundary and sole v0.2 atomic mutation boundary', () => {
+  it('exposes only the sole v0.2 atomic mutation boundary', () => {
     expect(candidatePublicApi.applyCandidateOperations).toBeTypeOf('function');
-    expect(candidatePublicApi.commitAcceptedCandidate).toBeTypeOf('function');
+    expect(candidatePublicApi).not.toHaveProperty('commitAcceptedCandidate');
     expect(candidatePublicApi.commitDesignAgentTransaction).toBeTypeOf(
       'function',
     );
@@ -133,22 +133,20 @@ describe('candidate commit architecture', () => {
     );
   });
 
-  it('allows only the P4c authoritative workspace adapter to call the commit boundary', () => {
+  it('leaves no production caller of the legacy commit boundary after cutover', () => {
     const roots = [
       join(REPO_ROOT, 'apps'),
       join(REPO_ROOT, 'packages/client'),
       join(REPO_ROOT, 'packages/server'),
     ];
-    expect(filesContaining(roots, /\bcommitAcceptedCandidate\b/)).toEqual([
-      'apps/server/src/features/frontier-run/adapters/outbound/workspace-candidate-commit.adapter.ts',
-    ]);
+    expect(filesContaining(roots, /\bcommitAcceptedCandidate\b/)).toEqual([]);
   });
 
-  it('does not re-export the direct-module test seam', () => {
+  it('does not re-export the legacy writer or direct-module test seams', () => {
     const barrel = read(PUBLIC_BARREL_PATH);
+    expect(barrel).not.toContain('commitAcceptedCandidate,');
     expect(barrel).not.toContain('commitAcceptedCandidateForTesting');
     expect(barrel).not.toContain('commitDesignAgentTransactionForTesting');
-    expect(candidatePublicApi.commitAcceptedCandidate).toHaveLength(1);
     expect(candidatePublicApi.commitDesignAgentTransaction).toHaveLength(1);
   });
 });
