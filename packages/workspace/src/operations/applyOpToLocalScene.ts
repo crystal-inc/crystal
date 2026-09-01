@@ -291,10 +291,6 @@ export function applyOpToLocalScene(
       return;
     }
 
-    // ── Group C: real-node overrides — out of scope here ──────────────────
-    // duplicateNodes + wrapVariantInComponentSet are pure node-inserts whose
-    // ghost previews land in Task 9; warn-grouped here for now so they compile.
-
     // ── Group C: real-node overrides (component patch) ────────────────────
 
     case 'updateComponent': {
