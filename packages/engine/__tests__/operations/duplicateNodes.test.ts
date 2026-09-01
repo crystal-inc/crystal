@@ -979,6 +979,20 @@ describe('prepareDuplicateForest', () => {
     expect(result.prepared.roots.map((root) => root.sourceId)).toEqual([
       frame.id,
     ]);
+
+    // Materializing writes exactly the one normalized root: the descendant is
+    // carried inside the frame's copy, not written as a second root of its
+    // own. Restores the narrower guarantee the removed legacy-wrapper test
+    // "reports null for a requested id that normalized away under a
+    // requested ancestor" used to pin at the materialize level.
+    const materialized = result.prepared.materialize(graph, new Map());
+    expect(materialized.ok).toBe(true);
+    if (!materialized.ok) return;
+    const [frameCopyId] = materialized.rootIds;
+    expect(graph.getRootIds()).toEqual([frame.id, frameCopyId]);
+    const copiedChildIds = graph.getChildIds(frameCopyId!);
+    expect(copiedChildIds).toHaveLength(1);
+    expect(copiedChildIds[0]).not.toBe(child.id);
   });
 
   it('returns one failure and prepares no nodes when any requested source is missing', () => {
