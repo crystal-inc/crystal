@@ -16,7 +16,11 @@
  * box lines up with the captured frame.)
  */
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
+import {
+  getNodeRotatedVisualBounds,
+  mapAffinePoint,
+  nodeWorldAffine,
+} from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { ProjectedNodeBox } from '../instrumentation/parityAttribution';
 
@@ -65,24 +69,26 @@ function isReBaselineNode(graph: SceneGraphLike, id: string): boolean {
   return false;
 }
 
-/** Ink pad (local units) around a text node's extent-derived box: italic slant,
- *  side-bearings, and tall diacritics reach a couple px past the LINE extents
- *  (Chromium's ink-overflow vs layout-overflow distinction) — the attribution
- *  box must cover the painted ink, and text is re-baseline-classified anyway,
- *  so the modest over-inclusion is safe. */
-const GLYPH_INK_PAD = 2;
-
 export interface ProjectNodeBoxesOptions {
   /**
-   * Painted text extent (local units) for a TEXT node, read from the live
-   * layout (`TextShape.getLayoutSnapshot` → `inlineSize`/`blockSize`). A fixed
-   * text box with `textTruncation: 'none'` paints its glyphs PAST the transform
-   * box (overflow visible) — without this, a divergent window over the overflow
-   * misses the text box, attributes to the surrounding frame, and a
-   * glyph-rasterizer diff (re-baseline class) escalates to a parity failure.
-   * Returns null when no layout is available (box stays as-is).
+   * Where a TEXT node's marks actually LAND, in the node's own local space —
+   * `TextLayoutMetrics.inkBounds`, the same measurement render-core's tile
+   * index, tile cull and export framing cover.
+   *
+   * A text node paints outside its transform box in every direction: a swash
+   * past the right edge, a synthesized oblique's slant, a negative left side
+   * bearing, ink above the origin at a small line height, an authored underline
+   * below the block. Without this, a divergent window over any of that misses
+   * the text box, attributes to the surrounding frame, and a glyph-rasterizer
+   * diff (re-baseline class) escalates to a parity failure.
+   *
+   * `x`/`y` may be negative and the extent may exceed the logical size — that is
+   * the point. Return `null` when no measurement is available; the box is then
+   * used as-is rather than padded by a guess.
    */
-  textExtent?: (nodeId: string) => { width: number; height: number } | null;
+  textInk?: (
+    nodeId: string,
+  ) => { x: number; y: number; width: number; height: number } | null;
 }
 
 /**
@@ -102,29 +108,38 @@ export function projectNodeBoxes(
     const wb = getNodeRotatedVisualBounds(graph, node.id);
     if (wb.width <= 0 && wb.height <= 0) continue;
 
-    // Text overflow: extend the box to the PAINTED extent (glyphs flow right/
-    // down from the box's top-left in fixed mode). Unrotated only — a rotated
-    // overflow would need the extent rotated too, and over-inclusive boxes can
-    // absorb a neighbor's real parity bug into a text re-baseline. (`kind` is
-    // the attribution vocabulary here, so this text check mirrors the
-    // classifier's own TEXT_KIND dispatch, not per-type render behavior.)
-    let overflowW = 0;
-    let overflowH = 0;
-    let inkPad = 0;
-    if (node.type === 'text' && opts?.textExtent && node.components.transform.rotation === 0) {
-      const ext = opts.textExtent(node.id);
-      if (ext) {
-        overflowW = Math.max(0, ext.width - node.components.transform.width);
-        overflowH = Math.max(0, ext.height - node.components.transform.height);
-        inkPad = GLYPH_INK_PAD;
+    // Text overflow: union the node's visual AABB with where its marks actually
+    // land. The ink rect is LOCAL, so it is carried out through the node's own
+    // world affine — which is what makes a rotated, skewed or mirrored text node
+    // exact rather than a special case skipped for being hard. (`kind` is the
+    // attribution vocabulary here, so this text check mirrors the classifier's
+    // own TEXT_KIND dispatch, not per-type render behavior.)
+    let left = wb.x;
+    let top = wb.y;
+    let right = wb.x + wb.width;
+    let bottom = wb.y + wb.height;
+    const ink = node.type === 'text' ? (opts?.textInk?.(node.id) ?? null) : null;
+    if (ink) {
+      const world = nodeWorldAffine(graph, node.id);
+      for (const corner of [
+        { x: ink.x, y: ink.y },
+        { x: ink.x + ink.width, y: ink.y },
+        { x: ink.x, y: ink.y + ink.height },
+        { x: ink.x + ink.width, y: ink.y + ink.height },
+      ]) {
+        const p = mapAffinePoint(world, corner);
+        left = Math.min(left, p.x);
+        top = Math.min(top, p.y);
+        right = Math.max(right, p.x);
+        bottom = Math.max(bottom, p.y);
       }
     }
 
     // world → CSS screen → device pixels.
-    const sx = (wb.x - inkPad) * scale * dpr + vx * dpr;
-    const sy = (wb.y - inkPad) * scale * dpr + vy * dpr;
-    const sw = (wb.width + overflowW + 2 * inkPad) * scale * dpr;
-    const sh = (wb.height + overflowH + 2 * inkPad) * scale * dpr;
+    const sx = left * scale * dpr + vx * dpr;
+    const sy = top * scale * dpr + vy * dpr;
+    const sw = (right - left) * scale * dpr;
+    const sh = (bottom - top) * scale * dpr;
 
     // Cull boxes fully off-frame — they can't overlap any divergent window.
     if (sx + sw < 0 || sy + sh < 0 || sx > deviceWidth || sy > deviceHeight) continue;

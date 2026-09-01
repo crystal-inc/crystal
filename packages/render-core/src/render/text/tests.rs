@@ -4,7 +4,7 @@ use super::style::span_to_text_style;
 use super::*;
 use crate::scene::paint_data::{
     AutoResize, BlendMode, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint, Stroke, StrokeCap,
-    StrokePosition, TextAlign, TextCase, TextDecoration, TextTruncation,
+    StrokePosition, TextAlign, TextCase, TextDecoration, TextTruncation, VerticalAlign,
 };
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::FontStore;
@@ -1121,19 +1121,163 @@ fn span_weight_and_style_select_the_matching_numeric_face() {
     assert_eq!(families.first(), Some(&"4-700-italic"));
 }
 
-/// A text node whose glyphs overflow its box must be indexed / culled by the GLYPH
-/// extent (`total_height`), not the box height, so the tiles BELOW the box still
-/// include it — the fix for the "bottom half of a line ragged-cut, worse at higher
-/// zoom" bug (the paint walk was pruning the overflow in those tiles).
+/// The rect the tile index, the tile cull and the export framing cover for a text
+/// node. It NEVER shrinks below the box, it grows to the laid-out block, and it
+/// grows to the ink in all FOUR directions — a text node that is indexed only for
+/// the tiles its box touches is pruned by the paint walk in every tile its marks
+/// escape into, which is the "ragged cut" bug, in whichever direction it happens.
 #[test]
-fn text_extent_height_covers_glyph_overflow() {
-    // No cached layout yet (first frame before the pre-pass) → the box height.
-    assert_eq!(text_extent_height(80.0, None), 80.0);
-    // Content SHORTER than the box → the box height (the node still owns its box).
-    assert_eq!(text_extent_height(80.0, Some(60.0)), 80.0);
-    // Content TALLER than the box (e.g. 3-4 lines in an 80px box) → the glyph
-    // extent, so the overflow tiles cover the node instead of pruning it.
-    assert_eq!(text_extent_height(80.0, Some(126.0)), 126.0);
+fn text_paint_extent_covers_the_box_the_block_and_the_ink() {
+    let fonts = FontStore::with_bundled();
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![span(
+            "Overflow",
+            "inter-400-normal",
+            100.0,
+            0x000000FF,
+        )])],
+        auto_resize: AutoResize::Fixed,
+        ..Default::default()
+    };
+
+    // No cached layout yet (first frame, before the pre-pass) → the box alone. The
+    // pre-pass re-derives this node's range the moment it lays out.
+    assert_eq!(
+        text_paint_extent(Some(&text), 40.0, 80.0, None),
+        [0.0, 0.0, 40.0, 80.0],
+    );
+
+    // 100 px glyphs in a 40 × 80 box: the block is taller than the box AND the ink
+    // reaches left of the origin and right of the box.
+    let cached = layout_text(&fonts, &text, 40.0, 80.0, 1, None);
+    let ink = cached.paint_ink.expect("the payload paints ink");
+    let [l, t, r, b] = text_paint_extent(Some(&text), 40.0, 80.0, Some(&cached));
+    assert!(l <= ink.x && l <= 0.0, "left {l} vs ink {ink:?}");
+    assert!(t <= ink.y && t <= 0.0, "top {t} vs ink {ink:?}");
+    assert!(
+        r >= ink.x + ink.width && r >= 40.0,
+        "right {r} vs ink {ink:?}",
+    );
+    assert!(
+        b >= ink.y + ink.height && b >= cached.total_height.max(80.0),
+        "bottom {b} vs ink {ink:?}, block {}",
+        cached.total_height,
+    );
+    // …and this payload really does escape on more than the one direction the
+    // predecessor (`box_h.max(total_height)`) could ever have covered.
+    assert!(r > 40.0, "the reference payload must overflow to the RIGHT: {r}");
+}
+
+/// A FIXED box with slack distributes it as a vertical-align shift, and the
+/// extent has to describe where the glyphs were actually drawn — the same shift
+/// `paint_text` applies. The auto modes hug their content, so there is no slack
+/// and no shift.
+#[test]
+fn text_paint_extent_follows_the_vertical_align_shift() {
+    let fonts = FontStore::with_bundled();
+    let mut text = TextData {
+        paragraphs: vec![paragraph(vec![span("Ag", "inter-400-normal", 20.0, 0x000000FF)])],
+        auto_resize: AutoResize::Fixed,
+        vertical_align: VerticalAlign::Bottom,
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 400.0, 400.0, 1, None);
+    assert!(
+        cached.total_height < 400.0,
+        "the fixture must leave slack to distribute: {}",
+        cached.total_height,
+    );
+
+    let bottom_aligned = text_paint_extent(Some(&text), 400.0, 400.0, Some(&cached));
+    text.vertical_align = VerticalAlign::Top;
+    let top_aligned = text_paint_extent(Some(&text), 400.0, 400.0, Some(&cached));
+
+    // Top-aligned, the block fits inside the box, so the extent IS the box.
+    assert_eq!(top_aligned[3], 400.0);
+    // Bottom-aligned, the whole block is pushed to the foot of the box, and
+    // whatever the ink hangs below its own block now hangs below the BOX. The
+    // amount is the ink's own overhang, not a pad.
+    let ink = cached.paint_ink.expect("glyphs");
+    let ink_below_block = (ink.y + ink.height - cached.total_height).max(0.0);
+    assert!(ink_below_block > 0.0, "the fixture must have a descender: {ink:?}");
+    assert_eq!(bottom_aligned[3], 400.0 + ink_below_block);
+    assert!(
+        bottom_aligned[1] >= top_aligned[1],
+        "bottom-aligned ink starts lower: {bottom_aligned:?} vs {top_aligned:?}",
+    );
+
+    // An AUTO mode has no slack to distribute, so the shift is zero whatever the
+    // alignment says.
+    text.auto_resize = AutoResize::AutoBoth;
+    text.vertical_align = VerticalAlign::Bottom;
+    assert_eq!(
+        text_paint_extent(Some(&text), 400.0, 400.0, Some(&cached)),
+        top_aligned,
+    );
+}
+
+/// An authored underline is not a glyph, so glyph bounds cannot see it — and
+/// `decoration_offset` / `decoration_thickness` are per-run with no ceiling, so
+/// no constant can stand in for them. The node paints that band, so the ink and
+/// the extent both have to reach it.
+#[test]
+fn authored_decorations_are_part_of_the_painted_ink() {
+    let fonts = FontStore::with_bundled();
+    let plain_span = span("Underlined", "inter-400-normal", 100.0, 0x000000FF);
+    let plain = TextData {
+        paragraphs: vec![paragraph(vec![plain_span.clone()])],
+        ..Default::default()
+    };
+    let mut underlined_span = plain_span;
+    underlined_span.decoration = TextDecoration::Underline;
+    underlined_span.decoration_offset = 90.0;
+    underlined_span.decoration_thickness = 12.0;
+    let underlined = TextData {
+        paragraphs: vec![paragraph(vec![underlined_span])],
+        ..Default::default()
+    };
+
+    let plain_cached = layout_text(&fonts, &plain, f32::MAX, f32::MAX, 1, None);
+    let underlined_cached = layout_text(&fonts, &underlined, f32::MAX, f32::MAX, 1, None);
+    let plain_ink = plain_cached.paint_ink.expect("glyphs");
+    let underlined_ink = underlined_cached.paint_ink.expect("glyphs + the band");
+
+    // The band's own geometry: it hangs off the line box's bottom by the authored
+    // offset and then by its own thickness. Sized from those two fields — not from
+    // any constant — so doubling either moves this number.
+    let line_bottom = plain_cached.total_height;
+    assert!(
+        underlined_ink.y + underlined_ink.height >= line_bottom + 90.0 + 12.0,
+        "the underline band must be inside the ink: {underlined_ink:?}, line bottom {line_bottom}",
+    );
+    assert!(
+        underlined_ink.y + underlined_ink.height > plain_ink.y + plain_ink.height,
+        "an underlined run paints lower than the same run without one",
+    );
+
+    // …and the extent every clipping consumer reads covers it.
+    let [_, _, _, bottom] = text_paint_extent(
+        Some(&underlined),
+        underlined_cached.content_width,
+        underlined_cached.total_height,
+        Some(&underlined_cached),
+    );
+    assert!(
+        bottom >= underlined_ink.y + underlined_ink.height,
+        "extent bottom {bottom} vs ink {underlined_ink:?}",
+    );
+
+    // A run that authors NEITHER field is left to the line box — Skia places the
+    // line from the font's own metrics, and inventing a reach for it would be the
+    // constant padding this work exists to delete.
+    let mut default_span = span("Underlined", "inter-400-normal", 100.0, 0x000000FF);
+    default_span.decoration = TextDecoration::Underline;
+    let defaulted = TextData {
+        paragraphs: vec![paragraph(vec![default_span])],
+        ..Default::default()
+    };
+    let defaulted_cached = layout_text(&fonts, &defaulted, f32::MAX, f32::MAX, 1, None);
+    assert_eq!(defaulted_cached.paint_ink, plain_ink.into());
 }
 
 /// P0 #2: `paint_text` must apply the text node's OWN opacity — before the

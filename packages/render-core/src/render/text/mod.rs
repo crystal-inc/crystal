@@ -25,6 +25,7 @@ use skia_safe::{textlayout::Paragraph, Color};
 use crate::scene::paint_data::StrokePosition;
 use crate::text::doc::{TextData, TextParagraph};
 
+mod ink;
 mod layout;
 mod lists;
 mod measurement;
@@ -38,12 +39,13 @@ mod textcase;
 #[cfg(test)]
 mod tests;
 
+pub use ink::{text_paint_extent, text_vertical_offset, InkBounds};
 pub use layout::{effective_layout_box, layout_text, layout_width};
 pub use measurement::TextMeasurementStore;
 pub use metrics::{
     encode_text_layout_metrics, measure_text_layout, measure_text_layout_payload,
-    metrics_from_cached, FirstLineMetrics, InkBounds, TextLayoutMetrics,
-    TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
+    metrics_from_cached, FirstLineMetrics, TextLayoutMetrics, TEXT_LAYOUT_METRICS_BYTES,
+    TEXT_LAYOUT_METRICS_VERSION,
 };
 pub(crate) use layout::{
     text_layout_working_bytes, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,
@@ -52,18 +54,6 @@ pub use paint::{paint_text, paint_text_shadows};
 pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for, text_extents};
 pub use snapshot::{serialize_layout_snapshot, LAYOUT_SNAPSHOT_VERSION};
 pub use textcase::apply_text_case;
-
-/// The AABB HEIGHT a shape should be indexed / culled by. A `Kind::Text` node whose
-/// glyphs overflow its box (content taller than the fixed height) must be covered by
-/// its laid-out `total_height`, not the box: otherwise the tiles BELOW the box
-/// exclude the node, the paint walk prunes it there, and the overflow is ragged-cut
-/// (the "bottom half of a line disappears, worse at higher zoom" bug). Falls back to
-/// the box height for non-text and for text with no cached layout yet (the pre-pass
-/// re-derives the node's tile range the frame it lays out). Only the DOWN direction
-/// matters — the layout starts at the box top (y = 0), so glyphs overflow downward.
-pub fn text_extent_height(box_h: f32, total_height: Option<f32>) -> f32 {
-    box_h.max(total_height.unwrap_or(box_h))
-}
 
 /// CP-D — a STABLE digest of a characters-override string, the second half of the
 /// per-node override-layout cache key `(node_id, text_hash)`. Computed identically
@@ -388,6 +378,22 @@ pub struct CachedText {
     /// Self-painted underline segments for D5 offset runs (empty in the common
     /// no-offset case — those runs use Skia's native decoration instead).
     pub decoration_overlays: Vec<DecorationOverlay>,
+    /// WHERE THIS NODE'S MARKS LAND — glyph ink unioned with the bands authored
+    /// decorations paint, node-local, measured from the LAYOUT ORIGIN (before
+    /// the vertical-align shift). `None` when nothing with area is painted
+    /// (empty or whitespace-only text).
+    ///
+    /// Computed ONCE here, at layout time, because `extended_visit` and
+    /// `get_rects_for_range` are pre-pass primitives — the paint walk, the tile
+    /// indexer and the export framing all read it and none of them may lay out.
+    /// It is also the single source of `TextLayoutMetrics::ink_bounds`, so the
+    /// number the invalidation path covers and the number the wire reports are
+    /// one measurement rather than two that agree by inspection.
+    ///
+    /// Free to be negative and to exceed the box: legal overhang belongs outside
+    /// the logical node (spec invariant 3) and this is what stops it being
+    /// clipped there (invariant 4).
+    pub paint_ink: Option<InkBounds>,
     /// Per-cached-paragraph PM range + (when textCase changes length) the
     /// source→painted code-unit map, in cache-slot order (C.1). Drives the
     /// node-level PM-pos → (paragraph, painted code-unit offset) mapping the

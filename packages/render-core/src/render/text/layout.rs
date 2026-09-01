@@ -12,6 +12,7 @@ use crate::scene::paint_data::{AutoResize, StrokePosition, TextAlign, TextTrunca
 use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
+use super::ink::{decoration_ink, paragraph_ink, union_ink, InkBounds};
 use super::lists::{compute_list_item_indices, list_indent, list_prefix};
 use super::style::{build_paragraph, collect_decoration_overlays};
 use super::textcase::build_pm_range;
@@ -303,6 +304,11 @@ struct LaidParagraph {
     gap_above: f32,
     /// Decoration overlays measured against THIS layout (re-measured on re-fit).
     overlays: Vec<DecorationOverlay>,
+    /// The band this paragraph's AUTHORED decorations paint, paragraph-local and
+    /// measured against THIS layout — the half of the node's ink that is not a
+    /// glyph, so `paragraph_ink` cannot see it. `None` when no run authors a
+    /// decoration offset or thickness.
+    decoration_ink: Option<InkBounds>,
     /// PM range + source→painted code-unit map for the caret read-back (C.1).
     pm_range: ParagraphPmRange,
 }
@@ -341,6 +347,9 @@ fn lay_out_paragraph(
     // D5: measure the self-painted offset-underline segments against THIS layout.
     let mut overlays = Vec::new();
     collect_decoration_overlays(&paragraph, para, source_index, &mut overlays);
+    // …and, against the SAME layout, the band every authored decoration paints —
+    // Skia's own underline/strike included, which the overlays do not describe.
+    let decoration_ink = decoration_ink(&paragraph, para);
 
     // Marker geometry: gutter inline x, body first-line baseline (0.7× size).
     let first_span = para.spans.first();
@@ -371,6 +380,7 @@ fn lay_out_paragraph(
             0.0
         },
         overlays,
+        decoration_ink,
         pm_range: build_pm_range(para),
     }
 }
@@ -477,6 +487,7 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
     let mut prefixes = Vec::with_capacity(laid.len());
     let mut pm_ranges = Vec::with_capacity(laid.len());
     let mut decoration_overlays = Vec::new();
+    let mut paint_ink: Option<InkBounds> = None;
     let mut block_y = 0.0_f32;
     // Overlays carry the SOURCE paragraph index; after dropping/reordering on
     // truncation they must point at the cache slot, so remap source → slot.
@@ -490,6 +501,12 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         prefixes.push(lp.prefix);
         pm_ranges.push(lp.pm_range);
         block_offsets.push(block_y);
+        // The node-local ink of this paragraph: glyphs and authored decoration
+        // bands, carried from paragraph space into node space by the same
+        // `(x_origin, block_offset)` pair `paint_text` places the paragraph at.
+        let placed = union_ink(paragraph_ink(&mut lp.paragraph), lp.decoration_ink)
+            .map(|ink| ink.translate(lp.x_origin, block_y));
+        paint_ink = union_ink(paint_ink, placed);
         block_y += lp.paragraph.height();
         paragraphs.push(lp.paragraph);
     }
@@ -515,6 +532,7 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         total_height: block_y,
         content_width,
         decoration_overlays,
+        paint_ink,
         pm_ranges,
     }
 }

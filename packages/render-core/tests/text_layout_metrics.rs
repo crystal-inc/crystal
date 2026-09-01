@@ -19,8 +19,9 @@
 //!      under the `metal` feature.
 
 use render_core::render::text::{
-    measure_text_layout, measure_text_layout_payload, paint_text, InkBounds, TextLayoutMetrics,
-    TextMeasurementStore, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
+    measure_text_layout, measure_text_layout_payload, paint_text, text_paint_extent, InkBounds,
+    TextLayoutMetrics, TextMeasurementStore, TEXT_LAYOUT_METRICS_BYTES,
+    TEXT_LAYOUT_METRICS_VERSION,
 };
 use render_core::render::text::{layout_text, layout_width};
 use render_core::scene::paint_data::{
@@ -308,7 +309,108 @@ fn an_unregistered_family_still_measures_finitely() {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// 3. Web / native parity
+// 3. The painted extent covers the ink on EVERY side (spec invariants 3/4/11)
+// ────────────────────────────────────────────────────────────────────────────
+
+/// One reference case: a payload plus the LOGICAL box Scene Geometry writes for
+/// it. For an Auto-box node the box IS the metrics' own logical size, so every
+/// pixel of ink outside it is legal overhang the node still paints — and which
+/// the invalidation / cull / export extent therefore has to cover.
+fn overflow_corpus(fonts: &FontStore) -> Vec<(&'static str, TextData)> {
+    vec![
+        // Lobster's final tail is painted PAST the right edge of the box: the
+        // reference capture reads a right inset of -4 at 100 px.
+        ("Lobster right overhang", payload(REFERENCE, LOBSTER_ALIAS, AUTO, 0.0)),
+        // Synthesized oblique (render-core bundles no italic face): the slant
+        // pushes ink past the box on the inline axis.
+        ("Inter Italic slant", italic_payload(REFERENCE, INTER, AUTO)),
+        // 100 px glyphs in an explicit 50 px line box: ink reaches ABOVE the
+        // layout origin and BELOW the block. The repo ships no Arabic or emoji
+        // face, so this is the in-repo stand-in for the reference tool's Arabic
+        // row — the same overflow geometry from a font we actually have.
+        (
+            "100px glyphs in a 50px line box",
+            payload("\u{00c5}g", INTER, (50.0, LineHeightUnit::Px), 0.0),
+        ),
+        // A run whose authored underline offset + thickness put a painted band
+        // well below every glyph. Neither field has a ceiling, so no constant
+        // can bound it.
+        ("authored underline offset", underlined_payload(fonts)),
+    ]
+}
+
+fn italic_payload(text: &str, alias: &str, line_height: (f32, LineHeightUnit)) -> TextData {
+    let mut data = payload(text, alias, line_height, 0.0);
+    for para in data.paragraphs.iter_mut() {
+        for run in para.spans.iter_mut() {
+            run.italic = true;
+        }
+    }
+    data
+}
+
+fn underlined_payload(_fonts: &FontStore) -> TextData {
+    let mut data = payload("Underlined", INTER, AUTO, 0.0);
+    for para in data.paragraphs.iter_mut() {
+        for run in para.spans.iter_mut() {
+            run.decoration = TextDecoration::Underline;
+            run.decoration_offset = 90.0;
+            run.decoration_thickness = 12.0;
+        }
+    }
+    data
+}
+
+#[test]
+fn the_painted_extent_covers_legal_ink_overhang_on_every_side() {
+    let fonts = fonts();
+    let mut clipped: Vec<String> = Vec::new();
+    for (label, text) in overflow_corpus(&fonts) {
+        // The logical box the node ends up with — metrics own it, and invariant
+        // 3 says ink overhang must NOT enlarge it.
+        let metrics = measure(&fonts, &text);
+        let (box_w, box_h) = (metrics.logical_width, metrics.logical_height);
+        let ink = metrics
+            .ink_bounds
+            .unwrap_or_else(|| panic!("{label}: the payload paints ink"));
+
+        let cached = layout_text(
+            &fonts,
+            &text,
+            layout_width(text.auto_resize, box_w),
+            box_h,
+            1,
+            None,
+        );
+        let [l, t, r, b] = text_paint_extent(Some(&text), box_w, box_h, Some(&cached));
+
+        let short: Vec<String> = [
+            ("left", l - ink.x),
+            ("top", t - ink.y),
+            ("right", (ink.x + ink.width) - r),
+            ("bottom", (ink.y + ink.height) - b),
+        ]
+        .into_iter()
+        .filter(|(_, short_by)| *short_by > 0.0)
+        .map(|(edge, short_by)| format!("{edge} by {short_by}"))
+        .collect();
+        if !short.is_empty() {
+            clipped.push(format!(
+                "{label}: short on {} — extent [{l}, {t}, {r}, {b}], ink {ink:?}",
+                short.join(", "),
+            ));
+        }
+    }
+    assert!(
+        clipped.is_empty(),
+        "the painted extent stops short of ink the node legitimately draws, so that ink is \
+         clipped / culled / missed by invalidation:\n  {}",
+        clipped.join("\n  "),
+    );
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// 4. Web / native parity
 // ────────────────────────────────────────────────────────────────────────────
 
 /// The exact TEXT delta section bytes for a one-paragraph payload, hand-built
