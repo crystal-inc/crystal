@@ -124,6 +124,11 @@ function makeEnvironment(
     resolveAutoLayoutBaseline: () => undefined,
     compareCodeUnits,
     createStages: createDefaultGeometryStages,
+    textLayoutMetrics: {
+      measureText: () => {
+        throw new Error("textLayoutMetrics is not used by these stages");
+      },
+    },
     ...overrides,
   });
 }

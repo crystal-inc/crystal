@@ -66,6 +66,11 @@ it("imports and projects with an explicit runtime without constructing the ambie
       compareCodeUnits: (left, right) =>
         left < right ? -1 : left > right ? 1 : 0,
       createStages: publicApi.createDefaultGeometryStages,
+      textLayoutMetrics: {
+        measureText: () => {
+          throw new Error("textLayoutMetrics is not used by this projection");
+        },
+      },
     },
   });
 
