@@ -48,6 +48,7 @@ export interface DesignAgentFixtureActivationV1 {
   readonly scenarioId: DesignAgentFixtureScenarioId;
   readonly leaseId: string;
   readonly launchUrl: string;
+  readonly actorId: string;
   readonly workspaceId: string;
   readonly documentId: string;
 }
@@ -61,15 +62,70 @@ export interface DesignAgentFixturePresenceTickV1 {
   readonly emittedAt: string;
 }
 
+export interface DesignAgentFixtureTimingEvidenceV1 {
+  readonly heartbeats: readonly Readonly<{
+    presenceOrdinal: number;
+    scheduledAt: string;
+    emittedAt: string;
+  }>[];
+  readonly connectionDegradedTransitions: readonly Readonly<{
+    observedRunSequence: number;
+    silenceStartedAt: string;
+    connectionDegradedAt: string;
+  }>[];
+}
+
+export interface DesignAgentFixtureCanonicalEvidenceV1 {
+  readonly actorId: string;
+  readonly workspaceId: string;
+  readonly documentId: string;
+  readonly runId: string;
+  readonly receipt: Readonly<{
+    transactionId: string;
+    commitId: string;
+    resultVersionId: string;
+    canonicalDocumentVersion: number;
+    canonicalDocumentHash: string;
+    persistenceReceiptId: string;
+    authoritativeCommitEventId: string;
+    authoritativeCommitHash: string;
+    receiptHash: string;
+    patchHash: string;
+    committedRevision: string;
+  }>;
+  readonly collaborationObservation: Readonly<{
+    transactionId: string;
+    workspaceId: string;
+    documentId: string;
+    committedRevision: string;
+    serverSequence: number;
+    stateHash: string;
+  }>;
+  readonly browserObservation: Readonly<{
+    transactionId: string;
+    actorId: string;
+    workspaceId: string;
+    documentId: string;
+    committedRevision: string;
+    serverSequence: number;
+    stateHash: string;
+    rendererStateHash: string;
+  }>;
+}
+
 export interface DesignAgentFixtureObservationV1 {
   readonly schemaVersion: 1;
   readonly scenarioId: DesignAgentFixtureScenarioId;
   readonly leaseId: string;
   readonly state: 'READY' | 'RUNNING' | 'COMPLETED' | 'FAILED';
-  readonly providerEffectIdentities: readonly string[];
-  readonly canonicalTransactionIds: readonly string[];
+  readonly providerEffects: readonly Readonly<{
+    workIdentity: string;
+    effectId: string;
+  }>[];
+  readonly canonicalEvidence: readonly DesignAgentFixtureCanonicalEvidenceV1[];
   readonly durableSequences: readonly number[];
   readonly presenceTicks: readonly DesignAgentFixturePresenceTickV1[];
+  readonly timingEvidence: DesignAgentFixtureTimingEvidenceV1;
   readonly checkpointIds: readonly string[];
   readonly terminalOutcomeCodes: readonly string[];
   readonly auditMarkers: readonly string[];
@@ -96,6 +152,7 @@ const ACTIVATION_KEYS = [
   'scenarioId',
   'leaseId',
   'launchUrl',
+  'actorId',
   'workspaceId',
   'documentId',
 ] as const;
@@ -105,10 +162,11 @@ const OBSERVATION_KEYS = [
   'scenarioId',
   'leaseId',
   'state',
-  'providerEffectIdentities',
-  'canonicalTransactionIds',
+  'providerEffects',
+  'canonicalEvidence',
   'durableSequences',
   'presenceTicks',
+  'timingEvidence',
   'checkpointIds',
   'terminalOutcomeCodes',
   'auditMarkers',
@@ -184,6 +242,7 @@ function parseActivation(
     !isScenarioId(candidate.scenarioId) ||
     !nonEmptyString(candidate.leaseId) ||
     !loopbackUrl(candidate.launchUrl) ||
+    !nonEmptyString(candidate.actorId) ||
     !nonEmptyString(candidate.workspaceId) ||
     !nonEmptyString(candidate.documentId)
   ) {
@@ -194,6 +253,7 @@ function parseActivation(
     scenarioId: candidate.scenarioId,
     leaseId: candidate.leaseId,
     launchUrl: candidate.launchUrl,
+    actorId: candidate.actorId,
     workspaceId: candidate.workspaceId,
     documentId: candidate.documentId,
   });
@@ -210,11 +270,34 @@ function increasingSequences(value: unknown): value is readonly number[] {
   return true;
 }
 
+const GAP_FREE_HISTORY_SCENARIOS: ReadonlySet<DesignAgentFixtureScenarioId> =
+  new Set([
+    'happy-vertical',
+    'stream-disconnect-replay',
+    'duplicate-event',
+    'sequence-gap',
+  ]);
+
+function validDurableSequences(
+  value: unknown,
+  scenarioId: DesignAgentFixtureScenarioId,
+): value is readonly number[] {
+  if (!increasingSequences(value)) return false;
+  if (!GAP_FREE_HISTORY_SCENARIOS.has(scenarioId)) return true;
+  return (
+    value.length >= 2 &&
+    value.every(
+      (sequence, index) => index === 0 || sequence === value[index - 1]! + 1,
+    )
+  );
+}
+
 function validPresenceTicks(
   value: unknown,
 ): value is readonly DesignAgentFixturePresenceTickV1[] {
   if (!Array.isArray(value)) return false;
   let previousOrdinal = 0;
+  let previousEmittedAt: number | null = null;
   return value.every((entry) => {
     const tick = object(entry);
     if (
@@ -239,9 +322,229 @@ function validPresenceTicks(
     ) {
       return false;
     }
+    const emittedAt = Date.parse(tick.emittedAt as string);
+    if (previousEmittedAt !== null) {
+      const gap = emittedAt - previousEmittedAt;
+      if (gap <= 0 || gap >= 1_000) return false;
+    }
     previousOrdinal = tick.presenceOrdinal as number;
+    previousEmittedAt = emittedAt;
     return true;
   });
+}
+
+function validTimingEvidence(
+  value: unknown,
+  presenceTicks: readonly DesignAgentFixturePresenceTickV1[],
+): value is DesignAgentFixtureTimingEvidenceV1 {
+  const candidate = object(value);
+  if (
+    candidate === null ||
+    !hasExactKeys(candidate, ['heartbeats', 'connectionDegradedTransitions']) ||
+    !Array.isArray(candidate.heartbeats) ||
+    !Array.isArray(candidate.connectionDegradedTransitions)
+  ) {
+    return false;
+  }
+
+  const presenceByOrdinal = new Map(
+    presenceTicks.map((tick) => [tick.presenceOrdinal, tick] as const),
+  );
+  let previousOrdinal = 0;
+  let previousScheduledAt: number | null = null;
+  for (const entry of candidate.heartbeats) {
+    const heartbeat = object(entry);
+    if (
+      heartbeat === null ||
+      !hasExactKeys(heartbeat, [
+        'presenceOrdinal',
+        'scheduledAt',
+        'emittedAt',
+      ]) ||
+      !Number.isSafeInteger(heartbeat.presenceOrdinal) ||
+      (heartbeat.presenceOrdinal as number) <= previousOrdinal ||
+      !nonEmptyString(heartbeat.scheduledAt) ||
+      !nonEmptyString(heartbeat.emittedAt)
+    ) {
+      return false;
+    }
+    const scheduledAt = Date.parse(heartbeat.scheduledAt);
+    const emittedAt = Date.parse(heartbeat.emittedAt);
+    if (
+      Number.isNaN(scheduledAt) ||
+      Number.isNaN(emittedAt) ||
+      emittedAt < scheduledAt ||
+      emittedAt - scheduledAt >= 1_000 ||
+      (previousScheduledAt !== null &&
+        scheduledAt - previousScheduledAt !== 750)
+    ) {
+      return false;
+    }
+    const presence = presenceByOrdinal.get(heartbeat.presenceOrdinal as number);
+    if (presence?.emittedAt !== heartbeat.emittedAt) return false;
+    previousOrdinal = heartbeat.presenceOrdinal as number;
+    previousScheduledAt = scheduledAt;
+  }
+
+  for (const entry of candidate.connectionDegradedTransitions) {
+    const transition = object(entry);
+    if (
+      transition === null ||
+      !hasExactKeys(transition, [
+        'observedRunSequence',
+        'silenceStartedAt',
+        'connectionDegradedAt',
+      ]) ||
+      !Number.isSafeInteger(transition.observedRunSequence) ||
+      (transition.observedRunSequence as number) < 0 ||
+      !nonEmptyString(transition.silenceStartedAt) ||
+      !nonEmptyString(transition.connectionDegradedAt)
+    ) {
+      return false;
+    }
+    const silenceStartedAt = Date.parse(transition.silenceStartedAt);
+    const connectionDegradedAt = Date.parse(transition.connectionDegradedAt);
+    const silence = connectionDegradedAt - silenceStartedAt;
+    if (
+      Number.isNaN(silenceStartedAt) ||
+      Number.isNaN(connectionDegradedAt) ||
+      silence <= 0 ||
+      silence > 900
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function validProviderEffects(
+  value: unknown,
+): value is DesignAgentFixtureObservationV1['providerEffects'] {
+  if (!Array.isArray(value)) return false;
+  const workIdentities = new Set<string>();
+  const effectIds = new Set<string>();
+  for (const entry of value) {
+    const effect = object(entry);
+    if (
+      effect === null ||
+      !hasExactKeys(effect, ['workIdentity', 'effectId']) ||
+      !nonEmptyString(effect.workIdentity) ||
+      !nonEmptyString(effect.effectId) ||
+      workIdentities.has(effect.workIdentity) ||
+      effectIds.has(effect.effectId)
+    ) {
+      return false;
+    }
+    workIdentities.add(effect.workIdentity);
+    effectIds.add(effect.effectId);
+  }
+  return true;
+}
+
+function sha256(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+}
+
+function version(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+function validCanonicalEvidence(
+  value: unknown,
+  activation: DesignAgentFixtureActivationV1,
+): value is readonly DesignAgentFixtureCanonicalEvidenceV1[] {
+  if (!Array.isArray(value)) return false;
+  const transactionIds = new Set<string>();
+  for (const entry of value) {
+    const evidence = object(entry);
+    if (
+      evidence === null ||
+      !hasExactKeys(evidence, [
+        'actorId',
+        'workspaceId',
+        'documentId',
+        'runId',
+        'receipt',
+        'collaborationObservation',
+        'browserObservation',
+      ]) ||
+      evidence.actorId !== activation.actorId ||
+      evidence.workspaceId !== activation.workspaceId ||
+      evidence.documentId !== activation.documentId ||
+      !nonEmptyString(evidence.runId)
+    ) {
+      return false;
+    }
+    const receipt = object(evidence.receipt);
+    const collaboration = object(evidence.collaborationObservation);
+    const browser = object(evidence.browserObservation);
+    if (
+      receipt === null ||
+      !hasExactKeys(receipt, [
+        'transactionId',
+        'commitId',
+        'resultVersionId',
+        'canonicalDocumentVersion',
+        'canonicalDocumentHash',
+        'persistenceReceiptId',
+        'authoritativeCommitEventId',
+        'authoritativeCommitHash',
+        'receiptHash',
+        'patchHash',
+        'committedRevision',
+      ]) ||
+      !nonEmptyString(receipt.transactionId) ||
+      transactionIds.has(receipt.transactionId) ||
+      !nonEmptyString(receipt.commitId) ||
+      !nonEmptyString(receipt.resultVersionId) ||
+      !version(receipt.canonicalDocumentVersion) ||
+      !sha256(receipt.canonicalDocumentHash) ||
+      !nonEmptyString(receipt.persistenceReceiptId) ||
+      !nonEmptyString(receipt.authoritativeCommitEventId) ||
+      !sha256(receipt.authoritativeCommitHash) ||
+      !sha256(receipt.receiptHash) ||
+      !sha256(receipt.patchHash) ||
+      !nonEmptyString(receipt.committedRevision) ||
+      collaboration === null ||
+      !hasExactKeys(collaboration, [
+        'transactionId',
+        'workspaceId',
+        'documentId',
+        'committedRevision',
+        'serverSequence',
+        'stateHash',
+      ]) ||
+      collaboration.transactionId !== receipt.transactionId ||
+      collaboration.workspaceId !== activation.workspaceId ||
+      collaboration.documentId !== activation.documentId ||
+      collaboration.committedRevision !== receipt.committedRevision ||
+      collaboration.serverSequence !== receipt.canonicalDocumentVersion ||
+      collaboration.stateHash !== receipt.canonicalDocumentHash ||
+      browser === null ||
+      !hasExactKeys(browser, [
+        'transactionId',
+        'actorId',
+        'workspaceId',
+        'documentId',
+        'committedRevision',
+        'serverSequence',
+        'stateHash',
+        'rendererStateHash',
+      ]) ||
+      browser.transactionId !== receipt.transactionId ||
+      browser.actorId !== activation.actorId ||
+      browser.workspaceId !== activation.workspaceId ||
+      browser.documentId !== activation.documentId ||
+      browser.committedRevision !== receipt.committedRevision ||
+      browser.serverSequence !== receipt.canonicalDocumentVersion ||
+      browser.stateHash !== receipt.canonicalDocumentHash ||
+      browser.rendererStateHash !== receipt.canonicalDocumentHash
+    ) {
+      return false;
+    }
+    transactionIds.add(receipt.transactionId);
+  }
+  return true;
 }
 
 function disabledSettlements(
@@ -257,21 +560,26 @@ function disabledSettlements(
   );
 }
 
-function parseObservation(value: unknown): DesignAgentFixtureObservationV1 {
+function parseObservation(
+  value: unknown,
+  activation: DesignAgentFixtureActivationV1,
+): DesignAgentFixtureObservationV1 {
   const candidate = object(value);
   if (
     candidate === null ||
     !hasExactKeys(candidate, OBSERVATION_KEYS) ||
     candidate.schemaVersion !== 1 ||
+    candidate.scenarioId !== activation.scenarioId ||
     !isScenarioId(candidate.scenarioId) ||
-    !nonEmptyString(candidate.leaseId) ||
+    candidate.leaseId !== activation.leaseId ||
     !['READY', 'RUNNING', 'COMPLETED', 'FAILED'].includes(
       String(candidate.state),
     ) ||
-    !uniqueStrings(candidate.providerEffectIdentities) ||
-    !uniqueStrings(candidate.canonicalTransactionIds) ||
-    !increasingSequences(candidate.durableSequences) ||
+    !validProviderEffects(candidate.providerEffects) ||
+    !validCanonicalEvidence(candidate.canonicalEvidence, activation) ||
+    !validDurableSequences(candidate.durableSequences, candidate.scenarioId) ||
     !validPresenceTicks(candidate.presenceTicks) ||
+    !validTimingEvidence(candidate.timingEvidence, candidate.presenceTicks) ||
     !uniqueStrings(candidate.checkpointIds) ||
     !uniqueStrings(candidate.terminalOutcomeCodes) ||
     !uniqueStrings(candidate.auditMarkers) ||
@@ -284,16 +592,42 @@ function parseObservation(value: unknown): DesignAgentFixtureObservationV1 {
     scenarioId: candidate.scenarioId,
     leaseId: candidate.leaseId,
     state: candidate.state as DesignAgentFixtureObservationV1['state'],
-    providerEffectIdentities: Object.freeze([
-      ...candidate.providerEffectIdentities,
-    ]),
-    canonicalTransactionIds: Object.freeze([
-      ...candidate.canonicalTransactionIds,
-    ]),
+    providerEffects: Object.freeze(
+      candidate.providerEffects.map((effect) => Object.freeze({ ...effect })),
+    ),
+    canonicalEvidence: Object.freeze(
+      candidate.canonicalEvidence.map((evidence) =>
+        Object.freeze({
+          actorId: evidence.actorId,
+          workspaceId: evidence.workspaceId,
+          documentId: evidence.documentId,
+          runId: evidence.runId,
+          receipt: Object.freeze({ ...evidence.receipt }),
+          collaborationObservation: Object.freeze({
+            ...evidence.collaborationObservation,
+          }),
+          browserObservation: Object.freeze({
+            ...evidence.browserObservation,
+          }),
+        }),
+      ),
+    ),
     durableSequences: Object.freeze([...candidate.durableSequences]),
     presenceTicks: Object.freeze(
       candidate.presenceTicks.map((tick) => Object.freeze({ ...tick })),
     ),
+    timingEvidence: Object.freeze({
+      heartbeats: Object.freeze(
+        candidate.timingEvidence.heartbeats.map((heartbeat) =>
+          Object.freeze({ ...heartbeat }),
+        ),
+      ),
+      connectionDegradedTransitions: Object.freeze(
+        candidate.timingEvidence.connectionDegradedTransitions.map(
+          (transition) => Object.freeze({ ...transition }),
+        ),
+      ),
+    }),
     checkpointIds: Object.freeze([...candidate.checkpointIds]),
     terminalOutcomeCodes: Object.freeze([...candidate.terminalOutcomeCodes]),
     auditMarkers: Object.freeze([...candidate.auditMarkers]),
@@ -363,6 +697,7 @@ export function createDesignAgentFixtureControl(
   fetchRequest: FixtureFetch = (input) => globalThis.fetch(input),
 ): DesignAgentFixtureControl {
   const authority = requiredAuthority(environment);
+  const activations = new Map<string, DesignAgentFixtureActivationV1>();
   const control: DesignAgentFixtureControl = {
     async activate(scenarioId, executionRunId) {
       if (!isScenarioId(scenarioId) || !nonEmptyString(executionRunId)) {
@@ -379,10 +714,19 @@ export function createDesignAgentFixtureControl(
           }),
         }),
       );
-      return parseActivation(await responseJson(response, 201), scenarioId);
+      const activation = parseActivation(
+        await responseJson(response, 201),
+        scenarioId,
+      );
+      activations.set(activation.leaseId, activation);
+      return activation;
     },
     async observe(leaseId) {
       if (!nonEmptyString(leaseId)) {
+        throw new Error('Invalid design-agent fixture lease identity');
+      }
+      const activation = activations.get(leaseId);
+      if (activation === undefined) {
         throw new Error('Invalid design-agent fixture lease identity');
       }
       const response = await fetchRequest(
@@ -392,7 +736,10 @@ export function createDesignAgentFixtureControl(
           { method: 'GET' },
         ),
       );
-      const observation = parseObservation(await responseJson(response, 200));
+      const observation = parseObservation(
+        await responseJson(response, 200),
+        activation,
+      );
       if (observation.leaseId !== leaseId) {
         throw new Error('Invalid design-agent fixture observation');
       }

@@ -38,7 +38,7 @@ describe('Design Agent decision, durability and rollback matrix', () => {
         `${scenarioId} terminal audit`,
       );
       expect(observation.terminalOutcomeCodes).toEqual([outcome]);
-      expect(observation.canonicalTransactionIds).toHaveLength(0);
+      expect(observation.canonicalEvidence).toHaveLength(0);
       assertAuditMarkers(observation, [marker, 'EXACTLY_ONE_TERMINAL_OUTCOME']);
     });
   }
@@ -86,7 +86,7 @@ describe('Design Agent decision, durability and rollback matrix', () => {
         (value) => value.auditMarkers.includes(marker),
         `${scenarioId} approval audit`,
       );
-      expect(observation.canonicalTransactionIds).toHaveLength(0);
+      expect(observation.canonicalEvidence).toHaveLength(0);
       assertAuditMarkers(observation, [marker, 'COMMIT_PERMIT_NOT_ACQUIRED']);
     });
   }
@@ -126,7 +126,7 @@ describe('Design Agent decision, durability and rollback matrix', () => {
       (value) => value.auditMarkers.includes('SEMANTIC_CONFLICT_OPENED'),
       'semantic conflict audit',
     );
-    expect(observation.canonicalTransactionIds).toHaveLength(0);
+    expect(observation.canonicalEvidence).toHaveLength(0);
   });
 
   const recoveryCases = [
@@ -152,11 +152,14 @@ describe('Design Agent decision, durability and rollback matrix', () => {
         (value) => value.state === 'COMPLETED',
         `${scenarioId} recovery audit`,
       );
-      expect(observation.canonicalTransactionIds).toHaveLength(1);
+      expect(observation.canonicalEvidence).toHaveLength(1);
       expect(observation.terminalOutcomeCodes).toHaveLength(1);
+      const canonical = observation.canonicalEvidence[0]!;
+      expect(await designAgent.detailsText()).toContain(
+        canonical.receipt.commitId,
+      );
       assertAuditMarkers(observation, [
         recoveryMarker,
-        'AUTHORITATIVE_RECEIPT_OBSERVED',
         'EXACTLY_ONE_TERMINAL_OUTCOME',
       ]);
     });
@@ -178,7 +181,7 @@ describe('Design Agent decision, durability and rollback matrix', () => {
         value.auditMarkers.includes('ROLLBACK_PRESERVED_LATER_HUMAN_EDIT'),
       'causal rollback audit',
     );
-    expect(observation.canonicalTransactionIds).toHaveLength(2);
+    expect(observation.canonicalEvidence).toHaveLength(2);
     assertAuditMarkers(observation, [
       'ROLLBACK_COMMITTED',
       'ROLLBACK_PRESERVED_LATER_HUMAN_EDIT',
@@ -200,7 +203,7 @@ describe('Design Agent decision, durability and rollback matrix', () => {
       (value) => value.auditMarkers.includes('ROLLBACK_CONFLICT_OPENED'),
       'rollback conflict audit',
     );
-    expect(observation.canonicalTransactionIds).toHaveLength(1);
+    expect(observation.canonicalEvidence).toHaveLength(1);
     assertAuditMarkers(observation, [
       'ROLLBACK_CONFLICT_OPENED',
       'LATER_HUMAN_EDIT_UNCHANGED',
