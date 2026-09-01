@@ -437,6 +437,28 @@ result-projection claim is stopped.
   Step 2, and
   `frontier-run/v2/adapters/outbound/design-run-artifact-schema-verifier.ts`.
 
+## FC-43-24: provider-frame durability requires bytes absent from the port
+
+- `ProviderEffectJournalPort.appendFrame(...)` carries only `effectId`,
+  `frameId`, and `frameHash`; it does not carry the normalized frame body or an
+  owner-scoped reference from which those exact bytes can be read.
+- The frozen production migration requires every
+  `design_agent_provider_frames` row to contain non-null `frame_sequence` and
+  `frame_body`. The port's `frameId` is an opaque string and is not a proven
+  positive sequence, while reconstructing a body from its hash is impossible.
+- Persisting `{}` or treating the opaque ID as a sequence would fabricate
+  replay truth. Deferring frame persistence would violate Plan 43's requirement
+  to durably append bounded frame/tool/checkpoint progress before recovery can
+  rely on it. FC-43-07 independently blocks the parent effect reservation's
+  provider/request identity.
+- The dependent PostgreSQL provider-effect journal therefore remains stopped;
+  in-memory conformance adapters, frame parsing, hashing, compiler fencing, and
+  independently typed candidate behavior remain testable.
+- Evidence:
+  `frontier-candidate/domain/ports/provider-effect-journal.port.ts`,
+  `design_agent_provider_frames` in
+  `platform/persistence/migrations/001_design_agent.sql`, and Plan 43 B6.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
