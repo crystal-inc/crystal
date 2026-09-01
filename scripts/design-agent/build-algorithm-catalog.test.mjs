@@ -963,3 +963,21 @@ test('committed generated artifacts are byte-identical to fresh rendering', () =
     renderTypeScriptCatalog(catalog()),
   );
 });
+
+test('renders the frozen catalog through exact bounded literal chunks', () => {
+  const source = renderTypeScriptCatalog(catalog());
+
+  assert.match(source, /const ALGORITHM_CATALOG_NODE_CHUNK_0 =/);
+  assert.match(source, /const ALGORITHM_CATALOG_EDGE_CHUNK_0 =/);
+  assert.match(source, /type AlgorithmCatalogNodeV1 =/);
+  assert.match(source, /type AlgorithmCatalogEdgeV1 =/);
+  assert.match(
+    source,
+    /readonly AlgorithmCatalogNodeV1\[\]/,
+  );
+  assert.match(
+    source,
+    /readonly AlgorithmCatalogEdgeV1\[\]/,
+  );
+  assert.doesNotMatch(source, /@ts-ignore/);
+});
