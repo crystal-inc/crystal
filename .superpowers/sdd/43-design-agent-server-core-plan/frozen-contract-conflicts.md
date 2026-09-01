@@ -387,6 +387,56 @@ result-projection claim is stopped.
   `packages/client/product/src/features/auth/authSession.ts`, and
   `packages/client/product/src/env.ts`.
 
+## FC-42-22: cross-repository coverage evidence has no shared registration type
+
+- The physical coverage validator now scans the actual product source and test
+  roots (`packages/client/product`), as required by Plan 45. It also scans
+  `packages/workspace`.
+- Its AST trust boundary accepts a coverage export only when the `satisfies`
+  type symbol resolves exactly to `ImplementationCoverageRegistrationV1`
+  declared inside the private server repository's
+  `frontier-run/v2/domain/module-contracts.ts`.
+- Neither `@repo/api-contracts` nor another shared package exports that type.
+  Product and workspace packages therefore cannot emit validator-recognized
+  registrations without importing a private nested-repository implementation
+  path, which would violate their package/dependency boundary and would not be
+  a stable published contract.
+- Accepting a structurally similar local type would fail the validator's exact
+  symbol check. Moving the type to a shared package or changing that check is a
+  coverage-contract correction, not evidence that can be fabricated in a
+  client file. Server-side coverage registrations remain independently
+  implementable.
+- Evidence: `scripts/design-agent/validate-implementation-coverage.mjs`
+  (`resolvesToModuleContract`, `DEFAULT_REGISTRATION_ROOTS`),
+  `frontier-run/v2/domain/module-contracts.ts`, and the root export surface of
+  `packages/server/api-contracts/src`.
+
+## FC-43-23: canonical safety artifact has no frozen payload or diff contract
+
+- `CanonicalSafetyStatePort` defines only `capture`/`refresh` and returns a
+  hash-bound `CommitPreconditionSnapshotRefV1`; no type or schema defines the
+  artifact bytes behind that reference.
+- The plan prose names authoritative head, destination occupancy, protected
+  scope, concurrent-edit/read-write prerequisites, and commit preconditions,
+  but does not define their closed serialized fields, canonical hash algorithm,
+  or the stable dependency IDs that `refresh.changedDependencyIds` must return.
+- The production artifact verifier is deliberately closed and currently
+  rejects `design-agent.commit-precondition-snapshot.v1`; it recognizes only
+  request-evidence, context-request, and candidate-request payloads. Adding a
+  permissive JSON case would weaken the closed-schema invariant.
+- Existing document ports expose authoritative head and binary Yjs snapshots,
+  but no authority defines how those bytes become the required destination,
+  occupancy, protected-entity, and read/write-set safety facts. Re-deriving an
+  ad hoc shape would create a new commit/rebase contract.
+- Production `canonicalSafetyState`, and therefore the dependent context and
+  candidate effect preparation chain, remains stopped. Artifact durability,
+  request normalization, and the typed capture seam remain independently
+  implemented and tested.
+- Evidence: `frontier-run/v2/domain/ports/canonical-safety-state.port.ts`,
+  `frontier-run/v2/domain/commit-precondition-snapshot.ts`, Plan 43 Task M1
+  Step 2, and
+  `frontier-run/v2/adapters/outbound/design-run-artifact-schema-verifier.ts`.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
