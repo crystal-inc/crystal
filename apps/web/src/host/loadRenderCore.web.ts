@@ -883,6 +883,14 @@ export async function loadRenderCore(
     // Canonical text sizing. The heap dance and the `_len`-after-call ORDER
     // CONTRACT are the module's, so the shared channel owns both: this host
     // only names which module they run against.
+    //
+    // KEEP THIS ON `_text_layout_metrics`. The same wasm artifact also exports a
+    // `_measure_*` trio — the surfaceless store the NATIVE shell measures with,
+    // because its painting core sits behind an async IPC boundary. Those read a
+    // SEPARATE font store that this host never feeds (`registerFont` above
+    // targets `_register_font`), so they would answer with the bundled Inter for
+    // every family: plausible, finite and wrong. Web measures through the store
+    // its own fonts land in — the one that also paints.
     textLayoutMetrics: createRenderCoreTextLayoutMetricsTransport(module),
     sampleFrame: (width: number, height: number) => {
       if (width <= 0 || height <= 0) return null;

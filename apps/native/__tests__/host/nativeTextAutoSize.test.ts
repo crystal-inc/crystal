@@ -55,16 +55,24 @@ const GLUE = resolve(DIST, 'render_core.js');
 const BINARY = resolve(DIST, 'render_core.wasm');
 
 /**
- * The built artifact is gitignored and produced by `prepare:wasm`. Skipping
- * rather than failing when it is absent keeps a fresh clone's `pnpm test` from
- * reporting a missing build as a broken product — but the skip is NOISY on
- * purpose, because a silently-skipped end-to-end proof is worth nothing.
+ * The wasm artifact is a BUILD INPUT of this test, not an optional extra.
+ *
+ * It is gitignored, so it must be built — which `pretest:macos` / `pretest:ios`
+ * do by running `prepare:wasm` before vitest. This file therefore FAILS rather
+ * than skips when it is missing.
+ *
+ * That is deliberate and it replaces a `describe.skipIf`. This is the only
+ * end-to-end proof that native text sizes at all; a skip meant that on any
+ * machine without the artifact — CI included — the proof evaporated behind a
+ * green tick, which reads as coverage while protecting nothing. A test that can
+ * silently protect nothing is worse than no test.
  */
-const built = existsSync(GLUE) && existsSync(BINARY);
-if (!built) {
-  console.warn(
-    `native text auto-size: no wasm artifact at ${DIST} — run \`pnpm --filter native prepare:wasm\`. SKIPPING the end-to-end sizing proof.`,
-  );
+const MISSING_ARTIFACT = `no render-core wasm artifact at ${DIST}. This test measures with the REAL module, so it cannot run without one. Run \`pnpm --filter native prepare:wasm\` (\`pnpm --filter native test\` does it for you via pretest).`;
+
+function requireArtifact(): void {
+  if (!existsSync(GLUE) || !existsSync(BINARY)) {
+    throw new Error(MISSING_ARTIFACT);
+  }
 }
 
 /** The real module, with only its byte delivery substituted. */
@@ -161,13 +169,16 @@ function sizeOnce(graph: SceneGraph): void {
   system.update();
 }
 
-describe.skipIf(!built)(
+describe(
   'a click-created text node sizes on the native host',
   () => {
     let measurement: NativeTextMeasurementCore;
     let host: ReturnType<typeof createTauriRenderCoreHost>;
 
     beforeAll(async () => {
+      // A missing artifact fails HERE — loudly, with the command that fixes it
+      // — rather than skipping the suite. See `MISSING_ARTIFACT` above.
+      requireArtifact();
       measurement = createNativeTextMeasurementCore(loadRealMeasurementModule);
       host = createTauriRenderCoreHost({
         invoke: (() => Promise.resolve(0)) as TauriInvoke,

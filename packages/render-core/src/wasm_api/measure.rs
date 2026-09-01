@@ -27,9 +27,30 @@ use render_core::render::text::{TextMeasurementStore, TEXT_LAYOUT_METRICS_BYTES}
 thread_local! {
     /// Built eagerly on first touch: unlike `RenderState` there is nothing here
     /// that can fail to construct, so there is no init call and no `Option`.
+    ///
+    /// Fed ONLY by `measure_register_font` — see the trap note below.
     static MEASURE: RefCell<TextMeasurementStore> =
         RefCell::new(TextMeasurementStore::new());
 }
+
+// ── A TRAP, for whoever reads this next ─────────────────────────────────────
+//
+// These exports exist in EVERY build of this module, including the one the WEB
+// host loads: one wasm artifact serves both hosts. But this store is fed only
+// by `measure_register_font`, and on web nothing calls it — the browser's font
+// push channel targets `register_font`, which feeds the `RenderState` store
+// that also paints.
+//
+// So on web this store holds the BUNDLED faces and nothing else. It would
+// answer finitely and plausibly, using Inter for every family — precisely the
+// silent-wrong-answer shape this work exists to remove. **Web must keep using
+// `text_layout_metrics`, which reads the store its own fonts land in.** Wiring
+// web to `measure_text_layout_metrics` would look like it worked and be wrong
+// for every non-bundled family.
+//
+// This cannot be made unrepresentable from inside Rust: the exports must be
+// present for native, and they cannot see which host called them. So it is
+// stated at the thing itself.
 
 static mut MEASURE_METRICS_BUF: [u8; TEXT_LAYOUT_METRICS_BYTES] = [0; TEXT_LAYOUT_METRICS_BYTES];
 static mut MEASURE_METRICS_LEN: usize = 0;

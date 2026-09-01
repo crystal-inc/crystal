@@ -135,10 +135,11 @@ export interface NativeTextMeasurementCore {
   readonly textLayoutMetrics: TextLayoutMetricsTransport;
   /**
    * Resolves when the module is loaded and every buffered face is resident, or
-   * REJECTS when it cannot load. The native mount awaits it before starting the
-   * engine, so geometry never runs a frame without its text authority; the
-   * buffering above exists so that guarantee is belt-and-braces rather than the
-   * only thing between a user and a `0 × 0` text node.
+   * REJECTS when it cannot load — including when it simply never arrives, which
+   * is bounded rather than waited on forever. The native mount awaits it before
+   * starting the engine, so geometry never runs a frame without its text
+   * authority; the buffering above exists so that guarantee is belt-and-braces
+   * rather than the only thing between a user and a `0 × 0` text node.
    */
   readonly whenReady: Promise<void>;
   /** Drop the module handle. Later calls are inert. Idempotent. */
@@ -215,6 +216,25 @@ const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
 };
 
 /**
+ * How long the module gets to arrive before the boot is failed.
+ *
+ * A BOUND is required, not merely nice. `whenReady` gates the native engine's
+ * start, so a load that HANGS rather than rejects would leave the editor
+ * waiting forever with no canvas and no message — and a hang is a reachable
+ * shape, not a hypothetical: a fetch against a wedged custom-scheme handler
+ * never settles, and this file's own test double is a never-settling promise.
+ *
+ * A hang produces exactly the defect this whole change removed (a text node
+ * that never gets a box), arriving by a different route, and it is the worse
+ * route because it is silent. Failing loudly is strictly better than that.
+ *
+ * Generous on purpose: this is a ~11 MB wasm module compiled and instantiated
+ * on a cold start, possibly on a slow disk. The bound exists to catch a wedge,
+ * not to police a slow machine.
+ */
+const MEASUREMENT_LOAD_TIMEOUT_MS = 30_000;
+
+/**
  * Start loading the measurement core and return a handle usable immediately.
  *
  * Construction is synchronous and total — there is no window in which the
@@ -223,13 +243,14 @@ const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
  */
 export function createNativeTextMeasurementCore(
   load: RenderCoreMeasurementModuleLoader = loadMeasurementModule,
+  timeoutMs: number = MEASUREMENT_LOAD_TIMEOUT_MS,
 ): NativeTextMeasurementCore {
   let adapted: ReturnType<typeof adaptForSharedChannels> | null = null;
   let transport: TextLayoutMetricsTransport | null = null;
   let pending: PendingFont[] = [];
   let disposed = false;
 
-  const whenReady = load().then((exports) => {
+  const loaded = load().then((exports) => {
     if (disposed) return;
     adapted = adaptForSharedChannels(exports);
     transport = createRenderCoreTextLayoutMetricsTransport(adapted.metrics);
@@ -239,6 +260,32 @@ export function createNativeTextMeasurementCore(
       pushFont(adapted.font, font.familyId, font.faceId, font.bytes, font.opts);
     }
   });
+
+  // The bound. `timeoutMs <= 0` opts out entirely — the shape the test double
+  // wants, where "never ready" is the state under test rather than a fault.
+  const whenReady =
+    timeoutMs > 0
+      ? Promise.race([
+          loaded,
+          new Promise<never>((_, reject) => {
+            const timer = setTimeout(() => {
+              reject(
+                new Error(
+                  `the text measurement core did not load within ${timeoutMs}ms. ` +
+                    'Native text cannot be sized without it. Check that ' +
+                    '`packages/render-core/dist/render_core.{js,wasm}` exists and is ' +
+                    'reachable from the webview — run `pnpm --filter native prepare:wasm`.',
+                ),
+              );
+            }, timeoutMs);
+            // A load that lands first cancels the timer; one that never lands
+            // is cancelled by the timer firing. So nothing is left pending
+            // either way, and no `unref` is needed (nor available — this runs in
+            // a webview, where `setTimeout` returns a number).
+            void loaded.finally(() => clearTimeout(timer));
+          }),
+        ])
+      : loaded;
   // Mark the failure handled on a DERIVED promise, never on `whenReady` itself:
   // the mount awaits `whenReady` and must still see the rejection, but a host
   // constructed somewhere that never awaits it (any test double of the native

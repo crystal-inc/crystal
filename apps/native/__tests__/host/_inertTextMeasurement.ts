@@ -19,5 +19,9 @@ import {
 } from '../../src/host/render-core/textMeasurementCore';
 
 export function inertTextMeasurement(): NativeTextMeasurementCore {
-  return createNativeTextMeasurementCore(() => new Promise<never>(() => {}));
+  // `0` opts out of the load timeout: production bounds the wait so a wedged
+  // load fails the boot loudly, but here "never ready" is the state under test
+  // rather than a fault, and a live timer would fire mid-suite as a stray
+  // rejection in a file that never awaits `whenReady`.
+  return createNativeTextMeasurementCore(() => new Promise<never>(() => {}), 0);
 }
