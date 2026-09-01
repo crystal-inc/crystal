@@ -6,6 +6,16 @@
 // sync as more faces load. Closes over a LIVE serializer getter (not a snapshot)
 // so a page-switch that re-points the serializer keeps pushing under the current
 // interned-id space.
+//
+// This is also the ONLY call site of `core.registerFont` (CRY-165 fix round 2)
+// — nothing else in the package pushes font bytes into render-core. That makes
+// `pushFont` the single choke point at which render-core's answer to "what does
+// this face measure?" can change, which is exactly the moment a consumer that
+// measured before this call may now be holding a stale answer. `onFontPushed`
+// fires there, unconditionally, for every path that reaches `pushFont`
+// (`install()`'s ongoing listener AND the `pushAll()` bulk re-push), so a future
+// font-registration path is invalidation-safe by construction rather than by a
+// counter some new call site has to remember to bump.
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import { onFontRegistered, getAllRegistered } from '../../shapes/text/harfbuzzjs/fontRegistry';
@@ -18,6 +28,14 @@ export interface FontPushChannelDeps {
   getSerializer(): DeltaSerializerV2 | null;
   /** Repaint text nodes that previously resolved this tuple to fallback. */
   markDirty(): void;
+  /**
+   * Called every time a font's bytes are (re)pushed into render-core's font
+   * table — i.e. every time `core.registerFont` runs. A caller that measured
+   * text before this moment may have measured against a fallback face; this is
+   * the choke point where that answer becomes knowably stale. Optional so
+   * existing deps literals that have nothing to invalidate need not supply it.
+   */
+  onFontPushed?(): void;
 }
 
 export interface FontPushChannel {
@@ -60,6 +78,7 @@ export function createFontPushChannel(deps: FontPushChannelDeps): FontPushChanne
       weight: entry.weight,
       italic: entry.italic,
     });
+    deps.onFontPushed?.();
   };
 
   /** Push every face currently in the font registry under `serializer`'s ids. */

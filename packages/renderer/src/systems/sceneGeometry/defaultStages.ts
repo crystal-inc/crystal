@@ -82,8 +82,12 @@ function caretParagraphStyle(
  *   would reflow differently during a drag than after it.
  * - **No provider means no patch.** Never an estimated box and never a stale
  *   one: the node keeps whatever box it already had until an authority exists.
- * - **No rounding.** The measurement is canonical; `129.25` reaches the
- *   transform as `129.25`.
+ * - **The lower bound is restored, and it is the only quantization here.**
+ *   `textBoxFromMetrics` ceils every axis a mode owns, so the transform this
+ *   stage writes is already the smallest whole-pixel box that contains the
+ *   measurement — never a fraction the storage boundary would otherwise round
+ *   down and clip. See `textIntrinsicSize.ts#ceilContentExtent` for why that
+ *   is also what makes a second projection over an unchanged node converge.
  */
 const textIntrinsicStage: GeometryStage = {
   name: 'text-intrinsic',

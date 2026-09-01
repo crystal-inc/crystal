@@ -131,13 +131,44 @@ export function clearTextIntrinsicMetricsCache(
 }
 
 /**
+ * A measured content extent is a LOWER BOUND, never a target: the glyphs
+ * occupy exactly this many device pixels, and a box that stores less than
+ * that clips its own content. Ceil rather than round or floor.
+ *
+ * Ceiling here — in the measurement→box mapping — rather than at the scene
+ * graph's write boundary does two things at once, which is why it replaces
+ * both "no rounding anywhere" and a separate convergence fix:
+ *
+ * - It restores the lower-bound guarantee the stage this file replaced had
+ *   (`Math.ceil` on every content-owned axis), which plain `Math.round`
+ *   silently gave up: a measured `129.25` used to store as `129`, a box a
+ *   quarter-pixel narrower than the text it holds.
+ * - It makes the RESULT an integer before the scene graph's own write policy
+ *   (`normalizeTransformForWrite` → `roundTransform`) ever sees it, so that
+ *   policy's `Math.round` is a no-op here. That is what makes a SECOND
+ *   projection over an unchanged node converge: the freshly recomputed
+ *   `ceil(129.25) = 130` compares equal to the `130` now in storage, instead
+ *   of comparing a bare `129.25` against a stored `129` and finding them
+ *   unequal forever — a node that never changes re-emitting a transform write
+ *   and a delta upsert on every pass that touches it.
+ *
+ * This is deliberately the ONLY quantization the measurement receives, so it
+ * is also the LAST: `normalizeTransformForWrite`'s own rounding keeps running
+ * exactly as it does for every other node and axis, and simply has nothing
+ * left to do for one that already arrived as a whole pixel.
+ */
+function ceilContentExtent(extent: number): number {
+  return Math.ceil(extent);
+}
+
+/**
  * The resize-mode policy, stated once.
  *
  * | mode          | width               | height                  |
  * | ------------- | ------------------- | ----------------------- |
- * | `auto-both`   | measured            | measured                |
- * | `auto-width`  | measured            | the FIRST LINE's box    |
- * | `auto-height` | the box's own       | measured                |
+ * | `auto-both`   | measured (ceiled)   | measured (ceiled)       |
+ * | `auto-width`  | measured (ceiled)   | the FIRST LINE's box (ceiled) |
+ * | `auto-height` | the box's own       | measured (ceiled)       |
  * | `fixed`       | the box's own       | the box's own           |
  *
  * `auto-width` deliberately keeps its single-line height. It is the LABEL
@@ -150,9 +181,11 @@ export function clearTextIntrinsicMetricsCache(
  * `max_intrinsic_width`), which is not the box the user set and not the box
  * the glyphs were laid out in.
  *
- * No rounding happens here or anywhere downstream: `129.25` stays `129.25`.
- * The canonical measurement is a float, and a ceil applied at one of the three
- * places that used to apply one is a second opinion about the box.
+ * Every axis a mode OWNS (every "measured" entry above) is passed through
+ * {@link ceilContentExtent} before it leaves this function — see that
+ * function's own doc for why. The axis a mode does NOT own (`auto-height`'s
+ * width, `fixed`'s whole box) is `current`, untouched: it is the user's box,
+ * not a measurement, so there is no content lower bound to enforce on it.
  */
 export function textBoxFromMetrics(
   autoResize: TextComponent["autoResize"],
@@ -177,16 +210,22 @@ export function textBoxFromMetrics(
   );
   switch (autoResize) {
     case "auto-both":
-      return full;
+      return {
+        width: ceilContentExtent(full.width),
+        height: ceilContentExtent(full.height),
+      };
     case "auto-width": {
       const firstLine = toPhysical(
         metrics.logicalSize.width,
         metrics.firstLine?.blockSize ?? metrics.logicalSize.height,
       );
-      return { width: full.width, height: firstLine.height };
+      return {
+        width: ceilContentExtent(full.width),
+        height: ceilContentExtent(firstLine.height),
+      };
     }
     case "auto-height":
-      return { width: current.width, height: full.height };
+      return { width: current.width, height: ceilContentExtent(full.height) };
     case "fixed":
       return current;
   }
