@@ -25,17 +25,18 @@ const SLICE_ORDER = Object.freeze({
   PLAN_44: 2,
   PLAN_45: 3,
 });
-const DEFAULT_REGISTRATION_ROOTS = Object.freeze([
+export const DEFAULT_REGISTRATION_ROOTS = Object.freeze([
   '.private/crystal-server/apps/server/src/features/frontier-run/v2',
   '.private/crystal-server/apps/server/src/features/frontier-context',
   '.private/crystal-server/apps/server/src/features/frontier-candidate',
   '.private/crystal-server/apps/server/src/features/frontier-decision',
   '.private/crystal-server/apps/server/src/features/frontier-rollback',
   'packages/workspace',
+  'packages/client/product',
   'apps/web',
   'apps/native',
 ]);
-const DEFAULT_TEST_ROOTS = Object.freeze([
+export const DEFAULT_TEST_ROOTS = Object.freeze([
   [
     'apps/server/src/features/frontier-run/v2',
     '.private/crystal-server/apps/server/__tests__/features/frontier-run/v2',
@@ -57,6 +58,7 @@ const DEFAULT_TEST_ROOTS = Object.freeze([
     '.private/crystal-server/apps/server/__tests__/features/frontier-rollback',
   ],
   ['packages/workspace', 'packages/workspace/__tests__'],
+  ['packages/client/product', 'packages/client/product/__tests__'],
   ['apps/web', 'apps/web/__tests__'],
   ['apps/native', 'apps/native/__tests__'],
 ]);
