@@ -20,7 +20,6 @@ function productionFiles(): string[] {
   return sourceFiles(sourceRoot).filter((path) => {
     const name = relative(sourceRoot, path);
     return (
-      !name.startsWith('features/frontier-dev/') &&
       !name.startsWith('features/editor/devtools/') &&
       !name.startsWith('features/editor/bench/') &&
       !name.startsWith('features/editor/spike/') &&
@@ -30,9 +29,16 @@ function productionFiles(): string[] {
 }
 
 describe('design-agent production cutover', () => {
-  it('deletes the legacy live-draft client instead of mounting a fallback', () => {
-    const legacyRoot = join(sourceRoot, 'features/live-draft');
-    expect(existsSync(legacyRoot) ? sourceFiles(legacyRoot) : []).toEqual([]);
+  it('deletes every legacy client-side design generator instead of mounting a fallback', () => {
+    const legacyRoots = [
+      join(sourceRoot, 'features/live-draft'),
+      join(sourceRoot, 'features/frontier-dev'),
+    ];
+    expect(
+      legacyRoots.flatMap((root) =>
+        existsSync(root) ? sourceFiles(root) : [],
+      ),
+    ).toEqual([]);
   });
 
   it('keeps legacy routes, local canonical writers, and caller authority out of production', () => {
