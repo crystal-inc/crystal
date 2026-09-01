@@ -221,6 +221,39 @@ describe('the native text measurement core', () => {
     );
     await expect(core.whenReady).rejects.toThrow('no wasm');
   });
+
+  /**
+   * A load that HANGS is the failure a rejection test cannot reach, and the one
+   * that matters more. `whenReady` gates the native engine's start, so an
+   * unbounded wait leaves the editor with no canvas, no message, and — for any
+   * text node created afterwards — no box. That is the 0 × 0 defect again,
+   * arriving silently by a different route. It must fail loudly instead.
+   */
+  it('fails the boot when the module never arrives, rather than hanging', async () => {
+    const core = createNativeTextMeasurementCore(
+      () => new Promise<never>(() => {}),
+      10,
+    );
+    await expect(core.whenReady).rejects.toThrow(/did not load within 10ms/);
+    // The message must be ACTIONABLE: it is the only output a wedged boot
+    // produces, so "something went wrong" would strand whoever hits it.
+    await expect(core.whenReady).rejects.toThrow(/prepare:wasm/);
+  });
+
+  it('does not time out a load that arrives inside the bound', async () => {
+    const module = fakeModule();
+    const core = createNativeTextMeasurementCore(
+      () =>
+        new Promise<RenderCoreTextMeasurementExports>((resolve) =>
+          setTimeout(() => resolve(module.exports), 5),
+        ),
+      5_000,
+    );
+    await expect(core.whenReady).resolves.toBeUndefined();
+    // …and the pending timer does not keep the run alive afterwards.
+    core.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
+    expect(module.faces).toHaveLength(1);
+  });
 });
 
 describe('the native host font seam', () => {

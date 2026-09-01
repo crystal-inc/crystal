@@ -37,6 +37,13 @@ const LOBSTER_ALIAS: &str = "lobster-400-normal";
 const REFERENCE: &str = "AV To fj Żółć";
 const SIZE: f32 = 100.0;
 
+/// Enough words, at `SIZE`, that the widths below land on different line counts.
+const WRAPPING_REFERENCE: &str = "AV To fj Żółć AV To fj Żółć AV To fj Żółć";
+
+/// Descending, so each successive box must wrap to strictly MORE lines. The
+/// test asserts that, which is what proves the width reached the layout.
+const WRAPPING_WIDTHS: [f32; 3] = [2400.0, 1200.0, 600.0];
+
 /// Padding around the laid-out box for the raster cross-check, in device px.
 /// Ink can sit LEFT OF and ABOVE the layout origin (a swash, an accent at a
 /// small line height), so the scan surface is padded on every side and the
@@ -307,21 +314,27 @@ fn an_unregistered_family_still_measures_finitely() {
 /// The exact TEXT delta section bytes for a one-paragraph payload, hand-built
 /// so both hosts are fed the SAME serialized document rather than two
 /// `TextData`s the test constructed twice.
-fn text_section_bytes(text: &str, font_id: u32, spacing_percent: f32) -> Vec<u8> {
+///
+/// `auto_resize` is a PARAMETER rather than a constant because it decides
+/// whether `box_w` reaches the layout at all: `layout_width` returns `f32::MAX`
+/// for the auto-width modes, so an auto-both payload lays out unbounded and
+/// every box width produces the identical result. A test that varies the width
+/// of an auto-both payload is asserting the same thing repeatedly.
+fn text_section_bytes_with_mode(
+    text: &str,
+    font_id: u32,
+    spacing_percent: f32,
+    auto_resize: u8,
+) -> Vec<u8> {
     use render_core::delta::generated_layout_v2::{
-        AUTO_RESIZE_AUTO_BOTH, LETTER_SPACING_UNIT_PERCENT, LIST_STYLE_NONE, TEXT_ALIGN_LEFT,
-        TEXT_SPAN_OFFSET_BYTELEN, TEXT_SPAN_OFFSET_COLOR, TEXT_SPAN_OFFSET_FONTID,
-        TEXT_SPAN_OFFSET_FONTSIZE, TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_OFFSET_LETTERSPACING,
+        LETTER_SPACING_UNIT_PERCENT, LIST_STYLE_NONE, TEXT_ALIGN_LEFT, TEXT_SPAN_OFFSET_BYTELEN,
+        TEXT_SPAN_OFFSET_COLOR, TEXT_SPAN_OFFSET_FONTID, TEXT_SPAN_OFFSET_FONTSIZE,
+        TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_OFFSET_LETTERSPACING,
         TEXT_SPAN_OFFSET_LETTERSPACINGUNIT, TEXT_SPAN_OFFSET_LINEHEIGHT, TEXT_SPAN_OFFSET_PMSTART,
         TEXT_SPAN_RECORD_SIZE, TEXT_TRUNCATION_NONE, VERTICAL_ALIGN_TOP,
     };
     let blob = text.as_bytes();
-    let mut out = vec![
-        AUTO_RESIZE_AUTO_BOTH,
-        VERTICAL_ALIGN_TOP,
-        TEXT_TRUNCATION_NONE,
-        0,
-    ];
+    let mut out = vec![auto_resize, VERTICAL_ALIGN_TOP, TEXT_TRUNCATION_NONE, 0];
     out.extend_from_slice(&(-1i32).to_le_bytes());
     out.extend_from_slice(&1u16.to_le_bytes());
     out.extend_from_slice(&[0u8; 2]);
@@ -353,6 +366,28 @@ fn text_section_bytes(text: &str, font_id: u32, spacing_percent: f32) -> Vec<u8>
     out.extend_from_slice(&record);
     out.extend_from_slice(blob);
     out
+}
+
+/// The auto-both payload the unbounded parity cases use.
+fn text_section_bytes(text: &str, font_id: u32, spacing_percent: f32) -> Vec<u8> {
+    text_section_bytes_with_mode(
+        text,
+        font_id,
+        spacing_percent,
+        render_core::delta::generated_layout_v2::AUTO_RESIZE_AUTO_BOTH,
+    )
+}
+
+/// A WRAPPING payload — `Fixed` is one of the two modes `layout_width` passes
+/// `box_w` through to, so this is what makes a box width an input to the layout
+/// rather than a number the mode discards.
+fn wrapping_text_section_bytes(text: &str, font_id: u32) -> Vec<u8> {
+    text_section_bytes_with_mode(
+        text,
+        font_id,
+        0.0,
+        render_core::delta::generated_layout_v2::AUTO_RESIZE_FIXED,
+    )
 }
 
 /// The payloads both hosts are asked to measure. Font id 1 is registered from
@@ -599,22 +634,40 @@ mod native_host {
             );
         }
 
-        // The same equality under a WRAPPING constraint, where the box width is
-        // an input to the layout rather than ignored: a mode that wraps is the
-        // case where two stores could still agree on an unbounded line and
-        // disagree the moment a break has to be chosen.
-        let document = text_section_bytes(REFERENCE, 1, 0.0);
-        for box_w in [120.0f32, 400.0, 900.0] {
+        // The same equality under a WRAPPING constraint. This is the case the
+        // unbounded payloads above cannot reach: two stores agreeing on one long
+        // line say nothing about whether they choose the SAME line breaks, which
+        // is where a divergent face or fallback chain would first show up.
+        //
+        // The payload is `Fixed` deliberately. `layout_width` returns `f32::MAX`
+        // for the auto-width modes, so varying `box_w` on an auto-both payload
+        // measures one unbounded layout several times over.
+        let document = wrapping_text_section_bytes(WRAPPING_REFERENCE, 1);
+        let mut heights = Vec::new();
+        for box_w in WRAPPING_WIDTHS {
+            let measured = measurement
+                .measure(&document, box_w, f32::MAX, 11)
+                .expect("the measurement store measures");
             assert_eq!(
-                measurement
-                    .measure(&document, box_w, f32::MAX, 11)
-                    .expect("the measurement store measures")
-                    .to_vec(),
+                measured.to_vec(),
                 host.text_layout_metrics(&document, box_w, f32::MAX, 11)
                     .expect("the host is alive"),
                 "wrapping at box width {box_w} must break identically on both instances",
             );
+            heights.push(decode(&measured).3);
         }
+        // …and prove the widths were load-bearing. Equal heights would mean the
+        // constraint never reached the layout and the assertions above compared
+        // one answer to itself three times — the exact way this test was wrong
+        // before.
+        //
+        // Measured: 125 / 250 / 375 at the three widths — one, two and three
+        // lines of a 125-unit line box.
+        assert!(
+            heights.windows(2).all(|pair| pair[0] < pair[1]),
+            "each narrower box must wrap to strictly more lines (taller result); \
+             got heights {heights:?}",
+        );
 
         host.shutdown();
     }
