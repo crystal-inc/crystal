@@ -27,16 +27,28 @@
  * them fall back to an estimate: a wrong box that looks plausible is worse than
  * no box, because Scene Geometry can skip a commit but cannot un-commit a lie.
  *
- * ## Not yet consumed: `emptyDocumentStyle`
+ * ## `emptyDocumentStyle` needs no wire of its own
  *
- * TODO(CRY-165): `TextLayoutMetricsRequest.emptyDocumentStyle` is NOT sent to
- * the renderer. A completely empty ProseMirror document encodes as a paragraph
- * with zero spans, so it carries no font tuple — and the typing style that
- * would supply one names a family and a size, not a registered face, which is
- * the only thing render-core can shape with. Such a document therefore measures
- * as empty (`firstLine: null`) rather than as one blank line at the caret's
- * style. Stated here rather than dropped silently: the empty-document policy
- * belongs to Scene Geometry's mode ownership, which is where it is decided.
+ * A click-created node's first frame IS the empty-document case, so it has to be
+ * sizeable — but the style it needs is already expressible in the document the
+ * request carries. `emptyDocumentStyle` is therefore NOT a separate wire field,
+ * and the record below has no slot for one.
+ *
+ * **The caller synthesizes the probe payload.** A completely empty ProseMirror
+ * document flattens to a paragraph with ZERO runs, which carries no font tuple
+ * and no size; render-core answers that with no line at all — correctly, since
+ * inventing one would be the estimate this seam exists to remove. The caller
+ * (Scene Geometry, Task 4) instead emits one **zero-length run** carrying the
+ * caret's resolved style — `internFont(family, weight, italic)` for the font,
+ * plus its size and line height — into the document it encodes. That is an
+ * ordinary run record with an empty text slice; nothing about the wire changes.
+ *
+ * render-core measures such a payload as exactly the line box that same style
+ * produces with text in it: `logicalSize` `0 × lineHeight`, a `firstLine` whose
+ * block size and baseline match the text-bearing reference bit for bit, and
+ * `inkBounds: null`. Pinned by render-core's
+ * `an_empty_paragraph_measures_the_line_box_its_style_implies` and
+ * `an_empty_paragraph_scales_with_its_font_size`.
  */
 import type {
   TextLayoutMetrics,

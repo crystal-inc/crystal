@@ -79,10 +79,11 @@
 use skia_safe::textlayout::Paragraph;
 
 use crate::scene::paint_data::LetterSpacingUnit;
-use crate::text::doc::{TextData, TextParagraph};
+use crate::text::doc::{TextData, TextParagraph, TextSpan};
 use crate::text::fonts::FontStore;
 
 use super::layout::{layout_text, layout_width};
+use super::style::build_paragraph;
 use super::CachedText;
 
 /// Wire version of the encoded metrics record. A decoder that does not know
@@ -125,23 +126,87 @@ pub struct TextLayoutMetrics {
     pub ink_bounds: Option<InkBounds>,
 }
 
-/// Letter spacing, in px, that Skia appends AFTER this paragraph's final glyph
-/// cluster — the one gap the product contract does not want. Taken from the
-/// paragraph's last non-empty span, because that is the run the final cluster
-/// belongs to and therefore the run whose style Skia spaced it with.
+/// One run's letter spacing in px. Percent is relative to that run's own font
+/// size — the same conversion `span_to_text_style` hands to Skia.
+fn span_letter_spacing_px(span: &TextSpan) -> f32 {
+    let spacing = match span.letter_spacing_unit {
+        LetterSpacingUnit::Percent => span.letter_spacing / 100.0 * span.font_size,
+        LetterSpacingUnit::Px => span.letter_spacing,
+    };
+    if spacing.is_finite() {
+        spacing
+    } else {
+        0.0
+    }
+}
+
+/// The width Skia spends on the two ENDS of this paragraph's line — the half-gap
+/// before its first cluster plus the half-gap after its last. That sum is the
+/// whole of what the product contract does not want.
 ///
-/// A paragraph with no glyph-bearing span has no trailing gap to remove.
-fn trailing_letter_spacing(para: &TextParagraph) -> f32 {
-    para.spans
-        .iter()
-        .rev()
-        .find(|span| !span.text.is_empty())
-        .map(|span| match span.letter_spacing_unit {
-            LetterSpacingUnit::Percent => span.letter_spacing / 100.0 * span.font_size,
-            LetterSpacingUnit::Px => span.letter_spacing,
+/// **The convention, stated because a MIXED-spacing paragraph makes it
+/// observable.** Skia places `S/2` on each side of every cluster, where `S` is
+/// that cluster's own run's spacing. An internal boundary between clusters from
+/// runs A and B therefore receives `(S_A + S_B)/2` — the average of its two
+/// sides — while the two ends receive `S_first/2` and `S_last/2`. Removing
+/// `(S_first + S_last)/2` leaves exactly the internal boundaries whatever mix of
+/// rates the runs carry, and collapses to one full spacing unit in the uniform
+/// case every other row here exercises.
+///
+/// Taking only the LAST run's rate would be exact under a DIFFERENT convention
+/// ("the left cluster owns the whole boundary") and wrong by
+/// `(S_last − S_first)/2` under this one — 20 px for a run at +40 % followed by
+/// a run at 0 %. Skia's own half-gaps are what the product paints, so this is
+/// the convention used, and it is not an oversight:
+/// `mixed_span_letter_spacing_removes_only_the_two_ends` pins it.
+///
+/// A paragraph with no glyph-bearing run has no ends to remove.
+fn end_letter_spacing(para: &TextParagraph) -> f32 {
+    let mut runs = para.spans.iter().filter(|span| !span.text.is_empty());
+    let Some(first) = runs.next() else {
+        return 0.0;
+    };
+    let last = runs.next_back().unwrap_or(first);
+    (span_letter_spacing_px(first) + span_letter_spacing_px(last)) / 2.0
+}
+
+/// The line box an EMPTY paragraph would have if the caret typed one character
+/// into it, or `None` when the paragraph declares no style to type in.
+///
+/// Needed because Skia emits NO `LineMetrics` for a paragraph with no text —
+/// `build_paragraph` now seeds the ParagraphStyle default so the paragraph's
+/// HEIGHT is right, but `get_line_metrics_at(0)` is still empty, and
+/// `alphabetic_baseline()` is not a substitute: for an empty paragraph it
+/// distributes an explicit line height PROPORTIONALLY rather than as
+/// half-leading, which put the baseline 8.7 px low at 100 px / 150 px line
+/// height (120.09 against the 111.38 a real line reports).
+///
+/// So the line is measured rather than derived: the same paragraph, through the
+/// same `build_paragraph`, carrying one space. That is exact by construction —
+/// it IS the line this style produces — and it was checked against the
+/// text-bearing reference at 100 px Auto, 24 px Auto and 100 px / 150 px, where
+/// it reproduces `(block_size, baseline)` bit for bit.
+///
+/// The probe costs one layout of a single space, and only for a paragraph that
+/// has no line of its own.
+fn empty_paragraph_first_line(
+    fonts: &FontStore,
+    para: &TextParagraph,
+) -> Option<FirstLineMetrics> {
+    let mut probe_span = para.spans.first()?.clone();
+    probe_span.text = " ".to_string();
+    let probe = TextParagraph {
+        spans: vec![probe_span],
+        ..para.clone()
+    };
+    let mut paragraph = build_paragraph(fonts, &probe, f32::MAX, None, None);
+    paragraph.layout(f32::MAX);
+    paragraph
+        .get_line_metrics_at(0)
+        .map(|line| FirstLineMetrics {
+            block_size: line.height as f32,
+            baseline_from_top: line.baseline as f32,
         })
-        .filter(|spacing| spacing.is_finite())
-        .unwrap_or(0.0)
 }
 
 /// The logical width of one laid-out paragraph, node-local and corrected.
@@ -157,7 +222,7 @@ fn trailing_letter_spacing(para: &TextParagraph) -> f32 {
 /// content right, so it is part of the occupied width.
 fn paragraph_logical_width(paragraph: &Paragraph, x_origin: f32, source: &TextParagraph) -> f32 {
     let raw = paragraph.max_intrinsic_width() + x_origin;
-    let corrected = raw - trailing_letter_spacing(source);
+    let corrected = raw - end_letter_spacing(source);
     corrected.max(0.0)
 }
 
@@ -221,10 +286,12 @@ fn union_ink(a: Option<InkBounds>, b: Option<InkBounds>) -> Option<InkBounds> {
 
 /// Extract the canonical metrics from an ALREADY laid-out `CachedText`.
 ///
-/// `text` is the payload the cache was laid out from; it supplies the per-span
-/// letter spacing the trailing-gap correction needs. Truncation only ever drops
-/// TRAILING paragraphs, so cache slot `i` corresponds to `text.paragraphs[i]`.
+/// `text` is the payload the cache was laid out from; it supplies the per-run
+/// letter spacing the end-gap correction needs, and the style an empty
+/// paragraph's line box is measured in. Truncation only ever drops TRAILING
+/// paragraphs, so cache slot `i` corresponds to `text.paragraphs[i]`.
 pub fn metrics_from_cached(
+    fonts: &FontStore,
     cached: &mut CachedText,
     text: &TextData,
     revision: u32,
@@ -248,6 +315,10 @@ pub fn metrics_from_cached(
         ink = union_ink(ink, paragraph_ink);
     }
 
+    // The first line, or — for a paragraph Skia emits no line metrics for, which
+    // is any paragraph with no text — the line box the caret would type into.
+    // A click-created node's FIRST FRAME is exactly that case, so answering it
+    // with `None` would leave Scene Geometry nothing to size the new node from.
     let first_line = cached
         .paragraphs
         .first()
@@ -255,6 +326,10 @@ pub fn metrics_from_cached(
         .map(|line| FirstLineMetrics {
             block_size: line.height as f32,
             baseline_from_top: line.baseline as f32,
+        })
+        .or_else(|| {
+            let source = text.paragraphs.first()?;
+            empty_paragraph_first_line(fonts, source)
         });
 
     TextLayoutMetrics {
@@ -286,7 +361,7 @@ pub fn measure_text_layout(
 ) -> TextLayoutMetrics {
     let constraint = layout_width(text.auto_resize, box_w);
     let mut cached = layout_text(fonts, text, constraint, box_h, revision as u64, None);
-    metrics_from_cached(&mut cached, text, revision)
+    metrics_from_cached(fonts, &mut cached, text, revision)
 }
 
 /// Encode one measurement for the cross-host wire. All fields little-endian, in
