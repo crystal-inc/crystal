@@ -1729,6 +1729,10 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
     expect(elsewhere.getAllNodes().size).toBe(0);
     expect(s.localScene.isEmpty()).toBe(true);
     expect(s.presence.current).toBeNull();
+    // The copies are gone, so the sources are what is selected — read out of
+    // the document the gesture STARTED on, which is the one the user is still
+    // looking at whatever `getGraph` now answers.
+    expect(s.selectedIds).toEqual(new Set(['r1']));
   });
 
   it('ignores an Option release that arrives after the terminal has started', async () => {
