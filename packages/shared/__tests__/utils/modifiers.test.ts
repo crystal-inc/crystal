@@ -75,13 +75,19 @@ describe('normalizeCanvasModifiers', () => {
 
   it('lets one Windows Control mean both primary and snap bypass', () => {
     expect(
-      normalizeCanvasModifiers({ ...EMPTY_MODIFIERS, ctrlKey: true }, WINDOWS_UA),
+      normalizeCanvasModifiers(
+        { ...EMPTY_MODIFIERS, ctrlKey: true },
+        WINDOWS_UA,
+      ),
     ).toMatchObject({ primary: true, snapBypass: true });
   });
 
   it('reads the axis lock off Shift', () => {
     expect(
-      normalizeCanvasModifiers({ ...EMPTY_MODIFIERS, shiftKey: true }, APPLE_UA),
+      normalizeCanvasModifiers(
+        { ...EMPTY_MODIFIERS, shiftKey: true },
+        APPLE_UA,
+      ),
     ).toMatchObject({ axisLock: true, primary: false, duplicate: false });
   });
 

@@ -401,9 +401,7 @@ describe('NodeDragInteraction — translation via presence', () => {
     });
     graph.updateComponent(locked, 'appearance', { locked: true });
 
-    expect(
-      press(drag, 'r1', 50, 50, { rootIds: selected }),
-    ).toBe(false);
+    expect(press(drag, 'r1', 50, 50, { rootIds: selected })).toBe(false);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
 
     expect(presence.current).toBeNull();
@@ -420,9 +418,7 @@ describe('NodeDragInteraction — translation via presence', () => {
     });
 
     // Grab r1's interior (it's selected → grabbable from anywhere inside).
-    expect(
-      press(drag, 'r1', 50, 50),
-    ).toBe(true);
+    expect(press(drag, 'r1', 50, 50)).toBe(true);
     // Drag by (+40, +30). Cursor world == client at scale 1.
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
 
