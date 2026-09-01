@@ -48,6 +48,13 @@ function environment(calls: string[] = []): GeometryProjectionEnvironment {
     compareCodeUnits: (left: string, right: string) =>
       left < right ? -1 : left > right ? 1 : 0,
     createStages: createDefaultGeometryStages,
+    textLayoutMetrics: {
+      measureText: () => {
+        throw new Error(
+          "textLayoutMetrics is not used by resolveTextFirstLineBaseline",
+        );
+      },
+    },
   });
 }
 

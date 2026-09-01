@@ -1,4 +1,20 @@
 import * as hb from 'harfbuzzjs';
+import {
+  LETTER_SPACING_UNITS,
+  LINE_HEIGHT_UNITS,
+  TEXT_CONTAINER_HEADER_SIZE,
+  TEXT_CONTAINER_OFFSETS,
+  TEXT_PARAGRAPH_HEADER_SIZE,
+  TEXT_PARAGRAPH_OFFSETS,
+  TEXT_SPAN_OFFSETS,
+  TEXT_SPAN_RECORD_SIZE,
+} from '../render-core/generated/deltaLayoutV2';
+import type { LineHeightValue } from '../shapes/text/types';
+import type {
+  TextLayoutMetrics,
+  TextLayoutMetricsProvider,
+  TextLayoutMetricsRequest,
+} from '../text-metrics/types';
 import type { TextMeasureContext } from './environment';
 
 /** Identity of this measurement profile, for the projection environment hash. */
@@ -163,6 +179,56 @@ export function preparedFaceCount(): number {
 }
 
 /**
+ * Resolve `(family, weight, italic)` to a prepared face from `faces`, going through the
+ * module-scope prepared-face cache. Shared by {@link createFontTableMeasureContextFactory} and
+ * {@link createFontTableTextLayoutMetricsProvider} so face resolution and its cache stay in one
+ * place.
+ */
+function resolveFace(
+  faces: readonly MeasurableFontFace[],
+  family: string,
+  weight: number,
+  italic: boolean,
+): PreparedFace {
+  const selected = selectFace(faces, { family, weight, italic, sizePx: 0 });
+  if (selected === null) {
+    throw new MissingFontFaceError(family, weight, italic);
+  }
+  let entry = preparedByCacheKey.get(selected.cacheKey);
+  if (entry === undefined) {
+    entry = prepare(selected);
+    preparedByCacheKey.set(selected.cacheKey, entry);
+  }
+  return entry;
+}
+
+/**
+ * Shape `text` at `sizePx` against `entry`, applying its `wght` variation axis when the face
+ * carries one. Returns the total shaped advance in px. Shared by
+ * {@link createFontTableMeasureContextFactory} and {@link createFontTableTextLayoutMetricsProvider}.
+ */
+function shapeAdvancePx(
+  entry: PreparedFace,
+  weight: number,
+  sizePx: number,
+  text: string,
+): number {
+  if (text.length === 0) return 0;
+  const font = new hb.Font(entry.face);
+  font.setScale(entry.upem, entry.upem);
+  if (entry.hasWeightAxis) {
+    font.setVariations([new hb.Variation('wght', weight)]);
+  }
+  const buffer = new hb.Buffer();
+  buffer.addText(text);
+  buffer.guessSegmentProperties();
+  hb.shape(font, buffer);
+  let advance = 0;
+  for (const position of buffer.getGlyphPositions()) advance += position.xAdvance;
+  return (advance / entry.upem) * sizePx;
+}
+
+/**
  * Build the factory the projection environment installs as `createMeasureContext`.
  *
  * The pipeline creates a context per paragraph and per flushed line, and preparing an 862 KB face
@@ -172,19 +238,6 @@ export function preparedFaceCount(): number {
 export function createFontTableMeasureContextFactory(
   faces: readonly MeasurableFontFace[],
 ): () => TextMeasureContext {
-  function resolve(request: ParsedFont): PreparedFace {
-    const selected = selectFace(faces, request);
-    if (selected === null) {
-      throw new MissingFontFaceError(request.family, request.weight, request.italic);
-    }
-    let entry = preparedByCacheKey.get(selected.cacheKey);
-    if (entry === undefined) {
-      entry = prepare(selected);
-      preparedByCacheKey.set(selected.cacheKey, entry);
-    }
-    return entry;
-  }
-
   return () => {
     let current = '';
     let parsed: ParsedFont | null = null;
@@ -199,21 +252,261 @@ export function createFontTableMeasureContextFactory(
       measureText(text: string): { readonly width: number } {
         if (parsed === null) throw new MissingFontFaceError(current, 400, false);
         // Resolve BEFORE the empty-string shortcut so an unusable face fails on every string.
-        const entry = resolve(parsed);
-        if (text.length === 0) return { width: 0 };
-        const font = new hb.Font(entry.face);
-        font.setScale(entry.upem, entry.upem);
-        if (entry.hasWeightAxis) {
-          font.setVariations([new hb.Variation('wght', parsed.weight)]);
-        }
-        const buffer = new hb.Buffer();
-        buffer.addText(text);
-        buffer.guessSegmentProperties();
-        hb.shape(font, buffer);
-        let advance = 0;
-        for (const position of buffer.getGlyphPositions()) advance += position.xAdvance;
-        return { width: (advance / entry.upem) * parsed.sizePx };
+        const entry = resolveFace(faces, parsed.family, parsed.weight, parsed.italic);
+        return { width: shapeAdvancePx(entry, parsed.weight, parsed.sizePx, text) };
       },
     };
+  };
+}
+
+// ---------------------------------------------------------------------------
+// createFontTableTextLayoutMetricsProvider — a ready-made TextLayoutMetricsProvider
+// built on the same font-table machinery above, so an explicit
+// GeometryProjectionEnvironment can supply its required `textLayoutMetrics`
+// field beside `createMeasureContext` in one line.
+// ---------------------------------------------------------------------------
+
+/** One paragraph's fields this interim measurement reads out of the wire document. */
+interface DecodedTextSpan {
+  readonly fontId: number;
+  readonly text: string;
+  readonly fontSize: number;
+  readonly letterSpacing: number;
+  readonly letterSpacingUnit: 'px' | 'percent';
+  readonly lineHeight: number;
+  readonly lineHeightUnit: 'auto' | 'px' | 'percent';
+}
+
+interface DecodedTextParagraph {
+  readonly paragraphSpacing: number;
+  readonly spans: readonly DecodedTextSpan[];
+}
+
+/** Build `value → name` from one of the generated `{ name: value }` wire enum maps. */
+function reverseEnumNames<Name extends string>(
+  forward: Readonly<Record<Name, number>>,
+): readonly Name[] {
+  const names: Name[] = [];
+  for (const name of Object.keys(forward) as Name[]) {
+    names[forward[name]] = name;
+  }
+  return names;
+}
+
+const LINE_HEIGHT_UNIT_NAMES = reverseEnumNames(LINE_HEIGHT_UNITS);
+const LETTER_SPACING_UNIT_NAMES = reverseEnumNames(LETTER_SPACING_UNITS);
+
+/**
+ * The read side of `encodeText` (`render-core/delta/encodeSections.ts`), narrowly scoped to the
+ * fields this interim measurement needs — `fontWeight`/`fontStyle`/`fontId` resolve through this
+ * provider's OWN `internFont` table instead (see below), so they are not re-derived here. Mirrors
+ * the encoder's own two-pass layout: paragraph/span headers are fixed-size and contiguous,
+ * followed by ONE trailing UTF-8 blob the spans slice into in write order.
+ */
+function decodeFlatTextDocument(bytes: Uint8Array): readonly DecodedTextParagraph[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const paragraphCount = view.getUint16(TEXT_CONTAINER_OFFSETS.paragraphCount, true);
+  const decoder = new TextDecoder();
+
+  // First pass: walk the fixed-size paragraph/span headers to find where the trailing blob starts.
+  let headerCursor = TEXT_CONTAINER_HEADER_SIZE;
+  const spanCounts: number[] = [];
+  const paragraphSpacings: number[] = [];
+  for (let p = 0; p < paragraphCount; p += 1) {
+    const spanCount = view.getUint16(headerCursor + TEXT_PARAGRAPH_OFFSETS.spanCount, true);
+    spanCounts.push(spanCount);
+    paragraphSpacings.push(
+      view.getFloat32(headerCursor + TEXT_PARAGRAPH_OFFSETS.paragraphSpacing, true),
+    );
+    headerCursor += TEXT_PARAGRAPH_HEADER_SIZE + spanCount * TEXT_SPAN_RECORD_SIZE;
+  }
+
+  // Second pass: read each span record plus its slice of the trailing blob.
+  let blobOffset = headerCursor;
+  let cursor = TEXT_CONTAINER_HEADER_SIZE;
+  const paragraphs: DecodedTextParagraph[] = [];
+  for (let p = 0; p < paragraphCount; p += 1) {
+    let spanOffset = cursor + TEXT_PARAGRAPH_HEADER_SIZE;
+    const spans: DecodedTextSpan[] = [];
+    for (let s = 0; s < spanCounts[p]!; s += 1) {
+      const byteLen = view.getUint32(spanOffset + TEXT_SPAN_OFFSETS.byteLen, true);
+      spans.push({
+        fontId: view.getUint32(spanOffset + TEXT_SPAN_OFFSETS.fontId, true),
+        fontSize: view.getFloat32(spanOffset + TEXT_SPAN_OFFSETS.fontSize, true),
+        letterSpacing: view.getFloat32(spanOffset + TEXT_SPAN_OFFSETS.letterSpacing, true),
+        letterSpacingUnit:
+          LETTER_SPACING_UNIT_NAMES[
+            view.getUint8(spanOffset + TEXT_SPAN_OFFSETS.letterSpacingUnit)
+          ]!,
+        lineHeight: view.getFloat32(spanOffset + TEXT_SPAN_OFFSETS.lineHeight, true),
+        lineHeightUnit:
+          LINE_HEIGHT_UNIT_NAMES[view.getUint8(spanOffset + TEXT_SPAN_OFFSETS.lineHeightUnit)]!,
+        text: decoder.decode(bytes.subarray(blobOffset, blobOffset + byteLen)),
+      });
+      blobOffset += byteLen;
+      spanOffset += TEXT_SPAN_RECORD_SIZE;
+    }
+    paragraphs.push({ paragraphSpacing: paragraphSpacings[p]!, spans });
+    cursor = spanOffset;
+  }
+  return paragraphs;
+}
+
+/**
+ * Matches `shapes/text/measure.ts`'s `AUTO_LINE_HEIGHT_MULTIPLIER` and `shapes/text/layout.ts`'s
+ * fixed baseline ratio, restated locally rather than imported: this interim measurement path is
+ * meant to be replaced wholesale by the canonical render-core measurement, so it does not take a
+ * dependency on the module the spec's cleanup contract removes once that happens.
+ */
+const INTERIM_AUTO_LINE_HEIGHT_RATIO = 1.2;
+const INTERIM_BASELINE_RATIO = 0.8;
+
+function resolveLineHeightPx(
+  fontSize: number,
+  value: number,
+  unit: 'auto' | 'px' | 'percent',
+): number {
+  if (unit === 'px') return value;
+  if (unit === 'percent') return (value / 100) * fontSize;
+  return fontSize * INTERIM_AUTO_LINE_HEIGHT_RATIO;
+}
+
+function resolveTaggedLineHeightPx(fontSize: number, value: LineHeightValue): number {
+  if (value.unit === 'px') return value.value;
+  if (value.unit === 'percent') return (value.value / 100) * fontSize;
+  return fontSize * INTERIM_AUTO_LINE_HEIGHT_RATIO;
+}
+
+/** A `TextLayoutMetricsProvider` that also interns the fonts its requests reference by id. */
+export interface FontTableTextLayoutMetricsProvider extends TextLayoutMetricsProvider {
+  /**
+   * Interns `(family, weight, italic)` to the `fontId` this provider will resolve back to a face.
+   * Pass this as `createTextLayoutMetricsRequest`'s `internFont` so a built request's `fontId`s
+   * are meaningful to THIS provider instance — the fontId numbering is not globally standardized,
+   * so a request must be built with the same provider that will measure it.
+   */
+  readonly internFont: (family: string, weight: number, italic: boolean) => number;
+}
+
+/**
+ * A ready-made, HarfBuzz-backed {@link TextLayoutMetricsProvider} built on this module's font-table
+ * shaping — so an explicit `GeometryProjectionEnvironment` can supply its required
+ * `textLayoutMetrics` field in one line, the same way {@link createFontTableMeasureContextFactory}
+ * supplies `createMeasureContext`.
+ *
+ * This is an INTERIM measurement, not the canonical one described by the text-auto-box-metrics
+ * spec: it shapes every span with real HarfBuzz advances against real registered font bytes (so
+ * nothing here is fabricated), but it does not soft-wrap, does not derive `inkBounds` from real
+ * rasterization (always `null` — a well-defined "no ink measured" rather than an invented box),
+ * and derives a line's baseline from the same fixed ratio the existing TypeScript layout pipeline
+ * uses absent real font metrics. It exists so the environment's required field is satisfiable with
+ * real shaping today; the canonical render-core measurement is what production is expected to
+ * replace it with.
+ */
+export function createFontTableTextLayoutMetricsProvider(
+  faces: readonly MeasurableFontFace[],
+): FontTableTextLayoutMetricsProvider {
+  const facesById: { readonly entry: PreparedFace; readonly weight: number }[] = [];
+  const idByKey = new Map<string, number>();
+
+  function internFont(family: string, weight: number, italic: boolean): number {
+    const key = `${family.toLowerCase()} ${weight} ${italic}`;
+    const existing = idByKey.get(key);
+    if (existing !== undefined) return existing;
+    const entry = resolveFace(faces, family, weight, italic);
+    const id = facesById.length;
+    facesById.push({ entry, weight });
+    idByKey.set(key, id);
+    return id;
+  }
+
+  function facePlusWeightForSpan(span: DecodedTextSpan): { entry: PreparedFace; weight: number } {
+    const interned = facesById[span.fontId];
+    if (interned === undefined) {
+      throw new Error(
+        `text-metrics: request references font id ${span.fontId}, which this provider never ` +
+          'interned. Build the request with this provider\'s own `internFont`.',
+      );
+    }
+    return interned;
+  }
+
+  function measureParagraph(
+    paragraph: DecodedTextParagraph,
+  ): { readonly width: number; readonly blockSize: number } {
+    let width = 0;
+    let blockSize = 0;
+    for (const span of paragraph.spans) {
+      if (span.text.length === 0) continue;
+      const { entry, weight } = facePlusWeightForSpan(span);
+      const advance = shapeAdvancePx(entry, weight, span.fontSize, span.text);
+      // Codepoint gaps, not grapheme-cluster gaps — a simplification of the canonical
+      // typographic-boundary rule, acceptable for this interim measurement.
+      const gaps = Math.max(0, [...span.text].length - 1);
+      const spacingPx =
+        span.letterSpacingUnit === 'percent'
+          ? (span.letterSpacing / 100) * span.fontSize
+          : span.letterSpacing;
+      width += advance + gaps * spacingPx;
+      blockSize = Math.max(
+        blockSize,
+        resolveLineHeightPx(span.fontSize, span.lineHeight, span.lineHeightUnit),
+      );
+    }
+    return { width, blockSize };
+  }
+
+  return {
+    internFont,
+    measureText(request: TextLayoutMetricsRequest): TextLayoutMetrics {
+      const paragraphs = decodeFlatTextDocument(request.document);
+      const hasText = paragraphs.some((paragraph) =>
+        paragraph.spans.some((span) => span.text.length > 0),
+      );
+
+      if (!hasText) {
+        if (!request.emptyDocumentStyle) {
+          return {
+            revision: request.revision,
+            logicalSize: { width: 0, height: 0 },
+            firstLine: null,
+            inkBounds: null,
+          };
+        }
+        const blockSize = resolveTaggedLineHeightPx(
+          request.emptyDocumentStyle.fontSize,
+          request.emptyDocumentStyle.lineHeight,
+        );
+        return {
+          revision: request.revision,
+          logicalSize: { width: 0, height: blockSize },
+          firstLine: { blockSize, baselineFromTop: blockSize * INTERIM_BASELINE_RATIO },
+          inkBounds: null,
+        };
+      }
+
+      let width = 0;
+      let height = 0;
+      let firstBlockSize: number | null = null;
+      paragraphs.forEach((paragraph, index) => {
+        const measured = measureParagraph(paragraph);
+        width = Math.max(width, measured.width);
+        if (index > 0) height += paragraph.paragraphSpacing;
+        height += measured.blockSize;
+        if (firstBlockSize === null && paragraph.spans.some((span) => span.text.length > 0)) {
+          firstBlockSize = measured.blockSize;
+        }
+      });
+
+      return {
+        revision: request.revision,
+        logicalSize: { width, height },
+        firstLine:
+          firstBlockSize === null
+            ? null
+            : { blockSize: firstBlockSize, baselineFromTop: firstBlockSize * INTERIM_BASELINE_RATIO },
+        inkBounds: null,
+      };
+    },
   };
 }
