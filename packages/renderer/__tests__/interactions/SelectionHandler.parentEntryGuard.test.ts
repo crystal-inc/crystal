@@ -110,6 +110,7 @@ function makeProvider(
   graph: SceneGraph,
   selectedIds: Set<string>,
   selectedTargets: SceneTarget[],
+  scale: number,
 ): CanvasStateProvider {
   // A logical instance layer is a selection this fixture must be able to hold
   // and report back, so the selection is kept as targets and the node-id view
@@ -131,7 +132,7 @@ function makeProvider(
     getGraph: () => graph,
     getComponentIndex: () => createTestComponentIndex(graph, 'page-1'),
     getSelection: () => targetSelection(selectedTargets),
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getViewport: () => ({ x: 0, y: 0, scale }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
       theme: 'light',
@@ -223,7 +224,19 @@ interface Setup {
   ctx: SharedEngineContext;
 }
 
-function setup(initialSelection: string[] = []): Setup {
+/**
+ * Zoom is a parameter because two of the fixture's thresholds are measured in
+ * different units and only diverge when it is not 1: the drag threshold is a
+ * WORLD unit, while snapping's is screen pixels converted DOWN by the scale. At
+ * 100% the snap band swallows the whole sub-threshold band, so a nudge shorter
+ * than a drag is always pulled back onto the child it coincides with and no
+ * gesture there can be both sub-threshold and a real write. Zoomed in, the two
+ * separate and that combination becomes ordinary.
+ *
+ * Client coordinates are derived from world ones through {@link pressAt}, so a
+ * zoomed fixture presses on the same elements.
+ */
+function setup(initialSelection: string[] = [], scale = 1): Setup {
   const graph = createStandaloneSceneGraph();
   const add = (
     id: string,
@@ -321,7 +334,7 @@ function setup(initialSelection: string[] = []): Setup {
 
   const selectedIds = new Set<string>(initialSelection);
   const selectedTargets: SceneTarget[] = initialSelection.map(nodeSceneTarget);
-  const state = makeProvider(graph, selectedIds, selectedTargets);
+  const state = makeProvider(graph, selectedIds, selectedTargets, scale);
 
   const spatialIndex = new SpatialIndex();
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
@@ -424,6 +437,18 @@ function pointerEvent(
   });
 }
 
+/**
+ * The client point that lands on a world point at a given zoom. `PRESS` names
+ * WORLD positions, and the fixture's viewport sits at the origin, so the two
+ * coincide at 100% and scale apart from there.
+ */
+function pressAt(
+  point: { readonly x: number; readonly y: number },
+  scale: number,
+): { readonly x: number; readonly y: number } {
+  return { x: point.x * scale, y: point.y * scale };
+}
+
 /** Press and release at one point without moving — a completed CLICK. */
 async function click(
   s: Setup,
@@ -512,6 +537,47 @@ describe('SelectionHandler — guarded entry into a parent-covering child', () =
     expect(s.selectedIds).toEqual(new Set(['frame']));
 
     await click(s, PRESS.full);
+    expect(s.selectedIds).toEqual(new Set(['full']));
+  });
+
+  it('enters the child when the second press nudged too little to be a drag', async () => {
+    // A guarded pair owes its child a COMPLETED second click, and completed
+    // means the pointer never TRAVELLED — not that the gesture wrote nothing.
+    // `MIN_DRAG_THRESHOLD` has no dead zone beneath it: a nudge shorter than a
+    // drag still moves the frame and still commits a Move, while remaining the
+    // click the pair was waiting for.
+    //
+    // Zoomed to 2000%, half a world unit is ten screen pixels — an ordinary
+    // hand tremor, and past the snap band (six screen pixels, which is 0.3
+    // world units here) that would otherwise pull the frame back onto the child
+    // it coincides with. Reading "it committed" as "it was a drag" costs the
+    // user the second click and leaves the child unreachable.
+    const s = setup([], 20);
+
+    await click(s, pressAt(PRESS.full, 20));
+    expect(s.selectedIds).toEqual(new Set(['frame']));
+
+    const at = pressAt(PRESS.full, 20);
+    const nudged = { x: at.x + 10, y: at.y };
+    s.handler.onPointerDown(
+      pointerEvent('pointerdown', { clientX: at.x, clientY: at.y }),
+      s.canvas,
+    );
+    s.handler.onPointerMove(
+      pointerEvent('pointermove', { clientX: nudged.x, clientY: nudged.y }),
+      s.canvas,
+    );
+    await s.handler.onPointerUp(
+      pointerEvent('pointerup', { clientX: nudged.x, clientY: nudged.y }),
+      s.canvas,
+    );
+
+    // The frame moved — and by a WHOLE unit, because pixel snapping rounds the
+    // half-unit nudge up once the coincident child is out of snapping range. So
+    // this release is on the COMMITTED path, the one a kind-only gate reads as
+    // "not a click"…
+    expect(transformOf(s, 'frame').x).toBe(1);
+    // …and it still entered the child.
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 

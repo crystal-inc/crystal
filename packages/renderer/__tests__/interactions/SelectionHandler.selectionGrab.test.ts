@@ -494,6 +494,43 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
       expect(s.state.select).not.toHaveBeenCalled();
     });
 
+    it('a nudge too short to be a drag still selects what is under the cursor', async () => {
+      // THE THRESHOLD DECIDES WHETHER THIS WAS A DRAG. IT DOES NOT HOLD THE
+      // ELEMENT STILL. A pointer that travels less than `MIN_DRAG_THRESHOLD`
+      // moves the selection and commits a Move — and is still a click, so the
+      // box owes the release the same answer a motionless press would get.
+      //
+      // The threshold is a WORLD unit, so this band is a fraction of a screen
+      // pixel at 100% zoom and three whole ones at 400% — a hand tremor on a
+      // trackpad. Reading "the gesture committed" as "the gesture was a drag"
+      // silently costs the user the click they made.
+      const s = setup(['a', 'b']);
+      const nudged = { x: EMPTY_INSIDE_BOX.x + 0.5, y: EMPTY_INSIDE_BOX.y };
+
+      s.handler.onPointerDown(
+        pointerEvent('pointerdown', {
+          clientX: EMPTY_INSIDE_BOX.x,
+          clientY: EMPTY_INSIDE_BOX.y,
+        }),
+        s.canvas,
+      );
+      s.handler.onPointerMove(
+        pointerEvent('pointermove', { clientX: nudged.x, clientY: nudged.y }),
+        s.canvas,
+      );
+      await s.handler.onPointerUp(
+        pointerEvent('pointerup', { clientX: nudged.x, clientY: nudged.y }),
+        s.canvas,
+      );
+
+      // The Move landed — this release is on the committed path, not the
+      // no-op one, which is the case the flag-based gate got wrong.
+      expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+      // …and the deferred box click settled anyway: the press was over empty
+      // space inside the box, so it clears, exactly as a motionless one does.
+      expect(s.selectedIds).toEqual(new Set());
+    });
+
     it('pointercancel inside the box leaves the selection alone', async () => {
       const s = setup(['a', 'b']);
 

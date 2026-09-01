@@ -89,13 +89,24 @@ export type DragCancelCause = InteractionCancelReason;
  * What a release means, said by the gesture rather than measured a second time
  * by whoever armed it.
  *
- * `click` and `no-change` are NOT the same release and the difference is
- * load-bearing. `click` is a press that never travelled, which still owes the
- * selection whatever a press on that point would have picked — the deferred
- * selection-box click and the guarded double-click entry both settle on it.
- * `no-change` is a real drag that happened to land where it started: it wrote
- * nothing, but it was a drag, and re-deciding the selection under a pointer the
- * user dragged out and back is not what the user asked for.
+ * TWO INDEPENDENT FACTS. `kind` says what the gesture did to the DOCUMENT;
+ * `travelled` says whether the pointer ever crossed the drag threshold. They
+ * are genuinely independent, and mistaking one for the other is a bug with a
+ * blind spot exactly one threshold wide: a pointer nudged less than
+ * `MIN_DRAG_THRESHOLD` still MOVES the element (there is no dead zone in the
+ * translation), so a sub-threshold release both writes a Move and remains, for
+ * the purposes of the selection, a click. The threshold is in WORLD units, so
+ * that band is a whole screen pixel at 100% zoom and twenty of them at 2000%.
+ *
+ * `click` and `no-change` therefore both mean "wrote nothing" and are told
+ * apart by travel alone: `click` never travelled and still owes the selection
+ * whatever a press on that point would have picked, while `no-change` is a real
+ * drag that happened to land where it started — re-deciding the selection under
+ * a pointer the user dragged out and back is not what the user asked for.
+ * `committed` can be either, which is why it carries the fact explicitly.
+ *
+ * Read the settlement question through {@link releasedAsClick} rather than
+ * matching on this union at a call site.
  */
 export type NodeDragOutcome =
   | { readonly kind: 'click' }
@@ -104,9 +115,35 @@ export type NodeDragOutcome =
       readonly kind: 'committed';
       readonly operation: 'Move' | 'Duplicate';
       readonly rootIds: readonly string[];
+      /** Whether the pointer ever crossed `MIN_DRAG_THRESHOLD`. */
+      readonly travelled: boolean;
     }
   | { readonly kind: 'cancelled'; readonly reason: DragCancelCause }
   | { readonly kind: 'failed'; readonly reason: string };
+
+/**
+ * Whether this release still owes the selection what a plain click would have
+ * picked — the deferred selection-box click, the guarded double-click entry,
+ * and the hover refresh that follows either.
+ *
+ * It is exactly "the pointer never travelled, and the stream was not
+ * abandoned", which is the rule the handler used to state for itself by reading
+ * a threshold flag off the gesture moments before the terminal erased it. An
+ * abandoned stream settles nothing however short it was; a failure settles
+ * nothing because the release did not complete.
+ */
+export function releasedAsClick(outcome: NodeDragOutcome): boolean {
+  switch (outcome.kind) {
+    case 'click':
+      return true;
+    case 'committed':
+      return !outcome.travelled;
+    case 'no-change':
+    case 'cancelled':
+    case 'failed':
+      return false;
+  }
+}
 
 /**
  * One complete reading of the gesture's inputs.
@@ -371,6 +408,13 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
         target.y !== transform.y + offset.y
       );
     });
+    // Read while the tracker still exists — `release()` ends it. It is reported
+    // on EVERY completed outcome, not only on the ones that wrote nothing: the
+    // translation has no dead zone, so a nudge shorter than the threshold moves
+    // the element and commits, while remaining a click as far as the selection
+    // is concerned.
+    const travelled = this.cursor.hasCrossedThreshold;
+
     if (!reparented && !plan.reorder && !moved) {
       // Pure click / no-op gesture: release the lock + clear overlays (presence,
       // guides, cursor) WITHOUT a commit. The scene + undo stack are left
@@ -378,7 +422,6 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       // a grab that came through the canvas hit-test already selected its node
       // at the press, and one that came through the selection box leaves the
       // answer to `SelectionHandler`, which settles it from the outcome below.
-      const travelled = this.cursor.hasCrossedThreshold;
       state.tryReleaseLock(nodeId);
       this.release();
       return travelled ? { kind: 'no-change' } : { kind: 'click' };
@@ -408,7 +451,11 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       state.tryReleaseLock(nodeId);
       this.release();
     }
-    return { kind: 'committed', operation: 'Move', rootIds };
+    // TODO(task-6): an Alt-drag reports `'Move'` too. That is faithful to the
+    // history label this gesture has always written — the label is literally
+    // `'Move'` above — but it is the wrong NAME for what happened, and Task 6
+    // is where the label and the operation both become `'Duplicate'`.
+    return { kind: 'committed', operation: 'Move', rootIds, travelled };
   }
 
   /** The roots this gesture carries — the staged copies, else the dragged set. */
