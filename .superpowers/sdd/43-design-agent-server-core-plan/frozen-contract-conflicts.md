@@ -285,6 +285,108 @@ result-projection claim is stopped.
   resolver seam; content hashing, S3 quarantine/promotion, PostgreSQL metadata,
   and owner/run-scoped reads remain independently implementable.
 
+## FC-45-17: request evidence has no authoritative workspace or tenant grant key
+
+- Frozen `PrepareEvidenceUploadInputV1` and
+  `CompleteEvidenceUploadInputV1` carry `requestId` plus `workspaceId`, but no
+  `documentId` or tenant identity.
+- The only production membership authority is keyed by
+  `(documentId, principalId)`. There is no workspace-membership table/port and
+  no authoritative workspace-to-tenant mapping. Treating membership in any
+  document as a workspace grant, or aliasing `workspaceId` as `tenantId`, would
+  invent two security semantics.
+- `RequestEvidenceRefV1.ownerScope` likewise contains only request/workspace,
+  while the durable artifact boundary requires exact tenant/workspace/owner/run
+  scope. A pre-run upload also cannot satisfy the existing artifact table's
+  foreign key to an already persisted run.
+- Evidence prepare/complete production composition therefore remains stopped
+  before object-store access. The bounded upload schemas, checksum/type/size
+  validation, quarantine policy, and generic PostgreSQL/S3 durability remain
+  independently implemented and tested.
+- Evidence: `api-contracts/frontier-run/v2/evidence.ts`,
+  `documents/domain/ports/document-membership.port.ts`,
+  `frontier-run/v2/domain/ports/request-evidence-object-store.port.ts`, and
+  `design_agent_artifacts` in migration 001.
+
+## FC-45-18: authorization cannot share the protected data-operation boundary
+
+- The frozen `AuthorizationAuthorityPort` performs an asynchronous check before
+  the separate lifecycle/delivery store operation. It supplies neither a live
+  membership grant generation nor a PostgreSQL transaction/session that the
+  data store can reuse.
+- Production can recheck the exact session generation, expiry, immutable run
+  owner, document/workspace identity, and current role immediately before each
+  operation. Locator reads can additionally JOIN live membership in their own
+  SELECT. The remaining command/snapshot/checkpoint/ACK paths, however, have a
+  revoke/downgrade window between authorization and their separate transaction.
+- Claiming revoke-linearizable data access would require a shared authority
+  fence/CAS or a transaction-bearing internal scope not present in the frozen
+  ports. The implementation fails closed at every exposed seam and records this
+  unresolved atomic-boundary claim rather than describing two calls as one
+  transaction.
+- Evidence: `frontier-run/v2/domain/ports/authorization-authority.port.ts`,
+  `frontier-run/v2/application/design-run-core.ts`,
+  `frontier-run/v2/application/design-run-delivery-support.ts`, and the
+  PostgreSQL lifecycle/delivery adapters.
+
+## FC-45-19: the panel start seam cannot materialize the frozen run request
+
+- The only production-facing panel input is `DesignRunStartInputV2`, containing
+  exactly `prompt` and a list of evidence IDs. Its evidence view contains only
+  ID, label, and upload status.
+- The frozen `RunRequestV1` additionally requires an exact destination,
+  requested scope, selection, gesture inputs, owner-scoped
+  `RequestEvidenceRefV1` attachments, reference-use declarations, protected
+  entities, explicit constraints, autonomy/latency/diversity/explanation
+  policy, budget, and client capabilities.
+- No current product adapter supplies those facts to
+  `DesignRunProductRuntimeV2.bindDocument`. Turning an evidence ID back into an
+  owner-scoped evidence reference, or inventing policy/destination values,
+  would fabricate request authority. The authenticated gateway, registry, and
+  UI can remain independently implemented, but a real production `start`
+  binding remains stopped rather than being replaced by a no-op runtime.
+- Evidence: `packages/client/product/src/features/design-agent/ui/types.ts`,
+  `DesignRunWorkspaceProvider.tsx`, `runRequest.ts`, and
+  `packages/server/api-contracts/src/frontier-run/v2/request.ts`.
+
+## FC-45-20: checkpoint projection lacks resource and expectation authority
+
+- `CheckpointArtifactPreparerV2` requires independently supplied
+  `placementHash` and `rendererCapabilityId`, yet neither the replayable
+  checkpoint event nor `RunSnapshotV1.activeCheckpoint` publishes those
+  expectation values.
+- `CheckpointArtifactV1.resources` carries metadata only
+  (`resourceId`, content hash, media type, and byte length). The v2 gateway can
+  read a checkpoint artifact but exposes no resource-byte read/grant route, so
+  a production `CheckpointResourcePreparerV2` cannot fetch and hash the bytes
+  it is required to lease and verify.
+- Re-deriving the expected placement from the same untrusted artifact being
+  checked would make the comparison self-attesting. Returning resource metadata
+  without acquiring bytes would falsely claim dependency/resource verification.
+  Therefore a non-null production projection runtime cannot be composed from
+  the frozen client/server seams without inventing authority.
+- Evidence: `packages/client/product/src/features/design-agent/checkpointArtifact.ts`,
+  `checkpointProjection.ts`, `designRunGateway.ts`, and
+  `packages/server/api-contracts/src/frontier-run/v2/snapshots.ts`.
+
+## FC-45-21: browser auth omits sign-in discovery and refresh timing
+
+- `/auth/session` returns only the principal and session-bound CSRF proof. It
+  exposes neither a configured OIDC provider/start URL nor access-token expiry.
+  Client configuration likewise has no provider identity.
+- The browser can render a fail-closed sign-in surface and accept an exact
+  host-supplied start URL, but it cannot choose a provider name safely. It can
+  refresh while a live in-memory CSRF proof exists, but cannot schedule refresh
+  without expiry and cannot bootstrap refresh after reload/401 because the
+  refresh endpoint itself requires that proof.
+- Hard-coding a provider or a refresh interval would create deployment policy
+  and authorization behavior outside the frozen server configuration. An
+  approved discovery/config seam plus expiry/refresh bootstrap rule is required
+  for the dependent production sign-in and automatic-refresh claims.
+- Evidence: `.private/crystal-server/apps/server/src/features/auth/adapters/inbound/auth-browser.http.ts`,
+  `packages/client/product/src/features/auth/authSession.ts`, and
+  `packages/client/product/src/env.ts`.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
