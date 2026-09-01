@@ -265,6 +265,26 @@ result-projection claim is stopped.
   `frontier-run/v2/domain/terminal-authority.ts`,
   `frontier-run/v2/frontier-run-v2.module.ts`, and Plan 44 D8.
 
+## FC-44-16: v2 run authority omits the tenant required by artifact durability
+
+- The frozen v2 `ActorRefV1` carries exactly `actorId`, `principalId`, and
+  `workspaceId`; `RunRequestV1` and `PersistRunStartInputV1` add no tenant
+  identity.
+- The approved durable artifact boundary requires exact
+  `(tenantId, workspaceId, ownerId, runId)` scope, and the production
+  `design_agent_artifacts.tenant_id` column is non-null. The S3 object key and
+  read authorization also bind that tenant identity.
+- `tenantId` cannot be derived safely from a principal or workspace identifier.
+  Reusing either value would silently collapse two distinct authority axes and
+  would make cross-tenant isolation depend on an undocumented convention.
+- Evidence: `frontier-run/v2/identity.ts#ActorRefSchema`,
+  `frontier-run/v2/application/durable-design-run-lifecycle.ts#PersistRunStartInputV1`,
+  `platform/object-storage/s3-object-store.ts#ArtifactOwnerScope`, and
+  `platform/persistence/migrations/001_design_agent.sql#design_agent_artifacts`.
+  The production artifact-store registration is stopped at this tenant
+  resolver seam; content hashing, S3 quarantine/promotion, PostgreSQL metadata,
+  and owner/run-scoped reads remain independently implementable.
+
 ## Required authority
 
 Resolve through an approved contract correction or an existing frozen mapping
