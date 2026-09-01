@@ -295,6 +295,60 @@ describe('duplicateNodes (surface)', () => {
     // No undo entry for a rejected op (no mutation happened).
     expect(doc.undo.undoStackLength).toBe(baseline);
   });
+
+  it('returns duplicate-failed without graph or selection mutation when the source is invalidated between prepare and materialize', async () => {
+    // The test above ('a', 'missing') only pins the PREPARE-time half of the
+    // all-or-nothing contract — prepareDuplicateForest itself rejects it
+    // before runWorkspaceAction is ever called, so materialize's own
+    // in-atomic preflight is never reached. This test drives THAT branch: a
+    // source that is still present when prepare succeeds, then disappears
+    // before materialize (queued inside the SAME 'Duplicate' action) runs.
+    //
+    // The race is real, not simulated: `duplicateNodes` calls
+    // `prepareDuplicateForest` synchronously, then hands off to
+    // `runWorkspaceAction`, whose actual atomic body (the one that calls
+    // `materialize`) is queued through `ActionQueue.enqueue` — which always
+    // defers execution via `Promise#then` (see
+    // packages/workspace/src/atomic/ActionQueue.ts), never running its
+    // callback synchronously even on an idle queue. So calling
+    // `duplicateNodes(...)` WITHOUT awaiting it runs prepare (capturing 'a'
+    // as present) all the way through registering the queued action, then
+    // returns control to this test before that action's body has had a
+    // chance to run. Removing 'a' on the very next line — still perfectly
+    // synchronous, no microtask has fired yet — lands strictly between
+    // prepare and materialize. This is the honest way to reach the
+    // in-atomic path from the product surface; it does not stub
+    // `materialize` or reach into forest internals.
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => graph.addNode({ ...createTestNode('rect'), id: 'a' }));
+    useSelectionStore.getState().setSelection(nodeSceneTargets(['a']));
+
+    const resultPromise = duplicateNodes({ nodeIds: ['a'] });
+    graph.removeNode('a');
+
+    // Captured AFTER the removal above (itself a tracked write with its own
+    // stack item) so the assertion below isolates what the DUPLICATE command
+    // contributes, not our own setup.
+    const baseline = doc.undo.undoStackLength;
+    const nodesBefore = graph.getAllNodes().size;
+
+    const res = await resultPromise;
+
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe('duplicate-failed');
+    // No partial copy — the graph is exactly as it was (minus the removal
+    // this test itself performed above).
+    expect(graph.getAllNodes().size).toBe(nodesBefore);
+    // Selection untouched by the rejected command (still names the
+    // now-removed 'a' — the duplicate command never wrote a new selection).
+    expect([
+      ...sceneSelectionNodeIds(useSelectionStore.getState().selection),
+    ]).toEqual(['a']);
+    // No NEW undo entry from the duplicate command: materialize's preflight
+    // fails before any graph write, so the opened 'Duplicate' action commits
+    // zero Yjs writes and Y.UndoManager pushes nothing for it.
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
 });
 
 // ─── unwrapContainer — promote children + remove container + ONE undo ─────────
