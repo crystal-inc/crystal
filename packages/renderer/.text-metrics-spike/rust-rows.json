@@ -1,0 +1,1328 @@
+{
+  "authority": "render-core render::text::layout_text (Rust / Skia SkParagraph)",
+  "cachedNodeReadbackProbe": {
+    "afterFirstRender": [
+      68.98999786376953,
+      121.0
+    ],
+    "afterTextEditAfterRender": [
+      365.3299865722656,
+      121.0
+    ],
+    "afterTextEditBeforeRender": [
+      68.98999786376953,
+      121.0
+    ],
+    "available": true,
+    "call": "RenderState::text_extents(node_id)",
+    "currentPayloadAccepted": false,
+    "onPayloadArrivalBeforeRender": [
+      0.0,
+      0.0
+    ],
+    "sameFrame": false
+  },
+  "callShape": "layout_text(&FontStore, &TextData, box_w, box_h, revision, stroke) -> CachedText",
+  "contextualShaping": {
+    "AV": {
+      "separate": 137.97999572753906,
+      "shaped": 131.14999389648438
+    },
+    "To": {
+      "separate": 124.51000213623047,
+      "shaped": 116.69999694824219
+    },
+    "fi": {
+      "separate": 61.22999572753906,
+      "shaped": 61.22999954223633
+    }
+  },
+  "fontsAbsent": [
+    "Noto Serif",
+    "Roboto Mono",
+    "any Arabic face",
+    "any emoji face"
+  ],
+  "fontsAvailable": [
+    {
+      "family": "Inter Regular",
+      "source": "packages/render-core/src/text/text_fonts/Inter-Regular.ttf (crate-bundled)"
+    },
+    {
+      "family": "Inter Italic",
+      "source": "the SAME roman file; Skia synthesizes an oblique — not Figma's true italic face"
+    },
+    {
+      "family": "Lobster Regular",
+      "source": "e2e/fixtures/fonts/lobster-latin-400-normal.ttf"
+    }
+  ],
+  "generatedBy": "packages/render-core/tests/text_metrics_spike.rs",
+  "inkScan": {
+    "darkPixelThreshold": 240,
+    "method": "raster the laid-out payload and read the dark-pixel bounding box",
+    "toleranceNote": "anti-aliasing makes any threshold worth about one screen pixel"
+  },
+  "requiresPreviousFrame": false,
+  "requiresRenderState": false,
+  "rows": [
+    {
+      "case": "shaping/A",
+      "delta": {
+        "height": null,
+        "width": 0.9899978637695312
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 68.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 65.0,
+          "x": 2.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 2.0,
+          "right": 1.9899978637695312,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 68.98999786376953
+      },
+      "status": "measured",
+      "text": "A"
+    },
+    {
+      "case": "shaping/V",
+      "delta": {
+        "height": null,
+        "width": 0.9899978637695312
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 68.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 65.0,
+          "x": 2.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 2.0,
+          "right": 1.9899978637695312,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 68.98999786376953
+      },
+      "status": "measured",
+      "text": "V"
+    },
+    {
+      "case": "shaping/AV",
+      "delta": {
+        "height": null,
+        "width": 2.149993896484375
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 129.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "kerned pair",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 127.0,
+          "x": 2.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 2.0,
+          "right": 2.149993896484375,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 131.14999389648438
+      },
+      "status": "measured",
+      "text": "AV"
+    },
+    {
+      "case": "shaping/T",
+      "delta": {
+        "height": null,
+        "width": -0.4499969482421875
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 65.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 56.0,
+          "x": 4.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 4.0,
+          "right": 4.5500030517578125,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 64.55000305175781
+      },
+      "status": "measured",
+      "text": "T"
+    },
+    {
+      "case": "shaping/o",
+      "delta": {
+        "height": null,
+        "width": -0.04000091552734375
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 60.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 58.0,
+          "width": 52.0,
+          "x": 4.0,
+          "y": 41.0
+        },
+        "inkInsets": {
+          "bottom": 22.0,
+          "left": 4.0,
+          "right": 3.9599990844726562,
+          "top": 41.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 59.959999084472656
+      },
+      "status": "measured",
+      "text": "o"
+    },
+    {
+      "case": "shaping/To",
+      "delta": {
+        "height": null,
+        "width": 0.6999969482421875
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 116.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "kerned pair",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 76.0,
+          "width": 108.0,
+          "x": 4.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 22.0,
+          "left": 4.0,
+          "right": 4.6999969482421875,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 116.69999694824219
+      },
+      "status": "measured",
+      "text": "To"
+    },
+    {
+      "case": "shaping/f",
+      "delta": {
+        "height": null,
+        "width": 0.009998321533203125
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 37.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 77.0,
+          "width": 36.0,
+          "x": 0.0,
+          "y": 20.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 0.0,
+          "right": 1.0099983215332031,
+          "top": 20.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 37.0099983215332
+      },
+      "status": "measured",
+      "text": "f"
+    },
+    {
+      "case": "shaping/i",
+      "delta": {
+        "height": null,
+        "width": 0.2199993133544922
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 24.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 76.0,
+          "width": 14.0,
+          "x": 5.0,
+          "y": 21.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 5.0,
+          "right": 5.219999313354492,
+          "top": 21.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 24.219999313354492
+      },
+      "status": "measured",
+      "text": "i"
+    },
+    {
+      "case": "shaping/fi",
+      "delta": {
+        "height": null,
+        "width": 1.2299995422363281
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 60.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "shaping",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "ligature",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 77.0,
+          "width": 56.0,
+          "x": 0.0,
+          "y": 20.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 0.0,
+          "right": 5.229999542236328,
+          "top": 20.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 61.22999954223633
+      },
+      "status": "measured",
+      "text": "fi"
+    },
+    {
+      "case": "normalization/e-acute-precomposed",
+      "delta": {
+        "height": null,
+        "width": -0.7000007629394531
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 59.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "letterSpacing",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "U+00E9",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 79.0,
+          "width": 50.0,
+          "x": 4.0,
+          "y": 20.0
+        },
+        "inkInsets": {
+          "bottom": 22.0,
+          "left": 4.0,
+          "right": 4.299999237060547,
+          "top": 20.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 58.29999923706055
+      },
+      "status": "measured",
+      "text": "é"
+    },
+    {
+      "case": "normalization/e-acute-decomposed",
+      "delta": {
+        "height": null,
+        "width": -0.7000007629394531
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 59.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "letterSpacing",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "e + U+0301, one grapheme cluster",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 79.0,
+          "width": 50.0,
+          "x": 4.0,
+          "y": 20.0
+        },
+        "inkInsets": {
+          "bottom": 22.0,
+          "left": 4.0,
+          "right": 4.299999237060547,
+          "top": 20.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 58.29999923706055
+      },
+      "status": "measured",
+      "text": "é"
+    },
+    {
+      "case": "whitespace/A",
+      "delta": {
+        "height": 0.0,
+        "width": 0.9899978637695312
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 68.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "whitespaceAndLines",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 65.0,
+          "x": 2.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 2.0,
+          "right": 1.9899978637695312,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 68.98999786376953
+      },
+      "status": "measured",
+      "text": "A"
+    },
+    {
+      "case": "whitespace/A-trailing",
+      "delta": {
+        "height": 0.0,
+        "width": 1.1200027465820312
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 96.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "whitespaceAndLines",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 65.0,
+          "x": 2.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 2.0,
+          "right": 30.12000274658203,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 97.12000274658203
+      },
+      "status": "measured",
+      "text": "A "
+    },
+    {
+      "case": "whitespace/leading-A",
+      "delta": {
+        "height": 0.0,
+        "width": 1.1200027465820312
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 96.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "whitespaceAndLines",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 65.0,
+          "x": 30.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 30.0,
+          "right": 2.1200027465820312,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 97.12000274658203
+      },
+      "status": "measured",
+      "text": " A"
+    },
+    {
+      "case": "whitespace/leading-A-trailing",
+      "delta": {
+        "height": 0.0,
+        "width": 1.2399978637695312
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 124.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "whitespaceAndLines",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 65.0,
+          "x": 30.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 30.0,
+          "right": 30.23999786376953,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 125.23999786376953
+      },
+      "status": "measured",
+      "text": " A "
+    },
+    {
+      "case": "whitespace/A-two-trailing",
+      "delta": {
+        "height": 0.0,
+        "width": 1.2399978637695312
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 124.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "whitespaceAndLines",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 65.0,
+          "x": 2.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 2.0,
+          "right": 58.23999786376953,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 125.23999786376953
+      },
+      "status": "measured",
+      "text": "A  "
+    },
+    {
+      "case": "whitespace/A-newline-VV",
+      "delta": {
+        "height": 0.0,
+        "width": 3.4499969482421875
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 242.0,
+        "width": 136.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "whitespaceAndLines",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "widest explicit line, two line boxes",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 195.0,
+          "width": 136.0,
+          "x": 2.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 2.0,
+          "right": 1.4499969482421875,
+          "top": 23.0
+        },
+        "logicalHeight": 242.0,
+        "logicalWidth": 139.4499969482422
+      },
+      "status": "measured",
+      "text": "A\nVV"
+    },
+    {
+      "case": "font/inter-reference",
+      "delta": {
+        "height": 0.0,
+        "width": 6.65997314453125
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 591.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "fontCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 115.0,
+          "width": 591.0,
+          "x": 2.0,
+          "y": 3.0
+        },
+        "inkInsets": {
+          "bottom": 3.0,
+          "left": 2.0,
+          "right": 4.65997314453125,
+          "top": 3.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 597.6599731445312
+      },
+      "status": "measured",
+      "text": "AV To fj Żółć"
+    },
+    {
+      "case": "font/lobster-reference",
+      "delta": {
+        "height": 0.0,
+        "width": 80.0
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 125.0,
+        "width": 503.0
+      },
+      "font": "Lobster Regular",
+      "fontSizePx": 100.0,
+      "group": "fontCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "negative right ink inset in Figma (-4)",
+      "rust": {
+        "firstBaselineFromTop": 100.0,
+        "firstLineBlockSize": 125.0,
+        "inkBounds": {
+          "height": 126.0,
+          "width": 586.0,
+          "x": 0.0,
+          "y": -1.0
+        },
+        "inkInsets": {
+          "bottom": 0.0,
+          "left": 0.0,
+          "right": -3.0,
+          "top": -1.0
+        },
+        "logicalHeight": 125.0,
+        "logicalWidth": 583.0
+      },
+      "status": "measured",
+      "text": "AV To fj Żółć"
+    },
+    {
+      "case": "font/inter-italic-reference",
+      "delta": {
+        "height": 0.0,
+        "width": 6.65997314453125
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 591.0
+      },
+      "font": "Inter Italic (synthesized oblique)",
+      "fontSizePx": 100.0,
+      "group": "fontCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "render-core bundles no true italic; Skia synthesizes oblique from the roman face",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 115.0,
+          "width": 601.0,
+          "x": 2.0,
+          "y": 3.0
+        },
+        "inkInsets": {
+          "bottom": 3.0,
+          "left": 2.0,
+          "right": -5.34002685546875,
+          "top": 3.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 597.6599731445312
+      },
+      "status": "measured",
+      "text": "AV To fj Żółć"
+    },
+    {
+      "case": "glyph/x",
+      "delta": {
+        "height": 0.0,
+        "width": -0.4099998474121094
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 55.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "glyphCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 56.0,
+          "width": 49.0,
+          "x": 3.0,
+          "y": 41.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 3.0,
+          "right": 2.5900001525878906,
+          "top": 41.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 54.59000015258789
+      },
+      "status": "measured",
+      "text": "x"
+    },
+    {
+      "case": "glyph/H",
+      "delta": {
+        "height": 0.0,
+        "width": -0.6800003051757812
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 75.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "glyphCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 74.0,
+          "width": 58.0,
+          "x": 8.0,
+          "y": 23.0
+        },
+        "inkInsets": {
+          "bottom": 24.0,
+          "left": 8.0,
+          "right": 8.319999694824219,
+          "top": 23.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 74.31999969482422
+      },
+      "status": "measured",
+      "text": "H"
+    },
+    {
+      "case": "glyph/Aring-g",
+      "delta": {
+        "height": 0.0,
+        "width": 1.32000732421875
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 129.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "glyphCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 123.0,
+          "width": 121.0,
+          "x": 2.0,
+          "y": -4.0
+        },
+        "inkInsets": {
+          "bottom": 2.0,
+          "left": 2.0,
+          "right": 7.32000732421875,
+          "top": -4.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 130.32000732421875
+      },
+      "status": "measured",
+      "text": "Åg"
+    },
+    {
+      "case": "lineHeight/Aring-g-150px",
+      "delta": {
+        "height": 0.0,
+        "width": 1.32000732421875
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 150.0,
+        "width": 129.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "lineHeightCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "150px",
+      "note": "explicit 150px line height, half-leading above and below",
+      "rust": {
+        "firstBaselineFromTop": 111.376953125,
+        "firstLineBlockSize": 150.0,
+        "inkBounds": {
+          "height": 123.0,
+          "width": 121.0,
+          "x": 2.0,
+          "y": 10.0
+        },
+        "inkInsets": {
+          "bottom": 17.0,
+          "left": 2.0,
+          "right": 7.32000732421875,
+          "top": 10.0
+        },
+        "logicalHeight": 150.0,
+        "logicalWidth": 130.32000732421875
+      },
+      "status": "measured",
+      "text": "Åg"
+    },
+    {
+      "case": "lineHeight/Aring-g-50px-overflow",
+      "delta": {
+        "height": null,
+        "width": null
+      },
+      "figma": {
+        "assertedAgainstFigma": false,
+        "height": null,
+        "width": null
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "inkOverflow",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "50px",
+      "note": "IN-REPO substitute for Figma's Arabic bottom-overflow row (no Arabic font exists here): a 100px glyph band inside a 50px logical line box must overflow above AND below without the logical box growing",
+      "rust": {
+        "firstBaselineFromTop": 61.376953125,
+        "firstLineBlockSize": 50.0,
+        "inkBounds": {
+          "height": 123.0,
+          "width": 121.0,
+          "x": 2.0,
+          "y": -40.0
+        },
+        "inkInsets": {
+          "bottom": -33.0,
+          "left": 2.0,
+          "right": 7.32000732421875,
+          "top": -40.0
+        },
+        "logicalHeight": 50.0,
+        "logicalWidth": 130.32000732421875
+      },
+      "status": "measured",
+      "text": "Åg"
+    },
+    {
+      "case": "letterSpacing/reference-plus20",
+      "delta": {
+        "height": 0.0,
+        "width": 26.65997314453125
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 831.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "letterSpacingCases",
+      "letterSpacingPercent": 20.0,
+      "lineHeight": "auto",
+      "note": "Figma: +240 over 591 = 12 internal boundaries of 13 clusters",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 115.0,
+          "width": 831.0,
+          "x": 12.0,
+          "y": 3.0
+        },
+        "inkInsets": {
+          "bottom": 3.0,
+          "left": 12.0,
+          "right": 14.65997314453125,
+          "top": 3.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 857.6599731445312
+      },
+      "status": "measured",
+      "text": "AV To fj Żółć"
+    },
+    {
+      "case": "letterSpacing/reference-minus10",
+      "delta": {
+        "height": 0.0,
+        "width": -3.339996337890625
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": 121.0,
+        "width": 471.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "letterSpacingCases",
+      "letterSpacingPercent": -10.0,
+      "lineHeight": "auto",
+      "note": "Figma: -120 under 591 = 12 internal boundaries",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 115.0,
+          "width": 471.0,
+          "x": -3.0,
+          "y": 3.0
+        },
+        "inkInsets": {
+          "bottom": 3.0,
+          "left": -3.0,
+          "right": -0.339996337890625,
+          "top": 3.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 467.6600036621094
+      },
+      "status": "measured",
+      "text": "AV To fj Żółć"
+    },
+    {
+      "case": "letterSpacing/e-acute-precomposed-plus20",
+      "delta": {
+        "height": null,
+        "width": 19.300003051757812
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 59.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "letterSpacingCases",
+      "letterSpacingPercent": 20.0,
+      "lineHeight": "auto",
+      "note": "one cluster, zero internal boundaries — no trailing spacing",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 79.0,
+          "width": 50.0,
+          "x": 14.0,
+          "y": 20.0
+        },
+        "inkInsets": {
+          "bottom": 22.0,
+          "left": 14.0,
+          "right": 14.300003051757812,
+          "top": 20.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 78.30000305175781
+      },
+      "status": "measured",
+      "text": "é"
+    },
+    {
+      "case": "letterSpacing/e-acute-decomposed-plus20",
+      "delta": {
+        "height": null,
+        "width": 19.300003051757812
+      },
+      "figma": {
+        "assertedAgainstFigma": true,
+        "height": null,
+        "width": 59.0
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "letterSpacingCases",
+      "letterSpacingPercent": 20.0,
+      "lineHeight": "auto",
+      "note": "one cluster, zero internal boundaries — no trailing spacing",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 79.0,
+          "width": 50.0,
+          "x": 14.0,
+          "y": 20.0
+        },
+        "inkInsets": {
+          "bottom": 22.0,
+          "left": 14.0,
+          "right": 14.300003051757812,
+          "top": 20.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 78.30000305175781
+      },
+      "status": "measured",
+      "text": "é"
+    },
+    {
+      "case": "robustness/arabic",
+      "delta": {
+        "height": null,
+        "width": null
+      },
+      "figma": {
+        "assertedAgainstFigma": false,
+        "height": null,
+        "width": null
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "glyphCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "RECORDED ONLY: no Arabic font in this repo; lays out as .notdef against Inter. Figma (with its own fallback) reported 187x121 with ink ~15px below the box.",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 113.0,
+          "width": 232.0,
+          "x": 15.0,
+          "y": 5.0
+        },
+        "inkInsets": {
+          "bottom": 3.0,
+          "left": 15.0,
+          "right": 15.5,
+          "top": 5.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 262.5
+      },
+      "status": "measured",
+      "text": "سلام"
+    },
+    {
+      "case": "robustness/emoji",
+      "delta": {
+        "height": null,
+        "width": null
+      },
+      "figma": {
+        "assertedAgainstFigma": false,
+        "height": null,
+        "width": null
+      },
+      "font": "Inter Regular",
+      "fontSizePx": 100.0,
+      "group": "glyphCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "RECORDED ONLY: no emoji font in this repo. Figma reported 168x121.",
+      "rust": {
+        "firstBaselineFromTop": 96.87890625,
+        "firstLineBlockSize": 121.0,
+        "inkBounds": {
+          "height": 113.0,
+          "width": 117.0,
+          "x": 2.0,
+          "y": 5.0
+        },
+        "inkInsets": {
+          "bottom": 3.0,
+          "left": 2.0,
+          "right": 15.6199951171875,
+          "top": 5.0
+        },
+        "logicalHeight": 121.0,
+        "logicalWidth": 134.6199951171875
+      },
+      "status": "measured",
+      "text": "A🙂"
+    },
+    {
+      "case": "font/noto-serif-reference",
+      "delta": null,
+      "figma": {
+        "assertedAgainstFigma": false,
+        "height": 136.0,
+        "width": 588.0
+      },
+      "font": "Noto Serif Regular",
+      "fontSizePx": 100.0,
+      "group": "fontCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "no font binary for this family exists in this repository and none was added; the Figma reading is carried through so the gap stays visible",
+      "rust": null,
+      "status": "no-binary-in-repo",
+      "text": "AV To fj Żółć"
+    },
+    {
+      "case": "font/roboto-mono-reference",
+      "delta": null,
+      "figma": {
+        "assertedAgainstFigma": false,
+        "height": 132.0,
+        "width": 781.0
+      },
+      "font": "Roboto Mono Regular",
+      "fontSizePx": 100.0,
+      "group": "fontCases",
+      "letterSpacingPercent": 0.0,
+      "lineHeight": "auto",
+      "note": "no font binary for this family exists in this repository and none was added; the Figma reading is carried through so the gap stays visible",
+      "rust": null,
+      "status": "no-binary-in-repo",
+      "text": "AV To fj Żółć"
+    }
+  ],
+  "sameCallIdentity": [
+    {
+      "case": "created",
+      "logicalHeight": 121.0,
+      "logicalWidth": 68.98999786376953,
+      "metricsRevision": 1,
+      "requestRevision": 1
+    },
+    {
+      "case": "text-edit",
+      "logicalHeight": 121.0,
+      "logicalWidth": 365.3299865722656,
+      "metricsRevision": 2,
+      "requestRevision": 2
+    },
+    {
+      "case": "font-swap",
+      "logicalHeight": 125.0,
+      "logicalWidth": 316.5,
+      "metricsRevision": 3,
+      "requestRevision": 3
+    },
+    {
+      "case": "letter-spacing",
+      "logicalHeight": 125.0,
+      "logicalWidth": 474.3999938964844,
+      "metricsRevision": 4,
+      "requestRevision": 4
+    },
+    {
+      "case": "undo",
+      "logicalHeight": 125.0,
+      "logicalWidth": 316.5,
+      "metricsRevision": 5,
+      "requestRevision": 5
+    },
+    {
+      "case": "redo",
+      "logicalHeight": 125.0,
+      "logicalWidth": 474.3999938964844,
+      "metricsRevision": 6,
+      "requestRevision": 6
+    }
+  ]
+}
