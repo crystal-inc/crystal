@@ -1060,13 +1060,20 @@ function renderTypeScriptLiteralChunks(name, values) {
     )
     .join('\n\n');
   const rowType = `${name === 'ALGORITHM_CATALOG_NODE' ? 'AlgorithmCatalogNodeV1' : 'AlgorithmCatalogEdgeV1'}`;
+  const tupleType =
+    name === 'ALGORITHM_CATALOG_NODE'
+      ? 'AlgorithmCatalogNodesV1'
+      : 'AlgorithmCatalogEdgesV1';
   const union = chunks
     .map((_, index) => `(typeof ${name}_CHUNK_${index})[number]`)
     .join(' |\n  ');
-  const assembly = `const ${name}S: readonly ${rowType}[] = freezeCatalogValue([\n${chunks
+  const tuple = chunks
+    .map((_, index) => `  ...typeof ${name}_CHUNK_${index},`)
+    .join('\n');
+  const assembly = `type ${tupleType} = readonly [\n${tuple}\n]\n\nconst ${name}S: ${tupleType} = freezeCatalogValue([\n${chunks
     .map((_, index) => `  ...${name}_CHUNK_${index},`)
     .join('\n')}\n])`;
-  return `${declarations}\n\ntype ${rowType} =\n  ${union}\n\n${assembly}`;
+  return `${declarations}\n\nexport type ${rowType} =\n  ${union}\n\n${assembly}`;
 }
 
 function renderChunkedFrozenCatalog(catalog) {
@@ -1074,18 +1081,25 @@ function renderChunkedFrozenCatalog(catalog) {
     renderTypeScriptLiteralChunks('ALGORITHM_CATALOG_NODE', catalog.nodes),
     renderTypeScriptLiteralChunks('ALGORITHM_CATALOG_EDGE', catalog.edges),
   ].join('\n\n');
+  const nonGraphEntries = Object.entries(catalog)
+    .filter(([key]) => key !== 'nodes' && key !== 'edges')
+    .map(
+      ([key, value]) =>
+        `    [${quoteTypeScriptString(key)}]: ${renderTypeScriptValue(value, 1)},`,
+    )
+    .join('\n');
   const rootEntries = Object.entries(catalog)
-    .map(([key, value]) => {
+    .map(([key]) => {
       const renderedValue =
         key === 'nodes'
           ? 'ALGORITHM_CATALOG_NODES'
           : key === 'edges'
             ? 'ALGORITHM_CATALOG_EDGES'
-            : renderTypeScriptValue(value, 1);
+            : `ALGORITHM_CATALOG_NON_GRAPH[${quoteTypeScriptString(key)}]`;
       return `    [${quoteTypeScriptString(key)}]: ${renderedValue},`;
     })
     .join('\n');
-  return `${chunks}\n\nexport const ALGORITHM_V0_2_CATALOG = freezeCatalogValue(\n  {\n${rootEntries}\n  } as const,\n)`;
+  return `${chunks}\n\nconst ALGORITHM_CATALOG_NON_GRAPH = freezeCatalogValue(\n  {\n${nonGraphEntries}\n  } as const,\n)\n\ntype AlgorithmCatalogV1 = Readonly<\n  typeof ALGORITHM_CATALOG_NON_GRAPH & {\n    readonly nodes: AlgorithmCatalogNodesV1\n    readonly edges: AlgorithmCatalogEdgesV1\n  }\n>\n\nexport const ALGORITHM_V0_2_CATALOG: AlgorithmCatalogV1 = freezeCatalogValue(\n  {\n${rootEntries}\n  } as const,\n)`;
 }
 
 export function renderTypeScriptCatalog(catalog) {

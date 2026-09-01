@@ -971,13 +971,11 @@ test('renders the frozen catalog through exact bounded literal chunks', () => {
   assert.match(source, /const ALGORITHM_CATALOG_EDGE_CHUNK_0 =/);
   assert.match(source, /type AlgorithmCatalogNodeV1 =/);
   assert.match(source, /type AlgorithmCatalogEdgeV1 =/);
-  assert.match(
-    source,
-    /readonly AlgorithmCatalogNodeV1\[\]/,
-  );
-  assert.match(
-    source,
-    /readonly AlgorithmCatalogEdgeV1\[\]/,
-  );
+  assert.match(source, /type AlgorithmCatalogNodesV1 = readonly \[/);
+  assert.match(source, /type AlgorithmCatalogEdgesV1 = readonly \[/);
+  assert.match(source, /const ALGORITHM_CATALOG_NODES: AlgorithmCatalogNodesV1/);
+  assert.match(source, /const ALGORITHM_CATALOG_EDGES: AlgorithmCatalogEdgesV1/);
+  assert.doesNotMatch(source, /readonly AlgorithmCatalogNodeV1\[\]/);
+  assert.doesNotMatch(source, /readonly AlgorithmCatalogEdgeV1\[\]/);
   assert.doesNotMatch(source, /@ts-ignore/);
 });
