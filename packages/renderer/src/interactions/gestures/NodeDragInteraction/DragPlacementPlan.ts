@@ -43,10 +43,15 @@ export interface DragPlacementPlan {
    * which of the two is true. The preview publishes these verbatim; the commit
    * subtracts the now-committed parent's offset.
    *
-   * ITERATION ORDER IS PART OF THE VALUE. Entries run primary → other carried
-   * roots → reflowed siblings, and the commit converts them in that order
-   * against the graph it is already writing into, so a carried parent is
-   * written before a carried child that measures against it.
+   * ITERATION ORDER IS PART OF THE VALUE, because the commit converts these
+   * against the graph it is already writing into: a node written earlier moves
+   * the parent offset a later one is measured with. Entries run primary → other
+   * carried roots → reflowed siblings, which is the order the pre-session code
+   * built its overrides in, and it is preserved for that reason alone. It is
+   * NOT a hierarchy order — the carried roots follow selection order, with no
+   * ancestor sort and no descendant filtering — so selecting a child before its
+   * parent and dragging both still converts the child against the parent's
+   * pre-write offset. That is pre-existing behaviour, faithfully kept.
    */
   readonly worldTargets: ReadonlyMap<string, Point>;
   /**

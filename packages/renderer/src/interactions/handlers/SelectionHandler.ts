@@ -28,6 +28,7 @@ import { PathEditInteraction } from '../gestures/PathEditInteraction';
 import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
+import { releasedAsClick } from '../gestures/NodeDragInteraction/CanvasNodeDragSession';
 import type { NodeDragOrigin } from '../gestures/NodeDragInteraction/NodeDragOrigin';
 import {
   MarqueeInteraction,
@@ -884,6 +885,11 @@ export class SelectionHandler extends BaseInputHandler {
     // travelled; this handler used to read a flag off it moments before its
     // terminal path erased the tracker that answered, which made the ordering
     // of two lines the whole difference between a click and a drag.
+    //
+    // It is NOT the same question as "did the gesture write anything". A nudge
+    // shorter than the drag threshold still moves the element and still commits
+    // a Move, and it is still a click as far as the selection is concerned —
+    // see `releasedAsClick`.
     if (interaction === this.nodeDrag) {
       return this.trackTerminalTask(
         this.settleNodeDragRelease(event, canvas, deferred, guardedEntry),
@@ -918,7 +924,7 @@ export class SelectionHandler extends BaseInputHandler {
     guardedEntry: SceneTarget | null,
   ): Promise<void> {
     const outcome = await this.nodeDrag.finish(event);
-    this.settleClick(outcome.kind === 'click', canvas, {
+    this.settleClick(releasedAsClick(outcome), canvas, {
       event,
       deferred,
       guardedEntry,

@@ -973,6 +973,7 @@ describe('CanvasNodeDragSession — Move', () => {
       kind: 'committed',
       operation: 'Move',
       rootIds: ['r1'],
+      travelled: true,
     });
     expect(s.rec.commits).toEqual([{ label: 'Move' }]);
     expect(s.localScene.isEmpty()).toBe(true);
@@ -998,6 +999,37 @@ describe('CanvasNodeDragSession — Move', () => {
     });
     expect(s.localScene.isEmpty()).toBe(true);
     expect(s.presence.current).toBeNull();
+  });
+
+  it('commits a sub-threshold nudge and still reports it as a click', async () => {
+    // THE TRANSLATION HAS NO DEAD ZONE. `MIN_DRAG_THRESHOLD` decides whether the
+    // gesture COUNTS as a drag; it does not hold the element still until it is
+    // crossed. So a pointer nudged half a world unit moves the element, commits
+    // a Move — and is still a click as far as the selection is concerned, which
+    // is the pair of facts `travelled` exists to keep apart.
+    //
+    // Half a world unit is a fractional screen pixel at 100% zoom and two whole
+    // ones at 400%, where this band is the width of an ordinary hand tremor.
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(50.5, 50.5));
+    const outcome = await session.finish({ cause: 'pointer-up' });
+
+    expect(outcome).toEqual({
+      kind: 'committed',
+      operation: 'Move',
+      rootIds: ['r1'],
+      travelled: false,
+    });
+    expect(s.rec.commits).toEqual([{ label: 'Move' }]);
+    // And the write is a WHOLE unit, not half of one: snapping rounds the
+    // nudged position onto the pixel grid, so the element the user meant to
+    // click has visibly moved.
+    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
+      x: 11,
+      y: 11,
+    });
   });
 
   it('is NOT a click once the pointer travelled, even back to where it began', async () => {
@@ -1077,6 +1109,7 @@ describe('CanvasNodeDragSession — Move', () => {
         kind: 'committed',
         operation: 'Move',
         rootIds: ['r1'],
+        travelled: true,
       });
       expect(s.graph.getNode('r1')!.parentId).toBe('f1');
       // target world (460,110) → local to f1 at (400,0) = (60,110).
@@ -1116,6 +1149,7 @@ describe('CanvasNodeDragSession — Move', () => {
       kind: 'committed',
       operation: 'Move',
       rootIds: ['r1'],
+      travelled: true,
     });
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
       x: 50,
@@ -1158,6 +1192,7 @@ describe('CanvasNodeDragSession — Move', () => {
       kind: 'committed',
       operation: 'Move',
       rootIds: ['r1'],
+      travelled: true,
     });
     expect(s.rec.commits).toEqual([{ label: 'Move' }]);
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
@@ -1193,6 +1228,7 @@ describe('CanvasNodeDragSession — Move', () => {
       kind: 'committed',
       operation: 'Move',
       rootIds: ['r1', 'r2'],
+      travelled: true,
     });
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
       x: 30,

@@ -171,6 +171,16 @@ export class NodeDragInteraction implements CanvasInteraction {
     await this.finish(e);
   }
 
+  /**
+   * Teardown. A gesture still holding the pointer is abandoned outright.
+   *
+   * A gesture whose TERMINAL is already in flight is left alone, and that is a
+   * deliberate change: `cancel` refuses a session that has taken its terminal,
+   * so disposal can no longer null the presence frame and drop the overlay
+   * claims out from under a commit that is still awaiting. The commit's own
+   * `finally` releases all of it a moment later, on the same path a normal
+   * release takes.
+   */
   destroy(): void {
     this.session?.cancel('destroy');
     this.session = null;
