@@ -7,6 +7,10 @@ import {
 } from './evidence';
 import { RunEventSchema } from './events';
 import {
+  ReadStartPolicyInputSchema,
+  RunStartPolicySchema,
+} from './request';
+import {
   AckReceiptSchema,
   AckRunEventsInputSchema,
   CheckpointArtifactSchema,
@@ -14,7 +18,9 @@ import {
   CommandRunInputSchema,
   LocateResumableRunInputSchema,
   ReadCheckpointInputSchema,
+  ReadRunArtifactInputSchema,
   ReadRunInputSchema,
+  RunArtifactBytesSchema,
   ResumableRunLocatorResultSchema,
   RunAcceptedSchema,
   RunSnapshotSchema,
@@ -42,6 +48,23 @@ const acknowledgeContract = oc
 const readCheckpointContract = oc
   .input(ReadCheckpointInputSchema)
   .output(CheckpointArtifactSchema);
+/**
+ * Publishes the deployment's budget and legal policy ranges, hash-bound so a
+ * request assembled against an older policy is rejected rather than accepted
+ * silently.
+ */
+const readStartPolicyContract = oc
+  .input(ReadStartPolicyInputSchema)
+  .output(RunStartPolicySchema);
+/**
+ * Owner-scoped artifact bytes for checkpoint resources and review bodies.
+ *
+ * Without it a projection could only claim to have verified resources it never
+ * fetched, and the review surface could only guess.
+ */
+const readRunArtifactContract = oc
+  .input(ReadRunArtifactInputSchema)
+  .output(RunArtifactBytesSchema);
 const eventsContract = oc
   .input(StreamRunEventsInputSchema)
   .output(eventIterator(RunEventSchema));
@@ -55,6 +78,8 @@ type FrontierRunContractV2 = {
   snapshot: typeof snapshotContract;
   acknowledge: typeof acknowledgeContract;
   readCheckpoint: typeof readCheckpointContract;
+  readRunArtifact: typeof readRunArtifactContract;
+  readStartPolicy: typeof readStartPolicyContract;
   events: typeof eventsContract;
 };
 
@@ -67,5 +92,7 @@ export const frontierRunContractV2: FrontierRunContractV2 = {
   snapshot: snapshotContract,
   acknowledge: acknowledgeContract,
   readCheckpoint: readCheckpointContract,
+  readRunArtifact: readRunArtifactContract,
+  readStartPolicy: readStartPolicyContract,
   events: eventsContract,
 };

@@ -24,6 +24,12 @@ export const PrepareEvidenceUploadInputSchema = z
     schemaVersion: z.literal(1),
     requestId: IdSchema,
     workspaceId: IdSchema,
+    /**
+     * The document the upload is scoped to. Membership authority is keyed by
+     * document, so the server resolves tenant and workspace from this rather
+     * than trusting the claimed workspace alone.
+     */
+    documentId: IdSchema,
     claimedSha256: Sha256Schema,
     mediaType: z.string().min(1).max(255),
     byteLength: z.number().int().positive().safe(),
@@ -54,6 +60,7 @@ export const CompleteEvidenceUploadInputSchema = z
     grantId: IdSchema,
     requestId: IdSchema,
     workspaceId: IdSchema,
+    documentId: IdSchema,
   })
   .strict();
 
@@ -61,6 +68,7 @@ const EvidenceOwnerScopeSchema = z
   .object({
     requestId: IdSchema,
     workspaceId: IdSchema,
+    documentId: IdSchema,
   })
   .strict();
 

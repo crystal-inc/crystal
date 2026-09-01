@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { RunCommandKindSchema } from './commands';
+import { ReviewArtifactRefsSchema } from './review';
 import {
   IdSchema,
   RunEventFencesSchema,
@@ -33,7 +34,14 @@ export const RunStatusSchema = z.enum([
 
 export const RunStageSchema = RunStatusSchema;
 
-const RecoveryOptionSchema = z.enum([
+/**
+ * The closed set of recovery actions a user can actually take.
+ *
+ * Exported because every producer speaks it: a module-local recovery string
+ * cannot reach a terminal outcome, and an internal reconciliation step is not a
+ * user recovery option — it stays durable evidence on the result's diagnostics.
+ */
+export const RecoveryOptionSchema = z.enum([
   'RETRY_NEW_RUN',
   'RESUME_NEW_BRANCH',
   'PROVIDE_CONTEXT',
@@ -540,6 +548,19 @@ const RollbackPartialCompensationSchema = z
     kind: z.literal('PARTIAL_COMPENSATION'),
     compensationReceiptIds: z.array(IdSchema).min(1).max(10_000),
     residualEffectIds: z.array(IdSchema).min(1).max(10_000),
+    /** What the causal inverse actually reverted. */
+    revertedEffectIds: z.array(IdSchema).min(1).max(10_000),
+    /** Later human edits the inverse deliberately preserved. */
+    preservedHumanEditIds: z.array(IdSchema).max(10_000),
+    /** Overlaps the inverse could not classify and left to the user. */
+    unresolvedConflictIds: z.array(IdSchema).max(10_000),
+    /**
+     * A partial compensation is still a newly committed transaction, so it
+     * publishes the same canonical identity a full rollback does.
+     */
+    rollbackTransactionId: IdSchema,
+    canonicalDocumentVersion: VersionSchema,
+    canonicalDocumentHash: Sha256Schema,
   })
   .strict();
 
@@ -720,7 +741,23 @@ const RunTerminatedEventPayloadSchema = z
   })
   .strict();
 
+/**
+ * Server-authoritative command legality plus immutable review-artifact refs.
+ *
+ * The client renders only what this advertises; local binding availability can
+ * remove a command but never add one. A null ref renders as a named UNKNOWN and
+ * blocks approval rather than reading as a pass.
+ */
+const ReviewStatePublishedEventPayloadSchema = z
+  .object({
+    kind: z.literal('REVIEW_STATE_PUBLISHED'),
+    allowedCommands: z.array(RunCommandKindSchema).max(16),
+    reviewArtifacts: ReviewArtifactRefsSchema.nullable(),
+  })
+  .strict();
+
 export const ReplayableRunEventPayloadSchema = z.discriminatedUnion('kind', [
+  ReviewStatePublishedEventPayloadSchema,
   StatusChangedEventPayloadSchema,
   SemanticCheckpointReadyEventPayloadSchema,
   CandidateSetReadyEventPayloadSchema,
@@ -737,6 +774,7 @@ export const ReplayableRunEventPayloadSchema = z.discriminatedUnion('kind', [
 ]);
 
 const previewPayloadKinds = new Set([
+  'REVIEW_STATE_PUBLISHED',
   'SEMANTIC_CHECKPOINT_READY',
   'CANDIDATE_SET_READY',
   'SELECTION_REQUIRED',
