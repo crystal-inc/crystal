@@ -30,7 +30,17 @@ export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {
   addPreparedDuplicateNodes,
   duplicateNodes,
+  prepareDuplicateForest,
   prepareDuplicateNodes,
+  PreparedDuplicateForest,
+  type DuplicateForestApplyResult,
+  type DuplicateForestFailure,
+  type DuplicateForestMaterializeResult,
+  type DuplicateForestPlacement,
+  type DuplicateForestProjectionOptions,
+  type DuplicateForestRoot,
+  type DuplicateRootPlacement,
+  type PrepareDuplicateForestResult,
   type PreparedDuplicateNodes,
 } from './duplicateNodes';
 export {
