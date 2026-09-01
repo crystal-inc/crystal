@@ -354,12 +354,22 @@ test("a touch target resolves only shared specs whose capabilities it supports",
     "creation",
     "smoke",
     "tokens",
+    "design-agent",
     "renderer",
   ]);
 
   assert.deepEqual(
     Object.keys(wdioSuitesForTarget(ANDROID_TARGET, ANDROID_APPIUM_PROFILE)),
-    ["full", "editor", "components", "creation", "smoke", "tokens", "renderer"],
+    [
+      "full",
+      "editor",
+      "components",
+      "creation",
+      "smoke",
+      "tokens",
+      "design-agent",
+      "renderer",
+    ],
   );
 });
 
@@ -560,6 +570,7 @@ test("the existing web/macOS targets share the current product taxonomy", () => 
     "creation",
     "smoke",
     "tokens",
+    "design-agent",
     "renderer",
   ]);
   assert.deepEqual(Object.keys(macos), [
@@ -569,6 +580,7 @@ test("the existing web/macOS targets share the current product taxonomy", () => 
     "creation",
     "smoke",
     "tokens",
+    "design-agent",
     "renderer",
   ]);
 });

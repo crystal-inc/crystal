@@ -16,6 +16,7 @@ import {
   isSpecTargetEligible,
   primarySuitesForSpec,
   requirementsForSpec,
+  resolveSpecSelection,
   wdioSuitesForTarget,
 } from "../../config/suites.ts";
 import { E2E_SPECS_DIR, discoverSpecs } from "../../config/specCatalog.ts";
@@ -26,8 +27,10 @@ import {
   WEB_CHROMIUM_PROFILE,
 } from "../../harness/core/runtime/automationProfile.ts";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
+import { DESIGN_AGENT_FIXTURE_SCENARIOS } from "../../harness/design-agent/fixtureControl.ts";
 import {
   ALL_PRODUCT_SPECS,
+  DESIGN_AGENT_SPECS,
   FRAME_SPEC,
   NATIVE_GATES,
   TRANSFORM_SPECS,
@@ -38,7 +41,7 @@ function flattenEntries(entries: readonly (string | string[])[]): string[] {
 }
 
 test("the public taxonomy includes the editor domains and isolated renderer parity", () => {
-  assert.deepEqual(PRIMARY_SUITE_NAMES, ["editor", "renderer"]);
+  assert.deepEqual(PRIMARY_SUITE_NAMES, ["editor", "design-agent", "renderer"]);
   assert.deepEqual(COMPOSED_SUITE_NAMES, [
     "full",
     "components",
@@ -53,9 +56,10 @@ test("the public taxonomy includes the editor domains and isolated renderer pari
     "creation",
     "smoke",
     "tokens",
+    "design-agent",
     "renderer",
   ]);
-  assert.deepEqual(FULL_SUITE_MEMBERS, ["editor", "renderer"]);
+  assert.deepEqual(FULL_SUITE_MEMBERS, ["editor", "design-agent", "renderer"]);
   assert.deepEqual(PRIMARY_SUITES.editor, {
     dir: "specs/editor",
     cost: "cheap",
@@ -70,6 +74,14 @@ test("the public taxonomy includes the editor domains and isolated renderer pari
     expectedRed: false,
     execution: "isolated",
   });
+  assert.deepEqual(PRIMARY_SUITES["design-agent"], {
+    dir: "specs/design-agent",
+    platforms: ["web"],
+    requires: ["webPageExecution"],
+    cost: "expensive",
+    expectedRed: false,
+    execution: "isolated",
+  });
 });
 
 test("discovery equals the intentionally retained product specs", () => {
@@ -78,12 +90,45 @@ test("discovery equals the intentionally retained product specs", () => {
 
 test("every discovered spec belongs to exactly one real primary suite", () => {
   for (const spec of discoverSpecs()) {
-    assert.deepEqual(
-      primarySuitesForSpec(spec),
-      [spec.startsWith("specs/renderer/") ? "renderer" : "editor"],
-      spec,
-    );
+    const expected = spec.startsWith("specs/design-agent/")
+      ? "design-agent"
+      : spec.startsWith("specs/renderer/")
+        ? "renderer"
+        : "editor";
+    assert.deepEqual(primarySuitesForSpec(spec), [expected], spec);
   }
+});
+
+test("design-agent is a closed web-only suite with exactly the frozen U7 specs", () => {
+  assert.deepEqual(
+    resolveSpecSelection(
+      { kind: "suites", names: ["design-agent"] },
+      WEB_TARGET,
+    ),
+    DESIGN_AGENT_SPECS,
+  );
+  assert.throws(
+    () =>
+      resolveSpecSelection(
+        { kind: "suites", names: ["design-agent"] },
+        MACOS_TARGET,
+      ),
+    /design-agent.*no available specs.*macos-metal/i,
+  );
+});
+
+test("every frozen design-agent scenario is registered without skip or environment bypass", () => {
+  const source = DESIGN_AGENT_SPECS.map((spec) =>
+    readFileSync(resolve(E2E_SPECS_DIR, "..", spec), "utf8"),
+  ).join("\n");
+
+  for (const scenario of DESIGN_AGENT_FIXTURE_SCENARIOS) {
+    assert.match(source, new RegExp(`['"]${scenario}['"]`), scenario);
+  }
+  assert.doesNotMatch(
+    source,
+    /\b(?:describe|it)\.(?:only|skip)\b|\b(?:xdescribe|xit)\b|\bthis\.skip\b|process\.env/,
+  );
 });
 
 test("creation profile metadata and explicit native gates are registered", () => {
