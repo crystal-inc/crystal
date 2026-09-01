@@ -73,7 +73,28 @@ export interface TextLayoutMetrics {
  * render-core implementation; tests install a deterministic fixture at the
  * same seam. This is an in-process/local-substitutable dependency, not a new
  * public engine API — it is an internal adapter of Scene Geometry.
+ *
+ * **The fontId namespace is owned by the provider, and the interface says so.**
+ * A span inside {@link TextLayoutMetricsRequest.document} references its font
+ * by an opaque numeric `fontId` (the same wire shape the ordinary TEXT delta
+ * section uses) — resolving that id back to an actual font is meaningless
+ * without knowing which authority assigned it. Rather than leaving that
+ * unstated (a caller could easily build a request whose ids the provider
+ * receiving it never assigned), every provider MUST expose `internFont`, and
+ * a caller building a request for provider `P` MUST intern every span's font
+ * through `P.internFont` — never a private numbering of its own, and never a
+ * different provider's. `createTextLayoutMetricsRequest`'s `internFont`
+ * parameter exists specifically to be filled with `provider.internFont`.
  */
 export interface TextLayoutMetricsProvider {
+  /**
+   * Intern `(family, weight, italic)` to the numeric `fontId` this provider's
+   * `measureText` will resolve spans against. The numbering is private to
+   * this provider instance — it is NOT globally standardized (e.g. it need
+   * not match render-core's own registered font-id space) — so a request
+   * built with any other interning function is not this provider's to
+   * measure.
+   */
+  internFont(family: string, weight: number, italic: boolean): number;
   measureText(request: TextLayoutMetricsRequest): TextLayoutMetrics;
 }

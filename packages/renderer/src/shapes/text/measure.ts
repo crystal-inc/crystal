@@ -19,6 +19,18 @@ export const AUTO_LINE_HEIGHT_MULTIPLIER = 1.2;
 export const DEFAULT_FONT_SIZE = 16;
 
 /**
+ * Fraction of a line's block size, from its own top, at which this codebase
+ * currently PLACES the baseline absent real font ascent/descent metrics.
+ * `layout.ts` uses this for every laid-out line's `baseline` field; anything
+ * else that needs a baseline approximation (there is currently one other
+ * caller — the interim `createFontTableTextLayoutMetricsProvider`) imports
+ * this constant rather than restating the ratio, so there is exactly one
+ * place stating the policy for the cleanup contract in the
+ * text-auto-box-metrics spec to remove once real font metrics replace it.
+ */
+export const APPROXIMATE_BASELINE_RATIO = 0.8;
+
+/**
  * Resolve a `lineHeight` mark value to a pixel height.
  *
  * - `auto`     → `fontSize * AUTO_LINE_HEIGHT_MULTIPLIER` (1.2)

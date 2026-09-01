@@ -9,6 +9,7 @@ import {
   TEXT_SPAN_OFFSETS,
   TEXT_SPAN_RECORD_SIZE,
 } from '../render-core/generated/deltaLayoutV2';
+import { APPROXIMATE_BASELINE_RATIO, AUTO_LINE_HEIGHT_MULTIPLIER } from '../shapes/text/measure';
 import type { LineHeightValue } from '../shapes/text/types';
 import type {
   TextLayoutMetrics,
@@ -267,7 +268,7 @@ export function createFontTableMeasureContextFactory(
 // ---------------------------------------------------------------------------
 
 /** One paragraph's fields this interim measurement reads out of the wire document. */
-interface DecodedTextSpan {
+export interface DecodedTextSpan {
   readonly fontId: number;
   readonly text: string;
   readonly fontSize: number;
@@ -277,7 +278,7 @@ interface DecodedTextSpan {
   readonly lineHeightUnit: 'auto' | 'px' | 'percent';
 }
 
-interface DecodedTextParagraph {
+export interface DecodedTextParagraph {
   readonly paragraphSpacing: number;
   readonly spans: readonly DecodedTextSpan[];
 }
@@ -302,8 +303,14 @@ const LETTER_SPACING_UNIT_NAMES = reverseEnumNames(LETTER_SPACING_UNITS);
  * provider's OWN `internFont` table instead (see below), so they are not re-derived here. Mirrors
  * the encoder's own two-pass layout: paragraph/span headers are fixed-size and contiguous,
  * followed by ONE trailing UTF-8 blob the spans slice into in write order.
+ *
+ * Exported test-only (matches `preparedFaceCount` above): the two-pass header/blob-offset
+ * accumulation below only matters once a document has more than one paragraph or more than one
+ * span, and `measureText`'s derived width cannot distinguish "decoded correctly" from "decoded
+ * garbled text that happens to shape to a similar width" — so this is asserted directly against
+ * decoded span text in tests rather than only observed through downstream numbers.
  */
-function decodeFlatTextDocument(bytes: Uint8Array): readonly DecodedTextParagraph[] {
+export function decodeFlatTextDocument(bytes: Uint8Array): readonly DecodedTextParagraph[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const paragraphCount = view.getUint16(TEXT_CONTAINER_OFFSETS.paragraphCount, true);
   const decoder = new TextDecoder();
@@ -352,15 +359,6 @@ function decodeFlatTextDocument(bytes: Uint8Array): readonly DecodedTextParagrap
   return paragraphs;
 }
 
-/**
- * Matches `shapes/text/measure.ts`'s `AUTO_LINE_HEIGHT_MULTIPLIER` and `shapes/text/layout.ts`'s
- * fixed baseline ratio, restated locally rather than imported: this interim measurement path is
- * meant to be replaced wholesale by the canonical render-core measurement, so it does not take a
- * dependency on the module the spec's cleanup contract removes once that happens.
- */
-const INTERIM_AUTO_LINE_HEIGHT_RATIO = 1.2;
-const INTERIM_BASELINE_RATIO = 0.8;
-
 function resolveLineHeightPx(
   fontSize: number,
   value: number,
@@ -368,24 +366,13 @@ function resolveLineHeightPx(
 ): number {
   if (unit === 'px') return value;
   if (unit === 'percent') return (value / 100) * fontSize;
-  return fontSize * INTERIM_AUTO_LINE_HEIGHT_RATIO;
+  return fontSize * AUTO_LINE_HEIGHT_MULTIPLIER;
 }
 
 function resolveTaggedLineHeightPx(fontSize: number, value: LineHeightValue): number {
   if (value.unit === 'px') return value.value;
   if (value.unit === 'percent') return (value.value / 100) * fontSize;
-  return fontSize * INTERIM_AUTO_LINE_HEIGHT_RATIO;
-}
-
-/** A `TextLayoutMetricsProvider` that also interns the fonts its requests reference by id. */
-export interface FontTableTextLayoutMetricsProvider extends TextLayoutMetricsProvider {
-  /**
-   * Interns `(family, weight, italic)` to the `fontId` this provider will resolve back to a face.
-   * Pass this as `createTextLayoutMetricsRequest`'s `internFont` so a built request's `fontId`s
-   * are meaningful to THIS provider instance — the fontId numbering is not globally standardized,
-   * so a request must be built with the same provider that will measure it.
-   */
-  readonly internFont: (family: string, weight: number, italic: boolean) => number;
+  return fontSize * AUTO_LINE_HEIGHT_MULTIPLIER;
 }
 
 /**
@@ -394,23 +381,29 @@ export interface FontTableTextLayoutMetricsProvider extends TextLayoutMetricsPro
  * `textLayoutMetrics` field in one line, the same way {@link createFontTableMeasureContextFactory}
  * supplies `createMeasureContext`.
  *
- * This is an INTERIM measurement, not the canonical one described by the text-auto-box-metrics
- * spec: it shapes every span with real HarfBuzz advances against real registered font bytes (so
- * nothing here is fabricated), but it does not soft-wrap, does not derive `inkBounds` from real
- * rasterization (always `null` — a well-defined "no ink measured" rather than an invented box),
- * and derives a line's baseline from the same fixed ratio the existing TypeScript layout pipeline
- * uses absent real font metrics. It exists so the environment's required field is satisfiable with
- * real shaping today; the canonical render-core measurement is what production is expected to
- * replace it with.
+ * @internal
+ * TODO(CRY-165): delete once Task 3's synchronous render-core measurement is wired in as the
+ * canonical `TextLayoutMetricsProvider` (see the text-auto-box-metrics spec's "Required module
+ * design" / architecture gate). This is an INTERIM stand-in, not the canonical measurement — it
+ * exists only so `GeometryProjectionEnvironment.textLayoutMetrics` is satisfiable with real
+ * shaping (not a fabricated number) before that measurement exists. Concretely, it does NOT:
+ * - soft-wrap — every `autoResize` mode and `boxWidth` constraint is currently IGNORED, so all
+ *   four modes return the same unwrapped intrinsic size for the same document;
+ * - derive `inkBounds` from real rasterization — always `null` (a well-defined "no ink measured",
+ *   never an invented box; callers fall back to the logical box per the seam's contract);
+ * - resolve a line's baseline from real font ascent/descent — it reuses the same fixed
+ *   `APPROXIMATE_BASELINE_RATIO` the existing (also-interim) TypeScript layout pipeline uses.
+ * Do not add a third caller of this function without first checking whether Task 3/4 have already
+ * landed the canonical provider it is meant to be replaced by.
  */
 export function createFontTableTextLayoutMetricsProvider(
   faces: readonly MeasurableFontFace[],
-): FontTableTextLayoutMetricsProvider {
+): TextLayoutMetricsProvider {
   const facesById: { readonly entry: PreparedFace; readonly weight: number }[] = [];
   const idByKey = new Map<string, number>();
 
   function internFont(family: string, weight: number, italic: boolean): number {
-    const key = `${family.toLowerCase()} ${weight} ${italic}`;
+    const key = `${family.toLowerCase()} ${weight} ${italic}`;
     const existing = idByKey.get(key);
     if (existing !== undefined) return existing;
     const entry = resolveFace(faces, family, weight, italic);
@@ -436,18 +429,28 @@ export function createFontTableTextLayoutMetricsProvider(
   ): { readonly width: number; readonly blockSize: number } {
     let width = 0;
     let blockSize = 0;
+    // Every paragraph here is one unwrapped line (see the `@internal` note above), so letter-spacing
+    // gaps are counted PER LINE, not per span: `sawText` credits the boundary gap between the
+    // previous non-empty span and this one to THIS span's rate, so two runs "AB" + "CD" on one line
+    // count 3 gaps (A-B, B-C, C-D), not 2 (dropping the run boundary would undercount every
+    // multi-run line by one gap per boundary). Two divergences from the canonical
+    // typographic-boundary rule remain, both simplifications rather than fabrications: gaps are
+    // counted per CODEPOINT, not per grapheme cluster (a combining mark or surrogate pair over-counts
+    // by one), and a boundary gap always uses the FOLLOWING span's rate rather than a spec-defined
+    // rule for which of two differing rates governs a run boundary.
+    let sawText = false;
     for (const span of paragraph.spans) {
       if (span.text.length === 0) continue;
       const { entry, weight } = facePlusWeightForSpan(span);
       const advance = shapeAdvancePx(entry, weight, span.fontSize, span.text);
-      // Codepoint gaps, not grapheme-cluster gaps — a simplification of the canonical
-      // typographic-boundary rule, acceptable for this interim measurement.
-      const gaps = Math.max(0, [...span.text].length - 1);
+      const codepoints = [...span.text].length;
+      const gaps = Math.max(0, codepoints - 1) + (sawText ? 1 : 0);
       const spacingPx =
         span.letterSpacingUnit === 'percent'
           ? (span.letterSpacing / 100) * span.fontSize
           : span.letterSpacing;
       width += advance + gaps * spacingPx;
+      sawText = true;
       blockSize = Math.max(
         blockSize,
         resolveLineHeightPx(span.fontSize, span.lineHeight, span.lineHeightUnit),
@@ -480,7 +483,7 @@ export function createFontTableTextLayoutMetricsProvider(
         return {
           revision: request.revision,
           logicalSize: { width: 0, height: blockSize },
-          firstLine: { blockSize, baselineFromTop: blockSize * INTERIM_BASELINE_RATIO },
+          firstLine: { blockSize, baselineFromTop: blockSize * APPROXIMATE_BASELINE_RATIO },
           inkBounds: null,
         };
       }
@@ -504,7 +507,7 @@ export function createFontTableTextLayoutMetricsProvider(
         firstLine:
           firstBlockSize === null
             ? null
-            : { blockSize: firstBlockSize, baselineFromTop: firstBlockSize * INTERIM_BASELINE_RATIO },
+            : { blockSize: firstBlockSize, baselineFromTop: firstBlockSize * APPROXIMATE_BASELINE_RATIO },
         inkBounds: null,
       };
     },

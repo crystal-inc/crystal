@@ -14,12 +14,14 @@ import type { TextLayoutMetricsRequest } from "./types";
  * request identity (`nodeId` + `revision`).
  *
  * `internFont` maps a run's resolved `(family, weight, italic)` to the
- * compact `fontId` the wire records carry — the same interning cascade a
- * caller already runs for ordinary delta encoding (see `flattenTextDoc`).
- * This builder does not invent its own numbering: a provider on the other
- * end of the request resolves `fontId` against fonts already known to it
- * (registered through the existing font-registration channel), so the
- * numbering must stay externally meaningful rather than local to one call.
+ * compact `fontId` the wire records carry. This builder does not invent its
+ * own numbering, because it has no opinion on whose numbering is correct —
+ * per {@link TextLayoutMetricsProvider}'s contract, `fontId` is meaningful
+ * ONLY to the specific provider that assigned it. **Always pass the exact
+ * provider's own `internFont`** (`provider.internFont`) here — the provider
+ * that will later call `measureText` on the request this produces. Passing
+ * any other function (a fresh per-call counter, a different provider's
+ * `internFont`) builds a request that provider cannot resolve.
  */
 export interface CreateTextLayoutMetricsRequestInput {
   readonly nodeId: string;

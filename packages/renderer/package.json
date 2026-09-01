@@ -9,6 +9,7 @@
     "./accessibility": "./src/accessibility/index.ts",
     "./config": "./src/config.ts",
     "./geometry-projection": "./src/geometry-projection/index.ts",
+    "./text-metrics": "./src/text-metrics/index.ts",
     "./selection": "./src/selection/projectSceneSelection.ts",
     "./shapes/text/layout": "./src/shapes/text/layout.ts",
     "./shapes/text/caretPosition": "./src/shapes/text/caretPosition.ts",
