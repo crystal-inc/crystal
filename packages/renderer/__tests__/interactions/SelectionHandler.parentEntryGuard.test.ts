@@ -309,9 +309,15 @@ function setup(initialSelection: string[] = []): Setup {
   add('soloSet', 'frame', { x: 1400, y: 0, width: 200, height: 200 }, null, {
     componentSet: { defaultVariantId: 'soloVariant', variantAxes: [] },
   });
-  add('soloVariant', 'frame', { x: 0, y: 0, width: 200, height: 200 }, 'soloSet', {
-    componentVariant: { coordinates: {} },
-  });
+  add(
+    'soloVariant',
+    'frame',
+    { x: 0, y: 0, width: 200, height: 200 },
+    'soloSet',
+    {
+      componentVariant: { coordinates: {} },
+    },
+  );
 
   const selectedIds = new Set<string>(initialSelection);
   const selectedTargets: SceneTarget[] = initialSelection.map(nodeSceneTarget);
@@ -559,6 +565,19 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     expect(s.selectedIds).toEqual(new Set(['full']));
   });
 
+  it('Cmd/Ctrl drag without Option moves the deeply resolved target', async () => {
+    // The modifier decides WHICH element the gesture is on, and it decides it
+    // once — at the press. Selecting the child on a click but dragging the
+    // parent on a drag would make one press mean two things depending on how
+    // far the pointer happened to travel afterwards.
+    const s = setup();
+
+    await drag(s, PRESS.full, { x: 40, y: 40 }, primaryModifierEvent());
+
+    expect(transformOf(s, 'full')).toMatchObject({ x: 40, y: 40 });
+    expect(transformOf(s, 'frame')).toMatchObject({ x: 0, y: 0 });
+  });
+
   it('Cmd/Ctrl+Option drag duplicates the deeply resolved target', async () => {
     // The two modifiers compose: primary says WHICH element the gesture is on,
     // Option says the gesture is a Duplicate rather than a Move. The parent the
@@ -566,10 +585,15 @@ describe('SelectionHandler — guarded entry, modifiers and containers', () => {
     const s = setup();
     const before = nodeIds(s);
 
-    await drag(s, PRESS.full, { x: 40, y: 40 }, {
-      ...primaryModifierEvent(),
-      altKey: true,
-    });
+    await drag(
+      s,
+      PRESS.full,
+      { x: 40, y: 40 },
+      {
+        ...primaryModifierEvent(),
+        altKey: true,
+      },
+    );
 
     const added = idsAddedSince(s, before);
     expect(added).toHaveLength(1);

@@ -607,13 +607,20 @@ describe('SelectionHandler — the selection box is a drag surface, not a select
       );
       expect(added).toHaveLength(1);
       // The source stays exactly where it was; the copy is what travelled.
-      // How FAR it travelled is not asserted: the copy is created at the move
-      // that crosses the threshold and is carried by the moves after it, so
-      // the offset is the pointer's remaining travel, not the whole drag.
       expect(worldXY(s.graph, 'a')).toEqual({ x: A.x, y: A.y });
-      const copy = worldXY(s.graph, added[0]!);
-      expect(copy.x).toBeGreaterThan(A.x);
-      expect(copy.y).toBeGreaterThan(A.y);
+      // 48, NOT 50 — and the two units are the point of the number. The copy
+      // is created by the move that CROSSES the drag threshold, and
+      // `swapDragTarget` re-anchors the gesture there, so what carries the copy
+      // is the travel AFTER the crossing: the 2-unit lead-in this suite's
+      // `drag` emits is spent creating it. Pinned exactly rather than as "it
+      // moved", because that lag is a property of today's duplicator that the
+      // placement plan replacing it must change deliberately, not inherit
+      // silently — and because a re-anchor at the PRESS point would land on 50
+      // and pass any looser assertion.
+      expect(worldXY(s.graph, added[0]!)).toEqual({
+        x: A.x + 48,
+        y: A.y + 48,
+      });
     });
 
     it('Option-clicking without travelling leaves no copy and selects normally', async () => {
