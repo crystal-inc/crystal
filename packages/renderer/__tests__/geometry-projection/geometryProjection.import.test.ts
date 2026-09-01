@@ -67,6 +67,9 @@ it("imports and projects with an explicit runtime without constructing the ambie
         left < right ? -1 : left > right ? 1 : 0,
       createStages: publicApi.createDefaultGeometryStages,
       textLayoutMetrics: {
+        internFont: () => {
+          throw new Error("textLayoutMetrics is not used by this projection");
+        },
         measureText: () => {
           throw new Error("textLayoutMetrics is not used by this projection");
         },

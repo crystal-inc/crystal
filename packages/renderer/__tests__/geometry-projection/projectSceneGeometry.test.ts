@@ -125,6 +125,9 @@ function makeEnvironment(
     compareCodeUnits,
     createStages: createDefaultGeometryStages,
     textLayoutMetrics: {
+      internFont: () => {
+        throw new Error("textLayoutMetrics is not used by these stages");
+      },
       measureText: () => {
         throw new Error("textLayoutMetrics is not used by these stages");
       },

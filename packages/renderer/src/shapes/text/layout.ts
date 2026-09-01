@@ -7,7 +7,12 @@ import type {
   LineHeightValue,
   TextAlign,
 } from './types';
-import { AUTO_LINE_HEIGHT_MULTIPLIER, DEFAULT_FONT_SIZE, resolveLineHeight } from './measure';
+import {
+  APPROXIMATE_BASELINE_RATIO,
+  AUTO_LINE_HEIGHT_MULTIPLIER,
+  DEFAULT_FONT_SIZE,
+  resolveLineHeight,
+} from './measure';
 import { wrapRunsIntoLines } from './wrap';
 import { computeAlignmentOffset, computeJustifySlack } from './align';
 import { applyTruncation } from './truncate';
@@ -148,7 +153,7 @@ export function layoutTextDoc(
 
       lines.push({
         runs: wrappedLine.runs,
-        baseline: lineBlockSize * 0.8,
+        baseline: lineBlockSize * APPROXIMATE_BASELINE_RATIO,
         paragraphIndex,
         isFirstLineOfParagraph: isFirst,
         isLastLineOfParagraph: isLast,

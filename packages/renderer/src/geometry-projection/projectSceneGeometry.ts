@@ -96,12 +96,13 @@ function assertOptions(options: ProjectSceneGeometryOptions): void {
       throw new TypeError(`geometry projection environment is missing ${key}`);
     }
   }
-  // `textLayoutMetrics` is an object exposing `measureText`, not a bare
-  // function, so it is validated on its own rather than folded into the loop
-  // above.
+  // `textLayoutMetrics` is an object exposing `internFont` + `measureText`,
+  // not a bare function, so it is validated on its own rather than folded
+  // into the loop above.
   if (
     typeof environment.textLayoutMetrics !== "object" ||
     environment.textLayoutMetrics === null ||
+    typeof environment.textLayoutMetrics.internFont !== "function" ||
     typeof environment.textLayoutMetrics.measureText !== "function"
   ) {
     throw new TypeError(

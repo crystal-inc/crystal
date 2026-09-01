@@ -49,6 +49,11 @@ function environment(calls: string[] = []): GeometryProjectionEnvironment {
       left < right ? -1 : left > right ? 1 : 0,
     createStages: createDefaultGeometryStages,
     textLayoutMetrics: {
+      internFont: () => {
+        throw new Error(
+          "textLayoutMetrics is not used by resolveTextFirstLineBaseline",
+        );
+      },
       measureText: () => {
         throw new Error(
           "textLayoutMetrics is not used by resolveTextFirstLineBaseline",

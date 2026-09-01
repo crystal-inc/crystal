@@ -52,6 +52,9 @@ it("property: allowed-id permutations produce the same ordered patch sequence wi
           compareCodeUnits,
           createStages: () => [stage],
           textLayoutMetrics: {
+            internFont: () => {
+              throw new Error("textLayoutMetrics is not used by this stage");
+            },
             measureText: () => {
               throw new Error("textLayoutMetrics is not used by this stage");
             },
