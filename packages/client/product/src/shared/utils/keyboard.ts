@@ -16,6 +16,8 @@
  * `ctrl` modifier means Cmd on macOS, Ctrl on Windows/Linux.
  */
 
+import { isApplePlatformUA } from '@repo/shared';
+
 export type ModifierKey = 'ctrl' | 'shift' | 'alt';
 
 /** Minimal key+modifier shape. Feature-specific shortcut types can extend this. */
@@ -25,17 +27,13 @@ export interface KeyCombo {
 }
 
 /**
- * Whether the shortcut vocabulary is Apple's (⌘/⌥) rather than Ctrl/Alt.
+ * Whether THIS session speaks Apple's shortcut vocabulary (⌘/⌥).
  *
- * The ONE place this is decided. `navigator.platform` is deprecated, so this
- * reads the user agent — good enough for picking a glyph, and deliberately NOT
- * the same question as "which OS is this shell built for", which only the
- * native host can answer (see `apps/native/src/host/nativePlatformClass.ts`).
+ * The predicate itself lives in `@repo/shared`, because the canvas modifier
+ * vocabulary asks the same question — which key is "primary" — and two answers
+ * to it would be two platforms. This module is one consumer of that answer, not
+ * its owner, so it imports rather than re-exports (see import hygiene).
  */
-export function isApplePlatformUA(userAgent: string): boolean {
-  return /Mac|iPhone|iPad|iPod/.test(userAgent);
-}
-
 export const isApplePlatform = isApplePlatformUA(navigator.userAgent);
 
 /** Symbol for the "primary" modifier — Cmd on Apple, Ctrl elsewhere. */

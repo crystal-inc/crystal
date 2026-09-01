@@ -1,7 +1,7 @@
 /**
- * SelectionHandler — shift/alt/shift-drag state machine.
+ * SelectionHandler — the shift / Option / shift-drag state machine.
  *
- * Verifies the three discrete behaviours wired into SelectionHandler:
+ * Verifies the discrete behaviours wired into SelectionHandler:
  *   - shift-click on a hit node defers the toggle to pointerup, and a no-move
  *     pointerup calls toggleSelect (NOT select).
  *   - shift-click + drag past MIN_DRAG_THRESHOLD on an unselected hit cancels
@@ -11,8 +11,9 @@
  *     preserving selection and applying the dominant-axis lock.
  *   - shift-click + pointercancel (instead of pointerup) clears the pending
  *     state without firing the toggle.
- *   - alt-click on a hit node drills to rawHitId via select([rawHitId]), and
- *     does not fire toggle or start marquee.
+ *   - Option-click on a hit node behaves as an ordinary click: Option is the
+ *     DUPLICATE modifier and never drills, and a press that does not travel
+ *     leaves no copy behind.
  */
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
@@ -57,7 +58,13 @@ import {
   type EscapeContext,
 } from '../../src/interactions/InteractionLayer';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
-import { uniformValue } from '@repo/shared';
+import {
+  EMPTY_MODIFIERS,
+  normalizeCanvasModifiers,
+  uniformValue,
+  type ModifierState,
+} from '@repo/shared';
+import type { NodeDragOrigin } from '../../src/interactions/gestures/NodeDragInteraction/NodeDragOrigin';
 import {
   emptyComponentIndex,
   nodeIdsFromTargets,
@@ -572,6 +579,44 @@ function findHierarchyCycle(graph: SceneGraph): string[] | null {
 async function drainInteractionTasks(ctx: SharedEngineContext): Promise<void> {
   await ctx.interactionTasks.beginReset();
   ctx.interactionTasks.endReset();
+}
+
+/**
+ * The drag module's arming entry, reached the way `SelectionHandler` reaches
+ * it: with an already-resolved origin. The cases below drive the gesture
+ * directly because they are about its TERMINAL behaviour — what Escape commits,
+ * what one undo entry contains — and not about which element a press picks,
+ * which is the handler's own question and is covered by its other suites.
+ */
+interface DirectNodeDrag {
+  beginDragFor(origin: NodeDragOrigin): boolean;
+  onPointerMove(
+    event: PointerEvent,
+    point: { x: number; y: number },
+    canvasRect: DOMRect,
+  ): void;
+}
+
+function seizeNodeDrag(handler: SelectionHandler): DirectNodeDrag {
+  const nodeDrag = (handler as unknown as { nodeDrag: DirectNodeDrag })
+    .nodeDrag;
+  (handler as unknown as { activeInteraction: unknown }).activeInteraction =
+    nodeDrag;
+  return nodeDrag;
+}
+
+function dragOrigin(
+  primaryId: string,
+  anchorWorld: { x: number; y: number },
+  rootIds: readonly string[],
+  keys: Partial<ModifierState> = {},
+): NodeDragOrigin {
+  return {
+    primaryId,
+    rootIds,
+    anchorWorld,
+    modifiers: normalizeCanvasModifiers({ ...EMPTY_MODIFIERS, ...keys }),
+  };
 }
 
 describe('SelectionHandler — rotation session ownership', () => {
@@ -1249,8 +1294,14 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     expect(selectedIds.has('a')).toBe(false);
   });
 
-  it('alt-click on a hit node → select(rawHitId), no toggle, no marquee', () => {
-    const { handler, state, canvas, selectedIds } = setup(['b']);
+  it('Option-click on a hit node selects it exactly as a plain click would', async () => {
+    // Option is the DUPLICATE modifier, not a selection modifier: it changes
+    // what a drag DOES and says nothing about what a press picks. A press that
+    // never travels is therefore an ordinary click — and, critically, it is a
+    // press that reached a gesture, which is what makes the drag it might have
+    // become possible at all.
+    const { graph, handler, state, canvas, selectedIds } = setup(['b']);
+    const before = new Set(graph.getAllNodes().keys());
 
     handler.onPointerDown(
       pointerEvent('pointerdown', { clientX: 50, clientY: 50, altKey: true }),
@@ -1262,13 +1313,15 @@ describe('SelectionHandler — shift/alt/shift-drag state machine', () => {
     expect(selectedIds.has('a')).toBe(true);
     expect(selectedIds.has('b')).toBe(false);
 
-    // Subsequent pointerup is a no-op for selection — there is no pending
-    // shift toggle, and no active gesture interaction.
-    handler.onPointerUp(
+    await handler.onPointerUp(
       pointerEvent('pointerup', { clientX: 50, clientY: 50, altKey: true }),
       canvas,
     );
+
+    // A zero-distance Option press leaves nothing behind: the copy is created
+    // by crossing the drag threshold, and this press never did.
     expect(state.toggleSelect).not.toHaveBeenCalled();
+    expect(new Set(graph.getAllNodes().keys())).toEqual(before);
   });
 
   it('plain click on a hit node → no toggle (existing behaviour preserved)', () => {
@@ -1402,36 +1455,11 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     layer.register(handler);
     layer.initAll(ctx);
 
-    const nodeDrag = (
-      handler as unknown as {
-        nodeDrag: {
-          beginDragFor(
-            event: PointerEvent,
-            nodeId: string,
-            point: { x: number; y: number },
-          ): void;
-          onPointerMove(
-            event: PointerEvent,
-            point: { x: number; y: number },
-            canvasRect: DOMRect,
-          ): void;
-        };
-        activeInteraction: unknown;
-      }
-    ).nodeDrag;
-    (
-      handler as unknown as { activeInteraction: typeof nodeDrag }
-    ).activeInteraction = nodeDrag;
+    const nodeDrag = seizeNodeDrag(handler);
 
     try {
       nodeDrag.beginDragFor(
-        pointerEvent('pointerdown', {
-          clientX: 330,
-          clientY: 120,
-          altKey: true,
-        }),
-        sourceId,
-        { x: 330, y: 120 },
+        dragOrigin(sourceId, { x: 330, y: 120 }, [sourceId], { altKey: true }),
       );
       nodeDrag.onPointerMove(
         pointerEvent('pointermove', {
@@ -1538,26 +1566,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
     const layer = new InteractionLayer();
     layer.register(handler);
     layer.initAll(ctx);
-    const nodeDrag = (
-      handler as unknown as {
-        nodeDrag: {
-          beginDragFor(
-            event: PointerEvent,
-            nodeId: string,
-            point: { x: number; y: number },
-          ): void;
-          onPointerMove(
-            event: PointerEvent,
-            point: { x: number; y: number },
-            canvasRect: DOMRect,
-          ): void;
-        };
-        activeInteraction: unknown;
-      }
-    ).nodeDrag;
-    (
-      handler as unknown as { activeInteraction: typeof nodeDrag }
-    ).activeInteraction = nodeDrag;
+    const nodeDrag = seizeNodeDrag(handler);
     const beforeGesture = snapshotGraph(graph);
     const sourceBefore = sourceIds.map((id) =>
       structuredClone(graph.getNode(id)),
@@ -1567,13 +1576,9 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
 
     try {
       nodeDrag.beginDragFor(
-        pointerEvent('pointerdown', {
-          clientX: 810,
-          clientY: 150,
+        dragOrigin(sourceIds[0]!, { x: 810, y: 150 }, sourceIds, {
           altKey: true,
         }),
-        sourceIds[0]!,
-        { x: 810, y: 150 },
       );
       nodeDrag.onPointerMove(
         pointerEvent('pointermove', {

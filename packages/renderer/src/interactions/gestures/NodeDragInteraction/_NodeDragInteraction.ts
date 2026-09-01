@@ -44,19 +44,14 @@ import {
 } from '@repo/engine/geometry';
 import {
   findDropTargetContainer,
-  findClickTarget,
   indexBetween,
-  nodeSceneTarget,
   type OwnedLocalScene,
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import {
-  instanceEffectiveHitBox,
   resolvedTargetContexts,
   resolveSelectedTargets,
-  selectedNodeIds,
 } from '../../../selection/projectSceneSelection';
-import { hitTestGrab } from '../../helpers/hitTestGrab';
 import {
   componentFieldTarget,
   getAutoLayoutConfig,
@@ -78,9 +73,9 @@ import {
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import { effectiveSceneGraph } from '../../../rendering/helpers/effectiveSceneGraph';
-import { drawnScene } from '../../../rendering/helpers/presenceSceneGraph';
 import { drawnSceneRead } from '../../helpers/drawnSceneRead';
 import type { CanvasInteraction } from '../../CanvasInteraction';
+import type { NodeDragOrigin } from './NodeDragOrigin';
 import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
@@ -106,6 +101,26 @@ interface ReorderIntent {
 }
 
 const MOVE_PROPERTY = componentFieldTarget('transform', ['x']);
+
+/**
+ * Whether this drag is currently off the snap grid.
+ *
+ * TODO(task-6): this is TODAY'S rule, stated verbatim so nothing about snapping
+ * moves in the change that separated deep-select from duplicate. It is wrong
+ * twice over — Option is the DUPLICATE modifier and must not disable snapping,
+ * and the bypass is physical Control rather than either mod key — and Task 6
+ * owns replacing it with `CanvasModifiers.snapBypass` alone. It cannot be
+ * expressed through `normalizeCanvasModifiers` in the meantime: on a non-Apple
+ * platform no normalized field carries `metaKey`, so routing it through the
+ * vocabulary would silently change the truth table rather than preserve it.
+ */
+function snapBypassHeld(e: {
+  altKey: boolean;
+  metaKey: boolean;
+  ctrlKey: boolean;
+}): boolean {
+  return e.altKey || hasMod(e);
+}
 
 interface MoveState {
   /** The live-edit session owns presence previews and the single atomic commit. */
@@ -197,69 +212,46 @@ export class NodeDragInteraction implements CanvasInteraction {
     );
   }
 
+  /**
+   * THIS GESTURE NO LONGER CLAIMS PRESSES. Which element a press is on, and
+   * what it selects, is `SelectionHandler`'s single answer; this module is
+   * armed with the result through {@link beginDragFor}. It stays a
+   * `CanvasInteraction` because the layer still routes moves, releases and
+   * teardown through it — it simply has nothing to say about a pointerdown.
+   */
   onPointerDown(
-    e: PointerEvent,
-    worldPoint: Point,
+    _e: PointerEvent,
+    _worldPoint: Point,
     _canvasRect: DOMRect,
   ): boolean {
-    const { activeTool } = this.context.state.getActiveTool();
-    if (activeTool !== 'move') return false;
-
-    const state = this.context.state;
-    const { graph, unindexed } = drawnScene(
-      state.getGraph(),
-      this.context.worldTransformCache,
-      this.context.presence.getLocalPresence(),
-    );
-
-    const viewport = this.context.state.getViewport();
-    // Body grab resolver: a selected slice is grabbable from its interior and
-    // every element is grabbable from within GRAB_HIT_PADDING of the shape it
-    // draws — of the shape as DRAWN, so a press agrees with the hover outline
-    // it was aiming at.
-    const selectedIds = selectedNodeIds(state.getSelection());
-    const rawHitId = hitTestGrab(
-      graph,
-      worldPoint,
-      viewport,
-      this.context.spatialIndex,
-      selectedIds,
-      // An instance's box follows the component it renders, so a drag has to be
-      // offered the same block a click is — otherwise a resized source makes the
-      // element selectable in one place and draggable in another.
-      instanceEffectiveHitBox(drawnSceneRead(this.context)),
-      unindexed,
-    );
-    if (!rawHitId) return false;
-
-    const nodeId = this.resolveDragTarget(e, rawHitId, graph, state);
-    if (!nodeId) return false;
-
-    return this.beginDragFor(e, nodeId, worldPoint);
+    return false;
   }
 
   /**
-   * Arm a move gesture on a SPECIFIC node from `grabPoint` (world). The single
-   * entry point every grab surface funnels through: the body hit-test above,
-   * and — for surfaces painted OUTSIDE the node body (so they can't be
-   * hit-tested) — a caller that already resolved the target, e.g. a container's
-   * name LABEL sitting above the frame (SelectionHandler). A pointerup with no
+   * Arm a move gesture from a resolved {@link NodeDragOrigin}. The single entry
+   * point every grab surface funnels through — the body hit, the selection
+   * box's interior, a pending Shift press that became a gesture, and surfaces
+   * painted OUTSIDE the node body (so they can't be hit-tested) such as a
+   * container's name LABEL sitting above the frame. A pointerup with no
    * movement stays a pure select: `onPointerUp` commits only on a real delta.
    */
-  beginDragFor(e: PointerEvent, nodeId: string, grabPoint: Point): boolean {
+  beginDragFor(origin: NodeDragOrigin): boolean {
     if (!this.canMoveSelection()) return false;
-    this.beginDrag(nodeId, grabPoint);
+    this.beginDrag(origin.primaryId, origin.anchorWorld);
 
     // Subscribe to modifier keys for the gesture's lifetime so Shift press/release
     // re-computes the axis-lock live without a pointer move.
     this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
     this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
 
-    // Alt+drag: arm with ALL selected nodes so the entire selection is
-    // duplicated once the pointer crosses the drag threshold.
-    if (e.altKey) {
-      const selectedIds = selectedNodeIds(this.context.state.getSelection());
-      this.altDuplicate.arm([...selectedIds], nodeId, grabPoint);
+    // Option/Alt drag: arm with every root the press resolved, so the entire
+    // selection is duplicated once the pointer crosses the drag threshold.
+    if (origin.modifiers.duplicate) {
+      this.altDuplicate.arm(
+        [...origin.rootIds],
+        origin.primaryId,
+        origin.anchorWorld,
+      );
     }
     return true;
   }
@@ -314,7 +306,7 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     this.moveState.lastWorldPoint = worldPoint;
     this.moveState.shiftHeld = e.shiftKey;
-    this.applyDrag(e.shiftKey, e.altKey || hasMod(e));
+    this.applyDrag(e.shiftKey, snapBypassHeld(e));
   }
 
   /**
@@ -332,7 +324,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     // here has nothing to recompute.
     if (this.altDuplicate.isPending) return;
     this.moveState.shiftHeld = e.shiftKey;
-    this.applyDrag(e.shiftKey, e.altKey || hasMod(e));
+    this.applyDrag(e.shiftKey, snapBypassHeld(e));
   };
 
   /**
@@ -982,35 +974,5 @@ export class NodeDragInteraction implements CanvasInteraction {
     // re-arming a fresh gesture on the freshly duplicated copy.
     this.moveState?.gesture.cancel();
     this.beginDrag(newNodeId, worldPoint);
-  }
-
-  /** Resolve which node to drag and update selection. */
-  private resolveDragTarget(
-    e: PointerEvent,
-    rawHitId: string,
-    graph: ReturnType<SharedEngineContext['state']['getGraph']>,
-    state: SharedEngineContext['state'],
-  ): string | null {
-    const selectedIds = selectedNodeIds(state.getSelection());
-
-    // An already-selected node is grabbed as ITSELF rather than drilled into —
-    // no press on a selected element resolves to something else. The interior of
-    // a selected element is normally claimed before this by `SelectionHandler`'s
-    // selection-box grab; what still arrives here is the reach OUTSIDE the drawn
-    // shape that `hitTestGrab` forgives — the grab allowance, and the band a
-    // visible stroke paints past the transform box.
-    const nodeId: string | null = selectedIds.has(rawHitId)
-      ? rawHitId
-      : findClickTarget(graph, rawHitId, selectedIds);
-
-    if (!nodeId) return null;
-
-    if (e.shiftKey) {
-      state.toggleSelect(nodeSceneTarget(nodeId));
-    } else if (!selectedIds.has(nodeId)) {
-      state.select([nodeSceneTarget(nodeId)]);
-    }
-
-    return graph.getNode(nodeId) ? nodeId : null;
   }
 }

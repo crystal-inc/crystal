@@ -90,7 +90,14 @@ export {
   sha256,
   sha256Bytes,
 } from './canonicalJson';
-export { hasMod } from './utils/modifiers';
+export {
+  EMPTY_MODIFIERS,
+  hasMod,
+  isApplePlatformUA,
+  normalizeCanvasModifiers,
+  type CanvasModifiers,
+  type ModifierState,
+} from './utils/modifiers';
 export {
   SVG_MIME,
   isSvgFile,
