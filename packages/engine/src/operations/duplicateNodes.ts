@@ -3,9 +3,18 @@ import type { OwnedLocalScene } from '../scene/LocalSceneView';
 import type { BaseNode } from '../nodes/types';
 import { createInstanceNode } from '../nodes/factory';
 import {
-  deepCloneSubtree,
+  cloneSubtreeWithIdentity,
   isComponentSetVariant,
 } from '../scene/componentHelpers';
+import {
+  createCloneIdentityContext,
+  type CloneIdentityContext,
+} from '../nodes/cloneMode';
+import {
+  collectDuplicateIdentityMaps,
+  rewriteDuplicateNodeReferences,
+  type ClonedNode,
+} from '../nodes/duplicateNodeReferences';
 import { indexAfter } from '../crdt/FractionalIndex';
 import {
   concatAffine,
@@ -204,6 +213,15 @@ interface RootFingerprint {
 interface PreparedRootNodes {
   /** The root followed by its descendants, parents before children. */
   readonly nodes: readonly BaseNode[];
+  /**
+   * The nodes this root STRUCTURALLY cloned, paired with their sources.
+   *
+   * Empty for a direct variant: its result is an INSTANCE of the component, a
+   * different kind of thing from the variant it came from, so no reference to
+   * that variant may be re-pointed at it. Keeping the semantic result out of
+   * this list is what rules that out by construction.
+   */
+  readonly cloned: readonly ClonedNode[];
   /** The parent links this preparation measured, each with its role. */
   readonly reads: readonly FingerprintRead[];
 }
@@ -266,10 +284,16 @@ export class PreparedDuplicateForest {
     const sources = normalizeDuplicateRoots(graph, sourceIds);
     if ('kind' in sources) return { ok: false, error: sources };
 
+    // ONE identity context for the whole forest. Two roots cloned through two
+    // contexts would each regenerate the logical layers of the family they
+    // contain with no way to agree, so a reference from one copy into the other
+    // could not be followed. The per-node family scope inside the context still
+    // keeps two families' identical persisted ids apart.
+    const identity = createCloneIdentityContext('independent');
     const fingerprints: RootFingerprint[] = [];
-    const nodes: BaseNode[] = [];
+    const prepared: PreparedRootNodes[] = [];
     for (const source of sources) {
-      const result = prepareRoot(graph, source);
+      const result = prepareRoot(graph, source, identity);
       if (!result.ok) return { ok: false, error: result.error };
       const root = result.prepared.nodes[0]!;
       fingerprints.push({
@@ -278,11 +302,15 @@ export class PreparedDuplicateForest {
         defaultParentId: root.parentId,
         reads: result.prepared.reads,
       });
-      nodes.push(...result.prepared.nodes);
+      prepared.push(result.prepared);
     }
     return {
       ok: true,
-      prepared: new PreparedDuplicateForest(graph, fingerprints, nodes),
+      prepared: new PreparedDuplicateForest(
+        graph,
+        fingerprints,
+        rewriteForestReferences(prepared, identity),
+      ),
     };
   }
 
@@ -492,10 +520,39 @@ function normalizeDuplicateRoots(
 function prepareRoot(
   graph: SceneGraphLike,
   source: BaseNode,
+  identity: CloneIdentityContext,
 ): PrepareRootResult {
   return isComponentSetVariant(graph, source)
     ? prepareVariantAsInstance(graph, source)
-    : prepareGeneric(graph, source);
+    : prepareGeneric(graph, source, identity);
+}
+
+/**
+ * Point every copy's component references at the copies, across the WHOLE
+ * forest — one instance at a copied ComponentSet's own copy, an override's
+ * layer path at the regenerated logical layers, an instance-swap value at the
+ * copied component it swaps in.
+ *
+ * The identity maps are collected from every root FIRST and only then applied,
+ * which is what makes a reference from one separately selected root into
+ * another follow the copy rather than the original.
+ *
+ * Only STRUCTURALLY cloned nodes and regenerated logical layers go in. The
+ * forest's semantic results — a variant root's instance above all — never do:
+ * an instance is not a component definition, so nothing may be re-pointed at
+ * one.
+ */
+function rewriteForestReferences(
+  prepared: readonly PreparedRootNodes[],
+  identity: CloneIdentityContext,
+): readonly BaseNode[] {
+  const maps = collectDuplicateIdentityMaps(
+    prepared.flatMap((root) => root.cloned),
+    identity,
+  );
+  return prepared.flatMap((root) =>
+    root.nodes.map((node) => rewriteDuplicateNodeReferences(node, maps)),
+  );
 }
 
 function prepareVariantAsInstance(
@@ -537,6 +594,9 @@ function prepareVariantAsInstance(
     ok: true,
     prepared: {
       nodes: [{ ...instance, parentId: targetParentId }],
+      // A fresh instance, not a clone of the variant: nothing here is a copy
+      // of a node, so nothing in this forest may be re-pointed at it.
+      cloned: [],
       reads: [
         // Whether the variant still belongs to the very set whose id is baked
         // into the instance above — not a fact about where the copy lands.
@@ -551,20 +611,25 @@ function prepareVariantAsInstance(
 function prepareGeneric(
   graph: SceneGraphLike,
   source: BaseNode,
+  identity: CloneIdentityContext,
 ): PrepareRootResult {
-  const clones = deepCloneSubtree(graph, source.id, 'independent');
-  if (clones.length === 0) {
+  const cloned = cloneSubtreeWithIdentity(graph, source.id, identity);
+  if (cloned.length === 0) {
     return {
       ok: false,
       error: { kind: 'missing-source', sourceId: source.id },
     };
   }
-  // deepCloneSubtree returns root at index 0 with parentId=null; reparent to source's parent.
-  const root: BaseNode = { ...clones[0]!, parentId: source.parentId };
+  // Every clone still carries SOURCE ids in its links and references; the whole
+  // forest is re-pointed in one pass once every root has been prepared. The
+  // root keeps its source's parent, which is where the copy lands by default —
+  // a root's parent is never itself in the forest, since a root with a
+  // requested ancestor normalized away.
   return {
     ok: true,
     prepared: {
-      nodes: [root, ...clones.slice(1)],
+      nodes: cloned.map(({ clone }) => clone),
+      cloned,
       // The clone is a self-contained snapshot; the source's parent is only
       // where the copy lands by default.
       reads: [
@@ -638,13 +703,18 @@ export function prepareDuplicateNodes(
       result.push(null);
       continue;
     }
-    const duplicate = prepareRoot(graph, source);
+    // One identity context and one rewrite PER ROOT, unlike the forest. This
+    // path does not normalize its request, so one id can be a descendant of
+    // another and both are cloned; a shared identity map would then hold two
+    // copies of the same source node and the last one written would win.
+    const identity = createCloneIdentityContext('independent');
+    const duplicate = prepareRoot(graph, source, identity);
     if (!duplicate.ok) {
       result.push(null);
       continue;
     }
     result.push(duplicate.prepared.nodes[0]!.id);
-    nodes.push(...duplicate.prepared.nodes);
+    nodes.push(...rewriteForestReferences([duplicate.prepared], identity));
   }
   return { newIds: result, nodes };
 }

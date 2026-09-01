@@ -24,6 +24,8 @@ import {
   type Point,
 } from '../../src/geometry';
 import type { TransformComponent } from '../../src/nodes/types';
+import { componentLayerId } from '../../src/scene/componentIdentity';
+import { componentFieldTarget } from '../../src/nodes/propertySchema/accessors';
 import {
   expectSamePoints,
   PIXEL_SNAP_TOLERANCE,
@@ -697,8 +699,188 @@ function addComponentSetWithVariant(
   graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
   graph.updateComponent(set.id, 'componentSet', {
     defaultVariantId: variant.id,
+    variantAxes: [],
   });
   return { set: graph.getNode(set.id)!, variant: graph.getNode(variant.id)! };
+}
+
+/** A ComponentSet + variant, plus an instance of it living OUTSIDE the set. */
+function componentFamilyWithInstance() {
+  const graph = createStandaloneSceneGraph();
+  const { set, variant } = addComponentSetWithVariant(graph);
+  const externalInstance = addFrame(graph, 'Instance');
+  graph.updateComponent(externalInstance.id, 'instance', {
+    componentSetId: set.id,
+    variantId: variant.id,
+  });
+  return {
+    graph,
+    set,
+    variant,
+    externalInstance: graph.getNode(externalInstance.id)!,
+  };
+}
+
+const OUTER_SLOT_LAYER = componentLayerId('outer-slot');
+const INNER_CAPTION_LAYER = componentLayerId('inner-caption');
+const SWAP_DEF_ID = 'swap-def';
+
+/**
+ * Two component families where the outer one embeds an instance of the inner
+ * one, plus an instance of the outer family sitting outside it. Every typed
+ * component reference the duplicate has to follow appears exactly once:
+ *
+ *   Inner set ── Inner variant ── Caption            (componentLayer id)
+ *   Outer set ── Outer variant ── Slot               (componentLayer id +
+ *      │                             instance of Inner set
+ *      │                             + instanceOverrides into Inner's layers
+ *      │                             + componentPropertyRefs.mainComponent)
+ *      └─ componentPropertyDefs: one instanceSwap def whose defaultValue and
+ *         preferredValues both name Inner set
+ *   Outer instance                                    (instance of Outer set
+ *         + componentProperties.values[swap] = Inner set
+ *         + instanceOverrides swapping the Slot layer's componentSetId)
+ */
+function nestedComponentFamilies() {
+  const graph = createStandaloneSceneGraph();
+
+  const innerSet = addFrame(graph, 'Inner set');
+  graph.updateComponent(innerSet.id, 'children', {});
+  graph.updateComponent(innerSet.id, 'componentSet', { defaultVariantId: '' });
+  const innerVariant = addFrame(graph, 'Inner variant', innerSet.id);
+  graph.updateComponent(innerVariant.id, 'componentVariant', {
+    coordinates: {},
+  });
+  graph.updateComponent(innerSet.id, 'componentSet', {
+    defaultVariantId: innerVariant.id,
+    variantAxes: [],
+  });
+  const innerLayer = addRect(graph, 'Caption', innerVariant.id);
+  graph.updateComponent(innerLayer.id, 'componentLayer', {
+    id: INNER_CAPTION_LAYER,
+  });
+
+  const outerSet = addFrame(graph, 'Outer set');
+  graph.updateComponent(outerSet.id, 'children', {});
+  graph.updateComponent(outerSet.id, 'componentSet', { defaultVariantId: '' });
+  graph.updateComponent(outerSet.id, 'componentPropertyDefs', {
+    definitions: [
+      {
+        id: SWAP_DEF_ID,
+        name: 'Slot',
+        type: 'instanceSwap',
+        defaultValue: innerSet.id,
+        preferredValues: [innerSet.id],
+      },
+    ],
+  });
+  const outerVariant = addFrame(graph, 'Outer variant', outerSet.id);
+  graph.updateComponent(outerVariant.id, 'componentVariant', {
+    coordinates: {},
+  });
+  graph.updateComponent(outerSet.id, 'componentSet', {
+    defaultVariantId: outerVariant.id,
+    variantAxes: [],
+  });
+  const slot = addFrame(graph, 'Slot', outerVariant.id);
+  graph.updateComponent(slot.id, 'componentLayer', { id: OUTER_SLOT_LAYER });
+  graph.updateComponent(slot.id, 'instance', {
+    componentSetId: innerSet.id,
+    variantId: innerVariant.id,
+  });
+  graph.updateComponent(slot.id, 'componentPropertyRefs', {
+    mainComponent: SWAP_DEF_ID,
+  });
+  graph.updateComponent(slot.id, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: [INNER_CAPTION_LAYER],
+        property: componentFieldTarget('appearance', ['opacity']),
+        value: { kind: 'value', value: 0.5 },
+      },
+    ],
+  });
+
+  const outerInstance = addFrame(graph, 'Outer instance');
+  graph.updateComponent(outerInstance.id, 'instance', {
+    componentSetId: outerSet.id,
+    variantId: outerVariant.id,
+  });
+  graph.updateComponent(outerInstance.id, 'componentProperties', {
+    values: { [SWAP_DEF_ID]: innerSet.id },
+  });
+  graph.updateComponent(outerInstance.id, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: [OUTER_SLOT_LAYER],
+        property: componentFieldTarget('instance', ['componentSetId']),
+        value: { kind: 'value', value: innerSet.id },
+      },
+    ],
+  });
+
+  return {
+    graph,
+    innerSet: graph.getNode(innerSet.id)!,
+    innerVariant: graph.getNode(innerVariant.id)!,
+    innerLayer: graph.getNode(innerLayer.id)!,
+    outerSet: graph.getNode(outerSet.id)!,
+    outerVariant: graph.getNode(outerVariant.id)!,
+    slot: graph.getNode(slot.id)!,
+    outerInstance: graph.getNode(outerInstance.id)!,
+  };
+}
+
+const SHARED_LAYER = componentLayerId('shared-layer');
+
+/**
+ * Two unrelated component families whose layers carry the SAME persisted
+ * logical id, plus an instance of the second one overriding that layer. A
+ * persisted layer id is unique only inside its own family, so this is the
+ * collision every layer-path rewrite has to keep apart.
+ */
+function familiesSharingALayerId() {
+  const graph = createStandaloneSceneGraph();
+
+  function family(name: string) {
+    const set = addFrame(graph, `${name} set`);
+    graph.updateComponent(set.id, 'children', {});
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    const variant = addFrame(graph, `${name} variant`, set.id);
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+      variantAxes: [],
+    });
+    const layer = addRect(graph, `${name} layer`, variant.id);
+    graph.updateComponent(layer.id, 'componentLayer', { id: SHARED_LAYER });
+    return { set: graph.getNode(set.id)!, variant: graph.getNode(variant.id)! };
+  }
+
+  const first = family('First');
+  const second = family('Second');
+  const instance = addFrame(graph, 'Instance of second');
+  graph.updateComponent(instance.id, 'instance', {
+    componentSetId: second.set.id,
+    variantId: second.variant.id,
+  });
+  graph.updateComponent(instance.id, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: [SHARED_LAYER],
+        property: componentFieldTarget('appearance', ['opacity']),
+        value: { kind: 'value', value: 0.25 },
+      },
+    ],
+  });
+  return { graph, first, second, instance: graph.getNode(instance.id)! };
+}
+
+/** The single child of `parentId`, as a node. */
+function onlyChild(graph: StandaloneGraph, parentId: string) {
+  const childIds = graph.getChildIds(parentId);
+  expect(childIds).toHaveLength(1);
+  return graph.getNode(childIds[0]!)!;
 }
 
 function prepareOrThrow(
@@ -1226,5 +1408,229 @@ describe('prepareDuplicateNodes (legacy per-id contract)', () => {
     const prepared = prepareDuplicateNodes(graph, [frame.id, child.id]);
 
     expect(prepared.newIds.filter((id) => id !== null)).toHaveLength(2);
+  });
+});
+
+// ─── typed component-reference remapping ─────────────────────────────────────
+
+describe('duplicate forest component references', () => {
+  it('never rewrites a component definition reference to a variant-as-instance result', () => {
+    const { graph, set, variant, externalInstance } =
+      componentFamilyWithInstance();
+
+    const result = prepareDuplicateForest(graph, [
+      variant.id,
+      externalInstance.id,
+    ]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const [variantRoot, copiedInstanceRoot] = result.prepared.roots;
+    const copiedInstance = graph.getNode(copiedInstanceRoot!.resultId)!;
+    // The variant root's RESULT is an instance, not a component definition —
+    // nothing may ever point at it as if it were one.
+    expect(copiedInstance.components.instance).toMatchObject({
+      componentSetId: set.id,
+      variantId: variant.id,
+    });
+    expect(copiedInstance.components.instance?.variantId).not.toBe(
+      variantRoot!.resultId,
+    );
+    expect(copiedInstance.components.instance?.componentSetId).not.toBe(
+      variantRoot!.resultId,
+    );
+  });
+
+  it('rewrites a sibling instance to a ComponentSet copied in the same forest', () => {
+    const { graph, externalInstance, set } = componentFamilyWithInstance();
+
+    const result = prepareDuplicateForest(graph, [set.id, externalInstance.id]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const [copiedSet, copiedInstance] = result.prepared.roots;
+    const copiedVariantId = onlyChild(graph, copiedSet!.resultId).id;
+    expect(
+      graph.getNode(copiedInstance!.resultId)?.components.instance,
+    ).toMatchObject({
+      componentSetId: copiedSet!.resultId,
+      variantId: copiedVariantId,
+    });
+  });
+
+  it('leaves an instance of a ComponentSet outside the forest pointing at the original', () => {
+    const { graph, set, variant, externalInstance } =
+      componentFamilyWithInstance();
+
+    const result = prepareDuplicateForest(graph, [externalInstance.id]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    expect(
+      graph.getNode(result.prepared.roots[0]!.resultId)?.components.instance,
+    ).toMatchObject({ componentSetId: set.id, variantId: variant.id });
+  });
+
+  it('follows every typed reference when two component families are copied together', () => {
+    const { graph, innerSet, outerSet, outerInstance } =
+      nestedComponentFamilies();
+
+    const result = prepareDuplicateForest(graph, [
+      outerSet.id,
+      innerSet.id,
+      outerInstance.id,
+    ]);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const [outerSetRoot, innerSetRoot, outerInstanceRoot] =
+      result.prepared.roots;
+
+    const copiedInnerSet = graph.getNode(innerSetRoot!.resultId)!;
+    const copiedInnerVariant = onlyChild(graph, copiedInnerSet.id);
+    const copiedInnerLayer = onlyChild(graph, copiedInnerVariant.id);
+    const copiedInnerLayerPath = [
+      copiedInnerLayer.components.componentLayer!.id,
+    ];
+
+    const copiedOuterSet = graph.getNode(outerSetRoot!.resultId)!;
+    const copiedOuterVariant = onlyChild(graph, copiedOuterSet.id);
+    const copiedSlot = onlyChild(graph, copiedOuterVariant.id);
+
+    // The nested instance follows the copied inner family, not the source.
+    expect(copiedSlot.components.instance?.componentSetId).toBe(
+      copiedInnerSet.id,
+    );
+    expect(copiedSlot.components.instance?.variantId).toBe(
+      copiedInnerVariant.id,
+    );
+
+    // Its overrides address the copied inner family's LOGICAL layer ids.
+    expect(copiedInnerLayerPath).not.toEqual([INNER_CAPTION_LAYER]);
+    expect(
+      copiedSlot.components.instanceOverrides?.properties[0]?.layerPath,
+    ).toEqual(copiedInnerLayerPath);
+
+    // ComponentSet defaults and the instance-swap definition follow the copies.
+    expect(copiedOuterSet.components.componentSet?.defaultVariantId).toBe(
+      copiedOuterVariant.id,
+    );
+    expect(copiedInnerSet.components.componentSet?.defaultVariantId).toBe(
+      copiedInnerVariant.id,
+    );
+    expect(
+      copiedOuterSet.components.componentPropertyDefs?.definitions[0],
+    ).toMatchObject({
+      id: SWAP_DEF_ID,
+      defaultValue: copiedInnerSet.id,
+      preferredValues: [copiedInnerSet.id],
+    });
+
+    // Def ids are scoped to their own set and travel with the copy unchanged,
+    // so every ref keeps naming the def it always named.
+    expect(copiedSlot.components.componentPropertyRefs).toEqual({
+      mainComponent: SWAP_DEF_ID,
+    });
+
+    const copiedOuterInstance = graph.getNode(outerInstanceRoot!.resultId)!;
+    expect(copiedOuterInstance.components.instance?.componentSetId).toBe(
+      copiedOuterSet.id,
+    );
+    expect(
+      copiedOuterInstance.components.componentProperties?.values[SWAP_DEF_ID],
+    ).toBe(copiedInnerSet.id);
+
+    const copiedOverride =
+      copiedOuterInstance.components.instanceOverrides!.properties[0]!;
+    expect(copiedOverride.layerPath).toEqual([
+      copiedSlot.components.componentLayer!.id,
+    ]);
+    expect(copiedOverride.value).toEqual({
+      kind: 'value',
+      value: copiedInnerSet.id,
+    });
+  });
+
+  it('leaves the source override tree untouched and unshared', () => {
+    const { graph, innerSet, outerSet, outerInstance } =
+      nestedComponentFamilies();
+    const sourceOverride = graph.getNode(outerInstance.id)!.components
+      .instanceOverrides!.properties[0]!;
+    const sourceOverrideBefore = JSON.parse(JSON.stringify(sourceOverride));
+
+    const result = prepareDuplicateForest(graph, [
+      outerSet.id,
+      innerSet.id,
+      outerInstance.id,
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const copiedOverride = graph.getNode(result.prepared.roots[2]!.resultId)!
+      .components.instanceOverrides!.properties[0]!;
+
+    expect(
+      graph.getNode(outerInstance.id)!.components.instanceOverrides!
+        .properties[0],
+    ).toEqual(sourceOverrideBefore);
+    expect(copiedOverride).not.toBe(sourceOverride);
+    expect(copiedOverride.layerPath).not.toBe(sourceOverride.layerPath);
+  });
+
+  it('resolves a logical layer id shared by two copied families through the addressed family', () => {
+    const { graph, first, second, instance } = familiesSharingALayerId();
+
+    const result = prepareDuplicateForest(graph, [
+      first.set.id,
+      second.set.id,
+      instance.id,
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const copiedSecondSet = graph.getNode(result.prepared.roots[1]!.resultId)!;
+    const copiedSecondLayer = onlyChild(
+      graph,
+      onlyChild(graph, copiedSecondSet.id).id,
+    );
+    const copiedInstance = graph.getNode(result.prepared.roots[2]!.resultId)!;
+
+    // The path is addressed through the instance's OWN component family, so
+    // the copy in the other family — which regenerated the same persisted id
+    // to something else — cannot capture it.
+    expect(
+      copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
+    ).toEqual([copiedSecondLayer.components.componentLayer!.id]);
+  });
+
+  it('leaves an override path alone when only an unrelated family sharing the id is copied', () => {
+    const { graph, first, second, instance } = familiesSharingALayerId();
+
+    // The instance's own family (`second`) is NOT copied, so its override still
+    // addresses the original component and must keep the original id — the
+    // copy of `first`, which regenerated the very same persisted id, is a
+    // different component and has no claim on this path.
+    const result = prepareDuplicateForest(graph, [first.set.id, instance.id]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const copiedInstance = graph.getNode(result.prepared.roots[1]!.resultId)!;
+    expect(copiedInstance.components.instance?.componentSetId).toBe(
+      second.set.id,
+    );
+    expect(
+      copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
+    ).toEqual([SHARED_LAYER]);
   });
 });

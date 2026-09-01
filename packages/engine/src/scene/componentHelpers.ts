@@ -1,7 +1,16 @@
 import type { BaseNode, NodeComponents } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import { cloneNodes } from '../nodes/clone';
-import type { CloneMode } from '../nodes/cloneMode';
+import { cloneNodesWithIdentity } from '../nodes/clone';
+import {
+  createCloneIdentityContext,
+  type CloneIdentityContext,
+  type CloneMode,
+} from '../nodes/cloneMode';
+import {
+  collectDuplicateIdentityMaps,
+  rewriteDuplicateNodeReferences,
+  type ClonedNode,
+} from '../nodes/duplicateNodeReferences';
 import { generateId } from '@repo/shared';
 import type { SceneGraphLike } from './SceneGraphLike';
 
@@ -87,43 +96,74 @@ export function isComponentSetVariant(
   return parent ? hasComponent(parent, 'componentSet') : false;
 }
 
-export function deepCloneSubtree(
-  graph: {
-    getNode(nodeId: string): BaseNode | undefined;
-    getDescendants(rootId: string): readonly BaseNode[];
-  },
+/** The minimal graph read a subtree clone performs. */
+export interface SubtreeCloneGraph {
+  getNode(nodeId: string): BaseNode | undefined;
+  getDescendants(rootId: string): readonly BaseNode[];
+}
+
+/**
+ * Snapshot one subtree under fresh node ids, WITHOUT following any reference.
+ *
+ * Each returned clone still holds the SOURCE ids in its parent link and its
+ * component references — pairing them with their sources is the whole point,
+ * because the caller decides what the copy of this subtree is allowed to point
+ * at. Feed the pairs to `collectDuplicateIdentityMaps` and then every node to
+ * `rewriteDuplicateNodeReferences`; a caller copying several subtrees together
+ * collects across all of them first, which is what lets one copy reference
+ * another.
+ *
+ * `identity` is supplied rather than created so that a set of subtrees copied
+ * together agrees on what each logical layer became.
+ */
+export function cloneSubtreeWithIdentity(
+  graph: SubtreeCloneGraph,
   rootId: string,
-  mode: CloneMode,
-): BaseNode[] {
+  identity: CloneIdentityContext,
+): readonly ClonedNode[] {
   const root = graph.getNode(rootId);
   if (!root) return [];
 
-  const idMap = new Map<string, string>();
-  const clones: BaseNode[] = [];
-
   const originals = [root, ...graph.getDescendants(rootId)];
-
-  const snapshots = cloneNodes(originals, mode, (node) =>
+  const clones = cloneNodesWithIdentity(originals, identity, (node) =>
     componentLayerIdentityScope(graph, node),
   );
-  for (let index = 0; index < originals.length; index++) {
-    const orig = originals[index]!;
-    const clone = snapshots[index]!;
-    const newId = generateId();
-    idMap.set(orig.id, newId);
-    clone.id = newId;
-    clones.push(clone);
-  }
+  return originals.map((original, index) => {
+    const clone = clones[index]!;
+    clone.id = generateId();
+    return { sourceId: original.id, clone };
+  });
+}
 
-  for (const clone of clones) {
-    clone.parentId = clone.parentId
-      ? (idMap.get(clone.parentId) ?? null)
-      : null;
-    remapComponentReferences(clone, idMap);
-  }
+/**
+ * Copy one subtree, complete and self-contained: fresh node ids, and every
+ * typed component reference INTO the subtree following the copy.
+ *
+ * A reference to something OUTSIDE the subtree is left exactly as it is, which
+ * is what keeps a duplicated instance an instance of the same component. The
+ * page clone states the same rule for a whole page (`clonePageInto`).
+ *
+ * The returned root is DETACHED (`parentId: null`); the caller places it. Nodes
+ * follow parents-before-children, and every node is freshly owned, so a caller
+ * may mutate what it gets back.
+ *
+ * Copying several subtrees that reference EACH OTHER needs one shared identity
+ * pass instead — see `cloneSubtreeWithIdentity`.
+ */
+export function deepCloneSubtree(
+  graph: SubtreeCloneGraph,
+  rootId: string,
+  mode: CloneMode,
+): BaseNode[] {
+  const identity = createCloneIdentityContext(mode);
+  const cloned = cloneSubtreeWithIdentity(graph, rootId, identity);
+  if (cloned.length === 0) return [];
 
-  clones[0]!.parentId = null;
-
+  const maps = collectDuplicateIdentityMaps(cloned, identity);
+  const clones = cloned.map(({ clone }) =>
+    rewriteDuplicateNodeReferences(clone, maps),
+  );
+  clones[0] = { ...clones[0]!, parentId: null };
   return clones;
 }
 
@@ -144,38 +184,6 @@ function componentLayerIdentityScope(
   // A layer outside a component family has no correspondence to preserve with
   // another concrete node. Its own node id gives it a private namespace.
   return node.id;
-}
-
-/**
- * Point a clone's component references at the copies, not the originals.
- *
- * A node's parent link is not its only reference to another node: a ComponentSet
- * names its default variant, and an instance names both its component set and
- * its selected variant. Copying a set while leaving those pointing at the source
- * produces a duplicate whose instances silently render — and follow edits to —
- * the ORIGINAL component, which looks like a copy that ignores every change made
- * to it.
- *
- * A reference to something OUTSIDE the copied subtree stays as it is: duplicating
- * a lone instance must keep it an instance of the same component. The page clone
- * states the same rule for a whole page (`clonePageInto`).
- */
-function remapComponentReferences(
-  clone: BaseNode,
-  idMap: ReadonlyMap<string, string>,
-): void {
-  const { componentSet, instance } = clone.components;
-  if (componentSet?.defaultVariantId !== undefined) {
-    componentSet.defaultVariantId =
-      idMap.get(componentSet.defaultVariantId) ?? componentSet.defaultVariantId;
-  }
-  if (instance !== undefined) {
-    instance.componentSetId =
-      idMap.get(instance.componentSetId) ?? instance.componentSetId;
-    if (instance.variantId !== undefined) {
-      instance.variantId = idMap.get(instance.variantId) ?? instance.variantId;
-    }
-  }
 }
 
 /**

@@ -54,7 +54,32 @@ export function cloneNodes(
   mode: CloneMode,
   componentLayerScope: (node: BaseNode) => ComponentLayerIdentityScope,
 ): BaseNode[] {
-  const identity = createCloneIdentityContext(mode);
+  return cloneNodesWithIdentity(
+    nodes,
+    createCloneIdentityContext(mode),
+    componentLayerScope,
+  );
+}
+
+/**
+ * Clone a batch through an identity context the CALLER owns.
+ *
+ * {@link cloneNodes} builds a fresh context per call, which is right for one
+ * subtree and wrong for a set of subtrees copied together: two roots cloned
+ * through two contexts have no way to agree on what a shared logical layer
+ * became, so a reference from one copy into the other cannot be followed.
+ * Pass one context across the whole batch of subtrees and correspondence holds
+ * across them — while the per-node `componentLayerScope` still keeps two
+ * families' identical persisted ids apart.
+ *
+ * There is deliberately no `mode` parameter: the mode is already fixed inside
+ * the context, and taking it again would let the two disagree.
+ */
+export function cloneNodesWithIdentity(
+  nodes: readonly BaseNode[],
+  identity: CloneIdentityContext,
+  componentLayerScope: (node: BaseNode) => ComponentLayerIdentityScope,
+): BaseNode[] {
   return nodes.map((node) =>
     cloneNodeWithIdentity(node, identity, componentLayerScope(node)),
   );
