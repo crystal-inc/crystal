@@ -193,8 +193,25 @@ const NO_PLACEMENT: DuplicateForestPlacement = new Map();
  * independent deep clone whose references into the copied material follow the
  * copies while references outside it stay put. One forest carries the whole
  * paste, so an instance and the ComponentSet it points at, pasted together,
- * arrive pointing at each other's copies. Preparation is all-or-nothing: a
- * clipboard id that no longer resolves pastes NOTHING rather than the survivors.
+ * arrive pointing at each other's copies.
+ *
+ * WHICH ids reach the forest is decided FIRST, and it is the one place paste
+ * differs from every other duplicate consumer. The drag and the `Duplicate`
+ * command read a live selection; paste reads a CLIPBOARD, and nothing prunes it
+ * when a copied node is deleted or a copy is undone. Those two rules are about
+ * different things and must not be conflated:
+ *
+ *  - all-or-nothing governs the FOREST. A valid request must never yield a
+ *    partial copy, so one failing root fails the request. That is the engine's
+ *    invariant and it is unchanged below.
+ *  - stale bookkeeping is the CLIPBOARD's problem. Copying two rectangles,
+ *    deleting one and pressing Cmd+V is a perfectly ordinary thing to do, and
+ *    answering it with silence — no paste, no selection, no error — would be
+ *    the clipboard's staleness charged to the user.
+ *
+ * So ids the graph no longer resolves are dropped HERE, before preparation, and
+ * the forest is then all-or-nothing over what survives. An empty survivor set
+ * pastes nothing, as it must.
  *
  * WHERE a copy lands is this function's own policy, and it is the same one
  * sentence for every kind of root: twenty world units right and down from where
@@ -206,10 +223,17 @@ const NO_PLACEMENT: DuplicateForestPlacement = new Map();
  * was offset from the SET's box instead, which put every variant of one set's
  * paste in the same spot.
  *
- * No placement is supplied to the forest, so no `canAcceptChildInGraph` check is
- * owed here: every root lands at the destination the forest itself chose (see
- * `DuplicateRootPlacement.parentId`'s documented precondition, which an ABSENT
- * placement cannot violate).
+ * No placement is supplied to the forest, so paste chooses no destination and
+ * runs no `canAcceptChildInGraph` check of its own. For a generic clone that is
+ * exactly the case `DuplicateRootPlacement.parentId` calls always safe: the copy
+ * lands under its source's own parent, which already accepts the source. A
+ * direct VARIANT is not that case and the engine's sentence does not cover it —
+ * its copy is an INSTANCE landing under the ComponentSet's parent, a different
+ * kind of node at a destination validated for the set. No reachable document
+ * makes that illegal today (a set cannot live under a read-only `instance`, and
+ * a container that takes a frame-typed set takes an instance), so this is a
+ * limit of the engine's default destination rather than a check paste is
+ * skipping — it is stated here so nobody reads the first half as covering both.
  *
  * Returns the ids of the surviving copy roots so the caller can update the
  * selection.
@@ -221,22 +245,23 @@ export function pasteNodeIds(
   if (nodeIds.length === 0) return [];
   const graph = context.state.getGraph();
 
-  const prepared = prepareDuplicateForest(graph, nodeIds);
+  const liveIds = nodeIds.filter((id) => graph.getNode(id) !== undefined);
+  if (liveIds.length === 0) return [];
+
+  const prepared = prepareDuplicateForest(graph, liveIds);
   if (!prepared.ok) return [];
+  // Every id the forest is about to write, roots and descendants, parents
+  // before children — asked of the forest rather than re-derived from the graph
+  // afterwards. `getDescendants` would be the obvious way and it is the wrong
+  // one twice over: paste runs inside `doc.atomic`, where each child read scans
+  // the whole node map and sorts (the shadow index is not usable
+  // mid-transaction), so a 500-node paste into a large page would pay 500 such
+  // scans on the UI thread; and after absorption or a cleanup removal the graph
+  // no longer describes what this paste wrote, while this list still does.
+  const pastedIds = prepared.prepared.nodeIds;
   const materialized = prepared.prepared.materialize(graph, NO_PLACEMENT);
   if (!materialized.ok) return [];
   const rootIds = materialized.rootIds;
-
-  // The forest's whole node set, read back from the graph now that it is
-  // written. Collected BEFORE absorption so a pre-existing sibling that a
-  // pasted section merely absorbed never enters the cleanup sweep below.
-  const pastedIds: string[] = [];
-  for (const rootId of rootIds) {
-    pastedIds.push(rootId);
-    for (const descendant of graph.getDescendants(rootId)) {
-      pastedIds.push(descendant.id);
-    }
-  }
 
   for (const rootId of rootIds) {
     const transform = graph.getNode(rootId)?.components.transform;
@@ -256,10 +281,11 @@ export function pasteNodeIds(
   }
 
   // Cleanup any degenerate copy (empty text doc, zero-size shape) — applied
-  // across the FULL forest, not just its roots. `maybeCleanupNode` no-ops on
-  // ids that have already disappeared (a removeNode call upstream is
-  // recursive), so the order here doesn't matter — the descendants-of-
-  // already-removed-parents case folds into a free no-op.
+  // across the FULL forest, not just its roots, and only across the forest, so
+  // a pre-existing sibling that a pasted section merely absorbed is never
+  // swept. `maybeCleanupNode` no-ops on ids that have already disappeared (a
+  // removeNode call upstream is recursive), so the order here doesn't matter —
+  // the descendants-of-already-removed-parents case folds into a free no-op.
   for (const id of pastedIds) {
     maybeCleanupNode(graph, id);
   }

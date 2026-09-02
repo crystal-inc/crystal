@@ -1023,6 +1023,65 @@ describe('prepareDuplicateForest', () => {
     ]);
   });
 
+  it('reports every id it will write, parents before children, in materialize order', () => {
+    const graph = createStandaloneSceneGraph();
+    const first = addFrame(graph, 'first');
+    addRect(graph, 'first child', first.id);
+    const second = addFrame(graph, 'second');
+    addRect(graph, 'second child', second.id);
+
+    const before = new Set(graph.getAllNodes().keys());
+    const prepared = prepareOrThrow(graph, [second.id, first.id]);
+    const nodeIds = prepared.nodeIds;
+
+    const materialized = prepared.materialize(graph, new Map());
+    expect(materialized.ok).toBe(true);
+    if (!materialized.ok) return;
+
+    // Exactly the ids that appeared — nothing claimed that was not written,
+    // nothing written that was not claimed.
+    const written = [...graph.getAllNodes().keys()].filter(
+      (id) => !before.has(id),
+    );
+    expect([...nodeIds].sort()).toEqual([...written].sort());
+    // Roots in request order, each immediately followed by its own subtree.
+    expect(nodeIds).toEqual([
+      materialized.rootIds[0],
+      graph.getChildIds(materialized.rootIds[0]!)[0],
+      materialized.rootIds[1],
+      graph.getChildIds(materialized.rootIds[1]!)[0],
+    ]);
+    // A parent is always named before any of its children.
+    for (const [index, id] of nodeIds.entries()) {
+      const parentId = graph.getNode(id)!.parentId;
+      if (parentId === null) continue;
+      expect(nodeIds.indexOf(parentId)).toBeLessThan(index);
+    }
+  });
+
+  it('keeps the written-id list stable across a placement and a later removal', () => {
+    const graph = createStandaloneSceneGraph();
+    const host = addFrame(graph, 'host');
+    const frame = addFrame(graph, 'frame');
+    addRect(graph, 'child', frame.id);
+
+    const prepared = prepareOrThrow(graph, [frame.id]);
+    const before = prepared.nodeIds;
+    const rootId = prepared.roots[0]!.resultId;
+
+    const materialized = prepared.materialize(
+      graph,
+      new Map([[rootId, { parentId: host.id }]]),
+    );
+    expect(materialized.ok).toBe(true);
+    graph.removeNode(rootId);
+
+    // The list says what the forest WROTE, not what is still there — a
+    // consumer asking about survival asks the graph, one id at a time.
+    expect(prepared.nodeIds).toEqual(before);
+    expect(graph.getNode(rootId)).toBeUndefined();
+  });
+
   it('normalizes a descendant away regardless of where it sits in the request', () => {
     const graph = createStandaloneSceneGraph();
     const outer = addFrame(graph, 'outer');
