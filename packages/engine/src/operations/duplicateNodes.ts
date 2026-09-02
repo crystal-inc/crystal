@@ -256,6 +256,7 @@ export class PreparedDuplicateForest {
   private readonly nodes: readonly BaseNode[];
   private readonly fingerprints: readonly RootFingerprint[];
   private readonly resultRootIds: ReadonlySet<string>;
+  private readonly resultNodeIds: readonly string[];
 
   private constructor(
     sourceGraph: SceneGraphLike,
@@ -270,6 +271,9 @@ export class PreparedDuplicateForest {
       resultId,
     }));
     this.resultRootIds = new Set(fingerprints.map((root) => root.resultId));
+    // Derived once: `nodes` is immutable and a placement changes only WHERE a
+    // root lands, never which nodes the forest holds.
+    this.resultNodeIds = nodes.map((node) => node.id);
   }
 
   /**
@@ -317,6 +321,36 @@ export class PreparedDuplicateForest {
   /** The result roots, in normalized source order. */
   get roots(): readonly DuplicateForestRoot[] {
     return this.forestRoots;
+  }
+
+  /**
+   * The id of EVERY node a terminal act writes — the result roots and all their
+   * descendants — in the exact order `project` and `materialize` insert them:
+   * root by root in {@link roots} order, and within each root parents before
+   * children.
+   *
+   * IDS ONLY, deliberately. The prepared nodes stay private, because a caller
+   * holding one could place a copy without its siblings — the partial state
+   * this class exists to rule out. An id list carries no such power: it says
+   * what the forest wrote, which is a question every consumer of a terminal act
+   * has to answer afterwards.
+   *
+   * It exists because the graph is a bad place to ask. Paste's cleanup sweep
+   * needs the whole node set, and re-deriving it with `getDescendants` inside
+   * the paste's own transaction costs a full `yNodes` scan and a sort PER NODE
+   * (mid-transaction child reads cannot use the shadow index) — so pasting a
+   * 500-node frame into a 20k-node page paid 500 scans on the UI thread for a
+   * list the forest already had. It is also the more honest answer: after
+   * absorption or a cleanup removal the graph no longer describes what was
+   * written, while this list still does.
+   *
+   * The ids are what the forest PREPARED. A placement can move a root, and a
+   * caller can delete a copy afterwards; neither changes this list, so a
+   * consumer that needs to know what SURVIVED still asks the graph about each
+   * id.
+   */
+  get nodeIds(): readonly string[] {
+    return this.resultNodeIds;
   }
 
   /**

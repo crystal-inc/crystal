@@ -477,4 +477,79 @@ describe('ClipboardHandler reset boundary', () => {
       textFragmentToPmJson(source.components.text!.doc),
     );
   });
+
+  it('pastes and selects the survivor when a copied node was deleted', async () => {
+    const graph = createStandaloneSceneGraph();
+    const interactionTasks = new InteractionTaskScope();
+    const survivor = createNode('rect', {
+      transform: { x: 10, y: 20, width: 100, height: 100, rotation: 0 },
+    });
+    const doomed = createNode('rect', {
+      transform: { x: 300, y: 20, width: 100, height: 100, rotation: 0 },
+    });
+    graph.addNode(survivor);
+    graph.addNode(doomed);
+    const selectedIds = new Set<string>([survivor.id, doomed.id]);
+    const canvas = document.createElement('canvas');
+    canvas.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 800, height: 600 }) as DOMRect;
+    const setData = vi.fn();
+    const commit = vi.fn(
+      async (_label: string, action: () => void | Promise<void>) => {
+        await action();
+      },
+    );
+    const handler = new ClipboardHandler();
+    handlers.push(handler);
+    handler.init({
+      canvas,
+      interactionTasks,
+      state: {
+        getSelection: () => nodeSelection(selectedIds),
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+        getGraph: () => graph,
+        getCreationProperties: createCreationPropertiesResolver({
+          text: () => DEFAULT_TEXT_CREATION_PROPERTIES,
+        }),
+        commit,
+        select: (
+          targets: Parameters<SharedEngineContext['state']['select']>[0],
+        ) => {
+          selectedIds.clear();
+          for (const id of nodeIdsFromTargets(targets)) selectedIds.add(id);
+        },
+        addNode: (node: typeof survivor, parentId?: string | null) => {
+          graph.addNode(node, parentId ?? undefined);
+        },
+        clearLock: () => undefined,
+      },
+    } as unknown as SharedEngineContext);
+
+    const copyEvent = new Event('copy', { cancelable: true });
+    Object.defineProperty(copyEvent, 'clipboardData', {
+      value: { setData },
+    });
+    window.dispatchEvent(copyEvent);
+    expect(getInternalClipboard()).toEqual([survivor.id, doomed.id]);
+
+    // Nothing prunes the clipboard when a copied node is deleted, so Cmd+V
+    // arrives naming a node that is gone.
+    graph.removeNode(doomed.id);
+    selectedIds.clear();
+
+    const pasteEvent = new Event('paste', { cancelable: true });
+    Object.defineProperty(pasteEvent, 'clipboardData', {
+      value: { items: [] },
+    });
+    window.dispatchEvent(pasteEvent);
+    await vi.waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
+
+    const pasted = [...graph.getAllNodes().values()].filter(
+      (node) => node.id !== survivor.id,
+    );
+    expect(pasted).toHaveLength(1);
+    expect(pasted[0]!.components.transform).toMatchObject({ x: 30, y: 40 });
+    // The user gets feedback, not silence: the copy is pasted AND selected.
+    expect(selectedIds).toEqual(new Set([pasted[0]!.id]));
+  });
 });

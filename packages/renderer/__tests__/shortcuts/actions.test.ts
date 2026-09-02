@@ -488,6 +488,7 @@ function pasteContext(graph: StandaloneGraph) {
   const state = { getGraph: () => graph, addNode, createInstance };
   return {
     context: { state } as unknown as SharedEngineContext,
+    addNode,
     createInstance,
   };
 }
@@ -617,7 +618,7 @@ function frameWithDegenerateTextDescendant() {
 describe('pasteNodeIds', () => {
   it('pastes a direct variant as an instance and returns its id for selection', () => {
     const { graph, set, variant } = setWithOffsetVariant();
-    const { context, createInstance } = pasteContext(graph);
+    const { context, addNode, createInstance } = pasteContext(graph);
 
     const ids = pasteNodeIds(context, [variant.id]);
 
@@ -626,7 +627,10 @@ describe('pasteNodeIds', () => {
       componentSetId: set.id,
       variantId: variant.id,
     });
+    // Paste no longer places anything itself: the forest writes the copies, so
+    // neither state verb the old branching reached for is called.
     expect(createInstance).not.toHaveBeenCalled();
+    expect(addNode).not.toHaveBeenCalled();
   });
 
   it('offsets a pasted variant instance from the variant, not from its ComponentSet', () => {
@@ -687,13 +691,40 @@ describe('pasteNodeIds', () => {
     expect(copiedInstance.components.instance?.variantId).not.toBe(variant.id);
   });
 
-  it('pastes nothing at all when one clipboard id no longer exists', () => {
+  it('pastes the survivor after one of two copied nodes is deleted', () => {
+    const graph = createStandaloneSceneGraph();
+    const survivor = named(createTestNode('rect'), 'Survivor');
+    const doomed = named(
+      createTestNode('rect', { transform: { x: 300 } }),
+      'Doomed',
+    );
+    graph.addNode(survivor);
+    graph.addNode(doomed);
+    const { context } = pasteContext(graph);
+    // The clipboard is written on copy and pruned by nothing, so it still
+    // names a node the user has since deleted.
+    const clipboard = [survivor.id, doomed.id];
+    graph.removeNode(doomed.id);
+
+    const ids = pasteNodeIds(context, clipboard);
+
+    expect(ids).toHaveLength(1);
+    const copy = graph.getNode(ids[0]!)!;
+    expect(copy.name).toBe('Survivor');
+    expect(copy.id).not.toBe(survivor.id);
+    expect(copy.components.transform).toMatchObject({
+      x: survivor.components.transform.x + 20,
+      y: survivor.components.transform.y + 20,
+    });
+  });
+
+  it('pastes nothing when no clipboard id still resolves', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createTestNode('rect');
     graph.addNode(rect);
     const { context } = pasteContext(graph);
 
-    const ids = pasteNodeIds(context, [rect.id, 'gone']);
+    const ids = pasteNodeIds(context, ['gone', 'also-gone']);
 
     expect(ids).toEqual([]);
     expect(graph.getAllNodes().size).toBe(1);
