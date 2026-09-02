@@ -33,6 +33,7 @@ function TestPanelProvider({ children, ...options }: TestPanelProviderProps) {
 
 function renderPanel(
   props: Partial<Omit<TestPanelProviderProps, 'children'>> = {},
+  handleProps: React.ComponentProps<typeof Panel.ResizeHandle> = {},
 ) {
   return render(
     <TestPanelProvider
@@ -44,7 +45,7 @@ function renderPanel(
     >
       <Panel.Docked>
         <div>content</div>
-        <Panel.ResizeHandle />
+        <Panel.ResizeHandle {...handleProps} />
       </Panel.Docked>
     </TestPanelProvider>,
   );
@@ -52,6 +53,35 @@ function renderPanel(
 
 function aside() {
   return screen.getByRole('complementary');
+}
+
+/** The invisible proximity target centred on the edge being resized. */
+function proximityTarget() {
+  const element = screen.getByRole('separator').children.item(1);
+  if (!(element instanceof HTMLElement)) {
+    throw new Error('handle drew no proximity target');
+  }
+  return element;
+}
+
+/** The gradient line revealed when that proximity target is hovered. */
+function hoverLine() {
+  const element = proximityTarget().firstElementChild;
+  if (!(element instanceof HTMLElement)) {
+    throw new Error('proximity target drew no hover line');
+  }
+  return element;
+}
+
+/** The masked full-surface border used when an edge belongs to a rounded card. */
+function roundedOutline() {
+  const element = screen
+    .getByRole('separator')
+    .querySelector('[data-panel-resize-outline]');
+  if (!(element instanceof HTMLElement)) {
+    throw new Error('handle drew no rounded surface outline');
+  }
+  return element;
 }
 
 function drag(fromX: number, ...positions: number[]) {
@@ -77,6 +107,101 @@ describe('Panel.ResizeHandle', () => {
     expect(handle.getAttribute('aria-orientation')).toBe('vertical');
   });
 
+  it('reveals a fading vertical line only when the cursor nears the edge', () => {
+    renderPanel();
+
+    const handle = screen.getByRole('separator');
+    expect(handle.className).toContain('w-6');
+    expect(handle.className).toContain('translate-x-1/2');
+    expect(proximityTarget().className).toContain('inset-0');
+    expect(hoverLine().className).toContain('opacity-0');
+    expect(hoverLine().className).toContain('group-hover:opacity-100');
+    expect(hoverLine().className).toContain('h-1/3');
+    expect(hoverLine().className).toContain('max-h-64');
+    expect(hoverLine().className).not.toContain('rounded-full');
+    expect(hoverLine().style.width).toBe('1px');
+    expect(hoverLine().style.backgroundImage).toContain(
+      'linear-gradient(to bottom',
+    );
+    expect(hoverLine().style.backgroundImage).toContain('35%');
+    expect(hoverLine().style.backgroundImage).toContain('65%');
+  });
+
+  it('moves the vertical hover line with the cursor along the edge', () => {
+    renderPanel();
+
+    const handle = screen.getByRole('separator');
+    vi.spyOn(handle, 'getBoundingClientRect').mockReturnValue({
+      x: 240,
+      y: 100,
+      top: 100,
+      right: 246,
+      bottom: 400,
+      left: 240,
+      width: 6,
+      height: 300,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.pointerMove(proximityTarget(), { clientY: 180 });
+    expect(
+      handle.style.getPropertyValue('--panel-resize-indicator-position'),
+    ).toBe('80px');
+
+    fireEvent.pointerMove(proximityTarget(), { clientY: 320 });
+    expect(
+      handle.style.getPropertyValue('--panel-resize-indicator-position'),
+    ).toBe('220px');
+  });
+
+  it('keeps the moving line within the edge at both ends', () => {
+    renderPanel();
+
+    const handle = screen.getByRole('separator');
+    vi.spyOn(handle, 'getBoundingClientRect').mockReturnValue({
+      x: 240,
+      y: 100,
+      top: 100,
+      right: 246,
+      bottom: 400,
+      left: 240,
+      width: 6,
+      height: 300,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.pointerMove(proximityTarget(), { clientY: 50 });
+    expect(
+      handle.style.getPropertyValue('--panel-resize-indicator-position'),
+    ).toBe('0px');
+
+    fireEvent.pointerMove(proximityTarget(), { clientY: 450 });
+    expect(
+      handle.style.getPropertyValue('--panel-resize-indicator-position'),
+    ).toBe('300px');
+  });
+
+  it('follows a rounded card border instead of drawing a separate straight line', () => {
+    renderPanel({}, { surfaceRadius: 10 });
+
+    const outline = roundedOutline();
+    expect(outline.className).toContain('group-hover:opacity-100');
+    expect(outline.style.width).toBe('240px');
+    expect(outline.style.height).toBe('100%');
+    expect(outline.style.borderRadius).toBe('10px');
+    expect(outline.style.border).toContain('var(--foreground)');
+    expect(outline.style.maskImage).toContain(
+      'radial-gradient(circle 56px at 100% var(--panel-resize-indicator-position, 50%)',
+    );
+    expect(proximityTarget().childElementCount).toBe(0);
+  });
+
+  it('can move the visible line outward to an adjacent surface boundary', () => {
+    renderPanel({}, { indicatorOffset: 12 });
+
+    expect(hoverLine().style.left).toBe('calc(50% + 12px)');
+  });
+
   it('exposes its current width and constraints to assistive technology', async () => {
     const user = userEvent.setup();
     renderPanel();
@@ -85,6 +210,7 @@ describe('Panel.ResizeHandle', () => {
 
     const handle = screen.getByRole('separator');
     expect(document.activeElement).toBe(handle);
+    expect(handle.className).toContain('outline-none');
     expect(handle.getAttribute('aria-valuemin')).toBe('200');
     expect(handle.getAttribute('aria-valuemax')).toBe('600');
     expect(handle.getAttribute('aria-valuenow')).toBe('240');
@@ -208,6 +334,7 @@ describe('Panel.ResizeHandle — vertical axis', () => {
 
   function renderVertical(
     props: Partial<Omit<TestPanelProviderProps, 'children'>> = {},
+    handleProps: React.ComponentProps<typeof Panel.ResizeHandle> = {},
   ) {
     return render(
       <TestPanelProvider
@@ -219,7 +346,7 @@ describe('Panel.ResizeHandle — vertical axis', () => {
       >
         <Panel.Docked>
           <div>content</div>
-          <Panel.ResizeHandle />
+          <Panel.ResizeHandle {...handleProps} />
         </Panel.Docked>
       </TestPanelProvider>,
     );
@@ -241,6 +368,58 @@ describe('Panel.ResizeHandle — vertical axis', () => {
     renderVertical();
     expect(screen.getByRole('separator').getAttribute('aria-orientation')).toBe(
       'horizontal',
+    );
+  });
+
+  it('turns the hover-only fading line horizontally on a bottom edge', () => {
+    renderVertical();
+
+    const handle = screen.getByRole('separator');
+    expect(handle.className).toContain('h-6');
+    expect(handle.className).toContain('translate-y-1/2');
+    expect(proximityTarget().className).toContain('inset-0');
+    expect(hoverLine().className).toContain('opacity-0');
+    expect(hoverLine().className).toContain('group-hover:opacity-100');
+    expect(hoverLine().className).toContain('w-1/3');
+    expect(hoverLine().className).toContain('max-w-64');
+    expect(hoverLine().className).not.toContain('rounded-full');
+    expect(hoverLine().style.height).toBe('1px');
+    expect(hoverLine().style.backgroundImage).toContain(
+      'linear-gradient(to right',
+    );
+  });
+
+  it('positions the horizontal line when the cursor enters from outside', () => {
+    renderVertical();
+
+    const handle = screen.getByRole('separator');
+    vi.spyOn(handle, 'getBoundingClientRect').mockReturnValue({
+      x: 40,
+      y: 240,
+      top: 240,
+      right: 340,
+      bottom: 246,
+      left: 40,
+      width: 300,
+      height: 6,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.pointerEnter(proximityTarget(), { clientX: 250 });
+    expect(
+      handle.style.getPropertyValue('--panel-resize-indicator-position'),
+    ).toBe('210px');
+  });
+
+  it('wraps the hover affordance around both bottom corners', () => {
+    renderVertical({}, { surfaceRadius: 10 });
+
+    const outline = roundedOutline();
+    expect(outline.style.width).toBe('100%');
+    expect(outline.style.height).toBe('240px');
+    expect(outline.style.borderRadius).toBe('10px');
+    expect(outline.style.maskImage).toContain(
+      'radial-gradient(circle 56px at var(--panel-resize-indicator-position, 50%) 100%',
     );
   });
 
@@ -326,7 +505,7 @@ describe('Panel.ResizeHandle — resting rule', () => {
     );
   }
 
-  /** The rule is the handle's only child. */
+  /** The optional static rule remains separate from the hover affordance. */
   function rule() {
     const line = screen.getByRole('separator').firstElementChild;
     if (!(line instanceof HTMLElement)) throw new Error('handle drew no rule');
@@ -352,9 +531,10 @@ describe('Panel.ResizeHandle — resting rule', () => {
     expect(rule().style.height).toBe('0.5px');
   });
 
-  it('still brightens on hover and while dragging', () => {
+  it('leaves the separator static and reveals a separate line on proximity', () => {
     renderWithHandle(true);
-    expect(rule().className).toContain('group-hover:bg-primary/60');
-    expect(rule().className).toContain('group-active:bg-primary');
+    expect(rule().className).not.toContain('group-hover:bg-primary');
+    expect(hoverLine().className).toContain('group-hover:opacity-100');
+    expect(hoverLine().className).toContain('group-active:opacity-100');
   });
 });

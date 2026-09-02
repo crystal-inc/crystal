@@ -345,7 +345,7 @@ describe('useTokenDraft', () => {
   });
 
   it('previews edit values in memory and releases the owner when the draft unmounts', async () => {
-    const brandId = parseTokenId('var-live-draft');
+    const brandId = parseTokenId('var-preview-draft');
     const { doc, wrapper } = await setup((workspace) => {
       workspace.tokenStore.setTokenSetStatus(SET_ID, 'enabled');
       setTestToken(workspace.tokenStore, SET_ID, 'brand', {

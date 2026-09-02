@@ -42,9 +42,27 @@ const trigger = () => screen.getByRole('combobox', { name: 'Test' });
 describe('Select (custom dropdown)', () => {
   afterEach(() => cleanup());
 
+  it('can render a plain text trigger without a control surface', () => {
+    render(
+      <Select
+        aria-label='Test'
+        value='normal'
+        onChange={() => undefined}
+        options={FLAT}
+        appearance='plain'
+      />,
+    );
+
+    expect(trigger().textContent).toContain('Normal');
+    expect(trigger().querySelector('svg')).not.toBeNull();
+    expect(trigger().style.background).toBe('transparent');
+    expect(trigger().style.border).toBe('');
+    expect(trigger().classList.contains('rounded-md')).toBe(false);
+  });
+
   it('opens on click and picks an option', async () => {
     const user = userEvent.setup();
-    render(<Harness options={FLAT} initial="normal" />);
+    render(<Harness options={FLAT} initial='normal' />);
     expect(trigger().textContent).toContain('Normal');
 
     await user.click(trigger());
@@ -56,7 +74,7 @@ describe('Select (custom dropdown)', () => {
 
   it('uses the compact panel menu surface and a neutral selected state', async () => {
     const user = userEvent.setup();
-    render(<Harness options={FLAT} initial="normal" />);
+    render(<Harness options={FLAT} initial='normal' />);
 
     await user.click(trigger());
 
@@ -72,9 +90,9 @@ describe('Select (custom dropdown)', () => {
     expect(selected.classList.contains('h-7')).toBe(true);
     expect(selected.classList.contains('bg-[var(--panel-bg)]')).toBe(true);
     expect(selected.classList.contains('ring-1')).toBe(true);
-    expect(
-      selected.classList.contains('ring-[var(--panel-border)]'),
-    ).toBe(true);
+    expect(selected.classList.contains('ring-[var(--panel-border)]')).toBe(
+      true,
+    );
     expect(selected.classList.contains('bg-[var(--primary)]')).toBe(false);
   });
 
@@ -89,7 +107,7 @@ describe('Select (custom dropdown)', () => {
 
   it('arrow-key navigation + Enter selects', async () => {
     const user = userEvent.setup();
-    render(<Harness options={FLAT} initial="normal" />);
+    render(<Harness options={FLAT} initial='normal' />);
 
     await user.click(trigger());
     // Opening highlights the CURRENT value, but Floating UI moves that focus
@@ -108,7 +126,7 @@ describe('Select (custom dropdown)', () => {
 
   it('Escape closes without selecting', async () => {
     const user = userEvent.setup();
-    render(<Harness options={FLAT} initial="normal" />);
+    render(<Harness options={FLAT} initial='normal' />);
 
     await user.click(trigger());
     expect(screen.getByRole('listbox')).toBeTruthy();
@@ -120,7 +138,7 @@ describe('Select (custom dropdown)', () => {
 
   it('renders nested groups; trigger shows the selection breadcrumb', async () => {
     const user = userEvent.setup();
-    render(<Harness options={NESTED} initial="brand" />);
+    render(<Harness options={NESTED} initial='brand' />);
     // Closed trigger disambiguates the nested leaf with its group path.
     expect(trigger().textContent).toContain('primitives/brand');
 
@@ -203,8 +221,12 @@ describe('Select (multiple)', () => {
     expect(
       screen.getByRole('listbox').getAttribute('aria-multiselectable'),
     ).toBe('true');
-    expect(screen.getByRole('option', { name: 'Light', selected: true })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Dark', selected: false })).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Light', selected: true }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Dark', selected: false }),
+    ).toBeTruthy();
     expect(
       screen.getByRole('option', { name: 'Compact', selected: false }),
     ).toBeTruthy();
@@ -219,11 +241,15 @@ describe('Select (multiple)', () => {
 
     // Still open — that is the whole point of the mode.
     expect(screen.getByRole('listbox')).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Light', selected: true })).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Light', selected: true }),
+    ).toBeTruthy();
 
     await user.click(screen.getByRole('option', { name: 'Compact' }));
 
-    expect(screen.getByRole('option', { name: 'Light', selected: true })).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Light', selected: true }),
+    ).toBeTruthy();
     expect(
       screen.getByRole('option', { name: 'Compact', selected: true }),
     ).toBeTruthy();
@@ -236,11 +262,15 @@ describe('Select (multiple)', () => {
     await user.click(trigger());
     await user.click(await screen.findByRole('option', { name: 'Dark' }));
 
-    expect(screen.getByRole('option', { name: 'Dark', selected: false })).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Dark', selected: false }),
+    ).toBeTruthy();
   });
 
   it('falls back to the placeholder when nothing is selected', () => {
-    render(<MultiHarness options={GROUPED} initial={[]} placeholder='No themes' />);
+    render(
+      <MultiHarness options={GROUPED} initial={[]} placeholder='No themes' />,
+    );
 
     expect(trigger().textContent).toContain('No themes');
   });
@@ -278,8 +308,12 @@ describe('Select (multiple)', () => {
     // Group headers are not navigable, so one step down lands on Dark.
     await user.keyboard('{ArrowDown}{Enter}');
 
-    expect(screen.getByRole('option', { name: 'Dark', selected: true })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Light', selected: true })).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Dark', selected: true }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('option', { name: 'Light', selected: true }),
+    ).toBeTruthy();
   });
 
   it('keeps typeahead moving the highlight while the list is open', async () => {

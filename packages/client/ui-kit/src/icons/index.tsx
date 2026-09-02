@@ -1,111 +1,144 @@
-import type { JSX } from 'react';
+import type { CSSProperties, JSX, SVGProps } from 'react';
 import {
-  HugeiconsIcon,
-  type HugeiconsProps,
-  type IconSvgElement,
-} from '@hugeicons/react';
-import {
-  AlertTriangle as AlertTriangleData,
-  AlignCenter as AlignCenterData,
-  AlignHorizontalCenterIcon as AlignCenterHorizontalData,
-  AlignVerticalCenterIcon as AlignCenterVerticalData,
-  AlignEndHorizontalIcon as AlignEndHorizontalData,
-  AlignEndVerticalIcon as AlignEndVerticalData,
-  AlignHorizontalDistributeCenterIcon as AlignHorizontalDistributeCenterData,
-  AlignLeft as AlignLeftData,
-  AlignRight as AlignRightData,
-  AlignStartHorizontalIcon as AlignStartHorizontalData,
-  AlignStartVerticalIcon as AlignStartVerticalData,
-  AlignVerticalDistributeCenterIcon as AlignVerticalDistributeCenterData,
-  Anchor as AnchorData,
-  ArrowRight as ArrowRightData,
-  ArrowLeft as ArrowLeftData,
-  ArrowUp as ArrowUpData,
-  Attachment01Icon as AttachmentData,
-  Blend as BlendData,
-  Bookshelf01Icon as BookshelfData,
-  Braces as BracesData,
-  ChatAddIcon as ChatAddData,
-  Check as CheckData,
-  ChevronDown as ChevronDownData,
-  ChevronRight as ChevronRightData,
-  Circle as CircleData,
-  CircleDashed as CircleDashedData,
-  Columns3 as Columns3Data,
-  ColorsIcon as ColorsIconData,
-  Comment02Icon as CommentData,
-  ComponentIcon as ComponentData,
-  CommandIcon as CommandData,
-  Copy as CopyData,
-  Cursor02Icon as CursorData,
-  Diamond as DiamondData,
-  Download as DownloadData,
-  Eye as EyeData,
-  EyeOff as EyeOffData,
-  File as FileData,
-  FileUp as FileUpData,
-  Folder03Icon as FolderData,
-  FlipHorizontal2 as FlipHorizontal2Data,
-  FlipVertical2 as FlipVertical2Data,
-  FrameIcon as FrameData,
-  Globe as GlobeData,
-  Grid3X3Icon as Grid3X3Data,
-  GripVertical as GripVerticalData,
-  Group as GroupData,
-  HandIcon as HandData,
-  ImageIcon as ImageIconData,
-  LayoutGrid as LayoutGridData,
-  Link as LinkData,
-  List as ListData,
-  ListOrdered as ListOrderedData,
-  Loading02Icon as Loader2Data,
-  Maximize2 as Maximize2Data,
-  MessageCircle as MessageCircleData,
-  Minimize2 as Minimize2Data,
-  Minus as MinusData,
-  MoreHorizontalIcon as MoreHorizontalData,
-  Moon as MoonData,
-  MousePointer2 as MousePointer2Data,
-  MoveHorizontal as MoveHorizontalData,
-  MoveVertical as MoveVerticalData,
-  PanelLeft as PanelLeftData,
-  PanelRightClose as PanelRightCloseData,
-  PanelRightOpen as PanelRightOpenData,
-  Pen as PenData,
-  PenTool as PenToolData,
-  Pencil as PencilData,
-  Pentagon as PentagonData,
-  Play as PlayData,
-  Plus as PlusData,
-  Puzzle as PuzzleData,
-  ReplaceIcon as ReplaceData,
-  RotateCw as RotateCwData,
-  Rows3 as Rows3Data,
-  Ruler as RulerData,
-  Scissors as ScissorsData,
-  Search as SearchData,
-  Settings2 as Settings2Data,
-  ShieldOff as ShieldOffData,
-  SlidersHorizontal as SlidersHorizontalData,
-  Square as SquareData,
-  SquareDashed as SquareDashedBottomData,
-  Star as StarData,
-  Store02Icon as StoreData,
-  Strikethrough as StrikethroughData,
-  Sun as SunData,
-  Trash2 as Trash2Data,
-  Type as TypeData,
-  Underline as UnderlineData,
-  Upload as UploadData,
-  X as XData,
-} from '@hugeicons/core-free-icons';
+  AlignCenter as IconoirAlignCenter,
+  AlignHorizontalCenters as IconoirAlignHorizontalCenters,
+  AlignHorizontalSpacing as IconoirAlignHorizontalSpacing,
+  AlignLeft as IconoirAlignLeft,
+  AlignRight as IconoirAlignRight,
+  AlignVerticalCenters as IconoirAlignVerticalCenters,
+  AlignVerticalSpacing as IconoirAlignVerticalSpacing,
+  ArrowLeft as IconoirArrowLeft,
+  ArrowRight as IconoirArrowRight,
+  ArrowSeparate as IconoirArrowSeparate,
+  ArrowSeparateVertical as IconoirArrowSeparateVertical,
+  ArrowUp as IconoirArrowUp,
+  Attachment as IconoirAttachment,
+  BookStack as IconoirBookStack,
+  ChatBubble as IconoirChatBubble,
+  Check as IconoirCheck,
+  Circle as IconoirCircle,
+  Clock as IconoirClock,
+  Code as IconoirCode,
+  CodeBrackets as IconoirCodeBrackets,
+  Collapse as IconoirCollapse,
+  CompAlignBottom as IconoirCompAlignBottom,
+  CompAlignLeft as IconoirCompAlignLeft,
+  CompAlignRight as IconoirCompAlignRight,
+  CompAlignTop as IconoirCompAlignTop,
+  Component as IconoirComponent,
+  ControlSlider as IconoirControlSlider,
+  Copy as IconoirCopy,
+  CursorPointer as IconoirCursorPointer,
+  DesignNib as IconoirDesignNib,
+  DotsGrid3x3 as IconoirDotsGrid3x3,
+  Download as IconoirDownload,
+  Drag as IconoirDrag,
+  DragHandGesture as IconoirDragHandGesture,
+  EditPencil as IconoirEditPencil,
+  Expand as IconoirExpand,
+  Eye as IconoirEye,
+  EyeClosed as IconoirEyeClosed,
+  Flip as IconoirFlip,
+  Folder as IconoirFolder,
+  FrameAltEmpty as IconoirFrameAltEmpty,
+  Globe as IconoirGlobe,
+  Group as IconoirGroup,
+  HalfMoon as IconoirHalfMoon,
+  HomeSimpleDoor as IconoirHomeSimpleDoor,
+  Intersect as IconoirIntersect,
+  KeyCommand as IconoirKeyCommand,
+  LayoutLeft as IconoirLayoutLeft,
+  Link as IconoirLink,
+  List as IconoirList,
+  MediaImage as IconoirMediaImage,
+  Message as IconoirMessage,
+  Minus as IconoirMinus,
+  MoreHoriz as IconoirMoreHoriz,
+  NavArrowDown as IconoirNavArrowDown,
+  NavArrowLeft as IconoirNavArrowLeft,
+  NavArrowRight as IconoirNavArrowRight,
+  NumberedListLeft as IconoirNumberedListLeft,
+  Page as IconoirPage,
+  Palette as IconoirPalette,
+  Pentagon as IconoirPentagon,
+  Pin as IconoirPin,
+  Play as IconoirPlay,
+  Plus as IconoirPlus,
+  PlusCircle as IconoirPlusCircle,
+  Puzzle as IconoirPuzzle,
+  Refresh as IconoirRefresh,
+  RefreshDouble as IconoirRefreshDouble,
+  Repeat as IconoirRepeat,
+  Rhombus as IconoirRhombus,
+  Ruler as IconoirRuler,
+  Scissor as IconoirScissor,
+  Search as IconoirSearch,
+  Settings as IconoirSettings,
+  ShieldXmark as IconoirShieldXmark,
+  Shop as IconoirShop,
+  SidebarCollapse as IconoirSidebarCollapse,
+  SidebarExpand as IconoirSidebarExpand,
+  Square as IconoirSquare,
+  SquareDashed as IconoirSquareDashed,
+  Star as IconoirStar,
+  Strikethrough as IconoirStrikethrough,
+  SubmitDocument as IconoirSubmitDocument,
+  SunLight as IconoirSunLight,
+  TableRows as IconoirTableRows,
+  Text as IconoirText,
+  Trash as IconoirTrash,
+  Underline as IconoirUnderline,
+  Upload as IconoirUpload,
+  User as IconoirUser,
+  ViewColumns3 as IconoirViewColumns3,
+  ViewGrid as IconoirViewGrid,
+  WarningTriangle as IconoirWarningTriangle,
+  Xmark as IconoirXmark,
+} from 'iconoir-react';
 
-export type IconProps = Omit<HugeiconsProps, 'icon' | 'altIcon'>;
+export type IconProps = Omit<SVGProps<SVGSVGElement>, 'strokeWidth'> & {
+  size?: string | number;
+  strokeWidth?: number;
+};
+
+type IconoirIcon = typeof IconoirSearch;
+
+type IconMappingOptions = {
+  transform?: CSSProperties['transform'];
+  strokeDasharray?: string;
+};
 
 /** React 19: `ref` is a regular prop, so no `forwardRef` wrapper is needed. */
-function createIcon(icon: IconSvgElement, displayName: string) {
-  const Icon = ({ strokeWidth = 1.7, ...props }: IconProps) => (
-    <HugeiconsIcon icon={icon} strokeWidth={strokeWidth} {...props} />
+function createIcon(
+  IconoirIcon: IconoirIcon,
+  displayName: string,
+  options: IconMappingOptions = {},
+) {
+  const Icon = ({
+    size,
+    width,
+    height,
+    strokeWidth = 1.5,
+    strokeDasharray,
+    style,
+    ...props
+  }: IconProps) => (
+    <IconoirIcon
+      {...props}
+      width={width ?? size ?? '1.5em'}
+      height={height ?? size ?? '1.5em'}
+      strokeWidth={strokeWidth}
+      strokeDasharray={strokeDasharray ?? options.strokeDasharray}
+      style={
+        options.transform
+          ? {
+              transformOrigin: 'center',
+              transform: options.transform,
+              ...style,
+            }
+          : style
+      }
+    />
   );
 
   Icon.displayName = displayName;
@@ -114,135 +147,163 @@ function createIcon(icon: IconSvgElement, displayName: string) {
 
 export type IconComponent = ReturnType<typeof createIcon>;
 
-export const AlertTriangle = createIcon(AlertTriangleData, 'AlertTriangle');
-export const AlignCenter = createIcon(AlignCenterData, 'AlignCenter');
+export const AlertTriangle = createIcon(
+  IconoirWarningTriangle,
+  'AlertTriangle',
+);
+export const AlignCenter = createIcon(IconoirAlignCenter, 'AlignCenter');
 export const AlignCenterHorizontal = createIcon(
-  AlignCenterHorizontalData,
+  IconoirAlignHorizontalCenters,
   'AlignCenterHorizontal',
 );
 export const AlignCenterVertical = createIcon(
-  AlignCenterVerticalData,
+  IconoirAlignVerticalCenters,
   'AlignCenterVertical',
 );
 export const AlignEndHorizontal = createIcon(
-  AlignEndHorizontalData,
+  IconoirCompAlignRight,
   'AlignEndHorizontal',
 );
 export const AlignEndVertical = createIcon(
-  AlignEndVerticalData,
+  IconoirCompAlignBottom,
   'AlignEndVertical',
 );
 export const AlignHorizontalDistributeCenter = createIcon(
-  AlignHorizontalDistributeCenterData,
+  IconoirAlignHorizontalSpacing,
   'AlignHorizontalDistributeCenter',
 );
-export const AlignLeft = createIcon(AlignLeftData, 'AlignLeft');
-export const AlignRight = createIcon(AlignRightData, 'AlignRight');
+export const AlignLeft = createIcon(IconoirAlignLeft, 'AlignLeft');
+export const AlignRight = createIcon(IconoirAlignRight, 'AlignRight');
 export const AlignStartHorizontal = createIcon(
-  AlignStartHorizontalData,
+  IconoirCompAlignLeft,
   'AlignStartHorizontal',
 );
 export const AlignStartVertical = createIcon(
-  AlignStartVerticalData,
+  IconoirCompAlignTop,
   'AlignStartVertical',
 );
 export const AlignVerticalDistributeCenter = createIcon(
-  AlignVerticalDistributeCenterData,
+  IconoirAlignVerticalSpacing,
   'AlignVerticalDistributeCenter',
 );
-export const Anchor = createIcon(AnchorData, 'Anchor');
-export const ArrowRight = createIcon(ArrowRightData, 'ArrowRight');
-export const ArrowLeft = createIcon(ArrowLeftData, 'ArrowLeft');
-export const ArrowUp = createIcon(ArrowUpData, 'ArrowUp');
-export const Attachment = createIcon(AttachmentData, 'Attachment');
-export const Blend = createIcon(BlendData, 'Blend');
-export const Bookshelf = createIcon(BookshelfData, 'Bookshelf');
-export const Braces = createIcon(BracesData, 'Braces');
-export const ChatAdd = createIcon(ChatAddData, 'ChatAdd');
-export const Check = createIcon(CheckData, 'Check');
-export const ChevronDown = createIcon(ChevronDownData, 'ChevronDown');
-export const ChevronRight = createIcon(ChevronRightData, 'ChevronRight');
-export const Circle = createIcon(CircleData, 'Circle');
-export const CircleDashed = createIcon(CircleDashedData, 'CircleDashed');
-export const Columns3 = createIcon(Columns3Data, 'Columns3');
-export const ColorsIcon = createIcon(ColorsIconData, 'ColorsIcon');
-export const Comment = createIcon(CommentData, 'Comment');
-export const Component = createIcon(ComponentData, 'Component');
-export const Command = createIcon(CommandData, 'Command');
-export const Copy = createIcon(CopyData, 'Copy');
-export const Cursor = createIcon(CursorData, 'Cursor');
-export const Diamond = createIcon(DiamondData, 'Diamond');
-export const Download = createIcon(DownloadData, 'Download');
-export const Eye = createIcon(EyeData, 'Eye');
-export const EyeOff = createIcon(EyeOffData, 'EyeOff');
-export const File = createIcon(FileData, 'File');
-export const FileUp = createIcon(FileUpData, 'FileUp');
-export const Folder = createIcon(FolderData, 'Folder');
-export const FlipHorizontal2 = createIcon(
-  FlipHorizontal2Data,
-  'FlipHorizontal2',
+export const Anchor = createIcon(IconoirPin, 'Anchor');
+export const ArrowRight = createIcon(IconoirArrowRight, 'ArrowRight');
+export const ArrowLeft = createIcon(IconoirArrowLeft, 'ArrowLeft');
+export const ArrowUp = createIcon(IconoirArrowUp, 'ArrowUp');
+export const Attachment = createIcon(IconoirAttachment, 'Attachment');
+export const Blend = createIcon(IconoirIntersect, 'Blend');
+export const Bookshelf = createIcon(IconoirBookStack, 'Bookshelf');
+export const Braces = createIcon(IconoirCodeBrackets, 'Braces');
+export const ChatAdd = createIcon(IconoirPlusCircle, 'ChatAdd');
+export const Check = createIcon(IconoirCheck, 'Check');
+export const ChevronDown = createIcon(IconoirNavArrowDown, 'ChevronDown');
+export const ChevronLeft = createIcon(IconoirNavArrowLeft, 'ChevronLeft');
+export const ChevronRight = createIcon(IconoirNavArrowRight, 'ChevronRight');
+export const Circle = createIcon(IconoirCircle, 'Circle');
+export const Clock = createIcon(IconoirClock, 'Clock');
+export const Code = createIcon(IconoirCode, 'Code');
+export const CircleDashed = createIcon(IconoirCircle, 'CircleDashed', {
+  strokeDasharray: '3 3',
+});
+export const Columns3 = createIcon(IconoirViewColumns3, 'Columns3');
+export const ColorsIcon = createIcon(IconoirPalette, 'ColorsIcon');
+export const Comment = createIcon(IconoirMessage, 'Comment');
+export const Component = createIcon(IconoirComponent, 'Component');
+export const Command = createIcon(IconoirKeyCommand, 'Command');
+export const Copy = createIcon(IconoirCopy, 'Copy');
+export const Cursor = createIcon(IconoirCursorPointer, 'Cursor');
+export const Diamond = createIcon(IconoirRhombus, 'Diamond');
+export const Download = createIcon(IconoirDownload, 'Download');
+export const Eye = createIcon(IconoirEye, 'Eye');
+export const EyeOff = createIcon(IconoirEyeClosed, 'EyeOff');
+export const File = createIcon(IconoirPage, 'File');
+export const FileUp = createIcon(IconoirSubmitDocument, 'FileUp');
+export const Folder = createIcon(IconoirFolder, 'Folder');
+export const FlipHorizontal2 = createIcon(IconoirFlip, 'FlipHorizontal2');
+export const FlipVertical2 = createIcon(IconoirFlip, 'FlipVertical2', {
+  transform: 'rotate(90deg)',
+});
+export const Frame = createIcon(IconoirFrameAltEmpty, 'Frame');
+export const Globe = createIcon(IconoirGlobe, 'Globe');
+export const Grid3X3 = createIcon(IconoirDotsGrid3x3, 'Grid3X3');
+export const GripVertical = createIcon(IconoirDrag, 'GripVertical');
+export const Group = createIcon(IconoirGroup, 'Group');
+export const Hand = createIcon(IconoirDragHandGesture, 'Hand');
+export const Home = createIcon(IconoirHomeSimpleDoor, 'Home');
+export const ImageIcon = createIcon(IconoirMediaImage, 'ImageIcon');
+export const LayoutGrid = createIcon(IconoirViewGrid, 'LayoutGrid');
+export const Link = createIcon(IconoirLink, 'Link');
+export const List = createIcon(IconoirList, 'List');
+export const ListOrdered = createIcon(IconoirNumberedListLeft, 'ListOrdered');
+export const Loader2 = createIcon(IconoirRefreshDouble, 'Loader2');
+export const Maximize2 = createIcon(IconoirExpand, 'Maximize2');
+export const MessageCircle = createIcon(IconoirChatBubble, 'MessageCircle');
+export const Minimize2 = createIcon(IconoirCollapse, 'Minimize2');
+export const Minus = createIcon(IconoirMinus, 'Minus');
+export const MoreHorizontal = createIcon(IconoirMoreHoriz, 'MoreHorizontal');
+export const Moon = createIcon(IconoirHalfMoon, 'Moon');
+export const MousePointer2 = createIcon(IconoirCursorPointer, 'MousePointer2');
+export const MoveHorizontal = createIcon(
+  IconoirArrowSeparate,
+  'MoveHorizontal',
 );
-export const FlipVertical2 = createIcon(FlipVertical2Data, 'FlipVertical2');
-export const Frame = createIcon(FrameData, 'Frame');
-export const Globe = createIcon(GlobeData, 'Globe');
-export const Grid3X3 = createIcon(Grid3X3Data, 'Grid3X3');
-export const GripVertical = createIcon(GripVerticalData, 'GripVertical');
-export const Group = createIcon(GroupData, 'Group');
-export const Hand = createIcon(HandData, 'Hand');
-export const ImageIcon = createIcon(ImageIconData, 'ImageIcon');
-export const LayoutGrid = createIcon(LayoutGridData, 'LayoutGrid');
-export const Link = createIcon(LinkData, 'Link');
-export const List = createIcon(ListData, 'List');
-export const ListOrdered = createIcon(ListOrderedData, 'ListOrdered');
-export const Loader2 = createIcon(Loader2Data, 'Loader2');
-export const Maximize2 = createIcon(Maximize2Data, 'Maximize2');
-export const MessageCircle = createIcon(MessageCircleData, 'MessageCircle');
-export const Minimize2 = createIcon(Minimize2Data, 'Minimize2');
-export const Minus = createIcon(MinusData, 'Minus');
-export const MoreHorizontal = createIcon(MoreHorizontalData, 'MoreHorizontal');
-export const Moon = createIcon(MoonData, 'Moon');
-export const MousePointer2 = createIcon(MousePointer2Data, 'MousePointer2');
-export const MoveHorizontal = createIcon(MoveHorizontalData, 'MoveHorizontal');
-export const MoveVertical = createIcon(MoveVerticalData, 'MoveVertical');
-export const PanelLeft = createIcon(PanelLeftData, 'PanelLeft');
+export const MoveVertical = createIcon(
+  IconoirArrowSeparateVertical,
+  'MoveVertical',
+);
+export const PanelLeft = createIcon(IconoirLayoutLeft, 'PanelLeft');
+export const PanelLeftClose = createIcon(
+  IconoirSidebarCollapse,
+  'PanelLeftClose',
+);
+export const PanelLeftOpen = createIcon(IconoirSidebarExpand, 'PanelLeftOpen');
 export const PanelRightClose = createIcon(
-  PanelRightCloseData,
+  IconoirSidebarCollapse,
   'PanelRightClose',
+  { transform: 'scaleX(-1)' },
 );
-export const PanelRightOpen = createIcon(PanelRightOpenData, 'PanelRightOpen');
-export const Pen = createIcon(PenData, 'Pen');
-export const PenTool = createIcon(PenToolData, 'PenTool');
-export const Pencil = createIcon(PencilData, 'Pencil');
-export const Pentagon = createIcon(PentagonData, 'Pentagon');
-export const Play = createIcon(PlayData, 'Play');
-export const Plus = createIcon(PlusData, 'Plus');
-export const Puzzle = createIcon(PuzzleData, 'Puzzle');
-export const Replace = createIcon(ReplaceData, 'Replace');
-export const RotateCw = createIcon(RotateCwData, 'RotateCw');
-export const Rows3 = createIcon(Rows3Data, 'Rows3');
-export const Ruler = createIcon(RulerData, 'Ruler');
-export const Scissors = createIcon(ScissorsData, 'Scissors');
-export const Search = createIcon(SearchData, 'Search');
-export const Settings2 = createIcon(Settings2Data, 'Settings2');
-export const ShieldOff = createIcon(ShieldOffData, 'ShieldOff');
+export const PanelRightOpen = createIcon(
+  IconoirSidebarExpand,
+  'PanelRightOpen',
+  { transform: 'scaleX(-1)' },
+);
+export const Pen = createIcon(IconoirDesignNib, 'Pen');
+export const PenTool = createIcon(IconoirDesignNib, 'PenTool');
+export const Pencil = createIcon(IconoirEditPencil, 'Pencil');
+export const Pentagon = createIcon(IconoirPentagon, 'Pentagon');
+export const Play = createIcon(IconoirPlay, 'Play');
+export const Plus = createIcon(IconoirPlus, 'Plus');
+export const Puzzle = createIcon(IconoirPuzzle, 'Puzzle');
+export const Replace = createIcon(IconoirRepeat, 'Replace');
+export const RotateCw = createIcon(IconoirRefresh, 'RotateCw');
+export const Rows3 = createIcon(IconoirTableRows, 'Rows3');
+export const Ruler = createIcon(IconoirRuler, 'Ruler');
+export const RulerVertical = createIcon(IconoirRuler, 'RulerVertical', {
+  transform: 'rotate(90deg)',
+});
+export const Scissors = createIcon(IconoirScissor, 'Scissors');
+export const Search = createIcon(IconoirSearch, 'Search');
+export const Settings2 = createIcon(IconoirSettings, 'Settings2');
+export const ShieldOff = createIcon(IconoirShieldXmark, 'ShieldOff');
 export const SlidersHorizontal = createIcon(
-  SlidersHorizontalData,
+  IconoirControlSlider,
   'SlidersHorizontal',
 );
-export const Square = createIcon(SquareData, 'Square');
+export const Square = createIcon(IconoirSquare, 'Square');
 export const SquareDashedBottom = createIcon(
-  SquareDashedBottomData,
+  IconoirSquareDashed,
   'SquareDashedBottom',
 );
-export const Star = createIcon(StarData, 'Star');
-export const Store = createIcon(StoreData, 'Store');
-export const Strikethrough = createIcon(StrikethroughData, 'Strikethrough');
-export const Sun = createIcon(SunData, 'Sun');
-export const Trash2 = createIcon(Trash2Data, 'Trash2');
-export const Type = createIcon(TypeData, 'Type');
-export const Underline = createIcon(UnderlineData, 'Underline');
-export const Upload = createIcon(UploadData, 'Upload');
-export const X = createIcon(XData, 'X');
+export const Star = createIcon(IconoirStar, 'Star');
+export const Store = createIcon(IconoirShop, 'Store');
+export const Strikethrough = createIcon(IconoirStrikethrough, 'Strikethrough');
+export const Sun = createIcon(IconoirSunLight, 'Sun');
+export const Trash2 = createIcon(IconoirTrash, 'Trash2');
+export const Type = createIcon(IconoirText, 'Type');
+export const Underline = createIcon(IconoirUnderline, 'Underline');
+export const Upload = createIcon(IconoirUpload, 'Upload');
+export const User = createIcon(IconoirUser, 'User');
+export const X = createIcon(IconoirXmark, 'X');
 
 // --- Corner Radius Icons ---
 

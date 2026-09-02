@@ -4,7 +4,13 @@ import type {
   AgentModelSummary,
 } from '@repo/api-contracts';
 import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specialized-work';
-import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import type {
+  AiChatAgentActivity,
+  AiChatMessage,
+  AiChatTimingActivity,
+  AiTask,
+} from '@/features/ai-agent/domain/aiTask';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import {
   useAiChatTasks,
@@ -29,7 +35,7 @@ export interface WorkSpaceValue {
   readonly tasks: ReadonlyArray<AiTask>;
   readonly canCreateTask: boolean;
   readonly agentAvailabilityDiagnostics: readonly AgentAvailabilityDiagnostic[];
-  createTask(): void;
+  createTask(): string | null;
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
@@ -40,6 +46,25 @@ export interface WorkSpaceValue {
   sendMessage(taskId: string, content: string): Promise<boolean> | boolean;
   pendingMessages(taskId: string): readonly PendingAgentMessage[];
   agentRun(taskId: string): ConversationAgentRun;
+  recordPrompt(
+    taskId: string,
+    content: string,
+    attachments?: readonly AiAttachmentRef[],
+  ): void;
+  recordAssistantMessage(
+    taskId: string,
+    message: Readonly<Pick<AiChatMessage, 'id' | 'content' | 'activity'>>,
+  ): void;
+  updateAgentActivity(
+    taskId: string,
+    messageId: string,
+    agents: AiChatAgentActivity['agents'],
+  ): void;
+  updateTimingActivity(
+    taskId: string,
+    messageId: string,
+    activity: AiChatTimingActivity,
+  ): void;
   reset(): void;
 }
 
@@ -49,7 +74,7 @@ interface WorkSpacePanelControls {
   readonly agentAvailabilityDiagnostics?: readonly AgentAvailabilityDiagnostic[];
   toggle(): void;
   readonly conversationPersistence?: EditorConversationPersistence;
-  readonly connectSpecializedWorkScope?: (
+  readonly connectCanvasWorkScope?: (
     opened: SpecializedWorkScopeOpenedEvent,
     signal: AbortSignal,
   ) => Promise<void>;
@@ -63,12 +88,12 @@ export function useWorkSpaceValue({
   availableModels,
   agentAvailabilityDiagnostics = EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS,
   conversationPersistence,
-  connectSpecializedWorkScope,
+  connectCanvasWorkScope,
 }: WorkSpacePanelControls): WorkSpaceValue {
   const chatTasks = useAiChatTasks({
     availableModels,
     conversationPersistence,
-    connectSpecializedWorkScope,
+    connectCanvasWorkScope,
   });
   const [view, setView] = useState<WorkSpaceView>(() =>
     chatTasks.initialSelectedTaskId
@@ -82,9 +107,10 @@ export function useWorkSpaceValue({
 
   const createTask = useCallback(() => {
     const taskId = chatTasks.create();
-    if (taskId === null) return;
+    if (taskId === null) return null;
     setView({ kind: 'chat', taskId });
     ensureOpen();
+    return taskId;
   }, [chatTasks, ensureOpen]);
 
   const selectTask = useCallback(
@@ -144,6 +170,10 @@ export function useWorkSpaceValue({
       sendMessage: chatTasks.sendMessage,
       pendingMessages: chatTasks.pendingMessages,
       agentRun: chatTasks.agentRun,
+      recordPrompt: chatTasks.recordPrompt,
+      recordAssistantMessage: chatTasks.recordAssistantMessage,
+      updateAgentActivity: chatTasks.updateAgentActivity,
+      updateTimingActivity: chatTasks.updateTimingActivity,
       reset,
     }),
     [

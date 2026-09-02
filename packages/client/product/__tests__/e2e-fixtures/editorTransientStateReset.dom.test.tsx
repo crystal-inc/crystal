@@ -7,20 +7,20 @@ import {
 } from '@/features/e2e-fixtures/editorTransientStateReset';
 
 function Harness({
-  resetDraft,
+  resetCanvasWork,
   resetAgentRun,
   resetWorkspace,
   resetPanel,
   resetToolbarTransientState,
 }: Readonly<{
-  resetDraft(): Promise<void>;
+  resetCanvasWork(): Promise<void>;
   resetAgentRun(): void;
   resetWorkspace(): void;
   resetPanel(): void;
   resetToolbarTransientState(): void;
 }>) {
   usePublishEditorTransientStateResetPort({
-    resetDraft,
+    resetCanvasWork,
     resetAgentRun,
     resetWorkspace,
     resetPanel,
@@ -32,18 +32,18 @@ function Harness({
 afterEach(cleanup);
 
 describe('E2E editor transient-state reset', () => {
-  it('does not clear workspace state until a committing draft settles', async () => {
-    let releaseDraft!: () => void;
-    const draftSettled = new Promise<void>((resolve) => {
-      releaseDraft = resolve;
+  it('does not clear workspace state until canvas work settles', async () => {
+    let releaseCanvasWork!: () => void;
+    const canvasWorkSettled = new Promise<void>((resolve) => {
+      releaseCanvasWork = resolve;
     });
     const trace: string[] = [];
     render(
       <Harness
-        resetDraft={vi.fn(async () => {
-          trace.push('draft-start');
-          await draftSettled;
-          trace.push('draft-settled');
+        resetCanvasWork={vi.fn(async () => {
+          trace.push('canvas-work-start');
+          await canvasWorkSettled;
+          trace.push('canvas-work-settled');
         })}
         resetAgentRun={() => trace.push('agent-run')}
         resetWorkspace={() => trace.push('workspace')}
@@ -53,14 +53,14 @@ describe('E2E editor transient-state reset', () => {
     );
 
     const reset = resetE2EEditorTransientState();
-    expect(trace).toEqual(['draft-start']);
+    expect(trace).toEqual(['canvas-work-start']);
 
-    releaseDraft();
+    releaseCanvasWork();
     await reset;
 
     expect(trace).toEqual([
-      'draft-start',
-      'draft-settled',
+      'canvas-work-start',
+      'canvas-work-settled',
       'agent-run',
       'workspace',
       'panel',

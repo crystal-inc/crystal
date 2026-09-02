@@ -5,6 +5,9 @@ import { cn } from '@repo/ui-kit/utils/cn';
 interface WorkspaceNameFieldProps {
   name: string;
   onRename: (next: string) => void;
+  /** Mount directly into the input when another control starts the rename. */
+  initiallyEditing?: boolean;
+  onEditingComplete?: () => void;
   /** Classes for the click-to-edit display span. */
   displayClassName?: string;
   /** Classes for the draft `<input>` shown while editing. */
@@ -12,18 +15,18 @@ interface WorkspaceNameFieldProps {
 }
 
 /**
- * Click-to-edit workspace name: a span that swaps to a draft input committing on
- * Enter / blur. Shared by the floating pill (collapsed shell) and the left-panel
- * header (expanded shell) so the rename mechanism lives in ONE place — the two
- * surfaces only differ in styling, passed via `displayClassName` / `inputClassName`.
+ * Workspace name draft that can start from its own display label or mount
+ * directly as an input when a surrounding menu initiates the rename.
  */
 export function WorkspaceNameField({
   name,
   onRename,
+  initiallyEditing = false,
+  onEditingComplete,
   displayClassName,
   inputClassName,
 }: WorkspaceNameFieldProps) {
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(initiallyEditing);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const startEdit = () => {
@@ -40,7 +43,10 @@ export function WorkspaceNameField({
         onCommit={(next) => {
           if (next && next !== name) onRename(next);
         }}
-        onFinish={() => setIsEditing(false)}
+        onFinish={() => {
+          setIsEditing(false);
+          onEditingComplete?.();
+        }}
       />
     );
   }

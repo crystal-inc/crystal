@@ -4,6 +4,7 @@ export * from './aliases';
 export * from './radialShape';
 export * from './guards';
 export * from './presets';
+export * from './shapeDefaults';
 export * from './typeConfig';
 export {
   getPropertyDefinition,

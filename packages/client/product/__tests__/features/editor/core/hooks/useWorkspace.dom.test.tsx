@@ -13,6 +13,7 @@ import {
 } from '@/features/editor/core/hooks/useWorkspace';
 import {
   createFakeWorkspaceCatalog,
+  fakeProjectId,
   fakeTeamId,
   fakeUserId,
 } from '../../../workspace-catalog/_fakeCatalog';
@@ -80,9 +81,9 @@ describe('useWorkspaceName', () => {
       id: workspaceId,
       name: 'Landing page',
       location: {
-        kind: 'draft',
+        kind: 'project',
         teamId: fakeTeamId,
-        ownerId: fakeUserId,
+        projectId: fakeProjectId,
       },
       sortKey: 'a',
       thumbnail: null,

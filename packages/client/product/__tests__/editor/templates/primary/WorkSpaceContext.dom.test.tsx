@@ -728,7 +728,7 @@ describe('useWorkSpaceValue', () => {
     releaseRuntime();
   });
 
-  it('keeps a locally owned pending turn live while persisted history catches up', async () => {
+  it('keeps a locally owned pending turn live without a redundant notice', async () => {
     const user = userEvent.setup();
     const conversation: Conversation = {
       version: 1,
@@ -782,12 +782,14 @@ describe('useWorkSpaceValue', () => {
     );
     await started;
     await waitFor(() =>
-      expect(screen.getByLabelText('Persisted notices').textContent).not.toBe(
-        '',
-      ),
+      expect(
+        screen.getByLabelText('Persisted latest message').textContent,
+      ).toBe('Text chat prompt'),
     );
-    const noticeWhileRunning =
-      screen.getByLabelText('Persisted notices').textContent;
+    expect(screen.getByLabelText('Persisted notice counts').textContent).toBe(
+      '0',
+    );
+    expect(screen.getByLabelText('Persisted notices').textContent).toBe('');
 
     releaseRuntime();
     await waitFor(() =>
@@ -795,7 +797,6 @@ describe('useWorkSpaceValue', () => {
         screen.getByLabelText('Persisted latest message').textContent,
       ).toBe('Completed response'),
     );
-    expect(noticeWhileRunning).toBe('The agent is working on this turn');
     expect(screen.getByLabelText('Persisted notices').textContent).toBe('');
   });
 

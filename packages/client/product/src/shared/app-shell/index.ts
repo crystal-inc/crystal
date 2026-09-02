@@ -93,4 +93,5 @@ export {
   CONTROL_TILE_ACTIVE_CLASS,
   CONTROL_TILE_RESTING_CLASS,
 } from './controlTile';
+export { APP_CORNER_CLASS, APP_CORNER_RADIUS } from './corners';
 export type { WorkSurfaceTopExtension } from './components/work-surface-frame/contour';

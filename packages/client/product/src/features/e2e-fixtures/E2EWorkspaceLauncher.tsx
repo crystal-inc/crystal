@@ -4,6 +4,7 @@ import {
   WorkspaceDoc,
   workspaceDbName,
   type UserId,
+  type ProjectId,
   type WorkspaceCatalog,
   type WorkspaceId,
 } from '@repo/workspace';
@@ -12,6 +13,7 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useWorkspaceCatalog } from '@/features/workspace-catalog';
 import {
+  E2E_PROJECT,
   E2E_WORKSPACE,
   INITIAL_E2E_SCENARIO,
   type E2EScenarioEntry,
@@ -166,21 +168,34 @@ async function ensureCatalogEntry(
 ): Promise<void> {
   const team = await operation.catalog.getCurrentTeam();
   assertActiveOwner(operation);
-  const drafts = await operation.catalog.listWorkspaces({
-    kind: 'drafts',
+  const projects = await operation.catalog.listProjects(team.id);
+  assertActiveOwner(operation);
+  if (!projects.some((project) => project.id === E2E_PROJECT.id)) {
+    await operation.catalog.createProject({
+      id: E2E_PROJECT.id as ProjectId,
+      teamId: team.id,
+      name: E2E_PROJECT.name,
+      actorId: operation.userId,
+      at: Date.now(),
+    });
+    assertActiveOwner(operation);
+  }
+
+  const existing = await operation.catalog.listWorkspaces({
+    kind: 'project',
     teamId: team.id,
-    userId: operation.userId,
+    projectId: E2E_PROJECT.id as ProjectId,
   });
   assertActiveOwner(operation);
-  if (drafts.some((workspace) => workspace.id === E2E_WORKSPACE.id)) return;
+  if (existing.some((workspace) => workspace.id === E2E_WORKSPACE.id)) return;
 
   await operation.catalog.createWorkspace({
     id: E2E_WORKSPACE.id as WorkspaceId,
     name: E2E_WORKSPACE.name,
     location: {
-      kind: 'draft',
+      kind: 'project',
       teamId: team.id,
-      ownerId: operation.userId,
+      projectId: E2E_PROJECT.id as ProjectId,
     },
     actorId: operation.userId,
     at: Date.now(),

@@ -13,6 +13,7 @@ import { E2EWorkspaceLauncher } from '@/features/e2e-fixtures/E2EWorkspaceLaunch
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import {
   E2E_SCENARIO_ENTRIES,
+  E2E_PROJECT,
   E2E_WORKSPACE,
 } from '@/features/e2e-fixtures/scenarioCatalog';
 import { createTestNode } from '@repo/engine/testing';
@@ -133,7 +134,10 @@ describe('E2EWorkspaceLauncher', () => {
       expect.objectContaining({
         id: E2E_WORKSPACE.id,
         name: E2E_WORKSPACE.name,
-        location: expect.objectContaining({ kind: 'draft' }),
+        location: expect.objectContaining({
+          kind: 'project',
+          projectId: E2E_PROJECT.id,
+        }),
       }),
     ]);
     expect(

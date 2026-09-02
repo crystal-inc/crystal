@@ -15,8 +15,20 @@ async function readImage(url: string): Promise<ImageData> {
   return context.getImageData(0, 0, canvas.width, canvas.height);
 }
 
+function alphaColumn(
+  image: ImageData,
+  x: number,
+  startY: number,
+  endY: number,
+): number[] {
+  return Array.from({ length: endY - startY }, (_, offset) => {
+    const y = startY + offset;
+    return image.data[(y * image.width + x) * 4 + 3]!;
+  });
+}
+
 describe('work-surface contour shadow raster', () => {
-  it('ends at the frame edge without clipping the tab shoulder rasters', async () => {
+  it('keeps the tab shoulder shadow fading inside the frame', async () => {
     const rasters = await createContourShadowRasters({
       tight: 'rgba(0, 0, 0, 0.08)',
       ambient: 'rgba(0, 0, 0, 0.04)',
@@ -31,8 +43,48 @@ describe('work-surface contour shadow raster', () => {
       readImage(rasters.spriteRight),
     ]);
 
-    expect(rasters.spriteHeight).toBe(rasters.spriteRise);
-    expect([left.height, middle.height, right.height]).toEqual([60, 60, 60]);
+    expect(rasters.spriteRise).toBe(60);
+    expect(rasters.spriteHeight).toBe(84);
+    expect([left.height, middle.height, right.height]).toEqual([84, 84, 84]);
     expect([left.width, middle.width, right.width]).toEqual([44, 8, 44]);
+  });
+
+  it("keeps the tab sprite's straight-edge shadow identical to the frame bands", async () => {
+    const rasters = await createContourShadowRasters({
+      tight: 'rgba(0, 0, 0, 0.08)',
+      ambient: 'rgba(0, 0, 0, 0.04)',
+      dpr: 1,
+      tabHeight: 36,
+      shoulderRadius: 10,
+      topRadius: 10,
+    });
+    const [band, left, right] = await Promise.all([
+      readImage(rasters.band),
+      readImage(rasters.spriteLeft),
+      readImage(rasters.spriteRight),
+    ]);
+    const bandAlpha = alphaColumn(
+      band,
+      Math.floor(band.width / 2),
+      rasters.bleed,
+      rasters.bleed + rasters.blurReach,
+    );
+
+    expect(
+      alphaColumn(
+        left,
+        0,
+        rasters.spriteRise,
+        rasters.spriteHeight,
+      ),
+    ).toEqual(bandAlpha);
+    expect(
+      alphaColumn(
+        right,
+        right.width - 1,
+        rasters.spriteRise,
+        rasters.spriteHeight,
+      ),
+    ).toEqual(bandAlpha);
   });
 });

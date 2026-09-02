@@ -1,13 +1,12 @@
 /**
- * The layer tree's horizontal rule: every row at one depth starts its icon in
- * the same column, whether or not it draws a disclosure arrow.
+ * The layer tree's horizontal rule: content starts at the shared inset, while
+ * disclosure sits at the far edge only when there are children to disclose.
  *
  * jsdom lays nothing out, so none of this measures a pixel. What it does assert
- * is the STRUCTURE the alignment is made of — that a row without an arrow still
- * emits the arrow's slot rather than dropping it, that whether an arrow is drawn
- * follows the row's children and not its type, and that the row's indent is the
- * one `layerRowIndent` states. Whether the result actually lines up on screen
- * needs a person to look at it.
+ * is the STRUCTURE the spacing is made of — that type and name stay grouped,
+ * that whether a trailing arrow is drawn follows the row's children and not
+ * its type, and that the row's indent is the one `layerRowIndent` states.
+ * Whether the result actually lines up on screen needs a person to look at it.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, screen } from '@testing-library/react';
@@ -42,16 +41,14 @@ afterEach(() => {
   useSceneStore.setState({ graph: null, version: 0, structuralVersion: 0 });
 });
 
-/** The row's leading slot — the column an arrow is drawn in when there is one. */
-function disclosureSlot(name: string): Element {
+/** The row's trailing disclosure slot, present only when it draws an arrow. */
+function disclosureSlot(name: string): Element | null {
   const row = screen.getByRole('treeitem', { name });
-  const slot = row.firstElementChild;
-  expect(slot).not.toBeNull();
-  return slot!;
+  return row.ariaExpanded === null ? null : row.lastElementChild;
 }
 
 function drawsArrow(name: string): boolean {
-  return disclosureSlot(name).querySelector('svg') !== null;
+  return disclosureSlot(name)?.querySelector('svg') != null;
 }
 
 /**
@@ -110,27 +107,36 @@ async function renderMixedRoots() {
 }
 
 describe('layer row alignment', () => {
-  it('reserves the arrow column on every row, arrow or not', async () => {
+  it('places a larger disclosure at the far edge only for parent rows', async () => {
     const { user } = await renderMixedRoots();
     await expandRow(user, 'Parent frame');
 
-    // Same three parts, in the same order, in every case: the reserved arrow
-    // column, the type icon, the name. This is the reported defect stated
-    // structurally — a row that dropped its column has two parts and leads
-    // with its icon, which is what pulls it left out of its siblings' column.
-    for (const name of [
-      'Parent frame',
-      'Root rect',
-      'Empty frame',
-      'Nested rect',
-    ]) {
+    const parent = screen.getByRole('treeitem', { name: 'Parent frame' });
+    const parentContent = parent.firstElementChild;
+    const parentDisclosure = disclosureSlot('Parent frame');
+
+    expect(parent.className).toContain('justify-between');
+    expect(parent.children).toHaveLength(2);
+    expect(parentContent?.className).toContain('gap-1.5');
+    expect(parentContent?.children).toHaveLength(2);
+    expect(parentDisclosure).toBe(parent.lastElementChild);
+    expect(parentDisclosure?.className).toContain('w-4');
+    expect(parentDisclosure?.className).toContain('h-4');
+    expect(parentDisclosure?.className).toContain('shrink-0');
+    expect(parentDisclosure?.querySelector('svg')?.getAttribute('width')).toBe(
+      '12',
+    );
+
+    // A leaf has only its grouped type icon and name. Reintroducing an inert
+    // trailing disclosure would reserve space for a control it cannot use.
+    for (const name of ['Root rect', 'Empty frame', 'Nested rect']) {
       const row = screen.getByRole('treeitem', { name });
-      expect(`${name}: ${row.children.length} parts`).toBe(`${name}: 3 parts`);
-      expect(disclosureSlot(name).className).toContain('w-3.5');
-      expect(disclosureSlot(name).className).toContain('shrink-0');
+      expect(row.children).toHaveLength(1);
+      expect(disclosureSlot(name)).toBeNull();
+      expect(row.firstElementChild?.querySelector('svg')).not.toBeNull();
     }
 
-    // The row that HAS an arrow — the column's reference. Its siblings at the
+    // The parent is the only row that ends with an arrow. Its siblings at the
     // root draw none, and a row one level down draws none either.
     expect(drawsArrow('Parent frame')).toBe(true);
     expect(drawsArrow('Root rect')).toBe(false);
@@ -142,7 +148,7 @@ describe('layer row alignment', () => {
     await renderMixedRoots();
 
     // Both are frames — a type that CAN hold children. Only the one that does
-    // gets an arrow, so the reservation has to key on the same fact.
+    // gets an arrow and its space, so the slot has to key on the same fact.
     expect(drawsArrow('Parent frame')).toBe(true);
     expect(drawsArrow('Empty frame')).toBe(false);
     expect(
