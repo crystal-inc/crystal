@@ -1,5 +1,4 @@
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { getParentWorldOffset, getWorldTransform } from '@repo/engine/geometry';
 import type { DirtyFlags } from '../../types';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { GesturePresence } from '../../core/PresenceProvider';
@@ -11,7 +10,7 @@ import { applyDeltaWithRecovery } from '../delta/deltaApplyRecovery';
 import { DELTA_APPLY_OK } from '../delta/deltaApplyStatus';
 import { HEADER_SIZE } from '../generated/deltaLayoutV2';
 import { createPresenceModifierBridge } from '../preview/PresenceModifierBridge';
-import { effectiveBodyParentOffset } from '../preview/effectiveBodyParentOffset';
+import { createPresenceModifierResolvers } from '../preview/presenceModifierResolvers';
 import { setActiveTextLayoutSource } from '../readback/activeTextLayoutSource';
 import { installTextLayoutSource } from '../readback/installTextLayoutSource';
 import type { RenderCoreHost } from '../RenderCoreHost';
@@ -124,33 +123,15 @@ export class RenderCoreGraphBinding {
     installTextLayoutSource(this.host.getCore(), serializer);
 
     const core = this.host.getCore();
+    const resolvers = createPresenceModifierResolvers(graph, localScene);
     this.bridge = core
       ? createPresenceModifierBridge(
           core,
           (id) => serializer.internedId(id),
-          (id) => {
-            const node = graph.getNode(id);
-            if (!node) return undefined;
-            const transform = node.components.transform;
-            return {
-              x: transform.x,
-              y: transform.y,
-              width: transform.width,
-              height: transform.height,
-              rotation: transform.rotation,
-              // `skew` / `flipHorizontal` are optional on the component and
-              // absent on a node the model never sheared or mirrored; the
-              // override falls back to these, so they must be the neutral
-              // values rather than `undefined`.
-              skew: transform.skew ?? 0,
-              flipHorizontal: transform.flipHorizontal ?? false,
-            };
-          },
-          (id) => effectiveBodyParentOffset(graph, localScene, id),
-          (id) =>
-            graph.getNode(id) ? getWorldTransform(graph, id) : undefined,
-          (id) =>
-            getParentWorldOffset(graph, graph.getNode(id)?.parentId ?? null),
+          resolvers.baseLocalBox,
+          resolvers.bodyParentOffset,
+          resolvers.baseWorldTransform,
+          resolvers.committedParentOffset,
         )
       : null;
   }
