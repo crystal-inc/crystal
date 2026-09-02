@@ -9,7 +9,7 @@ import type {
 } from './types';
 import {
   APPROXIMATE_BASELINE_RATIO,
-  AUTO_LINE_HEIGHT_MULTIPLIER,
+  APPROXIMATE_LINE_HEIGHT_RATIO,
   DEFAULT_FONT_SIZE,
   resolveLineHeight,
 } from './measure';
@@ -238,7 +238,7 @@ function defaultEmptyLineHeight(
   emptyDocumentStyle?: LayoutOptions['emptyDocumentStyle'],
 ): number {
   // An empty paragraph still needs a caret-tall line. Honour the first run's
-  // marks if present, otherwise fall back to DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER.
+  // marks if present, otherwise fall back to DEFAULT_FONT_SIZE * APPROXIMATE_LINE_HEIGHT_RATIO.
   const first = (paragraph.content ?? [])[0];
   if (first && first.type === 'text') {
     const marks = Object.fromEntries((first.marks ?? []).map((m) => [m.type, m.attrs?.value]));
@@ -251,7 +251,7 @@ function defaultEmptyLineHeight(
       emptyDocumentStyle.fontSize,
     );
   }
-  return DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER;
+  return DEFAULT_FONT_SIZE * APPROXIMATE_LINE_HEIGHT_RATIO;
 }
 
 /**

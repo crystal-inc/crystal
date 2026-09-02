@@ -220,7 +220,11 @@ describe('textSchema marks', () => {
       expect(buildMarkStyle('letterSpacing', { unit: 'percent', value: 5 })).toBe('letter-spacing:0.05em');
     });
 
-    it('lineHeight auto → 1.2 unitless (matches AUTO_LINE_HEIGHT_MULTIPLIER)', () => {
+    it("lineHeight auto → 1.2 unitless — the DOM shim's approximation, not the document's line height", () => {
+      // Real Auto line height is per-font and belongs to the renderer's
+      // canonical layout (Skia measures Inter at 100px as 121, not 120). This
+      // is only what the invisible editable uses so the IME and native
+      // selection land near the painted glyphs.
       expect(buildMarkStyle('lineHeight', { unit: 'auto' })).toBe('line-height:1.2');
     });
 

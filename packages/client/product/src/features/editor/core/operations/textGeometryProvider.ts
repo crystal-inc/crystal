@@ -16,6 +16,14 @@
  * bake pixel-for-pixel — is a documented follow-up; that snapshot carries no style,
  * so it would still fuse with the in-thread run style here. For SVG tspan
  * positioning the in-thread layout is faithful, and works under both backends.)
+ *
+ * **This is POSITIONS, not intrinsic geometry** (CRY-165). Despite the name, it
+ * sizes nothing: the node's box is already whatever the canonical measurement
+ * made it, and this only asks where each line and run sits INSIDE that box so a
+ * `<tspan>` can be placed. It therefore legitimately stays on the in-thread
+ * layout — the seam CRY-165 removed from the sizing path is
+ * `activeTextLayoutMetricsProvider`, and nothing here reads or writes a
+ * transform.
  */
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { hasComponent } from '@repo/engine/nodes';

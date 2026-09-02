@@ -83,12 +83,12 @@ describe('detached render-core host architecture', () => {
   });
 
   it('routes encoded export through the shared scale-aware geometry method', () => {
-    expect(encodedExport).toContain(
-      'compute_node_export_geometry(pool, modifiers, id, scale, contents_only)',
-    );
-    expect(encodedExport).not.toContain(
-      'export_bounds(&self.pool, &self.modifiers, id, contents_only)',
-    );
+    // Asserts the ROUTE, not the call's formatting. Pinning the argument list
+    // verbatim broke the moment the shared method gained a text-layout provider
+    // (CRY-165) and wrapped across lines — a rename or a re-route is what this
+    // test exists to catch, and both still fail it.
+    expect(encodedExport).toContain('compute_node_export_geometry(');
+    expect(encodedExport).not.toContain('export_bounds(&self.pool');
   });
 
   it('keeps the web adapter isolated and its test-only dependencies out of production', () => {

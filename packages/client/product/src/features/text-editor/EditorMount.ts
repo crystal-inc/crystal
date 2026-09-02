@@ -496,8 +496,11 @@ export function mountTextEditor(
   // Canvas measurement uses `${weight} ${size}px ${family}` (see
   // `buildCanvasFontString`) — these CSS rules produce the same font
   // shorthand and therefore the same per-character widths. `auto`
-  // line-height collapses to the unitless multiplier 1.2 to match
-  // `AUTO_LINE_HEIGHT_MULTIPLIER` in `shapes/text/measure.ts`.
+  // line-height collapses to the unitless multiplier 1.2, matching
+  // `APPROXIMATE_LINE_HEIGHT_RATIO` in `shapes/text/measure.ts` — which is the
+  // in-thread APPROXIMATION, not the document's line height. Real Auto line
+  // height is per-font and comes from the canonical layout, so the shim drifts
+  // from the canvas by that difference (Inter at 100px: 121 vs 120).
   const runs = initialTextCreationProperties ?? preset.runs;
   // Mirror the EXACT fallback chain `buildCanvasFontString` uses for canvas
   // measurement (see `shapes/text/fontString.ts`). Without this, PM's DOM

@@ -9,7 +9,7 @@ import {
   TEXT_SPAN_OFFSETS,
   TEXT_SPAN_RECORD_SIZE,
 } from '../render-core/generated/deltaLayoutV2';
-import { APPROXIMATE_BASELINE_RATIO, AUTO_LINE_HEIGHT_MULTIPLIER } from '../shapes/text/measure';
+import { APPROXIMATE_BASELINE_RATIO, APPROXIMATE_LINE_HEIGHT_RATIO } from '../shapes/text/measure';
 import type {
   TextLayoutMetrics,
   TextLayoutMetricsProvider,
@@ -229,7 +229,17 @@ function shapeAdvancePx(
 }
 
 /**
- * Build the factory the projection environment installs as `createMeasureContext`.
+ * Build the factory an EXPLICIT projection environment installs as `createMeasureContext`.
+ *
+ * **Narrowed by CRY-165, and this is the whole of what it is for.** A Canvas-2D-shaped
+ * `measureText` is no longer any part of how a text node is SIZED — that is
+ * `TextLayoutMetricsProvider`, the same layout that paints the glyphs. What still needs a
+ * `TextMeasureContext` is the in-thread `layoutTextDoc` position pipeline, and the one production
+ * caller that reaches it without a browser is the offline candidate scorer: it has font tables, no
+ * DOM and no render-core, and its geometry must be reproducible against a HASHED measurement
+ * profile (`FONT_TABLE_MEASURE_PROFILE_ID` / `_VERSION` above). Real HarfBuzz shaping over real
+ * font bytes is a genuine measurement; it is simply a different authority from the canvas's, which
+ * is why the profile identity travels with the result.
  *
  * The pipeline creates a context per paragraph and per flushed line, and preparing an 862 KB face
  * each time costs ~12× the measurement — so the prepared face comes from the module-scope cache
@@ -365,7 +375,7 @@ function resolveLineHeightPx(
 ): number {
   if (unit === 'px') return value;
   if (unit === 'percent') return (value / 100) * fontSize;
-  return fontSize * AUTO_LINE_HEIGHT_MULTIPLIER;
+  return fontSize * APPROXIMATE_LINE_HEIGHT_RATIO;
 }
 
 /**
