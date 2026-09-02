@@ -352,7 +352,7 @@ importers:
     dependencies:
       '@builder.io/html-to-figma':
         specifier: ^0.0.3
-        version: 0.0.3(react@19.2.6)(typescript@5.9.3)
+        version: 0.0.3(react@19.2.4)(typescript@5.9.3)
       '@crystal/plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugins/plugin-runtime
@@ -1272,7 +1272,7 @@ importers:
         version: 10.4.1
       '@testing-library/react':
         specifier: catalog:testing
-        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.4))(react@19.2.4)
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@types/react':
         specifier: catalog:react-19
         version: 19.2.14
@@ -8251,20 +8251,6 @@ snapshots:
     dependencies:
       css-tree: 3.2.1
 
-  '@builder.io/html-to-figma@0.0.3(react@19.2.6)(typescript@5.9.3)':
-    dependencies:
-      '@emotion/core': 10.3.1(react@19.2.6)
-      '@types/lodash': 4.17.24
-      '@types/pako': 1.0.7
-      lodash: 4.17.23
-      pako: 1.0.11
-      react-intl: 5.25.1(react@19.2.6)(typescript@5.9.3)
-      traverse: 0.6.11
-    transitivePeerDependencies:
-      - react
-      - supports-color
-      - typescript
-
   '@clack/core@1.4.3':
     dependencies:
       fast-wrap-ansi: 0.2.2
@@ -8361,18 +8347,6 @@ snapshots:
       '@emotion/stylis': 0.8.5
       '@emotion/utils': 0.11.3
       '@emotion/weak-memoize': 0.2.5
-
-  '@emotion/core@10.3.1(react@19.2.6)':
-    dependencies:
-      '@babel/runtime': 7.29.2
-      '@emotion/cache': 10.0.29
-      '@emotion/css': 10.0.27
-      '@emotion/serialize': 0.11.16
-      '@emotion/sheet': 0.9.4
-      '@emotion/utils': 0.11.3
-      react: 19.2.6
-    transitivePeerDependencies:
-      - supports-color
 
   '@emotion/css@10.0.27':
     dependencies:
@@ -9734,16 +9708,6 @@ snapshots:
       '@testing-library/dom': 10.4.1
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)
-    optionalDependencies:
-      '@types/react': 19.2.14
-      '@types/react-dom': 19.2.3(@types/react@19.2.14)
-
-  '@testing-library/react@16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.6(react@19.2.4))(react@19.2.4)':
-    dependencies:
-      '@babel/runtime': 7.29.2
-      '@testing-library/dom': 10.4.1
-      react: 19.2.4
-      react-dom: 19.2.6(react@19.2.4)
     optionalDependencies:
       '@types/react': 19.2.14
       '@types/react-dom': 19.2.3(@types/react@19.2.14)
@@ -13880,31 +13844,10 @@ snapshots:
       react: 19.2.4
       scheduler: 0.27.0
 
-  react-dom@19.2.6(react@19.2.4):
-    dependencies:
-      react: 19.2.4
-      scheduler: 0.27.0
-
   react-dom@19.2.6(react@19.2.6):
     dependencies:
       react: 19.2.6
       scheduler: 0.27.0
-
-  react-intl@5.25.1(react@19.2.6)(typescript@5.9.3):
-    dependencies:
-      '@formatjs/ecma402-abstract': 1.11.4
-      '@formatjs/icu-messageformat-parser': 2.1.0
-      '@formatjs/intl': 2.2.1(typescript@5.9.3)
-      '@formatjs/intl-displaynames': 5.4.3
-      '@formatjs/intl-listformat': 6.5.3
-      '@types/hoist-non-react-statics': 3.3.7(@types/react@18.3.29)
-      '@types/react': 18.3.29
-      hoist-non-react-statics: 3.3.2
-      intl-messageformat: 9.13.0
-      react: 19.2.6
-      tslib: 2.8.1
-    optionalDependencies:
-      typescript: 5.9.3
 
   react-is@16.13.1: {}
 
