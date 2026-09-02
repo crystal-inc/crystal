@@ -22,7 +22,7 @@ import type { PropertyPanelSelection } from '../propertyPanelRegistry';
 
 type ModeOption = 'none' | 'vertical' | 'horizontal';
 
-/** Both Hugeicons and our custom SVGs accept `IconProps` (size/color/…). */
+/** Both shared icons and our custom SVGs accept `IconProps` (size/color/…). */
 type ModeIcon = ComponentType<IconProps>;
 
 const MODE_BUTTONS: {

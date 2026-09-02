@@ -216,6 +216,28 @@ describe('group paint forwarding — mixed children', () => {
     expect(
       page.sceneGraph.getNode('rect-b')?.components.fills?.fills,
     ).toHaveLength(1);
+    expect(
+      page.sceneGraph.getNode('rect-a')?.components.fills?.fills[0]?.paint,
+    ).toEqual({
+      type: 'solid',
+      color: {
+        r: 196 / 255,
+        g: 196 / 255,
+        b: 196 / 255,
+        a: 1,
+      },
+    });
+    expect(
+      page.sceneGraph.getNode('rect-b')?.components.fills?.fills[0]?.paint,
+    ).toEqual({
+      type: 'solid',
+      color: {
+        r: 196 / 255,
+        g: 196 / 255,
+        b: 196 / 255,
+        a: 1,
+      },
+    });
     // …the box-less group never becomes a paint target…
     expect(
       page.sceneGraph.getNode('group-1')?.components.fills,

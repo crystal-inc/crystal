@@ -16,6 +16,7 @@ import {
 } from '@/features/workspace-catalog';
 import {
   createFakeWorkspaceCatalog,
+  fakeProjectId,
   fakeTeamId,
   fakeUserId,
 } from '../_fakeCatalog';
@@ -74,9 +75,9 @@ function workspaceSummary(
     id,
     name,
     location: {
-      kind: 'draft',
+      kind: 'project',
       teamId: fakeTeamId,
-      ownerId: fakeUserId,
+      projectId: fakeProjectId,
     },
     sortKey: 'a',
     thumbnail: null,

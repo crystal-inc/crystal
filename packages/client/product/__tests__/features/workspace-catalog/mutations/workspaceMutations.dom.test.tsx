@@ -23,6 +23,7 @@ import {
 } from '@/features/workspace-catalog';
 import {
   createFakeWorkspaceCatalog,
+  fakeProjectId,
   fakeTeamId,
   fakeUserId,
 } from '../_fakeCatalog';
@@ -121,18 +122,24 @@ describe('workspace catalog mutation hooks', () => {
     expectLatestMutationPolicy(harness.queryClient);
   });
 
+  // There is no unlocated workspace to fall back to, so both rows name a
+  // project and the case is that the one NAMED is the one written.
   it.each([
     {
-      label: 'Draft',
-      location: undefined,
-      expectedLocation: {
-        kind: 'draft',
+      label: 'seeded project',
+      location: {
+        kind: 'project',
         teamId: fakeTeamId,
-        ownerId: fakeUserId,
+        projectId: fakeProjectId,
+      } satisfies WorkspaceLocation,
+      expectedLocation: {
+        kind: 'project',
+        teamId: fakeTeamId,
+        projectId: fakeProjectId,
       } satisfies WorkspaceLocation,
     },
     {
-      label: 'Project',
+      label: 'another project',
       location: {
         kind: 'project',
         teamId: fakeTeamId,

@@ -40,7 +40,8 @@ export interface FigmaImportResult {
 
 export interface ImportFigFileOptions {
   catalog: WorkspaceCatalog;
-  location?: WorkspaceLocation;
+  /** The project the import lands in — every workspace belongs to one. */
+  location: WorkspaceLocation;
   generateId?: () => string;
   now?: () => number;
 }

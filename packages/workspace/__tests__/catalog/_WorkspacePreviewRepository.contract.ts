@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type {
+  ProjectId,
+  TeamId,
+  UserId,
   WorkspaceCatalog,
   WorkspaceId,
   WorkspacePreviewAsset,
@@ -38,18 +41,46 @@ async function withRepository(
   }
 }
 
-async function createWorkspace(catalog: WorkspaceCatalog, id: WorkspaceId): Promise<void> {
+/** Returns the project it placed the fixture in, so a case can list it back. */
+async function createWorkspace(
+  catalog: WorkspaceCatalog,
+  id: WorkspaceId,
+): Promise<ProjectId> {
   const [identity, team] = await Promise.all([
     catalog.getLocalIdentity(),
     catalog.getCurrentTeam(),
   ]);
+  const projectId = await ownProject(catalog, team.id, identity.userId, id);
   await catalog.createWorkspace({
     id,
     name: 'Preview fixture',
-    location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+    location: { kind: 'project', teamId: team.id, projectId },
     actorId: identity.userId,
     at: 0,
   });
+  return projectId;
+}
+
+
+/**
+ * Every workspace lives in a project, so a placement needs one. A case gets its
+ * OWN project rather than the bootstrap-seeded one, whose listing already holds
+ * the seeded workspace and would report it beside the case's own.
+ */
+async function ownProject(
+  catalog: WorkspaceCatalog,
+  teamId: TeamId,
+  actorId: UserId,
+  key: string,
+): Promise<ProjectId> {
+  const project = await catalog.createProject({
+    id: `${key}-project` as ProjectId,
+    teamId,
+    name: key,
+    actorId,
+    at: 0,
+  });
+  return project.id;
 }
 
 async function markStale(
@@ -218,15 +249,14 @@ export function defineWorkspacePreviewRepositoryContract(
     it('publishes a matching asset and updates the summary projection only on commit', async () => {
       await withRepository(factory, 'commit-projection', async (catalog, previews) => {
         const id = workspaceId('preview-commit-projection');
-        await createWorkspace(catalog, id);
-        const identity = await catalog.getLocalIdentity();
+        const projectId = await createWorkspace(catalog, id);
         const team = await catalog.getCurrentTeam();
         await markStale(previews, id, 'revision', 1);
-        const before = await catalog.listWorkspaces({ kind: 'drafts', teamId: team.id, userId: identity.userId });
+        const before = await catalog.listWorkspaces({ kind: 'project', teamId: team.id, projectId });
         expect(before[0]?.thumbnail).toBeNull();
         const fresh = await commit(previews, id, 'revision-2', 3, asset(4, 5, 6));
         const bytes = await previews.readAsset(fresh.reference!);
-        const after = await catalog.listWorkspaces({ kind: 'drafts', teamId: team.id, userId: identity.userId });
+        const after = await catalog.listWorkspaces({ kind: 'project', teamId: team.id, projectId });
 
         expect(fresh.reference).toBeTruthy();
         expect(bytes).toEqual(asset(4, 5, 6));

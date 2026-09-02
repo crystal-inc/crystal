@@ -53,6 +53,7 @@ export const AgentNodeSchema = z
     parentId: CrystalIdentitySchema.nullable(),
     label: z.string().min(1),
     status: AgentNodeStatusSchema,
+    workKind: z.literal('canvas').optional(),
     capabilities: z
       .object({
         directInput: z.boolean(),
@@ -87,6 +88,7 @@ const AgentActivityItemSchema = z
     id: CrystalIdentitySchema,
     label: z.string().min(1),
     status: z.enum(['in-progress', 'completed', 'failed']),
+    rootProgress: z.literal(true).optional(),
   })
   .strict()
 

@@ -30,10 +30,34 @@ export async function _moveSelection(input: MoveSelectionInput): Promise<Operati
     for (const id of ordered) {
       oldParents.add(graph.getNode(id)?.parentId ?? null);
     }
-    let cursor = input.dropIndex;
+    // `dropIndex` names a slot in the target parent's PRE-move child list, and
+    // `moveNode` resolves an index against the list as it stands at that call —
+    // so a plain `cursor++` drifts as soon as a moved id already lives in that
+    // parent (its departure shifts every later index). Anchor the run to the
+    // nearest sibling BELOW the slot that isn't moving, then chain: each moved
+    // node becomes the anchor for the next, which keeps the run contiguous
+    // whether this is a reparent or a reorder in place.
+    const targetSiblings = graph.getChildIds(input.targetParentId ?? null);
+    const moving = new Set<string>(ordered);
+    let anchorBelowId: string | null = null;
+    for (let i = Math.min(input.dropIndex, targetSiblings.length) - 1; i >= 0; i--) {
+      const candidate = targetSiblings[i]!;
+      if (!moving.has(candidate)) {
+        anchorBelowId = candidate;
+        break;
+      }
+    }
     for (const id of ordered) {
-      moveNodePreservingWorldPosition(graph, id, input.targetParentId, cursor);
-      cursor++;
+      const siblings = graph.getChildIds(input.targetParentId ?? null);
+      const anchorAt = anchorBelowId === null ? -1 : siblings.indexOf(anchorBelowId);
+      const index =
+        anchorBelowId === null
+          ? 0
+          : anchorAt === -1
+            ? siblings.length
+            : anchorAt + 1;
+      moveNodePreservingWorldPosition(graph, id, input.targetParentId, index);
+      anchorBelowId = id;
     }
     for (const id of ordered) {
       maybeAbsorbAfterPlace(graph, id);

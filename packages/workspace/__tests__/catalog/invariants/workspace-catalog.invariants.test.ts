@@ -45,7 +45,7 @@ const summaryArbitrary: fc.Arbitrary<WorkspaceSummary> = fc
     id: fc.uuid(),
     name: boundedString,
     teamId: fc.uuid(),
-    ownerId: fc.uuid(),
+    projectId: fc.uuid(),
     sortKey: fc.integer({ min: 0, max: 5 }).map(String),
     createdBy: fc.uuid(),
     updatedBy: fc.uuid(),
@@ -60,9 +60,9 @@ const summaryArbitrary: fc.Arbitrary<WorkspaceSummary> = fc
       name: value.name,
       thumbnail: null,
       location: {
-        kind: 'draft',
+        kind: 'project',
         teamId: asTeamId(value.teamId),
-        ownerId: asUserId(value.ownerId),
+        projectId: asProjectId(value.projectId),
       },
       sortKey: value.sortKey,
       createdBy: asUserId(value.createdBy),
@@ -86,7 +86,6 @@ const recentSelectionCaseArbitrary: fc.Arbitrary<RecentSelectionCase> = fc
       id: fc.uuid(),
       name: boundedString,
       sortKeySeed: fc.integer({ min: 0, max: 4 }),
-      locationIsProject: fc.boolean(),
       trashed: fc.boolean(),
       visitMode: fc.constantFrom('none', 'current', 'other', 'both'),
       currentVisitAt: fc.integer({ min: 0, max: 5 }),
@@ -125,19 +124,11 @@ const recentSelectionCaseArbitrary: fc.Arbitrary<RecentSelectionCase> = fc
           for (const [index, seed] of seeds.entries()) {
             const id = asWorkspaceId(seed.id);
             const workspaceTeamId = index === 4 ? otherTeamId : teamId;
-            const locationIsProject =
-              index === 0 ? false : index === 1 ? true : seed.locationIsProject;
-            const location = locationIsProject
-              ? {
-                  kind: 'project' as const,
-                  teamId: workspaceTeamId,
-                  projectId: asProjectId(`project:${seed.id}`),
-                }
-              : {
-                  kind: 'draft' as const,
-                  teamId: workspaceTeamId,
-                  ownerId: currentUserId,
-                };
+            const location = {
+              kind: 'project' as const,
+              teamId: workspaceTeamId,
+              projectId: asProjectId(`project:${seed.id}`),
+            };
             workspaces.push({
               id,
               name: seed.name,
@@ -238,24 +229,6 @@ describe('WorkspaceCatalog pure invariants', () => {
     );
   });
 
-  it('always accepts a structurally valid Draft location without a Project lookup', () => {
-    fc.assert(
-      fc.property(fc.uuid(), fc.uuid(), (rawTeamId, rawUserId) => {
-        expect(
-          isWorkspaceLocationAllowed(
-            {
-              kind: 'draft',
-              teamId: asTeamId(rawTeamId),
-              ownerId: asUserId(rawUserId),
-            },
-            undefined,
-          ),
-        ).toBe(true);
-      }),
-      { numRuns: 200 },
-    );
-  });
-
   it('sorts Recent descending by visit, then sortKey and canonical ID, preserving membership', () => {
     fc.assert(
       fc.property(
@@ -291,7 +264,7 @@ describe('WorkspaceCatalog pure invariants', () => {
     );
   });
 
-  it('derives Recent as exactly the current-user visited live Draft and Project membership', () => {
+  it('derives Recent as exactly the current-user visited live Project membership', () => {
     fc.assert(
       fc.property(
         recentSelectionCaseArbitrary,
@@ -323,10 +296,7 @@ describe('WorkspaceCatalog pure invariants', () => {
           );
           expect(result).toHaveLength(expectedIds.size);
           expect(
-            result.some((workspace) => workspace.location.kind === 'draft'),
-          ).toBe(true);
-          expect(
-            result.some((workspace) => workspace.location.kind === 'project'),
+            result.every((workspace) => workspace.location.kind === 'project'),
           ).toBe(true);
 
           for (const summary of result) {
@@ -360,9 +330,9 @@ describe('WorkspaceCatalog pure invariants', () => {
       name: '',
       thumbnail: null,
       location: {
-        kind: 'draft',
+        kind: 'project',
         teamId: asTeamId('team'),
-        ownerId: asUserId('user'),
+        projectId: asProjectId('project'),
       },
       sortKey: 'same',
       createdBy: asUserId('user'),

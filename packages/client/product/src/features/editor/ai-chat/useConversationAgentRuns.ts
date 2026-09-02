@@ -13,6 +13,7 @@ import { apiClient } from '@/shared/api/client';
 export interface ConversationAgentRun {
   readonly state: LiveAgentRunState;
   stop(nodeId: string): Promise<boolean>;
+  cancel(): boolean;
   reset(): void;
 }
 
@@ -29,12 +30,17 @@ export function useConversationAgentRuns() {
     Readonly<Record<string, LiveAgentRunState>>
   >({});
   const accumulators = useRef(new Map<string, AgentRunAccumulator>());
+  const timings = useRef(
+    new Map<string, Readonly<{ startedAt: number; endedAt?: number }>>(),
+  );
 
   const begin = useCallback((taskId: string) => {
     accumulators.current.delete(taskId);
+    const timing = { startedAt: Date.now() };
+    timings.current.set(taskId, timing);
     setStates((current) => ({
       ...current,
-      [taskId]: { kind: 'running', projection: null },
+      [taskId]: { kind: 'running', projection: null, timing },
     }));
   }, []);
 
@@ -51,16 +57,28 @@ export function useConversationAgentRuns() {
     if (event.kind === 'run.terminal') {
       accumulator.settledOutcome ??= event.outcome;
     }
-    const next: LiveAgentRunState =
-      accumulator.settledOutcome !== null &&
+    const timing = timings.current.get(taskId) ?? { startedAt: Date.now() };
+    timings.current.set(taskId, timing);
+    const settledOutcome = accumulator.settledOutcome;
+    const recursivelyTerminal =
+      settledOutcome !== null &&
       projection !== null &&
-      accumulator.projector.isRecursivelyTerminal()
+      accumulator.projector.isRecursivelyTerminal();
+    const settledTiming = recursivelyTerminal
+      ? timing.endedAt === undefined
+        ? { ...timing, endedAt: Date.now() }
+        : timing
+      : timing;
+    timings.current.set(taskId, settledTiming);
+    const next: LiveAgentRunState =
+      recursivelyTerminal && settledOutcome !== null
         ? {
             kind: 'terminal',
-            outcome: accumulator.settledOutcome,
+            outcome: settledOutcome,
             projection,
+            timing: settledTiming,
           }
-        : { kind: 'running', projection };
+        : { kind: 'running', projection, timing: settledTiming };
     setStates((current) => ({ ...current, [taskId]: next }));
   }, []);
 
@@ -69,15 +87,24 @@ export function useConversationAgentRuns() {
       const state = current[taskId];
       const projection: AgentRunProjection | null =
         state && state.kind !== 'idle' ? state.projection : null;
+      const currentTiming = timings.current.get(taskId) ?? {
+        startedAt: Date.now(),
+      };
+      const timing = {
+        ...currentTiming,
+        endedAt: currentTiming.endedAt ?? Date.now(),
+      };
+      timings.current.set(taskId, timing);
       return {
         ...current,
-        [taskId]: { kind: 'failed', projection, message },
+        [taskId]: { kind: 'failed', projection, message, timing },
       };
     });
   }, []);
 
   const remove = useCallback((taskId: string) => {
     accumulators.current.delete(taskId);
+    timings.current.delete(taskId);
     setStates((current) => {
       if (!(taskId in current)) return current;
       const next = { ...current };
@@ -114,6 +141,7 @@ export function useConversationAgentRuns() {
     (taskId: string): ConversationAgentRun => ({
       state: states[taskId] ?? IDLE_AGENT_RUN,
       stop: (nodeId) => stop(taskId, nodeId),
+      cancel: () => false,
       reset: () => remove(taskId),
     }),
     [remove, states, stop],
@@ -121,6 +149,7 @@ export function useConversationAgentRuns() {
 
   const resetAll = useCallback(() => {
     accumulators.current.clear();
+    timings.current.clear();
     setStates({});
   }, []);
 

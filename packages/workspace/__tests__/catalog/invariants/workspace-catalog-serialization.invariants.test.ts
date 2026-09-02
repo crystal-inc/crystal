@@ -39,22 +39,11 @@ const teamIdArbitrary = idText.map(asTeamId);
 const projectIdArbitrary = idText.map(asProjectId);
 const workspaceIdArbitrary = idText.map(asWorkspaceId);
 
-const draftLocationArbitrary: fc.Arbitrary<WorkspaceLocation> = fc.record({
-  kind: fc.constant('draft' as const),
-  teamId: teamIdArbitrary,
-  ownerId: userIdArbitrary,
-});
-
-const projectLocationArbitrary: fc.Arbitrary<WorkspaceLocation> = fc.record({
+const locationArbitrary: fc.Arbitrary<WorkspaceLocation> = fc.record({
   kind: fc.constant('project' as const),
   teamId: teamIdArbitrary,
   projectId: projectIdArbitrary,
 });
-
-const locationArbitrary = fc.oneof(
-  draftLocationArbitrary,
-  projectLocationArbitrary,
-);
 
 const teamArbitrary: fc.Arbitrary<Team> = fc.record({
   id: teamIdArbitrary,
@@ -139,19 +128,6 @@ const persistedProjectFixture = {
   trashedAt: 22,
 } as const;
 
-const draftLocationFixture: WorkspaceLocation = {
-  kind: 'draft',
-  teamId: asTeamId('standalone-draft-team'),
-  ownerId: asUserId('standalone-draft-owner'),
-};
-const persistedDraftLocationFixture = {
-  schemaVersion: CATALOG_SCHEMA_VERSION,
-  recordType: 'workspace-location',
-  locationKind: 'draft',
-  teamId: 'standalone-draft-team',
-  ownerId: 'standalone-draft-owner',
-} as const;
-
 const projectLocationFixture: WorkspaceLocation = {
   kind: 'project',
   teamId: asTeamId('standalone-project-team'),
@@ -163,37 +139,6 @@ const persistedProjectLocationFixture = {
   locationKind: 'project',
   teamId: 'standalone-project-team',
   projectId: 'standalone-project',
-} as const;
-
-const draftWorkspaceFixture: Workspace = {
-  id: asWorkspaceId('draft-fixture'),
-  name: 'Fixture draft',
-  location: {
-    kind: 'draft',
-    teamId: asTeamId('team-fixture'),
-    ownerId: asUserId('draft-owner'),
-  },
-  sortKey: 'draft-sort',
-  createdBy: asUserId('draft-creator'),
-  updatedBy: asUserId('draft-editor'),
-  createdAt: 30,
-  updatedAt: 31,
-  trashedAt: null,
-};
-const persistedDraftWorkspaceFixture = {
-  schemaVersion: CATALOG_SCHEMA_VERSION,
-  recordType: 'workspace',
-  id: 'draft-fixture',
-  name: 'Fixture draft',
-  teamId: 'team-fixture',
-  locationKind: 'draft',
-  ownerId: 'draft-owner',
-  sortKey: 'draft-sort',
-  createdBy: 'draft-creator',
-  updatedBy: 'draft-editor',
-  createdAt: 30,
-  updatedAt: 31,
-  trashedAt: null,
 } as const;
 
 const projectWorkspaceFixture: Workspace = {
@@ -228,30 +173,24 @@ const persistedProjectWorkspaceFixture = {
 } as const;
 
 const visitFixture: Pick<WorkspaceVisit, 'workspaceId' | 'userId'> = {
-  workspaceId: asWorkspaceId('draft-fixture'),
+  workspaceId: asWorkspaceId('visited-fixture'),
   userId: asUserId('visitor-fixture'),
 };
 const persistedVisitFixture = {
   schemaVersion: CATALOG_SCHEMA_VERSION,
   recordType: 'workspace-visit',
-  workspaceId: 'draft-fixture',
+  workspaceId: 'visited-fixture',
   userId: 'visitor-fixture',
 } as const;
 
 describe('WorkspaceCatalog codec roundtrip invariants', () => {
-  it('encodes standalone location variants to independent wire fixtures field-for-field', () => {
-    expect(encodeWorkspaceLocation(draftLocationFixture)).toEqual(
-      persistedDraftLocationFixture,
-    );
+  it('encodes the standalone location to its wire fixture field-for-field', () => {
     expect(encodeWorkspaceLocation(projectLocationFixture)).toEqual(
       persistedProjectLocationFixture,
     );
   });
 
-  it('decodes independent standalone location fixtures field-for-field', () => {
-    expect(decodeWorkspaceLocation(persistedDraftLocationFixture)).toEqual(
-      draftLocationFixture,
-    );
+  it('decodes the standalone location fixture field-for-field', () => {
     expect(decodeWorkspaceLocation(persistedProjectLocationFixture)).toEqual(
       projectLocationFixture,
     );
@@ -260,9 +199,6 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
   it('encodes fixed domain fixtures to independent wire fixtures field-for-field', () => {
     expect(encodeTeam(teamFixture)).toEqual(persistedTeamFixture);
     expect(encodeProject(projectFixture)).toEqual(persistedProjectFixture);
-    expect(encodeWorkspace(draftWorkspaceFixture)).toEqual(
-      persistedDraftWorkspaceFixture,
-    );
     expect(encodeWorkspace(projectWorkspaceFixture)).toEqual(
       persistedProjectWorkspaceFixture,
     );
@@ -272,9 +208,6 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
   it('decodes independent wire fixtures to domain records field-for-field', () => {
     expect(decodeTeam(persistedTeamFixture)).toEqual(teamFixture);
     expect(decodeProject(persistedProjectFixture)).toEqual(projectFixture);
-    expect(decodeWorkspace(persistedDraftWorkspaceFixture)).toEqual(
-      draftWorkspaceFixture,
-    );
     expect(decodeWorkspace(persistedProjectWorkspaceFixture)).toEqual(
       projectWorkspaceFixture,
     );
@@ -308,7 +241,7 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
     );
   });
 
-  it('roundtrips WorkspaceLocation independently for Draft and Project values', () => {
+  it('roundtrips WorkspaceLocation for Project values', () => {
     fc.assert(
       fc.property(locationArbitrary, (location) => {
         expect(
@@ -370,9 +303,9 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
       id: asWorkspaceId('workspace'),
       name: 'Shape',
       location: {
-        kind: 'draft',
+        kind: 'project',
         teamId: asTeamId('team'),
-        ownerId: asUserId('owner'),
+        projectId: asProjectId('project'),
       },
       sortKey: 'a0',
       createdBy: asUserId('owner'),
@@ -435,7 +368,7 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
     ).toThrow(`unsupported schemaVersion ${CATALOG_SCHEMA_VERSION + 1}`);
     expect(() =>
       decodeWorkspace({
-        ...persistedDraftWorkspaceFixture,
+        ...persistedProjectWorkspaceFixture,
         recordType: 'project',
         locationKind: 'invalid',
         extra: true,
@@ -450,9 +383,6 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
     expect(() =>
       decodeProject({ ...persistedProjectFixture, teamId: '' }),
     ).toThrow('teamId must not be empty');
-    expect(() =>
-      decodeWorkspace({ ...persistedDraftWorkspaceFixture, ownerId: '' }),
-    ).toThrow('ownerId must not be empty');
     expect(() =>
       decodeWorkspace({
         ...persistedProjectWorkspaceFixture,
@@ -473,7 +403,7 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
     ).toThrow('updatedAt must be a finite non-negative number');
     expect(() =>
       decodeWorkspace({
-        ...persistedDraftWorkspaceFixture,
+        ...persistedProjectWorkspaceFixture,
         trashedAt: Number.POSITIVE_INFINITY,
       }),
     ).toThrow('trashedAt must be a finite non-negative number');
@@ -490,12 +420,12 @@ describe('WorkspaceCatalog codec roundtrip invariants', () => {
         locationKind: 'folder',
         teamId: 'team',
       }),
-    ).toThrow('locationKind must be draft or project');
+    ).toThrow('locationKind must be project');
     expect(() =>
       decodeWorkspace({
-        ...persistedDraftWorkspaceFixture,
+        ...persistedProjectWorkspaceFixture,
         locationKind: 'folder',
       }),
-    ).toThrow('locationKind must be draft or project');
+    ).toThrow('locationKind must be project');
   });
 });

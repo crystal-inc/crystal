@@ -1,9 +1,13 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
+import { TopBarModeSwitch } from '@/features/editor/templates/primary/TopBarModeSwitch';
 import { TopBarPages } from '@/features/editor/templates/primary/TopBarPages';
 import { TopBarPlay } from '@/features/editor/templates/primary/TopBarPlay';
+import { TopBarProfile } from '@/shared/components/TopBarProfile';
 import { TopBarResources } from '@/features/editor/templates/primary/TopBarResources';
+import { TopBarWorkspace } from '@/features/editor/templates/primary/TopBarWorkspace';
 import { PageTabWorkSurfaceBridge } from '@/features/editor/templates/primary/page-tabs/PageTabWorkSurfaceBridge';
 
 const primaryNav = vi.hoisted(() => ({
@@ -13,6 +17,60 @@ const primaryNav = vi.hoisted(() => ({
 
 vi.mock('@/features/editor/templates/primary/PrimaryNavContext', () => ({
   usePrimaryNav: () => primaryNav,
+}));
+
+const navigation = vi.hoisted(() => ({
+  route: { screen: 'editor', workspaceId: 'w1' } as const,
+  navigate: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+}));
+
+vi.mock('@/navigation/RouterProvider', () => ({
+  RouterProvider: ({ children }: { children: React.ReactNode }) => children,
+  useNavigation: () => navigation,
+}));
+
+const workspaceName = vi.hoisted(() => ({
+  name: 'Landing redesign',
+  rename: vi.fn(),
+  project: { id: 'project-1', name: "Default's project", teamId: 'team-1' },
+}));
+
+const workspaceCollection = vi.hoisted(() => ({
+  data: [
+    { id: 'w-current', name: 'Landing redesign', trashedAt: null },
+    { id: 'w-other', name: 'Mobile app', trashedAt: null },
+  ],
+  isPending: false,
+  isError: false,
+}));
+
+const teamProjects = vi.hoisted(() => ({
+  data: [
+    {
+      id: 'project-1',
+      name: "Default's project",
+      teamId: 'team-1',
+      trashedAt: null,
+    },
+  ],
+  isPending: false,
+  isError: false,
+}));
+
+// Partial: `TopBarProfile`'s test relies on the REAL
+// `useOptionalWorkspaceCatalog` returning null with no provider mounted.
+vi.mock('@/features/workspace-catalog', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useProjects: () => teamProjects,
+  useWorkspaceCollection: () => workspaceCollection,
+}));
+
+vi.mock('@/features/editor/core/hooks', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useWorkspaceNameAvailability: () => 'ready',
+  useWorkspaceName: () => workspaceName,
 }));
 
 afterEach(() => {
@@ -28,7 +86,7 @@ describe('primary editor top-bar chrome', () => {
     const play = screen.getByRole('button', { name: 'Play preview' });
     const icon = play.querySelector('svg');
 
-    expect(play.classList.contains('size-7')).toBe(true);
+    expect(play.classList.contains('size-[30px]')).toBe(true);
     expect(play.classList.contains('rounded-[9px]')).toBe(true);
     expect(icon?.getAttribute('width')).toBe('14');
     expect(icon?.getAttribute('height')).toBe('14');
@@ -46,8 +104,13 @@ describe('primary editor top-bar chrome', () => {
 
     const activePage = screen.getByRole('tab', { selected: true });
 
-    expect(activePage.classList.contains('h-[28px]')).toBe(true);
-    expect(activePage.classList.contains('rounded-[10px]')).toBe(true);
+    expect(activePage.classList.contains('h-[30px]')).toBe(true);
+    expect(activePage.classList.contains('rounded-[12px]')).toBe(true);
+    expect(activePage.classList.contains('text-label')).toBe(true);
+    expect(activePage.classList.contains('text-title')).toBe(false);
+    expect(activePage.classList.contains('font-[420]')).toBe(true);
+    expect(activePage.classList.contains('font-[375]')).toBe(false);
+    expect(activePage.classList.contains('font-medium')).toBe(false);
     expect(
       activePage.classList.contains('bg-[var(--page-tab-active-bg)]'),
     ).toBe(true);
@@ -70,8 +133,13 @@ describe('primary editor top-bar chrome', () => {
     const pageName = screen.getByRole('textbox', { name: 'Page name' });
     const editingSurface = pageName.parentElement;
 
-    expect(editingSurface?.classList.contains('h-[28px]')).toBe(true);
-    expect(pageName.classList.contains('rounded-[10px]')).toBe(true);
+    expect(editingSurface?.classList.contains('h-[30px]')).toBe(true);
+    expect(pageName.classList.contains('rounded-[12px]')).toBe(true);
+    expect(pageName.classList.contains('text-label')).toBe(true);
+    expect(pageName.classList.contains('text-title')).toBe(false);
+    expect(pageName.classList.contains('font-[420]')).toBe(true);
+    expect(pageName.classList.contains('font-[375]')).toBe(false);
+    expect(pageName.classList.contains('font-medium')).toBe(false);
     expect(
       editingSurface?.classList.contains('bg-[var(--page-tab-active-bg)]'),
     ).toBe(true);
@@ -111,6 +179,101 @@ describe('primary editor top-bar chrome', () => {
 
     expect(tabSlot.style.width).toBe('');
     expect(tabSlot.style.flexBasis).toBe('');
+  });
+
+  it('offers Design and Code as a control-tile select', async () => {
+    const user = userEvent.setup();
+    render(<TopBarModeSwitch />);
+
+    const trigger = screen.getByRole('button', { name: 'Editor mode' });
+
+    // At rest the trigger follows the WHITE bar it lives in — quiet like Play
+    // next door (no fill, hover surface), because a white resting tile there is
+    // white-on-white. The engaged black tile appears only while the menu is
+    // open, the way the zoom capsule engages one row down.
+    expect(trigger.classList.contains('rounded-[12px]')).toBe(true);
+    expect(trigger.classList.contains('bg-app-surface')).toBe(false);
+    expect(trigger.classList.contains('bg-app-inverted')).toBe(false);
+    expect(trigger.classList.contains('hover:bg-app-control-hover')).toBe(true);
+    expect(trigger.textContent).toContain('Design');
+    expect(trigger.getAttribute('aria-haspopup')).toBe('listbox');
+    expect(screen.queryByRole('listbox')).toBeNull();
+
+    await user.click(trigger);
+
+    expect(trigger.classList.contains('bg-app-inverted')).toBe(true);
+    const listbox = screen.getByRole('listbox', { name: 'Editor mode' });
+    // The zoom menu's inverted card, not a second light surface.
+    expect(listbox.getAttribute('data-tone')).toBe('inverted');
+
+    await user.click(screen.getByRole('option', { name: 'Code' }));
+
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(trigger.textContent).toContain('Code');
+  });
+
+  it('names the workspace beside Home and renames it in place', async () => {
+    const { user } = await renderWithDoc(
+      <TopBarWorkspace panelCloseVisible={false} />,
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'Go to dashboard' }),
+    ).toBeTruthy();
+    // ONE select: the whole crumb — project, slash, name — is a single
+    // trigger, reading "context / subject" with only one thing to click.
+    const display = screen.getByRole('button', {
+      name: "Default's project / Landing redesign",
+    });
+    expect(display.classList.contains('text-label')).toBe(true);
+    expect(display.classList.contains('font-medium')).toBe(true);
+    // The crumb SHOWS the shortened name — the trailing "project" word is
+    // the slash's job — while the accessible label keeps the full one.
+    expect(display.textContent).toContain("Default's");
+    expect(display.textContent).not.toContain("Default's project");
+
+    // It opens the workspace SELECT, not a rename: workspaces grouped by
+    // project, so changing project and changing workspace are one menu.
+    await user.click(display);
+    const menu = screen.getByRole('menu', { name: 'Switch workspace' });
+    expect(menu.getAttribute('data-tone')).toBe('inverted');
+    // Group headings have room, so they keep the FULL project name.
+    expect(within(menu).getByText("Default's project")).toBeTruthy();
+    await user.click(
+      screen.getByRole('menuitemradio', { name: 'Mobile app' }),
+    );
+    expect(navigation.navigate).toHaveBeenCalledWith({
+      screen: 'editor',
+      workspaceId: 'w-other',
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    // Renaming moved INTO the menu, mounting the field straight into its
+    // input — the flow `WorkspaceNameField.initiallyEditing` exists for.
+    await user.click(
+      screen.getByRole('button', {
+        name: "Default's project / Landing redesign",
+      }),
+    );
+    await user.click(
+      screen.getByRole('menuitem', { name: 'Rename workspace' }),
+    );
+    const input = screen.getByRole('textbox', { name: 'Workspace name' });
+    await user.clear(input);
+    await user.type(input, 'Q3 site{Enter}');
+
+    expect(workspaceName.rename).toHaveBeenCalledWith('Q3 site');
+  });
+
+  it('marks identity with a non-interactive profile picture', () => {
+    render(<TopBarProfile />);
+
+    const profile = screen.getByRole('img', { name: 'Your profile' });
+    expect(profile.classList.contains('rounded-full')).toBe(true);
+    expect(profile.classList.contains('object-cover')).toBe(true);
+    expect(profile.getAttribute('src')).toBeTruthy();
+    // A mark, not a control — there is no account surface to open yet.
+    expect(screen.queryByRole('button', { name: 'Your profile' })).toBeNull();
   });
 
   it('renders nothing while no view is surfaced at window level', () => {

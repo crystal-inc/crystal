@@ -83,6 +83,41 @@ it('carries the accepted durable turn identity through the API runtime stream', 
   expect(conversation.turns[0]?.id).toBe('durable-turn-1');
 });
 
+it('records caller cancellation as an interrupted durable turn', async () => {
+  const controller = new AbortController();
+  const runtime: ConversationRuntime = {
+    async completeTurn({ signal }) {
+      if (!signal) throw new Error('Expected a cancellation signal');
+      if (!signal.aborted) {
+        await new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+      }
+      throw new Error('transport aborted');
+    },
+  };
+  const ids = ['turn-cancelled', 'user-cancelled'];
+  const application = createConversationApplication(
+    new InMemoryConversationRepository(),
+    {
+      runtime,
+      generateId: () => ids.shift() ?? 'unexpected-id',
+      now: () => 100,
+    },
+  );
+
+  const cancelled = await application.sendMessage(FIRST_PROMPT, {
+    signal: controller.signal,
+    onAccepted: () => controller.abort('user-cancelled'),
+  });
+
+  expect(cancelled.turns[0]).toMatchObject({
+    id: 'turn-cancelled',
+    status: 'interrupted',
+    error: 'The agent turn was interrupted',
+  });
+});
+
 describe.each([
   ['in-memory', () => new InMemoryConversationRepository()],
   [

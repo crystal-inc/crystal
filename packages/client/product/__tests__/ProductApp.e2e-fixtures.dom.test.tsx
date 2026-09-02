@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 describe('ProductApp E2E fixture composition', () => {
-  it('keeps the E2E launcher reachable from the default Agent route', async () => {
+  it('keeps the E2E launcher reachable from the default dashboard route', async () => {
     vi.stubEnv('VITE_E2E', 'true');
     window.history.replaceState(null, '', '/');
     const { ProductApp } = await import('@/ProductApp');
@@ -39,7 +39,7 @@ describe('ProductApp E2E fixture composition', () => {
     );
 
     expect(
-      await screen.findByRole('region', { name: 'Start a chat' }),
+      await screen.findByRole('region', { name: 'Recents' }),
     ).toBeTruthy();
     expect(
       await screen.findByRole('button', {

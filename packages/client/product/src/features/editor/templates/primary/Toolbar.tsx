@@ -4,6 +4,7 @@ import {
   useToolShortcuts,
   useActiveTool,
 } from '@/features/editor/core/hooks';
+import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { AiChatInput } from '@/features/editor/ui/ai';
 import { Toolbar } from '@/features/editor/ui/toolbar';
 import {
@@ -32,9 +33,14 @@ import {
   ShapeMenuTrigger,
   PenMenuTrigger,
 } from '@/features/editor/ui/toolbar/triggers';
-import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 
-function ToolbarAiChatInput({ autoFocus }: { autoFocus: boolean }) {
+function ToolbarAiChatInput({
+  autoFocus,
+  onSubmit,
+}: {
+  autoFocus: boolean;
+  onSubmit(content: string): boolean;
+}) {
   const [value, setValue] = useState('');
 
   return (
@@ -42,6 +48,9 @@ function ToolbarAiChatInput({ autoFocus }: { autoFocus: boolean }) {
       id='editor-ai-prompt'
       value={value}
       onValueChange={setValue}
+      onSubmit={(content) => {
+        if (onSubmit(content)) setValue('');
+      }}
       autoFocus={autoFocus}
     />
   );
@@ -49,25 +58,29 @@ function ToolbarAiChatInput({ autoFocus }: { autoFocus: boolean }) {
 
 interface PrimaryToolbarProps {
   forceAiOpen?: boolean;
+  onSubmitAiPrompt?(content: string): boolean;
 }
 
-export function PrimaryToolbar({ forceAiOpen = false }: PrimaryToolbarProps) {
+export function PrimaryToolbar({
+  forceAiOpen = false,
+  onSubmitAiPrompt,
+}: PrimaryToolbarProps) {
   useToolShortcuts();
   const { activeTool, setTool } = useActiveTool();
   const { aiActive, toggleAi } = useAiMode();
-  const [introOpened, setIntroOpened] = useState(forceAiOpen);
-  const [focusPromptOnMount, setFocusPromptOnMount] = useState(false);
-  const aiOpen = aiActive || forceAiOpen || introOpened;
+  const [aiPromptHandedOff, setAiPromptHandedOff] = useState(false);
+  const aiOpen = aiActive || (forceAiOpen && !aiPromptHandedOff);
+  const shouldFocusAiInput = aiActive && !forceAiOpen;
+
+  const submitAiPrompt = (content: string): boolean => {
+    if (!onSubmitAiPrompt?.(content)) return false;
+    setAiPromptHandedOff(true);
+    if (aiActive) toggleAi();
+    return true;
+  };
 
   const toggleAiOpen = () => {
     if (forceAiOpen) return;
-    if (introOpened) {
-      setIntroOpened(false);
-      setFocusPromptOnMount(false);
-      if (aiActive) toggleAi();
-      return;
-    }
-    setFocusPromptOnMount(!aiActive);
     toggleAi();
   };
 
@@ -75,7 +88,12 @@ export function PrimaryToolbar({ forceAiOpen = false }: PrimaryToolbarProps) {
     <ReactProfilerBoundary id='toolbar'>
       <Toolbar.Provider orientation='horizontal' menuResetKey={activeTool}>
         <div className='flex flex-col items-stretch gap-2'>
-          {aiOpen ? <ToolbarAiChatInput autoFocus={focusPromptOnMount} /> : null}
+          {aiOpen ? (
+            <ToolbarAiChatInput
+              autoFocus={shouldFocusAiInput}
+              onSubmit={submitAiPrompt}
+            />
+          ) : null}
           <div
             role='toolbar'
             aria-label='Editor tools'

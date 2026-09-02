@@ -70,13 +70,6 @@ export const SpecializedWorkForcedTerminalSchema = z.enum([
   'disconnected',
 ]);
 
-export const SpecializedWorkSettlementStatusSchema = z.enum([
-  'accepted',
-  'rejected',
-  'pending',
-  'unknown',
-]);
-
 /** Trusted executor stream; helper credentials never authorize this surface. */
 export const SpecializedWorkExecutorEventSchema = z.discriminatedUnion('kind', [
   z
@@ -102,15 +95,7 @@ export const SpecializedWorkTerminalResultSchema = z.discriminatedUnion(
   'kind',
   [
     SpecializedWorkTerminalEnvelopeSchema.extend({
-      kind: z.literal('candidate-ready'),
-      candidate: z
-        .object({
-          runId: z.string().trim().min(1).max(512),
-          candidateId: z.string().trim().min(1).max(512),
-          revision: z.number().int().nonnegative(),
-          revisionDigest: z.string().trim().min(1).max(512),
-        })
-        .strict(),
+      kind: z.literal('completed'),
     }).strict(),
     SpecializedWorkTerminalEnvelopeSchema.extend({
       kind: z.literal('failed'),
@@ -164,20 +149,6 @@ export const specializedWorkContract = {
       }).strict(),
     )
     .output(z.boolean()),
-  acknowledge: oc
-    .input(
-      SpecializedWorkExecutorCapabilityInputSchema.extend({
-        invocationId: SpecializedWorkInvocationIdSchema,
-      }).strict(),
-    )
-    .output(z.boolean()),
-  status: oc
-    .input(
-      SpecializedWorkExecutorCapabilityInputSchema.extend({
-        invocationId: SpecializedWorkInvocationIdSchema,
-      }).strict(),
-    )
-    .output(SpecializedWorkSettlementStatusSchema),
 };
 
 export type SpecializedWorkInvocationRequest = z.infer<
@@ -199,9 +170,6 @@ export type SpecializedWorkForcedTerminal = z.infer<
   typeof SpecializedWorkForcedTerminalSchema
 >;
 export type SpecializedWorkScope = z.infer<typeof SpecializedWorkScopeSchema>;
-export type SpecializedWorkSettlementStatus = z.infer<
-  typeof SpecializedWorkSettlementStatusSchema
->;
 export type SpecializedWorkScopeOpenedEvent = z.infer<
   typeof SpecializedWorkScopeOpenedEventSchema
 >;
