@@ -924,6 +924,91 @@ function familiesSharingALayerId() {
   return { graph, first, second, instance: graph.getNode(instance.id)! };
 }
 
+const DEEP_SLOT_LAYER = componentLayerId('deep-slot');
+const DEEP_CAPTION_LAYER = componentLayerId('deep-caption');
+
+/**
+ * An override addressed TWO segments deep — the only shape that reaches the
+ * unscoped-union fallback, which every other fixture here leaves untouched.
+ *
+ *   Inner set ── Inner variant ── Caption          (DEEP_CAPTION_LAYER)
+ *   Outer set ── Outer variant ── Slot             (DEEP_SLOT_LAYER,
+ *                                                   instance of Inner set)
+ *   Outer instance ── override on [Slot, Caption]
+ *
+ * Segment 0 names a layer of the component the instance renders, so the
+ * instance's own `componentSetId` answers it exactly. Segment 1 names a layer
+ * inside whatever component segment 0 instantiates — a family that cannot be
+ * named without resolving the component tree — so it falls back to the union of
+ * what the copy regenerated.
+ *
+ * `decoy` adds a THIRD, unrelated family whose layer carries the very same
+ * persisted `DEEP_CAPTION_LAYER`. Copied alongside the inner family it makes
+ * that id genuinely ambiguous, which is the case the union deletes rather than
+ * guesses at.
+ */
+function familiesWithDeepOverridePath({ decoy }: { decoy: boolean }) {
+  const graph = createStandaloneSceneGraph();
+
+  function emptySet(name: string) {
+    const set = addFrame(graph, `${name} set`);
+    graph.updateComponent(set.id, 'children', {});
+    graph.updateComponent(set.id, 'componentSet', { defaultVariantId: '' });
+    const variant = addFrame(graph, `${name} variant`, set.id);
+    graph.updateComponent(variant.id, 'componentVariant', { coordinates: {} });
+    graph.updateComponent(set.id, 'componentSet', {
+      defaultVariantId: variant.id,
+      variantAxes: [],
+    });
+    return { setId: set.id, variantId: variant.id };
+  }
+
+  const inner = emptySet('Inner');
+  const caption = addRect(graph, 'Caption', inner.variantId);
+  graph.updateComponent(caption.id, 'componentLayer', {
+    id: DEEP_CAPTION_LAYER,
+  });
+
+  const outer = emptySet('Outer');
+  const slot = addFrame(graph, 'Slot', outer.variantId);
+  graph.updateComponent(slot.id, 'componentLayer', { id: DEEP_SLOT_LAYER });
+  graph.updateComponent(slot.id, 'instance', {
+    componentSetId: inner.setId,
+    variantId: inner.variantId,
+  });
+
+  const decoySet = decoy ? emptySet('Decoy') : null;
+  if (decoySet) {
+    const decoyLayer = addRect(graph, 'Decoy caption', decoySet.variantId);
+    graph.updateComponent(decoyLayer.id, 'componentLayer', {
+      id: DEEP_CAPTION_LAYER,
+    });
+  }
+
+  const outerInstance = addFrame(graph, 'Outer instance');
+  graph.updateComponent(outerInstance.id, 'instance', {
+    componentSetId: outer.setId,
+    variantId: outer.variantId,
+  });
+  graph.updateComponent(outerInstance.id, 'instanceOverrides', {
+    properties: [
+      {
+        layerPath: [DEEP_SLOT_LAYER, DEEP_CAPTION_LAYER],
+        property: componentFieldTarget('appearance', ['opacity']),
+        value: { kind: 'value', value: 0.5 },
+      },
+    ],
+  });
+
+  return {
+    graph,
+    innerSetId: inner.setId,
+    outerSetId: outer.setId,
+    decoySetId: decoySet?.setId ?? null,
+    outerInstanceId: outerInstance.id,
+  };
+}
+
 /** The single child of `parentId`, as a node. */
 function onlyChild(graph: StandaloneGraph, parentId: string) {
   const childIds = graph.getChildIds(parentId);
@@ -1353,6 +1438,37 @@ describe('PreparedDuplicateForest.materialize', () => {
     expect(graph.getNode(prepared.roots[0]!.resultId)?.parentId).toBe(frame.id);
   });
 
+  it('is one-shot: a second write is refused rather than duplicating the ids', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = addFrame(graph, 'frame');
+    addRect(graph, 'child', frame.id);
+
+    const prepared = prepareOrThrow(graph, [frame.id]);
+    expect(prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+    const afterFirst = graph.getAllNodes().size;
+
+    // A `Result`, not a throw out of `SceneGraph.addNode`'s duplicate-id guard.
+    expect(prepared.materialize(graph, NO_PLACEMENT)).toEqual({
+      ok: false,
+      error: { kind: 'already-materialized' },
+    });
+    expect(graph.getAllNodes().size).toBe(afterFirst);
+  });
+
+  it('stays writable after a REFUSED write, which wrote nothing', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = addRect(graph, 'rect');
+
+    const prepared = prepareOrThrow(graph, [rect.id]);
+    // Refused: the placement names an id that is not one of this forest's roots.
+    expect(
+      prepared.materialize(graph, new Map([['not-a-root', { parentId: null }]]))
+        .ok,
+    ).toBe(false);
+    // The forest is unconsumed — only a successful write spends it.
+    expect(prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+  });
+
   it('honours a placement parent, index and root transform', () => {
     const graph = createStandaloneSceneGraph();
     const rect = addRect(graph, 'rect');
@@ -1747,6 +1863,76 @@ describe('duplicate forest component references', () => {
     expect(
       copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
     ).toEqual([SHARED_LAYER]);
+  });
+
+  it('rewrites a DEEP override segment onto the copy of the family that claims it', () => {
+    const { graph, innerSetId, outerSetId, outerInstanceId } =
+      familiesWithDeepOverridePath({ decoy: false });
+
+    const result = prepareDuplicateForest(graph, [
+      innerSetId,
+      outerSetId,
+      outerInstanceId,
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const copiedCaption = onlyChild(
+      graph,
+      onlyChild(graph, graph.getNode(result.prepared.roots[0]!.resultId)!.id)
+        .id,
+    );
+    const copiedSlot = onlyChild(
+      graph,
+      onlyChild(graph, graph.getNode(result.prepared.roots[1]!.resultId)!.id)
+        .id,
+    );
+    const copiedInstance = graph.getNode(result.prepared.roots[2]!.resultId)!;
+
+    // Segment 0 through the instance's own family; segment 1 — the one the
+    // unscoped union answers — through the copied inner family.
+    expect(
+      copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
+    ).toEqual([
+      copiedSlot.components.componentLayer!.id,
+      copiedCaption.components.componentLayer!.id,
+    ]);
+    // Both really moved, so neither assertion above is satisfied by inaction.
+    expect(copiedSlot.components.componentLayer!.id).not.toBe(DEEP_SLOT_LAYER);
+    expect(copiedCaption.components.componentLayer!.id).not.toBe(
+      DEEP_CAPTION_LAYER,
+    );
+  });
+
+  it('leaves a DEEP override segment alone when two copied families claim its id', () => {
+    const { graph, innerSetId, outerSetId, decoySetId, outerInstanceId } =
+      familiesWithDeepOverridePath({ decoy: true });
+
+    // Inner and Decoy both regenerate DEEP_CAPTION_LAYER, to different ids.
+    const result = prepareDuplicateForest(graph, [
+      innerSetId,
+      decoySetId!,
+      outerSetId,
+      outerInstanceId,
+    ]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.prepared.materialize(graph, NO_PLACEMENT).ok).toBe(true);
+
+    const copiedSlot = onlyChild(
+      graph,
+      onlyChild(graph, graph.getNode(result.prepared.roots[2]!.resultId)!.id)
+        .id,
+    );
+    const copiedInstance = graph.getNode(result.prepared.roots[3]!.resultId)!;
+
+    // Segment 0 is still exact — its family is named by the instance itself.
+    // Segment 1 is left EXACTLY as it was rather than captured by whichever of
+    // the two copied families happened to be collected first.
+    expect(
+      copiedInstance.components.instanceOverrides?.properties[0]?.layerPath,
+    ).toEqual([copiedSlot.components.componentLayer!.id, DEEP_CAPTION_LAYER]);
   });
 
   it('rewrites an instance-swap value but never a text value equal to the same copied ComponentSet id', () => {

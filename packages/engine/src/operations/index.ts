@@ -32,14 +32,10 @@ export {
   duplicateNodes,
   prepareDuplicateForest,
   PreparedDuplicateForest,
-  type DuplicateForestApplyResult,
   type DuplicateForestFailure,
-  type DuplicateForestMaterializeResult,
   type DuplicateForestPlacement,
-  type DuplicateForestProjectionOptions,
   type DuplicateForestRoot,
   type DuplicateRootPlacement,
-  type PrepareDuplicateForestResult,
 } from './duplicateNodes';
 export {
   insertAtWorldPoint,

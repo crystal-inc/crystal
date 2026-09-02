@@ -7,6 +7,7 @@ import { componentLayerId } from '../../../src/scene/componentIdentity';
 import { isComponentSetVariant } from '../../../src/scene/componentHelpers';
 import type { SceneGraphLike } from '../../../src/scene/SceneGraphLike';
 import type { BaseNode } from '../../../src/nodes/types';
+import type { InstancePropertyOverride } from '../../../src/scene/componentIdentity';
 import type { DuplicateForestRoot } from '../../../src/operations/duplicateNodes';
 
 type StandaloneGraph = ReturnType<typeof createStandaloneSceneGraph>;
@@ -22,18 +23,33 @@ interface OrdinaryTreePlan {
  * instance-swap default and preferred value of this set's one component
  * property — so a forest can contain a definition-level reference from one
  * copied family into another.
+ *
+ * `embedsFamilyAt` makes this family's DEEPEST logical layer an INSTANCE of
+ * another family, which is what gives an override path a second segment to
+ * have. Honoured only for a STRICTLY LOWER index, so no family can end up
+ * embedding itself through a chain.
  */
 interface FamilyPlan {
   readonly variantCount: number;
   readonly layerCount: number;
   readonly swapsFamilyAt: number | null;
+  readonly embedsFamilyAt: number | null;
 }
 
-/** One instance at the document root, of the family at `familyAt`. */
+/**
+ * One instance at the document root, of the family at `familyAt`.
+ *
+ * `deepOverride` asks for a SECOND override addressed two segments deep —
+ * through this family's embedding layer and into the family it embeds. It is
+ * the only shape that reaches the unscoped-union fallback in
+ * `rewriteLayerPath`; every single-segment path is answered by the instance's
+ * own family and never touches it.
+ */
 interface InstancePlan {
   readonly familyAt: number;
   readonly overridesLayerAt: number | null;
   readonly swapsFamilyAt: number | null;
+  readonly deepOverride: boolean;
 }
 
 export interface ForestScenePlan {
@@ -73,15 +89,17 @@ const forestScenePlan: fc.Arbitrary<ForestScenePlan> = fc.record({
     fc.record({
       variantCount: fc.integer({ min: 1, max: 2 }),
       layerCount: fc.integer({ min: 0, max: 2 }),
-      swapsFamilyAt: fc.option(fc.nat({ max: 1 }), { nil: null }),
+      swapsFamilyAt: fc.option(fc.nat({ max: 2 }), { nil: null }),
+      embedsFamilyAt: fc.option(fc.nat({ max: 1 }), { nil: null }),
     }),
-    { minLength: 0, maxLength: 2 },
+    { minLength: 0, maxLength: 3 },
   ),
   instances: fc.array(
     fc.record({
-      familyAt: fc.nat({ max: 1 }),
+      familyAt: fc.nat({ max: 2 }),
       overridesLayerAt: fc.option(fc.nat({ max: 1 }), { nil: null }),
-      swapsFamilyAt: fc.option(fc.nat({ max: 1 }), { nil: null }),
+      swapsFamilyAt: fc.option(fc.nat({ max: 2 }), { nil: null }),
+      deepOverride: fc.boolean(),
     }),
     { minLength: 0, maxLength: 3 },
   ),
@@ -139,8 +157,19 @@ export function buildDuplicateForestScene(
     return set.id;
   });
 
-  const variantIdsBySet = plan.families.map((family, familyIndex) => {
+  // Imperative rather than `.map` so a family can read the variants of a family
+  // built BEFORE it — which is what `embedsFamilyAt` needs to point an instance
+  // at a concrete variant.
+  const variantIdsBySet: string[][] = [];
+  plan.families.forEach((family, familyIndex) => {
     const setId = setIds[familyIndex]!;
+    // Strictly lower, so an embedding chain can never close on itself.
+    const embeddedAt =
+      family.embedsFamilyAt !== null &&
+      family.embedsFamilyAt < familyIndex &&
+      family.layerCount > 0
+        ? family.embedsFamilyAt
+        : null;
     const variantIds: string[] = [];
     for (let variant = 0; variant < family.variantCount; variant++) {
       const variantNode = addFrame(
@@ -165,6 +194,14 @@ export function buildDuplicateForestScene(
         });
         candidates.push(layerNode.id);
         parentId = layerNode.id;
+      }
+      // The DEEPEST layer renders another family, so a path through it has a
+      // second segment addressed in a family this node cannot name.
+      if (embeddedAt !== null) {
+        graph.updateComponent(parentId, 'instance', {
+          componentSetId: setIds[embeddedAt]!,
+          variantId: variantIdsBySet[embeddedAt]![0]!,
+        });
       }
     }
     graph.updateComponent(setId, 'componentSet', {
@@ -192,7 +229,7 @@ export function buildDuplicateForestScene(
             ]),
       ],
     });
-    return variantIds;
+    variantIdsBySet.push(variantIds);
   });
 
   plan.instances.forEach((instance, instanceIndex) => {
@@ -204,19 +241,40 @@ export function buildDuplicateForestScene(
       componentSetId: setId,
       variantId,
     });
-    const layerCount = plan.families[instance.familyAt]!.layerCount;
+    const family = plan.families[instance.familyAt]!;
+    const layerCount = family.layerCount;
+    const overrides: InstancePropertyOverride[] = [];
     if (
       instance.overridesLayerAt !== null &&
       instance.overridesLayerAt < layerCount
     ) {
+      overrides.push({
+        layerPath: [layerIdAt(instance.overridesLayerAt)],
+        property: componentFieldTarget('appearance', ['opacity']),
+        value: { kind: 'value', value: 0.5 },
+      });
+    }
+    // Two segments: through this family's embedding layer (the deepest one) and
+    // into the family it renders there. Only possible when both families have a
+    // layer to name.
+    const embeddedAt =
+      family.embedsFamilyAt !== null &&
+      family.embedsFamilyAt < instance.familyAt &&
+      layerCount > 0
+        ? family.embedsFamilyAt
+        : null;
+    const embeddedLayerCount =
+      embeddedAt === null ? 0 : (plan.families[embeddedAt]?.layerCount ?? 0);
+    if (instance.deepOverride && embeddedLayerCount > 0) {
+      overrides.push({
+        layerPath: [layerIdAt(layerCount - 1), layerIdAt(0)],
+        property: componentFieldTarget('appearance', ['opacity']),
+        value: { kind: 'value', value: 0.25 },
+      });
+    }
+    if (overrides.length > 0) {
       graph.updateComponent(node.id, 'instanceOverrides', {
-        properties: [
-          {
-            layerPath: [layerIdAt(instance.overridesLayerAt)],
-            property: componentFieldTarget('appearance', ['opacity']),
-            value: { kind: 'value', value: 0.5 },
-          },
-        ],
+        properties: overrides,
       });
     }
     const swapTarget =
@@ -327,17 +385,48 @@ function declaredPropertyTypes(
   );
 }
 
-/** The logical layer ids reachable anywhere under `setId`. */
-function layerIdsUnder(
+/** A node carrying the logical layer `layerId` anywhere under `setId`. */
+function layerNodeUnder(
   graph: SceneGraphLike,
   setId: string,
-): ReadonlySet<string> {
-  const ids = new Set<string>();
-  for (const node of graph.getDescendants(setId)) {
-    const layer = node.components.componentLayer;
-    if (layer !== undefined) ids.add(layer.id);
+  layerId: string,
+): BaseNode | undefined {
+  return graph
+    .getDescendants(setId)
+    .find((node) => node.components.componentLayer?.id === layerId);
+}
+
+/**
+ * Every segment the rewrite MOVED names a layer that exists, read the way an
+ * override path is meant to be read: segment 0 in the component the instance
+ * renders, and each later segment in the component the PREVIOUS segment's layer
+ * instantiates.
+ *
+ * A segment the rewrite LEFT ALONE is allowed not to resolve, and that is the
+ * documented tradeoff rather than a hole. A segment after the first names a
+ * layer inside whatever component the previous segment instantiates — a family
+ * no pure function over the copied nodes can name — so it falls back to the ids
+ * exactly ONE copied family regenerated. Two copied families claiming the same
+ * persisted id leaves the segment exactly as it was, still pointing at what it
+ * always pointed at, rather than letting the wrong family capture it. Nothing
+ * past such a segment is addressable, so the walk stops there.
+ */
+function assertOverridePathResolves(
+  graph: SceneGraphLike,
+  referencedSetId: string,
+  copyPath: readonly string[],
+  sourcePath: readonly string[],
+): void {
+  let scopeSetId: string | undefined = referencedSetId;
+  for (const [index, segment] of copyPath.entries()) {
+    if (scopeSetId === undefined) return;
+    const layer = layerNodeUnder(graph, scopeSetId, segment);
+    if (layer === undefined) {
+      expect(segment).toBe(sourcePath[index]);
+      return;
+    }
+    scopeSetId = layer.components.instance?.componentSetId;
   }
-  return ids;
 }
 
 /**
@@ -435,14 +524,17 @@ export function assertDuplicateReferencesResolve(
     }
 
     const copyOverrides = copy.components.instanceOverrides?.properties ?? [];
+    const sourceOverrides = source.components.instanceOverrides?.properties;
     const referencedSetId = copyInstance?.componentSetId;
     if (copyOverrides.length > 0 && referencedSetId !== undefined) {
-      const available = layerIdsUnder(graph, referencedSetId);
-      for (const override of copyOverrides) {
-        for (const segment of override.layerPath) {
-          expect(available.has(segment)).toBe(true);
-        }
-      }
+      copyOverrides.forEach((override, index) => {
+        assertOverridePathResolves(
+          graph,
+          referencedSetId,
+          override.layerPath,
+          sourceOverrides?.[index]?.layerPath ?? [],
+        );
+      });
     }
   }
 }

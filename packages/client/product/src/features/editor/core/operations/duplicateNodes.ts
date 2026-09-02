@@ -47,6 +47,11 @@ function duplicateFailureMessage(error: DuplicateForestFailure): string {
       return `Duplicate failed: "${error.sourceId}" has no finite placement to duplicate into.`;
     case 'stale-source':
       return `Duplicate failed: source "${error.sourceId}" changed before the duplicate could be applied.`;
+    case 'already-materialized':
+      // Unreachable through this command — it prepares a fresh forest per call
+      // and materializes it once. Stated rather than folded into the default so
+      // the union stays exhaustively answered.
+      return 'Duplicate failed: this duplicate was already applied.';
     default: {
       const exhaustive: never = error;
       throw new Error(
