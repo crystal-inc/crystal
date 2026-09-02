@@ -3,6 +3,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
+import type { LayoutConfig } from '@repo/engine/layout';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
@@ -54,6 +55,28 @@ function rectAt(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
     id,
   };
 }
+
+/**
+ * A COMPLETE `LayoutConfig`, spelled the way the editor writes one.
+ *
+ * Every field is stated, and none of it is cast: this fixture used to say
+ * `primaryAlign` / `crossAlign` behind an `as never`, which are not fields of
+ * `LayoutConfig` at all, so the auto-layout claim below was verified against a
+ * parent the editor could never produce.
+ */
+const HORIZONTAL_FLOW: LayoutConfig = {
+  mode: 'horizontal',
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  gap: 10,
+  paddingTop: 0,
+  paddingRight: 0,
+  paddingBottom: 0,
+  paddingLeft: 0,
+  itemReverseZIndex: false,
+  widthSizing: 'fixed',
+  heightSizing: 'fixed',
+};
 
 describe('updateComponent (plugin surface)', () => {
   it('cannot bypass the canonical locked-node editing policy', async () => {
@@ -372,17 +395,8 @@ describe('duplicateNodes (surface)', () => {
       graph.addNode({ ...createTestNode('frame'), id: 'al' });
       graph.updateComponent('al', 'children', {
         clipContent: false,
-        layout: {
-          mode: 'horizontal',
-          gap: 10,
-          paddingTop: 0,
-          paddingRight: 0,
-          paddingBottom: 0,
-          paddingLeft: 0,
-          primaryAlign: 'start',
-          crossAlign: 'start',
-        },
-      } as never);
+        layout: HORIZONTAL_FLOW,
+      });
       graph.addNode({ ...rectAt('c1', 0, 0) }, 'al');
       graph.addNode({ ...rectAt('c2', 20, 0) }, 'al');
       graph.addNode({ ...rectAt('c3', 40, 0) }, 'al');

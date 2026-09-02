@@ -152,7 +152,7 @@ export class NodeDragInteraction implements CanvasInteraction {
         session.cancel('pointer-cancel');
         return { kind: 'cancelled', reason: 'pointer-cancel' };
       }
-      return await session.finish({ cause: 'pointer-up' });
+      return await session.finish();
     } finally {
       this.session = null;
       this.releaseKeys();

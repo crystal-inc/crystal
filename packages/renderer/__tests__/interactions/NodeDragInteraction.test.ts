@@ -24,6 +24,7 @@ import {
   DEFAULT_TEXT_CREATION_PROPERTIES,
 } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
+import type { LayoutConfig } from '@repo/engine/layout';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { EMPTY_MODIFIERS, normalizeCanvasModifiers } from '@repo/shared';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
@@ -210,6 +211,29 @@ const RECT: DOMRect = {
 } as DOMRect;
 
 /**
+ * A COMPLETE `LayoutConfig`, spelled the way the editor writes one.
+ *
+ * Every field is stated, and none of it is cast: the fixture used to say
+ * `primaryAlign` / `crossAlign` behind an `as never`, which are not fields of
+ * `LayoutConfig` at all, so `resolveAutoLayout` ran with undefined alignment and
+ * undefined sizing and the reflow this suite asserts was measured against a
+ * shape the product cannot produce.
+ */
+const HORIZONTAL_FLOW: LayoutConfig = {
+  mode: 'horizontal',
+  primaryAxisAlign: 'min',
+  crossAxisAlign: 'min',
+  gap: 10,
+  paddingTop: 0,
+  paddingRight: 0,
+  paddingBottom: 0,
+  paddingLeft: 0,
+  itemReverseZIndex: false,
+  widthSizing: 'fixed',
+  heightSizing: 'fixed',
+};
+
+/**
  * Build a scene with a draggable rect `r1` at (10,10) 100×100 plus an optional
  * frame and second rect. Callers select the ids they want to drag.
  */
@@ -302,17 +326,8 @@ function setup(
     graph.addNode({ ...frame, id: 'al' });
     graph.updateComponent('al', 'children', {
       clipContent: false,
-      layout: {
-        mode: 'horizontal',
-        gap: 10,
-        paddingTop: 0,
-        paddingRight: 0,
-        paddingBottom: 0,
-        paddingLeft: 0,
-        primaryAlign: 'start',
-        crossAlign: 'start',
-      },
-    } as never);
+      layout: HORIZONTAL_FLOW,
+    });
     graph.addNode(
       {
         ...createNode('rect', {
@@ -460,11 +475,6 @@ function press(
     primaryId,
     rootIds: opts.rootIds ?? [primaryId],
     anchorWorld: { x, y },
-    modifiers: normalizeCanvasModifiers({
-      ...EMPTY_MODIFIERS,
-      altKey: opts.altKey ?? false,
-      shiftKey: opts.shiftKey ?? false,
-    }),
   });
 }
 
@@ -1105,7 +1115,6 @@ function startSession(
     primaryId,
     rootIds: rootIds ?? [primaryId],
     anchorWorld: anchor,
-    modifiers: MOVE_MODIFIERS,
   });
 }
 
@@ -1122,7 +1131,7 @@ describe('CanvasNodeDragSession — Move', () => {
       pointerWorld: { x: 90, y: 90 },
       modifiers: MOVE_MODIFIERS,
     });
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toEqual({
       kind: 'committed',
@@ -1144,7 +1153,7 @@ describe('CanvasNodeDragSession — Move', () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toEqual({ kind: 'click' });
     expect(s.rec.commits).toEqual([]);
@@ -1169,7 +1178,7 @@ describe('CanvasNodeDragSession — Move', () => {
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
     session.sample(at(50.5, 50.5));
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toEqual({
       kind: 'committed',
@@ -1196,7 +1205,7 @@ describe('CanvasNodeDragSession — Move', () => {
 
     session.sample(at(90, 90));
     session.sample(at(50, 50));
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toEqual({ kind: 'no-change' });
     expect(s.rec.commits).toEqual([]);
@@ -1206,13 +1215,16 @@ describe('CanvasNodeDragSession — Move', () => {
     });
   });
 
-  it('applies a final sample handed to finish before it freezes', async () => {
+  it('lands the LAST sample it was given, not an earlier one', async () => {
     const s = setup({ select: ['r1'] });
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
     session.sample(at(60, 60));
-    await session.finish({ cause: 'pointer-up', finalSample: at(90, 90) });
+    session.sample(at(90, 90));
+    await session.finish();
 
+    // Grab (50,50) on a node at (10,10); the LAST sample's delta is (40,40).
+    // The intermediate (60,60) would have landed it at (20,20).
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
       x: 50,
       y: 50,
@@ -1257,7 +1269,7 @@ describe('CanvasNodeDragSession — Move', () => {
       expect(s.localScene.getEffectiveParentId('r1')).toBe('f1');
       expect(s.graph.getNode('r1')!.parentId).toBeNull();
 
-      const outcome = await session.finish({ cause: 'pointer-up' });
+      const outcome = await session.finish();
 
       expect(outcome).toEqual({
         kind: 'committed',
@@ -1286,30 +1298,18 @@ describe('CanvasNodeDragSession — Move', () => {
       .map(({ id }) => id);
     expect(previewOrder).not.toEqual(['c1', 'c2', 'c3']);
 
-    await session.finish({ cause: 'pointer-up' });
+    await session.finish();
 
     expect(s.graph.getChildIds('al')).toEqual(previewOrder);
     expect(s.rec.commits).toEqual([{ label: 'Move' }]);
   });
 
-  it('finalizes the visible move when the cause is Escape', async () => {
-    const s = setup({ select: ['r1'] });
-    const session = startSession(s, 'r1', { x: 50, y: 50 });
-
-    session.sample(at(90, 90));
-    const outcome = await session.finish({ cause: 'escape' });
-
-    expect(outcome).toEqual({
-      kind: 'committed',
-      operation: 'Move',
-      rootIds: ['r1'],
-      travelled: true,
-    });
-    expect(s.graph.getNode('r1')!.components.transform).toMatchObject({
-      x: 50,
-      y: 50,
-    });
-  });
+  // The session used to take a `cause: 'pointer-up' | 'escape'` it never read,
+  // and a test here asserted that `'escape'` still committed — an input nothing
+  // in production produced. Escape LANDS the visible gesture for real, and it
+  // does so by the ordinary release path (`SelectionHandler.onEscape` dispatches
+  // `onPointerUp`), which is where the behaviour is pinned: see the Option-drag
+  // + Escape case in `SelectionHandler.test.ts`.
 
   it.each([
     { name: 'pointer cancellation', cause: 'pointer-cancel' as const },
@@ -1335,14 +1335,14 @@ describe('CanvasNodeDragSession — Move', () => {
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
     session.sample(at(90, 90));
-    const first = session.finish({ cause: 'pointer-up' });
-    const second = session.finish({ cause: 'pointer-up' });
+    const first = session.finish();
+    const second = session.finish();
 
     expect(second).toBe(first);
     await first;
     // A cancellation arriving after the terminal is ignored.
     session.cancel('pointer-cancel');
-    expect(await session.finish({ cause: 'escape' })).toEqual({
+    expect(await session.finish()).toEqual({
       kind: 'committed',
       operation: 'Move',
       rootIds: ['r1'],
@@ -1360,7 +1360,7 @@ describe('CanvasNodeDragSession — Move', () => {
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
     session.sample(at(90, 90));
-    await session.finish({ cause: 'pointer-up' });
+    await session.finish();
     session.sample(at(300, 300));
 
     expect(s.rec.commits).toEqual([{ label: 'Move' }]);
@@ -1376,7 +1376,7 @@ describe('CanvasNodeDragSession — Move', () => {
     const session = startSession(s, 'r1', { x: 50, y: 50 }, ['r1', 'r2']);
 
     session.sample(at(70, 70));
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toEqual({
       kind: 'committed',
@@ -1520,7 +1520,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     }
 
     const landing = POSITIONS[modes.length - 1]!;
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     // ONE history entry, labeled by the mode that was visible at the release.
     expect(outcome).toMatchObject({
@@ -1670,7 +1670,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     expect(ghostIdsOf(s)).toEqual([]);
     expect(s.selectedIds).toEqual(new Set(['r1']));
 
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toMatchObject({ kind: 'committed', operation: 'Move' });
     expect(s.graph.getAllNodes().size).toBe(1);
@@ -1743,7 +1743,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     session.sample(inMode('Duplicate', 90, 90));
     expect(ghostIdsOf(s)).toHaveLength(2);
 
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toMatchObject({
       kind: 'committed',
@@ -1782,7 +1782,7 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
       expect(s.localScene.getEffectiveParentId(copyId)).toBe('f1');
       expect(s.graph.getNode('r1')!.parentId).toBeNull();
 
-      const outcome = await session.finish({ cause: 'pointer-up' });
+      const outcome = await session.finish();
 
       expect(outcome).toMatchObject({
         kind: 'committed',
@@ -1850,7 +1850,7 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
     const session = startSession(s, 'v1', { x: 150, y: 100 });
 
     session.sample(inMode('Duplicate', 400, 300));
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toMatchObject({
       kind: 'committed',
@@ -1908,7 +1908,7 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
     const session = startSession(s, 'r1', { x: 50, y: 50 });
 
     session.sample(inMode('Duplicate', 90, 90));
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toMatchObject({
       kind: 'committed',
@@ -1950,7 +1950,7 @@ describe('CanvasNodeDragSession — Duplicate semantics and placement legality',
     // entitled to see what they are asking for before it is refused.
     expect(ghostIdsOf(s)).toHaveLength(2);
 
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toMatchObject({
       kind: 'failed',
@@ -2025,7 +2025,7 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
     session.sample(inMode('Duplicate', 90, 90));
     s.graph.removeNode('r1');
 
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toEqual({ kind: 'failed', reason: 'missing-source' });
     expect(s.rec.commits).toEqual([]);
@@ -2044,7 +2044,7 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
     session.sample(inMode('Duplicate', 90, 90));
     s.state.getActivePageId = () => 'page-2';
 
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toEqual({ kind: 'failed', reason: 'page-changed' });
     expect(s.rec.commits).toEqual([]);
@@ -2063,7 +2063,7 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
     const elsewhere = createStandaloneSceneGraph();
     s.state.getGraph = () => elsewhere;
 
-    const outcome = await session.finish({ cause: 'pointer-up' });
+    const outcome = await session.finish();
 
     expect(outcome).toEqual({ kind: 'failed', reason: 'graph-changed' });
     expect(s.rec.commits).toEqual([]);
@@ -2085,7 +2085,7 @@ describe('CanvasNodeDragSession — a Duplicate that never lands', () => {
     const copyId = ghostIdsOf(s)[0]!;
 
     // The terminal freezes the mode synchronously, before its first await.
-    const terminal = session.finish({ cause: 'pointer-up' });
+    const terminal = session.finish();
     session.sample(inMode('Move', 90, 90));
     const outcome = await terminal;
 

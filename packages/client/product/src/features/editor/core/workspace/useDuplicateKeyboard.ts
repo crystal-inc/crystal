@@ -29,7 +29,15 @@ export function useDuplicateKeyboard(): void {
       useSelectionStore.getState().selection,
     );
     if (!ids || ids.size === 0) return;
-    duplicateNodes({ nodeIds: [...ids] });
+    // An EXPECTED duplicate failure comes back as `{ ok: false }` and there is
+    // nothing a shortcut can do with it. A PROGRAMMING error — no active graph
+    // behind `requireGraph()` — throws out of the operation deliberately,
+    // rather than being laundered into a duplicate failure, and this is the
+    // fire-and-forget call site it would otherwise leave as an unhandled
+    // rejection. Contain it here, where the choice not to await is made.
+    void duplicateNodes({ nodeIds: [...ids] }).catch((error: unknown) => {
+      console.error('[product] duplicate shortcut failed', error);
+    });
   }, []);
 
   useKeyDown(handler, true, true);

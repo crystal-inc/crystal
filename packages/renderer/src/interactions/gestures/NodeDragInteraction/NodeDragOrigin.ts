@@ -1,5 +1,4 @@
 import type { Point } from '@repo/engine/geometry';
-import type { CanvasModifiers } from '@repo/shared';
 
 /**
  * Everything a move gesture needs to know about the press that started it,
@@ -28,6 +27,10 @@ export interface NodeDragOrigin {
   readonly rootIds: readonly string[];
   /** Where the pointer grabbed, in world units. */
   readonly anchorWorld: Point;
-  /** What the keys held at the press MEAN — see `normalizeCanvasModifiers`. */
-  readonly modifiers: CanvasModifiers;
 }
+
+// The keys held AT THE PRESS are deliberately not here. Every modifier decision
+// a drag makes — duplicate, axis lock, snap bypass — is read from the live
+// `DragSample`, because all three can be pressed and released mid-gesture; a
+// press-time copy would be a second answer that is right only until the user
+// lifts a finger.
