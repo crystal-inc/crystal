@@ -28,6 +28,8 @@ export {
 export { convertNodeType, canConvertNodeType } from './convertNodeType';
 export { shouldCleanupNode, maybeCleanupNode } from './cleanup';
 export {
+  /** @deprecated see `duplicateNodes` — one private-repo consumer left. */
+  duplicateNodes,
   prepareDuplicateForest,
   PreparedDuplicateForest,
   type DuplicateForestApplyResult,
