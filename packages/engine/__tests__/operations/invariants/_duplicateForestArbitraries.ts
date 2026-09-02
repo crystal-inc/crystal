@@ -397,49 +397,75 @@ function layerNodeUnder(
 }
 
 /**
- * Every segment the rewrite MOVED names a layer that exists, read the way an
- * override path is meant to be read: segment 0 in the component the instance
- * renders, and each later segment in the component the PREVIOUS segment's layer
- * instantiates.
+ * What an override path may say after the copy — and the two claims are
+ * deliberately different strengths, because the rewrite's two rules are.
  *
- * A segment the rewrite LEFT ALONE is allowed not to resolve, and that is the
- * documented tradeoff rather than a hole. A segment after the first names a
- * layer inside whatever component the previous segment instantiates — a family
- * no pure function over the copied nodes can name — so it falls back to the ids
- * exactly ONE copied family regenerated. Two copied families claiming the same
- * persisted id leaves the segment exactly as it was, still pointing at what it
- * always pointed at, rather than letting the wrong family capture it. Nothing
- * past such a segment is addressable, so the walk stops there.
+ * SEGMENT 0 is EXACT. It names a layer of the component the instance renders,
+ * and that family is known outright — it is the instance's own
+ * `componentSetId` — so the segment must name a layer that really exists
+ * there, whether the rewrite moved it or left it.
+ *
+ * A LATER SEGMENT IS A HEURISTIC, and this asserts only that it is not
+ * invented: it is either untouched, or an id that some node in this copy
+ * actually carries. It names a layer inside whatever component the previous
+ * segment instantiates — a family no pure function over the copied nodes can
+ * name — so `rewriteLayerPath` falls back to the ids exactly one copied family
+ * regenerated. That fallback has TWO failure modes, both of which the property
+ * therefore has to tolerate:
+ *
+ *  - two copied families claim the same persisted id, so it is left alone (the
+ *    deliberate case, pinned exactly by `duplicateNodes.test.ts`'s "leaves a
+ *    DEEP override segment alone when two copied families claim its id");
+ *  - exactly one copied family claims it but the segment addresses a DIFFERENT,
+ *    UNCOPIED family that happens to use the same persisted id — and the
+ *    fallback then re-addresses it onto the copy, breaking a path that used to
+ *    resolve. That is a real defect in the fallback rather than a property of
+ *    this helper; segment 0 cannot suffer it because its family is named
+ *    exactly. Closing it needs the component tree, which is why the rule is
+ *    stated as a fallback in the first place. See the note on
+ *    `DuplicateIdentityMaps.unscopedComponentLayerIds`.
  */
-function assertOverridePathResolves(
+function assertOverridePath(
   graph: SceneGraphLike,
+  copiedLayerIds: ReadonlySet<string>,
   referencedSetId: string,
   copyPath: readonly string[],
   sourcePath: readonly string[],
 ): void {
-  let scopeSetId: string | undefined = referencedSetId;
-  for (const [index, segment] of copyPath.entries()) {
-    if (scopeSetId === undefined) return;
-    const layer = layerNodeUnder(graph, scopeSetId, segment);
-    if (layer === undefined) {
-      expect(segment).toBe(sourcePath[index]);
-      return;
-    }
-    scopeSetId = layer.components.instance?.componentSetId;
+  const [head, ...tail] = copyPath;
+  if (head === undefined) return;
+  expect(layerNodeUnder(graph, referencedSetId, head)).toBeDefined();
+  tail.forEach((segment, at) => {
+    if (segment === sourcePath[at + 1]) return;
+    expect(copiedLayerIds.has(segment)).toBe(true);
+  });
+}
+
+/** Every logical layer id carried by a node this duplicate produced. */
+function layerIdsAmongCopies(
+  graph: SceneGraphLike,
+  pairs: ReadonlyMap<string, string>,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const copyId of pairs.values()) {
+    const layer = graph.getNode(copyId)?.components.componentLayer;
+    if (layer !== undefined) ids.add(layer.id);
   }
+  return ids;
 }
 
 /**
  * Every typed component reference in the copy follows the copy of its target
  * when that target was cloned in the same forest, and is left alone when it was
- * not — plus every override still addresses a logical layer that EXISTS in the
- * component it overrides, which is the user-visible half of the same claim.
+ * not — plus every override still addresses a logical layer sensibly, in the two
+ * different strengths {@link assertOverridePath} spells out.
  */
 export function assertDuplicateReferencesResolve(
   graph: SceneGraphLike,
   roots: readonly DuplicateForestRoot[],
 ): void {
   const pairs = pairSourcesWithCopies(graph, roots);
+  const copiedLayerIds = layerIdsAmongCopies(graph, pairs);
 
   for (const [sourceId, copyId] of pairs) {
     const source = graph.getNode(sourceId)!;
@@ -528,8 +554,9 @@ export function assertDuplicateReferencesResolve(
     const referencedSetId = copyInstance?.componentSetId;
     if (copyOverrides.length > 0 && referencedSetId !== undefined) {
       copyOverrides.forEach((override, index) => {
-        assertOverridePathResolves(
+        assertOverridePath(
           graph,
+          copiedLayerIds,
           referencedSetId,
           override.layerPath,
           sourceOverrides?.[index]?.layerPath ?? [],

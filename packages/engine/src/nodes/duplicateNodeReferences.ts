@@ -104,6 +104,16 @@ export interface DuplicateIdentityMaps {
    * addresses a layer inside whatever component the previous segment
    * instantiates. An id two copied families both regenerated is absent here
    * and left alone rather than guessed at.
+   *
+   * KNOWN GAP, and it is the price of answering without the tree. Exactly one
+   * copied family claiming an id does not establish that the SEGMENT addresses
+   * that family: a persisted layer id is unique only inside its own family, so
+   * a segment naming a layer of an UNCOPIED family is re-addressed onto the
+   * copy of an unrelated one that happens to use the same id, breaking a path
+   * that used to resolve. Segment 0 cannot suffer this — its family is named
+   * outright by the instance's `componentSetId`, which is exactly why it does
+   * NOT use this map. Closing the gap means resolving the component tree, so it
+   * belongs to a caller that has a graph rather than to this pure function.
    */
   readonly unscopedComponentLayerIds: ReadonlyMap<
     ComponentLayerId,
@@ -353,6 +363,10 @@ function rewriteOverride(
  * alone keeps it pointing at whatever it pointed at before; capturing it for
  * the wrong family would silently re-address an override onto a different
  * component's layer.
+ *
+ * The union is still a GUESS about WHICH family, and it can be wrong in the one
+ * direction ambiguity does not cover — see the known gap on
+ * {@link DuplicateIdentityMaps.unscopedComponentLayerIds}.
  */
 function rewriteLayerPath(
   layerPath: ComponentLayerPath,
