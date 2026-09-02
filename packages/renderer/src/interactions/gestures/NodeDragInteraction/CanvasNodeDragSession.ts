@@ -211,11 +211,16 @@ export interface CanvasNodeDragSession {
    * End the gesture by LANDING it. One-shot: the plan, the mode and the history
    * label are frozen synchronously, and every later call returns this same
    * promise.
+   *
+   * Takes nothing. What the gesture lands is the last {@link sample} it was
+   * given, so a caller with a fresher reading feeds it through `sample` first
+   * — one way in for the gesture's inputs rather than two. Nor does it ask WHY
+   * the release happened: pointer-up and Escape land the visible move
+   * identically (`SelectionHandler.onEscape` routes Escape through
+   * `onPointerUp`), and abandoning a gesture is {@link cancel}, which is a
+   * different method precisely because it is a different act.
    */
-  finish(input: {
-    readonly cause: 'pointer-up' | 'escape';
-    readonly finalSample?: DragSample;
-  }): Promise<NodeDragOutcome>;
+  finish(): Promise<NodeDragOutcome>;
   /** End the gesture by ABANDONING it — no graph write, everything released. */
   cancel(cause: DragCancelCause): void;
 }
@@ -396,12 +401,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     if (this.applySample(sample)) this.publishPreview();
   }
 
-  finish(input: {
-    readonly cause: 'pointer-up' | 'escape';
-    readonly finalSample?: DragSample;
-  }): Promise<NodeDragOutcome> {
-    if (this.terminal !== null) return this.terminal;
-    if (input.finalSample) this.sample(input.finalSample);
+  finish(): Promise<NodeDragOutcome> {
     if (this.terminal !== null) return this.terminal;
     // Taken BEFORE `settle` runs, and `settle` freezes its plan before its own
     // first `await`: from here on the gesture is settled, and a sample or a

@@ -59,12 +59,7 @@ import {
   type InteractionCancelReason,
 } from '../../src/interactions/InteractionLayer';
 import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
-import {
-  EMPTY_MODIFIERS,
-  normalizeCanvasModifiers,
-  uniformValue,
-  type ModifierState,
-} from '@repo/shared';
+import { uniformValue } from '@repo/shared';
 import type { NodeDragOrigin } from '../../src/interactions/gestures/NodeDragInteraction/NodeDragOrigin';
 import {
   emptyComponentIndex,
@@ -606,17 +601,21 @@ function seizeNodeDrag(handler: SelectionHandler): DirectNodeDrag {
   return nodeDrag;
 }
 
+/**
+ * A resolved press, as `SelectionHandler` hands one to the drag.
+ *
+ * It carries NO modifier state: what the keys mean is read per sample, so a
+ * test that wants Option held says so on the pointer events it then feeds in.
+ */
 function dragOrigin(
   primaryId: string,
   anchorWorld: { x: number; y: number },
   rootIds: readonly string[],
-  keys: Partial<ModifierState> = {},
 ): NodeDragOrigin {
   return {
     primaryId,
     rootIds,
     anchorWorld,
-    modifiers: normalizeCanvasModifiers({ ...EMPTY_MODIFIERS, ...keys }),
   };
 }
 
@@ -1460,7 +1459,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
 
     try {
       nodeDrag.beginDragFor(
-        dragOrigin(sourceId, { x: 330, y: 120 }, [sourceId], { altKey: true }),
+        dragOrigin(sourceId, { x: 330, y: 120 }, [sourceId]),
       );
       nodeDrag.onPointerMove(
         pointerEvent('pointermove', {
@@ -1577,9 +1576,7 @@ describe('SelectionHandler — Escape finalizes visible gestures', () => {
 
     try {
       nodeDrag.beginDragFor(
-        dragOrigin(sourceIds[0]!, { x: 810, y: 150 }, sourceIds, {
-          altKey: true,
-        }),
+        dragOrigin(sourceIds[0]!, { x: 810, y: 150 }, sourceIds),
       );
       nodeDrag.onPointerMove(
         pointerEvent('pointermove', {

@@ -111,7 +111,6 @@ function press(drag: NodeDragInteraction, primaryId: string, x: number, y: numbe
     primaryId,
     rootIds: [primaryId],
     anchorWorld: { x, y },
-    modifiers: normalizeCanvasModifiers(EMPTY_MODIFIERS),
   });
 }
 function pmove(x: number, y: number, opts: { shiftKey?: boolean } = {}): PointerEvent {
@@ -192,7 +191,6 @@ describe('CanvasNodeDragSession — axis lock is a property of the sample', () =
       primaryId: 'r1',
       rootIds: ['r1'],
       anchorWorld: { x: 50, y: 50 },
-      modifiers: normalizeCanvasModifiers(EMPTY_MODIFIERS),
     });
 
     session.sample(sample(to.x, to.y, true));
@@ -208,7 +206,6 @@ describe('CanvasNodeDragSession — axis lock is a property of the sample', () =
       primaryId: 'r1',
       rootIds: ['r1'],
       anchorWorld: { x: 50, y: 50 },
-      modifiers: normalizeCanvasModifiers(EMPTY_MODIFIERS),
     });
 
     session.sample(sample(90, 80));

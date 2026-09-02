@@ -361,7 +361,7 @@ export class SelectionHandler extends BaseInputHandler {
       // click stays a pure select (a zero-move drag commits nothing); a drag
       // moves the container — label and body share one drag path.
       if (this.context.state.getActiveTool().activeTool === 'move') {
-        this.armDrag(labelHitId, worldPoint, modifiers);
+        this.armDrag(labelHitId, worldPoint);
       }
       return;
     }
@@ -436,7 +436,7 @@ export class SelectionHandler extends BaseInputHandler {
         deepTarget.kind === 'node' &&
         this.context.state.getActiveTool().activeTool === 'move'
       ) {
-        this.armDrag(deepTarget.nodeId, worldPoint, modifiers);
+        this.armDrag(deepTarget.nodeId, worldPoint);
       }
       return;
     }
@@ -557,7 +557,7 @@ export class SelectionHandler extends BaseInputHandler {
         hitNodeId !== null &&
         this.context.state.getActiveTool().activeTool === 'move'
       ) {
-        this.armDrag(hitNodeId, worldPoint, modifiers);
+        this.armDrag(hitNodeId, worldPoint);
       }
       return;
     }
@@ -577,16 +577,11 @@ export class SelectionHandler extends BaseInputHandler {
    * press was going to make, so what the gesture carries is the selection the
    * user is looking at rather than the one held a moment earlier.
    */
-  private armDrag(
-    primaryId: string,
-    anchorWorld: Point,
-    modifiers: CanvasModifiers,
-  ): boolean {
+  private armDrag(primaryId: string, anchorWorld: Point): boolean {
     const origin: NodeDragOrigin = {
       primaryId,
       rootIds: [...selectedNodeIds(this.context.state.getSelection())],
       anchorWorld,
-      modifiers,
     };
     if (!this.nodeDrag.beginDragFor(origin)) return false;
     this.activeInteraction = this.nodeDrag;
@@ -636,7 +631,7 @@ export class SelectionHandler extends BaseInputHandler {
     }
 
     if (!graph.getNode(nodeId)) return false;
-    return this.armDrag(nodeId, worldPoint, modifiers);
+    return this.armDrag(nodeId, worldPoint);
   }
 
   /**
@@ -701,7 +696,7 @@ export class SelectionHandler extends BaseInputHandler {
         : (scopes[scopeIndex]!.scope.members[0]?.id ?? null);
     if (grabbed === null) return false;
 
-    if (!this.armDrag(grabbed, worldPoint, modifiers)) return false;
+    if (!this.armDrag(grabbed, worldPoint)) return false;
     this.deferredBoxClick = hits;
     return true;
   }
@@ -730,11 +725,7 @@ export class SelectionHandler extends BaseInputHandler {
         this.clearPendingShiftState();
 
         if (dragTargetId !== null) {
-          const armed = this.armDrag(
-            dragTargetId,
-            startPoint,
-            normalizeCanvasModifiers(event),
-          );
+          const armed = this.armDrag(dragTargetId, startPoint);
           if (armed) this.nodeDrag.onPointerMove(event, worldPoint, canvasRect);
           return;
         }
