@@ -1,5 +1,5 @@
 import type { LayoutLine, LayoutResult, LayoutRun } from './types';
-import { AUTO_LINE_HEIGHT_MULTIPLIER, DEFAULT_FONT_SIZE } from './measure';
+import { APPROXIMATE_LINE_HEIGHT_RATIO, DEFAULT_FONT_SIZE } from './measure';
 import { lineStartX } from './layout';
 import { graphemeBoundaries } from './graphemeBoundaries';
 
@@ -77,7 +77,7 @@ export function mapPMPosToLayout(opts: MapPMPosToLayoutOptions): CaretPosition {
     // reflects the caret's actual height. Synthesize from the mark instead so
     // the caret rectangle matches what the next typed character will produce.
     const blockSize =
-      fontSizeFromMarks !== null ? fontSize * AUTO_LINE_HEIGHT_MULTIPLIER : line.blockSize;
+      fontSizeFromMarks !== null ? fontSize * APPROXIMATE_LINE_HEIGHT_RATIO : line.blockSize;
     return {
       line: lineIndex,
       inlineStart: lineStart,
@@ -112,7 +112,7 @@ function emptyDocFallback(storedMarks: readonly CaretMarkLike[] | null): CaretPo
     line: 0,
     inlineStart: 0,
     blockStart: 0,
-    blockSize: fontSize * AUTO_LINE_HEIGHT_MULTIPLIER,
+    blockSize: fontSize * APPROXIMATE_LINE_HEIGHT_RATIO,
     fontSize,
     color,
   };

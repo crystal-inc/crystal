@@ -3,12 +3,29 @@ import { graphemeBoundaries } from './graphemeBoundaries';
 import type { TextMeasureContext } from '../../geometry-projection/environment';
 
 /**
- * Typographic-default multiplier applied when lineHeight is `{ unit: 'auto' }`.
- * Matches CSS's `line-height: normal` rough average for western fonts. Real
- * per-font line heights vary (Inter ≈ 1.205, Roboto ≈ 1.17, Pacifico ≈ 1.3);
- * `auto` uses this constant as its single line-height model.
+ * The in-thread APPROXIMATION of `lineHeight: { unit: 'auto' }`, and nothing
+ * more (CRY-165).
+ *
+ * **It is not the authority for Auto line height and must never be used as
+ * one.** Auto line height is a property of the FONT — it comes out of the
+ * face's own ascent, descent and line gap, so it differs per family and per
+ * cut. The authority is render-core's SkParagraph layout, reached through
+ * `TextLayoutMetricsProvider`; for Inter at 100 px that layout reports 121.0,
+ * where this constant would say 120. A box sized from this number is a box
+ * that does not fit its own glyphs, which is the defect CRY-165 exists to
+ * remove, and no sizing path reads it any more.
+ *
+ * What still reads it, and why each is legitimate:
+ * - the in-thread `layoutTextDoc` pipeline, which serves caret and selection
+ *   POSITIONS when render-core's snapshot has not arrived for a node yet, and
+ *   is superseded by that snapshot as soon as it has;
+ * - `createAutoBothTextSeed`, for the one pre-measurement frame of a
+ *   click-created node, before the geometry projection replaces the whole box
+ *   with the measured one;
+ * - an explicit `GeometryProjectionEnvironment`'s own interim provider, which
+ *   declares its approximation in its hashed profile.
  */
-export const AUTO_LINE_HEIGHT_MULTIPLIER = 1.2;
+export const APPROXIMATE_LINE_HEIGHT_RATIO = 1.2;
 
 /**
  * Default font size (px) used as the cold-start fallback when no `fontSize`
@@ -19,21 +36,26 @@ export const AUTO_LINE_HEIGHT_MULTIPLIER = 1.2;
 export const DEFAULT_FONT_SIZE = 16;
 
 /**
- * Fraction of a line's block size, from its own top, at which this codebase
- * currently PLACES the baseline absent real font ascent/descent metrics.
- * `layout.ts` uses this for every laid-out line's `baseline` field; anything
- * else that needs a baseline approximation (there is currently one other
- * caller — the interim `createFontTableTextLayoutMetricsProvider`) imports
- * this constant rather than restating the ratio, so there is exactly one
- * place stating the policy for the cleanup contract in the
- * text-auto-box-metrics spec to remove once real font metrics replace it.
+ * Fraction of a line's block size, from its own top, at which the IN-THREAD
+ * layout places the baseline absent real font ascent/descent metrics.
+ *
+ * Same standing as {@link APPROXIMATE_LINE_HEIGHT_RATIO}: an approximation for
+ * the position pipeline, never the authority. Auto-layout baseline alignment
+ * reads `TextLayoutMetrics.firstLine.baselineFromTop` — the real baseline of
+ * the real line box — and does not come through here.
+ *
+ * `layout.ts` uses this for every laid-out line's `baseline` field; the interim
+ * `createFontTableTextLayoutMetricsProvider` imports it rather than restating
+ * the ratio, so the approximation has exactly one definition.
  */
 export const APPROXIMATE_BASELINE_RATIO = 0.8;
 
 /**
- * Resolve a `lineHeight` mark value to a pixel height.
+ * Resolve a `lineHeight` mark value to a pixel height, for the in-thread
+ * position pipeline. Sizing does not come through here — see
+ * {@link APPROXIMATE_LINE_HEIGHT_RATIO}.
  *
- * - `auto`     → `fontSize * AUTO_LINE_HEIGHT_MULTIPLIER` (1.2)
+ * - `auto`     → `fontSize * APPROXIMATE_LINE_HEIGHT_RATIO` (an approximation)
  * - `px`       → value (clamped to 0 minimum)
  * - `percent`  → fontSize * (value / 100)
  */
@@ -44,7 +66,7 @@ export function resolveLineHeight(
   if (value && value.unit === 'px') return Math.max(0, value.value);
   if (value && value.unit === 'percent') return fontSize * (value.value / 100);
   // `auto` (or undefined) path.
-  return fontSize * AUTO_LINE_HEIGHT_MULTIPLIER;
+  return fontSize * APPROXIMATE_LINE_HEIGHT_RATIO;
 }
 
 /**
@@ -63,11 +85,20 @@ export function resolveLetterSpacing(
 }
 
 /**
- * Apply a textCase transform to a string. `small-caps` falls back to uppercase
- * for v1 — font-feature-settings rendering is not wired yet.
+ * Apply a textCase transform to a string, exactly as render-core's
+ * `apply_text_case` does, because the two must transform the same characters
+ * or the caret walks a different string from the one on screen.
+ *
+ * **`small-caps` is deliberately NOT a transform.** It is an OpenType feature
+ * (render-core sets `smcp` on the run's style and shapes the ORIGINAL text);
+ * uppercasing here to approximate it was a measurement of a string the painter
+ * never draws, and it disagreed with the painter by the full cap-height/x-height
+ * difference on every lowercase letter. Removed under CRY-165's cleanup
+ * contract rather than corrected, because there was nothing here to correct:
+ * the transform is the font's, not the string's.
  */
 export function applyTextCase(text: string, textCase: string): string {
-  if (textCase === 'upper' || textCase === 'small-caps') return text.toUpperCase();
+  if (textCase === 'upper') return text.toUpperCase();
   if (textCase === 'lower') return text.toLowerCase();
   if (textCase === 'title') {
     // Capitalize the first letter of each word. `\b\w` is ASCII-only, so
@@ -82,25 +113,27 @@ export function applyTextCase(text: string, textCase: string): string {
 }
 
 /**
- * Estimate text width when no canvas is available (jsdom / SSR). The 0.6
- * coefficient is a reasonable average for proportional fonts at common sizes.
+ * Nothing measured this text.
+ *
+ * Thrown by {@link getMeasureContext} when the platform offers no Canvas 2D
+ * context at all. It replaces a 0.6-em-per-character estimator that used to
+ * stand in here, which was deleted under CRY-165's cleanup contract: a
+ * fabricated advance is indistinguishable from a real one at the call site, so
+ * it produced captions, carets and wrap points that were confidently wrong and
+ * attributable to nothing. Failing is louder and cheaper to find.
+ *
+ * No production path can reach it. Every browser this ships in has
+ * `OffscreenCanvas` or a DOM canvas; a caller that runs where neither exists
+ * (the offline candidate scorer) supplies its own font-table measure context
+ * through `GeometryProjectionEnvironment.createMeasureContext` and never asks
+ * for this one.
  */
-class EstimatedMeasureContext implements TextMeasureContext {
-  private _font = '';
-  private avgCharWidth = 8;
-
-  get font(): string {
-    return this._font;
-  }
-
-  set font(f: string) {
-    this._font = f;
-    const match = f.match(/(\d+)px/);
-    if (match) this.avgCharWidth = parseInt(match[1]!, 10) * 0.6;
-  }
-
-  measureText(text: string): { width: number } {
-    return { width: text.length * this.avgCharWidth };
+export class MissingTextMeasureContextError extends Error {
+  constructor() {
+    super(
+      'text measurement: no Canvas 2D context is available, and there is no estimated substitute',
+    );
+    this.name = 'MissingTextMeasureContextError';
   }
 }
 
@@ -108,9 +141,18 @@ let measureCanvas: HTMLCanvasElement | OffscreenCanvas | null = null;
 let measureCtx: TextMeasureContext | null = null;
 
 /**
- * Lazy-initialized Canvas 2D context used as the text metrics source. Falls
- * back to {@link EstimatedMeasureContext} when neither OffscreenCanvas nor a
- * DOM canvas is available (jsdom without the `canvas` package).
+ * Lazy-initialized Canvas 2D context used by the IN-THREAD position pipeline
+ * (wrap, truncate, caret) when no explicit environment supplies one.
+ *
+ * This is not, and must not become, a text-SIZING authority — sizing goes
+ * through `TextLayoutMetricsProvider`, which is the same layout that paints the
+ * glyphs. Canvas 2D remains here because the caret and selection band need
+ * SOMETHING to place a glyph boundary with in the frames before render-core's
+ * layout snapshot arrives, and a browser's own text measurement is a real
+ * measurement of a real font.
+ *
+ * Throws {@link MissingTextMeasureContextError} when no context can be
+ * acquired, rather than substituting an estimate.
  */
 export function getMeasureContext(): TextMeasureContext {
   if (measureCtx) return measureCtx;
@@ -122,15 +164,9 @@ export function getMeasureContext(): TextMeasureContext {
     measureCanvas = document.createElement('canvas');
     ctx = measureCanvas.getContext('2d');
   }
-  if (ctx) {
-    measureCtx = ctx;
-    return measureCtx;
-  }
-  // No real 2D context (jsdom without `canvas`, or a transient acquisition
-  // failure). Return an estimator but DON'T memoize it — a one-off null
-  // shouldn't permanently pin a real session to estimated (0.6-em) metrics;
-  // the next call retries acquiring a real context.
-  return new EstimatedMeasureContext();
+  if (!ctx) throw new MissingTextMeasureContextError();
+  measureCtx = ctx;
+  return measureCtx;
 }
 
 /**
@@ -164,15 +200,21 @@ export function measureRunWidth(
  * offsets, the cumulative advance after each grapheme, and the run's total
  * `inlineSize` (the last advance, or 0 for empty text).
  *
- * This is the single source of the per-grapheme metrics walk that BOTH
- * `wrap.ts`'s `buildRunsFromGlyphs` and `truncate.ts`'s `rebuildRun` need — the
- * two must agree glyph-for-glyph or wrap-fit / ellipsis-fit drift from the
- * laid-out geometry. The caller sets `ctx.font` (via `buildCanvasFontString`)
- * first. Per-grapheme segment measurement accepts kerning loss between
- * graphemes (sub-pixel for the Canvas2D v1 backend); a shaping engine would
- * return per-glyph advances directly.
+ * **These are not shaped advances, and the name says so** (CRY-165). Measuring
+ * each grapheme on its own defeats shaping: it loses the kerning between
+ * neighbours — `AV` measures 137.98 shaped and 131.15 apart, `To` 124.51
+ * against 116.70 — and it cannot form a ligature at all. So this is an
+ * approximation of glyph positions, used only by the in-thread caret/selection
+ * pipeline in the frames before render-core's layout snapshot arrives with the
+ * real ones. Nothing SIZES a node from it.
+ *
+ * It is the single source of that per-grapheme walk for BOTH `wrap.ts`'s
+ * `buildRunsFromGlyphs` and `truncate.ts`'s `rebuildRun` — the two must agree
+ * grapheme-for-grapheme, or wrap-fit and ellipsis-fit drift from the geometry
+ * that was laid out. The caller sets `ctx.font` (via `buildCanvasFontString`)
+ * first.
  */
-export function computeGlyphAdvances(
+export function approximateGraphemeAdvances(
   ctx: TextMeasureContext,
   text: string,
   letterSpacing: number,

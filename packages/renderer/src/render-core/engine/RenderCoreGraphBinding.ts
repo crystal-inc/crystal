@@ -16,6 +16,11 @@ import { setActiveTextLayoutSource } from '../readback/activeTextLayoutSource';
 import { installTextLayoutSource } from '../readback/installTextLayoutSource';
 import { installTextLayoutMetricsProvider } from '../readback/installTextLayoutMetricsProvider';
 import {
+  assertTextLayoutSeamsShareBinding,
+  recordTextLayoutMetricsBinding,
+  recordTextLayoutSourceBinding,
+} from '../readback/textLayoutSeamBinding';
+import {
   getActiveTextLayoutMetricsProvider,
   setActiveTextLayoutMetricsProvider,
 } from '../../text-metrics/activeTextLayoutMetricsProvider';
@@ -142,6 +147,10 @@ export class RenderCoreGraphBinding {
     // font-id space is the serializer's; cleared in `destroy` beside the
     // read-back source, so the two seams have one lifecycle between them.
     installTextLayoutMetricsProvider(this.host.getCore(), serializer);
+    // …and one ORIGIN between them. Positions and sizing are two seams onto one
+    // authority only for as long as both are bound to the same core and the
+    // same serializer; assert it here, at the single site that binds them.
+    assertTextLayoutSeamsShareBinding();
 
     const core = this.host.getCore();
     this.bridge = core
@@ -263,6 +272,8 @@ export class RenderCoreGraphBinding {
     this.disposeAssetPush = null;
     setActiveTextLayoutSource(null);
     setActiveTextLayoutMetricsProvider(null);
+    recordTextLayoutSourceBinding(null);
+    recordTextLayoutMetricsBinding(null);
     this.serializer?.dispose();
     this.serializer = null;
     this.bridge = null;

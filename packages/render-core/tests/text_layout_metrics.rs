@@ -260,9 +260,10 @@ fn auto_line_height_differs_between_two_real_font_binaries() {
     let lobster = measure(&fonts, &payload(REFERENCE, LOBSTER_ALIAS, AUTO, 0.0));
 
     // Measured: Inter 121, Lobster 125 at 100 px — and the reference tool reports
-    // exactly those two numbers. No single multiplier produces both, which is
-    // what makes `AUTO_LINE_HEIGHT_MULTIPLIER` wrong as an authority rather than
-    // merely imprecise.
+    // exactly those two numbers. No single multiplier produces both, which is why
+    // Auto line height cannot be a constant anywhere: the TypeScript side's 1.2
+    // (now `APPROXIMATE_LINE_HEIGHT_RATIO`, and no longer an authority for any
+    // box) yields 120 for both faces.
     assert!(
         (inter.logical_height - 121.0).abs() < 0.01,
         "Inter Auto line height at 100 px: {}",

@@ -113,6 +113,13 @@ export interface SelectionDecorationPluginContext {
  * glyph-accurate, matches the painted glyphs by construction), the fallback
  * covers the render-before-read race so the caret/selection is never missing.
  *
+ * The in-thread fallback survived CRY-165's cleanup deliberately, and the
+ * distinction is the point: this is POSITIONS, and it writes nothing. A caret
+ * has to be drawn somewhere, and a position that is momentarily approximate
+ * corrects itself on the next frame. Intrinsic geometry has no such licence —
+ * a box is persisted, so an approximate one is a wrong document rather than a
+ * wrong frame, and the sizing path therefore SKIPS rather than approximating.
+ *
  * `nodeId` is `null` only in test stubs that don't drive the read-back path; a
  * null id skips the snapshot and goes straight to the in-thread layout.
  */

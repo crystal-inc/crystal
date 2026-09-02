@@ -24,6 +24,7 @@ import {
 } from '../../text-metrics/activeTextLayoutMetricsProvider';
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
+import { recordTextLayoutMetricsBinding } from './textLayoutSeamBinding';
 import { createTextLayoutMetricsChannel } from './TextLayoutMetricsChannel';
 
 export function installTextLayoutMetricsProvider(
@@ -31,8 +32,9 @@ export function installTextLayoutMetricsProvider(
   serializer: DeltaSerializerV2,
 ): void {
   const transport = core?.textLayoutMetrics;
-  if (!transport) {
+  if (!core || !transport) {
     setActiveTextLayoutMetricsProvider(null);
+    recordTextLayoutMetricsBinding(null);
     return;
   }
   setActiveTextLayoutMetricsProvider(
@@ -43,4 +45,5 @@ export function installTextLayoutMetricsProvider(
         serializer.resolveFontId(family, weight, italic),
     ),
   );
+  recordTextLayoutMetricsBinding({ core, serializer });
 }

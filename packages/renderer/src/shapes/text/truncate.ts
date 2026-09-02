@@ -1,5 +1,5 @@
 import type { LayoutLine, LayoutOptions, LayoutRun } from './types';
-import { applyTextCase, computeGlyphAdvances, getMeasureContext, measureRunWidth } from './measure';
+import { applyTextCase, approximateGraphemeAdvances, getMeasureContext, measureRunWidth } from './measure';
 import { buildCanvasFontString } from './fontString';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
 
@@ -228,7 +228,7 @@ function rebuildRun(
   // geometry stays in lockstep with the laid-out runs).
   const ctx = environment?.createMeasureContext() ?? getMeasureContext();
   ctx.font = buildCanvasFontString(source);
-  const { graphemeStarts, glyphAdvances, inlineSize } = computeGlyphAdvances(
+  const { graphemeStarts, glyphAdvances, inlineSize } = approximateGraphemeAdvances(
     ctx,
     finalText,
     source.letterSpacing,

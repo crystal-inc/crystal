@@ -8,22 +8,30 @@
 import type { DeltaSerializerV2 } from '../delta/DeltaSerializerV2';
 import type { RenderCoreHost } from '../RenderCoreHost';
 import { setActiveTextLayoutSource, type TextLayoutSource } from './activeTextLayoutSource';
+import { recordTextLayoutSourceBinding } from './textLayoutSeamBinding';
 import { decodeLayoutSnapshot } from './ReadbackChannel';
 
 /**
  * Register the read-back text-layout source against `serializer`'s interned-id
- * space, so the editor caret/selection geometry + the auto-resize box-fit read
- * render-core's glyph-complete layout snapshot (`layoutSnapshot`) instead of an
- * in-thread `layoutTextDoc`. It returns `null` on a cache miss (the node hasn't
- * been laid out by render-core's render pre-pass yet — the first-edit-frame
- * race), at which point the consumers fall back to in-thread THAT frame — so
- * geometry is never missing.
+ * space, so the editor's caret and selection geometry read render-core's
+ * glyph-complete layout snapshot (`layoutSnapshot`) instead of an in-thread
+ * `layoutTextDoc`. It returns `null` on a cache miss (the node hasn't been laid
+ * out by render-core's render pre-pass yet — the first-edit-frame race), at
+ * which point a SURFACE consumer draws from the in-thread path that frame, so
+ * the caret is never missing.
  *
- * No-op only when there is no core yet (the source stays cleared → consumers run
- * their in-thread path). `layoutSnapshot` is a REQUIRED host method (main's
- * `RenderCoreHost` refactor — no longer an optional `readback` export), so a live
- * core always installs the source. The registration is a module-level singleton;
- * the engine's `destroy` clears it.
+ * This is the POSITIONS seam and nothing else. Auto-resize box fitting used to
+ * read it and no longer does: how big a text node is comes from the SIZING seam
+ * (`installTextLayoutMetricsProvider`), measured against the current payload in
+ * the frame the change lands. See `activeTextLayoutSource.ts` for the split and
+ * `textLayoutSeamBinding.ts` for the invariant that keeps the two seams one
+ * authority.
+ *
+ * No-op only when there is no core yet (the source stays cleared → surface
+ * consumers run their in-thread path). `layoutSnapshot` is a REQUIRED host
+ * method (main's `RenderCoreHost` refactor — no longer an optional `readback`
+ * export), so a live core always installs the source. The registration is a
+ * module-level singleton; the engine's `destroy` clears it.
  */
 export function installTextLayoutSource(
   core: RenderCoreHost | null,
@@ -31,6 +39,7 @@ export function installTextLayoutSource(
 ): void {
   if (!core) {
     setActiveTextLayoutSource(null);
+    recordTextLayoutSourceBinding(null);
     return;
   }
   // Host-owned read-back: the seam interns the string node id and asks the
@@ -53,4 +62,5 @@ export function installTextLayoutSource(
     },
   };
   setActiveTextLayoutSource(source);
+  recordTextLayoutSourceBinding({ core, serializer });
 }

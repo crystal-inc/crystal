@@ -1,17 +1,27 @@
 /**
- * The active text-layout source seam.
+ * The text-layout POSITIONS seam — one of the two seams onto render-core's
+ * text layout, and the one that carries glyph and line placement.
  *
- * Caret and baseline consumers first read render-core's glyph-complete layout
- * snapshot and can fall back to in-thread `layoutTextDoc` when it is unavailable.
+ * Its consumers are editor SURFACES: the caret, the selection band and the SVG
+ * export's `<tspan>` origins. They ask "where on this line does offset N sit",
+ * which is a question about positions in a layout that has already been made.
  *
- * This module is the seam both consumers read: a module-level
- * `TextLayoutSource | null`. The active render-core engine registers a source on
- * init and clears it on destroy. With no source registered, the seam returns
- * `null` and consumers keep their in-thread path.
+ * **Scene Geometry does not read this seam, and must not.** How big a text node
+ * is comes from `text-metrics/activeTextLayoutMetricsProvider` — the SIZING
+ * seam — which measures the CURRENT payload synchronously in the frame the
+ * change lands. This one answers from render-core's last rendered frame, so a
+ * node edited this frame reports its previous content; sizing a box from that
+ * is the one-frame-late defect CRY-165 removed. The two seams are held to one
+ * authority by `textLayoutSeamBinding.ts`, which asserts they are installed
+ * against the same core and serializer.
  *
- * Intrinsic text sizing is deliberately not exposed here: SceneGeometryProjection
- * owns one deterministic `layoutTextDoc` measurement path. This seam only serves
- * layout snapshots for editing geometry.
+ * With no source registered the seam returns `null`. A surface consumer may
+ * then fall back to the in-thread `layoutTextDoc` for POSITIONS — a caret has
+ * to be drawn somewhere, and a position that is momentarily approximate
+ * corrects itself on the next frame without ever being written to the
+ * document. Nothing on the geometry path has an equivalent licence: a box is
+ * persisted, so an approximate one is a wrong document rather than a wrong
+ * frame.
  */
 import type { LayoutResult } from '../../shapes/text/types';
 
@@ -43,10 +53,11 @@ export function getActiveTextLayoutSource(): TextLayoutSource | null {
 }
 
 /**
- * Read-back-first layout snapshot: the active source's snapshot when present AND
- * non-null, else `null` (the caller falls back to in-thread `layoutTextDoc`).
- * Returns `null` both when no source is registered and when the
- * registered source misses (the render-before-read race).
+ * The registered source's snapshot when present AND non-null, else `null`.
+ * Returns `null` both when no source is registered and when the registered
+ * source misses (the render-before-read race). A SURFACE caller decides what
+ * to draw in the meantime; see this module's doc for why no geometry caller
+ * may.
  */
 export function resolveLayoutSnapshotFromSource(nodeId: string): LayoutResult | null {
   return activeSource?.getLayoutSnapshot(nodeId) ?? null;

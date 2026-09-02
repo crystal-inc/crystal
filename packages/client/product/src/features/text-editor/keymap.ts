@@ -82,6 +82,20 @@ function toCaretMarks(
   return marks;
 }
 
+/**
+ * The in-thread layout the arrow keys navigate by.
+ *
+ * POSITIONS, not intrinsic geometry (CRY-165): this decides which line a caret
+ * moves to, and writes no transform. It stays on `layoutTextDoc` for that
+ * reason.
+ *
+ * Known gap, deliberately not closed here: `selectionDecoration` prefers
+ * render-core's layout SNAPSHOT and only falls back in-thread, while this reads
+ * in-thread unconditionally. The two therefore disagree about line breaks
+ * wherever shaping differs from per-grapheme Canvas measurement, so a caret can
+ * arrow to a line boundary that is not the one painted. Fixing it means passing
+ * the same `getLayoutSnapshot` through to this keymap.
+ */
 function buildLayoutForNode(node: EditingNodeSnapshot) {
   const { text, transform } = node.components;
   return layoutTextDoc(text.doc, {

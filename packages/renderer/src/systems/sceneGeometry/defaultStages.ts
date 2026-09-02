@@ -151,6 +151,7 @@ export function projectAutoLayout(
   read: GeometryReadView,
   frameIds: readonly string[],
   environment?: GeometryProjectionEnvironment,
+  activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
@@ -177,7 +178,18 @@ export function projectAutoLayout(
         layoutChild: child.components.layoutChild,
       };
       if (wantsBaseline) {
-        const baseline = resolveAutoLayoutBaselineOffset(child, environment);
+        // The caret style goes with the node id it belongs to, so the baseline
+        // oracle builds the SAME measurement request the sizing stage built
+        // for this node — a cache hit on one revision, not a second layout.
+        const activeProperties =
+          activeTextCreationProperties?.nodeId === childId
+            ? activeTextCreationProperties.value
+            : undefined;
+        const baseline = resolveAutoLayoutBaselineOffset(
+          child,
+          environment,
+          activeProperties ? caretParagraphStyle(activeProperties) : undefined,
+        );
         if (baseline !== null && baseline !== undefined)
           input.baselineOffset = baseline;
       }
@@ -210,7 +222,8 @@ export function projectAutoLayout(
 const autoLayoutStage: GeometryStage = {
   name: 'auto-layout',
   project(context) {
-    const { read, affectedIds, environment } = context;
+    const { read, affectedIds, environment, activeTextCreationProperties } =
+      context;
     return projectAutoLayout(
       read,
       orderedGeometryIds(
@@ -220,6 +233,7 @@ const autoLayoutStage: GeometryStage = {
         environment?.compareCodeUnits,
       ),
       environment,
+      activeTextCreationProperties,
     );
   },
 };
