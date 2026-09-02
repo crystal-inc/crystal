@@ -236,11 +236,11 @@ one exact baseline with undo/redo, and multi-parent horizontal flip with
 one-step undo/redo. Both use only public node names, published handle
 accessibility names, panel fields, and final document bounds.
 
-Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns
-only these two public lifecycle journeys.
-
-`option-drag-duplication` owns the third: carrying a copy out from under the
+`option-drag-duplication` owns a third: carrying a copy out from under the
 pointer with Option held.
+
+Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns
+only these public lifecycle journeys.
 
 | test                                                                                                          | what it checks                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
