@@ -5,7 +5,10 @@ use super::consts::{
 };
 use super::handles::corner_handle_world_position;
 use super::*;
-use crate::scene::chrome_state::{ChromeBox, ChromeContourVertex, ChromeCornerHandles};
+use crate::scene::chrome_state::{
+    ChromeBox, ChromeContourVertex, ChromeCornerHandles, ChromeLabel, ChromeLabelAlign,
+    ChromeLabelKind,
+};
 
 fn vp(scale: f32, dpr: f32) -> Viewport {
     Viewport {
@@ -1080,20 +1083,7 @@ fn corner_handle_position_uses_the_box_shear() {
 /// wide and anti-aliased, so a probe reads "not white" rather than an exact
 /// colour.
 fn painted_at(image: &skia_safe::Image, x: i32, y: i32) -> bool {
-    let info = skia_safe::ImageInfo::new(
-        (1, 1),
-        skia_safe::ColorType::RGBA8888,
-        skia_safe::AlphaType::Unpremul,
-        None,
-    );
-    let mut pixel = [0u8; 4];
-    assert!(image.read_pixels(
-        &info,
-        &mut pixel,
-        4,
-        (x, y),
-        skia_safe::image::CachingHint::Allow,
-    ));
+    let pixel = pixel_at(image, x, y);
     pixel[3] > 0 && (pixel[0] < 250 || pixel[1] < 250 || pixel[2] < 250)
 }
 
@@ -1265,6 +1255,744 @@ fn hover_outline_draws_its_closing_segment_with_the_handles_it_carries() {
         painted_at(&chord, 50, 50),
         "the closing chord is still drawn"
     );
+}
+
+// ── LABELS: the resolved placement, and the size badge's presentation ────
+// A label arrives as an anchor, a reading tangent, an outward normal and a gap
+// (see `ChromeLabel`), so what these pin is that the paint pass USES that
+// placement and nothing else — and that the badge's own presentation stays the
+// same CSS size at every zoom.
+
+/// The ordinary case: a plain label on a horizontal TOP edge — reading
+/// left→right, hanging off the side its upward normal points, aligned at the
+/// anchor. A test that wants another side, alignment or kind overrides just
+/// those fields with a struct update.
+fn label_at(anchor: (f32, f32), gap_px: f32, font_size: f32, color: u32, text: &str) -> ChromeLabel {
+    ChromeLabel {
+        anchor_x: anchor.0,
+        anchor_y: anchor.1,
+        tangent_x: 1.0,
+        tangent_y: 0.0,
+        normal_x: 0.0,
+        normal_y: -1.0,
+        gap_px,
+        font_size,
+        color,
+        align: ChromeLabelAlign::Start,
+        kind: ChromeLabelKind::Text,
+        text: text.to_string(),
+    }
+}
+
+fn paint_label(label: ChromeLabel, size: (i32, i32), viewport: &Viewport) -> skia_safe::Image {
+    use skia_safe::surfaces;
+    let mut surface = surfaces::raster_n32_premul(size).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+    paint_chrome(
+        surface.canvas(),
+        &ChromeState {
+            labels: vec![label],
+            ..ChromeState::default()
+        },
+        viewport,
+        // Labels need a real typeface; the default store has none and the pass
+        // returns early, which would make every assertion below vacuous.
+        &FontStore::with_bundled(),
+        true,
+    );
+    surface.image_snapshot()
+}
+
+/// The one pixel read in this module: `(r, g, b, a)` unpremultiplied at
+/// `(x, y)`. `painted_at` is this plus a not-white predicate.
+fn pixel_at(image: &skia_safe::Image, x: i32, y: i32) -> [u8; 4] {
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let mut pixel = [0u8; 4];
+    assert!(image.read_pixels(
+        &info,
+        &mut pixel,
+        4,
+        (x, y),
+        skia_safe::image::CachingHint::Allow,
+    ));
+    pixel
+}
+
+/// The device-space bounds of everything painted on an otherwise white surface,
+/// as `(x0, y0, x1, y1)` inclusive.
+fn painted_bounds(image: &skia_safe::Image) -> (i32, i32, i32, i32) {
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for y in 0..image.height() {
+        for x in 0..image.width() {
+            if pixel_at(image, x, y) != [255, 255, 255, 255] {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    assert!(x0 <= x1 && y0 <= y1, "nothing was painted");
+    (x0, y0, x1, y1)
+}
+
+/// One label's font measurements at a device font size: the advance the width
+/// is built from, the ascent/descent the height is, and the TIGHT ink box of
+/// the glyphs relative to the pen origin on the baseline.
+struct LabelTextMetrics {
+    advance: f32,
+    ascent: f32,
+    descent: f32,
+    ink: skia_safe::Rect,
+}
+
+fn measure_label_text(text: &str, font_px: f32) -> LabelTextMetrics {
+    let fonts = FontStore::with_bundled();
+    let typeface = fonts.inter_typeface().expect("bundled Inter").clone();
+    let font = skia_safe::Font::from_typeface(typeface, font_px);
+    let (_, metrics) = font.metrics();
+    let (advance, ink) = font.measure_str(text, None);
+    LabelTextMetrics {
+        advance,
+        ascent: metrics.ascent,
+        descent: metrics.descent,
+        ink,
+    }
+}
+
+/// The size badge's own presentation, restated as the NUMBERS the acceptance
+/// criterion names rather than read back out of `consts.rs` — a test that
+/// asserted the constants against themselves would pass a typo through.
+const BADGE_PAD_X_CSS: f32 = 6.0;
+const BADGE_PAD_Y_CSS: f32 = 2.0;
+const BADGE_RADIUS_CSS: f32 = 3.0;
+
+/// A size badge is a FILLED pill in the record's colour with WHITE glyphs on
+/// top — the one way the two kinds differ. The record's colour is the
+/// BACKGROUND here, not the text, which is the opposite of a plain label.
+#[test]
+fn size_badge_fills_a_pill_in_its_record_colour_and_writes_white_on_it() {
+    // Opaque red, so "background" and "glyph" are unmistakable over white.
+    let image = paint_label(
+        ChromeLabel {
+            normal_y: 1.0,
+            kind: ChromeLabelKind::SizeBadge,
+            ..label_at((20.0, 40.0), 6.0, 12.0, 0xFF0000FF, "120 × 64")
+        },
+        (200, 100),
+        &vp(1.0, 1.0),
+    );
+
+    let (x0, y0, x1, y1) = painted_bounds(&image);
+
+    // The horizontal padding is background by construction — no glyph reaches
+    // into it — so a pixel a couple of px inside the pill's left edge at its
+    // vertical middle is the fill and nothing else.
+    let mid_y = (y0 + y1) / 2;
+    let fill = pixel_at(&image, x0 + 2, mid_y);
+    assert!(
+        fill[0] > 200 && fill[1] < 60 && fill[2] < 60,
+        "the pill is not filled with the record's colour: {fill:?}",
+    );
+
+    // And somewhere inside those same bounds there are white glyphs. Every
+    // pixel in the pill is either the red fill or a glyph, so a white one can
+    // only be a glyph — the white page cannot reach in here.
+    let has_white_glyph = (x0..=x1).any(|x| {
+        (y0..=y1).any(|y| {
+            let pixel = pixel_at(&image, x, y);
+            pixel[0] > 200 && pixel[1] > 200 && pixel[2] > 200
+        })
+    });
+    assert!(has_white_glyph, "the badge's text is not white");
+
+    // A plain label of the same text carries no fill at all: its own colour is
+    // the GLYPHS, and the page shows through everywhere else.
+    let plain = paint_label(
+        ChromeLabel {
+            normal_y: 1.0,
+            ..label_at((20.0, 40.0), 6.0, 12.0, 0xFF0000FF, "120 × 64")
+        },
+        (200, 100),
+        &vp(1.0, 1.0),
+    );
+    let (px0, py0, px1, py1) = painted_bounds(&plain);
+    let page_showing = (px0..=px1).any(|x| {
+        (py0..=py1).any(|y| pixel_at(&plain, x, y) == [255, 255, 255, 255])
+    });
+    assert!(
+        page_showing,
+        "a plain label must not paint a background behind its text",
+    );
+}
+
+/// The badge sits OUTSIDE the box, on the side its normal points, clear of the
+/// edge by the record's gap. Flipping the normal flips which side it lands on,
+/// and nothing else about it changes — the anchor is on the edge and the gap is
+/// a clearance to the label's NEAREST side, so the near side lands exactly
+/// `gap × dpr` device px away in both directions.
+#[test]
+fn size_badge_sits_outside_the_edge_on_the_side_its_normal_points() {
+    let gap = 8.0;
+    let anchor_y = 50.0;
+    let badge = |normal_y: f32| ChromeLabel {
+        normal_y,
+        align: ChromeLabelAlign::Center,
+        kind: ChromeLabelKind::SizeBadge,
+        ..label_at((60.0, anchor_y), gap, 12.0, 0x0D99FFFF, "120 × 64")
+    };
+
+    // dpr 2 so the gap is 16 device px — far enough that an off-by-one in the
+    // sign would not be mistaken for anti-aliasing.
+    let viewport = vp(1.0, 2.0);
+    let anchor_dev = (anchor_y * 2.0) as i32;
+
+    let below = painted_bounds(&paint_label(badge(1.0), (300, 300), &viewport));
+    let above = painted_bounds(&paint_label(badge(-1.0), (300, 300), &viewport));
+
+    assert!(
+        (below.1 - (anchor_dev + (gap * 2.0) as i32)).abs() <= 1,
+        "the badge's near side must clear the edge by the gap: top = {}, edge = {anchor_dev}",
+        below.1,
+    );
+    assert!(
+        below.1 > anchor_dev,
+        "a downward normal must put the whole badge below the edge",
+    );
+    assert!(
+        (above.3 - (anchor_dev - (gap * 2.0) as i32)).abs() <= 1,
+        "flipped, the near side is its BOTTOM and clears the edge by the same gap: {}",
+        above.3,
+    );
+    assert!(
+        above.3 < anchor_dev,
+        "an upward normal must put the whole badge above the edge",
+    );
+    // Same badge either way — only which side of the edge it took.
+    assert_eq!(below.2 - below.0, above.2 - above.0, "width changed");
+    assert_eq!(below.3 - below.1, above.3 - above.1, "height changed");
+}
+
+/// The zoom × dpr matrix the CSS-size criterion names: 25%, 100% and 200% zoom,
+/// at dpr 1 and dpr 2.
+const CSS_SIZE_ZOOMS: [f32; 3] = [0.25, 1.0, 2.0];
+const CSS_SIZE_DPRS: [f32; 2] = [1.0, 2.0];
+
+/// The anchor those cases share. Every zoom in the matrix lands it on a WHOLE
+/// device pixel — 12 world px projects to 3, 12 and 24 at dpr 1, and to 6, 24
+/// and 48 at dpr 2 — so two zooms rasterize the identical shape at the identical
+/// subpixel phase, and the comparison between them can be exact rather than ±1.
+const CSS_SIZE_ANCHOR: (f32, f32) = (12.0, 20.0);
+
+/// A label's whole presentation — font size, padding, corner radius and the gap
+/// it stands off by — is CSS pixels. It scales with `dpr` and NEVER with canvas
+/// zoom, which is the interaction-chrome invariant every other piece of chrome
+/// holds. Zoom moves a label (it tracks the edge it belongs to); it must not
+/// resize it.
+///
+/// BOTH kinds are measured. The badge is the obvious one, but a container's
+/// NAME is the other half of the same criterion: its font size and its gap are
+/// CSS px too, and nothing else here would notice if one of them started
+/// tracking the zoom.
+#[test]
+fn a_label_keeps_its_css_size_across_zoom_and_scales_only_with_dpr() {
+    let measure = |kind: ChromeLabelKind, scale: f32, dpr: f32| -> (i32, i32, i32) {
+        let bounds = painted_bounds(&paint_label(
+            ChromeLabel {
+                normal_y: 1.0,
+                kind,
+                ..label_at(CSS_SIZE_ANCHOR, 8.0, 12.0, 0x0D99FFFF, "120 × 64")
+            },
+            (400, 400),
+            &vp(scale, dpr),
+        ));
+        // Width, height, and the standoff from the projected anchor — all three
+        // are CSS-px quantities.
+        let anchor_dev = (CSS_SIZE_ANCHOR.1 * scale * dpr) as i32;
+        (
+            bounds.2 - bounds.0,
+            bounds.3 - bounds.1,
+            bounds.1 - anchor_dev,
+        )
+    };
+
+    for kind in [ChromeLabelKind::Text, ChromeLabelKind::SizeBadge] {
+        for dpr in CSS_SIZE_DPRS {
+            let at_100 = measure(kind, 1.0, dpr);
+            for zoom in CSS_SIZE_ZOOMS {
+                let zoomed = measure(kind, zoom, dpr);
+                assert_eq!(
+                    zoomed, at_100,
+                    "{kind:?} at dpr {dpr}: zoom {zoom} changed the label's size or \
+                     standoff: {zoomed:?} vs {at_100:?} at 100%",
+                );
+            }
+        }
+
+        // At dpr 2 every device measurement doubles (±2 for rasterization).
+        let at_1x = measure(kind, 1.0, 1.0);
+        let retina = measure(kind, 1.0, 2.0);
+        assert!(
+            (retina.0 - at_1x.0 * 2).abs() <= 2
+                && (retina.1 - at_1x.1 * 2).abs() <= 2
+                && (retina.2 - at_1x.2 * 2).abs() <= 2,
+            "{kind:?}: dpr 2 must double the label in device px: {at_1x:?} vs {retina:?}",
+        );
+    }
+}
+
+/// The pill's corners are ROUNDED, and by a CSS-px radius: the very corner of
+/// its bounds is cut away, an edge pixel a short way along is not, and the
+/// bite taken out grows with `dpr` while zoom — across the whole matrix — leaves
+/// it alone.
+#[test]
+fn size_badge_corners_are_rounded_by_a_css_pixel_radius() {
+    let corner_bite = |scale: f32, dpr: f32| -> i32 {
+        let image = paint_label(
+            ChromeLabel {
+                normal_y: 1.0,
+                kind: ChromeLabelKind::SizeBadge,
+                ..label_at(CSS_SIZE_ANCHOR, 8.0, 12.0, 0x0D99FFFF, "120 × 64")
+            },
+            (400, 400),
+            &vp(scale, dpr),
+        );
+        let (x0, y0, _, _) = painted_bounds(&image);
+        // The pill is blue (`0x0D99FF`), so its red channel falls from the
+        // page's 255 to 0x0D wherever it covers: "mostly covered" is a red
+        // channel below the halfway mark. Anti-aliasing means the corner is not
+        // bare white, but a SQUARE corner would be fully covered.
+        let mostly_covered = |x: i32, y: i32| pixel_at(&image, x, y)[0] < 134;
+        assert!(
+            !mostly_covered(x0, y0),
+            "the pill's top-left corner must be rounded away, not filled: {:?}",
+            pixel_at(&image, x0, y0),
+        );
+        // How far along the top edge the fill starts — the radius, near enough.
+        let bite = (0..40)
+            .find(|d| mostly_covered(x0 + d, y0))
+            .expect("the top edge must start somewhere");
+        assert!(bite > 0, "a square corner would start at the corner itself");
+        bite
+    };
+
+    for dpr in CSS_SIZE_DPRS {
+        let at_100 = corner_bite(1.0, dpr);
+        for zoom in CSS_SIZE_ZOOMS {
+            assert_eq!(
+                corner_bite(zoom, dpr),
+                at_100,
+                "at dpr {dpr}, zoom {zoom} must not change the radius",
+            );
+        }
+    }
+    assert!(
+        corner_bite(1.0, 2.0) > corner_bite(1.0, 1.0),
+        "dpr 2 must widen the corner in device px",
+    );
+}
+
+/// THE RETIRED PRESENTATION NUMBERS, measured off the canvas: the badge's 6 CSS
+/// px horizontal inset, its 2 CSS px vertical inset, and its 3 CSS px corner
+/// radius. All three exist only as constants in `consts.rs`, and nothing else in
+/// the suite reads any of them back — a typo turning the vertical 2 into a 3
+/// would pass everything here and be caught only by re-approving a golden.
+///
+/// The oracle is the FONT, never those constants: the pill has to measure the
+/// text's own advance plus `2 × 6 × dpr`, and the font's own line height plus
+/// `2 × 2 × dpr`. The radius comes off the pixels the same way, by AREA — a
+/// quarter-disc of radius `r` leaves `r²(1 − π/4)` of its `r × r` corner square
+/// uncovered, so summing the coverage MISSING from one corner gives `r` back
+/// without ever comparing the constant with itself.
+#[test]
+fn the_size_badge_pill_measures_its_text_plus_its_own_padding_and_radius() {
+    let text = "120 × 64";
+    let (font_size, gap) = (12.0f32, 8.0f32);
+
+    for dpr in CSS_SIZE_DPRS {
+        let m = measure_label_text(text, font_size * dpr);
+        let expect_w = m.advance + 2.0 * BADGE_PAD_X_CSS * dpr;
+        let expect_h = (m.descent - m.ascent) + 2.0 * BADGE_PAD_Y_CSS * dpr;
+
+        let image = paint_label(
+            ChromeLabel {
+                normal_y: 1.0,
+                kind: ChromeLabelKind::SizeBadge,
+                ..label_at(CSS_SIZE_ANCHOR, gap, font_size, 0x0D99FFFF, text)
+            },
+            (400, 400),
+            &vp(1.0, dpr),
+        );
+        let painted = painted_bounds(&image);
+
+        // The pill's own top-left, analytically: the anchor projects onto whole
+        // device pixels (see `CSS_SIZE_ANCHOR`) and the gap is a whole number of
+        // them too, so this is exact and the measured corner must be it.
+        let (x0, y0) = (
+            (CSS_SIZE_ANCHOR.0 * dpr) as i32,
+            ((CSS_SIZE_ANCHOR.1 + gap) * dpr) as i32,
+        );
+        assert_eq!(
+            (painted.0, painted.1),
+            (x0, y0),
+            "dpr {dpr}: the pill does not start where its anchor and gap put it",
+        );
+
+        // Whole pixels: a measured extent is its geometric one rounded UP, except
+        // that a last row or column the shape only grazes carries so little
+        // coverage it can round back to white and be lost (measured here at 4%,
+        // on the dpr-2 height). Either way it is within a pixel — and a one-CSS-px
+        // typo in either inset moves the extent by two device px or four.
+        for (what, measured, expected) in [
+            ("width", painted.2 - painted.0 + 1, expect_w),
+            ("height", painted.3 - painted.1 + 1, expect_h),
+        ] {
+            let slack = measured as f32 - expected;
+            assert!(
+                (-1.01..1.01).contains(&slack),
+                "dpr {dpr}: the pill's {what} is {measured} device px, but its text \
+                 plus {}×dpr of padding on each side is {expected:.2}",
+                if what == "width" {
+                    BADGE_PAD_X_CSS
+                } else {
+                    BADGE_PAD_Y_CSS
+                },
+            );
+        }
+
+        // The radius, by area. The corner square is taken 5 CSS px wide — under
+        // the 6 px horizontal inset, so no glyph can reach into it, and over the
+        // 3 px radius, so the whole quarter-disc is inside it.
+        let side = (5.0 * dpr) as i32;
+        let mut missing = 0.0f32;
+        for y in y0..y0 + side {
+            for x in x0..x0 + side {
+                // The pill is `0x0D99FF` on white: its red channel falls from
+                // 255 to 13 wherever it covers, so coverage reads straight off
+                // that one channel.
+                missing += (pixel_at(&image, x, y)[0] as f32 - 13.0) / 242.0;
+            }
+        }
+        let radius = (missing / (1.0 - std::f32::consts::FRAC_PI_4)).sqrt();
+        assert!(
+            (radius - BADGE_RADIUS_CSS * dpr).abs() < 0.5,
+            "dpr {dpr}: the pill's corner cuts away {missing:.2} px² of its corner \
+             square, i.e. a radius of {radius:.2} device px, not {:.2}",
+            BADGE_RADIUS_CSS * dpr,
+        );
+    }
+}
+
+/// A PLAIN label at rest is drawn exactly where it always was. The placement
+/// arrives resolved now, but for the ordinary case — a horizontal top edge, a
+/// 6 px gap, aligned at the anchor — it must reduce to the same baseline the
+/// pass computed when it derived the anchor itself, or every existing label
+/// golden would be a lie.
+///
+/// The oracle is a direct Skia draw at that baseline, compared pixel for pixel:
+/// restating the formula in an assertion would only be a second copy of it.
+#[test]
+fn a_plain_label_lands_on_the_baseline_the_pass_has_always_used() {
+    use skia_safe::{surfaces, Font, Paint, TextBlob};
+
+    let (anchor, gap, font_size, dpr) = ((24.0f32, 60.0f32), 6.0f32, 11.0f32, 2.0f32);
+    let viewport = vp(1.0, dpr);
+    let text = "Frame 1";
+
+    let drawn = paint_label(
+        label_at(anchor, gap, font_size, 0x555555FF, text),
+        (256, 256),
+        &viewport,
+    );
+
+    let mut surface = surfaces::raster_n32_premul((256, 256)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+    let fonts = FontStore::with_bundled();
+    let typeface = fonts.inter_typeface().expect("bundled Inter").clone();
+    let font = Font::from_typeface(typeface, font_size * dpr);
+    let (_, metrics) = font.metrics();
+    let (ax, ay) = world_to_device(anchor.0, anchor.1, &viewport);
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(rgba_color(0x555555FF));
+    let blob = TextBlob::from_str(text, &font).expect("blob");
+    surface
+        .canvas()
+        .draw_text_blob(&blob, (ax, ay - gap * dpr - metrics.descent), &paint);
+    let expected = surface.image_snapshot();
+
+    for y in 0..256 {
+        for x in 0..256 {
+            assert_eq!(
+                pixel_at(&drawn, x, y),
+                pixel_at(&expected, x, y),
+                "pixel ({x}, {y}) differs from the historical baseline",
+            );
+        }
+    }
+}
+
+// ── LABELS: the painted rectangle IS the one the placement implies ──────
+// The "no semantic divergence" property on the TypeScript side compares
+// TypeScript against TypeScript: it proves the WIRE loses nothing, not that
+// this pass is the projector the TypeScript quad describes. What follows
+// closes that: it restates `boxLabelBounds` from the TYPESCRIPT and measures
+// what `draw_labels` actually puts on the canvas against it, over a grid of
+// orientations, alignments and kinds — including the ones no golden covers
+// (`End`, and a plain label whose normal points the other way).
+
+/// A label's own axes in DEVICE space: `ux`, the direction the text reads
+/// along, and `uy`, its glyph-DOWN perpendicular. The viewport is a positive
+/// uniform scale plus a pan, so a world direction carries into device space
+/// unchanged — these are the wire's own vectors, normalized.
+fn label_axes(label: &ChromeLabel) -> ((f32, f32), (f32, f32)) {
+    let len = label.tangent_x.hypot(label.tangent_y);
+    let ux = (label.tangent_x / len, label.tangent_y / len);
+    (ux, (-ux.1, ux.0))
+}
+
+/// THE TYPESCRIPT RECTANGLE, restated: the local rect `boxLabelBounds`
+/// (`packages/renderer/src/rendering/helpers/boxLabelPlacement.ts`) puts a
+/// label of `content` size at, in the label's own frame, as `(x0, y0, x1, y1)`.
+///
+/// It is transcribed from the TYPESCRIPT and not from `labels.rs`, which is the
+/// whole point of the tests it serves: the wire carries a resolved placement,
+/// and the two languages have to derive the SAME rectangle from it. A copy of
+/// the Rust would only prove the Rust equals itself.
+///
+/// Stated in device px rather than the TypeScript's CSS px. The two differ by
+/// the uniform factor `dpr` about the anchor — content size, gap and all — so
+/// this is that rectangle, measured in the units the raster is measured in.
+fn ts_label_rect(label: &ChromeLabel, content: (f32, f32), dpr: f32) -> (f32, f32, f32, f32) {
+    let (_, down) = label_axes(label);
+    let n_len = label.normal_x.hypot(label.normal_y);
+    let normal = (label.normal_x / n_len, label.normal_y / n_len);
+    let outward = if down.0 * normal.0 + down.1 * normal.1 >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    let (w, h) = content;
+    let gap = label.gap_px * dpr;
+    let near = outward * gap;
+    let far = outward * (gap + h);
+    let x0 = match label.align {
+        ChromeLabelAlign::Start => 0.0,
+        ChromeLabelAlign::Center => -w * 0.5,
+        ChromeLabelAlign::End => -w,
+    };
+    (x0, near.min(far), x0 + w, near.max(far))
+}
+
+/// The device-space AABB of a rectangle stated in a label's own frame.
+fn frame_aabb(
+    label: &ChromeLabel,
+    viewport: &Viewport,
+    local: (f32, f32, f32, f32),
+) -> (f32, f32, f32, f32) {
+    let (ax, ay) = world_to_device(label.anchor_x, label.anchor_y, viewport);
+    let (ux, uy) = label_axes(label);
+    let (lx0, ly0, lx1, ly1) = local;
+    let corners = [(lx0, ly0), (lx1, ly0), (lx1, ly1), (lx0, ly1)];
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for (x, y) in corners {
+        let px = ax + ux.0 * x + uy.0 * y;
+        let py = ay + ux.1 * x + uy.1 * y;
+        x0 = x0.min(px);
+        y0 = y0.min(py);
+        x1 = x1.max(px);
+        y1 = y1.max(py);
+    }
+    (x0, y0, x1, y1)
+}
+
+/// The RASTERIZATION half of the tolerance: how far a measured edge can fall
+/// short of the geometric edge it stands for, whatever shape is being measured.
+///
+/// A filled shape covers no pixel outside its own geometry and `painted_bounds`
+/// reports whole pixels, so a measured edge sits within one pixel INSIDE the
+/// geometric one; and a pixel the shape merely grazes carries so little coverage
+/// that it can round back to white, costing at most one more. Hence `1 + 1`.
+const RASTER_SLACK_PX: f32 = 2.0;
+
+/// The GLYPH half, for a plain label: its oracle is the font's own tight ink
+/// box, but the ink need not reach the corners of that box, and Skia reports
+/// glyph bounds conservatively — measured at about a pixel per side on the
+/// axis-aligned cases of the grid below, so a pixel is what it gets.
+const GLYPH_INK_SLACK_PX: f32 = 1.0;
+
+/// The corner-rounding term for a BADGE, whose pill fills its whole rectangle:
+/// at the extreme corner of a turned rectangle a radius-`r` arc pulls the
+/// extreme in by at most `(√2 − 1)·r`. Derived from the radius, not guessed.
+fn badge_corner_loss_px(dpr: f32) -> f32 {
+    (2.0f32.sqrt() - 1.0) * BADGE_RADIUS_CSS * dpr
+}
+
+/// Assert that `painted` (inclusive device-pixel bounds) is the rectangle
+/// `analytic` describes, allowing `inset_allow` of legitimate shortfall on top
+/// of `RASTER_SLACK_PX`. Reported as a signed INSET per edge — positive is
+/// inside the analytic edge — so a failure names the direction it went wrong in.
+///
+/// The resulting budget is single-digit pixels on a ~60 × 30 px label, while
+/// the errors it is here to catch are structural: a flipped `outward` moves the
+/// label by `2·(gap + height)`, a wrong `x0` by half its width or all of it.
+/// Neither could hide inside this.
+fn assert_covers(
+    painted: (i32, i32, i32, i32),
+    analytic: (f32, f32, f32, f32),
+    inset_allow: f32,
+    case: &str,
+) {
+    // The measured right/bottom are the LAST covered pixel; the geometric edge
+    // they stand for is one pixel further on.
+    let insets = [
+        ("left", painted.0 as f32 - analytic.0),
+        ("top", painted.1 as f32 - analytic.1),
+        ("right", analytic.2 - (painted.2 + 1) as f32),
+        ("bottom", analytic.3 - (painted.3 + 1) as f32),
+    ];
+    let limit = inset_allow + RASTER_SLACK_PX;
+    for (edge, inset) in insets {
+        assert!(
+            inset > -1.0 - 1e-3 && inset < limit + 1e-3,
+            "{case}: the {edge} edge is {inset:.2} px inside the rectangle the \
+             placement implies (allowed -1.00 ..= {limit:.2}). \
+             painted {painted:?}, analytic ({:.2}, {:.2}, {:.2}, {:.2})",
+            analytic.0,
+            analytic.1,
+            analytic.2,
+            analytic.3,
+        );
+    }
+}
+
+/// EVERY orientation, alignment and kind lands where the shared placement rule
+/// says it does — not just the two combinations a golden happens to hold.
+///
+/// The oracle is `ts_label_rect` above, transcribed from `boxLabelBounds`, so a
+/// disagreement here is a disagreement between the two languages that share the
+/// chrome wire. The grid crosses four tangent angles spanning the readable
+/// range, BOTH normal directions (which is what `outward` reads, and the sign no
+/// golden exercises for a plain label), all three alignments (`End` appears in
+/// no golden at all) and both kinds.
+///
+/// For a badge the pill is the whole rectangle, so the comparison is direct. For
+/// a plain label the ink is glyphs, so the rectangle is first narrowed to the
+/// font's own tight ink box inside it — and the ink is separately required to
+/// sit INSIDE the placement rectangle, which is the claim that owes nothing to
+/// the baseline convention.
+#[test]
+fn every_label_lands_in_the_rectangle_its_placement_implies() {
+    // dpr 2 so the gap and the badge's padding are multiplied by something,
+    // rather than by one; zoom cannot move a label's SIZE and is pinned
+    // separately, so the grid holds it at 100%.
+    let dpr = 2.0f32;
+    let viewport = vp(1.0, dpr);
+    // Centred: at dpr 2 this world point projects to device (95, 95), which
+    // leaves every case of the grid ~95 px of margin on a label that reaches at
+    // most ~75 px from its anchor.
+    let anchor = (47.5f32, 47.5f32);
+    let surface = (190, 190);
+    let font_size = 10.0f32;
+    let gap = 6.0f32;
+    // Full-height stems at both ends put ink in all four corners of its own ink
+    // box, which is what lets a TURNED label be measured against that box.
+    let text = "MM";
+
+    let m = measure_label_text(text, font_size * dpr);
+    let text_h = m.descent - m.ascent;
+    let pad_x = BADGE_PAD_X_CSS * dpr;
+    let pad_y = BADGE_PAD_Y_CSS * dpr;
+    assert!(
+        m.ink.left >= 0.0 && m.ink.right <= m.advance,
+        "the grid's text must not overhang its own advance: {:?}",
+        m.ink,
+    );
+
+    for angle_deg in [0.0f32, 30.0, 90.0, -60.0] {
+        let (sin, cos) = angle_deg.to_radians().sin_cos();
+        for side in [1.0f32, -1.0] {
+            for align in [
+                ChromeLabelAlign::Start,
+                ChromeLabelAlign::Center,
+                ChromeLabelAlign::End,
+            ] {
+                for kind in [ChromeLabelKind::Text, ChromeLabelKind::SizeBadge] {
+                    let label = ChromeLabel {
+                        tangent_x: cos,
+                        tangent_y: sin,
+                        // Perpendicular to the tangent, on the requested side.
+                        normal_x: side * -sin,
+                        normal_y: side * cos,
+                        align,
+                        kind,
+                        ..label_at(anchor, gap, font_size, 0x0D99FFFF, text)
+                    };
+                    let case = format!("{angle_deg}° normal {side:+} {align:?} {kind:?}");
+
+                    let is_badge = kind == ChromeLabelKind::SizeBadge;
+                    let content = if is_badge {
+                        (m.advance + 2.0 * pad_x, text_h + 2.0 * pad_y)
+                    } else {
+                        (m.advance, text_h)
+                    };
+                    let local = ts_label_rect(&label, content, dpr);
+                    let quad = frame_aabb(&label, &viewport, local);
+
+                    let image = paint_label(label.clone(), surface, &viewport);
+                    let painted = painted_bounds(&image);
+                    assert!(
+                        painted.0 > 0
+                            && painted.1 > 0
+                            && painted.2 < surface.0 - 1
+                            && painted.3 < surface.1 - 1,
+                        "{case}: the label is clipped by the test surface — \
+                         painted {painted:?} in {surface:?}",
+                    );
+
+                    if is_badge {
+                        // The pill fills the rectangle; only its rounded corners
+                        // pull the extremes in.
+                        assert_covers(painted, quad, badge_corner_loss_px(dpr), &case);
+                    } else {
+                        // The ink sits inside the rectangle, at the pen origin
+                        // the pass writes from. Everything but that baseline
+                        // convention — the anchor, the frame, `outward`, the
+                        // gap, the alignment — comes from the TypeScript.
+                        let (x0, _, _, y1) = local;
+                        let baseline = y1 - m.descent;
+                        let ink = (
+                            x0 + m.ink.left,
+                            baseline + m.ink.top,
+                            x0 + m.ink.right,
+                            baseline + m.ink.bottom,
+                        );
+                        assert_covers(
+                            painted,
+                            frame_aabb(&label, &viewport, ink),
+                            GLYPH_INK_SLACK_PX,
+                            &case,
+                        );
+                        // …and the ink is inside the placement rectangle, which
+                        // owes nothing to that convention.
+                        assert!(
+                            painted.0 as f32 >= quad.0 - 1.0
+                                && painted.1 as f32 >= quad.1 - 1.0
+                                && (painted.2 + 1) as f32 <= quad.2 + 1.0
+                                && (painted.3 + 1) as f32 <= quad.3 + 1.0,
+                            "{case}: the glyphs spill outside the placement \
+                             rectangle — painted {painted:?}, quad {quad:?}",
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The ring is CLOSED, so its seam gets a join like every other corner rather

@@ -187,7 +187,7 @@ export class ChromeProducer {
   private cachedLabels: readonly FlatChromeLabel[] | null = null;
   /**
    * The viewport scale the cached labels were laid out at. A SCALE change re-runs
-   * the layout (ellipsis truncation + the min-width hide gate + collision all scale
+   * the layout (ellipsis truncation + the fits-an-ellipsis gate + collision all scale
    * with zoom); a pure PAN does not — the emitted labels are pan-invariant world
    * boxes that render-core re-projects to the live pan at blit time.
    */
@@ -213,13 +213,15 @@ export class ChromeProducer {
     // available (production), else a font-size box (headless) so collision AABBs
     // still have a second axis. Wrap it in a (fontSize, text) cache — the family is
     // constant (`Inter`) — so a re-layout never re-`measureText`s an unchanged label.
+    // The two parts are joined by NUL rather than a printable separator, so a
+    // name that contains the separator can't collapse two pairs onto one key.
     const base =
       measure ??
       createCanvasLabelMeasurer() ??
       ((_text: string, fontSize: number) => ({ width: 0, height: fontSize }));
     const measureCache = new Map<string, LabelMeasure>();
     this.measure = (text, fontSize) => {
-      const key = `${fontSize} ${text}`;
+      const key = `${fontSize}\u0000${text}`;
       let m = measureCache.get(key);
       if (m === undefined) {
         m = base(text, fontSize);
@@ -524,7 +526,7 @@ export class ChromeProducer {
     // ── Container labels — the ONE O(scene) collector (#6) ────────────────────
     // Recompute the label layout only on a label-relevant change; reuse the cache
     // otherwise. A pure pan keeps the cache (labels are pan-invariant world boxes);
-    // a scale change re-runs it (ellipsis + min-width gate + collision scale).
+    // a scale change re-runs it (ellipsis + the fits-an-ellipsis gate + collision).
     const scaleChanged = viewport.scale !== this.lastScale;
     let rebuildLabels = this.cachedLabels === null || scaleChanged;
     if (!rebuildLabels) {
@@ -592,27 +594,22 @@ export class ChromeProducer {
    * render-core provider behind `getPlugin('containerLabels')` that
    * `SelectionHandler` resolves. The label-layout owner answers directly.
    * Re-lays out the labels at the live viewport, because labels are
-   * screen-space chrome — a pan moves them, so the hit rects must track the
-   * current viewport. Only the painted text extent is hittable (`screenWidth` /
-   * `screenHeight`), never the whole container width. Returns the node id under
-   * the point, or null.
+   * screen-space chrome — a pan moves them, so the hit quads must track the
+   * current viewport. Only the painted text is hittable — the label's own
+   * oriented quad (`bounds.quad`, the rectangle the name is drawn into), never
+   * the whole container width and never an upright box around a turned name.
+   * Returns the node id under the point, or null.
    */
   hitTestLabel(screenX: number, screenY: number): string | null {
     const laid = laidOutContainerLabels(this.labelInputs());
     // `layoutContainerLabels` returns largest-node-area first (paint order); the
-    // topmost (last-drawn) label wins a hit, so present the rects front-to-back.
-    const rects: LabelHitInfo[] = [];
+    // topmost (last-drawn) label wins a hit, so present the quads front-to-back.
+    const quads: LabelHitInfo[] = [];
     for (let i = laid.length - 1; i >= 0; i--) {
       const l = laid[i]!;
-      rects.push({
-        nodeId: l.nodeId,
-        anchorX: l.anchorX,
-        anchorY: l.anchorY,
-        width: l.screenWidth,
-        height: l.screenHeight,
-      });
+      quads.push({ nodeId: l.nodeId, quad: l.bounds.quad });
     }
-    return pickLabelAt(screenX, screenY, rects);
+    return pickLabelAt(screenX, screenY, quads);
   }
 
   /** Build + encode the per-frame chrome buffer for `core.setChrome(bytes)`. */

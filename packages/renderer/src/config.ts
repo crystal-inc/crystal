@@ -90,12 +90,22 @@ export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 export const SNAP_GUIDE_COLOR = 0xff3366;
 export const SNAP_GUIDE_WIDTH = 1;
 
-// Size label
-export const SIZE_LABEL_OFFSET_Y = 8;
-export const SIZE_LABEL_FONT_SIZE = 10;
-export const SIZE_LABEL_BG_PADDING_X = 6;
-export const SIZE_LABEL_BG_PADDING_Y = 2;
-export const SIZE_LABEL_BG_RADIUS = 3;
+// Selection size badge — the "W × H" chrome centred outside a selected box.
+//
+// These two are the half of its presentation that TypeScript owns, because both
+// ride the chrome wire with the resolved placement. The other half — the
+// background's padding and corner radius — is pure paint and lives with the
+// painting, in render-core's chrome consts; splitting them that way is what
+// keeps each value stated once.
+//
+// One consequence worth knowing before it bites: TypeScript therefore cannot
+// measure the pill. `boxLabelBounds` gives a NAME its real painted footprint,
+// because a name's content is its text; a badge's content is the padded shape,
+// and the padding is not on this side. Nothing needs it today — a badge is
+// neither hit-tested nor collision-checked — but the first thing that does has
+// to move the padding across the boundary rather than restate it here.
+export const SIZE_BADGE_GAP_PX = 8;
+export const SIZE_BADGE_FONT_PX = 10;
 
 export const MASK_FILL_COLOR = 0xffffff;
 
@@ -103,7 +113,6 @@ export const MASK_FILL_COLOR = 0xffffff;
 // sized in pixels, hover and
 // selection aware, ellipsis truncation, collision avoidance).
 export const CONTAINER_LABEL_GAP_PX = 6;
-export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.9;

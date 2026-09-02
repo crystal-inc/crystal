@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  computeContainerLabelLayout,
   eligibleForLabel,
   layoutContainerLabels,
   truncateToWidth,
@@ -14,59 +13,6 @@ import {
   COMPONENT_LABEL_COLOR,
   COMPONENT_SELECTION_COLOR,
 } from '../../../src/config';
-
-const VIEWPORT_ID = { x: 0, y: 0, scale: 1 } as const;
-
-describe('computeContainerLabelLayout', () => {
-  it('places anchor at the unrotated top-left lifted by GAP (identity viewport)', () => {
-    const layout = computeContainerLabelLayout(
-      100,
-      200,
-      50,
-      30,
-      0,
-      0,
-      VIEWPORT_ID,
-      6,
-    );
-    expect(layout.x).toBe(100);
-    expect(layout.y).toBe(200 - 6);
-    expect(layout.maxWidth).toBe(50);
-  });
-
-  it('applies viewport scale + translation', () => {
-    const layout = computeContainerLabelLayout(
-      100,
-      200,
-      50,
-      30,
-      0,
-      0,
-      { x: 10, y: 20, scale: 2 },
-      6,
-    );
-    expect(layout.x).toBe(100 * 2 + 10);
-    expect(layout.y).toBe(200 * 2 + 20 - 6);
-    expect(layout.maxWidth).toBe(50 * 2);
-  });
-
-  it('uses the rotated top-left corner for rotated frames', () => {
-    // 90deg rotation: centre (125, 215). TL local offset (-25, -15) rotates
-    // to (15, -25). World rotated TL = (140, 190).
-    const layout = computeContainerLabelLayout(
-      100,
-      200,
-      50,
-      30,
-      90,
-      0,
-      VIEWPORT_ID,
-      0,
-    );
-    expect(layout.x).toBeCloseTo(140);
-    expect(layout.y).toBeCloseTo(190);
-  });
-});
 
 describe('truncateToWidth', () => {
   const measure = (s: string) => s.length;
@@ -468,17 +414,91 @@ function layoutInputs(
 }
 
 describe('layoutContainerLabels', () => {
-  it('lays out one label per eligible frame with its world box + screen anchor', () => {
+  it('lays out one label per eligible frame, anchored on the visual top edge', () => {
     const graph = lgraph({
       a: lframe('a', 'Frame A', { x: 10, y: 20, width: 200, height: 80 }),
     });
     const out = layoutContainerLabels(layoutInputs({ graph }));
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({
-      nodeId: 'a',
-      text: 'Frame A',
-      world: { x: 10, y: 20, width: 200, height: 80, rotationDeg: 0 },
+    expect(out[0]).toMatchObject({ nodeId: 'a', text: 'Frame A' });
+    expect(out[0]!.placement.edgeIndex).toBe(0);
+    expect(out[0]!.placement.anchor).toEqual({ x: 10, y: 20 });
+    expect(out[0]!.placement.align).toBe('start');
+    // The gap a container name keeps off its frame, written as the number it
+    // is rather than read back off the constant that sets it — otherwise the
+    // assertion follows any future edit instead of catching it.
+    expect(out[0]!.placement.gapPx).toBe(6);
+    // The familiar unrotated footprint: text sitting on top of the box, its
+    // bottom 6 px above the top edge at y = 20.
+    expect(out[0]!.bounds.aabb.x).toBeCloseTo(10, 9);
+    expect(out[0]!.bounds.aabb.y + out[0]!.bounds.aabb.height).toBeCloseTo(14, 9);
+  });
+
+  it('follows the visual top edge of a quarter-turned frame instead of its local top-left', () => {
+    // 200×80 at the origin, turned a quarter turn: the local LEFT edge is the
+    // one now facing up, and the local top-left corner has swung to the right.
+    const graph = lgraph({
+      a: lframe('a', 'Turned', { x: 0, y: 0, width: 200, height: 80, rotation: 90 }),
     });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+
+    expect(out).toHaveLength(1);
+    expect(out[0]!.placement.edgeIndex).toBe(3);
+    expect(out[0]!.placement.normal.y).toBeLessThan(0);
+    // The label paints above the turned box, not beside it. The turn puts the
+    // 200-unit side vertical, so the shape spans 200 about its centre (100, 40).
+    const boxTop = 40 - 200 / 2;
+    expect(out[0]!.bounds.aabb.y + out[0]!.bounds.aabb.height).toBeCloseTo(
+      boxTop - 6,
+      6,
+    );
+  });
+
+  it('measures the ellipsis budget against the chosen edge, not the local width', () => {
+    // 40 wide × 300 tall, turned a quarter turn: the edge now facing up is 300
+    // long, so a name that could never fit in 40 fits without an ellipsis.
+    const graph = lgraph({
+      a: lframe('a', 'A long frame name', {
+        x: 0,
+        y: 0,
+        width: 40,
+        height: 300,
+        rotation: 90,
+      }),
+    });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+
+    expect(out).toHaveLength(1);
+    expect(out[0]!.text).toBe('A long frame name');
+  });
+
+  it('keeps a wide, short banner’s name when the turn puts its short side up', () => {
+    // 900 × 10 turned a quarter turn: the edge now facing up is the 10-unit one.
+    // The name no longer FITS, so it truncates — but a frame does not lose its
+    // name for half of every turn just because it was rotated. The measure stub
+    // is 8 px per character, so a 10 px edge affords the ellipsis and no more.
+    const graph = lgraph({
+      a: lframe('a', 'Wide but thin', { x: 0, y: 0, width: 900, height: 10, rotation: 90 }),
+    });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+
+    expect(out).toHaveLength(1);
+    expect(out[0]!.text).toBe('…');
+  });
+
+  it('hides a label only when the edge cannot fit even the ellipsis', () => {
+    // Below one ellipsis there is nothing truthful left to draw, and drawing it
+    // anyway would paint a label wider than the frame it names.
+    const tooThin = lgraph({
+      a: lframe('a', 'Wide but thin', { x: 0, y: 0, width: 900, height: 4, rotation: 90 }),
+    });
+    expect(layoutContainerLabels(layoutInputs({ graph: tooThin }))).toEqual([]);
+
+    // At exactly one ellipsis it survives — the boundary is "fits", not "is big".
+    const exactlyOne = lgraph({
+      a: lframe('a', 'Wide but thin', { x: 0, y: 0, width: 900, height: 8, rotation: 90 }),
+    });
+    expect(layoutContainerLabels(layoutInputs({ graph: exactlyOne }))[0]!.text).toBe('…');
   });
 
   it('skips primitives (not eligible)', () => {
@@ -569,8 +589,8 @@ describe('layoutContainerLabels', () => {
     expect(out[0]!.text.length).toBeLessThan('Very long frame name'.length);
   });
 
-  it('hides a label whose box is narrower than the min width', () => {
-    const graph = lgraph({ a: lframe('a', 'A', { width: 8, height: 100 }) });
+  it('hides a label whose box cannot fit even the ellipsis', () => {
+    const graph = lgraph({ a: lframe('a', 'A', { width: 4, height: 100 }) });
     expect(layoutContainerLabels(layoutInputs({ graph }))).toEqual([]);
   });
 

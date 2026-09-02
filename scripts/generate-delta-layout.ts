@@ -214,6 +214,8 @@ interface SchemaV2 {
   listStyles: Record<string, number>;
   chromeTheme: Record<string, number>;
   snapAxes: Record<string, number>;
+  chromeLabelAlign: Record<string, number>;
+  chromeLabelKind: Record<string, number>;
   chromeLayout: {
     chromeHeader: Field[];
     selectionRecord: Field[];
@@ -589,6 +591,15 @@ export const SNAP_AXES = {
 ${tsDictEntries(schemaV2.snapAxes)}
 } as const;
 
+// Where a chrome label sits along its edge, and which presentation it takes.
+export const CHROME_LABEL_ALIGNS = {
+${tsDictEntries(schemaV2.chromeLabelAlign)}
+} as const;
+
+export const CHROME_LABEL_KINDS = {
+${tsDictEntries(schemaV2.chromeLabelKind)}
+} as const;
+
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
@@ -938,6 +949,11 @@ ${rustDictConsts("CHROME_THEME", schemaV2.chromeTheme, "u8")}
 
 ${rustDictConsts("SNAP_AXIS", schemaV2.snapAxes, "u8")}
 
+// Where a chrome label sits along its edge, and which presentation it takes.
+${rustDictConsts("CHROME_LABEL_ALIGN", schemaV2.chromeLabelAlign, "u8")}
+
+${rustDictConsts("CHROME_LABEL_KIND", schemaV2.chromeLabelKind, "u8")}
+
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
@@ -1089,7 +1105,7 @@ mod tests {
         assert_eq!(CHROME_SNAP_LINE_RECORD_SIZE, 8);
         assert_eq!(CHROME_MARQUEE_RECT_SIZE, 16);
         assert_eq!(CHROME_HOVER_VERTEX_RECORD_SIZE, 28);
-        assert_eq!(CHROME_LABEL_RECORD_SIZE, 32);
+        assert_eq!(CHROME_LABEL_RECORD_SIZE, 44);
         assert_eq!(CHROME_CURSOR_RECORD_SIZE, 16);
         assert_eq!(CHROME_CORNER_HANDLE_RECORD_SIZE, 40);
         assert_eq!(CHROME_PATH_VERTEX_RECORD_SIZE, 28);
@@ -1143,8 +1159,19 @@ mod tests {
         assert_eq!(CHROME_HOVER_VERTEX_FLAG_HAS_OUT, 0x02);
         assert_eq!(CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH, 0x04);
         assert_eq!(CHROME_SNAP_LINE_OFFSET_VALUE, 4);
-        assert_eq!(CHROME_LABEL_OFFSET_COLOR, 24);
-        assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 30);
+        assert_eq!(CHROME_LABEL_OFFSET_ANCHORX, 0);
+        assert_eq!(CHROME_LABEL_OFFSET_TANGENTX, 8);
+        assert_eq!(CHROME_LABEL_OFFSET_NORMALX, 16);
+        assert_eq!(CHROME_LABEL_OFFSET_GAPPX, 24);
+        assert_eq!(CHROME_LABEL_OFFSET_COLOR, 32);
+        assert_eq!(CHROME_LABEL_OFFSET_ALIGN, 37);
+        assert_eq!(CHROME_LABEL_OFFSET_KIND, 38);
+        assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 40);
+        assert_eq!(CHROME_LABEL_ALIGN_START, 0);
+        assert_eq!(CHROME_LABEL_ALIGN_CENTER, 1);
+        assert_eq!(CHROME_LABEL_ALIGN_END, 2);
+        assert_eq!(CHROME_LABEL_KIND_TEXT, 0);
+        assert_eq!(CHROME_LABEL_KIND_SIZE_BADGE, 1);
         assert_eq!(CHROME_CURSOR_OFFSET_COLOR, 8);
         assert_eq!(CHROME_CURSOR_OFFSET_NAMEBYTELEN, 12);
         assert_eq!(CHROME_THEME_LIGHT, 0);
@@ -1155,8 +1182,6 @@ mod tests {
         assert_eq!(CHROME_HEADER_FLAG_HAS_HOVER, 0x02);
         assert_eq!(CHROME_SELECTION_FLAG_USES_COMPONENT_ACCENT, 0x01);
         assert_eq!(CHROME_SELECTION_FLAG_IS_DROP_TARGET, 0x08);
-        assert_eq!(CHROME_LABEL_FLAG_SELECTED, 0x01);
-        assert_eq!(CHROME_LABEL_FLAG_HOVERED, 0x02);
         assert_eq!(STROKE_POSITION_CENTER, 0);
         assert_eq!(STROKE_POSITION_INSIDE, 1);
         assert_eq!(STROKE_POSITION_OUTSIDE, 2);

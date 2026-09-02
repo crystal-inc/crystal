@@ -9,10 +9,16 @@
  * the interaction's hit geometry rides the same call, so the box the user sees
  * and the box the user can grab cannot drift.
  *
- * The wire records carry world boxes (`x,y,w,h,rotation,skew`); render-core
+ * The selection records carry world boxes (`x,y,w,h,rotation,skew`); render-core
  * projects them to screen at draw time with the SAME viewport the tile blit
  * used, so the chrome can't swim. Constant-px handles + fonts are applied
  * render-side.
+ *
+ * The size badge is NOT one of those boxes. It carries a resolved placement —
+ * an anchor on the edge it hangs off, the readable tangent, the outward normal
+ * and its gap — because where it goes is a question about the box rather than a
+ * copy of it. WHICH edge that is, and why a named box answers it once for both
+ * overlays, is stated on `sizeBadge`.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import { getSelectionCapabilityVisibility } from '@repo/engine/nodes';
@@ -20,9 +26,20 @@ import type { EditTargetContext } from '@repo/engine/nodes';
 import type { ResolvedSceneTarget, SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
+import {
+  resolveBoxLabelPlacement,
+  resolveOppositeBoxLabelPlacement,
+  type BoxLabelPlacementRequest,
+} from '../../rendering/helpers/boxLabelPlacement';
 import { scopeUsesComponentAccent } from '../../rendering/helpers/componentAccent';
+import {
+  CONTAINER_NAME_PLACEMENT,
+  eligibleForLabel,
+} from '../../rendering/helpers/containerLabelLayout';
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
+import type { ChromeWorldBox } from '../../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
+import { SIZE_BADGE_FONT_PX, SIZE_BADGE_GAP_PX } from '../../config';
 import {
   resolveNodeSelectionAffordances,
   selectionOutlineVisible,
@@ -31,12 +48,10 @@ import {
 } from '../../selection/selectionAffordances';
 import {
   degToRad,
+  labelPlacementFields,
   type FlatChromeLabel,
   type FlatChromeSelection,
 } from './encodeChrome';
-
-/** The size-badge font size in CSS px (× dpr render-side). Matches the size label. */
-const SIZE_BADGE_FONT_PX = 11;
 
 export interface CollectSelectionChromeInputs {
   selectedIds: Set<string>;
@@ -67,22 +82,42 @@ function badgeText(width: number, height: number): string {
   return `${Math.round(width)} × ${Math.round(height)}`;
 }
 
+/**
+ * The "W × H" badge for one scope box, centred outside its bottom.
+ *
+ * WHICH bottom is the one question here. For a box that also carries a
+ * persistent name, "bottom" means the edge OPPOSITE the one the name resolved
+ * to, taken from the same single contest — because two independent contests
+ * tie at an exact diagonal and both keep the first edge in local order, which
+ * would leave the name and the badge on adjacent edges rather than facing each
+ * other. A box with no name has nothing to pair with, so it resolves its own
+ * visual bottom.
+ *
+ * The dimensions are the box's OWN width and height, so turning a selection
+ * never changes the number it reports.
+ */
 function sizeBadge(
-  box: { x: number; y: number; width: number; height: number },
+  box: ChromeWorldBox,
+  named: boolean,
   selectionColor: number,
-): FlatChromeLabel {
+): FlatChromeLabel | null {
+  const request: BoxLabelPlacementRequest = {
+    side: named ? CONTAINER_NAME_PLACEMENT.side : 'bottom',
+    align: 'center',
+    gapPx: SIZE_BADGE_GAP_PX,
+  };
+  const placement = named
+    ? resolveOppositeBoxLabelPlacement(box, request)
+    : resolveBoxLabelPlacement(box, request);
+  if (placement === null) return null;
+
   return {
-    x: box.x,
-    y: box.y,
-    w: box.width,
-    h: box.height,
-    rotation: 0,
+    ...labelPlacementFields(placement),
     fontSize: SIZE_BADGE_FONT_PX,
-    // Keep the theme accent's RGB and force the badge itself fully opaque.
+    // Keep the theme accent's RGB and force the badge itself fully opaque: this
+    // colour rides the wire as the badge's BACKGROUND.
     color: (((selectionColor >>> 8) << 8) | 0xff) >>> 0,
-    selected: true,
-    hovered: false,
-    sizeBadge: true,
+    kind: 'sizeBadge',
     text: badgeText(box.width, box.height),
   };
 }
@@ -255,7 +290,12 @@ export function collectSelectionChrome(
       });
     }
     if (affordances.sizeBadge.visible) {
-      sizeBadges.push(sizeBadge(box, selectionColor));
+      // A scope that IS one eligible container is the case where the pair has
+      // to face each other. Eligibility alone decides it: a name hidden by the
+      // LOD gate or dropped by collision is still the edge the badge is not on.
+      const named = soleNode ? eligibleForLabel(soleNode, graph) : false;
+      const badge = sizeBadge(box, named, selectionColor);
+      if (badge) sizeBadges.push(badge);
     }
   }
 

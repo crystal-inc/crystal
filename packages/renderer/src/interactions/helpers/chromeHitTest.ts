@@ -10,6 +10,7 @@
 import type { Point, HandlePosition, ViewportState } from '@repo/engine/geometry';
 import { mapAffinePoint, screenDistanceToWorld, transformAffine } from '@repo/engine/geometry';
 import { GRAB_HIT_PADDING, CORNER_RADIUS_HANDLE_HIT, SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE } from '../../config';
+import { labelQuadContains } from '../../rendering/helpers/boxLabelPlacement';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 
 /**
@@ -251,45 +252,46 @@ export function hitTestCornerHandles(
 //
 // Clicking a container's name label always selects that container, regardless of
 // drill scope (the only way to select a top-level frame or any section, whose
-// bodies are label-only). The hit test runs against the labels' SCREEN rects —
-// the same anchor + measured extent the label layout produced. The gesture layer
-// can pick a label independently from painting. Pure: the caller hands in the
-// per-label screen rects.
+// bodies are label-only). The hit test runs against each label's ORIENTED SCREEN
+// QUAD — the very quad `boxLabelBounds` derived from the placement render-core
+// paints into, so what is clickable is what is drawn even when the frame is
+// turned. The gesture layer can pick a label independently from painting. Pure:
+// the caller hands in the per-label quads.
 
 /**
- * One visible container label's SCREEN-space rect + its node id. `anchorX` /
- * `anchorY` is the label's bottom-left (the text anchor); `width` / `height` the
- * measured text extent. Ordered front-to-back is the caller's concern; the hit
- * test walks the list as given and returns the FIRST containing rect.
+ * One visible container label's oriented SCREEN quad + its node id.
+ *
+ * The quad is `BoxLabelBounds.quad`: the four corners of the rectangle the name
+ * paints into, in the label's own frame. It is a quad rather than an anchor plus
+ * a size because a label follows the edge it hangs off — on a turned frame the
+ * painted rectangle is turned with it, and an upright box around the same text
+ * would claim pixels the name never touches while missing pixels it does.
+ *
+ * Ordering is the caller's concern; the hit test walks the list as given and
+ * returns the FIRST containing quad.
  */
 export interface LabelHitInfo {
   nodeId: string;
-  /** Bottom-left screen anchor of the label text. */
-  anchorX: number;
-  anchorY: number;
-  width: number;
-  height: number;
+  quad: readonly [Point, Point, Point, Point];
 }
 
 /**
  * Pick the container label under the screen point, returning its node id, or
- * null. The label's rect is `[anchorX, anchorX + width] × [anchorY - height,
- * anchorY]` (anchor is the bottom-left, matching the renderer's `anchor.set(0,
- * 1)`), inflated on every side by `GRAB_HIT_PADDING` (the shared grab padding) so pointing at
- * the name is a touch more forgiving than a pixel-exact glyph box. Walks `labels`
- * in order and returns the first hit — the caller orders them front-to-back
- * (reverse paint order) so the topmost label wins.
+ * null. A hit is the label's own quad, forgiven `GRAB_HIT_PADDING` px on every
+ * side (the shared grab padding) so pointing at the name is a touch more
+ * forgiving than a pixel-exact glyph box.
+ *
+ * Containment comes from `labelQuadContains` — the ONE point-in-quad rule,
+ * shared with everything else that measures against a placed label, so a turned
+ * label is forgiven by the same mitred inflation an upright one has always had.
+ *
+ * Walks `labels` in order and returns the first hit — the caller orders them
+ * front-to-back (reverse paint order) so the topmost label wins.
  */
 export function hitTestLabel(screenX: number, screenY: number, labels: readonly LabelHitInfo[]): string | null {
-  const pad = GRAB_HIT_PADDING;
+  const point: Point = { x: screenX, y: screenY };
   for (const label of labels) {
-    const left = label.anchorX - pad;
-    const top = label.anchorY - label.height - pad;
-    const right = label.anchorX + label.width + pad;
-    const bottom = label.anchorY + pad;
-    if (screenX >= left && screenX <= right && screenY >= top && screenY <= bottom) {
-      return label.nodeId;
-    }
+    if (labelQuadContains(label.quad, point, GRAB_HIT_PADDING)) return label.nodeId;
   }
   return null;
 }
