@@ -1,4 +1,7 @@
-import { waitForUniqueByAccessibleName } from '../../../harness/core/accessibility/element.ts';
+import {
+  isRetryableElementLookupError,
+  waitForUniqueByAccessibleName,
+} from '../../../harness/core/accessibility/element.ts';
 import type { Point } from '../../../harness/core/input/input.ts';
 import type { E2ETarget } from '../../../harness/core/runtime/target.ts';
 import {
@@ -29,13 +32,29 @@ const INSTANCE = 'Instance A';
  * chosen carelessly would be quietly corrected and the assertion below would be
  * measuring the snap rather than the gesture.
  *
- * The sentinel lands at 180,460 — clear of everything, and its left edge and
- * centre line coincide EXACTLY with the source it was copied from, so the only
- * snap candidates in range have offset zero and move nothing.
+ * WHAT THE COPY CAN SNAP TO is a shorter list than it looks. `getSnapTargets`
+ * takes the dragged ids as its EXCLUSION set, and a Duplicate passes its
+ * SOURCE ids (see the `KNOWN LIMIT: A COPY DOES NOT SNAP TO ITS OWN SOURCE`
+ * block in `CanvasNodeDragSession`), so the node a copy came from is absent
+ * from the targets. `Main Component` is absent too, as an inert component set.
+ * That leaves `Instance A`, `Instance B` and `Instance C` for the sentinel, and
+ * `Instance B`, `Instance C` and `History Sentinel` for the instance —
+ * left/centre/right against the same three of each target, and likewise
+ * top/middle/bottom.
+ *
+ * The sentinel lands at 180,460, with the nearest candidate 80 units away on
+ * BOTH axes (its right edge to `Instance A`/`Instance C`'s left at 380; its top
+ * to `Instance C`'s bottom at 380). More than thirteen times the threshold, and
+ * the roomier of the two deltas by a wide margin.
  *
  * The instance lands at 420,480 — below `Instance C` (ends at y 380) and left
- * of `Instance B` (starts at x 680) with 20 units to spare on each, rather than
- * the brief's 120,40 which would have dropped it on top of `Instance B`.
+ * of `Instance B` (starts at x 680), nearest candidate 20 units on each axis,
+ * rather than the brief's 120,40 which would have dropped it on top of
+ * `Instance B`.
+ *
+ * Both are clearances, not coincidences: moving a fixture node toward the copy
+ * eats the margin directly, so re-derive from the geometry above rather than
+ * preserving any particular edge alignment.
  */
 const SENTINEL_DELTA = { x: 120, y: 40 } as const;
 const INSTANCE_DELTA = { x: 40, y: 440 } as const;
@@ -73,10 +92,19 @@ async function waitForMovedSelection(
       try {
         return observedValue(await harness.editor.position());
       } catch (error: unknown) {
-        // The inspector is rebuilt around the commit, so a read taken between
-        // the two frames is an early observation rather than a wrong one. The
-        // timeout still names whatever it last saw.
-        return retryableObservation(error);
+        // ONLY a stale reference is early. The inspector is rebuilt around the
+        // commit, so a read can catch a reference mid-rebuild — that is the
+        // wait working, and it is the same gate the harness's own waits use.
+        // Anything else is a real failure and must surface as itself rather
+        // than as a position that never arrived: an inspector that cannot show
+        // X/Y for the copy is the bug, not a slow frame. The panel's other
+        // early state — the position inputs not being mounted at all — cannot
+        // reach here, because a selection is already settled upstream and it is
+        // the selection the inspector describes.
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
       }
     },
     (position) =>
