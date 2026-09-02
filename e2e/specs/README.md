@@ -239,6 +239,13 @@ accessibility names, panel fields, and final document bounds.
 Exact radial live-vs-commit geometry belongs to render-core. Transform E2E owns
 only these two public lifecycle journeys.
 
+`option-drag-duplication` owns the third: carrying a copy out from under the
+pointer with Option held.
+
+| test                                                                                                          | what it checks                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DUP-DRAG-001 — Option-drag copies an ordinary node and an existing instance, and one Undo removes each copy` | a held Option turns one drag into a copy that lands at the requested delta and ends up selected; an existing instance copies as an instance of the same variant; and each copy leaves in ONE Undo, which only holds if the gesture wrote one history entry |
+
 ---
 
 ## editor / tokens — every Token type, every reachable property

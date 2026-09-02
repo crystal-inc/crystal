@@ -26,6 +26,7 @@ import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
 import {
   ALL_PRODUCT_SPECS,
   HELD_FRAME_CAPTURE_SPEC,
+  OPTION_DRAG_DUPLICATION_SPEC,
 } from "./_expectedProductSpecs.ts";
 
 test("target eligibility is independent of the automation profile", () => {
@@ -127,6 +128,37 @@ test("held frame capture uses the embedded pointer profile on macOS", () => {
       MACOS_TARGET,
       MACOS_MAC2_PROFILE,
       HELD_FRAME_CAPTURE_SPEC,
+    ),
+    false,
+  );
+});
+
+test("option drag duplication runs on the two profiles that observe the document", () => {
+  assert.deepEqual(automationProfilesForSpec(OPTION_DRAG_DUPLICATION_SPEC), [
+    "web-chromium",
+    "macos-embedded",
+  ]);
+  assert.equal(
+    isSpecProfileEligible(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      OPTION_DRAG_DUPLICATION_SPEC,
+    ),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_EMBEDDED_PROFILE,
+      OPTION_DRAG_DUPLICATION_SPEC,
+    ),
+    true,
+  );
+  assert.equal(
+    isSpecProfileEligible(
+      MACOS_TARGET,
+      MACOS_MAC2_PROFILE,
+      OPTION_DRAG_DUPLICATION_SPEC,
     ),
     false,
   );

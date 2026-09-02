@@ -3,6 +3,7 @@ import { browser } from '@wdio/globals';
 import type { ExecutionContext } from '../../config/executionProfile.ts';
 import {
   elementBounds,
+  findAllByAccessibleName,
   findAllElements,
   findUniqueByAccessibleName,
   isRetryableElementLookupError,
@@ -239,25 +240,28 @@ export async function resolveCanvasNode(
   return result.element;
 }
 
-async function queryCanvasNode(
+/**
+ * EVERY scene node answering to this accessible name, as the mirror publishes
+ * them right now.
+ *
+ * A name is deliberately NOT assumed unique here. Duplication gives a copy its
+ * source's name, so "how many carry this name" is a real question about the
+ * document — {@link waitForCanvasNodeCount} asks it — and the uniqueness rule
+ * belongs to the single-node lookup above it, not to the query.
+ */
+async function queryCanvasNodes(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   name: string,
-): Promise<
-  | { readonly kind: 'found'; readonly element: WebdriverIO.Element }
-  | { readonly kind: 'missing' }
-> {
+): Promise<readonly WebdriverIO.Element[]> {
   const adapter = accessibilityAdapterKey(target, automationProfile);
   if (adapter !== 'web-aria') {
-    return {
-      kind: 'found',
-      element: await findUniqueByAccessibleName(
-        target,
-        automationProfile,
-        name,
-        await resolveCanvasRoot(target, automationProfile),
-      ),
-    } as const;
+    return findAllByAccessibleName(
+      target,
+      automationProfile,
+      name,
+      await resolveCanvasRoot(target, automationProfile),
+    );
   }
 
   // WebKit can return a fresh element reference for the same ARIA root and then
@@ -272,7 +276,59 @@ async function queryCanvasNode(
       readAccessibleName(target, automationProfile, element),
     ),
   );
-  const matches = treeItems.filter((_, index) => names[index] === name);
+  return treeItems.filter((_, index) => names[index] === name);
+}
+
+/**
+ * Wait until exactly `expected` scene nodes answer to `name`.
+ *
+ * The count is an OBSERVATION, not a command: it says nothing about how the
+ * document reached that shape, which is what lets a spec assert "one gesture
+ * produced a second copy, and one Undo took it away" without the harness ever
+ * learning the word duplicate.
+ *
+ * It polls for the same reason every other harness observation does — the
+ * mirror is rebuilt from the document a frame after the write lands, so asking
+ * once is asking early.
+ */
+export async function waitForCanvasNodeCount(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+  expected: number,
+): Promise<void> {
+  if (!Number.isInteger(expected) || expected < 0) {
+    throw new Error('Canvas node count must be a non-negative integer');
+  }
+  await waitUntilValue(
+    async () => {
+      try {
+        return observedValue(
+          (await queryCanvasNodes(target, automationProfile, name)).length,
+        );
+      } catch (error: unknown) {
+        // A reference can go stale between the tree query and its name read
+        // while the mirror is being rebuilt — that is the wait working.
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+    },
+    (count) => count === expected,
+    { description: `${expected} canvas nodes named ${JSON.stringify(name)}` },
+  );
+}
+
+async function queryCanvasNode(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+  name: string,
+): Promise<
+  | { readonly kind: 'found'; readonly element: WebdriverIO.Element }
+  | { readonly kind: 'missing' }
+> {
+  const matches = await queryCanvasNodes(target, automationProfile, name);
 
   // AMBIGUOUS is fatal and NOT-YET is not. Two nodes answering to one name is a
   // scene the test cannot mean, and no amount of waiting resolves it; zero is
@@ -290,6 +346,15 @@ async function queryCanvasNode(
 }
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
+  /**
+   * Wait until exactly `expected` scene nodes carry this accessible name.
+   *
+   * The one observation that survives a name being shared. Every other node
+   * lookup here insists a name identifies ONE node, which is right for reaching
+   * a node and useless for the question "is there a second one now" — a copy
+   * keeps its source's name, so counting is the only way to ask it.
+   */
+  waitForNodeCount(name: string, expected: number): Promise<void>;
   matchVisual(tag: string): Promise<void>;
   /** Save non-baseline visual evidence under this execution's artifact root. */
   captureEvidence(tag: string): Promise<void>;
@@ -399,6 +464,8 @@ export function createEditorCanvas(
   return Object.freeze({
     ...viewport,
     ...createPointerTarget(viewport.bounds, input),
+    waitForNodeCount: (name: string, expected: number) =>
+      waitForCanvasNodeCount(target, automationProfile, name, expected),
     async matchVisual(tag: string): Promise<void> {
       await matchCanvasVisual(
         target,

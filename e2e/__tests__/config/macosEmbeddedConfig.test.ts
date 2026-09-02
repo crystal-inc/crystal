@@ -40,6 +40,7 @@ const EMBEDDED_EDITOR_SPECS = [
   'specs/editor/tokens/tokens.selection.e2e.ts',
   'specs/editor/tokens/tokens.sets.e2e.ts',
   'specs/editor/tokens/tokens.type-scope.e2e.ts',
+  'specs/editor/transforms/option-drag-duplication.e2e.ts',
 ] as const;
 const DIAGNOSTIC_CREATION_SPECS = [
   'specs/editor/creation/native-pointer.delivery.gate.e2e.ts',
