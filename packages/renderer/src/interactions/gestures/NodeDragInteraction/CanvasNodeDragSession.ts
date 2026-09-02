@@ -1130,7 +1130,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
    * that never sees Option never writes a selection at all.
    */
   private applySelection(selection: readonly SceneTarget[]): void {
-    const key = selection.map(sceneTargetKey).join(' ');
+    const key = selection.map(sceneTargetKey).join('\0');
     if (key === this.appliedSelectionKey) return;
     this.appliedSelectionKey = key;
     this.context.state.select(selection);
@@ -1421,7 +1421,7 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
       this.multiSelect.getAllDraggedIds(),
     )
       .map(sceneTargetKey)
-      .join(' ');
+      .join('\0');
 
     this.cursor.begin(worldPoint);
     this.dropHighlight.set(null);

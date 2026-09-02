@@ -28,7 +28,10 @@ function duplicateFailure(
 ): OperationResult<DuplicateNodesData> {
   return {
     ok: false,
-    error: { code: 'duplicate-failed', message: duplicateFailureMessage(error) },
+    error: {
+      code: 'duplicate-failed',
+      message: duplicateFailureMessage(error),
+    },
   };
 }
 
