@@ -349,6 +349,71 @@ describe('duplicateNodes (surface)', () => {
     // zero Yjs writes and Y.UndoManager pushes nothing for it.
     expect(doc.undo.undoStackLength).toBe(baseline);
   });
+
+  /**
+   * UNDO PUTS AN AUTO-LAYOUT PARENT BACK EXACTLY.
+   *
+   * The canvas half of this — that an Option-drag of an auto-layout child
+   * commits the merged preview order in exactly ONE labeled atomic — lives in
+   * `@repo/renderer`'s `NodeDragInteraction` suite, which is where the gesture
+   * is. That layer has no document and no undo stack by design: it reaches the
+   * document only through `state.commit(label, fn)`.
+   *
+   * So the other half is asserted here, against a real `WorkspaceDoc`: a
+   * duplicate into a flow parent is one entry, and undoing that one entry
+   * restores the parent's child SET and their ORDER to exactly what they were.
+   * Order matters on its own — an auto-layout parent renders its children in
+   * `sys:index` order, so a restore that returned the right three ids in the
+   * wrong sequence would be a visibly different frame.
+   */
+  it('one undo restores an auto-layout parent’s children and their order exactly', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createTestNode('frame'), id: 'al' });
+      graph.updateComponent('al', 'children', {
+        clipContent: false,
+        layout: {
+          mode: 'horizontal',
+          gap: 10,
+          paddingTop: 0,
+          paddingRight: 0,
+          paddingBottom: 0,
+          paddingLeft: 0,
+          primaryAlign: 'start',
+          crossAlign: 'start',
+        },
+      } as never);
+      graph.addNode({ ...rectAt('c1', 0, 0) }, 'al');
+      graph.addNode({ ...rectAt('c2', 20, 0) }, 'al');
+      graph.addNode({ ...rectAt('c3', 40, 0) }, 'al');
+    });
+
+    const childrenBefore = [...graph.getChildIds('al')];
+    expect(childrenBefore).toEqual(['c1', 'c2', 'c3']);
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await duplicateNodes({ nodeIds: ['c2'] });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const copyId = res.data!.rootIds[0]!;
+    // The copy joined the same flow, and the originals kept their order.
+    expect(graph.getNode(copyId)!.parentId).toBe('al');
+    const childrenAfter = [...graph.getChildIds('al')];
+    expect(childrenAfter).toHaveLength(4);
+    expect(childrenAfter.filter((id) => childrenBefore.includes(id))).toEqual(
+      childrenBefore,
+    );
+    // ONE entry for the whole thing — which is what makes one Undo enough.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    doc.undo.undo();
+
+    // EXACTLY as it was: same ids, same sequence, copy gone from the document.
+    expect(graph.getChildIds('al')).toEqual(childrenBefore);
+    expect(graph.getNode(copyId)).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
 });
 
 // ─── unwrapContainer — promote children + remove container + ONE undo ─────────
