@@ -1218,6 +1218,70 @@ pub fn draw_text_fallback(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     paint_text(canvas, &fonts, &cached, 16.0, 40.0, 0.0, 1.0);
 }
 
+/// A plain-text chrome label placed on an edge: `anchor` is the world point ON
+/// the edge, `tangent` is the direction the text reads along, and `normal`
+/// points away from whatever the label hangs off. Gap and font size are the
+/// ones every plain label in these fixtures carries.
+///
+/// One builder serves them all because they are one placement: a container's
+/// NAME hangs off its frame's edge and a measurement NUMBER hangs off its own
+/// segment by exactly this rule, differing only in accent and text.
+fn edge_label(
+    anchor: (f32, f32),
+    tangent: (f32, f32),
+    normal: (f32, f32),
+    color: u32,
+    text: &str,
+) -> crate::scene::chrome_state::ChromeLabel {
+    use crate::scene::chrome_state::{ChromeLabel, ChromeLabelAlign, ChromeLabelKind};
+    ChromeLabel {
+        anchor_x: anchor.0,
+        anchor_y: anchor.1,
+        tangent_x: tangent.0,
+        tangent_y: tangent.1,
+        normal_x: normal.0,
+        normal_y: normal.1,
+        gap_px: 6.0,
+        font_size: 11.0,
+        color,
+        align: ChromeLabelAlign::Start,
+        kind: ChromeLabelKind::Text,
+        text: text.to_string(),
+    }
+}
+
+/// `edge_label` on a HORIZONTAL top edge: the text reads left→right and what it
+/// hangs off is below, so the outward normal points up. The upright case — a
+/// container name above its frame, a measurement number above its own line.
+fn top_edge_label(
+    x: f32,
+    y: f32,
+    color: u32,
+    text: &str,
+) -> crate::scene::chrome_state::ChromeLabel {
+    edge_label((x, y), (1.0, 0.0), (0.0, -1.0), color, text)
+}
+
+/// The selection SIZE BADGE on an edge: the same placement, with the badge's own
+/// gap, font size and centred alignment, in the chrome blue every fixture here
+/// uses as the selection accent. That colour is the pill's BACKGROUND — the
+/// paint pass writes the glyphs on it in white.
+fn size_badge_label(
+    anchor: (f32, f32),
+    tangent: (f32, f32),
+    normal: (f32, f32),
+    text: &str,
+) -> crate::scene::chrome_state::ChromeLabel {
+    use crate::scene::chrome_state::{ChromeLabel, ChromeLabelAlign, ChromeLabelKind};
+    ChromeLabel {
+        gap_px: 8.0,
+        font_size: 10.0,
+        align: ChromeLabelAlign::Center,
+        kind: ChromeLabelKind::SizeBadge,
+        ..edge_label(anchor, tangent, normal, 0x0D99FFFF, text)
+    }
+}
+
 /// The 7a.3 screen-space chrome golden. Builds a `ChromeState` exercising every
 /// chrome kind — one selected node box (with all 8 handles), a vertical snap
 /// line, a hover outline, a marquee, a container label ("Frame 1"), and a remote
@@ -1229,7 +1293,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
     use crate::scene::chrome_state::{
-        ChromeBox, ChromeCursor, ChromeLabel, ChromeSelection, ChromeState, SnapLine,
+        ChromeBox, ChromeCursor, ChromeSelection, ChromeState, SnapLine,
     };
     use crate::text::fonts::FontStore;
 
@@ -1281,23 +1345,9 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         // A hover outline on a second box.
         hover: hover_box_contour(20.0, 8.0, 36.0, 24.0, 0.0),
         hover_uses_component_accent: false,
-        labels: vec![ChromeLabel {
-            // Anchored above the selection box.
-            bbox: ChromeBox {
-                x: 40.0,
-                y: 60.0,
-                w: 64.0,
-                h: 40.0,
-                rotation: 0.0,
-                skew: 0.0,
-            },
-            font_size: 11.0,
-            color: 0x0D99FFFF, // chrome blue, opaque
-            selected: true,
-            hovered: false,
-            size_badge: false,
-            text: "Frame 1".to_string(),
-        }],
+        // Placed on the selection box's top edge, reading left→right, with its
+        // outward normal pointing up out of the box. Chrome blue, opaque.
+        labels: vec![top_edge_label(40.0, 60.0, 0x0D99FFFF, "Frame 1")],
         cursors: vec![ChromeCursor {
             x: 60.0,
             y: 90.0,
@@ -1374,16 +1424,23 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// 7b.1: the full SELECTION chrome — a MULTI-selection (two per-node light
-/// outlines + a primary scope box WITH handles + a size badge below it), a
-/// ROTATED component node (purple box + purple handles), and a DROP-TARGET frame
-/// (thick dashed outline). Paints via the production `paint_chrome` at dpr 2.
+/// outlines + a primary scope box WITH handles + the size badge on its bottom
+/// edge), a ROTATED component node (purple box + purple handles), and a
+/// DROP-TARGET frame (thick dashed outline). Paints via the production
+/// `paint_chrome` at dpr 2.
 /// EXPECT: lighter per-node outlines, a full-alpha blue scope box with white
-/// constant-px handles, a "200 × 130" badge below it, a 30°-rotated purple box
-/// with purple handles, and a dashed drop-target rectangle.
+/// constant-px handles, a filled blue "130 × 86" pill with white text centred
+/// under it, a 30°-rotated purple box with purple handles, and a dashed
+/// drop-target rectangle.
+///
+/// This is the UNROTATED badge's golden, so the whole pill has to be inside the
+/// frame — a clipped one would pin its top and say nothing about its rounded
+/// bottom. The rotated and diagonal cases are `draw_chrome_size_badge_rotated`
+/// and `draw_chrome_size_badge_diagonal`.
 pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
-    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeSelection, ChromeState};
+    use crate::scene::chrome_state::{ChromeBox, ChromeSelection, ChromeState};
     use crate::text::fonts::FontStore;
 
     canvas.clear(skia_safe::Color::WHITE);
@@ -1399,11 +1456,16 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         surface_h: 256.0,
     };
 
-    // Two selected primitives: A at (10,10) 60×40, B at (90,80) 50×30. Combined
-    // bbox spans (10,10)..(140,110) = 130×100. (World px; ×2 device.)
+    // Two selected primitives: A at (10,10) 60×40, B at (90,66) 50×30. Combined
+    // bbox spans (10,10)..(140,96) = 130×86. (World px; ×2 device.)
+    //
+    // The combined box stops short of the frame's lower half on purpose: the
+    // size badge hangs 8 CSS px BELOW it and is another ~16 tall, so a taller
+    // selection would push the pill's rounded bottom off a 256² golden and
+    // leave the unrotated badge only half pinned.
     let box_a = ChromeBox { x: 10.0, y: 10.0, w: 60.0, h: 40.0, rotation: 0.0, skew: 0.0 };
-    let box_b = ChromeBox { x: 90.0, y: 80.0, w: 50.0, h: 30.0, rotation: 0.0, skew: 0.0 };
-    let combined = ChromeBox { x: 10.0, y: 10.0, w: 130.0, h: 100.0, rotation: 0.0, skew: 0.0 };
+    let box_b = ChromeBox { x: 90.0, y: 66.0, w: 50.0, h: 30.0, rotation: 0.0, skew: 0.0 };
+    let combined = ChromeBox { x: 10.0, y: 10.0, w: 130.0, h: 86.0, rotation: 0.0, skew: 0.0 };
 
     let secondary = |bbox: ChromeBox, uses_component_accent: bool| ChromeSelection {
         bbox,
@@ -1439,7 +1501,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             },
             // A rotated COMPONENT node: purple box + purple handles.
             ChromeSelection {
-                bbox: ChromeBox { x: 60.0, y: 88.0, w: 44.0, h: 28.0, rotation: 0.52, skew: 0.0 },
+                bbox: ChromeBox { x: 60.0, y: 74.0, w: 44.0, h: 28.0, rotation: 0.52, skew: 0.0 },
                 uses_component_accent: true,
                 is_primary: true,
                 show_handles: true,
@@ -1452,25 +1514,16 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         marquee: None,
         hover: vec![],
         hover_uses_component_accent: false,
-        // The size badge below the scope box: "200 × 130" reads in CSS px in
-        // production; here we pass the combined world size so the badge text is
-        // "130 × 100" — anchored just below the bbox.
-        labels: vec![ChromeLabel {
-            bbox: ChromeBox {
-                x: combined.x,
-                y: combined.y + combined.h + 4.0,
-                w: combined.w,
-                h: 0.0,
-                rotation: 0.0,
-                skew: 0.0,
-            },
-            font_size: 11.0,
-            color: 0x0D99FFFF,
-            selected: true,
-            hovered: false,
-            size_badge: false,
-            text: "130 × 100".to_string(),
-        }],
+        // The REAL size badge for the scope box: centred on the combined box's
+        // bottom edge, with its normal pointing down out of the box, so the blue
+        // pill hangs the wire's gap below that edge. The text reads in CSS px in
+        // production; here it states the combined world size.
+        labels: vec![size_badge_label(
+            (combined.x + combined.w * 0.5, combined.y + combined.h),
+            (1.0, 0.0),
+            (0.0, 1.0),
+            "130 × 86",
+        )],
         cursors: vec![],
         corner_handles: vec![],
         path_vertices: vec![],
@@ -1764,26 +1817,27 @@ pub fn draw_chrome_pathedit(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// 7b.5: the CONTAINER-LABELS chrome — the "Frame 1" / "Component" name text
-/// above each frame/section/component-set box. Builds a `ChromeState` with FIVE
-/// labels (no selection/handles/hover — labels only) and paints via the
-/// production `paint_chrome` at dpr 2: a gray idle label, a blue selected label,
-/// a purple component label, an already-ellipsized one, and a rotated one (its
-/// box rotation tilts the anchor). The TS side owns eligibility / anchor /
-/// ellipsis / collision / LOD (covered by TS unit tests) and emits the FINAL
-/// surviving labels — so this golden just proves the engine draws multiple
-/// labels with the correct colors + anchors. Each label carries the node's WORLD
-/// box; Rust anchors the text just above the box's projected top-left.
+/// on the edge each frame/section/component-set placed it against. Builds a
+/// `ChromeState` with FIVE labels (no selection/handles/hover — labels only) and
+/// paints via the production `paint_chrome` at dpr 2: a gray idle label, a blue
+/// selected label, a purple component label, an already-ellipsized one, and one
+/// on a SLANTED edge. The TS side owns eligibility / placement / ellipsis /
+/// collision / LOD (covered by TS unit tests) and emits the FINAL surviving
+/// labels — so this golden just proves the engine draws multiple labels with the
+/// correct colors, and that each one FOLLOWS THE EDGE IT WAS GIVEN: the fifth
+/// carries a tangent and normal off the axes, and its text is drawn tilted along
+/// them rather than upright beside them.
 /// GPU-agnostic (takes any Skia canvas, like the other chrome goldens).
 pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
-    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeState};
+    use crate::scene::chrome_state::ChromeState;
     use crate::text::fonts::FontStore;
 
     canvas.clear(skia_safe::Color::WHITE);
     let fonts = FontStore::with_bundled();
 
-    // scale 1, dpr 2, no pan — world boxes ×2 to device.
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
     let viewport = Viewport {
         tx: 0.0,
         ty: 0.0,
@@ -1793,42 +1847,31 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         surface_h: 256.0,
     };
 
-    // A label builder: a box + the resolved color + text. The text anchors above
-    // the box top-left (Rust lifts by the gap + ascent), so we stagger the boxes
-    // vertically so the five labels don't overlap in the 256² frame.
-    let label = |x: f32, y: f32, w: f32, rotation: f32, color: u32, selected: bool, text: &str| {
-        ChromeLabel {
-            bbox: ChromeBox {
-                x,
-                y,
-                w,
-                h: 24.0,
-                rotation,
-                skew: 0.0,
-            },
-            font_size: 11.0,
-            color,
-            selected,
-            hovered: false,
-            size_badge: false,
-            text: text.to_string(),
-        }
-    };
+    // A slanted edge, ~24° off horizontal. Its normal is the tangent turned a
+    // quarter-turn to point away from the box below it.
+    let (sin, cos) = 0.42f32.sin_cos();
 
     let chrome = ChromeState {
         labels: vec![
-            // Gray idle (light-theme default `0x555555` → RGBA `0x555555FF`). Box
-            // tops are staggered ~24 world units apart; at dpr 2 (×2 device) all
-            // five anchors land inside the 256² frame.
-            label(16.0, 18.0, 100.0, 0.0, 0x555555FF, false, "Frame 1"),
+            // Gray idle (light-theme default `0x555555` → RGBA `0x555555FF`).
+            // Anchors are staggered ~24 world units apart; at dpr 2 (×2 device)
+            // all five land inside the 256² frame.
+            top_edge_label(16.0, 18.0, 0x555555FF, "Frame 1"),
             // Blue selected (selection accent).
-            label(16.0, 42.0, 100.0, 0.0, 0x0D99FFFF, true, "Selected"),
+            top_edge_label(16.0, 42.0, 0x0D99FFFF, "Selected"),
             // Purple component (the component accent `0x9747FF`).
-            label(16.0, 66.0, 100.0, 0.0, 0x9747FFFF, false, "Component"),
+            top_edge_label(16.0, 66.0, 0x9747FFFF, "Component"),
             // Already-ellipsized (TS owns the truncation; this is the final text).
-            label(16.0, 90.0, 80.0, 0.0, 0x555555FF, false, "Long fra…"),
-            // Rotated box → the label anchor tilts with the box top-left.
-            label(56.0, 116.0, 90.0, 0.42, 0x555555FF, false, "Rotated"),
+            top_edge_label(16.0, 90.0, 0x555555FF, "Long fra…"),
+            // A slanted edge → the text is drawn along it, sitting off it on the
+            // side its normal points.
+            edge_label(
+                (56.0, 116.0),
+                (cos, sin),
+                (sin, -cos),
+                0x555555FF,
+                "Rotated",
+            ),
         ],
         selection_color: 0x0D99FFFF, // chrome blue
         component_selection_color: 0x9747FFFF,   // component purple
@@ -1848,7 +1891,7 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
-    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeState};
+    use crate::scene::chrome_state::ChromeState;
     use crate::text::fonts::FontStore;
 
     canvas.clear(skia_safe::Color::WHITE);
@@ -1865,39 +1908,11 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     };
 
     let chrome = ChromeState {
+        // The same two labels `draw_chrome_labels` opens with, so the only
+        // difference between the goldens is the gate.
         labels: vec![
-            ChromeLabel {
-                bbox: ChromeBox {
-                    x: 16.0,
-                    y: 18.0,
-                    w: 100.0,
-                    h: 24.0,
-                    rotation: 0.0,
-                    skew: 0.0,
-                },
-                font_size: 11.0,
-                color: 0x555555FF,
-                selected: false,
-                hovered: false,
-                size_badge: false,
-                text: "Frame 1".to_string(),
-            },
-            ChromeLabel {
-                bbox: ChromeBox {
-                    x: 16.0,
-                    y: 42.0,
-                    w: 100.0,
-                    h: 24.0,
-                    rotation: 0.0,
-                    skew: 0.0,
-                },
-                font_size: 11.0,
-                color: 0x0D99FFFF,
-                selected: true,
-                hovered: false,
-                size_badge: false,
-                text: "Selected".to_string(),
-            },
+            top_edge_label(16.0, 18.0, 0x555555FF, "Frame 1"),
+            top_edge_label(16.0, 42.0, 0x0D99FFFF, "Selected"),
         ],
         selection_color: 0x0D99FFFF,
         component_selection_color: 0x9747FFFF,
@@ -1907,6 +1922,114 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     // show_labels = false → the LOD gate skips the whole label pass.
     paint_chrome(canvas, &chrome, &viewport, &fonts, false);
+}
+
+/// A turned selection box with its NAME on one edge and its SIZE BADGE on the
+/// opposite one, both placed by the producer and both reading upright.
+///
+/// `rotation_deg` turns a box centred in the 256² frame; the name is anchored at
+/// its rotated top-LEFT corner and the badge is centred on its bottom edge, so
+/// the two sit on opposite edges the way a real selected frame shows them.
+///
+/// The whole point is what this side does NOT do. Both labels are handed the
+/// SAME reading tangent — the top edge's own direction — even though the bottom
+/// edge runs the other way, because a tangent pointing 210° would draw the badge
+/// upside down and the producer has already turned it round. The two normals
+/// then differ in sign, and that alone is what sends the name off one edge and
+/// the badge off the other. Nothing here picks a corner, a side or an angle.
+fn draw_chrome_turned_box_labels(canvas: &skia_safe::Canvas, rotation_deg: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeBox, ChromeSelection, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // A box centred at (64, 64) so it stays inside the frame at any angle.
+    let (half_w, half_h) = (35.0f32, 22.0f32);
+    let (center_x, center_y) = (64.0f32, 64.0f32);
+    let rotation = rotation_deg.to_radians();
+    let (sin, cos) = rotation.sin_cos();
+    // The box's own axes carried into world space.
+    let axis_x = (cos, sin);
+    let axis_y = (-sin, cos);
+    let point = |lx: f32, ly: f32| {
+        (
+            center_x + axis_x.0 * lx + axis_y.0 * ly,
+            center_y + axis_x.1 * lx + axis_y.1 * ly,
+        )
+    };
+
+    let selection = ChromeSelection {
+        bbox: ChromeBox {
+            x: center_x - half_w,
+            y: center_y - half_h,
+            w: half_w * 2.0,
+            h: half_h * 2.0,
+            rotation,
+            skew: 0.0,
+        },
+        uses_component_accent: false,
+        is_primary: true,
+        show_handles: true,
+        is_drop_target: false,
+        handle_mask: 0xFF,
+    };
+
+    // The name: anchored at the rotated top-left corner, running along the top
+    // edge, with the outward normal pointing up out of the box.
+    let name = edge_label(
+        point(-half_w, -half_h),
+        axis_x,
+        (-axis_y.0, -axis_y.1),
+        0x0D99FFFF,
+        "Frame 1",
+    );
+
+    // The badge: centred on the bottom edge, SAME reading tangent, opposite
+    // normal.
+    let badge = size_badge_label(point(0.0, half_h), axis_x, axis_y, "70 × 44");
+
+    let chrome = ChromeState {
+        selection: vec![selection],
+        labels: vec![name, badge],
+        selection_color: 0x0D99FFFF, // chrome blue
+        component_selection_color: 0x9747FFFF,
+        theme: 0, // light
+        ..ChromeState::default()
+    };
+
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
+}
+
+/// CRY-84: the size badge on a NON-RIGHT-ANGLE turn. A 30°-rotated selection
+/// with its name on the top edge and its "70 × 44" pill centred under the
+/// bottom one. EXPECT: a tilted blue box with white handles, blue tilted name
+/// text hanging off the top edge, and a filled blue pill with white text hanging
+/// off the bottom one — both slanted by the same 30° and both readable, neither
+/// boxed by an upright rectangle beside its edge.
+pub fn draw_chrome_size_badge_rotated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    draw_chrome_turned_box_labels(canvas, 30.0);
+}
+
+/// CRY-84: the same pair at the QUADRANT BOUNDARY. At 45° the box's two axes sit
+/// symmetric about the diagonal — the angle at which a producer that resolves
+/// "which edge" by quadrant is one degree from changing its mind — so the name
+/// and the badge land on opposite diagonal edges. EXPECT the same two labels,
+/// tilted 45°, still reading the same way up as each other.
+pub fn draw_chrome_size_badge_diagonal(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    draw_chrome_turned_box_labels(canvas, 45.0);
 }
 
 /// 7c.2: the LIVE-MEASUREMENT chrome — red dimension lines from a
@@ -1920,7 +2043,7 @@ pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
-    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::scene::chrome_state::{ChromeBox, ChromeMeasureLine, ChromeState};
     use crate::text::fonts::FontStore;
 
     canvas.clear(skia_safe::Color::WHITE);
@@ -1940,16 +2063,9 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // 50×40 → left=44 right=94 top=50 bottom=90.
     let dragged = ChromeBox { x: 44.0, y: 50.0, w: 50.0, h: 40.0, rotation: 0.0, skew: 0.0 };
 
-    // A red distance number anchored at a segment midpoint.
-    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
-        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0, skew: 0.0 },
-        font_size: 11.0,
-        color: 0xFF0000FF, // measure red, straight alpha
-        selected: false,
-        hovered: false,
-        size_badge: false,
-        text: text.to_string(),
-    };
+    // The distance NUMBER: the segment's midpoint IS its anchor, so the number
+    // sits just above its own line. Measure red, straight alpha.
+    let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF0000FF, text);
 
     let chrome = ChromeState {
         selection: vec![crate::scene::chrome_state::ChromeSelection {
@@ -2014,7 +2130,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
-    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::scene::chrome_state::{ChromeBox, ChromeMeasureLine, ChromeState};
     use crate::text::fonts::FontStore;
 
     canvas.clear(skia_safe::Color::WHITE);
@@ -2034,15 +2150,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // Left neighbor right edge = 40 → left gap 30. Right neighbor left edge = 140 →
     // right gap 30. Gaps equal → both matched. Equal-spacing numbers are MAGENTA
     // (0xRRGGBBAA = 0xFF00FFFF) so the markers read as one set vs plain red measures.
-    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
-        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0, skew: 0.0 },
-        font_size: 11.0,
-        color: 0xFF00FFFF,
-        selected: false,
-        hovered: false,
-        size_badge: false,
-        text: text.to_string(),
-    };
+    let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF00FFFF, text);
 
     let chrome = ChromeState {
         selection: vec![crate::scene::chrome_state::ChromeSelection {
@@ -2095,7 +2203,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::chrome::paint_chrome;
     use crate::render::Viewport;
-    use crate::scene::chrome_state::{ChromeBox, ChromeLabel, ChromeMeasureLine, ChromeState};
+    use crate::scene::chrome_state::{ChromeBox, ChromeMeasureLine, ChromeState};
     use crate::text::fonts::FontStore;
 
     canvas.clear(skia_safe::Color::WHITE);
@@ -2117,15 +2225,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // H gap = 100 - 60 = 40 at selected center-y = 40. V gap = 110 - 60 = 50 at
     // selected center-x = 40.
 
-    let number = |mx: f32, my: f32, text: &str| ChromeLabel {
-        bbox: ChromeBox { x: mx, y: my, w: 0.0, h: 0.0, rotation: 0.0, skew: 0.0 },
-        font_size: 11.0,
-        color: 0xFF0000FF,
-        selected: false,
-        hovered: false,
-        size_badge: false,
-        text: text.to_string(),
-    };
+    let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF0000FF, text);
 
     let outline = |bbox: ChromeBox, primary: bool| crate::scene::chrome_state::ChromeSelection {
         bbox,

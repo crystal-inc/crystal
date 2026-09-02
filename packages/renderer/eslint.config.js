@@ -21,6 +21,14 @@ import { canonicalTransformGuard } from '@repo/eslint-config/transform-guard';
  * which snaps a bezier handle to an octant. Those are angles of an input, not of
  * a node's basis.
  *
+ * `rendering/helpers/boxLabelPlacement.ts` is absent for the same reason and is
+ * worth naming, because it is the one unlisted file that sits squarely among the
+ * listed ones. It READS an angle out of corners `getRotatedCornersWorld` has
+ * already produced — a label's text angle, reported so a caller does not have to
+ * take an `atan2` of the tangent itself — and never builds a basis from one. It
+ * cannot be listed either way: `Math.atan2` is on the banned list, so adding the
+ * file would ban the thing it exists to do.
+ *
  * ADD to this list as a file becomes trig-free. It may grow; it must never
  * shrink — a file leaving it means the migration regressed.
  */

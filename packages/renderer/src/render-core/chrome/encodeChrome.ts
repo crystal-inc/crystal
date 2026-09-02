@@ -11,7 +11,8 @@ import {
   CHROME_HOVER_VERTEX_FLAGS,
   CHROME_HOVER_VERTEX_OFFSETS,
   CHROME_HOVER_VERTEX_RECORD_SIZE,
-  CHROME_LABEL_FLAGS,
+  CHROME_LABEL_ALIGNS,
+  CHROME_LABEL_KINDS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_LAYOUT_GRID_OFFSETS,
@@ -37,6 +38,10 @@ import {
   CHROME_THEMES,
 } from '../generated/deltaLayoutV2';
 import { assertU16Count } from '../delta/encodeSections';
+import type {
+  BoxLabelPlacement,
+  EdgeAlign,
+} from '../../rendering/helpers/boxLabelPlacement';
 
 /**
  * Pure encoder for the chrome channel — the SEPARATE per-frame wire that pushes
@@ -175,27 +180,92 @@ export interface FlatChromeRect {
 /** A marquee selection rectangle (axis-aligned, no rotation field on the wire). */
 export type FlatChromeMarquee = FlatChromeRect;
 
-/** A container label above a node's box; `text` lands in the trailing blob. */
+/** Which presentation a label takes. Placement is shared; only paint differs. */
+export type ChromeLabelKind = 'text' | 'sizeBadge';
+
+/**
+ * A label attached to something on the canvas — a container's name, a
+ * selection's size badge, a measurement number. `text` lands in the trailing
+ * blob.
+ *
+ * The record is a RESOLVED PLACEMENT rather than a box. TypeScript owns which
+ * visual edge the label hangs off, which way it reads and where along that edge
+ * it sits (`@repo/renderer`'s `boxLabelPlacement`); what crosses the wire is the
+ * answer — a world anchor ON that edge, the readable unit tangent, the outward
+ * unit normal, and the clearance in CSS px. Render-core projects the anchor with
+ * the live viewport, keeps the directions (the projection is a positive uniform
+ * scale, so it maps a direction to itself), applies the gap in screen pixels and
+ * paints. It never chooses an edge of its own, which is what stops the painted
+ * pixels drifting from the collision bounds and the click target.
+ *
+ * A box would not have been enough: it carries no shear, so a sheared frame's
+ * corners could not be reproduced, and it leaves the corner choice to be made a
+ * second time at the other end.
+ */
 export interface FlatChromeLabel {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  rotation: number;
+  /** World anchor on the source edge — the gap is NOT applied yet. */
+  anchorX: number;
+  anchorY: number;
+  /** Readable unit tangent in world space; the text runs along it. */
+  tangentX: number;
+  tangentY: number;
+  /** Outward unit normal in world space; the label sits this way off the edge. */
+  normalX: number;
+  normalY: number;
+  /** Outside clearance in CSS px. Canvas zoom never scales it. */
+  gapPx: number;
+  /** Font size in CSS px. */
   fontSize: number;
-  /** 0xRRGGBBAA straight. */
-  color: number;
-  selected: boolean;
-  hovered: boolean;
   /**
-   * Marks the selection SIZE BADGE ("W × H") rather than a container name /
-   * measurement label. Render-side the badge is right-aligned to the box's
-   * top-RIGHT corner while every other label is left-aligned at the top-LEFT —
-   * that's what keeps a selected container's name and its size badge from
-   * painting over each other. Absent = an ordinary left-anchored label.
+   * 0xRRGGBBAA straight. For `text` this is the glyph color; for `sizeBadge` it
+   * is the background, whose text is white by presentation.
    */
-  sizeBadge?: boolean;
+  color: number;
+  /** Where the label sits along the readable tangent. */
+  align: EdgeAlign;
+  /** Presentation only — plain text, or the selection size badge. */
+  kind: ChromeLabelKind;
   text: string;
+}
+
+/** The placement half of a label record — everything `boxLabelPlacement` decides. */
+export type FlatChromeLabelPlacement = Pick<
+  FlatChromeLabel,
+  | 'anchorX'
+  | 'anchorY'
+  | 'tangentX'
+  | 'tangentY'
+  | 'normalX'
+  | 'normalY'
+  | 'gapPx'
+  | 'align'
+>;
+
+/**
+ * Spell a resolved placement onto the record's flat fields.
+ *
+ * Both producers that hang a label off a box — the container name and the size
+ * badge — carry the placement across UNCHANGED, so the flattening is written
+ * once here rather than as two identical lists of eight fields that would then
+ * have to be kept in step. It takes the WORLD placement deliberately: a screen
+ * one is not assignable, and the wire carries world.
+ *
+ * A label that hangs off nothing (a measurement number) states its own
+ * placement directly and does not come through here.
+ */
+export function labelPlacementFields(
+  placement: BoxLabelPlacement,
+): FlatChromeLabelPlacement {
+  return {
+    anchorX: placement.anchor.x,
+    anchorY: placement.anchor.y,
+    tangentX: placement.tangent.x,
+    tangentY: placement.tangent.y,
+    normalX: placement.normal.x,
+    normalY: placement.normal.y,
+    gapPx: placement.gapPx,
+    align: placement.align,
+  };
 }
 
 /** A remote collaborator's cursor; `name` lands in the trailing blob. */
@@ -577,28 +647,39 @@ export function encodeChrome(
 
   for (const label of state.labels) {
     const bytes = utf8Encoder.encode(label.text);
-    view.setFloat32(off + CHROME_LABEL_OFFSETS.x, label.x, true);
-    view.setFloat32(off + CHROME_LABEL_OFFSETS.y, label.y, true);
-    view.setFloat32(off + CHROME_LABEL_OFFSETS.w, label.w, true);
-    view.setFloat32(off + CHROME_LABEL_OFFSETS.h, label.h, true);
-    view.setFloat32(off + CHROME_LABEL_OFFSETS.rotation, label.rotation, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.anchorX, label.anchorX, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.anchorY, label.anchorY, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.tangentX, label.tangentX, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.tangentY, label.tangentY, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.normalX, label.normalX, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.normalY, label.normalY, true);
+    view.setFloat32(off + CHROME_LABEL_OFFSETS.gapPx, label.gapPx, true);
     view.setFloat32(
       off + CHROME_LABEL_OFFSETS.fontSizePx,
       label.fontSize,
       true,
     );
     view.setUint32(off + CHROME_LABEL_OFFSETS.color, label.color >>> 0, true);
-    let recFlags = 0;
-    if (label.selected) recFlags |= CHROME_LABEL_FLAGS.SELECTED;
-    if (label.hovered) recFlags |= CHROME_LABEL_FLAGS.HOVERED;
-    if (label.sizeBadge) recFlags |= CHROME_LABEL_FLAGS.SIZE_BADGE;
-    view.setUint8(off + CHROME_LABEL_OFFSETS.flags, recFlags);
-    // _pad u8 @29 stays zero.
+    // _pad0 u8 @36 stays zero. It was a flags byte carrying `selected` and
+    // `hovered`, which render-core decoded and never read: the only thing they
+    // would have decided — a hovered name's dimmed alpha — is already resolved
+    // into `color` by the producer, so the wire was carrying both an answer and
+    // the inputs to it.
+    view.setUint8(
+      off + CHROME_LABEL_OFFSETS.align,
+      CHROME_LABEL_ALIGNS[label.align],
+    );
+    view.setUint8(
+      off + CHROME_LABEL_OFFSETS.kind,
+      CHROME_LABEL_KINDS[label.kind],
+    );
+    // _pad u8 @39 stays zero.
     view.setUint16(
       off + CHROME_LABEL_OFFSETS.textByteLen,
       assertU16Count(bytes.length, 'chrome label text byte'),
       true,
     );
+    // _pad2 u16 @42 stays zero.
     off += CHROME_LABEL_RECORD_SIZE;
     for (let i = 0; i < bytes.length; i++)
       view.setUint8(blobOff + i, bytes[i] as number);

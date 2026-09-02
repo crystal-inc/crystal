@@ -2,7 +2,10 @@
 
 ## Our Stack
 
-**`fast-check` + `vitest`** using raw `fc.assert(fc.property(...))`. Both are already installed (see root `package.json` devDependencies).
+**`fast-check` + `vitest`**. Both are already installed (see the root
+`pnpm-workspace.yaml` catalog). Two shapes are in use; `it.prop` is the default
+for new invariant suites (see below), and raw `fc.assert(fc.property(...))` is
+what you reach for when you need explicit control:
 
 ```ts
 import fc from 'fast-check';
@@ -18,19 +21,33 @@ it('property name', () => {
 });
 ```
 
-That's the shape of every property test in the repo — see `packages/engine/__tests__/scene/scene-graph.invariants.test.ts`, `packages/renderer/__tests__/rendering/node-sync.invariants.test.ts`, `apps/web/__tests__/editor/core/stores/selection.invariants.test.ts`.
+See `packages/engine/__tests__/scene/invariants/scene-graph.invariants.test.ts`
+for that shape.
 
-## When to reach for `@fast-check/vitest`
+## `@fast-check/vitest` — the default for new suites
 
-We have `@fast-check/vitest@^0.3.0` available — it adds `it.prop([...])` /
-`test.prop` sugar over plain `fc.assert(fc.property(...))`. The 0.3.x line
-declares vitest peer dependency `^1 || ^2 || ^3 || ^4`, so it works with our
-vitest 3.x. The 0.4.0 release tightened the peer to `^4.1.0` only, which
-would break us — but we're pinned to 0.3.0.
+`@fast-check/vitest@^0.3.0` adds `it.prop([...])` / `test.prop` sugar over
+`fc.assert(fc.property(...))`, and integrates with vitest's reporter so a
+failing property names itself and prints its seed.
 
-Both styles are accepted; existing tests use plain `fc.assert` for stability
-and explicit shrink/seed control. New tests are free to use `it.prop` when
-the sugar simplifies the call site.
+```ts
+import { fc, it } from '@fast-check/vitest';
+
+it.prop([fc.integer(), fc.integer()])('addition commutes', (a, b) => {
+  expect(add(a, b)).toBe(add(b, a));
+});
+```
+
+It WORKS here, and this is worth stating plainly because an older note in this
+repo claimed the opposite: the 0.3.x line declares its vitest peer as
+`^1 || ^2 || ^3 || ^4`, so it runs on our vitest 3.x. (0.4.0 tightened that peer
+to `^4.1.0`, which would break us — hence the 0.3.0 pin in the workspace
+catalog.) Several suites under `packages/renderer/__tests__/**/invariants/`
+already import it.
+
+Prefer it for new invariants — `.oneagent/rules/testing-conventions.md` asks for
+it. Keep raw `fc.assert` where you need explicit shrink configuration, seed
+handling, or a stateful `fc.commands` run.
 
 ## When to Use `fc.commands` (Stateful / Model-Based)
 
