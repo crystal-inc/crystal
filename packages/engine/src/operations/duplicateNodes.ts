@@ -41,12 +41,16 @@ import {
  *  - `stale-source`     — the document moved under a forest prepared earlier:
  *                         a source disappeared or was reparented, or a
  *                         placement's destination no longer resolves.
+ *  - `already-materialized` — this forest has already been written. It names no
+ *                         source, because nothing about the DOCUMENT is wrong:
+ *                         the caller asked one forest to become two.
  */
 export type DuplicateForestFailure =
   | { readonly kind: 'missing-source'; readonly sourceId: string }
   | { readonly kind: 'invalid-root-set'; readonly sourceIds: readonly string[] }
   | { readonly kind: 'singular-placement'; readonly sourceId: string }
-  | { readonly kind: 'stale-source'; readonly sourceId: string };
+  | { readonly kind: 'stale-source'; readonly sourceId: string }
+  | { readonly kind: 'already-materialized' };
 
 /** One source root and the root the duplicate of it will have. */
 export interface DuplicateForestRoot {
@@ -111,9 +115,6 @@ export type PrepareDuplicateForestResult =
 export type DuplicateForestApplyResult =
   | { readonly ok: true; readonly rootIds: readonly string[] }
   | { readonly ok: false; readonly error: DuplicateForestFailure };
-
-/** The brief-named alias for {@link PreparedDuplicateForest.materialize}'s result. */
-export type DuplicateForestMaterializeResult = DuplicateForestApplyResult;
 
 export interface DuplicateForestProjectionOptions {
   /**
@@ -257,6 +258,21 @@ export class PreparedDuplicateForest {
   private readonly fingerprints: readonly RootFingerprint[];
   private readonly resultRootIds: ReadonlySet<string>;
   private readonly resultNodeIds: readonly string[];
+  /**
+   * Whether {@link materialize} has already written this forest.
+   *
+   * A forest holds ONE set of node ids, so writing it twice asks the graph for
+   * two nodes with the same id — which `SceneGraph.addNode` refuses by THROWING
+   * in development, out of a method whose signature promises a `Result`. The
+   * flag turns that into the answer the signature already advertises, and it
+   * cannot be recovered from the graph: the copies a caller deleted afterwards
+   * are gone, so their absence says nothing about whether they were written.
+   *
+   * Only a SUCCESSFUL write consumes the forest. A refused preflight left the
+   * document untouched, so the caller is free to fix its placement and ask
+   * again — which is the whole point of preflighting before writing.
+   */
+  private materialized = false;
 
   private constructor(
     sourceGraph: SceneGraphLike,
@@ -410,11 +426,20 @@ export class PreparedDuplicateForest {
    *
    * Does NOT open an atomic transaction — the caller groups this with whatever
    * else its action does into a single undo entry.
+   *
+   * ONE-SHOT: a second successful call would write this forest's ids a second
+   * time, so it is refused with `already-materialized` rather than reaching
+   * `SceneGraph.addNode`'s duplicate-id throw — which would leave a method
+   * typed to return a `Result` throwing instead. {@link project} carries no
+   * such limit; a preview may be redrawn as often as it likes.
    */
   materialize(
     graph: SceneGraphLike,
     placement: DuplicateForestPlacement,
-  ): DuplicateForestMaterializeResult {
+  ): DuplicateForestApplyResult {
+    if (this.materialized) {
+      return { ok: false, error: { kind: 'already-materialized' } };
+    }
     const error = this.preflight(
       placement,
       (id) => graph.getNode(id)?.parentId,
@@ -427,6 +452,7 @@ export class PreparedDuplicateForest {
         graph.addNode(node, node.parentId, placement.get(node.id)?.index);
       }
     });
+    this.materialized = true;
     return { ok: true, rootIds: this.resultIds() };
   }
 
