@@ -122,7 +122,12 @@ src/
 │   ├── unwrapContainer.ts     — unwrapContainer (promote children, remove node)
 │   ├── absorbOverlappingNodes.ts — absorbOverlappingNodes, maybeAbsorbAfterPlace
 │   ├── convertNodeType.ts     — convertNodeType, canConvertNodeType (in-place type flip)
-│   ├── duplicateNodes.ts      — duplicateNodes (variant → instance, else deep clone)
+│   ├── duplicateNodes.ts      — prepareDuplicateForest → PreparedDuplicateForest
+│   │                            (roots / nodeIds / project / materialize): one
+│   │                            all-or-nothing forest of copies, prepared once and
+│   │                            then previewed or written (variant → instance,
+│   │                            else deep clone). Also the DEPRECATED per-id
+│   │                            `duplicateNodes` wrapper — one private-repo consumer
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
@@ -1121,6 +1126,7 @@ import {
   maybeAbsorbAfterPlace,
   convertNodeType,
   canConvertNodeType,
+  prepareDuplicateForest,
 } from '@repo/engine/operations';
 
 // Reparent a node while keeping its visual world position.
@@ -1162,7 +1168,43 @@ maybeAbsorbAfterPlace(graph, nodeId)
 // runs the same predicate without mutating, so UI can hide the action.
 convertNodeType(graph, id, newType)         // → boolean
 canConvertNodeType(graph, id, newType)      // → boolean
+
+// Snapshot a copy of every requested source WITHOUT touching the graph, then
+// decide later what to do with it. Sources normalize to their ancestor-minimal
+// roots (asking for a frame and something inside it asks for ONE copy); a
+// variant sitting directly in its ComponentSet becomes an INSTANCE of that set,
+// and everything else a deep clone whose references to the copied forest follow
+// the copies while references outside it stay put.
+prepareDuplicateForest(graph, sourceIds)
+  // → { ok: true, prepared: PreparedDuplicateForest } | { ok: false, error }
 ```
+
+**ALL-OR-NOTHING, at every step.** One failing root fails the whole request and
+prepares nothing; both terminal acts preflight every source fingerprint and every
+placement before writing their first node, so a forest never lands half-applied.
+A `DuplicateForestFailure` is one of `missing-source`, `invalid-root-set`,
+`singular-placement`, `stale-source` or `already-materialized`.
+
+```ts
+prepared.roots; // readonly { sourceId, resultId }[] — normalized source order
+prepared.nodeIds; // every id a terminal writes, in insertion order (ids only)
+prepared.project(overlay, placement, options?); // draw it as LocalScene ghosts
+prepared.materialize(graph, placement); // write it, as one batch
+```
+
+Preparation happens ONCE and the forest is immutable, which is what makes a
+gesture's copies stable: the ids the user sees selected are the ids the terminal
+writes. `project` may run as often as a preview needs; `materialize` is one-shot
+and answers `already-materialized` on a second call. A `DuplicateRootPlacement`
+overrides where one result root lands (`parentId` / `index` / `transform`) —
+keyed by RESULT id, since a gesture places the copy, not the source — and the
+caller owes it a `canAcceptChildInGraph` check, exactly as every other insertion
+path does. Omitting a placement is always safe: the copy then lands under the
+source's own parent.
+
+`duplicateNodes(graph, nodeIds)` is a DEPRECATED per-id wrapper over the two
+calls above, kept only for one consumer in the private `crystal-ai` repository.
+New code uses the forest.
 
 ## Layout (`@repo/engine/layout`)
 
