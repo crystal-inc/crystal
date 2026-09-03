@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 8;
+pub const DELTA_V2_VERSION: u16 = 9;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -238,13 +238,10 @@ pub const CHROME_THEME_DARK: u8 = 1;
 pub const SNAP_AXIS_X: u8 = 0;
 pub const SNAP_AXIS_Y: u8 = 1;
 
-// Where a chrome label sits along its edge, and which presentation it takes.
+// Where a chrome label sits along its edge.
 pub const CHROME_LABEL_ALIGN_START: u8 = 0;
 pub const CHROME_LABEL_ALIGN_CENTER: u8 = 1;
 pub const CHROME_LABEL_ALIGN_END: u8 = 2;
-
-pub const CHROME_LABEL_KIND_TEXT: u8 = 0;
-pub const CHROME_LABEL_KIND_SIZE_BADGE: u8 = 1;
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
@@ -328,7 +325,7 @@ pub const CHROME_LABEL_OFFSET_FONTSIZEPX: usize = 28;
 pub const CHROME_LABEL_OFFSET_COLOR: usize = 32;
 pub const CHROME_LABEL_OFFSET__PAD0: usize = 36;
 pub const CHROME_LABEL_OFFSET_ALIGN: usize = 37;
-pub const CHROME_LABEL_OFFSET_KIND: usize = 38;
+pub const CHROME_LABEL_OFFSET__PAD1: usize = 38;
 pub const CHROME_LABEL_OFFSET__PAD: usize = 39;
 pub const CHROME_LABEL_OFFSET_TEXTBYTELEN: usize = 40;
 pub const CHROME_LABEL_OFFSET__PAD2: usize = 42;
@@ -456,7 +453,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 8);
+        assert_eq!(DELTA_V2_VERSION, 9);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         // The CORE record size is the TS↔Rust layout contract: the TS writer
@@ -581,13 +578,10 @@ mod tests {
         assert_eq!(CHROME_LABEL_OFFSET_GAPPX, 24);
         assert_eq!(CHROME_LABEL_OFFSET_COLOR, 32);
         assert_eq!(CHROME_LABEL_OFFSET_ALIGN, 37);
-        assert_eq!(CHROME_LABEL_OFFSET_KIND, 38);
         assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 40);
         assert_eq!(CHROME_LABEL_ALIGN_START, 0);
         assert_eq!(CHROME_LABEL_ALIGN_CENTER, 1);
         assert_eq!(CHROME_LABEL_ALIGN_END, 2);
-        assert_eq!(CHROME_LABEL_KIND_TEXT, 0);
-        assert_eq!(CHROME_LABEL_KIND_SIZE_BADGE, 1);
         assert_eq!(CHROME_CURSOR_OFFSET_COLOR, 8);
         assert_eq!(CHROME_CURSOR_OFFSET_NAMEBYTELEN, 12);
         assert_eq!(CHROME_THEME_LIGHT, 0);

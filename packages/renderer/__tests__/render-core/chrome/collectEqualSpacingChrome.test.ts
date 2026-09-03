@@ -50,7 +50,6 @@ describe('collectEqualSpacingChrome', () => {
     // Upright and lifted, exactly like a plain red measurement number.
     expect(labels[0]!.tangentX).toBe(1);
     expect(labels[0]!.normalY).toBe(-1);
-    expect(labels[0]!.kind).toBe('text');
   });
 
   it('produces one segment + one label per equal-spacing segment', () => {

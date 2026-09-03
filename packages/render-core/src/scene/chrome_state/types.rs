@@ -86,17 +86,6 @@ pub enum ChromeLabelAlign {
     End,
 }
 
-/// Which presentation a label takes. This is the ONLY thing the kind decides:
-/// both kinds are placed by the same anchor, tangent, normal and gap, and a
-/// size badge differs from a name by a filled pill behind it and white glyphs
-/// on top — never by sitting somewhere else.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ChromeLabelKind {
-    #[default]
-    Text,
-    SizeBadge,
-}
-
 /// A text label hanging off an edge: a container name (frame/section/
 /// component-set), a measurement number, or the selection size badge.
 ///
@@ -133,11 +122,11 @@ pub struct ChromeLabel {
     pub gap_px: f32,
     /// Glyph size in CSS px.
     pub font_size: f32,
-    /// Straight-alpha `0xRRGGBBAA`. For `Text` this is the GLYPH colour; for
-    /// `SizeBadge` it is the BACKGROUND colour and the glyphs are white.
+    /// The GLYPH colour, straight-alpha `0xRRGGBBAA`. Every label is plain
+    /// text — a container's name, a selection's dimensions, a measurement — so
+    /// there is one colour and no presentation to choose between.
     pub color: u32,
     pub align: ChromeLabelAlign,
-    pub kind: ChromeLabelKind,
     pub text: String,
 }
 

@@ -215,7 +215,6 @@ interface SchemaV2 {
   chromeTheme: Record<string, number>;
   snapAxes: Record<string, number>;
   chromeLabelAlign: Record<string, number>;
-  chromeLabelKind: Record<string, number>;
   chromeLayout: {
     chromeHeader: Field[];
     selectionRecord: Field[];
@@ -596,10 +595,6 @@ export const CHROME_LABEL_ALIGNS = {
 ${tsDictEntries(schemaV2.chromeLabelAlign)}
 } as const;
 
-export const CHROME_LABEL_KINDS = {
-${tsDictEntries(schemaV2.chromeLabelKind)}
-} as const;
-
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
@@ -949,10 +944,8 @@ ${rustDictConsts("CHROME_THEME", schemaV2.chromeTheme, "u8")}
 
 ${rustDictConsts("SNAP_AXIS", schemaV2.snapAxes, "u8")}
 
-// Where a chrome label sits along its edge, and which presentation it takes.
+// Where a chrome label sits along its edge.
 ${rustDictConsts("CHROME_LABEL_ALIGN", schemaV2.chromeLabelAlign, "u8")}
-
-${rustDictConsts("CHROME_LABEL_KIND", schemaV2.chromeLabelKind, "u8")}
 
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
@@ -1165,13 +1158,10 @@ mod tests {
         assert_eq!(CHROME_LABEL_OFFSET_GAPPX, 24);
         assert_eq!(CHROME_LABEL_OFFSET_COLOR, 32);
         assert_eq!(CHROME_LABEL_OFFSET_ALIGN, 37);
-        assert_eq!(CHROME_LABEL_OFFSET_KIND, 38);
         assert_eq!(CHROME_LABEL_OFFSET_TEXTBYTELEN, 40);
         assert_eq!(CHROME_LABEL_ALIGN_START, 0);
         assert_eq!(CHROME_LABEL_ALIGN_CENTER, 1);
         assert_eq!(CHROME_LABEL_ALIGN_END, 2);
-        assert_eq!(CHROME_LABEL_KIND_TEXT, 0);
-        assert_eq!(CHROME_LABEL_KIND_SIZE_BADGE, 1);
         assert_eq!(CHROME_CURSOR_OFFSET_COLOR, 8);
         assert_eq!(CHROME_CURSOR_OFFSET_NAMEBYTELEN, 12);
         assert_eq!(CHROME_THEME_LIGHT, 0);

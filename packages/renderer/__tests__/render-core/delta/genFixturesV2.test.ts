@@ -1082,7 +1082,6 @@ function buildChromeState(): FlatChromeState {
         fontSize: 11,
         color: 0xffffffff,
         align: 'start',
-        kind: 'text',
         text: 'Frame 1',
       },
       // The selection size badge: the other presentation kind, centred, with its
@@ -1098,7 +1097,6 @@ function buildChromeState(): FlatChromeState {
         fontSize: 10,
         color: 0x0d99ffff,
         align: 'center',
-        kind: 'sizeBadge',
         text: '120 × 64',
       },
     ],

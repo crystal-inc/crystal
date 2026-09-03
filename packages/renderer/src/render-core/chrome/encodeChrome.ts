@@ -12,7 +12,6 @@ import {
   CHROME_HOVER_VERTEX_OFFSETS,
   CHROME_HOVER_VERTEX_RECORD_SIZE,
   CHROME_LABEL_ALIGNS,
-  CHROME_LABEL_KINDS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_LAYOUT_GRID_OFFSETS,
@@ -180,9 +179,6 @@ export interface FlatChromeRect {
 /** A marquee selection rectangle (axis-aligned, no rotation field on the wire). */
 export type FlatChromeMarquee = FlatChromeRect;
 
-/** Which presentation a label takes. Placement is shared; only paint differs. */
-export type ChromeLabelKind = 'text' | 'sizeBadge';
-
 /**
  * A label attached to something on the canvas — a container's name, a
  * selection's size badge, a measurement number. `text` lands in the trailing
@@ -217,14 +213,13 @@ export interface FlatChromeLabel {
   /** Font size in CSS px. */
   fontSize: number;
   /**
-   * 0xRRGGBBAA straight. For `text` this is the glyph color; for `sizeBadge` it
-   * is the background, whose text is white by presentation.
+   * The glyph colour, 0xRRGGBBAA straight. Every label is plain text — a
+   * container's name, a selection's dimensions, a measurement — so there is one
+   * colour and no presentation to choose between.
    */
   color: number;
   /** Where the label sits along the readable tangent. */
   align: EdgeAlign;
-  /** Presentation only — plain text, or the selection size badge. */
-  kind: ChromeLabelKind;
   text: string;
 }
 
@@ -669,11 +664,9 @@ export function encodeChrome(
       off + CHROME_LABEL_OFFSETS.align,
       CHROME_LABEL_ALIGNS[label.align],
     );
-    view.setUint8(
-      off + CHROME_LABEL_OFFSETS.kind,
-      CHROME_LABEL_KINDS[label.kind],
-    );
-    // _pad u8 @39 stays zero.
+    // _pad1 u8 @38 — where the presentation kind was — and _pad u8 @39 stay
+    // zero. The record kept its size when the kind retired, so the layout is
+    // unchanged and only the meaning of one byte is gone.
     view.setUint16(
       off + CHROME_LABEL_OFFSETS.textByteLen,
       assertU16Count(bytes.length, 'chrome label text byte'),

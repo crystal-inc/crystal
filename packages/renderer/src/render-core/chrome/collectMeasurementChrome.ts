@@ -97,7 +97,6 @@ function measureNumber(
     fontSize: MEASURE_LABEL_FONT_PX,
     color,
     align: 'start',
-    kind: 'text',
     text: String(Math.round(distance)),
   };
 }

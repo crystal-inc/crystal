@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 8;
+export const DELTA_V2_VERSION = 9;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -304,11 +304,6 @@ export const CHROME_LABEL_ALIGNS = {
   end: 2,
 } as const;
 
-export const CHROME_LABEL_KINDS = {
-  text: 0,
-  sizeBadge: 1,
-} as const;
-
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
@@ -402,7 +397,7 @@ export const CHROME_LABEL_OFFSETS = {
   color: 32,
   _pad0: 36,
   align: 37,
-  kind: 38,
+  _pad1: 38,
   _pad: 39,
   textByteLen: 40,
   _pad2: 42,

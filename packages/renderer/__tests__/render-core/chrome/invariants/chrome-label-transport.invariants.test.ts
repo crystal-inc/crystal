@@ -56,7 +56,6 @@ import {
   chromeLabel,
   chromeStateWithLabels,
   labelContentSize,
-  labelKind,
   labelText,
   packedColor,
   resolvedPlacement,
@@ -125,10 +124,7 @@ function f32QuadSlack(
 
 function labelFromPlacement(
   placement: BoxLabelPlacement,
-  presentation: Pick<
-    FlatChromeLabel,
-    'fontSize' | 'color' | 'kind' | 'text'
-  >,
+  presentation: Pick<FlatChromeLabel, 'fontSize' | 'color' | 'text'>,
 ): FlatChromeLabel {
   return {
     anchorX: placement.anchor.x,
@@ -248,10 +244,9 @@ describe('chrome label transport invariants', () => {
         expect(got.gapPx).toBe(f32(sent.gapPx));
         expect(got.fontSize).toBe(f32(sent.fontSize));
 
-        // Presentation: enumerations, flags and a packed color are exact.
+        // Presentation: the alignment and a packed color are exact.
         expect(got.color).toBe(sent.color >>> 0);
         expect(got.align).toBe(sent.align);
-        expect(got.kind).toBe(sent.kind);
 
         // Text is not a float and is never approximated — multi-byte and empty
         // alike, sliced out of the one trailing blob by its own byte length.
@@ -281,18 +276,12 @@ describe('chrome label transport invariants', () => {
     viewportState,
     labelContentSize,
     packedColor,
-    labelKind,
     labelText,
     fc.double({ min: 1, max: 64, noNaN: true, noDefaultInfinity: true }),
   ])(
     'paints the quad TypeScript laid out: the transported placement builds the same screen rectangle',
-    (placement, viewport, content, color, kind, text, fontSize) => {
-      const label = labelFromPlacement(placement, {
-        fontSize,
-        color,
-        kind,
-        text,
-      });
+    (placement, viewport, content, color, text, fontSize) => {
+      const label = labelFromPlacement(placement, { fontSize, color, text });
       const decoded = readChromeLabels(
         serializeChrome(oneLabelState(label)),
       ).labels[0]!;

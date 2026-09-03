@@ -4,15 +4,14 @@
 //! every other chrome element).
 
 use super::consts::{
-    CURSOR_ARROW_PX, HAIRLINE_PX, SIZE_BADGE_CORNER_RADIUS_PX, SIZE_BADGE_PAD_X_PX,
-    SIZE_BADGE_PAD_Y_PX, TEXT_GAP_PX,
+    CURSOR_ARROW_PX, HAIRLINE_PX, TEXT_GAP_PX,
 };
 use super::project::world_to_device;
 use crate::render::Viewport;
 use crate::render::paints::rgba_color;
-use crate::scene::chrome_state::{ChromeLabelAlign, ChromeLabelKind, ChromeState};
+use crate::scene::chrome_state::{ChromeLabelAlign, ChromeState};
 use crate::text::fonts::FontStore;
-use skia_safe::{Canvas, Color, Font, Matrix, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
+use skia_safe::{Canvas, Color, Font, Matrix, Paint, PaintStyle, PathBuilder, TextBlob};
 
 /// Draw the labels hanging off their edges. Caller applies the LOD gate
 /// (`show_labels` + non-empty) before calling — this draws whatever labels it's
@@ -64,21 +63,13 @@ pub(super) fn draw_labels(
         let text_h = metrics.descent - metrics.ascent;
         let (advance, _) = font.measure_str(&label.text, None);
 
-        // The kind decides the PRESENTATION and nothing else: the inset around
-        // the text, the pill filled behind it, and the colour of the glyphs.
-        // Answered exhaustively in one place, so a new kind cannot compile until
-        // it has said what it does about all three.
-        let ((pad_x, pad_y), pill, glyph_color) = match label.kind {
-            ChromeLabelKind::Text => ((0.0, 0.0), None, rgba_color(label.color)),
-            // The record's colour is the badge's BACKGROUND, and it is forced
-            // opaque: a pill the canvas shows through is unreadable at exactly
-            // the moment it matters, over busy artwork.
-            ChromeLabelKind::SizeBadge => (
-                (SIZE_BADGE_PAD_X_PX * dpr, SIZE_BADGE_PAD_Y_PX * dpr),
-                Some(rgba_color(label.color).with_a(0xFF)),
-                Color::WHITE,
-            ),
-        };
+        // Every label is plain glyphs in its own colour, hugging the placement
+        // with no inset. The size badge used to be a second presentation here —
+        // a filled pill with white text — and is now an ordinary accent label
+        // like the container name it faces, which left this with nothing to
+        // decide.
+        let (pad_x, pad_y) = (0.0f32, 0.0f32);
+        let glyph_color = rgba_color(label.color);
         let w = advance + 2.0 * pad_x;
         let h = text_h + 2.0 * pad_y;
 
@@ -93,7 +84,9 @@ pub(super) fn draw_labels(
         let gap_dev = label.gap_px * dpr;
         let near = outward * gap_dev;
         let far = outward * (gap_dev + h);
-        let (y0, y1) = (near.min(far), near.max(far));
+        // Only the FAR side is needed: the baseline is lifted off it by the
+        // descent. The near side mattered while a pill was filled between them.
+        let y1 = near.max(far);
 
         // Paint INSIDE the label's frame: everything below is stated in the
         // label's own coordinates, so a turned label is the upright one drawn
@@ -104,15 +97,6 @@ pub(super) fn draw_labels(
             ux.1, uy.1, ay, //
             0.0, 0.0, 1.0,
         ));
-
-        if let Some(background) = pill {
-            let mut fill = Paint::default();
-            fill.set_anti_alias(true);
-            fill.set_style(PaintStyle::Fill);
-            fill.set_color(background);
-            let radius = SIZE_BADGE_CORNER_RADIUS_PX * dpr;
-            canvas.draw_round_rect(Rect::new(x0, y0, x0 + w, y0 + h), radius, radius, &fill);
-        }
 
         let mut paint = Paint::default();
         paint.set_anti_alias(true);

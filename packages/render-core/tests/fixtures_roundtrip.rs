@@ -21,7 +21,7 @@ use render_core::scene::paint_data::{
 };
 use render_core::scene::{
     apply_delta_v2, decode_chrome, dump_json_v2, ChromeContourVertex, ChromeCornerHandles,
-    ChromeLabelAlign, ChromeLabelKind, ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex,
+    ChromeLabelAlign, ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex,
     ChromePenGuide, ChromeRemoteSelection, ChromeStateBox, Kind, PropValue, ShapesPool, SnapLine,
 };
 
@@ -369,7 +369,6 @@ fn chrome_roundtrip() {
     assert_eq!(name.font_size, 11.0);
     assert_eq!(name.color, 0xFFFFFFFF);
     assert_eq!(name.align, ChromeLabelAlign::Start);
-    assert_eq!(name.kind, ChromeLabelKind::Text);
 
     let badge = &chrome.labels[1];
     assert_eq!(badge.text, "120 × 64");
@@ -380,7 +379,6 @@ fn chrome_roundtrip() {
     assert_eq!(badge.font_size, 10.0);
     assert_eq!(badge.color, 0x0D99FFFF);
     assert_eq!(badge.align, ChromeLabelAlign::Center);
-    assert_eq!(badge.kind, ChromeLabelKind::SizeBadge);
 
     // Cursor name from the trailing blob.
     assert_eq!(chrome.cursors.len(), 1);

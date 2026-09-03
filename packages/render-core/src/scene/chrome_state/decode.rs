@@ -25,10 +25,9 @@ use crate::delta::generated_layout_v2::{
     CHROME_HOVER_VERTEX_OFFSET_INX, CHROME_HOVER_VERTEX_OFFSET_INY,
     CHROME_HOVER_VERTEX_OFFSET_OUTX, CHROME_HOVER_VERTEX_OFFSET_OUTY,
     CHROME_HOVER_VERTEX_RECORD_SIZE, CHROME_LABEL_ALIGN_CENTER, CHROME_LABEL_ALIGN_END,
-    CHROME_LABEL_KIND_SIZE_BADGE,
     CHROME_LABEL_OFFSET_ALIGN, CHROME_LABEL_OFFSET_ANCHORX, CHROME_LABEL_OFFSET_ANCHORY,
     CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FONTSIZEPX,
-    CHROME_LABEL_OFFSET_GAPPX, CHROME_LABEL_OFFSET_KIND, CHROME_LABEL_OFFSET_NORMALX,
+    CHROME_LABEL_OFFSET_GAPPX, CHROME_LABEL_OFFSET_NORMALX,
     CHROME_LABEL_OFFSET_NORMALY, CHROME_LABEL_OFFSET_TANGENTX, CHROME_LABEL_OFFSET_TANGENTY,
     CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_RECORD_SIZE, CHROME_LAYOUT_GRID_OFFSET_COLOR,
     CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W, CHROME_LAYOUT_GRID_OFFSET_X,
@@ -161,14 +160,6 @@ fn label_align(byte: u8) -> ChromeLabelAlign {
         CHROME_LABEL_ALIGN_CENTER => ChromeLabelAlign::Center,
         CHROME_LABEL_ALIGN_END => ChromeLabelAlign::End,
         _ => ChromeLabelAlign::Start,
-    }
-}
-
-/// Likewise for the presentation byte: an unknown kind is drawn as plain text.
-fn label_kind(byte: u8) -> ChromeLabelKind {
-    match byte {
-        CHROME_LABEL_KIND_SIZE_BADGE => ChromeLabelKind::SizeBadge,
-        _ => ChromeLabelKind::Text,
     }
 }
 
@@ -334,7 +325,6 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
             font_size: f32_at(rec, CHROME_LABEL_OFFSET_FONTSIZEPX),
             color: u32_at(rec, CHROME_LABEL_OFFSET_COLOR),
             align: label_align(rec[CHROME_LABEL_OFFSET_ALIGN]),
-            kind: label_kind(rec[CHROME_LABEL_OFFSET_KIND]),
             text: String::new(), // filled from the blob below
         };
         let usable = label_placement_is_usable(&label);
