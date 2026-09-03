@@ -5,9 +5,6 @@ import localFont from 'next/font/local';
 import { landingCopy } from '../content/landing-copy';
 import './globals.css';
 
-const UMAMI_DOMAINS = ['crystal.design'] as const;
-const UMAMI_WEBSITE_ID = '7c9f243d-3603-4929-8733-2999b1dfeed7';
-
 const inter = localFont({
   src: '../../../../packages/client/product/src/assets/fonts/InterVariable.ttf',
   variable: '--font-inter',
@@ -17,6 +14,9 @@ export const metadata: Metadata = {
   title: landingCopy.metadataTitle,
   description: landingCopy.metadataDescription,
 };
+
+const UMAMI_DOMAINS = ['crystal.design'] as const;
+const UMAMI_WEBSITE_ID = '7c9f243d-3603-4929-8733-2999b1dfeed7';
 
 function UmamiAnalytics() {
   return (
