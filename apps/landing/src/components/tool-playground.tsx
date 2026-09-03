@@ -38,8 +38,7 @@ const CORNER_ZONE_PX = 90;
 /** Half-spread of a burst around its outward direction (±35°). */
 const BURST_JITTER_RAD = (35 * Math.PI) / 180;
 
-/** A click without a real drag places a 100×100 rect, like the product tool. */
-const CLICK_SIZE = 100;
+/** Below this a gesture is a CLICK — it selects/deselects, never draws. */
 const DRAG_THRESHOLD = 4;
 const MIN_RECT_SIZE = 2;
 
@@ -75,10 +74,6 @@ const CANVAS_INSET_WITHIN_WINDOW = {
   right: '0%',
   bottom: '0.75%',
 } as const;
-
-/** The same canvas region in FIGURE space — for sibling layers (cursor).
-    Identical to the within-window insets now that window == figure. */
-const CANVAS_INSET = CANVAS_INSET_WITHIN_WINDOW;
 
 /** The cursor glyph shapes (24×24 viewBox): the tool arrow (iconoir
     cursor-pointer, solid), the four-way move glyph, and the double-ended
@@ -258,8 +253,6 @@ type Gesture =
   | {
       kind: 'create';
       pointerId: number;
-      /** A plain CLICK that started with a selection only deselects. */
-      hadSelection: boolean;
       startX: number;
       startY: number;
       lastX: number;
@@ -351,11 +344,10 @@ function makeBurst(
 /**
  * The hero easter egg, scoped to the pictured editor's CANVAS: over it the
  * native cursor hands over to the tool's cursor, and the left button behaves
- * like the product's rect tool — drag (or click, for a centered 100×100)
- * creates a rectangle, and MORE of them: every empty-canvas drag adds
- * another. Drag a body to move that rect, drag a handle to resize the
- * selected one; a plain click on empty canvas first deselects, and creates
- * only when nothing was selected. Crossing the tool's edge sprays particles.
+ * like the product's rect tool — a DRAG draws a rectangle, and MORE of them:
+ * every empty-canvas drag adds another. Drag a body to move that rect, drag
+ * a handle to resize the selected one; a plain click on empty canvas only
+ * deselects, never draws. Crossing the tool's edge sprays particles.
  */
 export function ToolPlayground(): JSX.Element {
   const boundaryRef = useRef<HTMLDivElement>(null);
@@ -449,7 +441,10 @@ export function ToolPlayground(): JSX.Element {
     localPointIn(surfaceRef.current, event);
 
   const moveCursor = (event: ReactPointerEvent) => {
-    const point = localPoint(event);
+    // Measured against the WINDOW, not the canvas: the tool's cursor takes
+    // over for the whole pictured editor, chrome included — over a panel it
+    // is the plain arrow, exactly like inside the product.
+    const point = localPointIn(boundaryRef.current, event);
     const cursor = cursorRef.current;
     if (!point || !cursor) return;
     if (!cursorLive) setCursorLive(true);
@@ -526,14 +521,13 @@ export function ToolPlayground(): JSX.Element {
       event,
       overGradient ? PARTICLE_COLORS_ON_GRADIENT : PARTICLE_COLORS,
     );
+    moveCursor(event);
   };
 
-  /** …and crossing OUT of the window: the same spray, in ink black. */
+  /** …and crossing OUT of the window: the same spray, in ink black — and
+      the tool cursor hands back to the native one. */
   const handleToolLeave = (event: ReactPointerEvent<HTMLDivElement>) => {
     spawnBurst(event, PARTICLE_COLORS_ON_EXIT);
-  };
-
-  const handleCanvasLeave = () => {
     if (cursorRef.current) cursorRef.current.style.opacity = '0';
   };
 
@@ -647,15 +641,11 @@ export function ToolPlayground(): JSX.Element {
       }
     }
 
-    // Empty canvas: like the product's rect tool, a drag DRAWS another rect.
-    // Deselect right away; whether the gesture also creates is decided at
-    // pointerup — a plain click that started with a selection only deselects.
-    const hadSelection = selectedId !== null;
+    // Empty canvas: a DRAG draws another rect; a plain click only deselects.
     setSelectedId(null);
     gestureRef.current = {
       kind: 'create',
       pointerId: event.pointerId,
-      hadSelection,
       startX: point.x,
       startY: point.y,
       lastX: point.x,
@@ -665,7 +655,8 @@ export function ToolPlayground(): JSX.Element {
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    moveCursor(event);
+    // The cursor rides the WINDOW's own pointermove (this event bubbles to
+    // the boundary); only the gesture is the canvas's business.
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== event.pointerId) return;
     const point = localPoint(event);
@@ -720,20 +711,13 @@ export function ToolPlayground(): JSX.Element {
     const bounds = surfaceBounds();
     if (!bounds) return;
 
-    let x = Math.min(gesture.startX, gesture.lastX);
-    let y = Math.min(gesture.startY, gesture.lastY);
-    let w = Math.abs(gesture.lastX - gesture.startX);
-    let h = Math.abs(gesture.lastY - gesture.startY);
-    if (w < DRAG_THRESHOLD && h < DRAG_THRESHOLD) {
-      // A plain click that began with a selection has done its job at
-      // pointerdown: deselect only, no new shape.
-      if (gesture.hadSelection) return;
-      // Click creation: a centered 100×100, clamped into the canvas.
-      w = Math.min(CLICK_SIZE, bounds.width);
-      h = Math.min(CLICK_SIZE, bounds.height);
-      x = clamp(gesture.startX - w / 2, 0, bounds.width - w);
-      y = clamp(gesture.startY - h / 2, 0, bounds.height - h);
-    }
+    const x = Math.min(gesture.startX, gesture.lastX);
+    const y = Math.min(gesture.startY, gesture.lastY);
+    const w = Math.abs(gesture.lastX - gesture.startX);
+    const h = Math.abs(gesture.lastY - gesture.startY);
+    // ONLY a real drag draws — a plain click has done its job at
+    // pointerdown (deselect) and never places a shape.
+    if (w < DRAG_THRESHOLD && h < DRAG_THRESHOLD) return;
     addRect(x, y, w, h, bounds);
   };
 
@@ -775,33 +759,26 @@ export function ToolPlayground(): JSX.Element {
     bottom: WINDOW_INSET.bottom,
   };
 
-  const canvasInsetStyle: CSSProperties = {
-    left: CANVAS_INSET.left,
-    top: CANVAS_INSET.top,
-    right: CANVAS_INSET.right,
-    bottom: CANVAS_INSET.bottom,
-  };
-
   return (
     <>
     {/* The TOOL's boundary — the pictured window. Crossing it sprays the
-        particles; the drawable canvas is a child, so chrome→canvas moves
-        never re-fire enter/leave. */}
+        particles and hands the pointer to the tool's cursor for the WHOLE
+        window (chrome included); the drawable canvas is a child, so
+        chrome→canvas moves never re-fire enter/leave. */}
     <div
       aria-hidden="true"
-      className="absolute z-[3]"
+      className="absolute z-[3] [cursor:none]"
       data-tool-playground=""
       onPointerEnter={handleToolEnter}
       onPointerLeave={handleToolLeave}
+      onPointerMove={moveCursor}
       ref={boundaryRef}
       style={windowInsetStyle}
     >
     <div
-      className="absolute touch-none overflow-hidden [cursor:none] select-none"
+      className="absolute touch-none overflow-hidden select-none"
       data-playground-canvas=""
       onPointerDown={handlePointerDown}
-      onPointerEnter={moveCursor}
-      onPointerLeave={handleCanvasLeave}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       ref={surfaceRef}
@@ -875,11 +852,12 @@ export function ToolPlayground(): JSX.Element {
 
     {/* The tool cursor (iconoir cursor-pointer, solid) — its own topmost
         layer, so it never dips under the floating panels. Coordinates come
-        from the surface's box, which shares this layer's insets. */}
+        from the WINDOW's box, which shares this layer's insets — the cursor
+        covers the whole pictured editor, not just the canvas. */}
     <div
       aria-hidden="true"
       className="pointer-events-none absolute z-[5]"
-      style={canvasInsetStyle}
+      style={windowInsetStyle}
     >
       <div
         className="pointer-events-none absolute top-0 left-0 opacity-0"

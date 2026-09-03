@@ -33,11 +33,11 @@ export function Hero(): JSX.Element {
           className="absolute inset-x-(--panel-inline-inset) top-0 bottom-[26svh] z-[1] flex flex-col items-center justify-center gap-[22px] text-center text-ink"
           data-hero-copy
         >
-          <h1 className="m-0 text-[clamp(38px,4.6vw,72px)] leading-[1.05] font-[640] tracking-[-0.045em] text-balance text-ink motion-safe:animate-[hero-rise_0.6s_cubic-bezier(0.2,0.7,0.2,1)_4.05s_backwards] max-[899px]:text-[clamp(36px,7vw,56px)] max-[640px]:text-[clamp(32px,9.6vw,44px)]">
+          <h1 className="m-0 [font-family:var(--font-satoshi)] text-[clamp(38px,4.6vw,72px)] leading-[1.05] font-normal tracking-[-0.02em] text-balance text-ink motion-safe:animate-[hero-rise_0.6s_cubic-bezier(0.2,0.7,0.2,1)_4.05s_backwards] max-[899px]:text-[clamp(36px,7vw,56px)] max-[640px]:text-[clamp(32px,9.6vw,44px)]">
             {landingCopy.framer.hero.title}
           </h1>
           <WaitlistTrigger
-            className="group m-0 inline-flex cursor-pointer items-center gap-[7px] p-0 text-[clamp(15px,1.15vw,18px)] font-[480] tracking-[-0.012em] text-muted underline decoration-black/20 underline-offset-[5px] transition-colors hover:text-ink hover:decoration-ink motion-safe:animate-[hero-rise_0.6s_cubic-bezier(0.2,0.7,0.2,1)_4.2s_backwards]"
+            className="group m-0 inline-flex cursor-pointer items-center gap-[7px] p-0 [font-family:var(--font-satoshi)] text-[clamp(15px,1.15vw,18px)] font-medium tracking-[-0.012em] text-muted underline decoration-black/20 underline-offset-[5px] transition-colors hover:text-ink hover:decoration-ink motion-safe:animate-[hero-rise_0.6s_cubic-bezier(0.2,0.7,0.2,1)_4.2s_backwards]"
             data-hero-support
             placement="hero"
           >

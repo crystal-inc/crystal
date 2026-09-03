@@ -35,10 +35,11 @@ function toolOf(container: HTMLElement): HTMLElement {
   return mockBox(tool, SURFACE.width, 640);
 }
 
-/** Click-creates the single rect at (400, 300) → a 100×100 at (350, 250). */
+/** Drag-creates the single rect: (350, 250) → (450, 350) = a 100×100. */
 function createRect(surface: HTMLElement) {
-  fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
-  fireEvent.pointerUp(surface, { pointerId: 1, clientX: 400, clientY: 300 });
+  fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 350, clientY: 250 });
+  fireEvent.pointerMove(surface, { pointerId: 1, clientX: 450, clientY: 350 });
+  fireEvent.pointerUp(surface, { pointerId: 1, clientX: 450, clientY: 350 });
 }
 
 afterEach(() => {
@@ -67,16 +68,14 @@ describe('ToolPlayground', () => {
     expect(rect?.textContent).toContain('200 × 150');
   });
 
-  it('places a centered 100×100 rect on a plain click, like the product tool', () => {
+  it('creates nothing on a plain click — only a real drag draws', () => {
     const { container } = render(<ToolPlayground />);
     const surface = canvasOf(container);
 
-    createRect(surface);
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 400, clientY: 300 });
 
-    const rect = container.querySelector<HTMLElement>('[data-playground-rect]');
-    expect(rect?.style.width).toBe('12.5%'); // 100 / 800
-    expect(rect?.style.left).toBe(`${(350 / 800) * 100}%`);
-    expect(rect?.textContent).toContain('100 × 100');
+    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(0);
   });
 
   it('moves the existing rect on a body drag instead of creating another', () => {
@@ -133,6 +132,9 @@ describe('ToolPlayground', () => {
   it('swaps the tool cursor per context: move over the body, directional arrows over handles', () => {
     const { container } = render(<ToolPlayground />);
     const surface = canvasOf(container);
+    // The cursor is measured against the WINDOW (it covers the whole tool,
+    // chrome included), so the boundary needs a real box too.
+    toolOf(container);
     createRect(surface); // rect at (350, 250), 100×100
     const cursor = () =>
       container.querySelector('[data-playground-cursor]')?.getAttribute('data-cursor-kind');
@@ -211,7 +213,7 @@ describe('ToolPlayground', () => {
   // content, so their mirroring is covered by editor-panel-sync.dom.test.ts
   // against the embed file itself.
 
-  it('click-creates again once nothing is selected', () => {
+  it('never click-creates, selected or not — clicks only manage selection', () => {
     const { container } = render(<ToolPlayground />);
     const surface = canvasOf(container);
     createRect(surface);
@@ -219,10 +221,10 @@ describe('ToolPlayground', () => {
     fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
     fireEvent.pointerUp(surface, { pointerId: 1, clientX: 100, clientY: 100 });
     expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
-    // Second empty click: nothing selected → a new centered 100×100.
+    // Second empty click, nothing selected: STILL no new shape.
     fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
     fireEvent.pointerUp(surface, { pointerId: 1, clientX: 100, clientY: 100 });
-    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
   });
 
   it('sprays gradient particles at the entry point and clears them after the burst', () => {

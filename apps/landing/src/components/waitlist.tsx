@@ -141,10 +141,6 @@ function WaitlistDialog({ onClose }: { onClose: () => void }): JSX.Element {
 
         {state.phase === 'success' ? (
           <div className="flex flex-col items-center gap-3 py-4 text-center">
-            <span
-              aria-hidden="true"
-              className="size-10 rounded-full bg-linear-135 from-[#FDA191] to-[#F0C7E0]"
-            />
             <h2 className="text-xl font-semibold tracking-tight" id="waitlist-dialog-title">
               You&apos;re on the list
             </h2>

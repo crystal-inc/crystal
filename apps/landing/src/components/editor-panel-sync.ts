@@ -139,32 +139,18 @@ export function panelHitAt(
   x: number,
   y: number,
 ): { kind: 'layer-row'; rectId: number } | { kind: 'panel' } | null {
-  const inside = (element: Element | null) => {
-    const box = element?.getBoundingClientRect();
-    return (
-      !!box &&
-      box.width > 0 &&
-      x >= box.left &&
-      x <= box.right &&
-      y >= box.top &&
-      y <= box.bottom
-    );
-  };
-
-  const layers = doc
-    .querySelector('[aria-labelledby="sidebar-layers-heading"]');
-  const inspector = doc.getElementById('canvas-inspector');
-  const inspectorOpen =
-    inspector && inspector.getAttribute('aria-hidden') !== 'true';
-
-  if (inside(layers)) {
-    for (const row of doc.querySelectorAll<HTMLElement>('[data-panel-rect-id]')) {
-      if (inside(row)) {
-        return { kind: 'layer-row', rectId: Number(row.dataset.panelRectId) };
-      }
-    }
-    return { kind: 'panel' };
-  }
-  if (inspectorOpen && inside(inspector)) return { kind: 'panel' };
-  return null;
+  // The embed's own hit-testing answers "what sits at this point": the
+  // drawable work surface resolves to its <canvas>, while EVERY piece of
+  // floating chrome — the Layers panel, the Inspector, the task pill, the
+  // zoom control — resolves to its own element. One rule covers all chrome,
+  // present and future, instead of a per-panel selector list.
+  if (typeof doc.elementFromPoint !== 'function') return null;
+  const hit = doc.elementFromPoint(x, y);
+  if (!hit || hit.tagName === 'CANVAS') return null;
+  // A layout-less environment (jsdom) returns the root/body — no layout
+  // means no answer, not "everything is chrome".
+  if (hit === doc.body || hit === doc.documentElement) return null;
+  const row = hit.closest?.<HTMLElement>('[data-panel-rect-id]');
+  if (row) return { kind: 'layer-row', rectId: Number(row.dataset.panelRectId) };
+  return { kind: 'panel' };
 }
