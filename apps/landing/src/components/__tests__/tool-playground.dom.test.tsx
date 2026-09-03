@@ -1,0 +1,302 @@
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ToolPlayground } from '../tool-playground';
+
+// jsdom lays nothing out, so each layer reports a real box for the
+// pointer-to-canvas math the component runs on every event.
+const SURFACE = { width: 800, height: 600 } as const;
+
+function mockBox(element: HTMLElement, width: number, height: number): HTMLElement {
+  vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    top: 0,
+    left: 0,
+    right: width,
+    bottom: height,
+    width,
+    height,
+    toJSON: () => ({}),
+  } as DOMRect);
+  return element;
+}
+
+/** The drawable canvas — pointer target for creating/moving/resizing. */
+function canvasOf(container: HTMLElement): HTMLElement {
+  const canvas = container.querySelector<HTMLElement>('[data-playground-canvas]');
+  if (!canvas) throw new Error('playground canvas not rendered');
+  return mockBox(canvas, SURFACE.width, SURFACE.height);
+}
+
+/** The tool window's boundary — crossing it sprays the particles. */
+function toolOf(container: HTMLElement): HTMLElement {
+  const tool = container.querySelector<HTMLElement>('[data-tool-playground]');
+  if (!tool) throw new Error('playground boundary not rendered');
+  return mockBox(tool, SURFACE.width, 640);
+}
+
+/** Click-creates the single rect at (400, 300) → a 100×100 at (350, 250). */
+function createRect(surface: HTMLElement) {
+  fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
+  fireEvent.pointerUp(surface, { pointerId: 1, clientX: 400, clientY: 300 });
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+// Raw pointer events on purpose: userEvent resolves coordinates through
+// layout, which jsdom does not perform; a drawing surface is exactly the
+// "specific synthetic event" case fireEvent exists for.
+describe('ToolPlayground', () => {
+  it('draws the rect from a left-button drag and selects it with a size badge', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 300, clientY: 250 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 300, clientY: 250 });
+
+    const rect = container.querySelector<HTMLElement>('[data-playground-rect]');
+    expect(rect).toBeTruthy();
+    expect(rect?.style.left).toBe('12.5%'); // 100 / 800
+    expect(rect?.style.width).toBe('25%'); // 200 / 800
+    expect(rect?.style.top).toBe(`${(100 / 600) * 100}%`);
+    expect(rect?.style.height).toBe('25%'); // 150 / 600
+    expect(rect?.textContent).toContain('200 × 150');
+  });
+
+  it('places a centered 100×100 rect on a plain click, like the product tool', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+
+    createRect(surface);
+
+    const rect = container.querySelector<HTMLElement>('[data-playground-rect]');
+    expect(rect?.style.width).toBe('12.5%'); // 100 / 800
+    expect(rect?.style.left).toBe(`${(350 / 800) * 100}%`);
+    expect(rect?.textContent).toContain('100 × 100');
+  });
+
+  it('moves the existing rect on a body drag instead of creating another', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+    createRect(surface);
+    const rect = container.querySelector<HTMLElement>('[data-playground-rect]')!;
+
+    fireEvent.pointerDown(rect, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 500, clientY: 380 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 500, clientY: 380 });
+
+    const rects = container.querySelectorAll<HTMLElement>('[data-playground-rect]');
+    expect(rects).toHaveLength(1);
+    expect(rects[0]?.style.left).toBe(`${(450 / 800) * 100}%`); // grabbed 50px in
+    expect(rects[0]?.style.top).toBe(`${(330 / 600) * 100}%`);
+    expect(rects[0]?.style.width).toBe('12.5%'); // size untouched by a move
+  });
+
+  it('resizes from a corner handle about the opposite corner, badge tracking live size', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+    createRect(surface); // rect at (350, 250), 100×100
+    const handle = container.querySelector<HTMLElement>('[data-handle="se"]')!;
+
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 450, clientY: 350 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 650, clientY: 550 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 650, clientY: 550 });
+
+    const rect = container.querySelector<HTMLElement>('[data-playground-rect]');
+    expect(rect?.style.left).toBe(`${(350 / 800) * 100}%`); // anchor (nw) fixed
+    expect(rect?.style.width).toBe(`${(300 / 800) * 100}%`);
+    expect(rect?.style.height).toBe('50%'); // 300 / 600
+    expect(rect?.textContent).toContain('300 × 300');
+  });
+
+  it('resizes only one axis from an edge-midpoint handle', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+    createRect(surface); // rect at (350, 250), 100×100
+    const handle = container.querySelector<HTMLElement>('[data-handle="e"]')!;
+
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 450, clientY: 300 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 600, clientY: 500 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 600, clientY: 500 });
+
+    const rect = container.querySelector<HTMLElement>('[data-playground-rect]');
+    expect(rect?.style.width).toBe(`${(250 / 800) * 100}%`); // 350 → 600
+    expect(rect?.style.height).toBe(`${(100 / 600) * 100}%`); // untouched
+    expect(rect?.style.top).toBe(`${(250 / 600) * 100}%`); // untouched
+    expect(rect?.textContent).toContain('250 × 100');
+  });
+
+  it('swaps the tool cursor per context: move over the body, directional arrows over handles', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+    createRect(surface); // rect at (350, 250), 100×100
+    const cursor = () =>
+      container.querySelector('[data-playground-cursor]')?.getAttribute('data-cursor-kind');
+
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 50, clientY: 50 });
+    expect(cursor()).toBe('default');
+
+    const rect = container.querySelector<HTMLElement>('[data-playground-rect]')!;
+    fireEvent.pointerMove(rect, { pointerId: 1, clientX: 400, clientY: 300 });
+    expect(cursor()).toBe('move');
+
+    fireEvent.pointerMove(container.querySelector('[data-handle="e"]')!, {
+      pointerId: 1, clientX: 450, clientY: 300,
+    });
+    expect(cursor()).toBe('ew');
+
+    fireEvent.pointerMove(container.querySelector('[data-handle="n"]')!, {
+      pointerId: 1, clientX: 400, clientY: 250,
+    });
+    expect(cursor()).toBe('ns');
+
+    fireEvent.pointerMove(container.querySelector('[data-handle="se"]')!, {
+      pointerId: 1, clientX: 450, clientY: 350,
+    });
+    expect(cursor()).toBe('nwse');
+
+    fireEvent.pointerMove(container.querySelector('[data-handle="ne"]')!, {
+      pointerId: 1, clientX: 450, clientY: 250,
+    });
+    expect(cursor()).toBe('nesw');
+  });
+
+  it('deselects on empty-canvas click and reselects on the rect, never creating a second one', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+    createRect(surface);
+    expect(container.querySelector('[data-handle="nw"]')).toBeTruthy();
+
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 50, clientY: 50 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 50, clientY: 50 });
+    expect(container.querySelector('[data-handle="nw"]')).toBeNull();
+    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
+
+    const rect = container.querySelector<HTMLElement>('[data-playground-rect]')!;
+    fireEvent.pointerDown(rect, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
+    fireEvent.pointerUp(rect, { pointerId: 1, clientX: 400, clientY: 300 });
+    expect(container.querySelector('[data-handle="nw"]')).toBeTruthy();
+  });
+
+  it('sprays gradient particles at the entry point and clears them after the burst', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<ToolPlayground />);
+      const surface = toolOf(container);
+
+      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 200, clientY: 0 });
+      const particles = container.querySelectorAll<HTMLElement>('[data-playground-particle]');
+      expect(particles.length).toBeGreaterThan(0);
+      expect(particles[0]?.style.left).toBe('200px');
+
+      // Re-entering within the cooldown does not stack a second burst.
+      fireEvent.pointerLeave(surface);
+      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 0 });
+      expect(
+        container.querySelectorAll('[data-playground-particle]'),
+      ).toHaveLength(particles.length);
+
+      act(() => vi.advanceTimersByTime(1200));
+      expect(container.querySelector('[data-playground-particle]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sprays outward from the crossed edge: sideways on a side, 45° in a corner', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<ToolPlayground />);
+      const surface = toolOf(container);
+
+      // Left-edge entry, far from corners → every particle flies left.
+      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 0, clientY: 300 });
+      const sideways = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
+      expect(sideways.length).toBeGreaterThan(0);
+      for (const particle of sideways) {
+        expect(parseFloat(particle.style.getPropertyValue('--particle-x'))).toBeLessThan(0);
+      }
+
+      act(() => vi.advanceTimersByTime(1200));
+
+      // Top-left corner entry → up-and-left on both axes.
+      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 10, clientY: 10 });
+      const corner = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
+      expect(corner.length).toBeGreaterThan(0);
+      for (const particle of corner) {
+        expect(parseFloat(particle.style.getPropertyValue('--particle-x'))).toBeLessThan(0);
+        expect(parseFloat(particle.style.getPropertyValue('--particle-y'))).toBeLessThan(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('switches the spray to white when the entry point sits over the gradient band', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('innerHeight', 400); // jsdom resolves --band-height to 0, so the band "starts" at 400
+    try {
+      const { container } = render(<ToolPlayground />);
+      const surface = toolOf(container);
+
+      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 590 });
+      const white = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
+      expect(white.length).toBeGreaterThan(0);
+      for (const particle of white) {
+        expect(particle.style.backgroundColor).toBe('rgb(255, 255, 255)');
+      }
+
+      act(() => vi.advanceTimersByTime(1200));
+
+      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 0 });
+      const colored = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
+      expect(colored.length).toBeGreaterThan(0);
+      expect(
+        colored.some((p) => p.style.backgroundColor !== 'rgb(255, 255, 255)'),
+      ).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('sprays ink-black particles at the exit edge when the cursor leaves', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<ToolPlayground />);
+      const surface = toolOf(container);
+
+      fireEvent.pointerEnter(surface, { pointerId: 1, clientX: 300, clientY: 0 });
+      act(() => vi.advanceTimersByTime(1200)); // past cooldown + entry burst lifetime
+
+      fireEvent.pointerLeave(surface, { pointerId: 1, clientX: 0, clientY: 300 });
+      const particles = [...container.querySelectorAll<HTMLElement>('[data-playground-particle]')];
+      expect(particles.length).toBeGreaterThan(0);
+      for (const particle of particles) {
+        expect(particle.style.backgroundColor).toBe('rgb(11, 11, 11)');
+        // Left-edge exit → the spray flies outward, to the left.
+        expect(parseFloat(particle.style.getPropertyValue('--particle-x'))).toBeLessThan(0);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores non-primary buttons and stays a decorative surface', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+
+    fireEvent.pointerDown(surface, { button: 2, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 200, clientY: 200 });
+
+    expect(container.querySelector('[data-playground-rect]')).toBeNull();
+    expect(
+      surface.closest('[data-tool-playground]')?.getAttribute('aria-hidden'),
+    ).toBe('true');
+    expect(container.querySelectorAll('button')).toHaveLength(0);
+  });
+});
