@@ -1,0 +1,330 @@
+@import 'tailwindcss';
+
+/* The hero's editor chrome is built from the REAL `@repo/ui-kit` components;
+   Tailwind must scan their sources for utility classes... */
+@source '../../../../../packages/client/ui-kit/src';
+
+@theme {
+  /* ui-kit component tokens — mirrors the product theme (light). */
+  --color-primary: #3550E0;
+  --color-foreground: #111318;
+  --color-foreground-secondary: #111318;
+  --color-surface-hover: rgba(255, 255, 255, 0.85);
+}
+
+@theme {
+  --color-ink: #0B0B0B;
+  --color-muted: #55555E;
+  --color-accent: #F29BAD;
+  --font-sans: var(--font-inter), sans-serif;
+}
+
+:root {
+  --panel-inline-inset: clamp(24px, 3.65vw, 64px);
+  --band-height: clamp(180px, 35svh, 530px);
+
+  /* The intro mark's on-screen geometry, shared by the SVG (width) and the
+     dot-to-band clip. The dot is the mark's OWN dot (path 2), measured from
+     its path bounds: center (357.2/452, 225.4/450) of the viewBox,
+     r = 62.4/452 of the mark's width. */
+  --mark-w: clamp(200px, 34vmin, 340px);
+  --dot-r: calc(var(--mark-w) * 0.13814);
+  --dot-cx: calc(50vw + var(--mark-w) * 0.2903);
+  --dot-cy: calc(50svh + var(--mark-w) * 0.0008);
+
+  /* The camera's virtual destination: how deep the dive goes. Large enough
+     that by the 80% handoff the WHOLE rest of the mark is far outside the
+     viewport (the C-shape's edge sits close to the zoom origin, so it takes
+     a deep dive to expel it). */
+  --arc-r: calc(var(--band-height) * 3);
+  --arc-cx: 50vw;
+  --arc-cy: calc(100svh - var(--band-height) + var(--arc-r));
+
+  /* The zoom is computed so the CAMERA ALONE carries the mark's dot onto the
+     arc: scale = arc-r / dot-r (tan(atan2()) is CSS's way to divide two
+     lengths into a number), and the origin is the fixed point that maps the
+     dot's center C onto the arc's center F: O = C + (C − F) / (s − 1).
+     The whole logo rides this one transform rigidly — nothing separates. */
+  --zoom-s: calc(tan(atan2(var(--arc-r), var(--dot-r))));
+  --zoom-ox: calc(var(--dot-cx) + (var(--dot-cx) - var(--arc-cx)) / (var(--zoom-s) - 1));
+  --zoom-oy: calc(var(--dot-cy) + (var(--dot-cy) - var(--arc-cy)) / (var(--zoom-s) - 1));
+
+  /* Where the tracking HANDS OFF: at 80% of the camera's scale the rest of
+     the mark is far outside the viewport, so from this point the window is
+     free to flatten toward the band mid-flight. These are the dot's center
+     and radius at that scale. */
+  --zoom-sc: calc(var(--zoom-s) * 0.8);
+  --dotc-cx: calc(var(--zoom-ox) + var(--zoom-sc) * (var(--dot-cx) - var(--zoom-ox)));
+  --dotc-cy: calc(var(--zoom-oy) + var(--zoom-sc) * (var(--dot-cy) - var(--zoom-oy)));
+  --dotc-r: calc(var(--dot-r) * var(--zoom-sc));
+  /* ui-kit surface tokens for the hero's editor chrome — values copied from
+     the product's light theme (packages/client/product/src/styles/index.css). */
+  --floating-bg: #ffffff;
+  --floating-fg: #111318;
+  --floating-shadow: 0 0 2px rgba(0, 0, 0, 0.05), 0 0 16px rgba(0, 0, 0, 0.045);
+  --glass-surface-rgb: 255 255 255;
+  --glass-bg: rgba(255, 255, 255, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.6);
+  --glass-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.04),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.7);
+  --glass-blur: 20px;
+  --panel-separator: rgba(0, 0, 0, 0.05);
+  --grain-texture: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='hero-noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.76' numOctaves='3' seed='10' stitchTiles='stitch' result='noise'/%3E%3CfeColorMatrix in='noise' type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23hero-noise)' opacity='.73'/%3E%3C/svg%3E");
+}
+
+@media (max-width: 640px) {
+  :root {
+    --panel-inline-inset: 24px;
+    --band-height: clamp(180px, 32svh, 340px);
+  }
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: #ffffff;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--color-ink);
+  color: #ffffff;
+}
+
+/* Brand focus ring — a hairline white gap, then a soft peach halo from the
+   mark's gradient. Unlayered on purpose so it also wins over the browser
+   default on elements no utility touches. */
+:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4.5px color-mix(in srgb, var(--color-accent) 65%, transparent);
+}
+
+/* ——— Intro timeline (ms). ONE continuous camera move over the REAL mark —
+   the zoom is the spine, and everything else happens DURING it:
+     0 –  850  four circles pop in at the REAL positions of the mark's lobes
+               and dot, then two goo bridges liquidly join three of them —
+               the logo visibly forms
+  1000 – 1500  the real paths POUR INTO the liquid (fading in under the goo
+               threshold), so the composition converges to exactly the
+               mark's shape while still liquid
+  1500 – 1900  the liquid SETS: an imperceptible crossfade to the crisp SVG
+               paths — same shape, minus the filter's rounding
+  1850 – 3850  the camera pushes in and the WHOLE mark rides one rigid
+               transform together — scale and origin are computed so the
+               mark's own dot lands exactly on the bottom arc while the
+               C-shape flies out of frame with it. The ease-in is long:
+               the first ~500ms is barely a drift.
+  1950 – 2350  riding that drift, the LIVE-gradient window (an identical
+               circle) crossfades in over the dot
+  2900 – 3800  the exiting C-shape fades out mid-flight, gone as the zoom ends
+  1850 – 3850  the window grows with the zoom until only the dot's top ARC
+               shows — bottom-centered, exactly --band-height tall
+  3850 – 4200  and THEN the transformation: the arc flattens into the band's
+               rectangle, its top line never moving. One clip-path morph over
+               one running shader — the gradient never changes or restarts. */
+
+/* Two stages so the frame is NEVER static: a barely-visible drift from the
+   moment the mark has faded in, then the real push — to the computed scale
+   that lands the mark's dot exactly on the arc. The push segment shares the
+   morph's curve and window (1.85–3.85s), so the live-gradient window and the
+   zoomed logo travel the SAME trajectory: both are linear in the same eased
+   progress with matching endpoints. */
+@keyframes zoom-in {
+  0% {
+    transform: scale(1);
+    animation-timing-function: linear;
+  }
+
+  56% {
+    transform: scale(1.045);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.7, 0.5);
+  }
+
+  100% {
+    transform: scale(var(--zoom-sc));
+  }
+}
+
+/* The formation's circles pop in with a springy overshoot, each from its own
+   center. */
+@keyframes mark-pop {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* The goo bridges growing between the circles — through the gooey filter
+   this reads as the liquid joining them. */
+@keyframes neck-grow {
+  from {
+    transform: scale(0);
+  }
+
+  to {
+    transform: scale(1);
+  }
+}
+
+/* Fades the mark's dot out as the live-gradient window crossfades in over
+   it. */
+@keyframes dot-hide {
+  to {
+    opacity: 0;
+  }
+}
+
+/* The bottom circle, as a window onto the live shader: an inset rounded to a
+   circle over the dot's exact screen position, growing and unrounding into
+   the bottom band's rectangle. */
+/* Fades the live window in DURING the detach, before the morph begins, so
+   the circle never blinks out between the goo pinch and the zoom. */
+@keyframes dot-appear {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dot-to-band {
+  /* --dtb is an unused custom property: its presence forces the whole
+     animation onto the main thread — Chrome's compositor mis-interpolates
+     these calc()-heavy inset() frames (render diverges from computed style).
+     A custom property costs only a style recalc per frame; a layout property
+     here (margin, border…) would relayout the page every frame and stutter. */
+  /* Radii are explicit px (always exactly half the box, so a true circle):
+     a `round 50%` here resolves against the fullscreen reference box and
+     gets uniformly clamped, which flattens edges into visible cuts.
+     ONE segment carries the whole flight — the circle grows AND travels
+     toward its final place in a single trajectory, on the same curve as the
+     overlay's zoom, so there is no "zoom in, then reposition" seam. Both
+     endpoint frames are squares with radius = half the box, and both terms
+     interpolate linearly, so the flight stays a true circle throughout. */
+  0% {
+    clip-path: inset(
+      calc(var(--dot-cy) - var(--dot-r))
+      calc(100vw - var(--dot-cx) - var(--dot-r))
+      calc(100svh - var(--dot-cy) - var(--dot-r))
+      calc(var(--dot-cx) - var(--dot-r))
+      round var(--dot-r)
+    );
+    --dtb: 0;
+    animation-timing-function: cubic-bezier(0.6, 0, 0.7, 0.5);
+  }
+
+  /* The handoff (lands exactly when zoom-in ends, same curve, so the window
+     tracks the zoomed dot to the pixel until here): the rest of the mark is
+     now far outside the viewport, so from this point the window flattens
+     toward the band MID-FLIGHT — still descending and widening while the
+     curve straightens. The two segment beziers meet at matching slopes, so
+     nothing pauses at the handoff. */
+  45% {
+    clip-path: inset(
+      calc(var(--dotc-cy) - var(--dotc-r))
+      calc(100vw - var(--dotc-cx) - var(--dotc-r))
+      calc(100svh - var(--dotc-cy) - var(--dotc-r))
+      calc(var(--dotc-cx) - var(--dotc-r))
+      round var(--dotc-r)
+    );
+    animation-timing-function: cubic-bezier(0.3, 0.5, 0.25, 1);
+  }
+
+  100% {
+    clip-path: inset(calc(100% - var(--band-height)) 0 0 0 round 0px);
+    --dtb: 1;
+  }
+}
+
+/* Holds the gradient window above the white overlay for exactly as long as
+   the detach + morph runs; no fill, so it drops back under the page content
+   the moment the band settles. */
+@keyframes band-lift {
+  from,
+  to {
+    z-index: 120;
+  }
+}
+
+/* The pictured tool jumps in from the bottom AFTER the intro has finished
+   (its delay matches band-lift's end, so the gradient is already settled at
+   z-0 beneath it). The backwards fill keeps it hidden for the whole intro.
+   Y only: the horizontal centering lives in the layout's own `translate`
+   property (Tailwind's -translate-x-1/2), which composes with this
+   transform — repeating -50% here would shift the tool left mid-flight. */
+@keyframes tool-rise {
+  from {
+    opacity: 0;
+    transform: translateY(56px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ——— Hero entrances, timed to the intro overlay's fade-out. */
+
+@keyframes hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ——— Hero playground: the cursor crossing into the pictured tool sprays
+   gradient-colored particles upward from the entry point. Per-particle
+   trajectory rides on custom properties set inline. */
+
+@keyframes playground-particle {
+  /* Full strength for most of the flight — an early linear fade left white
+     particles reading gray against the gradient band. */
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+
+  65% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(var(--particle-x), var(--particle-y)) scale(0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
