@@ -165,7 +165,7 @@ describe('ToolPlayground', () => {
     expect(cursor()).toBe('nesw');
   });
 
-  it('deselects on empty-canvas click and reselects on the rect, never creating a second one', () => {
+  it('empty-canvas click with a selection only deselects; a rect click reselects it', () => {
     const { container } = render(<ToolPlayground />);
     const surface = canvasOf(container);
     createRect(surface);
@@ -180,6 +180,49 @@ describe('ToolPlayground', () => {
     fireEvent.pointerDown(rect, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
     fireEvent.pointerUp(rect, { pointerId: 1, clientX: 400, clientY: 300 });
     expect(container.querySelector('[data-handle="nw"]')).toBeTruthy();
+  });
+
+  it('adds another rect: an empty-canvas drag draws a second one and selects it', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+    createRect(surface);
+
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 60, clientY: 60 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 200, clientY: 160 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 200, clientY: 160 });
+
+    const rects = container.querySelectorAll<HTMLElement>('[data-playground-rect]');
+    expect(rects).toHaveLength(2);
+    // The new rect carries the selection; the first is deselected.
+    expect(rects[1]!.querySelector('[data-handle="nw"]')).toBeTruthy();
+    expect(rects[0]!.querySelector('[data-handle="nw"]')).toBeNull();
+    // Each rect stays independently editable: dragging the FIRST body moves
+    // and selects it, without touching the second.
+    fireEvent.pointerDown(rects[0]!, { button: 0, pointerId: 1, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 500, clientY: 300 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 500, clientY: 300 });
+    expect(rects[0]!.style.left).toBe('56.25%');
+    expect(rects[0]!.querySelector('[data-handle="nw"]')).toBeTruthy();
+    expect(rects[1]!.querySelector('[data-handle="nw"]')).toBeNull();
+  });
+
+  // The Layers panel + Inspector are the REAL product panels inside the
+  // snapshot iframe, driven through contentDocument — jsdom loads no iframe
+  // content, so their mirroring is covered by editor-panel-sync.dom.test.ts
+  // against the embed file itself.
+
+  it('click-creates again once nothing is selected', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+    createRect(surface);
+    // First empty click: deselect only.
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 100, clientY: 100 });
+    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(1);
+    // Second empty click: nothing selected → a new centered 100×100.
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 100, clientY: 100 });
+    expect(container.querySelectorAll('[data-playground-rect]')).toHaveLength(2);
   });
 
   it('sprays gradient particles at the entry point and clears them after the burst', () => {
