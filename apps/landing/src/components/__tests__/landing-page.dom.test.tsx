@@ -124,6 +124,8 @@ describe('LandingPage', () => {
   });
 
   it('opens the waitlist dialog from navigation and confirms a subscription', async () => {
+    const track = vi.fn();
+    vi.stubGlobal('umami', { track });
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ data: { status: 'subscribed' } }), {
         status: 201,
@@ -156,6 +158,11 @@ describe('LandingPage', () => {
         body: JSON.stringify({ email: 'designer@example.com' }),
       }),
     );
+    expect(track).toHaveBeenNthCalledWith(1, 'waitlist_cta_click', {
+      placement: 'navigation',
+    });
+    expect(track).toHaveBeenNthCalledWith(2, 'waitlist_signup_success');
+    expect(track).toHaveBeenCalledTimes(2);
   });
 
   it('opens the waitlist dialog without a decorative accent dot', async () => {
