@@ -10,9 +10,35 @@ const inter = localFont({
   variable: '--font-inter',
 });
 
+/* Social crawlers (Slack, X, LinkedIn, WhatsApp) read these tags from the
+   HTML without running JS, and require ABSOLUTE image URLs — metadataBase
+   is what resolves the relative paths below. One 1200×630 (1.91:1) image
+   serves both Open Graph and X's summary_large_image card. */
 export const metadata: Metadata = {
+  metadataBase: new URL('https://crystal.design'),
   title: landingCopy.metadataTitle,
   description: landingCopy.metadataDescription,
+  openGraph: {
+    type: 'website',
+    url: '/',
+    siteName: 'Crystal',
+    title: landingCopy.metadataTitle,
+    description: landingCopy.metadataDescription,
+    images: [
+      {
+        url: '/og.jpg',
+        width: 1200,
+        height: 630,
+        alt: 'Meet Crystal — join the waitlist',
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: landingCopy.metadataTitle,
+    description: landingCopy.metadataDescription,
+    images: ['/og.jpg'],
+  },
 };
 
 const UMAMI_DOMAINS = ['crystal.design'] as const;
