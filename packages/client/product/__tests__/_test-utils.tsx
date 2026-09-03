@@ -13,6 +13,7 @@
 import { type ReactElement, type ReactNode } from 'react';
 import { render, type RenderOptions } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -21,6 +22,15 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import {
+  ConversationProvider,
+  conversationQueryKeys,
+  createConversationApplication,
+  InMemoryConversationRepository,
+  type ConversationService,
+} from '@/features/conversations';
+import type { WorkspaceCatalogService } from '@/composition';
+import { WorkspaceCatalogProvider } from '@/features/workspace-catalog';
 
 export interface RenderWithDocResult {
   doc: WorkspaceDoc;
@@ -30,7 +40,7 @@ export interface RenderWithDocResult {
   container: HTMLElement;
 }
 
-interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
+export interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
   /** Hook to mutate the doc before the UI renders (seed sets, modes, …). */
   setup?: (doc: WorkspaceDoc) => void | Promise<void>;
   /**
@@ -54,6 +64,16 @@ interface RenderWithDocOptions extends Omit<RenderOptions, 'wrapper'> {
    * project's 5s default under parallel load.
    */
   userEventOptions?: Parameters<typeof userEvent.setup>[0];
+}
+
+export interface RenderWithProductDataOptions extends RenderWithDocOptions {
+  queryClient?: QueryClient;
+  conversationService?: ConversationService;
+  workspaceCatalogService?: WorkspaceCatalogService;
+}
+
+export interface RenderWithProductDataResult extends RenderWithDocResult {
+  queryClient: QueryClient;
 }
 
 export async function renderWithDoc(ui: ReactElement, options?: RenderWithDocOptions): Promise<RenderWithDocResult> {
@@ -82,4 +102,71 @@ export async function renderWithDoc(ui: ReactElement, options?: RenderWithDocOpt
   const user = userEvent.setup(options?.userEventOptions);
 
   return { doc, user, ...utils };
+}
+
+/** Product-level query/conversation composition layered on the canonical document harness. */
+export async function renderWithProductData(
+  ui: ReactElement,
+  options?: RenderWithProductDataOptions,
+): Promise<RenderWithProductDataResult> {
+  const queryClient =
+    options?.queryClient ??
+    new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    });
+  const conversationService =
+    options?.conversationService ??
+    ({
+      application: createConversationApplication(
+        new InMemoryConversationRepository(),
+        {
+          runtime: {
+            async completeTurn() {
+              return { kind: 'interrupted', continuationReference: null };
+            },
+          },
+        },
+      ),
+      queryOptions: {
+        networkMode: 'always',
+        staleTime: Infinity,
+        refetchOnWindowFocus: false,
+        retry: false,
+      },
+    } satisfies ConversationService);
+  if (queryClient.getQueryState(conversationQueryKeys.all) === undefined) {
+    queryClient.setQueryData(conversationQueryKeys.all, []);
+  }
+  const wrap = (content: ReactNode) => {
+    const withWorkspaceCatalog = options?.workspaceCatalogService ? (
+      <WorkspaceCatalogProvider service={options.workspaceCatalogService}>
+        {content}
+      </WorkspaceCatalogProvider>
+    ) : (
+      content
+    );
+    return (
+      <QueryClientProvider client={queryClient}>
+        <ConversationProvider service={conversationService}>
+          {withWorkspaceCatalog}
+        </ConversationProvider>
+      </QueryClientProvider>
+    );
+  };
+  const docOptions = options ? { ...options } : undefined;
+  if (docOptions) {
+    delete docOptions.queryClient;
+    delete docOptions.conversationService;
+    delete docOptions.workspaceCatalogService;
+  }
+  const view = await renderWithDoc(wrap(ui), docOptions);
+
+  return {
+    ...view,
+    queryClient,
+    rerender: (nextUi) => view.rerender(wrap(nextUi)),
+  };
 }

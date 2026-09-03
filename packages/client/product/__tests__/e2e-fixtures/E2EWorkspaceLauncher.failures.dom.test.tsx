@@ -8,13 +8,15 @@ const mocks = vi.hoisted(() => ({
   buildScenario: vi.fn(),
   getCurrentTeam: vi.fn(),
   listWorkspaces: vi.fn(),
+  listProjects: vi.fn(),
+  createProject: vi.fn(),
   createWorkspace: vi.fn(),
 }));
 
 vi.mock('@/navigation/RouterProvider', () => ({
   useNavigation: () => ({
     navigate: mocks.navigate,
-    route: { screen: 'agent' },
+    route: { screen: 'dashboard' },
   }),
 }));
 
@@ -23,6 +25,8 @@ vi.mock('@/features/workspace-catalog', () => ({
     catalog: {
       getCurrentTeam: mocks.getCurrentTeam,
       listWorkspaces: mocks.listWorkspaces,
+      listProjects: mocks.listProjects,
+      createProject: mocks.createProject,
       createWorkspace: mocks.createWorkspace,
     },
     identity: { userId: 'e2e-user' },
@@ -54,6 +58,10 @@ vi.mock('@/features/editor/core/workspace/workspaceActions', () => ({
 }));
 
 vi.mock('@/features/e2e-fixtures/scenarioCatalog', () => ({
+  E2E_PROJECT: {
+    id: 'e2e-project',
+    name: 'E2E project',
+  },
   E2E_WORKSPACE: {
     id: 'e2e-workspace',
     name: 'E2E workspace',
@@ -159,13 +167,15 @@ describe('E2EWorkspaceLauncher failure lifecycle', () => {
       name: 'E2E',
     });
     mocks.listWorkspaces.mockResolvedValue([]);
+    mocks.listProjects.mockResolvedValue([]);
+    mocks.createProject.mockResolvedValue(undefined);
     mocks.createWorkspace.mockResolvedValue({});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
       const request = createDeleteRequest(deleteThemes.shift() ?? 'success');
       deleteRequests.push(request);
       return request;
     });
-    vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {

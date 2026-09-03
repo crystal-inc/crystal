@@ -12,6 +12,10 @@ interface AppShellTopBarProps extends ComponentPropsWithoutRef<'header'> {
    * it opens onto.
    */
   backdrop?: ReactNode;
+  /** Bar height in px. The shell's standard row by default; a screen whose
+   *  bar is the window's whole top strip (the dashboard) states its taller
+   *  height here rather than faking it with overflowing content. */
+  height?: number;
 }
 
 export function AppShellTopBar({
@@ -19,6 +23,7 @@ export function AppShellTopBar({
   children,
   className,
   style,
+  height = APP_SHELL_BAR_HEIGHT,
   ...props
 }: AppShellTopBarProps) {
   return (
@@ -31,7 +36,7 @@ export function AppShellTopBar({
         ...style,
         gridColumn: 2,
         gridRow: 1,
-        height: APP_SHELL_BAR_HEIGHT,
+        height,
       }}
       {...props}
     >

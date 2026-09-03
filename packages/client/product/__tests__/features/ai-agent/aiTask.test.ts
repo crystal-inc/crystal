@@ -21,7 +21,7 @@ describe('AI task model selection', () => {
     expect(createAiTask({ id: 'task-2', availableModels: [] })).toBeNull();
   });
 
-  it('accepts only an available model before the first message', () => {
+  it('accepts any available model throughout the conversation', () => {
     const task: AiTask = {
       id: 'task-1',
       title: 'Untitled task',
@@ -35,8 +35,12 @@ describe('AI task model selection', () => {
 
     const started = {
       ...selected,
-      messages: [{ id: 'message-1', role: 'user', content: 'Start' }] as const,
+      messages: [
+        { id: 'message-1', turnId: 'turn-1', role: 'user', content: 'Start' },
+      ] as const,
     };
-    expect(selectAiTaskModel(started, 'claude-sonnet', models)).toBe(started);
+    expect(
+      selectAiTaskModel(started, 'claude-sonnet', models).selectedModel,
+    ).toBe('claude-sonnet');
   });
 });

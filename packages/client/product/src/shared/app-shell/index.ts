@@ -15,6 +15,7 @@ import { AppShellRightTrackControls } from './components/RightTrackControls';
 import { AppShellRightPanelSurface } from './components/RightPanelSurface';
 import { PanelToggle } from './controls/PanelToggle';
 import { TitlebarControls } from './controls/TitlebarControls';
+import { BackButton } from './controls/BackButton';
 import {
   MenuButton,
   MenuDisabled,
@@ -68,6 +69,7 @@ export const AppShell = {
   },
   Menu,
   PanelToggle,
+  BackButton,
   TitlebarControls,
 } as const;
 
@@ -91,4 +93,5 @@ export {
   CONTROL_TILE_ACTIVE_CLASS,
   CONTROL_TILE_RESTING_CLASS,
 } from './controlTile';
+export { APP_CORNER_CLASS, APP_CORNER_RADIUS } from './corners';
 export type { WorkSurfaceTopExtension } from './components/work-surface-frame/contour';

@@ -25,14 +25,12 @@ describe('test-only embedded WebDriver', () => {
       readFileSync(resolve(tauriRoot, 'tauri.e2e.conf.json'), 'utf8'),
     );
 
-    expect(cargo).toMatch(
-      /e2e-webdriver\s*=\s*\[\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",?\s*\]/,
-    );
+    expect(cargo).not.toMatch(/^e2e-webdriver\s*=/m);
     expect(cargo).toMatch(
       /tauri-plugin-wdio\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
     );
     expect(cargo).toMatch(
-      /e2e-runtime\s*=\s*\[\s*"e2e-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
+      /e2e-runtime\s*=\s*\[\s*"dep:tauri-plugin-wdio",\s*"dep:tauri-plugin-wdio-webdriver",\s*"dep:tauri-plugin-crystal-e2e-runtime",?\s*\]/,
     );
     expect(cargo).toMatch(
       /tauri-plugin-wdio-webdriver\s*=\s*\{[^}]*version\s*=\s*"1"[^}]*optional\s*=\s*true[^}]*\}/,
@@ -40,16 +38,23 @@ describe('test-only embedded WebDriver', () => {
     expect(cargo).toMatch(
       /tauri-plugin-crystal-e2e-runtime\s*=\s*\{[^}]*path\s*=\s*"plugins\/tauri-plugin-crystal-e2e-runtime"[^}]*optional\s*=\s*true[^}]*\}/,
     );
-    expect(cargo).toContain(
-      'tauri = { version = "~2.11.5", features = ["macos-private-api"] }',
-    );
-    expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-webdriver"/);
+    const tauriDependency = cargo.match(/^tauri\s*=\s*\{[^}]*\}$/m)?.[0];
+    expect(tauriDependency).toContain('version = "~2.11.5"');
+    const tauriFeatures = tauriDependency?.match(
+      /features\s*=\s*(\[[^\]]*\])/,
+    )?.[1];
+    expect(tauriFeatures).toBeDefined();
+    expect((JSON.parse(tauriFeatures ?? '[]') as string[]).sort()).toEqual([
+      'dynamic-acl',
+      'macos-private-api',
+      'protocol-asset',
+    ]);
     expect(cargo).not.toMatch(/default\s*=\s*\[[^\]]*"e2e-runtime"/);
     expect(lib).toMatch(
-      /#\[cfg\(feature = "e2e-webdriver"\)\][\s\S]*\.plugin\(tauri_plugin_wdio::init\(\)\)/,
+      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*\.plugin\(tauri_plugin_wdio::init\(\)\)/,
     );
     expect(lib).toMatch(
-      /#\[cfg\(feature = "e2e-webdriver"\)\][\s\S]*\.plugin\(tauri_plugin_wdio_webdriver::init\(\)\)/,
+      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*\.plugin\(tauri_plugin_wdio_webdriver::init\(\)\)/,
     );
     expect(lib).toMatch(
       /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*\.plugin\(tauri_plugin_crystal_e2e_runtime::init\(\)\)/,
@@ -68,9 +73,12 @@ describe('test-only embedded WebDriver', () => {
       /import\.meta\.env\.MODE\s*===\s*['"]e2e['"][\s\S]*import\(['"]@wdio\/tauri-plugin['"]\)/,
     );
     expect(main).not.toMatch(/^import\s+['"]@wdio\/tauri-plugin['"]/m);
+    expect(lib).toMatch(/config_mut\(\)[\s\S]*\.incognito\s*=\s*true/);
     expect(lib).toMatch(
-      /#\[cfg\(feature = "e2e-runtime"\)\][\s\S]*config_mut\(\)[\s\S]*\.incognito\s*=\s*true/,
+      /any\(debug_assertions, feature = "e2e-runtime"\)[\s\S]*validate_worktree_identifier/,
     );
+    expect(existsSync(resolve(tauriRoot, 'src/dev_runtime.rs'))).toBe(false);
+    expect(existsSync(resolve(tauriRoot, 'src/e2e_runtime.rs'))).toBe(false);
     expect(e2eConfig).not.toHaveProperty('app.windows');
     expect(e2eConfig).toEqual({
       app: {
@@ -111,14 +119,10 @@ describe('test-only embedded WebDriver', () => {
     const lib = readFileSync(resolve(pluginRoot, 'src/lib.rs'), 'utf8');
 
     expect(cargo).toMatch(
-      /\[workspace\][\s\S]*members\s*=\s*\[\s*"plugins\/tauri-plugin-crystal-e2e-runtime",?\s*\]/,
+      /\[workspace\][\s\S]*?members\s*=\s*\[[^\]]*"plugins\/tauri-plugin-crystal-e2e-runtime"[^\]]*\]/,
     );
-    expect(pluginCargo).toContain(
-      'name = "tauri-plugin-crystal-e2e-runtime"',
-    );
-    expect(pluginCargo).toContain(
-      'links = "tauri-plugin-crystal-e2e-runtime"',
-    );
+    expect(pluginCargo).toContain('name = "tauri-plugin-crystal-e2e-runtime"');
+    expect(pluginCargo).toContain('links = "tauri-plugin-crystal-e2e-runtime"');
     expect(build).toMatch(
       /const COMMANDS:\s*&\[&str\]\s*=\s*&\[[\s\S]*"runtime_identity",[\s\S]*"capabilities",[\s\S]*"perform",[\s\S]*"release_all",?[\s\S]*\]/,
     );

@@ -4,6 +4,11 @@ import {
   createTauriRenderCoreHost,
   type TauriInvoke,
 } from '../../src/host/tauriRenderCoreHost';
+import type { NativeFrameMetricsSnapshot } from '../../src/host/render-core/NativeReadCache';
+import {
+  NATIVE_PRESENT_METRICS_BYTES,
+  NATIVE_PRESENT_METRICS_MAGIC,
+} from '../../src/host/render-core/nativePresentMetrics';
 
 /** Let all pending microtasks + a macrotask settle (fire-and-forget + refresh chains). */
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -625,6 +630,54 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     await flush();
 
     expect(host.readFrameMetrics!().tilesPainted).toBe(13);
+    host.teardown();
+  });
+
+  /**
+   * THE CANVAS'S OWN FRAME reaches the shell on this host's metrics read and
+   * nowhere else: `render()` here posts a commit and returns, so nothing the
+   * shell times describes what the screen does. The render thread measures its
+   * own cycle and the numbers ride in on the same read-back.
+   */
+  it('readFrameMetrics carries the render thread’s own frame timing', async () => {
+    const buf = new ArrayBuffer(FRAME_METRICS_BYTES + NATIVE_PRESENT_METRICS_BYTES);
+    const view = new DataView(buf);
+    view.setUint32(4, 9, true); // tilesPainted, in the shared block
+    [NATIVE_PRESENT_METRICS_MAGIC, 16_600, 1_100, 2_200, 3_300, 10_000, 42, 1].forEach(
+      (value, index) => view.setUint32(FRAME_METRICS_BYTES + index * 4, value, true),
+    );
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(buf);
+    const host = make(invoke);
+
+    host.readFrameMetrics!();
+    await flush();
+
+    const snapshot = host.readFrameMetrics!() as NativeFrameMetricsSnapshot;
+    expect(snapshot.tilesPainted).toBe(9);
+    expect(snapshot.nativePresent).toEqual({
+      presentToPresentMs: 16.6,
+      betweenFramesMs: 1.1,
+      nextDrawableMs: 2.2,
+      renderMs: 3.3,
+      presentMs: 10,
+      presentedFrames: 42,
+      missedDrawables: 1,
+    });
+    host.teardown();
+  });
+
+  /**
+   * A reply without the block means "this host cannot tell you", which the
+   * overlay must be able to distinguish from a canvas that presented no frames.
+   * `null`, never a zeroed reading.
+   */
+  it('reports a missing present block as null, not as a zero frame time', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new ArrayBuffer(FRAME_METRICS_BYTES));
+    const host = make(invoke);
+
+    expect((host.readFrameMetrics!() as NativeFrameMetricsSnapshot).nativePresent).toBeNull();
+    await flush();
+    expect((host.readFrameMetrics!() as NativeFrameMetricsSnapshot).nativePresent).toBeNull();
     host.teardown();
   });
 

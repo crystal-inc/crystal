@@ -1,4 +1,4 @@
-import { CrystalMark } from '@/features/editor/ui/ai/CrystalMark';
+import { CrystalMark } from '@/shared/components/CrystalMark';
 
 /** Decorative first-use mark layered over a newly-created empty page. */
 export function EmptyCanvasIntro() {

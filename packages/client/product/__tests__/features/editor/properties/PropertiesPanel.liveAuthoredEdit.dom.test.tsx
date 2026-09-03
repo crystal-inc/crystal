@@ -1091,6 +1091,7 @@ describe('PropertiesPanel — live authored edits', () => {
         await activeInteractionLayer?.beginReset();
       },
       endReset: () => activeInteractionLayer?.endReset(),
+      resync: () => {},
       settleApplied: async () => true,
     };
     publishCurrentCanvasEngine(engine);

@@ -1,13 +1,13 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
-import type { Capabilities, Options, Services } from "@wdio/types";
+import type { Capabilities, Options, Services } from '@wdio/types';
 
 import {
   createInputReleaseFailureAttempt,
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
-} from "../../harness/core/input/transport/lifecycle.ts";
+} from '../../harness/core/input/transport/lifecycle.ts';
 import {
   parseNativeHeldPointerProgramRequest,
   parseNativePointerCapabilities,
@@ -21,19 +21,20 @@ import {
   type NativePerformSuccess,
   type NativePointerProgramRequest,
   type NativeReleaseSuccess,
-} from "./pointerProtocol.ts";
+} from './pointerProtocol.ts';
 import {
   NativeRuntimeDirectEvalClient,
   type NativeRuntimeDirectEvalClientOptions,
-} from "./directEval.ts";
+} from './directEval.ts';
 import {
   NATIVE_PAGE_RUNTIME_SCRIPT,
   parseNativePageRuntimeResult,
   type NativePageRuntimeOperation,
-} from "./pageRuntime.ts";
+} from './pageRuntime.ts';
 import {
   parseNativeAccessibleControlActivationRequest,
   parseNativeAccessibleControlNameRequest,
+  parseNativeAccessibleControlScrollRequest,
   parseNativeAccessibleControlValue,
   parseNativeRuntimeAck,
   parseNativeRuntimeIdentity,
@@ -47,13 +48,13 @@ import {
   type NativeRuntimeIdentity,
   type NativeSessionStorageFaults,
   type NativeSessionStorageValue,
-} from "./runtimeProtocol.ts";
-import type { NativeRendererPixel } from "./runtimeCommands.ts";
+} from './runtimeProtocol.ts';
+import type { NativeRendererPixel } from './runtimeCommands.ts';
 
 type RegisteredCommand = (...args: never[]) => unknown;
 
-export const NATIVE_RUNTIME_INVOKE_RESOLVED = "crystal-native-runtime:resolved";
-export const NATIVE_RUNTIME_INVOKE_REJECTED = "crystal-native-runtime:rejected";
+export const NATIVE_RUNTIME_INVOKE_RESOLVED = 'crystal-native-runtime:resolved';
+export const NATIVE_RUNTIME_INVOKE_REJECTED = 'crystal-native-runtime:rejected';
 
 export interface NativeRuntimeResolvedInvokeEnvelope {
   readonly kind: typeof NATIVE_RUNTIME_INVOKE_RESOLVED;
@@ -72,13 +73,13 @@ export type NativeRuntimeInvokeEnvelope =
 type UnknownRecord = Readonly<Record<string, unknown>>;
 
 function isUnknownRecord(value: unknown): value is UnknownRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function invokeEnvelopeRecord(value: unknown): UnknownRecord {
   if (!isUnknownRecord(value)) {
     throw new Error(
-      "Invalid native runtime invoke envelope: expected an object",
+      'Invalid native runtime invoke envelope: expected an object',
     );
   }
   return value;
@@ -95,7 +96,7 @@ function nativeRendererPixel(value: unknown): NativeRendererPixel {
           : Array.isArray(value) &&
               value.every(
                 (entry) =>
-                  typeof entry === "number" &&
+                  typeof entry === 'number' &&
                   Number.isInteger(entry) &&
                   entry >= 0 &&
                   entry <= 255,
@@ -104,7 +105,7 @@ function nativeRendererPixel(value: unknown): NativeRendererPixel {
             : null;
   if (bytes === null || bytes.length < 4) {
     throw new Error(
-      "Native renderer pixel read must return at least four RGBA bytes",
+      'Native renderer pixel read must return at least four RGBA bytes',
     );
   }
   return Object.freeze({
@@ -116,7 +117,7 @@ function nativeRendererPixel(value: unknown): NativeRendererPixel {
 }
 
 function nativePixelCoordinate(value: unknown, axis: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(
       `Native renderer pixel ${axis} must be a non-negative safe integer`,
     );
@@ -150,21 +151,21 @@ export function parseNativeRuntimeInvokeEnvelope(
 ): NativeRuntimeInvokeEnvelope {
   const candidate = invokeEnvelopeRecord(value);
   if (candidate.kind === NATIVE_RUNTIME_INVOKE_RESOLVED) {
-    exactInvokeEnvelopeKeys(candidate, ["kind", "value"]);
+    exactInvokeEnvelopeKeys(candidate, ['kind', 'value']);
     return {
       kind: NATIVE_RUNTIME_INVOKE_RESOLVED,
       value: candidate.value,
     };
   }
   if (candidate.kind === NATIVE_RUNTIME_INVOKE_REJECTED) {
-    exactInvokeEnvelopeKeys(candidate, ["kind", "reason"]);
+    exactInvokeEnvelopeKeys(candidate, ['kind', 'reason']);
     return {
       kind: NATIVE_RUNTIME_INVOKE_REJECTED,
       reason: candidate.reason,
     };
   }
   throw new Error(
-    "Invalid native runtime invoke envelope: expected a stable kind",
+    'Invalid native runtime invoke envelope: expected a stable kind',
   );
 }
 
@@ -182,7 +183,7 @@ interface NativeRuntimeInvoker {
 
 export interface NativeRuntimeServiceBrowser {
   readonly tauri?: {
-    readonly execute?: NativeTauriExecutor["execute"];
+    readonly execute?: NativeTauriExecutor['execute'];
   };
   addCommand(name: string, command: RegisteredCommand): void;
 }
@@ -198,7 +199,7 @@ function optionalNonNegativeInteger(
 ): number | undefined {
   const value = candidate[key];
   if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new Error(
       `Invalid native runtime service options: directEval.${key} must be a non-negative safe integer`,
     );
@@ -211,15 +212,15 @@ function parseDirectEvalOptions(
 ): NativeRuntimeDirectEvalClientOptions {
   if (!isUnknownRecord(value)) {
     throw new Error(
-      "Invalid native runtime service options: directEval must be an object",
+      'Invalid native runtime service options: directEval must be an object',
     );
   }
   const allowedKeys = new Set([
-    "baseUrl",
-    "fetcher",
-    "commandTimeoutMs",
-    "readinessTimeoutMs",
-    "pollIntervalMs",
+    'baseUrl',
+    'fetcher',
+    'commandTimeoutMs',
+    'readinessTimeoutMs',
+    'pollIntervalMs',
   ]);
   const unexpectedKey = Object.keys(value).find((key) => !allowedKeys.has(key));
   if (unexpectedKey !== undefined) {
@@ -228,33 +229,33 @@ function parseDirectEvalOptions(
     );
   }
 
-  if (typeof value.baseUrl !== "string") {
+  if (typeof value.baseUrl !== 'string') {
     throw new Error(
-      "Invalid native runtime service options: directEval.baseUrl must be a string",
+      'Invalid native runtime service options: directEval.baseUrl must be a string',
     );
   }
-  if (value.fetcher !== undefined && typeof value.fetcher !== "function") {
+  if (value.fetcher !== undefined && typeof value.fetcher !== 'function') {
     throw new Error(
-      "Invalid native runtime service options: directEval.fetcher must be a function",
+      'Invalid native runtime service options: directEval.fetcher must be a function',
     );
   }
 
   const commandTimeoutMs = optionalNonNegativeInteger(
     value,
-    "commandTimeoutMs",
+    'commandTimeoutMs',
   );
   const readinessTimeoutMs = optionalNonNegativeInteger(
     value,
-    "readinessTimeoutMs",
+    'readinessTimeoutMs',
   );
-  const pollIntervalMs = optionalNonNegativeInteger(value, "pollIntervalMs");
+  const pollIntervalMs = optionalNonNegativeInteger(value, 'pollIntervalMs');
   return {
     baseUrl: value.baseUrl,
     ...(value.fetcher === undefined
       ? {}
       : {
           fetcher:
-            value.fetcher as NativeRuntimeDirectEvalClientOptions["fetcher"],
+            value.fetcher as NativeRuntimeDirectEvalClientOptions['fetcher'],
         }),
     ...(commandTimeoutMs === undefined ? {} : { commandTimeoutMs }),
     ...(readinessTimeoutMs === undefined ? {} : { readinessTimeoutMs }),
@@ -262,29 +263,27 @@ function parseDirectEvalOptions(
   };
 }
 
-function parseServiceOptions(value: unknown): CrystalNativeRuntimeServiceOptions {
+function parseServiceOptions(
+  value: unknown,
+): CrystalNativeRuntimeServiceOptions {
   if (!isUnknownRecord(value)) {
     throw new Error(
-      "Invalid native runtime service options: expected an object",
+      'Invalid native runtime service options: expected an object',
     );
   }
   const keys = Object.keys(value);
-  if (
-    keys.some(
-      (key) => key !== "directEval" && key !== "applicationPath",
-    )
-  ) {
+  if (keys.some((key) => key !== 'directEval' && key !== 'applicationPath')) {
     throw new Error(
-      "Invalid native runtime service options: unexpected top-level field",
+      'Invalid native runtime service options: unexpected top-level field',
     );
   }
   if (
     value.applicationPath !== undefined &&
-    (typeof value.applicationPath !== "string" ||
+    (typeof value.applicationPath !== 'string' ||
       value.applicationPath.length === 0)
   ) {
     throw new Error(
-      "Invalid native runtime service options: applicationPath must be a non-empty string",
+      'Invalid native runtime service options: applicationPath must be a non-empty string',
     );
   }
   return {
@@ -306,7 +305,7 @@ const execFileAsync = promisify(execFile);
 async function activatePackagedApplication(
   applicationPath: string,
 ): Promise<void> {
-  await execFileAsync("/usr/bin/open", ["-a", applicationPath]);
+  await execFileAsync('/usr/bin/open', ['-a', applicationPath]);
 }
 
 export interface NativePointerCleanupEvidence {
@@ -318,7 +317,7 @@ const CLEANUP_EVIDENCE = new WeakMap<object, NativePointerCleanupEvidence>();
 
 function hasReferenceIdentity(value: unknown): value is object {
   return (
-    (typeof value === "object" && value !== null) || typeof value === "function"
+    (typeof value === 'object' && value !== null) || typeof value === 'function'
   );
 }
 
@@ -335,10 +334,10 @@ export class NativePointerPerformAndCleanupError extends Error {
   readonly cleanupFailure: unknown;
 
   constructor(performFailure: unknown, cleanupFailure: unknown) {
-    super("Native pointer perform and cleanup both failed", {
+    super('Native pointer perform and cleanup both failed', {
       cause: performFailure,
     });
-    this.name = "NativePointerPerformAndCleanupError";
+    this.name = 'NativePointerPerformAndCleanupError';
     this.performFailure = performFailure;
     this.cleanupFailure = cleanupFailure;
   }
@@ -349,12 +348,12 @@ export class NativePointerCommandError extends Error {
 
   constructor(detail: NativePointerError) {
     const platformContext =
-      detail.platformReason === null ? "" : ` (${detail.platformReason})`;
+      detail.platformReason === null ? '' : ` (${detail.platformReason})`;
     super(
       `Native pointer ${detail.command} failed: ${detail.message}${platformContext}`,
       { cause: detail },
     );
-    this.name = "NativePointerCommandError";
+    this.name = 'NativePointerCommandError';
     this.detail = detail;
   }
 }
@@ -401,7 +400,7 @@ function tryParseNativeError(value: unknown): NativePointerError | undefined {
 }
 
 function isStructuredRejection(value: unknown): boolean {
-  return typeof value === "object" && value !== null;
+  return typeof value === 'object' && value !== null;
 }
 
 function throwParsedRejection(
@@ -430,7 +429,7 @@ function unwrapInvokeEnvelope(
 function parseResolvedCapabilities(value: unknown): NativePointerCapabilities {
   const detail = tryParseNativeError(value);
   if (detail !== undefined) {
-    expectedCommand(detail, "capabilities");
+    expectedCommand(detail, 'capabilities');
     expectedProgramId(detail, null);
     throw new NativePointerCommandError(detail);
   }
@@ -443,7 +442,7 @@ function parseResolvedPerform(
 ): NativePerformSuccess {
   const detail = tryParseNativeError(value);
   if (detail !== undefined) {
-    expectedCommand(detail, "perform");
+    expectedCommand(detail, 'perform');
     expectedProgramId(detail, programId);
     throw new NativePointerCommandError(detail);
   }
@@ -459,7 +458,7 @@ function parseResolvedPerform(
 function parseResolvedRelease(value: unknown): NativeReleaseSuccess {
   const detail = tryParseNativeError(value);
   if (detail !== undefined) {
-    expectedCommand(detail, "release_all");
+    expectedCommand(detail, 'release_all');
     expectedProgramId(detail, null);
     throw new NativePointerCommandError(detail);
   }
@@ -484,7 +483,7 @@ function throwNativePointerFailure(
   if (hasReferenceIdentity(evidence.performFailure)) {
     if (!hasReferenceIdentity(error)) {
       throw new Error(
-        "Native pointer lifecycle lost the perform failure identity",
+        'Native pointer lifecycle lost the perform failure identity',
       );
     }
     CLEANUP_EVIDENCE.set(error, serviceEvidence);
@@ -502,8 +501,8 @@ function requireTauriExecutor(
   browser: NativeRuntimeServiceBrowser,
 ): NativeTauriExecutor {
   const execute = browser.tauri?.execute;
-  if (typeof execute !== "function") {
-    throw new Error("browser.tauri.execute is unavailable");
+  if (typeof execute !== 'function') {
+    throw new Error('browser.tauri.execute is unavailable');
   }
   return { execute };
 }
@@ -619,13 +618,11 @@ async function invokeCapabilities(
 ): Promise<NativePointerCapabilities> {
   let envelope: unknown;
   try {
-    envelope = await invoker.invoke(
-      "plugin:crystal-e2e-runtime|capabilities",
-    );
+    envelope = await invoker.invoke('plugin:crystal-e2e-runtime|capabilities');
   } catch (reason: unknown) {
-    throwParsedRejection(reason, "capabilities", null);
+    throwParsedRejection(reason, 'capabilities', null);
   }
-  const value = unwrapInvokeEnvelope(envelope, "capabilities", null);
+  const value = unwrapInvokeEnvelope(envelope, 'capabilities', null);
   return parseResolvedCapabilities(value);
 }
 
@@ -635,13 +632,13 @@ async function invokePerform(
 ): Promise<NativePerformSuccess> {
   let envelope: unknown;
   try {
-    envelope = await invoker.invoke("plugin:crystal-e2e-runtime|perform", {
+    envelope = await invoker.invoke('plugin:crystal-e2e-runtime|perform', {
       request,
     });
   } catch (reason: unknown) {
-    throwParsedRejection(reason, "perform", request.programId);
+    throwParsedRejection(reason, 'perform', request.programId);
   }
-  const value = unwrapInvokeEnvelope(envelope, "perform", request.programId);
+  const value = unwrapInvokeEnvelope(envelope, 'perform', request.programId);
   return parseResolvedPerform(value, request.programId);
 }
 
@@ -651,13 +648,13 @@ async function invokeBeginHeld(
 ): Promise<NativePerformSuccess> {
   let envelope: unknown;
   try {
-    envelope = await invoker.invoke("plugin:crystal-e2e-runtime|begin_held", {
+    envelope = await invoker.invoke('plugin:crystal-e2e-runtime|begin_held', {
       request,
     });
   } catch (reason: unknown) {
-    throwParsedRejection(reason, "perform", request.programId);
+    throwParsedRejection(reason, 'perform', request.programId);
   }
-  const value = unwrapInvokeEnvelope(envelope, "perform", request.programId);
+  const value = unwrapInvokeEnvelope(envelope, 'perform', request.programId);
   return parseResolvedPerform(value, request.programId);
 }
 
@@ -666,13 +663,11 @@ async function invokeRelease(
 ): Promise<NativeReleaseSuccess> {
   let envelope: unknown;
   try {
-    envelope = await invoker.invoke(
-      "plugin:crystal-e2e-runtime|release_all",
-    );
+    envelope = await invoker.invoke('plugin:crystal-e2e-runtime|release_all');
   } catch (reason: unknown) {
-    throwParsedRejection(reason, "release_all", null);
+    throwParsedRejection(reason, 'release_all', null);
   }
-  const value = unwrapInvokeEnvelope(envelope, "release_all", null);
+  const value = unwrapInvokeEnvelope(envelope, 'release_all', null);
   return parseResolvedRelease(value);
 }
 
@@ -680,7 +675,7 @@ async function invokeRuntimeIdentity(
   invoker: NativeRuntimeInvoker,
 ): Promise<NativeRuntimeIdentity> {
   const envelope = parseNativeRuntimeInvokeEnvelope(
-    await invoker.invoke("plugin:crystal-e2e-runtime|runtime_identity"),
+    await invoker.invoke('plugin:crystal-e2e-runtime|runtime_identity'),
   );
   if (envelope.kind === NATIVE_RUNTIME_INVOKE_REJECTED) {
     throw envelope.reason;
@@ -692,11 +687,11 @@ async function documentIdentity(
   invoker: NativeRuntimeInvoker,
 ): Promise<string> {
   const result = parseNativePageRuntimeResult(
-    "document-identity",
-    await invoker.executePage("document-identity"),
+    'document-identity',
+    await invoker.executePage('document-identity'),
   );
-  if (result.kind !== "document-identity") {
-    throw new Error("Native page runtime lost the document identity result");
+  if (result.kind !== 'document-identity') {
+    throw new Error('Native page runtime lost the document identity result');
   }
   return result.id;
 }
@@ -712,7 +707,7 @@ async function waitForReloadedDocument(
     try {
       const currentId = await documentIdentity(invoker);
       if (currentId !== previousId) return;
-      lastFailure = new Error("document identity has not changed");
+      lastFailure = new Error('document identity has not changed');
     } catch (error: unknown) {
       lastFailure = error;
     }
@@ -722,10 +717,9 @@ async function waitForReloadedDocument(
     });
   } while (true);
 
-  throw new Error(
-    `Native WebView did not reload within ${timeoutMs}ms`,
-    { cause: lastFailure },
-  );
+  throw new Error(`Native WebView did not reload within ${timeoutMs}ms`, {
+    cause: lastFailure,
+  });
 }
 
 export class CrystalNativeRuntimeService implements Services.ServiceInstance {
@@ -737,8 +731,7 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
     options: WebdriverIO.ServiceOption = {},
     _capabilities?: Capabilities.ResolvedTestrunnerCapabilities,
     _config?: Options.WebdriverIO,
-    activateApplication: NativeApplicationActivator =
-      activatePackagedApplication,
+    activateApplication: NativeApplicationActivator = activatePackagedApplication,
   ) {
     this.serviceOptions = parseServiceOptions(options);
     this.activateApplication = activateApplication;
@@ -759,200 +752,217 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
         ? createTauriInvoker(browser)
         : await createDirectEvalInvoker(this.serviceOptions.directEval);
     browser.addCommand(
-      "crystalGetNativeRuntimeIdentity",
+      'crystalGetNativeRuntimeIdentity',
       async (): Promise<NativeRuntimeIdentity> =>
         await invokeRuntimeIdentity(invoker),
     );
     browser.addCommand(
-      "crystalReloadMainWebview",
+      'crystalReloadMainWebview',
       async (): Promise<NativeRuntimeAck> => {
         const previousDocumentId = await documentIdentity(invoker);
         parseNativePageRuntimeResult(
-          "reload-main-webview",
-          await invoker.executePage("reload-main-webview"),
+          'reload-main-webview',
+          await invoker.executePage('reload-main-webview'),
         );
         await waitForReloadedDocument(invoker, previousDocumentId);
         return parseNativeRuntimeAck(
           {
-            status: "success",
+            status: 'success',
             protocolVersion: 1,
-            command: "reload_main_webview",
+            command: 'reload_main_webview',
           },
-          "reload_main_webview",
+          'reload_main_webview',
         );
       },
     );
     browser.addCommand(
-      "crystalActivateAccessibleControl",
+      'crystalActivateAccessibleControl',
       async (rawRequest: unknown): Promise<NativeRuntimeAck> => {
         const request =
           parseNativeAccessibleControlActivationRequest(rawRequest);
         const result = parseNativePageRuntimeResult(
-          "activate-accessible-control",
-          await invoker.executePage(
-            "activate-accessible-control",
-            request,
-          ),
+          'activate-accessible-control',
+          await invoker.executePage('activate-accessible-control', request),
         );
         if (
-          result.kind !== "accessible-control-activated" ||
+          result.kind !== 'accessible-control-activated' ||
           result.controlName !== request.controlName
         ) {
           throw new Error(
-            "Native page runtime lost accessible control activation identity",
+            'Native page runtime lost accessible control activation identity',
           );
         }
         return parseNativeRuntimeAck(
           {
-            status: "success",
+            status: 'success',
             protocolVersion: 1,
-            command: "activate_accessible_control",
+            command: 'activate_accessible_control',
           },
-          "activate_accessible_control",
+          'activate_accessible_control',
         );
       },
     );
     browser.addCommand(
-      "crystalReadAccessibleControlValue",
+      'crystalScrollAccessibleControlIntoView',
+      async (rawRequest: unknown): Promise<NativeRuntimeAck> => {
+        const request = parseNativeAccessibleControlScrollRequest(rawRequest);
+        const result = parseNativePageRuntimeResult(
+          'scroll-accessible-control-into-view',
+          await invoker.executePage(
+            'scroll-accessible-control-into-view',
+            request,
+          ),
+        );
+        if (
+          result.kind !== 'accessible-control-scrolled' ||
+          result.controlName !== request.controlName
+        ) {
+          throw new Error(
+            'Native page runtime lost accessible control scroll identity',
+          );
+        }
+        return parseNativeRuntimeAck(
+          {
+            status: 'success',
+            protocolVersion: 1,
+            command: 'scroll_accessible_control_into_view',
+          },
+          'scroll_accessible_control_into_view',
+        );
+      },
+    );
+    browser.addCommand(
+      'crystalReadAccessibleControlValue',
       async (rawName: unknown): Promise<NativeAccessibleControlValue> => {
         const request = parseNativeAccessibleControlNameRequest({
           controlName: rawName,
         });
         const result = parseNativePageRuntimeResult(
-          "read-accessible-control-value",
-          await invoker.executePage(
-            "read-accessible-control-value",
-            request,
-          ),
+          'read-accessible-control-value',
+          await invoker.executePage('read-accessible-control-value', request),
         );
         if (
-          result.kind !== "accessible-control-value" ||
+          result.kind !== 'accessible-control-value' ||
           result.controlName !== request.controlName
         ) {
           throw new Error(
-            "Native page runtime lost accessible control value identity",
+            'Native page runtime lost accessible control value identity',
           );
         }
         return parseNativeAccessibleControlValue({
-          status: "success",
+          status: 'success',
           protocolVersion: 1,
-          command: "read_accessible_control_value",
+          command: 'read_accessible_control_value',
           controlName: result.controlName,
           value: result.value,
         });
       },
     );
     browser.addCommand(
-      "crystalGetSessionStorageItem",
+      'crystalGetSessionStorageItem',
       async (rawKey: unknown): Promise<NativeSessionStorageValue> => {
         const request = parseNativeSessionStorageKeyRequest({ key: rawKey });
         const result = parseNativePageRuntimeResult(
-          "get-session-storage-item",
-          await invoker.executePage("get-session-storage-item", request),
+          'get-session-storage-item',
+          await invoker.executePage('get-session-storage-item', request),
         );
-        if (result.kind !== "session-storage-value") {
-          throw new Error("Native page runtime lost the storage value result");
+        if (result.kind !== 'session-storage-value') {
+          throw new Error('Native page runtime lost the storage value result');
         }
         return parseNativeSessionStorageValue({
-          status: "success",
+          status: 'success',
           protocolVersion: 1,
-          command: "get_session_storage_item",
+          command: 'get_session_storage_item',
           key: result.key,
           value: result.value,
         });
       },
     );
     browser.addCommand(
-      "crystalSetSessionStorageItem",
-      async (
-        rawKey: unknown,
-        rawValue: unknown,
-      ): Promise<NativeRuntimeAck> => {
+      'crystalSetSessionStorageItem',
+      async (rawKey: unknown, rawValue: unknown): Promise<NativeRuntimeAck> => {
         const request = parseNativeSessionStorageItemRequest({
           key: rawKey,
           value: rawValue,
         });
         parseNativePageRuntimeResult(
-          "set-session-storage-item",
-          await invoker.executePage("set-session-storage-item", request),
+          'set-session-storage-item',
+          await invoker.executePage('set-session-storage-item', request),
         );
         return parseNativeRuntimeAck(
           {
-            status: "success",
+            status: 'success',
             protocolVersion: 1,
-            command: "set_session_storage_item",
+            command: 'set_session_storage_item',
           },
-          "set_session_storage_item",
+          'set_session_storage_item',
         );
       },
     );
     browser.addCommand(
-      "crystalRemoveSessionStorageItem",
+      'crystalRemoveSessionStorageItem',
       async (rawKey: unknown): Promise<NativeRuntimeAck> => {
         const request = parseNativeSessionStorageKeyRequest({ key: rawKey });
         parseNativePageRuntimeResult(
-          "remove-session-storage-item",
-          await invoker.executePage("remove-session-storage-item", request),
+          'remove-session-storage-item',
+          await invoker.executePage('remove-session-storage-item', request),
         );
         return parseNativeRuntimeAck(
           {
-            status: "success",
+            status: 'success',
             protocolVersion: 1,
-            command: "remove_session_storage_item",
+            command: 'remove_session_storage_item',
           },
-          "remove_session_storage_item",
+          'remove_session_storage_item',
         );
       },
     );
     browser.addCommand(
-      "crystalEnableSessionStorageFaults",
+      'crystalEnableSessionStorageFaults',
       async (rawRequest: unknown): Promise<NativeSessionStorageFaults> => {
         const request = parseNativeSessionStorageFaultRequest(rawRequest);
         const result = parseNativePageRuntimeResult(
-          "enable-session-storage-faults",
-          await invoker.executePage(
-            "enable-session-storage-faults",
-            request,
-          ),
+          'enable-session-storage-faults',
+          await invoker.executePage('enable-session-storage-faults', request),
         );
-        if (result.kind !== "session-storage-faults") {
-          throw new Error("Native page runtime lost the storage fault result");
+        if (result.kind !== 'session-storage-faults') {
+          throw new Error('Native page runtime lost the storage fault result');
         }
         return parseNativeSessionStorageFaults({
-          status: "success",
+          status: 'success',
           protocolVersion: 1,
-          command: "enable_session_storage_faults",
+          command: 'enable_session_storage_faults',
           read: result.read,
           write: result.write,
         });
       },
     );
     browser.addCommand(
-      "crystalRestoreSessionStorageFaults",
+      'crystalRestoreSessionStorageFaults',
       async (): Promise<NativeSessionStorageFaults> => {
         const result = parseNativePageRuntimeResult(
-          "restore-session-storage-faults",
-          await invoker.executePage("restore-session-storage-faults"),
+          'restore-session-storage-faults',
+          await invoker.executePage('restore-session-storage-faults'),
         );
-        if (result.kind !== "session-storage-faults") {
-          throw new Error("Native page runtime lost the storage fault result");
+        if (result.kind !== 'session-storage-faults') {
+          throw new Error('Native page runtime lost the storage fault result');
         }
         return parseNativeSessionStorageFaults({
-          status: "success",
+          status: 'success',
           protocolVersion: 1,
-          command: "restore_session_storage_faults",
+          command: 'restore_session_storage_faults',
           read: result.read,
           write: result.write,
         });
       },
     );
     browser.addCommand(
-      "crystalSampleRendererPixel",
+      'crystalSampleRendererPixel',
       async (rawX: unknown, rawY: unknown): Promise<NativeRendererPixel> => {
-        const x = nativePixelCoordinate(rawX, "x");
-        const y = nativePixelCoordinate(rawY, "y");
+        const x = nativePixelCoordinate(rawX, 'x');
+        const y = nativePixelCoordinate(rawY, 'y');
         const envelope = parseNativeRuntimeInvokeEnvelope(
-          await invoker.invoke("sample_pixels", { x, y, w: 1, h: 1 }),
+          await invoker.invoke('sample_pixels', { x, y, w: 1, h: 1 }),
         );
         if (envelope.kind === NATIVE_RUNTIME_INVOKE_REJECTED) {
           throw envelope.reason;
@@ -961,17 +971,17 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
       },
     );
     browser.addCommand(
-      "crystalBeginNativePointer",
+      'crystalBeginNativePointer',
       async (request: unknown): Promise<NativePerformSuccess> =>
         await this.begin(invoker, request),
     );
     browser.addCommand(
-      "crystalPerformNativePointer",
+      'crystalPerformNativePointer',
       async (request: unknown): Promise<NativePerformSuccess> =>
         await this.perform(invoker, request),
     );
     browser.addCommand(
-      "crystalReleaseNativePointer",
+      'crystalReleaseNativePointer',
       async (): Promise<NativeReleaseSuccess> => await this.release(invoker),
     );
   }
@@ -1018,7 +1028,7 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
     }
 
     if (result === undefined) {
-      throw new Error("Native pointer perform completed without a result");
+      throw new Error('Native pointer perform completed without a result');
     }
     return result;
   }
@@ -1047,7 +1057,7 @@ export class CrystalNativeRuntimeService implements Services.ServiceInstance {
       } catch (error: unknown) {
         throwNativePointerFailure(attempt, error);
       }
-      throw new Error("Native held pointer cleanup unexpectedly recovered");
+      throw new Error('Native held pointer cleanup unexpectedly recovered');
     }
   }
 

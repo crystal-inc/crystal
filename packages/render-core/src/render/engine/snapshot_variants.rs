@@ -32,6 +32,7 @@ type InstancePropsHashes = std::collections::HashMap<u32, u64>;
 /// One instance's component-property override VALUES (B.1a).
 type OverrideValues = Vec<(u32, PropValue)>;
 struct OverridePayload {
+    owner: u32,
     values: OverrideValues,
     normalized: Vec<InstanceNodeOverride>,
 }
@@ -640,6 +641,7 @@ pub(super) fn snapshot_referenced_variants(
                 .and_then(|ids| ids.first())
                 .and_then(|&iid| state.pool.get(iid))
                 .map(|instance| OverridePayload {
+                    owner: instance.id,
                     values: instance.component_props.clone().unwrap_or_default(),
                     normalized: instance
                         .instance_overrides
@@ -673,7 +675,7 @@ pub(super) fn snapshot_referenced_variants(
                 // B.1a — apply THIS group's override lens to the bake so the
                 // snapshot honors its hidden children (None = the shared bake).
                 let overrides = rep_overrides.as_ref().map(|payload| {
-                    OverrideContext::from_parts(&payload.values, &payload.normalized)
+                    OverrideContext::from_parts(payload.owner, &payload.values, &payload.normalized)
                 });
                 snapshot_variant(
                     surface.canvas(),

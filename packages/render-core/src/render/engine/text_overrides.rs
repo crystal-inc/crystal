@@ -70,6 +70,7 @@ pub(super) fn effective_override_text_key(
 /// Build the retained locator after the caller has incrementally admitted the
 /// base text payload. Component characters remain borrowed from the pinned
 /// scene; only their byte length participates before any clone or layout.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn effective_override_text_job_with_working_bytes(
     pool: &dyn ShapeSource,
     node: u32,

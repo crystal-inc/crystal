@@ -1,6 +1,6 @@
-import assert from "node:assert/strict";
-import { resolve } from "node:path";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import test from 'node:test';
 
 import {
   compileE2ECommandPlan,
@@ -9,30 +9,30 @@ import {
   requireNpmExecPath,
   type ChildCommand,
   type E2ECommandPlan,
-} from "../../cli/commands.ts";
-import { e2eRoot, repoRoot } from "../../config/createWdioConfig.ts";
+} from '../../cli/commands.ts';
+import { e2eRoot, repoRoot } from '../../config/createWdioConfig.ts';
 import {
-  packagedAppPath,
-  webAppArtifactPath,
-  MACOS_TARGET,
-} from "../../harness/core/runtime/target.ts";
-import { parseE2ECliOptions } from "../../cli/options.ts";
+  NATIVE_E2E_APP_BUNDLE_PATH,
+  NATIVE_E2E_PROFILE,
+} from '../../config/nativeE2EArtifact.ts';
+import { webAppArtifactPath } from '../../harness/core/runtime/target.ts';
+import { parseE2ECliOptions } from '../../cli/options.ts';
 
-const NPM_EXEC_PATH = "/tools/corepack/pnpm.cjs";
-const WDIO_CLI = resolve(e2eRoot, "node_modules/@wdio/cli/bin/wdio.js");
+const NPM_EXEC_PATH = '/tools/corepack/pnpm.cjs';
+const WDIO_CLI = resolve(e2eRoot, 'node_modules/@wdio/cli/bin/wdio.js');
 
-function artifactStat(kind: "file" | "directory") {
+function artifactStat(kind: 'file' | 'directory') {
   return {
-    isFile: () => kind === "file",
-    isDirectory: () => kind === "directory",
+    isFile: () => kind === 'file',
+    isDirectory: () => kind === 'directory',
   };
 }
 
-function fileSystemError(code: "ENOENT" | "ENOTDIR") {
+function fileSystemError(code: 'ENOENT' | 'ENOTDIR') {
   return Object.assign(new Error(`filesystem ${code}`), { code });
 }
 
-async function compile(target: "web" | "macos", args: readonly string[] = []) {
+async function compile(target: 'web' | 'macos', args: readonly string[] = []) {
   return compileE2ECommandPlan(await parseE2ECliOptions(target, args), {
     env: { npm_execpath: NPM_EXEC_PATH },
   });
@@ -50,87 +50,87 @@ function publicCommandSurface(plan: E2ECommandPlan): E2ECommandPlan {
   };
 }
 
-function expectedBuild(target: "web" | "macos"): ChildCommand {
+function expectedBuild(target: 'web' | 'macos'): ChildCommand {
   return {
     label: `Build ${target} E2E artifact`,
     executable: process.execPath,
     args: [
       NPM_EXEC_PATH,
-      "run",
-      target === "web" ? "e2e:build:web" : "e2e:build:macos",
+      'run',
+      target === 'web' ? 'e2e:build:web' : 'e2e:build:macos',
     ],
     cwd: repoRoot,
   };
 }
 
 function expectedRunner(
-  profile: "web-chromium" | "macos-embedded" | "macos-mac2",
-  config: "web.ts" | "macosEmbedded.ts" | "macos.ts",
+  profile: 'web-chromium' | 'macos-embedded' | 'macos-mac2',
+  config: 'web.ts' | 'macosEmbedded.ts' | 'macos.ts',
   selectionArgs: readonly string[],
-  scope: "owned" | "eligible",
+  scope: 'owned' | 'eligible',
 ): ChildCommand {
   return {
     label: `Run ${profile}`,
     executable: process.execPath,
     args: [
       WDIO_CLI,
-      "run",
+      'run',
       `config/targets/${config}`,
       ...selectionArgs,
-      "--crystal-profile-scope",
+      '--crystal-profile-scope',
       scope,
     ],
     cwd: e2eRoot,
   };
 }
 
-test("web default compiles one build and one full-suite WDIO runner", async () => {
-  assert.deepEqual(publicCommandSurface(await compile("web")), {
-    build: expectedBuild("web"),
-    runners: [expectedRunner("web-chromium", "web.ts", [], "owned")],
+test('web default compiles one build and one full-suite WDIO runner', async () => {
+  assert.deepEqual(publicCommandSurface(await compile('web')), {
+    build: expectedBuild('web'),
+    runners: [expectedRunner('web-chromium', 'web.ts', [], 'owned')],
   });
 });
 
-test("WDIO runners use the Node-native fetch transport", async () => {
-  const plan = await compile("web");
+test('WDIO runners use the Node-native fetch transport', async () => {
+  const plan = await compile('web');
 
-  assert.equal(plan.runners[0]?.env?.WDIO_USE_NATIVE_FETCH, "1");
+  assert.equal(plan.runners[0]?.env?.WDIO_USE_NATIVE_FETCH, '1');
 });
 
-test("macOS creation compiles one build and one runner per owned domain", async () => {
+test('macOS creation compiles one build and one runner per owned domain', async () => {
   assert.deepEqual(
-    publicCommandSurface(await compile("macos", ["--suite", "creation"])),
+    publicCommandSurface(await compile('macos', ['--suite', 'creation'])),
     {
-      build: expectedBuild("macos"),
+      build: expectedBuild('macos'),
       runners: [
-        expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
-        expectedRunner("macos-mac2", "macos.ts", [], "owned"),
+        expectedRunner('macos-embedded', 'macosEmbedded.ts', [], 'owned'),
+        expectedRunner('macos-mac2', 'macos.ts', [], 'owned'),
       ],
     },
   );
 });
 
-test("smoke compiles one runner on web and only Embedded on macOS", async () => {
+test('smoke compiles one runner on web and only Embedded on macOS', async () => {
   assert.deepEqual(
-    publicCommandSurface(await compile("web", ["--suite", "smoke"])),
+    publicCommandSurface(await compile('web', ['--suite', 'smoke'])),
     {
-      build: expectedBuild("web"),
-      runners: [expectedRunner("web-chromium", "web.ts", [], "owned")],
+      build: expectedBuild('web'),
+      runners: [expectedRunner('web-chromium', 'web.ts', [], 'owned')],
     },
   );
   assert.deepEqual(
-    publicCommandSurface(await compile("macos", ["--suite", "smoke"])),
+    publicCommandSurface(await compile('macos', ['--suite', 'smoke'])),
     {
-      build: expectedBuild("macos"),
+      build: expectedBuild('macos'),
       runners: [
-        expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
+        expectedRunner('macos-embedded', 'macosEmbedded.ts', [], 'owned'),
       ],
     },
   );
 });
 
-test("orchestration metadata retains every ordered non-empty profile partition", async () => {
-  const options = await parseE2ECliOptions("macos", ["--suite", "creation"]);
+test('orchestration metadata retains every ordered non-empty profile partition', async () => {
+  const options = await parseE2ECliOptions('macos', ['--suite', 'creation']);
   const plan = compileE2EOrchestrationPlan(options, {
     env: { npm_execpath: NPM_EXEC_PATH },
   });
@@ -144,22 +144,17 @@ test("orchestration metadata retains every ordered non-empty profile partition",
     })),
     [
       {
-        profileId: "macos-embedded",
+        profileId: 'macos-embedded',
         command: expectedRunner(
-          "macos-embedded",
-          "macosEmbedded.ts",
+          'macos-embedded',
+          'macosEmbedded.ts',
           [],
-          "owned",
+          'owned',
         ),
       },
       {
-        profileId: "macos-mac2",
-        command: expectedRunner(
-          "macos-mac2",
-          "macos.ts",
-          [],
-          "owned",
-        ),
+        profileId: 'macos-mac2',
+        command: expectedRunner('macos-mac2', 'macos.ts', [], 'owned'),
       },
     ],
   );
@@ -171,69 +166,83 @@ test("orchestration metadata retains every ordered non-empty profile partition",
   );
 });
 
-test("macOS full launches the Embedded and Mac2 owned partitions", async () => {
-  const plan = await compile("macos");
+test('macOS full launches the Embedded and Mac2 owned partitions', async () => {
+  const plan = await compile('macos');
 
-  assert.deepEqual(plan.build, expectedBuild("macos"));
+  assert.deepEqual(plan.build, expectedBuild('macos'));
   assert.deepEqual(plan.runners.map(withoutInternalEnvironment), [
-    expectedRunner("macos-embedded", "macosEmbedded.ts", [], "owned"),
-    expectedRunner("macos-mac2", "macos.ts", [], "owned"),
+    expectedRunner('macos-embedded', 'macosEmbedded.ts', [], 'owned'),
+    expectedRunner('macos-mac2', 'macos.ts', [], 'owned'),
   ]);
 });
 
-test("a forced Mac2 selection compiles exactly one eligible-scope runner", async () => {
+test('a forced Mac2 selection compiles exactly one eligible-scope runner', async () => {
   assert.deepEqual(
     publicCommandSurface(
-      await compile("macos", [
-        "--profile",
-        "mac2",
-        "--spec",
-        "specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts",
+      await compile('macos', [
+        '--profile',
+        'mac2',
+        '--spec',
+        'specs/editor/components/instance-property-overrides/instance-property-overrides.propagation.e2e.ts',
       ]),
     ),
     {
-      build: expectedBuild("macos"),
-      runners: [expectedRunner("macos-mac2", "macos.ts", [], "eligible")],
+      build: expectedBuild('macos'),
+      runners: [expectedRunner('macos-mac2', 'macos.ts', [], 'eligible')],
     },
   );
 });
 
-test("spec and grep selections become safe WDIO argv entries", async () => {
-  const plan = await compile("web", [
-    "--spec",
-    "specs/editor/creation/create-frame.e2e.ts",
-    "--grep",
-    "selects with keyboard",
+test('spec and grep selections become safe WDIO argv entries', async () => {
+  const plan = await compile('web', [
+    '--spec',
+    'specs/editor/creation/create-frame.e2e.ts',
+    '--grep',
+    'selects with keyboard',
   ]);
 
   assert.deepEqual(plan.runners.map(withoutInternalEnvironment), [
     expectedRunner(
-      "web-chromium",
-      "web.ts",
-      ["--mochaOpts.grep", "selects with keyboard"],
-      "owned",
+      'web-chromium',
+      'web.ts',
+      ['--mochaOpts.grep', 'selects with keyboard'],
+      'owned',
     ),
   ]);
 });
 
-test("--no-build omits only the build command", async () => {
-  const ordinary = await compile("macos", ["--suite", "creation"]);
-  const withoutBuild = await compile("macos", [
-    "--suite",
-    "creation",
-    "--no-build",
+test('--no-build omits only the build command', async () => {
+  const ordinary = await compile('macos', ['--suite', 'creation']);
+  const withoutBuild = await compile('macos', [
+    '--suite',
+    'creation',
+    '--no-build',
   ]);
 
   assert.equal(withoutBuild.build, undefined);
   assert.deepEqual(withoutBuild.runners, ordinary.runners);
 });
 
-test("builds invoke pnpm.cjs through Node and require npm_execpath", async () => {
+test('visual baseline updates are forwarded to the automatically owned runner', async () => {
+  const plan = await compile('web', [
+    '--spec',
+    'specs/renderer/candidate-render.exact-png.e2e.ts',
+    '--update-visual-baseline',
+  ]);
+
+  assert.deepEqual(plan.runners[0]?.args.slice(-3), [
+    '--update-visual-baseline',
+    '--crystal-profile-scope',
+    'owned',
+  ]);
+});
+
+test('builds invoke pnpm.cjs through Node and require npm_execpath', async () => {
   assert.equal(
     requireNpmExecPath({ npm_execpath: NPM_EXEC_PATH }),
     NPM_EXEC_PATH,
   );
-  const options = await parseE2ECliOptions("web", []);
+  const options = await parseE2ECliOptions('web', []);
   assert.throws(
     () =>
       compileE2ECommandPlan(options, {
@@ -243,69 +252,66 @@ test("builds invoke pnpm.cjs through Node and require npm_execpath", async () =>
   );
 });
 
-test("artifact validation requires the reusable web artifact to be a regular file", () => {
+test('artifact validation requires the reusable web artifact to be a regular file', () => {
   const path = webAppArtifactPath();
 
   assert.throws(
     () =>
-      requireE2EArtifact("web", {
-        stat: () => artifactStat("directory"),
+      requireE2EArtifact('web', {
+        stat: () => artifactStat('directory'),
       }),
     (error: unknown) => {
       assert.ok(error instanceof Error);
-      assert.match(error.message, new RegExp(path.replaceAll(".", "\\.")));
+      assert.match(error.message, new RegExp(path.replaceAll('.', '\\.')));
       assert.match(error.message, /regular file/);
       assert.match(error.message, /pnpm e2e:build:web/);
       return true;
     },
   );
   assert.equal(
-    requireE2EArtifact("web", {
+    requireE2EArtifact('web', {
       stat: (candidate) => {
         assert.equal(candidate, path);
-        return artifactStat("file");
+        return artifactStat('file');
       },
     }),
     path,
   );
 });
 
-test("artifact validation requires the canonical debug macOS app to be a directory bundle", () => {
-  const path = packagedAppPath(MACOS_TARGET, { mode: "debug" });
+test('artifact validation requires the worktree E2E app to be a directory bundle', () => {
+  const path = NATIVE_E2E_APP_BUNDLE_PATH;
 
   assert.throws(
     () =>
-      requireE2EArtifact("macos", {
-        stat: () => artifactStat("file"),
+      requireE2EArtifact('macos', {
+        stat: () => artifactStat('file'),
       }),
     (error: unknown) => {
       assert.ok(error instanceof Error);
-      assert.match(error.message, new RegExp(path.replaceAll(".", "\\.")));
+      assert.match(error.message, new RegExp(path.replaceAll('.', '\\.')));
       assert.match(error.message, /directory bundle/);
       assert.match(error.message, /pnpm e2e:build:macos/);
       return true;
     },
   );
   assert.equal(
-    requireE2EArtifact("macos", {
+    requireE2EArtifact('macos', {
       stat: (candidate) => {
         assert.equal(candidate, path);
-        return artifactStat("directory");
+        return artifactStat('directory');
       },
+      readFile: () =>
+        `<plist><dict><key>CFBundleIdentifier</key><string>${NATIVE_E2E_PROFILE.identifier}</string></dict></plist>`,
     }),
     path,
   );
 });
 
-test("artifact validation gives exact actionable errors for both missing path forms", () => {
+test('artifact validation gives exact actionable errors for both missing path forms', () => {
   for (const [target, code, path, build] of [
-    ["web", "ENOENT", webAppArtifactPath(), "pnpm e2e:build:web"],
-    [
-      "macos",
-      "ENOTDIR",
-      packagedAppPath(MACOS_TARGET, { mode: "debug" }),
-      "pnpm e2e:build:macos",
-    ],
+    ['web', 'ENOENT', webAppArtifactPath(), 'pnpm e2e:build:web'],
+    ['macos', 'ENOTDIR', NATIVE_E2E_APP_BUNDLE_PATH, 'pnpm e2e:build:macos'],
   ] as const) {
     assert.throws(
       () =>
@@ -316,7 +322,7 @@ test("artifact validation gives exact actionable errors for both missing path fo
         }),
       (error: unknown) => {
         assert.ok(error instanceof Error);
-        assert.match(error.message, new RegExp(path.replaceAll(".", "\\.")));
+        assert.match(error.message, new RegExp(path.replaceAll('.', '\\.')));
         assert.match(error.message, /not found/);
         assert.ok(error.message.includes(build));
         return true;

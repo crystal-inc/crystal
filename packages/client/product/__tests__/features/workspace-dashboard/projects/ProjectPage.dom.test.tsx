@@ -126,6 +126,7 @@ function renderProject(catalog: WorkspaceCatalog, id = projectId) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -423,7 +424,7 @@ describe('Project page', () => {
       [{ ...project(), teamId: 'another-team' } as Project],
     ],
   ])(
-    'renders an accessible not-found state with a real Projects link for %s projects',
+    'renders an accessible not-found state with a real dashboard link for %s projects',
     async (_case, projects) => {
       const fake = createFakeWorkspaceCatalog();
       fake.catalog.listProjects = vi.fn(async () => projects);
@@ -435,14 +436,16 @@ describe('Project page', () => {
       });
       expect(
         within(alert).getByRole('heading', {
-          level: 2,
+          // Level 1: the titlebar carries no route title, so the not-found
+          // state is the page's own title.
+          level: 1,
           name: 'Project not found',
         }),
       ).toBeTruthy();
       const backLink = within(alert).getByRole('link', {
-        name: 'Back to Projects',
+        name: 'Back to Dashboard',
       });
-      expect(backLink.getAttribute('href')).toBe('/projects');
+      expect(backLink.getAttribute('href')).toBe('/');
       expect(fake.catalog.listWorkspaces).not.toHaveBeenCalled();
     },
   );

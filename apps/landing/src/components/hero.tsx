@@ -39,6 +39,7 @@ export function Hero(): JSX.Element {
           <WaitlistTrigger
             className="group m-0 inline-flex cursor-pointer items-center gap-[7px] p-0 text-[clamp(15px,1.15vw,18px)] font-[480] tracking-[-0.012em] text-muted underline decoration-black/20 underline-offset-[5px] transition-colors hover:text-ink hover:decoration-ink motion-safe:animate-[hero-rise_0.6s_cubic-bezier(0.2,0.7,0.2,1)_4.2s_backwards]"
             data-hero-support
+            placement="hero"
           >
             {landingCopy.framer.hero.utility}
             <span

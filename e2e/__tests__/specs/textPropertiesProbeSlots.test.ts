@@ -4,7 +4,7 @@ import test from 'node:test';
 import { TEXT_PROPERTIES_PROBE_SLOTS } from '../../specs/editor/creation/text/_textPropertiesProbeSlots.ts';
 
 const RESERVED_PROBE_REGION = {
-  x: 40,
+  x: 300,
   y: 520,
   width: 540,
   height: 90,
@@ -12,6 +12,7 @@ const RESERVED_PROBE_REGION = {
 const EDGE_MARGIN = 16;
 const MULTI_PROBE_SEPARATION = 160;
 const GEOMETRY_SEPARATION = 32;
+const FLOATING_SIDEBAR_RIGHT_EDGE = 270;
 const FLOATING_TOOLBAR_HIT_REGION = {
   x: 240,
   y: 552,
@@ -103,6 +104,15 @@ test('probe clicks and geometry drag avoid the floating toolbar hit region', () 
         FLOATING_TOOLBAR_HIT_REGION.y + FLOATING_TOOLBAR_HIT_REGION.height,
     'complete geometry drag must avoid the floating toolbar',
   );
+});
+
+test('text-property probes stay clear of the floating canvas sidebar', () => {
+  for (const [name, point] of Object.entries(TEXT_PROPERTIES_PROBE_SLOTS)) {
+    assert.ok(
+      point.x > FLOATING_SIDEBAR_RIGHT_EDGE,
+      `${name} must clear the floating canvas sidebar`,
+    );
+  }
 });
 
 test('geometry probes reserve an ordered drag rectangle away from the click probe', () => {

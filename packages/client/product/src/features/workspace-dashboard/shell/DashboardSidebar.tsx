@@ -1,0 +1,187 @@
+import { useState, type ReactNode } from 'react';
+import { Clock, Folder, Plus } from '@repo/ui-kit/icons';
+import { cn } from '@repo/ui-kit/utils/cn';
+import sampleProfile from '@/assets/img/sample-profile.jpg';
+import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
+import type { TeamId } from '@repo/workspace';
+import { useNavigation } from '@/navigation/RouterProvider';
+import type { DashboardRoute } from '@/navigation/routes';
+import { useCurrentTeam, useProjects } from '@/features/workspace-catalog';
+import { CreateProjectDialog } from '../projects/create-project/CreateProjectDialog';
+
+/**
+ * One place in the product decides where the dashboard can go, and it is
+ * always on screen: Recents, then every project, then the way to make a new
+ * one. Before this, projects were tiles on ONE screen — entering a project
+ * lost the overview, and moving project → project meant going back through
+ * the dashboard every time.
+ *
+ * It sits ON THE SHELL, to the left of the work-surface sheet, the way an AI
+ * app's sidebar does and the way the editor's own left panel pushes the
+ * canvas aside: navigation is chrome, so it shares the chrome's white rather
+ * than floating as a card inside the content it navigates.
+ */
+/** The sidebar's width, shared with the titlebar: the bar's brand starts
+ *  where the work-surface sheet starts, which is this width plus the
+ *  surface's gutter. */
+export const DASHBOARD_SIDEBAR_WIDTH = 220;
+
+export function DashboardSidebar({ route }: { route: DashboardRoute }) {
+  const { navigate } = useNavigation();
+  const currentTeam = useCurrentTeam();
+  const teamId = currentTeam.data?.id ?? null;
+
+  return (
+    <nav
+      aria-label='Dashboard navigation'
+      className='flex shrink-0 flex-col overflow-y-auto pb-3 pl-3 pr-1.5'
+      style={{ width: DASHBOARD_SIDEBAR_WIDTH }}
+    >
+      <SidebarRow
+        icon={<Clock aria-hidden='true' size={15} strokeWidth={1.75} />}
+        label='Recents'
+        active={route.screen === 'dashboard'}
+        onClick={() => navigate({ screen: 'dashboard' })}
+      />
+      <div className='select-none px-2 pb-1 pt-3 text-caption font-semibold uppercase tracking-wide text-foreground-muted'>
+        Projects
+      </div>
+      <div className='flex min-h-0 flex-col gap-0.5 overflow-y-auto'>
+        {teamId ? <ProjectRows teamId={teamId} route={route} /> : null}
+      </div>
+      {teamId ? <NewProjectRow /> : null}
+      <AccountRow />
+    </nav>
+  );
+}
+
+/**
+ * The row is one shape in two states, like the bar's control tiles: quiet
+ * with a hover surface at rest, the control-hover fill held down while its
+ * screen is the open one.
+ */
+function SidebarRow({
+  icon,
+  label,
+  active = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type='button'
+      aria-current={active ? 'page' : undefined}
+      onClick={onClick}
+      className={cn(
+        'flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left text-label transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30',
+        active
+          ? 'font-medium text-foreground'
+          : 'font-[420] text-foreground-secondary hover:bg-app-control hover:text-foreground',
+      )}
+      // The open screen's row wears the SHEET's own colour rather than the
+      // chrome's hover grey: the row and the surface it opens are one thing,
+      // the way a selected tab shares its page's paper.
+      style={
+        active ? { backgroundColor: DEFAULT_WORK_SURFACE_COLOR } : undefined
+      }
+    >
+      <span className='flex size-[15px] shrink-0 items-center justify-center text-foreground-subtle'>
+        {icon}
+      </span>
+      <span className='min-w-0 flex-1 truncate'>{label}</span>
+    </button>
+  );
+}
+
+function ProjectRows({
+  teamId,
+  route,
+}: {
+  teamId: TeamId;
+  route: DashboardRoute;
+}) {
+  const { navigate } = useNavigation();
+  const projects = useProjects(teamId);
+  const visible =
+    projects.data?.filter(
+      (project) => project.teamId === teamId && project.trashedAt === null,
+    ) ?? [];
+
+  return (
+    <>
+      {visible.map((project) => (
+        <SidebarRow
+          key={project.id}
+          icon={<Folder aria-hidden='true' size={15} strokeWidth={1.75} />}
+          label={project.name}
+          active={
+            route.screen === 'project' && route.projectId === project.id
+          }
+          onClick={() =>
+            navigate({ screen: 'project', projectId: project.id })
+          }
+        />
+      ))}
+    </>
+  );
+}
+
+/**
+ * Identity anchors the COLUMN's foot, the way the AI apps this layout borrows
+ * from keep theirs. A mark, not a control: there is no account surface to open
+ * yet, and a button that does nothing teaches people to stop clicking things —
+ * when accounts land, this row grows their menu. The photo is a bundled sample
+ * and the name a placeholder for the same reason.
+ */
+function AccountRow() {
+  return (
+    <div className='mt-auto flex shrink-0 items-center gap-2 px-2 pb-1.5 pt-4'>
+      <img
+        src={sampleProfile}
+        alt='Your profile'
+        title='Your profile'
+        draggable={false}
+        className='size-[26px] shrink-0 select-none rounded-full object-cover'
+        // The hairline keeps the photo's own light edges from dissolving into
+        // the white chrome; the surface shadow is the same lift every raised
+        // tile carries.
+        style={{
+          boxShadow:
+            'inset 0 0 0 1px var(--panel-border), var(--app-surface-shadow)',
+        }}
+      />
+      <span className='min-w-0 flex-1 truncate text-label font-medium text-foreground'>
+        Dev Account
+      </span>
+    </div>
+  );
+}
+
+/** The create affordance lives WITH the list it extends, as its last row. */
+function NewProjectRow() {
+  const [creating, setCreating] = useState(false);
+  const { navigate } = useNavigation();
+
+  return (
+    <>
+      <SidebarRow
+        icon={<Plus aria-hidden='true' size={15} strokeWidth={1.75} />}
+        label='New project'
+        onClick={() => setCreating(true)}
+      />
+      {creating ? (
+        <CreateProjectDialog
+          onClose={() => setCreating(false)}
+          onCreated={(projectId) => {
+            setCreating(false);
+            navigate({ screen: 'project', projectId });
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

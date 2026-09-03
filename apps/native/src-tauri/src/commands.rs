@@ -50,15 +50,26 @@ use render_core::render::engine::{
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
+#[cfg(debug_assertions)]
+use render_core::trace::{NativeTraceControl, WatchdogError, WatchdogHeartbeat};
+#[cfg(debug_assertions)]
+use serde::Serialize;
+#[cfg(debug_assertions)]
+use tauri_plugin_crystal_dev_profile::{TraceLossSource, TraceLossSummary};
+
+#[cfg(debug_assertions)]
+use crate::native_profile_trace::{
+    NativeProfileTraceAdapter, NativeProfileTraceError, TraceHeartbeatV2, TraceSessionContextV2,
+};
 use crate::AppState;
 
-// ── integration-proof instrument (debug builds only) ─────────────────────────
+// ── integration-proof instrument (dev and release-derived E2E) ───────────────
 
 /// Log the FIRST time each command name is invoked. In a headless native session,
 /// a growing `[cmd] first …` stream on stderr is the evidence that the native
 /// backend was selected TS-side and its command flow is reaching the Rust host
-/// alive. Only in debug builds; a no-op in release.
-#[cfg(debug_assertions)]
+/// alive. Product release remains a no-op.
+#[cfg(any(debug_assertions, feature = "e2e-runtime"))]
 pub(crate) fn log_first_command(name: &'static str) {
     use std::collections::HashSet;
     use std::sync::OnceLock;
@@ -70,7 +81,7 @@ pub(crate) fn log_first_command(name: &'static str) {
     }
 }
 
-#[cfg(not(debug_assertions))]
+#[cfg(not(any(debug_assertions, feature = "e2e-runtime")))]
 pub(crate) fn log_first_command(_name: &'static str) {}
 
 // ── pure header parsers (unit-tested; TS packs each scalar as a FULL u32 LE) ──
@@ -147,6 +158,262 @@ fn clone_host(state: &AppState) -> Result<Arc<RenderHost>, String> {
         .ok_or_else(|| "host dead".to_string())
 }
 
+#[cfg(debug_assertions)]
+fn clone_native_profile_trace(
+    state: &AppState,
+) -> Result<NativeProfileTraceAdapter, NativeProfileTraceError> {
+    state
+        .native_profile_trace
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+        .ok_or_else(|| NativeProfileTraceError {
+            code: "native-trace-unavailable",
+            message: "native profile trace adapter is unavailable".to_owned(),
+            retryable: true,
+        })
+}
+
+#[cfg(debug_assertions)]
+fn clone_native_trace(state: &AppState) -> Result<NativeTraceControl, NativeProfileTraceError> {
+    state
+        .native_trace
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+        .ok_or_else(|| NativeProfileTraceError {
+            code: "native-trace-unavailable",
+            message: "native trace control is unavailable".to_owned(),
+            retryable: true,
+        })
+}
+
+#[cfg(debug_assertions)]
+fn clone_native_trace_lifecycle(state: &AppState) -> Arc<Mutex<()>> {
+    Arc::clone(&state.native_trace_lifecycle)
+}
+
+#[cfg(debug_assertions)]
+fn watchdog_error(error: WatchdogError) -> NativeProfileTraceError {
+    NativeProfileTraceError {
+        code: match error {
+            WatchdogError::InvalidSession => "native-watchdog-session",
+            WatchdogError::InvalidHeartbeat => "invalid-trace-heartbeat",
+            WatchdogError::StaleHeartbeat => "stale-trace-heartbeat",
+            WatchdogError::Exhausted => "native-watchdog-exhausted",
+            WatchdogError::SinkUnavailable => "native-watchdog-sink",
+        },
+        message: format!("native watchdog rejected the operation: {error:?}"),
+        retryable: matches!(error, WatchdogError::SinkUnavailable),
+    }
+}
+
+#[cfg(debug_assertions)]
+fn watchdog_cleanup_pending(error: WatchdogError) -> NativeProfileTraceError {
+    let error = watchdog_error(error);
+    NativeProfileTraceError {
+        code: "native-trace-cleanup-pending",
+        message: format!("watchdog cleanup pending: {}", error.message),
+        retryable: true,
+    }
+}
+
+#[cfg(debug_assertions)]
+fn watchdog_heartbeat(heartbeat: TraceHeartbeatV2) -> WatchdogHeartbeat {
+    WatchdogHeartbeat {
+        heartbeat_seq: heartbeat.heartbeat_seq,
+        monotonic_ms: heartbeat.monotonic_ms,
+        last_ts_ref: heartbeat
+            .last_ts_ref
+            .map(|trace_ref| render_core::trace::TraceRef {
+                producer_id: trace_ref.producer_id,
+                producer_seq: trace_ref.producer_seq,
+            }),
+        scene_revision: heartbeat.scene_revision,
+        viewport_revision: heartbeat.viewport_revision,
+        input_seq: heartbeat.input_seq,
+        gesture_seq: heartbeat.gesture_seq,
+        scenario_step_seq: heartbeat.scenario_step_seq,
+    }
+}
+
+#[cfg(debug_assertions)]
+fn profile_trace_task_error() -> NativeProfileTraceError {
+    NativeProfileTraceError {
+        code: "native-trace-task",
+        message: "native profile trace task failed".to_owned(),
+        retryable: true,
+    }
+}
+
+#[cfg(debug_assertions)]
+fn start_profile_trace_transaction(
+    adapter: &NativeProfileTraceAdapter,
+    control: &NativeTraceControl,
+    session_id: &str,
+    context: TraceSessionContextV2,
+) -> Result<(), NativeProfileTraceError> {
+    let existing_generation = match adapter.session_generation(session_id) {
+        Ok(generation) => generation,
+        Err(error) if error.code == "no-active-trace-session" => None,
+        Err(error) => return Err(error),
+    };
+    control
+        .prepare_watchdog_start(existing_generation)
+        .map_err(watchdog_cleanup_pending)?;
+    adapter.start(session_id, context)?;
+    let generation =
+        adapter
+            .session_generation(session_id)?
+            .ok_or_else(|| NativeProfileTraceError {
+                code: "trace-session-closed",
+                message: "native trace session has already stopped".to_owned(),
+                retryable: false,
+            })?;
+    if let Err(error) = control.start_watchdog(generation, context.advertised_heartbeat_interval_ms)
+    {
+        let start_error = watchdog_error(error);
+        return match adapter.stop(session_id) {
+            Ok(()) => Err(start_error),
+            Err(cleanup_error) => Err(NativeProfileTraceError {
+                code: "native-trace-cleanup-pending",
+                message: format!(
+                    "{}; native cleanup pending: {}",
+                    start_error.message, cleanup_error.message
+                ),
+                retryable: true,
+            }),
+        };
+    }
+    Ok(())
+}
+
+#[cfg(debug_assertions)]
+fn stop_profile_trace_transaction(
+    adapter: &NativeProfileTraceAdapter,
+    control: &NativeTraceControl,
+    session_id: &str,
+) -> Result<Vec<(u16, u64, u64)>, NativeProfileTraceError> {
+    adapter.reconcile_persistence(session_id)?;
+    match adapter.session_generation(session_id)? {
+        Some(generation) => control
+            .stop_watchdog_with_terminal_loss_fallback(generation)
+            .map_err(watchdog_error)?,
+        None => control
+            .prepare_watchdog_start(None)
+            .map_err(watchdog_cleanup_pending)?,
+    }
+    let losses = control.losses_for_stop();
+    adapter.stop(session_id)?;
+    Ok(losses)
+}
+
+#[cfg(debug_assertions)]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeTraceStopResult {
+    losses: Vec<TraceLossSummary>,
+}
+
+#[cfg(debug_assertions)]
+fn trace_stop_result(losses: Vec<(u16, u64, u64)>) -> NativeTraceStopResult {
+    use render_core::trace::generated_schema_v2::{
+        TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW, TRACE_LOSS_SOURCE_NATIVE_RECORDER,
+        TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+    };
+
+    NativeTraceStopResult {
+        losses: losses
+            .into_iter()
+            .filter_map(|(source_id, count, reported)| {
+                let source = match source_id {
+                    TRACE_LOSS_SOURCE_NATIVE_RECORDER => TraceLossSource::NativeRecorder,
+                    TRACE_LOSS_SOURCE_NATIVE_RUNTIME => TraceLossSource::NativeRuntime,
+                    TRACE_LOSS_SOURCE_CAUSAL_OVERFLOW => TraceLossSource::CausalOverflow,
+                    _ => return None,
+                };
+                Some(TraceLossSummary {
+                    source,
+                    count,
+                    reported: reported.min(count),
+                })
+            })
+            .collect(),
+    }
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn profile_trace_start(
+    state: State<'_, AppState>,
+    session_id: String,
+    context: TraceSessionContextV2,
+) -> Result<(), NativeProfileTraceError> {
+    let adapter = clone_native_profile_trace(state.inner())?;
+    let control = clone_native_trace(state.inner())?;
+    let lifecycle = clone_native_trace_lifecycle(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lifecycle = lifecycle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        start_profile_trace_transaction(&adapter, &control, &session_id, context)
+    })
+    .await
+    .map_err(|_| profile_trace_task_error())?
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn profile_trace_heartbeat(
+    state: State<'_, AppState>,
+    session_id: String,
+    heartbeat: TraceHeartbeatV2,
+) -> Result<(), NativeProfileTraceError> {
+    let adapter = clone_native_profile_trace(state.inner())?;
+    let control = clone_native_trace(state.inner())?;
+    let lifecycle = clone_native_trace_lifecycle(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lifecycle = lifecycle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let heartbeat = heartbeat.validate()?;
+        let generation =
+            adapter
+                .session_generation(&session_id)?
+                .ok_or_else(|| NativeProfileTraceError {
+                    code: "trace-session-closed",
+                    message: "native trace session has already stopped".to_owned(),
+                    retryable: false,
+                })?;
+        adapter.heartbeat(&session_id, heartbeat)?;
+        control
+            .watchdog_heartbeat(generation, watchdog_heartbeat(heartbeat))
+            .map_err(watchdog_error)?;
+        Ok(())
+    })
+    .await
+    .map_err(|_| profile_trace_task_error())?
+}
+
+#[cfg(debug_assertions)]
+#[tauri::command]
+pub async fn profile_trace_stop(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<NativeTraceStopResult, NativeProfileTraceError> {
+    let adapter = clone_native_profile_trace(state.inner())?;
+    let control = clone_native_trace(state.inner())?;
+    let lifecycle = clone_native_trace_lifecycle(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _lifecycle = lifecycle
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        stop_profile_trace_transaction(&adapter, &control, &session_id).map(trace_stop_result)
+    })
+    .await
+    .map_err(|_| profile_trace_task_error())?
+}
+
 /// Shared forwarding for short synchronous sends. It clones the current host
 /// before invoking the closure.
 fn with_host<T>(
@@ -172,12 +439,15 @@ fn with_host<T>(
 /// else 0), so the blocking round-trip runs on the blocking pool rather than
 /// stalling Tauri's main thread.
 #[tauri::command]
-pub async fn frame_commit(state: State<'_, AppState>, request: Request<'_>) -> Result<i32, String> {
+pub async fn frame_commit(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<Vec<u8>, String> {
     log_first_command("frame_commit");
     let bytes = raw_body(&request)?;
     let host = clone_host(state.inner())?;
     tauri::async_runtime::spawn_blocking(move || {
-        host.frame_commit(bytes)
+        host.frame_commit_presented(bytes)
             .map_err(|_| "host dead".to_string())
     })
     .await
@@ -722,6 +992,452 @@ pub fn host_platform() -> &'static str {
 mod tests {
     use super::*;
 
+    #[test]
+    fn generation_mismatch_never_finalizes_adapter_and_fresh_start_reconciles_idle_watchdog() {
+        use crate::native_profile_trace::NativeBatchAppender;
+
+        struct NoopAppender;
+
+        impl NativeBatchAppender for NoopAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-start-cleanup".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                Ok(())
+            }
+        }
+
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(NoopAppender)).unwrap();
+        let context = TraceSessionContextV2 {
+            advertised_heartbeat_interval_ms: 250,
+        };
+        adapter.start("profile-start-cleanup", context).unwrap();
+        let control = NativeTraceControl::default();
+        control.start_watchdog(99, 250).unwrap();
+
+        let mismatch = stop_profile_trace_transaction(&adapter, &control, "profile-start-cleanup")
+            .unwrap_err();
+        assert_eq!(mismatch.code, "native-watchdog-session");
+        assert_eq!(
+            adapter.session_generation("profile-start-cleanup").unwrap(),
+            Some(1)
+        );
+
+        start_profile_trace_transaction(&adapter, &control, "profile-start-cleanup", context)
+            .unwrap();
+        assert_eq!(
+            control.stop_watchdog(99),
+            Err(WatchdogError::InvalidSession),
+        );
+        stop_profile_trace_transaction(&adapter, &control, "profile-start-cleanup").unwrap();
+        assert_eq!(
+            adapter.session_generation("profile-start-cleanup").unwrap(),
+            None,
+        );
+    }
+
+    #[test]
+    fn unresolved_orphan_watchdog_blocks_adapter_start_without_discarding_evidence() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{
+            NativeTraceRuntime, TraceClock, TraceRecorderConfig, TraceSinkStatus,
+            WatchdogTickOutcome,
+        };
+
+        struct NoopAppender;
+
+        impl NativeBatchAppender for NoopAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-blocked-start".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                Ok(())
+            }
+        }
+
+        #[derive(Default)]
+        struct ManualClock(AtomicU64);
+
+        impl TraceClock for ManualClock {
+            fn now_ms(&self) -> u64 {
+                self.0.load(Ordering::Acquire)
+            }
+        }
+
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(NoopAppender)).unwrap();
+        let clock = Arc::new(ManualClock::default());
+        let runtime = NativeTraceRuntime::with_clock(
+            TraceRecorderConfig::default(),
+            Arc::new(adapter.sink()),
+            clock.clone(),
+        );
+        let control = runtime.control();
+        control.start_watchdog(99, 250).unwrap();
+        clock.0.store(1_000, Ordering::Release);
+        assert_eq!(
+            control.watchdog_tick(),
+            WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Closed),
+        );
+
+        let error = start_profile_trace_transaction(
+            &adapter,
+            &control,
+            "profile-blocked-start",
+            TraceSessionContextV2 {
+                advertised_heartbeat_interval_ms: 250,
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "native-trace-cleanup-pending");
+        assert!(error.retryable);
+        assert!(error.message.contains("watchdog cleanup pending"));
+        assert_eq!(
+            adapter
+                .session_generation("profile-blocked-start")
+                .unwrap_err()
+                .code,
+            "no-active-trace-session",
+        );
+        assert_eq!(
+            control.stop_watchdog(99),
+            Err(WatchdogError::SinkUnavailable),
+        );
+    }
+
+    #[test]
+    fn stop_reconciles_worker_failure_before_flushing_watchdog_evidence() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::Condvar;
+
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{
+            NativeTraceRuntime, TraceBatch, TraceClock, TraceRecord, TraceRecorderConfig,
+            TraceSink, TraceSinkStatus, WatchdogTickOutcome,
+        };
+
+        #[derive(Default)]
+        struct AppenderState {
+            recovered: bool,
+            failure_observed: bool,
+            attempts: Vec<Vec<u8>>,
+            persisted: Vec<Vec<u8>>,
+        }
+
+        #[derive(Default)]
+        struct RecoveringAppender {
+            state: Mutex<AppenderState>,
+            changed: Condvar,
+        }
+
+        impl RecoveringAppender {
+            fn wait_until_failure(&self) {
+                let mut state = self.state.lock().unwrap();
+                while !state.failure_observed {
+                    state = self.changed.wait(state).unwrap();
+                }
+            }
+
+            fn recover(&self) {
+                self.state.lock().unwrap().recovered = true;
+            }
+        }
+
+        impl NativeBatchAppender for RecoveringAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-stop-reconcile".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                let mut state = self.state.lock().unwrap();
+                state.attempts.push(ndjson.clone());
+                if !state.recovered {
+                    state.failure_observed = true;
+                    self.changed.notify_all();
+                    return Err(NativeProfileTraceError {
+                        code: "profile-io",
+                        message: "injected retained persistence failure".to_owned(),
+                        retryable: true,
+                    });
+                }
+                state.persisted.push(ndjson);
+                Ok(())
+            }
+        }
+
+        #[derive(Default)]
+        struct ManualClock(AtomicU64);
+
+        impl TraceClock for ManualClock {
+            fn now_ms(&self) -> u64 {
+                self.0.load(Ordering::Acquire)
+            }
+        }
+
+        let appender = Arc::new(RecoveringAppender::default());
+        let adapter = NativeProfileTraceAdapter::new(Arc::clone(&appender)).unwrap();
+        let context = TraceSessionContextV2 {
+            advertised_heartbeat_interval_ms: 250,
+        };
+        adapter.start("profile-stop-reconcile", context).unwrap();
+        let generation = adapter
+            .session_generation("profile-stop-reconcile")
+            .unwrap()
+            .unwrap();
+        let clock = Arc::new(ManualClock::default());
+        let runtime = NativeTraceRuntime::with_clock(
+            TraceRecorderConfig::default(),
+            Arc::new(adapter.sink()),
+            clock.clone(),
+        );
+        let control = runtime.control();
+        control.start_watchdog(generation, 250).unwrap();
+        let mut frame = TraceRecord::new(
+            render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+            render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+            7,
+        );
+        frame.producer_seq = 1;
+        assert_eq!(
+            adapter
+                .sink()
+                .try_emit(TraceBatch::encode(&[frame]).unwrap()),
+            TraceSinkStatus::Accepted,
+        );
+        appender.wait_until_failure();
+        clock.0.store(1_000, Ordering::Release);
+        assert_eq!(
+            control.watchdog_tick(),
+            WatchdogTickOutcome::IncidentStarted(TraceSinkStatus::Full),
+        );
+
+        appender.recover();
+        stop_profile_trace_transaction(&adapter, &control, "profile-stop-reconcile").unwrap();
+
+        let state = appender.state.lock().unwrap();
+        assert!(state.attempts.len() >= 4);
+        assert_eq!(state.attempts[0], state.attempts[1]);
+        let kinds = state
+            .persisted
+            .iter()
+            .flat_map(|bytes| std::str::from_utf8(bytes).unwrap().lines())
+            .map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).unwrap()["kind"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|kind| kind.as_str() == "frame-summary")
+                .count(),
+            1,
+        );
+        assert_eq!(kinds.first().map(String::as_str), Some("frame-summary"));
+        assert!(kinds.iter().any(|kind| kind == "incident-start"));
+        assert!(kinds.iter().any(|kind| kind == "incident-stop"));
+        assert_eq!(
+            adapter
+                .session_generation("profile-stop-reconcile")
+                .unwrap(),
+            None,
+        );
+    }
+
+    #[test]
+    fn stop_transaction_returns_the_runtime_terminal_loss_ledger() {
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{
+            NativeTraceRuntime, TraceRecord, TraceRecorderConfig, TraceSinkStatus,
+        };
+
+        struct NoopAppender;
+
+        impl NativeBatchAppender for NoopAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-terminal-ledger".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                Ok(())
+            }
+        }
+
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(NoopAppender)).unwrap();
+        adapter
+            .start(
+                "profile-terminal-ledger",
+                TraceSessionContextV2 {
+                    advertised_heartbeat_interval_ms: 250,
+                },
+            )
+            .unwrap();
+        let generation = adapter
+            .session_generation("profile-terminal-ledger")
+            .unwrap()
+            .unwrap();
+        let bytes = TraceRecord::native_bytes();
+        let mut runtime = NativeTraceRuntime::new(
+            TraceRecorderConfig {
+                light_max_bytes: bytes,
+                incident_max_bytes: bytes,
+                ..TraceRecorderConfig::default()
+            },
+            Arc::new(adapter.sink()),
+        );
+        let control = runtime.control();
+        control.start_watchdog(generation, 250).unwrap();
+        assert!(runtime
+            .record(TraceRecord::new(
+                render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+                render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+                71,
+            ))
+            .is_some());
+        assert!(runtime
+            .record(TraceRecord::new(
+                render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+                render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+                72,
+            ))
+            .is_none());
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+
+        let losses =
+            stop_profile_trace_transaction(&adapter, &control, "profile-terminal-ledger").unwrap();
+
+        assert_eq!(
+            losses,
+            vec![(
+                render_core::trace::generated_schema_v2::TRACE_LOSS_SOURCE_NATIVE_RECORDER,
+                1,
+                1,
+            )],
+        );
+        assert_eq!(
+            serde_json::to_value(trace_stop_result(losses)).unwrap(),
+            serde_json::json!({
+                "losses": [{
+                    "source": "native-recorder",
+                    "count": 1,
+                    "reported": 1,
+                }],
+            }),
+        );
+    }
+
+    #[test]
+    fn stop_transaction_carries_unreported_runtime_loss_when_final_health_is_unavailable() {
+        use std::collections::VecDeque;
+
+        use crate::native_profile_trace::NativeBatchAppender;
+        use render_core::trace::{
+            NativeTraceRuntime, TraceBatch, TraceRecord, TraceRecorderConfig, TraceSink,
+            TraceSinkStatus,
+        };
+
+        struct NoopAppender;
+
+        impl NativeBatchAppender for NoopAppender {
+            fn active_session_id(&self) -> Option<String> {
+                Some("profile-unreported-terminal-ledger".to_owned())
+            }
+
+            fn append_native_ndjson(
+                &self,
+                _session_id: &str,
+                _ndjson: Vec<u8>,
+            ) -> Result<(), NativeProfileTraceError> {
+                Ok(())
+            }
+        }
+
+        struct ScriptedSink(Mutex<VecDeque<TraceSinkStatus>>);
+
+        impl TraceSink for ScriptedSink {
+            fn try_emit(&self, _batch: TraceBatch) -> TraceSinkStatus {
+                self.0.lock().unwrap().pop_front().unwrap()
+            }
+        }
+
+        let adapter = NativeProfileTraceAdapter::new(Arc::new(NoopAppender)).unwrap();
+        adapter
+            .start(
+                "profile-unreported-terminal-ledger",
+                TraceSessionContextV2 {
+                    advertised_heartbeat_interval_ms: 250,
+                },
+            )
+            .unwrap();
+        let generation = adapter
+            .session_generation("profile-unreported-terminal-ledger")
+            .unwrap()
+            .unwrap();
+        let sink = Arc::new(ScriptedSink(Mutex::new(VecDeque::from([
+            TraceSinkStatus::Full,
+            TraceSinkStatus::Accepted,
+            TraceSinkStatus::Closed,
+        ]))));
+        let mut runtime = NativeTraceRuntime::new(TraceRecorderConfig::default(), sink);
+        let control = runtime.control();
+        control.start_watchdog(generation, 250).unwrap();
+        runtime.record(TraceRecord::new(
+            render_core::trace::generated_schema_v2::TRACE_RECORD_KIND_FRAME_SUMMARY,
+            render_core::trace::generated_schema_v2::TRACE_PRIORITY_PERFORMANCE,
+            73,
+        ));
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Full);
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Accepted);
+        assert_eq!(runtime.drain_point(64 * 1024), TraceSinkStatus::Closed);
+
+        let losses = stop_profile_trace_transaction(
+            &adapter,
+            &control,
+            "profile-unreported-terminal-ledger",
+        )
+        .unwrap();
+
+        assert_eq!(
+            losses,
+            vec![(
+                render_core::trace::generated_schema_v2::TRACE_LOSS_SOURCE_NATIVE_RUNTIME,
+                3,
+                1,
+            )],
+        );
+        assert_eq!(
+            serde_json::to_value(trace_stop_result(losses)).unwrap(),
+            serde_json::json!({
+                "losses": [{
+                    "source": "native-runtime",
+                    "count": 3,
+                    "reported": 1,
+                }],
+            }),
+        );
+    }
+
     #[cfg(target_os = "macos")]
     #[derive(Clone, Copy)]
     enum RegistrationCase {
@@ -810,6 +1526,14 @@ mod tests {
             detached_sessions: crate::production_detached_sessions(),
             export_tickets: Arc::new(Mutex::new(std::collections::HashMap::new())),
             main_layer: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_watchdog: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_profile_trace: Mutex::new(None),
+            #[cfg(debug_assertions)]
+            native_trace_lifecycle: Arc::new(Mutex::new(())),
             toolbar_glass: Mutex::new(
                 crate::platform::macos::toolbar_glass::ToolbarGlassState::new(),
             ),

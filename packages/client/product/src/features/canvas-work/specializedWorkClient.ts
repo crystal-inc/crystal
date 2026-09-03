@@ -1,0 +1,168 @@
+import type {
+  SpecializedWorkExecutorCapability,
+  SpecializedWorkExecutorEvent,
+  SpecializedWorkExecutionRequest,
+  SpecializedWorkForcedTerminal,
+  SpecializedWorkScopeOpenedEvent,
+  SpecializedWorkTerminalResult,
+} from '@repo/api-contracts/specialized-work';
+import { apiClient } from '@/shared/api/client';
+
+export interface SpecializedWorkExecutor {
+  execute(
+    request: SpecializedWorkExecutionRequest,
+    signal?: AbortSignal,
+  ): Promise<SpecializedWorkTerminalResult>;
+  terminate(
+    invocationId: string,
+    terminal: SpecializedWorkForcedTerminal,
+  ): boolean;
+}
+
+export interface SpecializedWorkClientTransport {
+  observe(
+    capability: SpecializedWorkExecutorCapability,
+    signal: AbortSignal,
+  ): Promise<AsyncIterable<SpecializedWorkExecutorEvent>>;
+  settle(
+    capability: SpecializedWorkExecutorCapability,
+    result: SpecializedWorkTerminalResult,
+    signal: AbortSignal,
+  ): Promise<boolean>;
+}
+
+export interface SpecializedWorkClientOptions {
+  readonly transport?: SpecializedWorkClientTransport;
+  readonly lifetime?: AbortSignal;
+}
+
+const apiSpecializedWorkTransport: SpecializedWorkClientTransport = {
+  observe: (capability, signal) =>
+    apiClient.specializedWork.observe({ capability }, { signal }),
+  settle: (capability, result, signal) =>
+    apiClient.specializedWork.settle({ capability, result }, { signal }),
+};
+
+const SETTLEMENT_RETRY_DELAY_MS = 100;
+
+function forcedTerminalFor(reason: unknown): SpecializedWorkForcedTerminal {
+  return reason === 'failed' ||
+    reason === 'cancelled' ||
+    reason === 'timed-out' ||
+    reason === 'disconnected'
+    ? reason
+    : 'disconnected';
+}
+
+function waitToRetry(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timeout = setTimeout(done, SETTLEMENT_RETRY_DELAY_MS);
+    function done() {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', done);
+      resolve();
+    }
+    if (signal.aborted) done();
+    else signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+async function settleWithRetry(
+  transport: SpecializedWorkClientTransport,
+  capability: SpecializedWorkExecutorCapability,
+  result: SpecializedWorkTerminalResult,
+  connection: AbortSignal,
+): Promise<boolean | null> {
+  let lastError: Readonly<{ value: unknown }> | null = null;
+  while (!connection.aborted) {
+    try {
+      return await transport.settle(capability, result, connection);
+    } catch (error) {
+      lastError = { value: error };
+      await waitToRetry(connection);
+    }
+  }
+  if (lastError !== null) throw lastError.value;
+  return null;
+}
+
+/** Connect one server-issued scope to the client-owned canvas executor. */
+export async function runSpecializedWorkClient(
+  opened: SpecializedWorkScopeOpenedEvent,
+  executor: SpecializedWorkExecutor,
+  signal: AbortSignal,
+  options: SpecializedWorkClientOptions = {},
+): Promise<void> {
+  const transport = options.transport ?? apiSpecializedWorkTransport;
+  const connection = new AbortController();
+  const disconnect = () => connection.abort(signal.reason);
+  const endLifetime = () =>
+    connection.abort(options.lifetime?.reason ?? 'executor-disposed');
+  if (signal.aborted) disconnect();
+  else signal.addEventListener('abort', disconnect, { once: true });
+  if (options.lifetime?.aborted) endLifetime();
+  else options.lifetime?.addEventListener('abort', endLifetime, { once: true });
+
+  const inFlight = new Map<string, Promise<void>>();
+  const taskFailure: {
+    current: Readonly<{ value: unknown }> | null;
+  } = { current: null };
+  let observerFailure: Readonly<{ value: unknown }> | null = null;
+  try {
+    const stream = await transport.observe(
+      opened.capability,
+      connection.signal,
+    );
+    for await (const event of stream) {
+      if (event.kind === 'terminate') {
+        executor.terminate(event.invocationId, event.terminal);
+        continue;
+      }
+      const { request } = event;
+      if (inFlight.has(request.invocationId)) continue;
+      const task = executor
+        .execute(request, connection.signal)
+        .catch(
+          (): SpecializedWorkTerminalResult => ({
+            kind: 'failed',
+            invocationId: request.invocationId,
+          }),
+        )
+        .then(async (result) => {
+          const accepted = await settleWithRetry(
+            transport,
+            opened.capability,
+            result,
+            connection.signal,
+          );
+          if (accepted === false) {
+            executor.terminate(request.invocationId, 'disconnected');
+          }
+        })
+        .finally(() => inFlight.delete(request.invocationId));
+      inFlight.set(request.invocationId, task);
+      void task.catch((error: unknown) => {
+        taskFailure.current ??= { value: error };
+        if (!connection.signal.aborted) connection.abort(error);
+      });
+    }
+  } catch (error) {
+    observerFailure = { value: error };
+  } finally {
+    if (observerFailure !== null && !connection.signal.aborted) {
+      connection.abort('disconnected');
+    }
+    if (connection.signal.aborted) {
+      const terminal = forcedTerminalFor(connection.signal.reason);
+      for (const invocationId of inFlight.keys()) {
+        executor.terminate(invocationId, terminal);
+      }
+    }
+    await Promise.allSettled(inFlight.values());
+    signal.removeEventListener('abort', disconnect);
+    options.lifetime?.removeEventListener('abort', endLifetime);
+    if (!connection.signal.aborted) connection.abort('disconnected');
+  }
+  if (taskFailure.current !== null) throw taskFailure.current.value;
+  if (observerFailure !== null) throw observerFailure.value;
+}

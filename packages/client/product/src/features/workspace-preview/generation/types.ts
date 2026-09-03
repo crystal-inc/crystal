@@ -39,9 +39,15 @@ export type WorkspacePreviewGenerationResult =
   | { status: 'up-to-date' }
   | { status: 'retry'; retryAt: number };
 
+export interface WorkspacePreviewGenerationOptions {
+  /** A final lifecycle flush has no future timer in which to retry. */
+  readonly bypassMinInterval?: boolean;
+}
+
 export interface WorkspacePreviewGenerator {
   generateSnapshot(
     checkpoint: WorkspacePreviewCheckpoint,
+    options?: WorkspacePreviewGenerationOptions,
   ): Promise<WorkspacePreviewGenerationResult>;
   repair(workspaceId: WorkspaceId): Promise<void>;
   close(): Promise<void>;

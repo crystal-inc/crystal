@@ -17,6 +17,11 @@ import {
   type FrameMetricsSnapshot,
 } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
+import {
+  createGpuTimingChannel,
+  readGpuTimingOptIn,
+  type GpuTimingProbe,
+} from '@repo/renderer/render-core/gpu';
 import type {
   WebRenderCoreHostV1,
   WebRenderCoreLoadCallbacksV1,
@@ -419,6 +424,24 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
    * toward the ~16-per-page browser cap. Idempotent.
    */
   teardown: () => void;
+  /**
+   * GPU TIMING (T5). The half of the frame that ends at `flush_and_submit()` and
+   * has never been measured: this host brackets its `render()` call with a
+   * `EXT_disjoint_timer_query_webgl2` timer query where the browser exposes one,
+   * and with a submit-return → loop-entry BOUND where it does not.
+   *
+   * A profiler PULLS from it — `takeFrameTiming()` yields finished samples, each
+   * carrying the id of the frame it belongs to (a timer query answers a frame or
+   * two late) and its own `kind`, `'measured'` or `'bound'`. It is OFF unless
+   * this tab opted in (`?glaze.gpuTiming=1`) or something calls `setEnabled(true)`:
+   * timer queries can serialise the driver pipeline, which is the thing being
+   * measured, and `state()` reports whether they are active so the overlay can
+   * say so.
+   *
+   * The frame loop is not ours, so `noteLoopEntry(nowMs)` is the one thing a
+   * caller must report for the fallback to be tight — see its doc comment.
+   */
+  gpuTiming: GpuTimingProbe;
 }
 
 /**
@@ -428,6 +451,31 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
  * `onContextRestored`, and the caller must re-bulk-apply the scene, re-push the
  * viewport/chrome, re-register fonts+assets, and render one frame.
  */
+/**
+ * This tab's query string, or `null` where there is no `location` to read
+ * (a worker, a test). Only the GPU-timing opt-in consults it.
+ */
+function readLocationSearch(): string | null {
+  try {
+    return typeof location === 'undefined' ? null : location.search;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * This tab's `sessionStorage`, or `null` where touching it throws — a
+ * sandboxed iframe raises `SecurityError` on the PROPERTY access, before any
+ * method the opt-in reader could guard.
+ */
+function readSessionStorage(): Storage | null {
+  try {
+    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Load the WASM module, bind it to `canvas`'s WebGL2 context, and run `init_gl`.
  * Throws if the GL context can't be acquired or if `init_gl` returns non-zero.
@@ -558,6 +606,19 @@ export async function loadRenderCore(
   let contextLost = false;
 
   /**
+   * GPU timing over the live context (T5). Created disabled unless this TAB
+   * opted in — `sessionStorage`, deliberately, so a switch that costs the frame
+   * something cannot outlive the tab that flipped it. It follows the context
+   * across a loss/restore cycle: queries belong to the context that created
+   * them, so the restore path hands it the fresh one and everything in flight
+   * over the dead one is dropped.
+   */
+  const gpuTiming = createGpuTimingChannel({
+    gl: glContext,
+    enabled: readGpuTimingOptIn(readLocationSearch(), readSessionStorage()),
+  });
+
+  /**
    * WebGL context-loss handler. `preventDefault()` is mandatory —
    * without it the browser will NOT fire `webglcontextrestored`. We mark the
    * core lost (the rAF loop owner skips `render()` while lost — no no-op spins)
@@ -566,6 +627,7 @@ export async function loadRenderCore(
   const onContextLost = (e: Event): void => {
     e.preventDefault();
     contextLost = true;
+    gpuTiming.setContext(null);
     callbacks.onContextLost?.();
   };
 
@@ -591,6 +653,7 @@ export async function loadRenderCore(
     } catch {
       reinitOk = false;
     }
+    gpuTiming.setContext(reinitOk ? glContext : null);
     contextLost = false;
     callbacks.onContextRestored?.(reinitOk);
   };
@@ -633,6 +696,7 @@ export async function loadRenderCore(
   }
 
   const teardown = (): void => {
+    gpuTiming.dispose();
     cleanup();
   };
 
@@ -663,6 +727,7 @@ export async function loadRenderCore(
     rasterExport: module,
     isContextLost: () => contextLost,
     teardown,
+    gpuTiming,
     applyDeltas: (buf: ArrayBuffer) => {
       const bytes = new Uint8Array(buf);
       const ptr = module._malloc(bytes.length);
@@ -674,7 +739,19 @@ export async function loadRenderCore(
     setViewport: (x, y, scale, w, h, dpr) =>
       module._set_viewport(x, y, scale, w, h, dpr),
     resizeSurface: (width, height) => module._resize_surface(width, height),
-    render: (nowMs, budgetMs) => module._render(nowMs, budgetMs),
+    render: (nowMs, budgetMs) => {
+      // The GPU-timing bracket sits HERE and nowhere else: everything the GPU
+      // is asked to do for this frame is issued inside `_render`, which ends at
+      // `flush_and_submit()`. Disabled, both calls return after one boolean
+      // test. `finally` so a throwing render still closes the query — an open
+      // TIME_ELAPSED target would reject every later frame's `beginQuery`.
+      gpuTiming.beginFrame();
+      try {
+        return module._render(nowMs, budgetMs);
+      } finally {
+        gpuTiming.endFrame();
+      }
+    },
     setModifier: (internedId, tx, ty) =>
       module._set_modifier(internedId, tx, ty),
     setModifierBox: (internedId, x, y, w, h, rotation, skew, flipHorizontal) =>

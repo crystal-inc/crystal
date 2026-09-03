@@ -9,7 +9,7 @@ export const workspaceCatalogQueryKeys = {
   all: ['workspace-catalog'] as const,
   currentTeam: (userId: UserId) =>
     [...workspaceCatalogQueryKeys.all, 'current-team', userId] as const,
-  projects: (teamId: TeamId) =>
+  projects: (teamId: TeamId | null) =>
     [...workspaceCatalogQueryKeys.all, 'projects', teamId] as const,
   workspaceSummary: (
     teamId: TeamId | null,
@@ -30,13 +30,6 @@ export const workspaceCatalogQueryKeys = {
         return [
           ...workspaceCatalogQueryKeys.collections(),
           'recent',
-          query.teamId,
-          query.userId,
-        ] as const;
-      case 'drafts':
-        return [
-          ...workspaceCatalogQueryKeys.collections(),
-          'drafts',
           query.teamId,
           query.userId,
         ] as const;

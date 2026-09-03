@@ -63,7 +63,12 @@ required-features = ["metal"]
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2 = { version = "0.6.3", default-features = false, optional = true }
 objc2-core-foundation = { version = "0.3.2", default-features = false, optional = true }
-objc2-metal = { version = "0.3.2", default-features = false, optional = true, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
+# `objc2-core-foundation` is what gates `MTLCommandBuffer`'s `GPUStartTime` /
+# `GPUEndTime` (they return `CFTimeInterval`), i.e. the only real GPU-side clock
+# Metal exposes without a counter sample buffer. Without the feature the two
+# accessors are `#[cfg]`-ed out of the generated protocol and the native GPU
+# timing in `platform::metal` cannot be written at all.
+objc2-metal = { version = "0.3.2", default-features = false, optional = true, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture", "objc2-core-foundation"] }
 # `CALayer` is REQUIRED alongside `CAMetalLayer`: objc2-quartz-core gates the
 # `CAMetalLayer` *struct* re-export behind `all(feature = "CALayer", feature =
 # "CAMetalLayer")` (the layer extends CALayer). Without it the type never

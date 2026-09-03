@@ -32,7 +32,7 @@ describe('WorkspaceCard', () => {
     );
 
     const link = screen.getByRole('link', {
-      name: 'Open Linked workspace, Draft',
+      name: 'Open Linked workspace, Project workspace',
     });
     expect(link.getAttribute('href')).toBe('/editor/linked-workspace');
     expect(screen.getByRole('button', { name: 'Card actions' })).toBeTruthy();
