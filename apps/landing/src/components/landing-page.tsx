@@ -1,15 +1,19 @@
 import type { JSX } from 'react';
 import { Hero } from './hero';
-import styles from './landing-page.module.css';
+import { Intro } from './intro';
 import { Navigation } from './navigation';
+import { WaitlistProvider } from './waitlist';
 
 export function LandingPage(): JSX.Element {
   return (
-    <div className={styles.page}>
-      <Navigation />
-      <main id='main-content'>
-        <Hero />
-      </main>
-    </div>
+    <WaitlistProvider>
+      <div className="relative h-svh overflow-hidden bg-white">
+        <Intro />
+        <Navigation />
+        <main className="h-full" id="main-content">
+          <Hero />
+        </main>
+      </div>
+    </WaitlistProvider>
   );
 }
