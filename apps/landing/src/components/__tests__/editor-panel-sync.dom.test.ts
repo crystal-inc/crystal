@@ -55,6 +55,26 @@ describe('syncEditorPanels', () => {
     ).toBe('true');
   });
 
+  it('renames a layer row when the agent has turned its rect into an element', () => {
+    const doc = openEmbed();
+    syncEditorPanels(
+      doc,
+      [
+        { ...rect(1, 0, 0, 320, 48), name: 'Button' },
+        rect(2, 60, 60, 160, 80),
+      ],
+      null,
+      '#F2F3F5',
+    );
+    const rows = doc.querySelectorAll<HTMLElement>('[data-panel-rect-id]');
+    expect(rows[0]!.textContent).toContain('Button');
+    expect(
+      rows[0]!.querySelector('[role="treeitem"]')?.getAttribute('aria-label'),
+    ).toBe('Button');
+    // A plain rect keeps the captured row's own name.
+    expect(rows[1]!.textContent).toContain('Rectangle');
+  });
+
   it('fills the captured Inspector with the selected rect and the playground fill', () => {
     const doc = openEmbed();
     syncEditorPanels(doc, [rect(1, 350, 250, 120, 90)], 1, '#F2F3F5');

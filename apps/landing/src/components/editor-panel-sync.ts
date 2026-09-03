@@ -16,6 +16,8 @@ export interface PanelRectLike {
   readonly labelY: number;
   readonly labelW: number;
   readonly labelH: number;
+  /** Layer display name; the captured row's own ("Rectangle") when absent. */
+  readonly name?: string;
 }
 
 /** The captured layer row, kept as the cloning template per document. */
@@ -57,6 +59,11 @@ function syncLayers(
       const selected = rect.id === selectedId;
       item.setAttribute('aria-selected', selected ? 'true' : 'false');
       item.style.background = selected ? 'var(--panel-input-bg)' : 'transparent';
+    }
+    if (rect.name) {
+      const label = row.querySelector<HTMLElement>('.whitespace-nowrap');
+      if (label) label.textContent = rect.name;
+      item?.setAttribute('aria-label', rect.name);
     }
     return row;
   });

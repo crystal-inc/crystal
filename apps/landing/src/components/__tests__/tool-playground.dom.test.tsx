@@ -68,6 +68,49 @@ describe('ToolPlayground', () => {
     expect(rect?.textContent).toContain('200 × 150');
   });
 
+  it('the agent turns the drawn shape into the element its proportions suggest', () => {
+    // jsdom has no WAAPI, so the staged flight is skipped and the element
+    // lands instantly — which is exactly the reduced-motion contract.
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+
+    // A long flat strip → button.
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 420, clientY: 150 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 420, clientY: 150 });
+    const button = container.querySelector('[data-playground-element="button"]');
+    expect(button).toBeTruthy();
+    expect(button?.textContent).toContain('Get started');
+
+    // A card-shaped drag → card, with REAL copy, not placeholder bars.
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 500, clientY: 200 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 700, clientY: 400 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 700, clientY: 400 });
+    const card = container.querySelector('[data-playground-element="card"]');
+    expect(card).toBeTruthy();
+    expect(card?.textContent).toContain('Weekly analytics');
+  });
+
+  it('reads the composition: a strip drawn above an existing button becomes a heading', () => {
+    const { container } = render(<ToolPlayground />);
+    const surface = canvasOf(container);
+
+    // The button first…
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 300 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 420, clientY: 350 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 420, clientY: 350 });
+    expect(container.querySelector('[data-playground-element="button"]')).toBeTruthy();
+
+    // …then a strip directly above it: same proportions would normally be a
+    // button too, but over a button it reads as the composition's heading.
+    fireEvent.pointerDown(surface, { button: 0, pointerId: 1, clientX: 100, clientY: 190 });
+    fireEvent.pointerMove(surface, { pointerId: 1, clientX: 420, clientY: 245 });
+    fireEvent.pointerUp(surface, { pointerId: 1, clientX: 420, clientY: 245 });
+    const heading = container.querySelector('[data-playground-element="heading"]');
+    expect(heading).toBeTruthy();
+    expect(heading?.textContent).toContain('Design without limits');
+  });
+
   it('creates nothing on a plain click — only a real drag draws', () => {
     const { container } = render(<ToolPlayground />);
     const surface = canvasOf(container);

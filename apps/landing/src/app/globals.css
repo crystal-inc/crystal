@@ -326,6 +326,24 @@ body {
   }
 }
 
+/* The "agent" finishing a drawn rect: the plain shape springs into a real
+   UI element (button, card, …) the moment the agent cursor clicks it. */
+@keyframes element-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+
+  60% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
