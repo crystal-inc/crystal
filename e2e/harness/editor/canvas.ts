@@ -82,6 +82,29 @@ function samplePoint(value: CanvasSamplePoint | undefined): CanvasSamplePoint {
   return point;
 }
 
+/**
+ * A rectangle a colour can be read out of.
+ *
+ * Both sampling paths divide by the rect — the screenshot crop and the native
+ * renderer's `origin + size * at` — so a degenerate one is not a near miss, it
+ * is a read with no place to read from. Caught here, where the caller's own
+ * arithmetic is still recognizable, rather than as a crop error two layers down.
+ */
+function assertSampleableRect(rect: Rect): void {
+  if (
+    !Number.isFinite(rect.x) ||
+    !Number.isFinite(rect.y) ||
+    !Number.isFinite(rect.width) ||
+    !Number.isFinite(rect.height) ||
+    rect.width <= 0 ||
+    rect.height <= 0
+  ) {
+    throw new Error(
+      `Canvas sample rect must be finite with a positive size, got ${JSON.stringify(rect)}`,
+    );
+  }
+}
+
 async function sampleNativeRendererPixel(
   rootBounds: Rect,
   sampleBounds: Rect,
@@ -419,6 +442,36 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
    * which honours `at` on every profile.
    */
   canvasPixel(at?: CanvasSamplePoint): Promise<CanvasPixel>;
+  /**
+   * The colour the renderer produced inside one SCREEN-SPACE rectangle.
+   *
+   * `nodePixel`'s sibling for a place that has no node to name. The accessibility
+   * mirror describes the DOCUMENT, so anything a gesture is currently only
+   * PREVIEWING — an Option-drag's copy, which lives as a `LocalScene` ghost until
+   * the pointer lifts — has no entry to look up and cannot be sampled by name.
+   * A copy also inherits its source's name, so even once it commits the name
+   * identifies two nodes and every by-name lookup is ambiguous.
+   *
+   * The caller therefore says WHERE, in the same screen coordinates the pointer
+   * gestures use, and the profile split is `nodePixel`'s exactly: a screenshot
+   * crop on web, a native renderer sample on `macos-embedded`. `at` is honoured
+   * on both.
+   */
+  rectPixel(screenRect: Rect, at?: CanvasSamplePoint): Promise<CanvasPixel>;
+  /**
+   * The colour the renderer SETTLES on inside one screen-space rectangle —
+   * {@link rectPixel} sampled until it agrees, then returned.
+   *
+   * The same wait, and for the same reason, as `waitForNodePixel`: a model that
+   * has changed and a frame that has been painted are two events, and sampling
+   * once catches the compositor mid-transition. It matters more here, not less,
+   * because a preview's every frame is mid-gesture by definition.
+   */
+  waitForRectPixel(
+    screenRect: Rect,
+    expected: CanvasPixel,
+    options?: { at?: CanvasSamplePoint; tolerance?: number },
+  ): Promise<CanvasPixel>;
 }
 
 export function createEditorCanvas(
@@ -585,6 +638,38 @@ export function createEditorCanvas(
       ]);
       return readDominantCanvasPixel(
         cropPngToRect(Buffer.from(screenshot, 'base64'), rootBounds, visible),
+      );
+    },
+    async rectPixel(
+      screenRect: Rect,
+      at?: CanvasSamplePoint,
+    ): Promise<CanvasPixel> {
+      assertSampleableRect(screenRect);
+      if (automationProfile.id === 'macos-embedded') {
+        const rootBounds = await elementBounds(
+          await resolveCanvasRoot(target, automationProfile),
+        );
+        return await sampleNativeRendererPixel(rootBounds, screenRect, at);
+      }
+      return readCanvasPixel(await this.captureRectPng(screenRect), at);
+    },
+    async waitForRectPixel(
+      screenRect: Rect,
+      expected: CanvasPixel,
+      options: { at?: CanvasSamplePoint; tolerance?: number } = {},
+    ): Promise<CanvasPixel> {
+      const tolerance = options.tolerance ?? DEFAULT_PIXEL_TOLERANCE;
+      if (!Number.isFinite(tolerance) || tolerance < 0) {
+        throw new Error(
+          'Canvas pixel tolerance must be finite and non-negative',
+        );
+      }
+      return waitUntilValue(
+        async () => observedValue(await this.rectPixel(screenRect, options.at)),
+        (pixel) => channelDistance(pixel, expected) <= tolerance,
+        {
+          description: `screen rect ${JSON.stringify(screenRect)} to render ${formatPixel(expected)} within ${tolerance} per channel`,
+        },
       );
     },
   });

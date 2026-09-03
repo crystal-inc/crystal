@@ -65,11 +65,18 @@ function isProgramInputAdapterKey(
   return Object.hasOwn(PROGRAM_TRANSPORTS, key);
 }
 
+/**
+ * `held` marks a program whose depressed pointer buttons and keys are the
+ * TRANSPORT's to release, so it is complete by a different rule — see
+ * {@link isNativePointerModifierProgram}. Only the caller beginning the gesture
+ * knows; the program itself cannot say.
+ */
 export function createInputProgramTransport(
   target: Readonly<E2ETarget>,
   automationProfile: Readonly<AutomationProfile>,
   program: InputProgram,
   driver: WebdriverIO.Browser,
+  { held = false }: { readonly held?: boolean } = {},
 ): InputProgramTransport {
   const capabilities = requiredCapabilities(program);
   if (capabilities.length === 0) {
@@ -81,7 +88,7 @@ export function createInputProgramTransport(
   if (
     (automationProfile.id === "macos-embedded" ||
       automationProfile.id === "macos-mac2") &&
-    isNativePointerModifierProgram(program)
+    isNativePointerModifierProgram(program, { held })
   ) {
     return createMacosEmbeddedInputTransport(
       driver,

@@ -623,6 +623,76 @@ test("fails unsupported and unregistered capabilities before driver access", () 
   }
 });
 
+test("embedded routes a HELD modifier drag through the native pointer, not the mixed-input error", async () => {
+  // An Option-drag that is still being held: the pointer button and the key
+  // are both down when the program ends, which is the point of it. Judged as a
+  // COMPLETE program it can only fail, and the failure is not "held drags are
+  // unsupported" — it is a per-capability split that reports pointer and
+  // keyboard as two adapters, so the caller is told the native pointer cannot
+  // do a thing its own runtime validates and releases.
+  const program = beginDragGesture(
+    viewportPoint(10, 20),
+    viewportPoint(130, 60),
+    { whileHolding: ["Alt"] },
+  );
+  const calls: unknown[] = [];
+  const transport = createInputProgramTransport(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    program,
+    browserDriver({
+      async crystalBeginNativePointer(request: unknown) {
+        calls.push(request);
+        return {
+          status: "success",
+          protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
+          command: "begin",
+          programId: program.id,
+          executedEventCount: 3,
+          elapsedDurationMs: 0,
+          finalPointerState: {
+            position: { x: 130, y: 60 },
+            pressedButtons: ["left"],
+            pressedModifiers: ["alt"],
+          },
+          nativeDispatchLog: [],
+        };
+      },
+    }),
+    { held: true },
+  );
+
+  assert.equal(transport.key, "macos-native-pointer");
+  const beginHeld = transport.beginHeld;
+  assert.ok(beginHeld);
+  await beginHeld(program);
+  assert.deepEqual(calls, [encodeNativeHeldPointerProgram(program)]);
+});
+
+test("embedded still rejects a COMPLETE modifier drag that fails its own encoding", () => {
+  // The `held` flag must not become a blanket exemption: a program claiming to
+  // be complete is still held to the complete rule, so an unterminated one is
+  // refused exactly as before.
+  const program = beginDragGesture(
+    viewportPoint(10, 20),
+    viewportPoint(130, 60),
+    { whileHolding: ["Alt"] },
+  );
+  const recording = inaccessibleDriver();
+
+  assert.throws(
+    () =>
+      createInputProgramTransport(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        program,
+        recording.driver,
+      ),
+    /unsupported mixed embedded input transport.*pointer.*keyboard/i,
+  );
+  assert.deepEqual(recording.accesses, []);
+});
+
 test("explicitly rejects embedded native pointer plus W3C keyboard programs without driver access", () => {
   const program = createInputProgram("mixed", [
     inputTick([keyDown("Shift"), pointerMove(viewportPoint(1, 2))]),
