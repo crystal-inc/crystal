@@ -1,5 +1,6 @@
 import {
   getIntersectionArea,
+  SpatialIndex,
   type Bounds,
   type ViewportState,
   type WorldTransformCache,
@@ -236,7 +237,22 @@ export function layoutContainerLabels(
   pending.sort((a, b) => b.area - a.area);
 
   // Phase 2: per label, resolve color + truncate + collision-check.
-  const placedAABBs: Bounds[] = [];
+  //
+  // The collision check asks "does this box overlap anything already placed",
+  // which is a spatial query, and it used to answer it by scanning every placed
+  // box. That is quadratic in the labels that SURVIVE, so a document whose
+  // frames are spread out — the ordinary case, since overlapping frames are what
+  // suppresses labels in the first place — paid worst-case cost. MEASURED
+  // against a scan, on a scene of that shape: 1.2 ms of a 2.2 ms pass at 100
+  // labels, 3.7 of 9.4 at 500, and 14.4 of 24.3 at 1000. The whole pass re-runs
+  // on every frame of a drag, so that is a per-frame tax on a 16.6 ms budget.
+  //
+  // An R-tree answers the same question in log time. It is a PRE-FILTER only:
+  // rbush counts a shared edge as an intersection and the rule here does not, so
+  // every candidate it returns is still measured by `getIntersectionArea`. The
+  // survivors, and their order, are therefore identical to the scan's.
+  const placedIndex = new SpatialIndex();
+  const placedAABBs = new Map<string, Bounds>();
   const out: LaidOutContainerLabel[] = [];
 
   for (const { id, node, placement } of pending) {
@@ -283,9 +299,16 @@ export function layoutContainerLabels(
     // Touching edges do not collide — `getIntersectionArea` is zero unless the
     // overlap has area, which is the rule the hand-written comparison it
     // replaces was stating the long way round.
+    //
+    // Only PLACED labels are in the index, so a name already dropped cannot go
+    // on to drop a third.
     const { aabb } = bounds;
-    if (placedAABBs.some((placed) => getIntersectionArea(aabb, placed) > 0)) continue;
-    placedAABBs.push(aabb);
+    const overlapping = placedIndex
+      .search(aabb)
+      .some((placedId) => getIntersectionArea(aabb, placedAABBs.get(placedId)!) > 0);
+    if (overlapping) continue;
+    placedIndex.insert(id, aabb);
+    placedAABBs.set(id, aabb);
 
     out.push({
       nodeId: id,

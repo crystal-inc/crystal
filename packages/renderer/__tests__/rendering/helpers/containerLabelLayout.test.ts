@@ -615,4 +615,36 @@ describe('layoutContainerLabels', () => {
     const out = layoutContainerLabels(layoutInputs({ graph }));
     expect(out.map((l) => l.nodeId).sort()).toEqual(['a', 'b']);
   });
+
+  it('lets a label that was dropped suppress nothing itself', () => {
+    // The rule is that a name is tested against the labels ACTUALLY PLACED, not
+    // against every candidate — so a label already suppressed cannot go on to
+    // suppress a third. Chained left to right at one height, with `lmeasure`
+    // giving 8 px per character and an 11 px frame label 6 px above the box:
+    //
+    //   AA  x 0..16   placed
+    //   BB  x 10..26  overlaps AA        → dropped
+    //   CC  x 20..36  overlaps BB only   → placed, because BB is not there
+    //
+    // Areas descend A > B > C, so they are considered in that order.
+    const graph = lgraph({
+      a: lframe('a', 'AA', { x: 0, y: 100, width: 300, height: 300 }),
+      b: lframe('b', 'BB', { x: 10, y: 100, width: 200, height: 200 }),
+      c: lframe('c', 'CC', { x: 20, y: 100, width: 100, height: 100 }),
+    });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+    expect(out.map((l) => l.nodeId)).toEqual(['a', 'c']);
+  });
+
+  it('does not treat touching labels as colliding', () => {
+    // `AA` occupies x 0..16 and `BB` starts exactly at 16. The shared edge has
+    // no area, so both survive — the boundary case that separates "overlaps"
+    // from "abuts", and the one an area-free intersection test would fail.
+    const graph = lgraph({
+      a: lframe('a', 'AA', { x: 0, y: 100, width: 300, height: 300 }),
+      b: lframe('b', 'BB', { x: 16, y: 100, width: 200, height: 200 }),
+    });
+    const out = layoutContainerLabels(layoutInputs({ graph }));
+    expect(out.map((l) => l.nodeId)).toEqual(['a', 'b']);
+  });
 });
