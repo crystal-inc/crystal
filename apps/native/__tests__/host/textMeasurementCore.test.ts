@@ -110,7 +110,7 @@ describe('the native text measurement core', () => {
     expect(module.faces, 'nothing can be registered yet').toEqual([]);
 
     resolveModule(module.exports);
-    await core.whenReady;
+    await core.whenReady();
 
     expect(module.faces).toEqual([
       {
@@ -133,7 +133,7 @@ describe('the native text measurement core', () => {
     core.registerFont(1, 1, new Uint8Array([10]), { weight: 400, italic: false });
     core.registerFont(2, 2, new Uint8Array([20]), { weight: 700, italic: true });
     core.registerFont(1, 1, new Uint8Array([11]), { weight: 400, italic: false });
-    await core.whenReady;
+    await core.whenReady();
 
     expect(module.faces.map((face) => face.bytes)).toEqual([[10], [20], [11]]);
     // The italic bit and the weight ride along untranslated.
@@ -143,7 +143,7 @@ describe('the native text measurement core', () => {
   it('packs the fallback and emoji flags the way the Rust decoder reads them', async () => {
     const module = fakeModule();
     const core = createNativeTextMeasurementCore(async () => module.exports);
-    await core.whenReady;
+    await core.whenReady();
 
     core.registerFont(3, 3, new Uint8Array([1]), {
       weight: 400,
@@ -175,7 +175,7 @@ describe('the native text measurement core', () => {
     const record = new Uint8Array(48).map((_, index) => index);
     const module = fakeModule(record);
     const core = createNativeTextMeasurementCore(async () => module.exports);
-    await core.whenReady;
+    await core.whenReady();
 
     const result = core.textLayoutMetrics(
       new Uint8Array([9, 8, 7]),
@@ -196,7 +196,7 @@ describe('the native text measurement core', () => {
   it('reports no measurement when the payload could not be decoded', async () => {
     const module = fakeModule(null);
     const core = createNativeTextMeasurementCore(async () => module.exports);
-    await core.whenReady;
+    await core.whenReady();
 
     expect(
       core.textLayoutMetrics(new Uint8Array([1]), 0, 0, 1),
@@ -207,7 +207,7 @@ describe('the native text measurement core', () => {
   it('goes inert on teardown', async () => {
     const module = fakeModule();
     const core = createNativeTextMeasurementCore(async () => module.exports);
-    await core.whenReady;
+    await core.whenReady();
     core.teardown();
 
     core.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
@@ -219,7 +219,7 @@ describe('the native text measurement core', () => {
     const core = createNativeTextMeasurementCore(() =>
       Promise.reject(new Error('no wasm')),
     );
-    await expect(core.whenReady).rejects.toThrow('no wasm');
+    await expect(core.whenReady()).rejects.toThrow('no wasm');
   });
 
   /**
@@ -234,10 +234,10 @@ describe('the native text measurement core', () => {
       () => new Promise<never>(() => {}),
       10,
     );
-    await expect(core.whenReady).rejects.toThrow(/did not load within 10ms/);
+    await expect(core.whenReady()).rejects.toThrow(/did not load within 10ms/);
     // The message must be ACTIONABLE: it is the only output a wedged boot
     // produces, so "something went wrong" would strand whoever hits it.
-    await expect(core.whenReady).rejects.toThrow(/prepare:wasm/);
+    await expect(core.whenReady()).rejects.toThrow(/prepare:wasm/);
   });
 
   it('does not time out a load that arrives inside the bound', async () => {
@@ -249,7 +249,7 @@ describe('the native text measurement core', () => {
         ),
       5_000,
     );
-    await expect(core.whenReady).resolves.toBeUndefined();
+    await expect(core.whenReady()).resolves.toBeUndefined();
     // …and the pending timer does not keep the run alive afterwards.
     core.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
     expect(module.faces).toHaveLength(1);
@@ -273,7 +273,7 @@ describe('the native host font seam', () => {
       async () => module.exports,
     );
     const host = createTauriRenderCoreHost({ invoke, textMeasurement });
-    await textMeasurement.whenReady;
+    await textMeasurement.whenReady();
 
     host.registerFont(5, 6, new Uint8Array([4, 5, 6]), {
       weight: 700,
@@ -312,7 +312,7 @@ describe('the native host font seam', () => {
       async () => module.exports,
     );
     const host = createTauriRenderCoreHost({ invoke, textMeasurement });
-    await textMeasurement.whenReady;
+    await textMeasurement.whenReady();
 
     expect(host.textLayoutMetrics?.(new Uint8Array([1, 2]), 0, 0, 5)).toEqual(
       record,
@@ -337,15 +337,14 @@ describe('the native host font seam', () => {
       textMeasurement,
       onHostDead: () => {},
     });
-    await textMeasurement.whenReady;
+    await textMeasurement.whenReady();
 
     host.registerFont(1, 1, new Uint8Array([1]), { weight: 400, italic: false });
     await flush();
     host.registerFont(2, 2, new Uint8Array([2]), { weight: 400, italic: false });
     await flush();
 
-    // A dead paint transport is no reason to stop being able to size text —
-    // which is why the measurement push happens before `fireVoid` can latch.
+    // A dead paint transport is no reason to stop being able to size text.
     expect(module.faces.map((face) => face.familyId)).toEqual([1, 2]);
   });
 });

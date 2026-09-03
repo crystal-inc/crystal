@@ -45,9 +45,9 @@
  * against the live Metal `RenderHost`. The font half is structural rather than
  * disciplined: `TauriRenderCoreHost.registerFont` is the ONE place font bytes
  * enter the native host (the renderer's `fontPushChannel` is the only caller of
- * `core.registerFont` anywhere), and it feeds both cores from that single call.
- * A future font path cannot feed one and starve the other without going through
- * that method.
+ * `core.registerFont` in that package), and it feeds both cores from that
+ * single call. A future font path cannot feed one and starve the other without
+ * going through that method.
  */
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
 import { createRenderCoreTextLayoutMetricsTransport } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
@@ -140,8 +140,14 @@ export interface NativeTextMeasurementCore {
    * starting the engine, so geometry never runs a frame without its text
    * authority; the buffering above exists so that guarantee is belt-and-braces
    * rather than the only thing between a user and a `0 × 0` text node.
+   *
+   * A METHOD, not a promise property. The load starts at construction either
+   * way, but the promise that can REJECT — and the timer bounding it — is minted
+   * on the first call and memoized after, so a core nobody asks (every test
+   * double of the native host) holds nothing whose rejection could surface as an
+   * unhandled rejection in an unrelated run.
    */
-  readonly whenReady: Promise<void>;
+  whenReady(): Promise<void>;
   /** Drop the module handle. Later calls are inert. Idempotent. */
   teardown(): void;
 }
@@ -222,7 +228,7 @@ const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {
  * start, so a load that HANGS rather than rejects would leave the editor
  * waiting forever with no canvas and no message — and a hang is a reachable
  * shape, not a hypothetical: a fetch against a wedged custom-scheme handler
- * never settles, and this file's own test double is a never-settling promise.
+ * never settles.
  *
  * A hang produces exactly the defect this whole change removed (a text node
  * that never gets a box), arriving by a different route, and it is the worse
@@ -250,48 +256,67 @@ export function createNativeTextMeasurementCore(
   let pending: PendingFont[] = [];
   let disposed = false;
 
-  const loaded = load().then((exports) => {
-    if (disposed) return;
-    adapted = adaptForSharedChannels(exports);
-    transport = createRenderCoreTextLayoutMetricsTransport(adapted.metrics);
-    const replay = pending;
-    pending = [];
-    for (const font of replay) {
-      pushFont(adapted.font, font.familyId, font.faceId, font.bytes, font.opts);
-    }
-  });
+  let failure: { readonly error: unknown } | null = null;
 
-  // The bound. `timeoutMs <= 0` opts out entirely — the shape the test double
-  // wants, where "never ready" is the state under test rather than a fault.
-  const whenReady =
-    timeoutMs > 0
-      ? Promise.race([
-          loaded,
-          new Promise<never>((_, reject) => {
-            const timer = setTimeout(() => {
-              reject(
-                new Error(
-                  `the text measurement core did not load within ${timeoutMs}ms. ` +
-                    'Native text cannot be sized without it. Check that ' +
-                    '`packages/render-core/dist/render_core.{js,wasm}` exists and is ' +
-                    'reachable from the webview — run `pnpm --filter native prepare:wasm`.',
-                ),
-              );
-            }, timeoutMs);
-            // A load that lands first cancels the timer; one that never lands
-            // is cancelled by the timer firing. So nothing is left pending
-            // either way, and no `unref` is needed (nor available — this runs in
-            // a webview, where `setTimeout` returns a number).
-            void loaded.finally(() => clearTimeout(timer));
-          }),
-        ])
-      : loaded;
-  // Mark the failure handled on a DERIVED promise, never on `whenReady` itself:
-  // the mount awaits `whenReady` and must still see the rejection, but a host
-  // constructed somewhere that never awaits it (any test double of the native
-  // host) must not turn a failed load into an unhandled rejection that fails an
-  // unrelated run.
-  void whenReady.catch(() => {});
+  // Settles, never rejects: a failed load is RECORDED here and rethrown by
+  // `whenReady()`. That is what lets the load run while nobody is holding a
+  // rejectable promise.
+  const loaded: Promise<void> = (async () => {
+    try {
+      const exports = await load();
+      if (disposed) return;
+      adapted = adaptForSharedChannels(exports);
+      transport = createRenderCoreTextLayoutMetricsTransport(adapted.metrics);
+      const replay = pending;
+      pending = [];
+      for (const font of replay) {
+        pushFont(
+          adapted.font,
+          font.familyId,
+          font.faceId,
+          font.bytes,
+          font.opts,
+        );
+      }
+    } catch (error) {
+      failure = { error };
+    }
+  })();
+
+  function rethrowFailedLoad(): void {
+    if (failure) throw failure.error;
+  }
+
+  /**
+   * The bound, minted once on the first `whenReady()`. `timeoutMs <= 0` opts
+   * out entirely — the shape the test double wants, where "never ready" is the
+   * state under test rather than a fault.
+   */
+  function awaitLoadWithinBound(): Promise<void> {
+    if (timeoutMs <= 0) return loaded.then(rethrowFailedLoad);
+    return Promise.race([
+      loaded,
+      new Promise<never>((_, reject) => {
+        const timer = setTimeout(() => {
+          reject(
+            new Error(
+              `the text measurement core did not load within ${timeoutMs}ms. ` +
+                'Native text cannot be sized without it. Check that ' +
+                '`packages/render-core/dist/render_core.{js,wasm}` exists and is ' +
+                'reachable from the webview — run `pnpm --filter native prepare:wasm`.',
+            ),
+          );
+        }, timeoutMs);
+        // A load that lands first cancels the timer; one that never lands is
+        // cancelled by the timer firing. So nothing is left pending either way,
+        // and no `unref` is needed (nor available — this runs in a webview,
+        // where `setTimeout` returns a number).
+        void loaded.finally(() => clearTimeout(timer));
+      }),
+    ]).then(rethrowFailedLoad);
+  }
+
+  let ready: Promise<void> | null = null;
 
   return {
     registerFont(familyId, faceId, bytes, opts) {
@@ -306,7 +331,10 @@ export function createNativeTextMeasurementCore(
       transport === null
         ? null
         : transport(document, boxWidth, boxHeight, revision),
-    whenReady,
+    whenReady() {
+      ready ??= awaitLoadWithinBound();
+      return ready;
+    },
     teardown() {
       disposed = true;
       adapted = null;

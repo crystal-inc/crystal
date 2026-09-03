@@ -24,9 +24,10 @@
  *
  * A near-identical copy lives at
  * `packages/renderer/__tests__/_setup/canvasTextMeasurement.ts`, for that
- * package's jsdom suite. Two ~40-line test doubles are the right cost here:
- * sharing one would mean a production package exporting test code across a
- * workspace boundary.
+ * package's jsdom suite. Deliberately a copy: sharing it would mean either a
+ * setup file reaching into another workspace's `__tests__`, or publishing a
+ * side-effecting jsdom shim out of `@repo/renderer`'s `src/` — more machinery
+ * than sixty lines of stand-in for a missing browser API is worth.
  */
 
 const DEFAULT_AVERAGE_CHAR_WIDTH = 8;

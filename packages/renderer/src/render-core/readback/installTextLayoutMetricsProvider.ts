@@ -38,11 +38,8 @@ export function installTextLayoutMetricsProvider(
     return;
   }
   setActiveTextLayoutMetricsProvider(
-    createTextLayoutMetricsChannel(
-      (document, boxWidth, boxHeight, revision) =>
-        transport(document, boxWidth, boxHeight, revision),
-      (family, weight, italic) =>
-        serializer.resolveFontId(family, weight, italic),
+    createTextLayoutMetricsChannel(transport, (family, weight, italic) =>
+      serializer.resolveFontId(family, weight, italic),
     ),
   );
   recordTextLayoutMetricsBinding({ core, serializer });

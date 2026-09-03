@@ -60,12 +60,8 @@ export class RenderCoreGraphBinding {
     getCore: () => this.host.getCore(),
     getSerializer: () => this.serializer,
     markDirty: () => this.host.markDirty(),
-    // A font landing after Scene Geometry has already measured against a
-    // fallback face is exactly the one-frame-late defect CRY-165 removed for
-    // the payload itself — the cached measurement is the other half of it.
-    // `onFontPushed` fires on every push into render-core's font table (the
-    // channel's single choke point for that), so this is invalidation-safe
-    // for any future font-registration path without a counter to remember.
+    // A measurement taken before this face landed may have been against a
+    // fallback, so every cached one is now stale.
     onFontPushed: () => {
       const provider = getActiveTextLayoutMetricsProvider();
       if (provider) clearTextIntrinsicMetricsCache(provider);

@@ -313,12 +313,13 @@ describe('useCanvasEngine — one render-core backend', () => {
 
   it('starts the native engine only once its host reports ready', async () => {
     let release: () => void = () => {};
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const nativeHost = {
       setCanvasActive: vi.fn(),
       teardown: vi.fn(),
-      whenReady: new Promise<void>((resolve) => {
-        release = resolve;
-      }),
+      whenReady: () => ready,
     };
     clientHost.get.mockReturnValue({
       renderer: {
@@ -344,7 +345,7 @@ describe('useCanvasEngine — one render-core backend', () => {
         createHost: vi.fn(() => ({
           setCanvasActive: vi.fn(),
           teardown: vi.fn(),
-          whenReady: Promise.reject(new Error('no measurement core')),
+          whenReady: () => Promise.reject(new Error('no measurement core')),
         })),
       },
     });

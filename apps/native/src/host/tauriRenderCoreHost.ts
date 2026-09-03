@@ -628,10 +628,6 @@ export function createTauriRenderCoreHost(
      * method is the single point at which font bytes enter the native host, and
      * both cores are fed from inside it. A future font-registration path cannot
      * feed one and starve the other without coming through here.
-     *
-     * The measurement push is deliberately FIRST. The two are independent, but
-     * `fireVoid` can latch the host dead, and a dead paint transport is no
-     * reason to stop being able to size text.
      */
     registerFont(familyId, faceId, bytes, fontOpts): void {
       textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
