@@ -41,11 +41,16 @@
   --arc-cy: calc(100svh - var(--band-height) + var(--arc-r));
 
   /* The zoom is computed so the CAMERA ALONE carries the mark's dot onto the
-     arc: scale = arc-r / dot-r (tan(atan2()) is CSS's way to divide two
-     lengths into a number), and the origin is the fixed point that maps the
-     dot's center C onto the arc's center F: O = C + (C − F) / (s − 1).
-     The whole logo rides this one transform rigidly — nothing separates. */
-  --zoom-s: calc(tan(atan2(var(--arc-r), var(--dot-r))));
+     arc: scale = arc-r / dot-r, and the origin is the fixed point that maps
+     the dot's center C onto the arc's center F: O = C + (C − F) / (s − 1).
+     The whole logo rides this one transform rigidly — nothing separates.
+
+     The division of two lengths happens in JS (Intro measures band-height and
+     mark-w and publishes the ratio) because CSS length division — the
+     tan(atan2()) trick — is unreliable in Safari. The value here is only a
+     static fallback near the typical desktop ratio; every derived var below
+     is number×length or length÷number, which computes everywhere. */
+  --zoom-s: 22;
   --zoom-ox: calc(var(--dot-cx) + (var(--dot-cx) - var(--arc-cx)) / (var(--zoom-s) - 1));
   --zoom-oy: calc(var(--dot-cy) + (var(--dot-cy) - var(--arc-cy)) / (var(--zoom-s) - 1));
 
@@ -107,14 +112,10 @@ body {
 
 /* ——— Intro timeline (ms). ONE continuous camera move over the REAL mark —
    the zoom is the spine, and everything else happens DURING it:
-     0 –  850  four circles pop in at the REAL positions of the mark's lobes
-               and dot, then two goo bridges liquidly join three of them —
-               the logo visibly forms
-  1000 – 1500  the real paths POUR INTO the liquid (fading in under the goo
-               threshold), so the composition converges to exactly the
-               mark's shape while still liquid
-  1500 – 1900  the liquid SETS: an imperceptible crossfade to the crisp SVG
-               paths — same shape, minus the filter's rounding
+   350 – 1050  the mark FORMS from its own real geometry — the C scales + lifts
+               in (settle ease); the dot drops in with a spring overshoot from
+               550ms. Only the two real SVG paths are ever drawn, so the mark
+               ends pixel-exact — no blob, no crossfade, no bulges
   1850 – 3850  the camera pushes in and the WHOLE mark rides one rigid
                transform together — scale and origin are computed so the
                mark's own dot lands exactly on the bottom arc while the
@@ -151,29 +152,35 @@ body {
   }
 }
 
-/* The formation's circles pop in with a springy overshoot, each from its own
-   center. */
-@keyframes mark-pop {
+/* The mark's C-shape settling in from its own centre — real geometry, so it
+   ends pixel-exact. A gentle scale + lift with a decelerating "settle" ease. */
+@keyframes mark-form {
   from {
     opacity: 0;
-    transform: scale(0);
+    transform: scale(0.9) translateY(6px);
   }
 
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: scale(1) translateY(0);
   }
 }
 
-/* The goo bridges growing between the circles — through the gooey filter
-   this reads as the liquid joining them. */
-@keyframes neck-grow {
-  from {
-    transform: scale(0);
+/* The mark's dot dropping in a beat later, with a springy overshoot so it
+   "clicks" into place — its curve carries the overshoot. */
+@keyframes dot-form {
+  0% {
+    opacity: 0;
+    transform: scale(0.5) translateY(-10px);
   }
 
-  to {
-    transform: scale(1);
+  55% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
   }
 }
 

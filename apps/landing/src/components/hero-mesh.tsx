@@ -27,8 +27,16 @@ function canRenderShader(): boolean {
 /**
  * The animated bottom band. Renders nothing until the browser proves WebGL2
  * support, so the container's static gradient image stays as the fallback.
+ *
+ * `maxPixelCount` is overridable for SECONDARY copies of the field (the
+ * cursor's see-through fill) that can run at a fraction of the resolution —
+ * soft noise upscaled is indistinguishable inside a 22px glyph.
  */
-export function HeroMesh(): JSX.Element | null {
+export function HeroMesh({
+  maxPixelCount = 1_500_000,
+}: {
+  maxPixelCount?: number;
+}): JSX.Element | null {
   const [speed, setSpeed] = useState<number | null>(null);
 
   useEffect(() => {
@@ -50,7 +58,7 @@ export function HeroMesh(): JSX.Element | null {
       // retina display the default resolution is 5M+ fragments per frame.
       // The gradient is soft noise — capped resolution is indistinguishable
       // and cuts the per-frame GPU work by ~70%.
-      maxPixelCount={1_500_000}
+      maxPixelCount={maxPixelCount}
       scale={3}
       softness={1}
       speed={speed}

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { landingCopy } from '../../content/landing-copy';
@@ -46,7 +46,7 @@ describe('LandingPage', () => {
     expect(container.querySelector('[data-section="closing"]')).toBeNull();
   });
 
-  it('places one product editor screen directly after the headline-plus-waitlist-link copy', () => {
+  it('places one product editor screen directly after the headline-plus-waitlist-link copy', async () => {
     const { container } = render(<LandingPage />);
     const hero = container.querySelector('[data-section="hero"]');
     const copy = hero?.querySelector('[data-hero-copy]');
@@ -70,14 +70,20 @@ describe('LandingPage', () => {
     ).toBeTruthy();
     expect(hero?.querySelectorAll('[data-product-screen]')).toHaveLength(1);
     // The editor screen is a static DOM snapshot of the REAL product,
-    // embedded as a fully sandboxed, inert iframe — not a bitmap and not a
-    // rebuilt imitation. The figure itself carries the accessible
-    // description.
+    // embedded as an inert iframe — not a bitmap and not a rebuilt
+    // imitation. It is same-origin (no sandbox) so the playground can drive
+    // the snapshot's own Layers panel + Inspector through contentDocument.
+    // The figure itself carries the accessible description.
     expect(hero?.querySelectorAll('img')).toHaveLength(0);
     expect(chrome).toBeTruthy();
     expect(chrome?.tagName).toBe('IFRAME');
-    expect(chrome?.getAttribute('src')).toBe('/editor-embed.html');
-    expect(chrome?.getAttribute('sandbox')).toBe('');
+    // The src always arrives from an effect (never the initial render): the
+    // server HTML has no src, and initializing state from readyState caused
+    // a hydration mismatch React 19 refuses to patch.
+    await waitFor(() =>
+      expect(chrome?.getAttribute('src')).toBe('/editor-embed.html'),
+    );
+    expect(chrome?.hasAttribute('sandbox')).toBe(false);
     expect(chrome?.hasAttribute('inert')).toBe(true);
     expect(chrome?.getAttribute('aria-hidden')).toBe('true');
     expect(product?.getAttribute('role')).toBe('img');

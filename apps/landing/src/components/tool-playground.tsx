@@ -9,11 +9,13 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { CrystalMark } from './crystal-mark';
+import { panelHitAt, syncEditorPanels } from './editor-panel-sync';
+import { HeroMesh } from './hero-mesh';
 
-/** Selection accent — the landing's ink black, not the product blue. */
-const SELECTION = '#0B0B0B';
-/** Default shape fill — the engine's default rect fill (0.851 → #D9D9D9). */
-const SHAPE_FILL = '#D9D9D9';
+/** Selection accent — the product's own selection blue (`--selection`). */
+const SELECTION = '#2F5BFF';
+/** Default shape fill — the empty-canvas watermark tint. */
+const SHAPE_FILL = '#F2F3F5';
 
 /** The saturated end of the hero gradient (mesh + intro mark stops). */
 const PARTICLE_COLORS = [
@@ -61,21 +63,121 @@ const WINDOW_INSET = {
 
 /**
  * The CANVAS region inside that window — the snapshot's work surface:
- * inset(42px 6px 6px 6px) of its 1200×800 rendered viewport (42px titlebar
- * row, 6px shell gutters). The floating panels and toolbar sit OVER this
- * region inside the snapshot, so a rect dragged under them slides beneath
- * the real chrome exactly like on the real canvas.
+ * inset(42px 0 6px 0) of its 1200×800 rendered viewport (42px titlebar row,
+ * 6px bottom shell gutter; the side gutters are part of the canvas). The
+ * floating panels and toolbar sit OVER this region inside the snapshot, so a
+ * rect dragged under them slides beneath the real chrome exactly like on the
+ * real canvas.
  */
 const CANVAS_INSET_WITHIN_WINDOW = {
-  left: '0.5%',
+  left: '0%',
   top: '5.25%',
-  right: '0.5%',
+  right: '0%',
   bottom: '0.75%',
 } as const;
 
 /** The same canvas region in FIGURE space — for sibling layers (cursor).
     Identical to the within-window insets now that window == figure. */
 const CANVAS_INSET = CANVAS_INSET_WITHIN_WINDOW;
+
+/** The cursor glyph shapes (24×24 viewBox): the tool arrow (iconoir
+    cursor-pointer, solid), the four-way move glyph, and the double-ended
+    resize arrow. */
+const GLYPH_PATHS = {
+  arrow:
+    'M7.92098 2.29951C6.93571 1.5331 5.5 2.23523 5.5 3.48349V20.4923C5.5 21.9145 7.2945 22.5382 8.17661 21.4226L12.3676 16.1224C12.6806 15.7267 13.1574 15.4958 13.6621 15.4958H20.5143C21.9425 15.4958 22.5626 13.6887 21.4353 12.8119L7.92098 2.29951Z',
+  move: 'M12 1.5 L15.2 5.5 H13.2 V10.8 H18.5 V8.8 L22.5 12 L18.5 15.2 V13.2 H13.2 V18.5 H15.2 L12 22.5 L8.8 18.5 H10.8 V13.2 H5.5 V15.2 L1.5 12 L5.5 8.8 V10.8 H10.8 V5.5 H8.8 Z',
+  resize: 'M1.5 12 L7 6.6 V9.8 H17 V6.6 L22.5 12 L17 17.4 V14.2 H7 V17.4 Z',
+} as const;
+
+/**
+ * One cursor glyph, filled with the gradient BENEATH the page — a mask, not
+ * a paint: the glyph's shape masks a copy of the hero gradient strip that is
+ * kept aligned with the band's own viewport placement. The band paints the
+ * 960×99 strip with cover+bottom over the full viewport, which is
+ * height-dominant (`auto 100svh`, centered); repainting that exact placement
+ * here, offset by the glyph's live viewport position (--cvx/--cvy from
+ * moveCursor), makes the glyph read as a HOLE punched through to the
+ * gradient. A white contour + soft shadow keep it legible on the canvas.
+ */
+function GradientGlyph({
+  shape,
+  hotspot,
+  rotation = 0,
+  live,
+}: {
+  shape: keyof typeof GLYPH_PATHS;
+  hotspot: { x: number; y: number };
+  rotation?: number;
+  /** Mount the live shader copy only once the cursor has actually appeared —
+      a WebGL init at page load would land inside the intro's formation. */
+  live: boolean;
+}): JSX.Element {
+  const d = GLYPH_PATHS[shape];
+  const mask = `url("data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='${d}'/></svg>`,
+  )}")`;
+  return (
+    <div
+      className="relative"
+      style={{
+        width: 22,
+        height: 22,
+        marginLeft: -hotspot.x,
+        marginTop: -hotspot.y,
+        transform: rotation ? `rotate(${rotation}deg)` : undefined,
+        filter: 'drop-shadow(0 1px 2px rgba(11, 11, 11, 0.28))',
+      }}
+    >
+      <div
+        className="absolute inset-0"
+        style={{
+          backgroundImage: "url('/gradient-strip.jpg')",
+          backgroundSize: 'auto 100svh',
+          // 969.7svh = 100svh × (960 / 99): the strip's drawn width when its
+          // 99px height covers the viewport, as the band draws it. Static
+          // FALLBACK under the live layer below (no-WebGL2, first frame).
+          backgroundPosition: `calc((100vw - 969.7svh) / 2 - var(--cvx, 50vw) + ${hotspot.x}px) calc(${hotspot.y}px - var(--cvy, 50svh))`,
+          maskImage: mask,
+          WebkitMaskImage: mask,
+          maskSize: '100% 100%',
+          WebkitMaskSize: '100% 100%',
+        }}
+      >
+        {/* The LIVE gradient — the same animated shader the band runs, as a
+            viewport-sized layer counter-positioned by the glyph's live
+            viewport coords, so it stays screen-aligned while the glyph
+            moves. The mask above clips it to the glyph's shape. Runs at a
+            fraction of the band's resolution (soft noise upscaled into a
+            22px glyph is indistinguishable), so the second instance costs
+            little. */}
+        {live ? (
+          <div
+            className="absolute"
+            style={{
+              width: '100vw',
+              height: '100svh',
+              left: `calc(${hotspot.x}px - var(--cvx, 50vw))`,
+              top: `calc(${hotspot.y}px - var(--cvy, 50svh))`,
+            }}
+          >
+            <HeroMesh maxPixelCount={100_000} />
+          </div>
+        ) : null}
+      </div>
+      <svg
+        className="absolute inset-0"
+        fill="none"
+        height="22"
+        viewBox="0 0 24 24"
+        width="22"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path d={d} stroke="#ffffff" strokeWidth="1.2" />
+      </svg>
+    </div>
+  );
+}
 
 type HandleId = 'nw' | 'n' | 'ne' | 'w' | 'e' | 'sw' | 's' | 'se';
 
@@ -123,12 +225,15 @@ const RESIZE_CURSOR_ROTATION: Record<CursorKind, number> = {
 };
 
 interface RectState {
+  id: number;
   /** Geometry in fractions of the surface, so it tracks responsive resizes. */
   x: number;
   y: number;
   w: number;
   h: number;
-  /** Size in CSS px at last commit — what the size badge shows. */
+  /** Box in CSS px at last commit — what the badge and inspector show. */
+  labelX: number;
+  labelY: number;
   labelW: number;
   labelH: number;
 }
@@ -150,11 +255,21 @@ interface Burst {
 }
 
 type Gesture =
-  | { kind: 'create'; pointerId: number; startX: number; startY: number; lastX: number; lastY: number }
-  | { kind: 'move'; pointerId: number; grabDX: number; grabDY: number }
+  | {
+      kind: 'create';
+      pointerId: number;
+      /** A plain CLICK that started with a selection only deselects. */
+      hadSelection: boolean;
+      startX: number;
+      startY: number;
+      lastX: number;
+      lastY: number;
+    }
+  | { kind: 'move'; pointerId: number; rectId: number; grabDX: number; grabDY: number }
   | {
       kind: 'resize';
       pointerId: number;
+      rectId: number;
       axis: 'both' | 'x' | 'y';
       cursor: CursorKind;
       anchorX: number;
@@ -235,11 +350,12 @@ function makeBurst(
 
 /**
  * The hero easter egg, scoped to the pictured editor's CANVAS: over it the
- * native cursor hands over to the tool's black cursor, and the left button
- * behaves like the product's rect tool — drag (or click, for a centered
- * 100×100) creates ONE rectangle. From then on the canvas edits rather than
- * creates: drag the body to move it, drag a corner handle to resize it, click
- * empty canvas to deselect. Crossing the tool's edge sprays particles.
+ * native cursor hands over to the tool's cursor, and the left button behaves
+ * like the product's rect tool — drag (or click, for a centered 100×100)
+ * creates a rectangle, and MORE of them: every empty-canvas drag adds
+ * another. Drag a body to move that rect, drag a handle to resize the
+ * selected one; a plain click on empty canvas first deselects, and creates
+ * only when nothing was selected. Crossing the tool's edge sprays particles.
  */
 export function ToolPlayground(): JSX.Element {
   const boundaryRef = useRef<HTMLDivElement>(null);
@@ -249,18 +365,66 @@ export function ToolPlayground(): JSX.Element {
   const draftBadgeRef = useRef<HTMLSpanElement>(null);
   const gestureRef = useRef<Gesture | null>(null);
   const nextIdRef = useRef(1);
+  const nextRectIdRef = useRef(1);
   const lastBurstAtRef = useRef(0);
   const burstTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
 
-  const [rect, setRect] = useState<RectState | null>(null);
-  const [selected, setSelected] = useState(false);
+  const [rects, setRects] = useState<readonly RectState[]>([]);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
   const [bursts, setBursts] = useState<readonly Burst[]>([]);
   const [cursorKind, setCursorKind] = useState<CursorKind>('default');
+  /** Flips on the first real pointer move over the canvas — gates the
+      cursor's live-shader copy so its WebGL init never lands at page load. */
+  const [cursorLive, setCursorLive] = useState(false);
 
   useEffect(() => {
     const timers = burstTimersRef.current;
     return () => timers.forEach((timer) => clearTimeout(timer));
   }, []);
+
+  /** The snapshot iframe next to us in the figure — the REAL editor panels
+      live inside it, and the playground drives them (same-origin, static
+      document, scripts stripped). */
+  const embedFrame = () =>
+    boundaryRef.current
+      ?.closest('figure')
+      ?.querySelector<HTMLIFrameElement>('iframe[data-editor-chrome]') ?? null;
+
+  const embedDocument = () => {
+    try {
+      return embedFrame()?.contentDocument ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  /** Mirror the rects into the embed's own Layers panel + Inspector — on
+      every state change, and again when the iframe (re)loads. */
+  useEffect(() => {
+    const apply = () => {
+      const doc = embedDocument();
+      if (doc) syncEditorPanels(doc, rects, selectedId, SHAPE_FILL);
+    };
+    apply();
+    const frame = embedFrame();
+    frame?.addEventListener('load', apply);
+    return () => frame?.removeEventListener('load', apply);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rects, selectedId]);
+
+  /** Where the pointer sits in the embed's DESIGN space (the iframe lays out
+      unscaled at 1200px wide), for hit-testing the real panels. */
+  const panelHit = (event: ReactPointerEvent) => {
+    const doc = embedDocument();
+    const figure = boundaryRef.current?.getBoundingClientRect();
+    if (!doc || !figure || figure.width === 0) return null;
+    const scale = figure.width / 1200;
+    return panelHitAt(
+      doc,
+      (event.clientX - figure.left) / scale,
+      (event.clientY - figure.top) / scale,
+    );
+  };
 
   const boundsOf = (element: HTMLElement | null) => {
     const bounds = element?.getBoundingClientRect();
@@ -288,10 +452,16 @@ export function ToolPlayground(): JSX.Element {
     const point = localPoint(event);
     const cursor = cursorRef.current;
     if (!point || !cursor) return;
+    if (!cursorLive) setCursorLive(true);
     cursor.style.opacity = '1';
     // The glyph's own hotspot offset (arrow tip / crosshair centre) is
     // applied per glyph in render; this wrapper rides the raw pointer.
     cursor.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
+    // The glyph's VIEWPORT position, for the see-through gradient fill: the
+    // masked copy of the gradient strip inside the glyph is repositioned so
+    // it stays aligned with the band painted beneath the page.
+    cursor.style.setProperty('--cvx', `${event.clientX}px`);
+    cursor.style.setProperty('--cvy', `${event.clientY}px`);
 
     // What the cursor shows follows the gesture in flight, else whatever the
     // pointer is over — a handle, the rect's body, or empty canvas.
@@ -308,7 +478,7 @@ export function ToolPlayground(): JSX.Element {
         | null
         | undefined;
       if (handle) kind = RESIZE_CURSOR_BY_HANDLE[handle];
-      else if (rect && target.closest?.('[data-playground-rect]')) kind = 'move';
+      else if (target.closest?.('[data-playground-rect]')) kind = 'move';
     }
     setCursorKind(kind);
   };
@@ -384,19 +554,40 @@ export function ToolPlayground(): JSX.Element {
     if (badge) badge.textContent = `${Math.round(w)} × ${Math.round(h)}`;
   };
 
-  const commitRect = (x: number, y: number, w: number, h: number, bounds: DOMRect) => {
-    setRect({
-      x: x / bounds.width,
-      y: y / bounds.height,
-      w: w / bounds.width,
-      h: h / bounds.height,
-      labelW: Math.round(w),
-      labelH: Math.round(h),
-    });
+  /** px box → the fractional fields every commit writes. */
+  const rectFields = (x: number, y: number, w: number, h: number, bounds: DOMRect) => ({
+    x: x / bounds.width,
+    y: y / bounds.height,
+    w: w / bounds.width,
+    h: h / bounds.height,
+    labelX: Math.round(x),
+    labelY: Math.round(y),
+    labelW: Math.round(w),
+    labelH: Math.round(h),
+  });
+
+  const addRect = (x: number, y: number, w: number, h: number, bounds: DOMRect) => {
+    const id = nextRectIdRef.current++;
+    setRects((list) => [...list, { id, ...rectFields(x, y, w, h, bounds) }]);
+    setSelectedId(id);
+  };
+
+  const patchRect = (id: number, patch: Partial<RectState>) => {
+    setRects((list) =>
+      list.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)),
+    );
   };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
+    // The real panels float OVER the canvas (inside the pointer-transparent
+    // iframe), so the surface routes their region itself: a layer row click
+    // selects that rect; anywhere else on a panel is chrome, not canvas.
+    const panel = panelHit(event);
+    if (panel) {
+      if (panel.kind === 'layer-row') setSelectedId(panel.rectId);
+      return;
+    }
     const point = localPoint(event);
     const bounds = surfaceBounds();
     if (!point || !bounds) return;
@@ -409,56 +600,62 @@ export function ToolPlayground(): JSX.Element {
     }
 
     const target = event.target as HTMLElement;
+    const rectElement = target.closest?.('[data-playground-rect]') as HTMLElement | null;
 
-    if (rect) {
-      const px = {
-        x: rect.x * bounds.width,
-        y: rect.y * bounds.height,
-        w: rect.w * bounds.width,
-        h: rect.h * bounds.height,
-      };
-      const handle = target.closest?.('[data-handle]')?.getAttribute('data-handle') as
-        | HandleId
-        | null
-        | undefined;
-      if (handle) {
-        // Resize about the opposite corner/edge.
-        const anchorX = handle.includes('w') ? px.x + px.w : px.x;
-        const anchorY = handle.includes('n') ? px.y + px.h : px.y;
-        gestureRef.current = {
-          kind: 'resize',
-          pointerId: event.pointerId,
-          axis: handleAxis(handle),
-          cursor: RESIZE_CURSOR_BY_HANDLE[handle],
-          anchorX,
-          anchorY,
-          startX: px.x,
-          startY: px.y,
-          startW: px.w,
-          startH: px.h,
+    if (rectElement) {
+      const id = Number(rectElement.dataset.rectId);
+      const hit = rects.find((entry) => entry.id === id);
+      if (hit) {
+        const px = {
+          x: hit.x * bounds.width,
+          y: hit.y * bounds.height,
+          w: hit.w * bounds.width,
+          h: hit.h * bounds.height,
         };
-        setSelected(true);
+        const handle = target.closest?.('[data-handle]')?.getAttribute('data-handle') as
+          | HandleId
+          | null
+          | undefined;
+        if (handle) {
+          // Resize about the opposite corner/edge.
+          const anchorX = handle.includes('w') ? px.x + px.w : px.x;
+          const anchorY = handle.includes('n') ? px.y + px.h : px.y;
+          gestureRef.current = {
+            kind: 'resize',
+            pointerId: event.pointerId,
+            rectId: id,
+            axis: handleAxis(handle),
+            cursor: RESIZE_CURSOR_BY_HANDLE[handle],
+            anchorX,
+            anchorY,
+            startX: px.x,
+            startY: px.y,
+            startW: px.w,
+            startH: px.h,
+          };
+        } else {
+          gestureRef.current = {
+            kind: 'move',
+            pointerId: event.pointerId,
+            rectId: id,
+            grabDX: point.x - px.x,
+            grabDY: point.y - px.y,
+          };
+        }
+        setSelectedId(id);
         return;
       }
-      if (target.closest?.('[data-playground-rect]')) {
-        gestureRef.current = {
-          kind: 'move',
-          pointerId: event.pointerId,
-          grabDX: point.x - px.x,
-          grabDY: point.y - px.y,
-        };
-        setSelected(true);
-        return;
-      }
-      // Empty canvas with the rect already placed: a normal canvas deselects
-      // instead of creating another shape.
-      setSelected(false);
-      return;
     }
 
+    // Empty canvas: like the product's rect tool, a drag DRAWS another rect.
+    // Deselect right away; whether the gesture also creates is decided at
+    // pointerup — a plain click that started with a selection only deselects.
+    const hadSelection = selectedId !== null;
+    setSelectedId(null);
     gestureRef.current = {
       kind: 'create',
       pointerId: event.pointerId,
+      hadSelection,
       startX: point.x,
       startY: point.y,
       lastX: point.x,
@@ -482,12 +679,19 @@ export function ToolPlayground(): JSX.Element {
       return;
     }
 
-    if (gesture.kind === 'move' && rect) {
-      const w = rect.w * bounds.width;
-      const h = rect.h * bounds.height;
+    if (gesture.kind === 'move') {
+      const moving = rects.find((entry) => entry.id === gesture.rectId);
+      if (!moving) return;
+      const w = moving.w * bounds.width;
+      const h = moving.h * bounds.height;
       const x = clamp(point.x - gesture.grabDX, 0, bounds.width - w);
       const y = clamp(point.y - gesture.grabDY, 0, bounds.height - h);
-      setRect({ ...rect, x: x / bounds.width, y: y / bounds.height });
+      patchRect(gesture.rectId, {
+        x: x / bounds.width,
+        y: y / bounds.height,
+        labelX: Math.round(x),
+        labelY: Math.round(y),
+      });
       return;
     }
 
@@ -502,7 +706,7 @@ export function ToolPlayground(): JSX.Element {
       const h = alongY
         ? Math.max(Math.abs(point.y - gesture.anchorY), MIN_RECT_SIZE)
         : gesture.startH;
-      commitRect(x, y, w, h, bounds);
+      patchRect(gesture.rectId, rectFields(x, y, w, h, bounds));
     }
   };
 
@@ -521,14 +725,16 @@ export function ToolPlayground(): JSX.Element {
     let w = Math.abs(gesture.lastX - gesture.startX);
     let h = Math.abs(gesture.lastY - gesture.startY);
     if (w < DRAG_THRESHOLD && h < DRAG_THRESHOLD) {
+      // A plain click that began with a selection has done its job at
+      // pointerdown: deselect only, no new shape.
+      if (gesture.hadSelection) return;
       // Click creation: a centered 100×100, clamped into the canvas.
       w = Math.min(CLICK_SIZE, bounds.width);
       h = Math.min(CLICK_SIZE, bounds.height);
       x = clamp(gesture.startX - w / 2, 0, bounds.width - w);
       y = clamp(gesture.startY - h / 2, 0, bounds.height - h);
     }
-    commitRect(x, y, w, h, bounds);
-    setSelected(true);
+    addRect(x, y, w, h, bounds);
   };
 
   const selectionChrome = (
@@ -606,45 +812,50 @@ export function ToolPlayground(): JSX.Element {
         bottom: CANVAS_INSET_WITHIN_WINDOW.bottom,
         backgroundColor: CANVAS_BG,
         /* The snapshot's work surface rounds at 12px of its 1200px design
-           width — 1cqw of the figure container tracks that exactly. */
-        borderRadius: '1cqw',
+           width — the figure's measured `--embed-scale` (width ÷ 1200)
+           carries that into screen px on every browser. */
+        borderRadius: 'calc(var(--embed-scale, 1) * 12px)',
       }}
     >
-      {/* The empty-canvas watermark, exactly as the product draws it —
-          UNDER the drawn rect, like real canvas content. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 flex items-center justify-center"
-        style={{
-          color: WATERMARK_COLOR,
-          filter:
-            'drop-shadow(-1px -1px 1.5px rgba(255,255,255,0.92)) drop-shadow(1.5px 2px 2.5px rgba(31,36,48,0.055))',
-        }}
-      >
-        <CrystalMark className="h-auto w-[17%]" solid />
-      </div>
-      {rect ? (
+      {/* The empty-canvas watermark, exactly as the product draws it — only
+          while the canvas IS empty; the first rect replaces it as content. */}
+      {rects.length === 0 ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 flex items-center justify-center"
+          style={{
+            color: WATERMARK_COLOR,
+            filter:
+              'drop-shadow(-1px -1px 1.5px rgba(255,255,255,0.92)) drop-shadow(1.5px 2px 2.5px rgba(31,36,48,0.055))',
+          }}
+        >
+          <CrystalMark className="h-auto w-[17%]" solid />
+        </div>
+      ) : null}
+      {rects.map((entry) => (
         <div
           className="absolute"
           data-playground-rect=""
+          data-rect-id={entry.id}
+          key={entry.id}
           style={{
-            left: `${rect.x * 100}%`,
-            top: `${rect.y * 100}%`,
-            width: `${rect.w * 100}%`,
-            height: `${rect.h * 100}%`,
+            left: `${entry.x * 100}%`,
+            top: `${entry.y * 100}%`,
+            width: `${entry.w * 100}%`,
+            height: `${entry.h * 100}%`,
             backgroundColor: SHAPE_FILL,
           }}
         >
-          {selected ? (
+          {entry.id === selectedId ? (
             <>
               {selectionChrome}
-              {sizeBadge(`${rect.labelW} × ${rect.labelH}`)}
+              {sizeBadge(`${entry.labelW} × ${entry.labelH}`)}
             </>
           ) : null}
         </div>
-      ) : null}
+      ))}
 
-      {/* The live rect while the first one is being drawn — driven
+      {/* The live rect while a new one is being drawn — driven
           imperatively so a drag never re-renders the tree per pointer move. */}
       <div
         className="absolute hidden"
@@ -677,60 +888,19 @@ export function ToolPlayground(): JSX.Element {
         ref={cursorRef}
       >
         {cursorKind === 'default' ? (
-          // The tool arrow (iconoir cursor-pointer, solid); tip on the pointer.
-          <svg
-            fill="none"
-            height="22"
-            style={{ marginLeft: -5, marginTop: -2 }}
-            viewBox="0 0 24 24"
-            width="22"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M7.92098 2.29951C6.93571 1.5331 5.5 2.23523 5.5 3.48349V20.4923C5.5 21.9145 7.2945 22.5382 8.17661 21.4226L12.3676 16.1224C12.6806 15.7267 13.1574 15.4958 13.6621 15.4958H20.5143C21.9425 15.4958 22.5626 13.6887 21.4353 12.8119L7.92098 2.29951Z"
-              fill="#0B0B0B"
-              stroke="#ffffff"
-              strokeWidth="1.2"
-            />
-          </svg>
+          // The tool arrow; tip on the pointer.
+          <GradientGlyph hotspot={{ x: 5, y: 2 }} live={cursorLive} shape="arrow" />
         ) : cursorKind === 'move' ? (
           // Four-way move glyph, centred on the pointer.
-          <svg
-            fill="none"
-            height="22"
-            style={{ marginLeft: -11, marginTop: -11 }}
-            viewBox="0 0 24 24"
-            width="22"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M12 1.5 L15.2 5.5 H13.2 V10.8 H18.5 V8.8 L22.5 12 L18.5 15.2 V13.2 H13.2 V18.5 H15.2 L12 22.5 L8.8 18.5 H10.8 V13.2 H5.5 V15.2 L1.5 12 L5.5 8.8 V10.8 H10.8 V5.5 H8.8 Z"
-              fill="#0B0B0B"
-              stroke="#ffffff"
-              strokeWidth="1.2"
-            />
-          </svg>
+          <GradientGlyph hotspot={{ x: 11, y: 11 }} live={cursorLive} shape="move" />
         ) : (
           // Double-ended resize arrow, turned to its handle's direction.
-          <svg
-            fill="none"
-            height="22"
-            style={{
-              marginLeft: -11,
-              marginTop: -11,
-              transform: `rotate(${RESIZE_CURSOR_ROTATION[cursorKind]}deg)`,
-            }}
-            viewBox="0 0 24 24"
-            width="22"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <path
-              d="M1.5 12 L7 6.6 V9.8 H17 V6.6 L22.5 12 L17 17.4 V14.2 H7 V17.4 Z"
-              fill="#0B0B0B"
-              stroke="#ffffff"
-              strokeWidth="1.2"
-            />
-          </svg>
+          <GradientGlyph
+            hotspot={{ x: 11, y: 11 }}
+            live={cursorLive}
+            rotation={RESIZE_CURSOR_ROTATION[cursorKind]}
+            shape="resize"
+          />
         )}
       </div>
     </div>

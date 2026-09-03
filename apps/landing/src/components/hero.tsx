@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { landingCopy } from '../content/landing-copy';
+import { EditorEmbedFrame } from './editor-embed-frame';
 import { HeroMesh } from './hero-mesh';
 import { ToolPlayground } from './tool-playground';
 import { WaitlistTrigger } from './waitlist';
@@ -56,7 +57,7 @@ export function Hero(): JSX.Element {
             its width), since the snapshot starts at the figure edge. */}
         <figure
           aria-label={landingCopy.framer.hero.editorAlt}
-          className="absolute top-[calc(45svh+min(6.9vw,142px))] left-1/2 z-[2] m-0 aspect-[3/2] w-[min(74vw,1516px)] -translate-x-1/2 [container-type:inline-size] motion-safe:animate-[tool-rise_0.65s_cubic-bezier(0.3,1.15,0.35,1)_4.2s_backwards] max-[899px]:top-[calc(45svh+min(8.7vw,71px))] max-[899px]:w-[min(93vw,758px)] max-[640px]:top-[calc(56svh+8.8vw)] max-[640px]:w-[94vw]"
+          className="absolute top-[calc(45svh+min(6.9vw,142px))] left-1/2 z-[2] m-0 aspect-[3/2] w-[min(74vw,1516px)] -translate-x-1/2 motion-safe:animate-[tool-rise_0.65s_cubic-bezier(0.3,1.15,0.35,1)_4.2s_backwards] max-[899px]:top-[calc(45svh+min(8.7vw,71px))] max-[899px]:w-[min(93vw,758px)] max-[640px]:top-[calc(56svh+8.8vw)] max-[640px]:w-[94vw]"
           data-product-screen
           id="product-preview"
           role="img"
@@ -70,19 +71,13 @@ export function Hero(): JSX.Element {
               (the old window's 3/2) and the inset-based editor layout fills
               the taller viewport. Width stays the captured 1200px (the baked
               absolute-px decorations are width-tied), and the whole thing is
-              scaled to the figure in pure CSS — tan(atan2()) divides the
-              container width by the design width into a scale factor. The
-              radius + shadow are design-space px; the transform scales them
-              with everything else. */}
-          <iframe
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 left-0 z-[4] h-[800px] w-[1200px] origin-top-left rounded-[12px] border-0 [box-shadow:0_40px_120px_-20px_rgb(20_24_33/0.28),0_12px_36px_rgb(20_24_33/0.12)] [transform:scale(calc(tan(atan2(100cqw,1200px))))]"
-            data-editor-chrome=""
-            inert
-            loading="eager"
-            sandbox=""
-            src="/editor-embed.html"
-            tabIndex={-1}
+              scaled to the figure via `--embed-scale` — a plain number the
+              frame component MEASURES (figure width ÷ 1200) and republishes,
+              because CSS length division (tan(atan2())) is unreliable in
+              Safari. The radius + shadow are design-space px; the transform
+              scales them with everything else. */}
+          <EditorEmbedFrame
+            className="pointer-events-none absolute top-0 left-0 z-[4] h-[800px] w-[1200px] origin-top-left rounded-[12px] border-0 [box-shadow:0_40px_120px_-20px_rgb(20_24_33/0.28),0_12px_36px_rgb(20_24_33/0.12)] [transform:scale(var(--embed-scale,1))]"
             title={landingCopy.framer.hero.editorAlt}
           />
           {/* Pointing at the pictured editor hands the cursor to the tool:
