@@ -128,7 +128,28 @@ function encodeValidatedNativePointerProgram(
   return parse(request);
 }
 
-export function isNativePointerModifierProgram(program: InputProgram): boolean {
+/**
+ * Whether the embedded native pointer can carry this pointer-plus-modifier
+ * program itself, instead of it being split across two adapters.
+ *
+ * `held` says which COMPLETENESS the program is claiming, and it has to be the
+ * caller's claim rather than something inferred here, because the two shapes
+ * are indistinguishable as values: `createHeldInputProgramPrefix` returns the
+ * same `{ id, ticks }` an ordinary program does, and only the caller knows it
+ * is beginning a gesture whose depressed pointer and keys the transport will
+ * own until it releases them.
+ *
+ * Getting that wrong is not a near miss. A held Option-drag validated as a
+ * COMPLETE program fails — it ends with the button and the key still down — so
+ * this returned false, the program fell through to per-capability adapter
+ * resolution, and an `UnsupportedMixedInputTransportError` was reported for a
+ * gesture the native runtime validates (`validate_held`), tracks the pressed
+ * modifiers of, and releases (`release_all`) perfectly well.
+ */
+export function isNativePointerModifierProgram(
+  program: InputProgram,
+  { held = false }: { readonly held?: boolean } = {},
+): boolean {
   const capabilities = requiredCapabilities(program);
   if (
     capabilities.length !== 2 ||
@@ -138,7 +159,8 @@ export function isNativePointerModifierProgram(program: InputProgram): boolean {
     return false;
   }
   try {
-    encodeNativePointerProgram(program);
+    if (held) encodeNativeHeldPointerProgram(program);
+    else encodeNativePointerProgram(program);
     return true;
   } catch {
     return false;
