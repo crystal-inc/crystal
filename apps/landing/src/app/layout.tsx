@@ -10,6 +10,16 @@ const inter = localFont({
   variable: '--font-inter',
 });
 
+/* The hero headline's display face (Fontshare, ITF free license): regular
+   for the sentence, medium for its emphasized last word. */
+const satoshi = localFont({
+  src: [
+    { path: '../assets/fonts/Satoshi-Regular.woff2', weight: '400' },
+    { path: '../assets/fonts/Satoshi-Medium.woff2', weight: '500' },
+  ],
+  variable: '--font-satoshi',
+});
+
 /* Social crawlers (Slack, X, LinkedIn, WhatsApp) read these tags from the
    HTML without running JS, and require ABSOLUTE image URLs — metadataBase
    is what resolves the relative paths below. One 1200×630 (1.91:1) image
@@ -65,7 +75,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={inter.variable}>
+      <body className={`${inter.variable} ${satoshi.variable}`}>
         {children}
         {process.env.NODE_ENV === 'production' ? (
           <UmamiAnalytics />
