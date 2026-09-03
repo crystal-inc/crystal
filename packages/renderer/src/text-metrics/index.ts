@@ -8,7 +8,6 @@ export {
   createTextLayoutMetricsRequest,
   type CreateTextLayoutMetricsRequestInput,
 } from "./createTextLayoutMetricsRequest";
-export { FixtureTextLayoutMetricsProvider } from "./fixtureTextLayoutMetricsProvider";
 export {
   getActiveTextLayoutMetricsProvider,
   setActiveTextLayoutMetricsProvider,
