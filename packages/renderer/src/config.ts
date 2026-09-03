@@ -18,10 +18,6 @@ export const SLICE_OUTLINE_HIT_PX = 6;
  */
 export const GRAB_HIT_PADDING = 5;
 
-// Hover outline — same color as selection, just thicker and no handles.
-export const HOVER_OUTLINE_WIDTH = 1;
-export const HOVER_OUTLINE_ALPHA = 1;
-
 // Corner radius
 export const CORNER_RADIUS_HANDLE_RADIUS = 3.5;
 export const CORNER_RADIUS_HANDLE_HIT = 6;
@@ -88,7 +84,6 @@ export { DROP_OVERLAP_THRESHOLD } from '@repo/engine/geometry';
 
 // Snapping
 export const SNAP_GUIDE_COLOR = 0xff3366;
-export const SNAP_GUIDE_WIDTH = 1;
 
 // Selection size badge — the "W × H" chrome centred outside a selected box.
 //
@@ -107,8 +102,6 @@ export const SNAP_GUIDE_WIDTH = 1;
 export const SIZE_BADGE_GAP_PX = 8;
 export const SIZE_BADGE_FONT_PX = 10;
 
-export const MASK_FILL_COLOR = 0xffffff;
-
 // Container labels — screen-space chrome emitted for each eligible container,
 // sized in pixels, hover and
 // selection aware, ellipsis truncation, collision avoidance).
@@ -122,9 +115,5 @@ export const CONTAINER_LABEL_HOVER_ALPHA = 0.9;
 export const COMPONENT_SELECTION_COLOR = 0x9747ffff;
 export const COMPONENT_LABEL_COLOR = 0xa66bffff;
 
-// Layout
-export const PANEL_WIDTH = 300;
-
 // Text editing
-export const CURSOR_BLINK_INTERVAL = 530;
 export const DOUBLE_CLICK_THRESHOLD = 300;
