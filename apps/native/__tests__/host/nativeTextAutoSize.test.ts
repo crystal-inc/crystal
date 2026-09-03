@@ -184,7 +184,7 @@ describe(
         invoke: (() => Promise.resolve(0)) as TauriInvoke,
         textMeasurement: measurement,
       });
-      await host.whenReady;
+      await host.whenReady();
     });
 
     // The provider seam is module-level; leaking one into a sibling file would
@@ -261,7 +261,7 @@ describe(
         textMeasurement: dying,
         onHostDead: () => {},
       });
-      await deadHost.whenReady;
+      await deadHost.whenReady();
       deadHost.resizeSurface?.(1, 1);
       await new Promise((r) => setTimeout(r, 0));
 

@@ -378,7 +378,7 @@ export function useCanvasEngine(
       nativeHost = host;
       // Constructed above so its own preparation is already in flight; started
       // below only once that preparation has landed.
-      void Promise.resolve(host.whenReady).then(
+      void Promise.resolve(host.whenReady?.()).then(
         () => startNativeEngine(host, canvas),
         (err) => fatal('native render host failed to prepare', err),
       );

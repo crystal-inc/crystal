@@ -217,10 +217,15 @@ export interface NativeRenderCoreHost extends RenderCoreHost {
    * would leave a text node created in that window at the size it was seeded
    * with, which for a click-created node is `0 × 0`.
    *
+   * A METHOD rather than a promise property, so a host whose preparation can
+   * fail only mints a rejectable promise once someone actually asks — a host
+   * constructed and discarded (a test double) never turns a failed preparation
+   * into an unhandled rejection.
+   *
    * Optional, so a host with nothing to prepare (and every existing test
    * double) needs no change.
    */
-  readonly whenReady?: Promise<void>;
+  whenReady?(): Promise<void>;
 }
 
 export interface WebRenderCoreLoadCallbacksV1 {

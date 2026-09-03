@@ -174,7 +174,7 @@ export function createNativeHost(options: CreateNativeHostOptions = {}): ClientH
           // and this in-webview wasm instance measures text synchronously —
           // which the IPC transport cannot do, and which Scene Geometry requires
           // in the frame an edit lands. Created per host so it is torn down with
-          // it; the load starts here and the mount awaits `host.whenReady`.
+          // it; the load starts here and the mount awaits `host.whenReady()`.
           textMeasurement: createNativeTextMeasurementCore(),
           ...(trace === null
             ? {}

@@ -10,12 +10,10 @@
  * path and no estimate: a stage with no provider skips the node.
  */
 import type { TextComponent, TransformComponent } from "@repo/engine/nodes";
+import type { FlatTextEmptyParagraphStyle } from "../../render-core/readback/flattenTextDoc";
 import { logicalToPhysical } from "../../shapes/text/logicalToPhysical";
 import type { WritingMode } from "../../shapes/text/types";
-import {
-  createTextLayoutMetricsRequest,
-  type FlatTextEmptyParagraphStyle,
-} from "../../text-metrics";
+import { createTextLayoutMetricsRequest } from "../../text-metrics";
 import type {
   TextLayoutMetrics,
   TextLayoutMetricsProvider,
@@ -119,10 +117,15 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 /**
- * Drop everything a provider has measured. Tests use it to make a fresh
- * provider's revisions start from zero even when the same instance is reused;
- * production never needs it, because a provider is registered and discarded
- * with the engine that owns it.
+ * Drop everything a provider has measured.
+ *
+ * Production calls it when a FONT lands: `RenderCoreGraphBinding` invalidates
+ * here from the font push channel's `onFontPushed`, because every cached entry
+ * was measured against whichever faces render-core held at the time, and a face
+ * arriving afterwards can change the answer without changing the request.
+ *
+ * Tests also use it to make a fresh provider's revisions start from zero when
+ * the same instance is reused.
  */
 export function clearTextIntrinsicMetricsCache(
   provider: TextLayoutMetricsProvider,
