@@ -8,6 +8,9 @@ import {
   type JSX,
   type ReactNode,
 } from 'react';
+import { trackEvent } from '../lib/analytics';
+
+type WaitlistPlacement = 'hero' | 'navigation';
 
 type WaitlistContextValue = {
   openWaitlist: () => void;
@@ -37,14 +40,22 @@ export function WaitlistProvider({
 /** A plain button that opens the shared waitlist dialog. */
 export function WaitlistTrigger({
   children,
+  placement,
   ...buttonProps
-}: Omit<ComponentProps<'button'>, 'onClick' | 'type'>): JSX.Element {
+}: Omit<ComponentProps<'button'>, 'onClick' | 'type'> & {
+  placement: WaitlistPlacement;
+}): JSX.Element {
   const context = use(WaitlistContext);
 
   return (
     <button
       {...buttonProps}
-      onClick={() => context?.openWaitlist()}
+      onClick={() => {
+        if (!context) return;
+
+        trackEvent('waitlist_cta_click', { placement });
+        context.openWaitlist();
+      }}
       type="button"
     >
       {children}
@@ -78,6 +89,7 @@ function WaitlistDialog({ onClose }: { onClose: () => void }): JSX.Element {
       });
 
       if (response.ok) {
+        trackEvent('waitlist_signup_success');
         setState({ phase: 'success' });
         return;
       }
