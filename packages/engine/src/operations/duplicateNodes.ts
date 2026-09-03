@@ -553,54 +553,6 @@ export function prepareDuplicateForest(
 }
 
 /**
- * Duplicate every requested source into `graph`, answering with the new root
- * id of each request in the order it was asked for.
- *
- * A one-line delegation to {@link prepareDuplicateForest} plus
- * {@link PreparedDuplicateForest.materialize} — it is a CALL SHAPE, not a
- * second opinion about what a copy means. Every semantic (variant → instance,
- * ancestor-minimal normalization, forest-wide reference rewriting,
- * all-or-nothing) is the forest's.
- *
- * All-or-nothing, like the forest: any preparation or materialization failure
- * answers with an all-`null` array the same length as the request, and writes
- * nothing. A slot is also `null` when its id normalized away because an
- * ANCESTOR of it was requested too — the forest makes one copy of the ancestor
- * rather than two overlapping ones, so there is no separate root to name.
- *
- * @deprecated Use {@link prepareDuplicateForest} directly. The forest separates
- * preparing a copy from placing it, which is what lets a caller preview,
- * position and undo one gesture; this wrapper collapses all three into a write
- * and can only answer with ids.
- *
- * TODO(crystal-ai): the ONE remaining consumer is
- * `packages/ai/__tests__/agent/render-agent/figma-api/_fakeSceneAccess.ts`
- * (`cloneTree: (id) => duplicateNodes(graph(), [id])[0] ?? null`). That file
- * lives in the PRIVATE `crystal-ai` repository, mounted here through the
- * `packages/ai` symlink, so migrating it onto `prepareDuplicateForest` is a
- * commit in that repository rather than in `crystal`. Delete this wrapper the
- * moment that lands — nothing else in the monorepo names it.
- */
-export function duplicateNodes(
-  graph: SceneGraphLike,
-  nodeIds: readonly string[],
-): (string | null)[] {
-  const allFailed = () => nodeIds.map(() => null);
-
-  const prepared = prepareDuplicateForest(graph, nodeIds);
-  if (!prepared.ok) return allFailed();
-  if (!prepared.prepared.materialize(graph, new Map()).ok) return allFailed();
-
-  const resultBySource = new Map(
-    prepared.prepared.roots.map(({ sourceId, resultId }) => [
-      sourceId,
-      resultId,
-    ]),
-  );
-  return nodeIds.map((sourceId) => resultBySource.get(sourceId) ?? null);
-}
-
-/**
  * The requested sources reduced to those with no requested ancestor, in
  * first-request order, or the failure that stops the whole request.
  */

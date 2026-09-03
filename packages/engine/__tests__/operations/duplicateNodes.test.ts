@@ -6,7 +6,6 @@ import { textFragmentToPmJson } from '../../src/nodes/text/textDocFragment';
 import { LocalScene } from '../../src/scene/LocalScene';
 import type { SceneGraphLike } from '../../src/scene/SceneGraphLike';
 import {
-  duplicateNodes,
   prepareDuplicateForest,
   type DuplicateForestPlacement,
   type PreparedDuplicateForest,
@@ -1981,79 +1980,5 @@ describe('duplicate forest component references', () => {
     expect(
       graph.getNode(instance.id)!.components.componentProperties!.values,
     ).toEqual({ [TEXT_DEF_ID]: originalSetId, [SWAP_DEF_ID]: originalSetId });
-  });
-});
-
-// ─── the deprecated `duplicateNodes` wrapper ─────────────────────────────────
-//
-// It survives for ONE consumer, in the private `crystal-ai` repository (see the
-// TODO on the function). What is pinned here is only what that call shape
-// promises: index alignment with the request, and the forest's all-or-nothing
-// contract carried through as an all-`null` answer.
-describe('duplicateNodes (deprecated wrapper)', () => {
-  it('answers index-aligned with the request', () => {
-    const graph = createStandaloneSceneGraph();
-    const first = addRect(graph, 'first');
-    const second = addRect(graph, 'second');
-
-    const results = duplicateNodes(graph, [first.id, second.id]);
-
-    expect(results).toHaveLength(2);
-    const [firstCopyId, secondCopyId] = results;
-    expect(firstCopyId).not.toBeNull();
-    expect(secondCopyId).not.toBeNull();
-    expect(graph.getNode(firstCopyId!)!.name).toBe('first');
-    expect(graph.getNode(secondCopyId!)!.name).toBe('second');
-    // Each copy landed beside the source it is aligned with.
-    expect(graph.getNode(firstCopyId!)!.parentId).toBe(first.parentId);
-    expect(graph.getNode(secondCopyId!)!.parentId).toBe(second.parentId);
-  });
-
-  it('returns an all-null answer and writes nothing when one source is missing', () => {
-    const graph = createStandaloneSceneGraph();
-    const present = addRect(graph, 'present');
-    const before = graph.getAllNodes().size;
-
-    expect(duplicateNodes(graph, [present.id, 'gone'])).toEqual([null, null]);
-    // All-or-nothing: the reachable source was not copied either.
-    expect(graph.getAllNodes().size).toBe(before);
-  });
-
-  it('returns an all-null answer for an empty request', () => {
-    const graph = createStandaloneSceneGraph();
-    expect(duplicateNodes(graph, [])).toEqual([]);
-  });
-
-  it('leaves a normalized-away descendant null rather than copying it twice', () => {
-    const graph = createStandaloneSceneGraph();
-    const frame = addFrame(graph, 'frame');
-    const child = addRect(graph, 'child', frame.id);
-
-    const [frameCopyId, childSlot] = duplicateNodes(graph, [
-      frame.id,
-      child.id,
-    ]);
-
-    expect(frameCopyId).not.toBeNull();
-    // The child is already inside the frame's copy, so it has no root of its own.
-    expect(childSlot).toBeNull();
-    expect(graph.getChildIds(frameCopyId!)).toHaveLength(1);
-  });
-
-  it('makes an INSTANCE of a variant dragged out of its set', () => {
-    const graph = createStandaloneSceneGraph();
-    const { set, variant } = addComponentSetWithVariant(graph);
-
-    const [copyId] = duplicateNodes(graph, [variant.id]);
-
-    expect(copyId).not.toBeNull();
-    const copy = graph.getNode(copyId!)!;
-    expect(copy.components.instance).toEqual(
-      expect.objectContaining({
-        componentSetId: set.id,
-        variantId: variant.id,
-      }),
-    );
-    expect(copy.parentId).toBe(set.parentId);
   });
 });
