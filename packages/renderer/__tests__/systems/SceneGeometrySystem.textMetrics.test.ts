@@ -30,10 +30,12 @@ import {
   textBoxFromMetrics,
 } from '../../src/systems/sceneGeometry/textIntrinsicSize';
 import {
-  FixtureTextLayoutMetricsProvider,
   setActiveTextLayoutMetricsProvider,
   TextLayoutMetricsError,
 } from '../../src/text-metrics';
+// From the module rather than the barrel: a test double has no business on the
+// package's public surface.
+import { FixtureTextLayoutMetricsProvider } from '../../src/text-metrics/fixtureTextLayoutMetricsProvider';
 import type {
   TextLayoutMetrics,
   TextLayoutMetricsProvider,
