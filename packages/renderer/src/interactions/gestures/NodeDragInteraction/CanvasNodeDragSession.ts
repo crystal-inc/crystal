@@ -228,6 +228,9 @@ export interface CanvasNodeDragSession {
 /** Nothing is placed while the forest is only being previewed. */
 const NO_PLACEMENT: DuplicateForestPlacement = new Map();
 
+/** A Duplicate disqualifies no snap target — see the snap block in `applySample`. */
+const NO_SNAP_EXCLUSIONS: readonly string[] = [];
+
 /**
  * Intended reorder position for the primary node within an auto-layout parent,
  * recorded during the gesture and replayed on commit. We store the target
@@ -838,37 +841,33 @@ class CanvasNodeDrag implements CanvasNodeDragSession {
     // does not say the gesture is off the grid — that is physical Control, and
     // it is the one thing `snapBypass` means.
     //
-    // The bounds and the excluded set are measured from the SOURCES either way:
-    // a copy sits exactly where a Move of its source would have put it, so
-    // measuring the copies would be a second derivation of one answer.
+    // The bounds are measured from the SOURCES either way: a copy sits exactly
+    // where a Move of its source would have put it, so measuring the copies
+    // would be a second derivation of one answer. The source ids are also what
+    // ANCHORS the target search in both modes, for the harder reason that a
+    // copy is a preview ghost the committed graph cannot resolve at all —
+    // asking it to walk a ghost's siblings returns nothing.
     //
-    // KNOWN LIMIT: A COPY DOES NOT SNAP TO ITS OWN SOURCE. The source ids are
-    // simultaneously the set `getSnapTargets` EXCLUDES, so while a Duplicate is
-    // carried the originals are absent from the targets and
-    // "Option-drag a rectangle, then line the copy's edge up with it" — the way
-    // a row of evenly spaced copies gets built — does not snap.
-    //
-    // Passing the RESULT ids instead does not fix it and would make things
-    // worse: `getSnapTargets` discovers targets by walking each id it is given
-    // for that node's siblings and parent, and a copy is a ghost that the
-    // canonical graph cannot resolve at all, so the call would return ZERO
-    // targets and snapping would be silently off in Duplicate — the very bug
-    // this mode exists to fix. The real fix is for `getSnapTargets` to read the
-    // EFFECTIVE graph, where the ghosts resolve and the sources become ordinary
-    // targets. That is not a local change: the effective graph folds in live
-    // reparent claims, so a Move dwelling over a frame would start snapping to
-    // that frame's children instead of its committed siblings. Changing what a
-    // Move snaps to is its own decision and wants its own measurement.
+    // WHAT THE TWO MODES DISAGREE ABOUT IS THE EXCLUDE SET, and only that. A
+    // Move cannot land on the node it is dragging out of, so it excludes what
+    // it carries. A Duplicate carries copies while the sources stand still, so
+    // it excludes NOTHING and the originals become ordinary targets — which is
+    // what makes "Option-drag a card, then butt the copy against it" snap, the
+    // way an evenly spaced row actually gets built. Nothing else can leak in
+    // through the empty set: the ghosts have no entry here, so a copy can snap
+    // to any source but never to another copy.
     if (!sample.modifiers.snapBypass) {
       const combinedBounds = this.multiSelect.computeCombinedBounds(
         { x: nodeStartWorldX, y: nodeStartWorldY },
         lockedCursor,
         effectiveGraph,
       );
+      const anchorIds = this.multiSelect.getAllDraggedIds();
       const snapDelta = this.snap.computeSnap(
         combinedBounds,
-        this.multiSelect.getAllDraggedIds(),
+        anchorIds,
         graph,
+        this.duplicateVisible ? NO_SNAP_EXCLUSIONS : anchorIds,
       );
       targetWorldX += snapDelta.dx;
       targetWorldY += snapDelta.dy;

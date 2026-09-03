@@ -1714,6 +1714,38 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
   });
 
+  it('snaps the copy to its OWN SOURCE', () => {
+    // THE WHOLE POINT OF THE MODE. A copy is carried away from an original
+    // that stays exactly where it was, so the original is the first thing a
+    // designer lines it up against — "Option-drag a card, then butt the copy
+    // against it" is how a row gets built. The source is an anchor (its
+    // siblings are the other candidates) but it is NOT excluded: nothing is,
+    // because what is carried is a ghost the committed graph cannot name.
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    // r1 spans x 10…110. Grabbed at 50, so the pointer leads its left edge by
+    // 40: land that edge at 107 → 3 inside the threshold of r1's right edge.
+    session.sample(inMode('Duplicate', 147, 50));
+
+    const copyId = ghostIdsOf(s)[0]!;
+    expect(s.presence.current!.overrides.get(copyId)!.transform!.x).toBe(110);
+    // …and the source has not moved to meet it.
+    expect(s.graph.getNode('r1')!.components.transform.x).toBe(10);
+  });
+
+  it('does NOT snap a Move to the node it is moving', () => {
+    // The dual, and the reason the two roles have to stay separate: for a Move
+    // the carried element IS the anchor, so it must go on excluding itself or
+    // the drag would stick to the position it started from.
+    const s = setup({ select: ['r1'] });
+    const session = startSession(s, 'r1', { x: 50, y: 50 });
+
+    session.sample(at(147, 50));
+
+    expect(s.presence.current!.overrides.get('r1')!.transform!.x).toBe(107);
+  });
+
   it.each([
     { name: 'a Move', modifiers: SNAP_BYPASS_MODIFIERS, duplicating: false },
     {
@@ -1751,12 +1783,19 @@ describe('CanvasNodeDragSession — Option is a live, bidirectional Duplicate mo
     });
     expect(s.graph.getAllNodes().size).toBe(4);
     const [first, second] = (outcome as { rootIds: readonly string[] }).rootIds;
+    // The pointer travelled (+40,+40) from a grab at (50,50), which would put
+    // the copies at 50 and 240 — and then the snap moves BOTH by the same +5,
+    // because a Duplicate now sees its own sources: the carried box spans
+    // 50…340, whose centre at 195 sits 5 from r2's left edge at 200. The pair
+    // stays exactly 190 apart, which is the source pair's own spacing, so each
+    // root is still carried as its own copy — one correction, applied once to
+    // the selection, is what snapping has always done to a multi-drag.
     expect(s.graph.getNode(first!)!.components.transform).toMatchObject({
-      x: 50,
+      x: 55,
       y: 50,
     });
     expect(s.graph.getNode(second!)!.components.transform).toMatchObject({
-      x: 240,
+      x: 245,
       y: 50,
     });
     expect(s.graph.getNode('r1')!.components.transform).toMatchObject({

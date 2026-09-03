@@ -1245,9 +1245,18 @@ pinned over the whole plane by
 Pre-computed snap targets (frame edges, guide lines, other nodes) and a matcher that returns the closest snap for a moving bounding box.
 
 ```ts
-getSnapTargets(graph, excludeIds); // returns cached targets; skips inert containers
+getSnapTargets(graph, anchorIds, excludeIds?); // skips inert containers
 computeSnap(movingBounds, targets, threshold, modifiers);
 ```
+
+`getSnapTargets` takes TWO id sets because they answer two questions.
+`anchorIds` says where to LOOK — each anchor is walked for its own siblings and
+its own parent. `excludeIds` says what is DISQUALIFIED once found, and defaults
+to the anchors. A MOVE passes one list: it looks around the nodes it carries,
+and cannot land on them. A DUPLICATE passes the SOURCE ids and an EMPTY exclude
+set — the copies are preview ghosts with no entry in the graph, so nothing needs
+excluding, and the sources become ordinary targets so a copy can be lined up
+against the original it was made from.
 
 ## Text (`@repo/engine/nodes` — text subsystem)
 

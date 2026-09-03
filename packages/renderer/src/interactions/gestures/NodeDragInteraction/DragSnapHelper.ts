@@ -17,14 +17,24 @@ export class DragSnapHelper {
 
   /**
    * Compute snap correction for the given moving bounds.
+   *
+   * `anchorIds` are the nodes whose neighbourhood supplies the candidates —
+   * always the COMMITTED nodes the gesture measures from, because a preview
+   * ghost has no entry in `graph` to walk siblings from. `excludeIds` are the
+   * candidates the gesture may not land on, and it defaults to the anchors
+   * because for a Move they are the same nodes. A Duplicate passes an empty
+   * exclude set: its copies are ghosts, and the sources they were made from are
+   * exactly what the user wants to line them up against.
+   *
    * @returns { dx, dy } delta to add to the primary node's target position.
    */
   computeSnap(
     movingBounds: { x: number; y: number; width: number; height: number },
-    draggedIds: string[],
+    anchorIds: string[],
     graph: SceneGraphLike,
+    excludeIds: readonly string[] = anchorIds,
   ): { dx: number; dy: number } {
-    const siblings = getSnapTargets(graph, draggedIds);
+    const siblings = getSnapTargets(graph, anchorIds, excludeIds);
     const viewport = this.context.state.getViewport();
     const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
     const snapResult = computeSnap(movingBounds, siblings, threshold);
