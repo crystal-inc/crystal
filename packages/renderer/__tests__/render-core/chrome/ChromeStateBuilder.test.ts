@@ -192,7 +192,6 @@ describe('buildChromeState', () => {
         fontSize: 11,
         color: 0xff0000ff,
         align: 'start',
-        kind: 'text',
         text: '100',
       },
     ];
@@ -237,7 +236,6 @@ describe('buildChromeState', () => {
       fontSize: 10,
       color: 0xffffffff,
       align: 'center',
-      kind: 'sizeBadge',
       text: '100 × 50',
     };
     const state = buildChromeState({

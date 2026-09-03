@@ -60,7 +60,6 @@ import {
   CHROME_HEADER_FLAGS,
   CHROME_SELECTION_FLAGS,
   CHROME_LABEL_ALIGNS,
-  CHROME_LABEL_KINDS,
   CHROME_MEASURE_LINE_FLAGS,
   CHROME_PEN_GUIDE_FLAGS,
   HANDLE_FLAG_IN,
@@ -81,7 +80,7 @@ import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT, LOD_MIN_LABEL } from '../.
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(8);
+    expect(DELTA_V2_VERSION).toBe(9);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
     // The CORE record size is the TS↔Rust layout contract: the Rust reader
@@ -261,7 +260,7 @@ describe('delta layout v2', () => {
     expect(CHROME_LABEL_OFFSETS.gapPx).toBe(24);
     expect(CHROME_LABEL_OFFSETS.color).toBe(32);
     expect(CHROME_LABEL_OFFSETS.align).toBe(37);
-    expect(CHROME_LABEL_OFFSETS.kind).toBe(38);
+    // 38 is _pad1, where the retired presentation kind used to sit.
     expect(CHROME_LABEL_OFFSETS.textByteLen).toBe(40);
     expect(CHROME_CURSOR_OFFSETS.color).toBe(8);
     expect(CHROME_CURSOR_OFFSETS.nameByteLen).toBe(12);
@@ -280,7 +279,6 @@ describe('delta layout v2', () => {
     // Where a label sits along its edge, and which presentation it takes —
     // both selectors the Rust reader mirrors from this one schema.
     expect(CHROME_LABEL_ALIGNS).toEqual({ start: 0, center: 1, end: 2 });
-    expect(CHROME_LABEL_KINDS).toEqual({ text: 0, sizeBadge: 1 });
   });
 
   it('generated view constants match the live LOD ladder + thresholds (drift guard)', () => {

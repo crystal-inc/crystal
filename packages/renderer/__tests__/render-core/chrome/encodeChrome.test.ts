@@ -19,7 +19,6 @@ import {
   CHROME_HOVER_VERTEX_OFFSETS,
   CHROME_HOVER_VERTEX_RECORD_SIZE,
   CHROME_LABEL_ALIGNS,
-  CHROME_LABEL_KINDS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_LAYOUT_GRID_OFFSETS,
@@ -115,7 +114,6 @@ function fullState(): FlatChromeState {
         fontSize: 11,
         color: 0xffffffff,
         align: 'start',
-        kind: 'text',
         text: 'Frame 1',
       },
       {
@@ -129,7 +127,6 @@ function fullState(): FlatChromeState {
         fontSize: 12,
         color: 0x0d99ffff,
         align: 'center',
-        kind: 'sizeBadge',
         text: 'Sékcja ₂', // multi-byte UTF-8 (é, ₂)
       },
     ],
@@ -370,9 +367,6 @@ describe('encodeChrome', () => {
       );
       expect(view.getUint8(off + CHROME_LABEL_OFFSETS.align)).toBe(
         CHROME_LABEL_ALIGNS[label.align],
-      );
-      expect(view.getUint8(off + CHROME_LABEL_OFFSETS.kind)).toBe(
-        CHROME_LABEL_KINDS[label.kind],
       );
       off += CHROME_LABEL_RECORD_SIZE;
     }

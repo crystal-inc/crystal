@@ -27,7 +27,6 @@ import {
   type BoxLabelPlacement,
 } from '../../../../src/rendering/helpers/boxLabelPlacement';
 import type {
-  ChromeLabelKind,
   FlatChromeBox,
   FlatChromeContourVertex,
   FlatChromeCursor,
@@ -122,11 +121,6 @@ export const labelText: fc.Arbitrary<string> = fc.oneof(
   fc.string({ unit: 'grapheme', maxLength: 12 }),
 );
 
-export const labelKind: fc.Arbitrary<ChromeLabelKind> = fc.constantFrom(
-  'text',
-  'sizeBadge',
-);
-
 /** A label record built from a resolved placement, exactly as a collector does. */
 export const chromeLabel: fc.Arbitrary<FlatChromeLabel> = fc
   .record({
@@ -138,10 +132,9 @@ export const chromeLabel: fc.Arbitrary<FlatChromeLabel> = fc
       noDefaultInfinity: true,
     }),
     color: packedColor,
-    kind: labelKind,
     text: labelText,
   })
-  .map(({ placement, fontSize, color, kind, text }) => ({
+  .map(({ placement, fontSize, color, text }) => ({
     anchorX: placement.anchor.x,
     anchorY: placement.anchor.y,
     tangentX: placement.tangent.x,
@@ -152,7 +145,6 @@ export const chromeLabel: fc.Arbitrary<FlatChromeLabel> = fc
     fontSize,
     color,
     align: placement.align,
-    kind,
     text,
   }));
 

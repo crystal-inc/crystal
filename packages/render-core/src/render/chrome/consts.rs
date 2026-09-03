@@ -52,9 +52,6 @@ pub(super) const TEXT_GAP_PX: f32 = 4.0;
 /// edge and its font size, deliberately do NOT: they arrive on the wire,
 /// because placement is resolved TypeScript-side and this pass never re-derives
 /// any part of it.
-pub(super) const SIZE_BADGE_PAD_X_PX: f32 = 6.0;
-pub(super) const SIZE_BADGE_PAD_Y_PX: f32 = 2.0;
-pub(super) const SIZE_BADGE_CORNER_RADIUS_PX: f32 = 3.0;
 /// Corner-radius handle circle radius in CSS px (× dpr). Mirrors the TS
 /// `CORNER_RADIUS_HANDLE_RADIUS`.
 pub(super) const CORNER_HANDLE_RADIUS_PX: f32 = 3.5;

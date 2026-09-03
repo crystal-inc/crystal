@@ -106,7 +106,6 @@ fn build_chrome_buffer() -> Vec<u8> {
     label[CHROME_LABEL_OFFSET_COLOR..CHROME_LABEL_OFFSET_COLOR + 4]
         .copy_from_slice(&0xFFFFFFFFu32.to_le_bytes());
     label[CHROME_LABEL_OFFSET_ALIGN] = CHROME_LABEL_ALIGN_START;
-    label[CHROME_LABEL_OFFSET_KIND] = CHROME_LABEL_KIND_TEXT;
     label[CHROME_LABEL_OFFSET_TEXTBYTELEN..CHROME_LABEL_OFFSET_TEXTBYTELEN + 2]
         .copy_from_slice(&(label_text.len() as u16).to_le_bytes());
     buf.extend_from_slice(&label);
@@ -328,7 +327,6 @@ fn decodes_full_chrome_buffer() {
     assert_eq!(label.font_size, 11.0);
     assert_eq!(label.color, 0xFFFFFFFF);
     assert_eq!(label.align, ChromeLabelAlign::Start);
-    assert_eq!(label.kind, ChromeLabelKind::Text);
 
     // Cursor name from the blob.
     assert_eq!(chrome.cursors.len(), 1);
@@ -659,47 +657,37 @@ fn a_non_finite_gap_or_font_size_drops_the_label() {
 /// wants to read, so it lands on the defined default instead of failing the
 /// buffer or panicking.
 #[test]
-fn unknown_align_and_kind_bytes_fall_back_to_the_defaults() {
+fn an_unknown_align_byte_falls_back_to_the_default() {
     let mut buf = label_only_header(1);
     let mut label = label_record_bytes((0.0, 0.0), (1.0, 0.0), (0.0, -1.0), 2);
     label[CHROME_LABEL_OFFSET_ALIGN] = 0xEE;
-    label[CHROME_LABEL_OFFSET_KIND] = 0xEE;
     buf.extend_from_slice(&label);
     buf.extend_from_slice(b"Hi");
 
     let chrome = decode_chrome(&buf).expect("the buffer is still valid");
     assert_eq!(chrome.labels.len(), 1);
     assert_eq!(chrome.labels[0].align, ChromeLabelAlign::Start);
-    assert_eq!(chrome.labels[0].kind, ChromeLabelKind::Text);
 }
 
-/// Every alignment and kind byte the schema defines round-trips to its own
-/// variant — the fallback above must not be swallowing a real value.
+/// Every alignment byte the schema defines round-trips to its own variant —
+/// the fallback above must not be swallowing a real value.
 #[test]
-fn every_defined_align_and_kind_byte_decodes_to_its_own_variant() {
+fn every_defined_align_byte_decodes_to_its_own_variant() {
     let aligns = [
         (CHROME_LABEL_ALIGN_START, ChromeLabelAlign::Start),
         (CHROME_LABEL_ALIGN_CENTER, ChromeLabelAlign::Center),
         (CHROME_LABEL_ALIGN_END, ChromeLabelAlign::End),
     ];
-    let kinds = [
-        (CHROME_LABEL_KIND_TEXT, ChromeLabelKind::Text),
-        (CHROME_LABEL_KIND_SIZE_BADGE, ChromeLabelKind::SizeBadge),
-    ];
 
     for (align_byte, align) in aligns {
-        for (kind_byte, kind) in kinds {
-            let mut buf = label_only_header(1);
-            let mut label = label_record_bytes((0.0, 0.0), (1.0, 0.0), (0.0, -1.0), 2);
-            label[CHROME_LABEL_OFFSET_ALIGN] = align_byte;
-            label[CHROME_LABEL_OFFSET_KIND] = kind_byte;
-            buf.extend_from_slice(&label);
-            buf.extend_from_slice(b"Hi");
+        let mut buf = label_only_header(1);
+        let mut label = label_record_bytes((0.0, 0.0), (1.0, 0.0), (0.0, -1.0), 2);
+        label[CHROME_LABEL_OFFSET_ALIGN] = align_byte;
+        buf.extend_from_slice(&label);
+        buf.extend_from_slice(b"Hi");
 
-            let chrome = decode_chrome(&buf).expect("the buffer is still valid");
-            assert_eq!(chrome.labels[0].align, align);
-            assert_eq!(chrome.labels[0].kind, kind);
-        }
+        let chrome = decode_chrome(&buf).expect("the buffer is still valid");
+        assert_eq!(chrome.labels[0].align, align);
     }
 }
 

@@ -114,7 +114,6 @@ describe('collectContainerLabelsChrome', () => {
       normalY: -1,
       gapPx: CONTAINER_LABEL_GAP_PX,
       align: 'start',
-      kind: 'text',
       text: 'Frame A',
     });
   });

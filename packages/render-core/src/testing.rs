@@ -1233,7 +1233,7 @@ fn edge_label(
     color: u32,
     text: &str,
 ) -> crate::scene::chrome_state::ChromeLabel {
-    use crate::scene::chrome_state::{ChromeLabel, ChromeLabelAlign, ChromeLabelKind};
+    use crate::scene::chrome_state::{ChromeLabel, ChromeLabelAlign};
     ChromeLabel {
         anchor_x: anchor.0,
         anchor_y: anchor.1,
@@ -1245,7 +1245,6 @@ fn edge_label(
         font_size: 11.0,
         color,
         align: ChromeLabelAlign::Start,
-        kind: ChromeLabelKind::Text,
         text: text.to_string(),
     }
 }
@@ -1265,19 +1264,18 @@ fn top_edge_label(
 /// The selection SIZE BADGE on an edge: the same placement, with the badge's own
 /// gap, font size and centred alignment, in the chrome blue every fixture here
 /// uses as the selection accent. That colour is the pill's BACKGROUND — the
-/// paint pass writes the glyphs on it in white.
+/// paint pass draws it as plain accent glyphs, exactly like a name.
 fn size_badge_label(
     anchor: (f32, f32),
     tangent: (f32, f32),
     normal: (f32, f32),
     text: &str,
 ) -> crate::scene::chrome_state::ChromeLabel {
-    use crate::scene::chrome_state::{ChromeLabel, ChromeLabelAlign, ChromeLabelKind};
+    use crate::scene::chrome_state::{ChromeLabel, ChromeLabelAlign};
     ChromeLabel {
         gap_px: 8.0,
         font_size: 10.0,
         align: ChromeLabelAlign::Center,
-        kind: ChromeLabelKind::SizeBadge,
         ..edge_label(anchor, tangent, normal, 0x0D99FFFF, text)
     }
 }

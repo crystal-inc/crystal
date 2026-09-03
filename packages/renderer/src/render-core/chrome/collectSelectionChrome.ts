@@ -39,7 +39,11 @@ import {
 import { effectiveWorldBox } from '../../rendering/helpers/effectiveWorldBox';
 import type { ChromeWorldBox } from '../../rendering/helpers/selectionGeometry';
 import { selectionScopeBoxes } from '../../rendering/helpers/selectionScopeBoxes';
-import { SIZE_BADGE_FONT_PX, SIZE_BADGE_GAP_PX } from '../../config';
+import {
+  COMPONENT_SELECTION_COLOR,
+  SIZE_BADGE_FONT_PX,
+  SIZE_BADGE_GAP_PX,
+} from '../../config';
 import {
   resolveNodeSelectionAffordances,
   selectionOutlineVisible,
@@ -100,6 +104,7 @@ function sizeBadge(
   box: ChromeWorldBox,
   named: boolean,
   selectionColor: number,
+  usesComponentAccent: boolean,
 ): FlatChromeLabel | null {
   const request: BoxLabelPlacementRequest = {
     side: named ? CONTAINER_NAME_PLACEMENT.side : 'bottom',
@@ -111,13 +116,22 @@ function sizeBadge(
     : resolveBoxLabelPlacement(box, request);
   if (placement === null) return null;
 
+  // Plain accent text, coloured exactly as the SELECTED container name beside
+  // it — the same two palettes and the same active entry, so the pair reads as
+  // one annotation rather than a caption and a chip. Purple whenever the
+  // selection is component-family, which is the rule the outline already
+  // follows; deciding it here rather than on the wire keeps the badge from
+  // being the one label whose colour is chosen somewhere else.
+  const rgb = usesComponentAccent
+    ? COMPONENT_SELECTION_COLOR >>> 8
+    : selectionColor >>> 8;
+
   return {
     ...labelPlacementFields(placement),
     fontSize: SIZE_BADGE_FONT_PX,
-    // Keep the theme accent's RGB and force the badge itself fully opaque: this
-    // colour rides the wire as the badge's BACKGROUND.
-    color: (((selectionColor >>> 8) << 8) | 0xff) >>> 0,
-    kind: 'sizeBadge',
+    // 24-bit fill → 0xRRGGBBAA straight, opaque. A dimension readout has no
+    // hover state to dim for, so the alpha is a constant rather than a policy.
+    color: ((rgb << 8) | 0xff) >>> 0,
     text: badgeText(box.width, box.height),
   };
 }
@@ -294,7 +308,12 @@ export function collectSelectionChrome(
       // to face each other. Eligibility alone decides it: a name hidden by the
       // LOD gate or dropped by collision is still the edge the badge is not on.
       const named = soleNode ? eligibleForLabel(soleNode, graph) : false;
-      const badge = sizeBadge(box, named, selectionColor);
+      const badge = sizeBadge(
+        box,
+        named,
+        selectionColor,
+        componentAccentByMember.get(scope.members[0]!.id) ?? false,
+      );
       if (badge) sizeBadges.push(badge);
     }
   }

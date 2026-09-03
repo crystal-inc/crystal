@@ -19,7 +19,7 @@
  * by the Rust `fixtures_roundtrip` test, which is what proves the two languages
  * read the same bytes. One fixture pins one frame; this reader exists so a
  * PROPERTY can cover the shapes that frame cannot hold — every alignment, both
- * kinds, empty and multi-byte text, and every combination of the record groups
+ * empty and multi-byte text, and every combination of the record groups
  * the labels have to be found behind.
  */
 import {
@@ -32,7 +32,6 @@ import {
   CHROME_HEADER_SIZE,
   CHROME_HOVER_VERTEX_RECORD_SIZE,
   CHROME_LABEL_ALIGNS,
-  CHROME_LABEL_KINDS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_LAYOUT_GRID_RECORD_SIZE,
@@ -45,7 +44,6 @@ import {
   CHROME_SNAP_LINE_RECORD_SIZE,
 } from '../../../../src/render-core/generated/deltaLayoutV2';
 import type { EdgeAlign } from '../../../../src/rendering/helpers/boxLabelPlacement';
-import type { ChromeLabelKind } from '../../../../src/render-core/chrome/encodeChrome';
 
 /** One label as the wire describes it — a resolved placement plus presentation. */
 export interface DecodedChromeLabel {
@@ -59,7 +57,6 @@ export interface DecodedChromeLabel {
   fontSize: number;
   color: number;
   align: EdgeAlign;
-  kind: ChromeLabelKind;
   text: string;
 }
 
@@ -84,7 +81,6 @@ function invert<T extends Record<string, number>>(
 }
 
 const ALIGN_BY_CODE = invert(CHROME_LABEL_ALIGNS);
-const KIND_BY_CODE = invert(CHROME_LABEL_KINDS);
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 
@@ -128,11 +124,8 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
     const f32 = (field: keyof typeof CHROME_LABEL_OFFSETS): number =>
       view.getFloat32(at + CHROME_LABEL_OFFSETS[field], true);
     const alignCode = view.getUint8(at + CHROME_LABEL_OFFSETS.align);
-    const kindCode = view.getUint8(at + CHROME_LABEL_OFFSETS.kind);
     const align = ALIGN_BY_CODE.get(alignCode);
-    const kind = KIND_BY_CODE.get(kindCode);
     if (align === undefined) throw new Error(`unknown label align ${alignCode}`);
-    if (kind === undefined) throw new Error(`unknown label kind ${kindCode}`);
 
     const textByteLen = view.getUint16(
       at + CHROME_LABEL_OFFSETS.textByteLen,
@@ -152,7 +145,6 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
       fontSize: f32('fontSizePx'),
       color: view.getUint32(at + CHROME_LABEL_OFFSETS.color, true),
       align,
-      kind,
       text,
     });
   }

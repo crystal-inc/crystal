@@ -67,7 +67,6 @@ describe('collectMeasurementChrome', () => {
     expect(label.normalY).toBe(-1);
     expect(label.gapPx).toBe(CONTAINER_LABEL_GAP_PX);
     expect(label.align).toBe('start');
-    expect(label.kind).toBe('text');
   });
 
   it('rounds the distance for the number text', () => {

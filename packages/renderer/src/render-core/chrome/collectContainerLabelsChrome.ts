@@ -151,7 +151,6 @@ export function collectContainerLabelsChrome(
       ...labelPlacementFields(l.placement),
       fontSize: l.fontSize,
       color: (((l.color << 8) | alpha) >>> 0),
-      kind: 'text',
       text: l.text,
     };
   });

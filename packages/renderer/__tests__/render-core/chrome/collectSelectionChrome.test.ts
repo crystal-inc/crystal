@@ -4,6 +4,7 @@ import {
   ALL_HANDLES_MASK,
   HANDLE_BIT,
 } from '../../../src/rendering/helpers/selectionGeometry';
+import { COMPONENT_SELECTION_COLOR } from '../../../src/config';
 import {
   getNodeWorldCorners,
   getRotatedCornersWorld,
@@ -143,7 +144,6 @@ describe('collectSelectionChrome', () => {
     expect(result.sizeBadges).toHaveLength(1);
     const badge = result.sizeBadges[0]!;
     expect(badge.text).toBe('100 × 50');
-    expect(badge.kind).toBe('sizeBadge');
     expect(badge.color).toBe(0x3b82f6ff);
     expect(badge.align).toBe('center');
     // The two metrics the spec FIXES, written as the numbers it fixes them to.
@@ -385,6 +385,29 @@ describe('collectSelectionChrome', () => {
       selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.usesComponentAccent).toBe(true);
+  });
+
+  it('colours the size badge with the component accent too, not just the outline', () => {
+    // The badge carries its own resolved colour on the wire — the outline's
+    // `usesComponentAccent` flag does not reach it — so the two would drift
+    // silently if only one of them followed the rule.
+    const instance = makeNode('instance');
+    (instance.components as unknown as Record<string, unknown>).instance = {
+      componentSetId: 'componentVariant',
+    };
+    const graph = makeGraph({ instance });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['instance']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+    const badge = result.sizeBadges[0]!;
+    // Purple, opaque, and NOT the ordinary selection accent.
+    expect(badge.color).toBe(COMPONENT_SELECTION_COLOR);
+    expect(badge.color).not.toBe(SELECTION_COLOR);
   });
 
   it('uses the component accent for a deeply nested child of a component', () => {

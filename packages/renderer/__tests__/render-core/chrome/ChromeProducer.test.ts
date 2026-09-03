@@ -489,9 +489,17 @@ describe('ChromeProducer — hover outline over a selected element', () => {
  * clutter it removed.
  */
 describe('ChromeProducer — chrome a move gets out of the way of', () => {
-  /** The size badges this frame — the labels a selection contributes. */
+  /**
+   * The size badges this frame — the labels a selection contributes.
+   *
+   * Identified by the dimension text rather than by `kind`, which no longer
+   * separates them: a badge is drawn exactly as a selected container name is,
+   * so both ride the wire as `'text'`. Nothing in these fixtures NAMES a frame
+   * `"80 × 40"`, which is the only way this could pick up the wrong record.
+   */
+  const DIMENSION_TEXT = /^\d+(\.\d+)? × \d+(\.\d+)?$/;
   function sizeBadges(chrome: FlatChromeState): readonly FlatChromeLabel[] {
-    return chrome.labels.filter((label) => label.kind === 'sizeBadge');
+    return chrome.labels.filter((label) => DIMENSION_TEXT.test(label.text));
   }
 
   function selectedRect(): { graph: SceneGraph; id: string } {
@@ -1204,7 +1212,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
       normalX: 0,
       normalY: -1,
       align: 'start',
-      kind: 'text',
       fontSize: 11,
       text: 'Frame 1',
     });
@@ -1593,10 +1600,11 @@ describe('ChromeProducer — the name and the size badge measure ONE box', () =>
       measure,
     ).build();
 
-    const name = chrome.labels.find(
-      (label) => label.kind === 'text' && label.text === 'Nested frame',
-    );
-    const badge = chrome.labels.find((label) => label.kind === 'sizeBadge');
+    const name = chrome.labels.find((label) => label.text === 'Nested frame');
+    // The badge is no longer a distinct `kind` — it is drawn as a selected name
+    // is — so it is found by the one thing that still separates them, which is
+    // that only a badge reads as a pair of dimensions.
+    const badge = chrome.labels.find((label) => / × /.test(label.text));
     expect(name).toBeDefined();
     expect(badge).toBeDefined();
 
