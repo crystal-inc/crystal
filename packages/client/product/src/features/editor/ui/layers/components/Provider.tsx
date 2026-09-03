@@ -14,8 +14,7 @@ interface LayersProviderProps {
 
 /** Provides layer collapse state + page inline-rename state + layer inline-rename
  *  state + `lastInteractedRowId` to the layers compound. Page rename state lives
- *  here (rather than inside `Pages`) so the section header's `+` button can lift
- *  a freshly-added page into edit mode without prop-drilling or imperative refs.
+ *  here so row actions can coordinate inline editing without prop-drilling.
  *  Layer rename state mirrors the same shape so F2 / double-click can drive an
  *  inline rename input. `lastInteractedRowId` is UX state (which row was clicked
  *  last) — it belongs here, not in the domain-only selection store. */

@@ -232,6 +232,23 @@ describe('createNode', () => {
     expect(hasComponent(node, 'cornerRadius')).toBe(true);
   });
 
+  it.each(['rect', 'ellipse', 'polygon', 'star'] as const)(
+    'creates a %s with the default element gray',
+    (type) => {
+      const node = createNode(type);
+
+      expect(node.components.fills?.fills[0]?.paint).toEqual({
+        type: 'solid',
+        color: {
+          r: 196 / 255,
+          g: 196 / 255,
+          b: 196 / 255,
+          a: 1,
+        },
+      });
+    },
+  );
+
   it('copies transform values into canonical own enumerable fields', () => {
     const source = {
       x: 12,

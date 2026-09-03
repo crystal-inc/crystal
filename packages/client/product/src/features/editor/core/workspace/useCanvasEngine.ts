@@ -46,17 +46,20 @@ import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
 import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
 import {
   publishFrameMetrics,
+  registerProfilerCanvasViewport,
   setProfilerBackend,
   registerDebugTilesHandler,
   registerPhantomCheckHandler,
 } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
+import { profilerFrameFromSample } from '@/features/editor/devtools/tabs/performance/profilerReducers';
+import type { WakeSource } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 
 /**
  * The minimal engine surface the ancillary wiring depends on.
  */
 interface LiveEngine {
-  markDirty(): void;
+  markDirty(source?: WakeSource): void;
   getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   getExportChannel(): ReturnType<RenderCoreCanvasEngine['getExportChannel']>;
   beginReset(): Promise<void>;
@@ -131,6 +134,16 @@ export function useCanvasEngine(
     // native path uses it only for input sizing / geometry — no GL). Removed on
     // unmount / fatal.
     let glCanvas: HTMLCanvasElement | null = null;
+    let profilerViewportRelease: (() => void) | null = null;
+
+    function publishProfilerViewport(canvas: HTMLCanvasElement): void {
+      profilerViewportRelease?.();
+      profilerViewportRelease = registerProfilerCanvasViewport(() => ({
+        deviceWidth: canvas.width,
+        deviceHeight: canvas.height,
+        devicePixelRatio: window.devicePixelRatio || 1,
+      }));
+    }
 
     function publishExportChannel(live: LiveEngine): void {
       exportCapabilityRelease?.();
@@ -156,7 +169,7 @@ export function useCanvasEngine(
       // measured before the face arrives renders in a fallback. Re-sync the
       // whole scene whenever any font finishes loading so glyphs reflow into the
       // real typeface.
-      const onFontsLoaded = (): void => live.markDirty();
+      const onFontsLoaded = (): void => live.markDirty('fonts');
       document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
 
       return () => {
@@ -183,6 +196,13 @@ export function useCanvasEngine(
      * Each `?.` is a no-op for the backend that doesn't own that resource.
      */
     function teardownCurrentEngine(): void {
+      // The profiler backend is canvas activity, not a sticky capability flag.
+      // Reset it for both normal route teardown and fatal backend teardown so a
+      // global profiler opened on the dashboard cannot present the last editor
+      // canvas as still live.
+      if (import.meta.env.DEV) setProfilerBackend('loading');
+      profilerViewportRelease?.();
+      profilerViewportRelease = null;
       if (resetPort) {
         publishCurrentCanvasEngine(null);
         resetPort = null;
@@ -215,6 +235,7 @@ export function useCanvasEngine(
         id: `canvas-engine-${nextCanvasEngineId++}`,
         beginReset: () => live.beginReset(),
         endReset: () => live.endReset(),
+        resync: () => live.markDirty(),
         settleApplied: () => live.settleToFullApplied(),
       };
       resetPort = port;
@@ -286,13 +307,9 @@ export function useCanvasEngine(
                 () => renderEngine.settleToFull(),
               );
               setProfilerBackend('render-core');
+              publishProfilerViewport(canvas);
               renderEngine.setFrameMetricsSink((sample) =>
-                publishFrameMetrics({
-                  snapshot: sample.snapshot,
-                  timestampMs: sample.timestampMs,
-                  deltaMs: sample.deltaMs,
-                  tsEngine: sample.tsEngine,
-                }),
+                publishFrameMetrics(profilerFrameFromSample(sample)),
               );
               registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
               registerPhantomCheckHandler((on) =>
@@ -362,13 +379,9 @@ export function useCanvasEngine(
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
+          publishProfilerViewport(canvas);
           renderEngine.setFrameMetricsSink((sample) =>
-            publishFrameMetrics({
-              snapshot: sample.snapshot,
-              timestampMs: sample.timestampMs,
-              deltaMs: sample.deltaMs,
-              tsEngine: sample.tsEngine,
-            }),
+            publishFrameMetrics(profilerFrameFromSample(sample)),
           );
           registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
           registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));

@@ -11,7 +11,6 @@ export { WorkspaceCatalogProvider } from './context/WorkspaceCatalogProvider';
 export { WorkspaceVisitRecorder } from './lifecycle/WorkspaceVisitRecorder';
 export { workspaceCatalogQueryKeys } from './queries/queryKeys';
 export { useCurrentTeam } from './queries/useCurrentTeam';
-export { useDraftWorkspaces } from './queries/useDraftWorkspaces';
 export { useProjects } from './queries/useProjects';
 export { useRecentWorkspaces } from './queries/useRecentWorkspaces';
 export { useWorkspaceCollection } from './queries/useWorkspaceCollection';

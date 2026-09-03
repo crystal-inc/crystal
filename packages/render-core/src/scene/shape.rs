@@ -192,7 +192,7 @@ impl Default for InstanceNodeOverride {
 /// Paint sections (`fills` / `strokes` / `effects` / `points` / `path` /
 /// `image`) come straight off the wire; the render layer interprets them at
 /// paint time.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Shape {
     pub id: u32,
     pub parent: u32,

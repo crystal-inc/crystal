@@ -15,8 +15,9 @@ const MAX_EXECUTION_REQUEST_BYTES: usize = 20 * 1024 * 1024;
 
 /// The bundled XPC service's identity — this app's values, derived from its bundle id
 /// and passed to the crate's `build-macos-host.sh` in `build.rs`.
-const PLUGIN_HOST_SERVICE_NAME: &str = "com.crystal.design.plugin-host";
-const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str = "identifier \"com.crystal.design.plugin-host\"";
+const PLUGIN_HOST_SERVICE_NAME: &str = crate::build_identity::PLUGIN_HOST_BUNDLE_ID;
+const PLUGIN_HOST_CODE_SIGNING_REQUIREMENT: &str =
+    crate::build_identity::PLUGIN_HOST_CODE_SIGNING_REQUIREMENT;
 
 pub(crate) struct PlatformSandboxState {
     launcher: Result<PluginSandboxLauncher<MacOsIsolationAdapter, OsSecretSource>, String>,
@@ -218,7 +219,28 @@ fn parse_digest(value: &str) -> Option<[u8; 32]> {
 
 #[cfg(test)]
 mod tests {
-    use super::SandboxExecuteCommand;
+    use super::{
+        SandboxExecuteCommand, PLUGIN_HOST_CODE_SIGNING_REQUIREMENT, PLUGIN_HOST_SERVICE_NAME,
+    };
+
+    #[test]
+    fn derives_the_plugin_host_identity_from_the_native_app_config() {
+        assert_eq!(
+            PLUGIN_HOST_SERVICE_NAME,
+            format!(
+                "{}.plugin-host",
+                crate::build_identity::CANONICAL_APP_BUNDLE_ID
+            )
+        );
+    }
+
+    #[test]
+    fn derives_the_signing_requirement_from_the_service_name() {
+        assert_eq!(
+            PLUGIN_HOST_CODE_SIGNING_REQUIREMENT,
+            format!("identifier \"{PLUGIN_HOST_SERVICE_NAME}\"")
+        );
+    }
 
     #[test]
     fn command_payload_cannot_supply_declared_or_granted_permissions() {

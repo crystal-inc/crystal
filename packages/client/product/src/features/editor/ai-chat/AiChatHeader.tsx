@@ -40,7 +40,7 @@ export function AiChatHeader({
       <ContextMenu>
         <ContextMenu.ButtonTrigger
           label={`Actions for ${task.title}`}
-          className='flex size-8 shrink-0 items-center justify-center rounded-[10px] text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
+          className='flex size-8 shrink-0 items-center justify-center rounded-[12px] text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
         >
           <MoreHorizontal aria-hidden='true' size={16} strokeWidth={1.5} />
         </ContextMenu.ButtonTrigger>

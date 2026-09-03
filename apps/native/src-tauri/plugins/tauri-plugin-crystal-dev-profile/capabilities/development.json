@@ -1,0 +1,10 @@
+{
+  "identifier": "crystal-dev-profile",
+  "description": "enables Crystal's local debug profile journal",
+  "windows": ["main"],
+  "permissions": [
+    "crystal-dev-profile:allow-begin",
+    "crystal-dev-profile:allow-append",
+    "crystal-dev-profile:allow-finish"
+  ]
+}

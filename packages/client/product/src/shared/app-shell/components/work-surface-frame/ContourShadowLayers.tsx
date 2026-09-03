@@ -54,16 +54,12 @@ export function ContourShadowLayers({
   const spriteWidth = spriteRight - spriteLeft;
 
   const bandLeftStart = contourLeft - bleed + cap;
-  // The straight top-edge bands meet the tab exactly where its shoulder arcs
-  // rejoin the frame. The sprite still overhangs those joins by a full blur
-  // reach, but that overhang is transparent below the frame's top edge.
-  const bandLeftEnd = snapToRasterPixel(
-    extension.left - extension.shoulderRadius,
-  );
+  // The sprite owns the full blur reach around each shoulder, including the
+  // straight-edge pixels that make its cut edges match the bands. End the bands
+  // at those cut edges so the same shadow is never composited twice.
+  const bandLeftEnd = spriteLeft;
   const bandLeftWidth = Math.max(0, bandLeftEnd - bandLeftStart);
-  const bandRightStart = snapToRasterPixel(
-    extension.left + extension.width + extension.shoulderRadius,
-  );
+  const bandRightStart = spriteRight;
   const bandRightWidth = Math.max(
     0,
     contourRight + bleed - cap - bandRightStart,

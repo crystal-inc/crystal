@@ -1,21 +1,34 @@
 import { createLocalWorkspaceCatalog, WorkspaceDoc } from '@repo/workspace';
 import type { ProductServices } from './composition';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
+import { createConversationApplication } from './features/conversations/application/createConversationApplication';
+import { IndexedDbConversationRepository } from './features/conversations/repository/IndexedDbConversationRepository';
+import { createApiConversationRuntime } from './features/conversations/runtime/ApiConversationRuntime';
 
 export function createLocalProductServices(): ProductServices {
+  const localQueryOptions = {
+    networkMode: 'always',
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  } as const;
+  const localMutationOptions = {
+    networkMode: 'always',
+    retry: false,
+  } as const;
+
   return {
+    conversations: {
+      application: createConversationApplication(
+        new IndexedDbConversationRepository(),
+        { runtime: createApiConversationRuntime() },
+      ),
+      queryOptions: localQueryOptions,
+    },
     workspaceCatalog: {
       createWorkspaceCatalog: createLocalWorkspaceCatalog,
-      queryOptions: {
-        networkMode: 'always',
-        staleTime: Infinity,
-        refetchOnWindowFocus: false,
-        retry: false,
-      },
-      mutationOptions: {
-        networkMode: 'always',
-        retry: false,
-      },
+      queryOptions: localQueryOptions,
+      mutationOptions: localMutationOptions,
     },
     workspacePreview: {
       // Resolved per host: the browser variant allocates its own offscreen
@@ -24,16 +37,8 @@ export function createLocalProductServices(): ProductServices {
       createSource: () => ({
         open: (workspaceId) => WorkspaceDoc.open({ workspaceId }),
       }),
-      queryOptions: {
-        networkMode: 'always',
-        staleTime: Infinity,
-        refetchOnWindowFocus: false,
-        retry: false,
-      },
-      mutationOptions: {
-        networkMode: 'always',
-        retry: false,
-      },
+      queryOptions: localQueryOptions,
+      mutationOptions: localMutationOptions,
     },
   };
 }

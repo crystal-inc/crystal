@@ -208,11 +208,6 @@ describe('workspace catalog query keys', () => {
         userId: otherUserId,
       }),
       workspaceCatalogQueryKeys.collection({
-        kind: 'drafts',
-        teamId,
-        userId,
-      }),
-      workspaceCatalogQueryKeys.collection({
         kind: 'project',
         teamId,
         projectId,

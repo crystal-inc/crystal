@@ -148,7 +148,7 @@ export function LayersRow({
           selectRow(e.shiftKey);
         }
       }}
-      className={`flex items-center gap-1.5 w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
+      className={`flex items-center justify-between w-full text-left h-7 pr-3 rounded-md cursor-pointer transition-colors text-section-label text-foreground ${
         isDropTarget
           ? 'ring-1 ring-inset ring-primary bg-primary/8 text-primary'
           : isSelected
@@ -162,67 +162,50 @@ export function LayersRow({
           : null),
       }}
     >
-      {/* The disclosure column, drawn by EVERY row at every depth — a row that
-       *  has no arrow reserves the arrow's width instead of collapsing it.
-       *
-       *  A frame and a rectangle side by side are siblings, and only one of
-       *  them draws an arrow; without the reservation the rectangle's icon
-       *  slides into the space the arrow would have taken and two rows at one
-       *  depth start their icons in different columns.
-       *
-       *  It is one slot whose CONTENT is the arrow when there is one, rather
-       *  than an arrow or a spacer chosen per row: two elements sized to match
-       *  are two statements of one width, and they drift.
-       *
-       *  Whether an arrow is drawn follows `hasChildren` — the projection's
-       *  count of the row's children — not the node's type. An EMPTY frame
-       *  draws none, so the reservation has to be keyed on the same fact or
-       *  the empty frame would be the one row out of column. The toggle
-       *  handlers ride the arrow, not the slot: a leaf's reserved width is
-       *  inert and a click there selects the row like any other part of it. */}
-      <span
-        className='flex items-center justify-center w-3.5 h-3.5 shrink-0'
-        {...(hasChildren
-          ? {
-              onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
-              onClick: (e: React.MouseEvent) => {
+      <span className='flex min-w-0 items-center gap-1.5'>
+        {(() => {
+          const { icon: Icon, props: iconProps } = getNodeIcon(node);
+          return (
+            <span
+              className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => {
                 e.stopPropagation();
-                toggleCollapse(key);
-              },
-            }
-          : null)}
-      >
-        {hasChildren ? (
+                if (nodeId !== null) focusNodes([nodeId]);
+              }}
+            >
+              <Icon size={12} {...iconProps} />
+            </span>
+          );
+        })()}
+        {isRenaming && nodeName != null ? (
+          <RenameInput
+            name={nodeName}
+            nodeId={nodeId}
+            onComplete={() => setRenamingNodeId(null)}
+          />
+        ) : (
+          <span className='whitespace-nowrap'>{nodeName}</span>
+        )}
+      </span>
+
+      {/* Disclosure sits on the far edge only when there are children. A leaf
+       * carries no inert trailing control or the space one would reserve. */}
+      {hasChildren ? (
+        <span
+          className='flex h-4 w-4 shrink-0 items-center justify-center'
+          onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+          onClick={(e: React.MouseEvent) => {
+            e.stopPropagation();
+            toggleCollapse(key);
+          }}
+        >
           <ChevronDown
-            size={9}
+            size={12}
             className={`transition-transform duration-150 ${isSelected ? '' : 'text-foreground-muted'} ${isCollapsed ? '-rotate-90' : ''}`}
           />
-        ) : null}
-      </span>
-      {(() => {
-        const { icon: Icon, props: iconProps } = getNodeIcon(node);
-        return (
-          <span
-            className={`shrink-0 ${isSelected ? '' : 'text-foreground-muted'}`}
-            onPointerDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              if (nodeId !== null) focusNodes([nodeId]);
-            }}
-          >
-            <Icon size={12} {...iconProps} />
-          </span>
-        );
-      })()}
-      {isRenaming && nodeName != null ? (
-        <RenameInput
-          name={nodeName}
-          nodeId={nodeId}
-          onComplete={() => setRenamingNodeId(null)}
-        />
-      ) : (
-        <span className='whitespace-nowrap'>{nodeName}</span>
-      )}
+        </span>
+      ) : null}
     </div>
   );
 }

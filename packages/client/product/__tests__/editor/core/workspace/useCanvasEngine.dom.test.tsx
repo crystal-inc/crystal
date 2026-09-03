@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 import type { RasterExportChannel } from '@/features/editor/core/engine/editorExportCapability';
+import type { ProfileRecordingHost } from '@/platform';
 
 /**
  * Wiring coverage for `useCanvasEngine`. We mock the render-core engine factory
@@ -82,14 +83,47 @@ import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngin
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { readEditorExportChannel } from '@/features/editor/core/engine/editorExportCapability';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
+import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
 
-function mountWithContainer() {
+function mountWithContainer(width = 0, height = 0) {
   const ref = createRef<HTMLDivElement>();
   const div = document.createElement('div');
+  Object.defineProperties(div, {
+    clientWidth: { configurable: true, value: width },
+    clientHeight: { configurable: true, value: height },
+  });
   document.body.appendChild(div);
   (ref as { current: HTMLDivElement | null }).current = div;
   const result = renderHook(() => useCanvasEngine(ref));
   return { result, div };
+}
+
+async function recordQualificationViewport() {
+  let sessionCounter = 0;
+  const begin = vi.fn<ProfileRecordingHost['begin']>(async () => {
+    sessionCounter += 1;
+    return {
+      sessionId: `viewport-session-${sessionCounter}`,
+      path: '/tmp/profile.ndjson',
+    };
+  });
+  const finish = vi.fn<ProfileRecordingHost['finish']>(
+    async () => '/tmp/profile.ndjson',
+  );
+  const host: ProfileRecordingHost = {
+    begin,
+    append: vi.fn(async () => undefined),
+    finish,
+  };
+  const profiler = renderHook(() => usePerformanceTab(() => false, host));
+
+  act(() => profiler.result.current.startRecording());
+  await waitFor(() => expect(begin).toHaveBeenCalledOnce());
+  const viewport = begin.mock.calls[0]![0].qualification?.viewport;
+  act(() => profiler.result.current.stopRecording());
+  await waitFor(() => expect(finish).toHaveBeenCalledOnce());
+  profiler.unmount();
+  return viewport;
 }
 
 describe('useCanvasEngine — one render-core backend', () => {
@@ -110,6 +144,9 @@ describe('useCanvasEngine — one render-core backend', () => {
         disconnect() {}
       },
     );
+    vi.stubGlobal('devicePixelRatio', 2);
+    vi.stubGlobal('innerWidth', 1_440);
+    vi.stubGlobal('innerHeight', 900);
   });
 
   afterEach(() => {
@@ -183,6 +220,48 @@ describe('useCanvasEngine — one render-core backend', () => {
 
     result.unmount();
     expect(unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('records the active canvas device viewport instead of window chrome and clears it on teardown', async () => {
+    const mounted = mountWithContainer(320, 180);
+    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledOnce());
+
+    await expect(recordQualificationViewport()).resolves.toEqual({
+      deviceWidth: 640,
+      deviceHeight: 360,
+      devicePixelRatio: 2,
+      observedRefreshIntervalMs: 'unknown',
+    });
+
+    mounted.result.unmount();
+    await expect(recordQualificationViewport()).resolves.toEqual({
+      deviceWidth: 'unknown',
+      deviceHeight: 'unknown',
+      devicePixelRatio: 'unknown',
+      observedRefreshIntervalMs: 'unknown',
+    });
+  });
+
+  it('keeps the newest canvas viewport when a stale engine tears down', async () => {
+    const stale = mountWithContainer(300, 150);
+    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+    const current = mountWithContainer(400, 200);
+    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(2));
+
+    await expect(recordQualificationViewport()).resolves.toMatchObject({
+      deviceWidth: 800,
+      deviceHeight: 400,
+      devicePixelRatio: 2,
+    });
+
+    stale.result.unmount();
+    await expect(recordQualificationViewport()).resolves.toMatchObject({
+      deviceWidth: 800,
+      deviceHeight: 400,
+      devicePixelRatio: 2,
+    });
+
+    current.result.unmount();
   });
 
   it('republishes a fresh browser export channel after context restore', async () => {

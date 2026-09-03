@@ -1,27 +1,29 @@
-import { resolve } from "node:path";
+import { resolve } from 'node:path';
 
 import {
   AUTOMATION_PROFILES,
   type AutomationProfileId,
-} from "../harness/core/runtime/automationProfile.ts";
+} from '../harness/core/runtime/automationProfile.ts';
 import {
-  type ArtifactValidationOptions,
   MACOS_TARGET,
-  requirePackagedApp,
   requireWebAppArtifact,
   WEB_TARGET,
-} from "../harness/core/runtime/target.ts";
-import { e2eRoot, repoRoot } from "../config/createWdioConfig.ts";
-import { createTargetExecutionPlan } from "../config/executionPlan.ts";
+} from '../harness/core/runtime/target.ts';
+import { e2eRoot, repoRoot } from '../config/createWdioConfig.ts';
+import {
+  assertPackagedNativeBundle,
+  type NativeE2EArtifactValidationOptions,
+} from '../config/nativeE2EArtifact.ts';
+import { createTargetExecutionPlan } from '../config/executionPlan.ts';
 import {
   isSpecProfileEligible,
   resolveSpecSelection,
-} from "../config/suites.ts";
+} from '../config/suites.ts';
 import {
   serializeWdioSpecPlan,
   WDIO_SPEC_PLAN_ENV,
-} from "../config/wdioSpecPlan.ts";
-import type { E2ECliOptions } from "./options.ts";
+} from '../config/wdioSpecPlan.ts';
+import type { E2ECliOptions } from './options.ts';
 
 export interface ChildCommand {
   readonly label: string;
@@ -57,12 +59,12 @@ export interface CommandPlanRuntime {
   readonly execPath?: string;
 }
 
-export type E2EArtifactValidationOptions = ArtifactValidationOptions;
+export type E2EArtifactValidationOptions = NativeE2EArtifactValidationOptions;
 
 const RUNNER_CONFIG = {
-  "web-chromium": "config/targets/web.ts",
-  "macos-embedded": "config/targets/macosEmbedded.ts",
-  "macos-mac2": "config/targets/macos.ts",
+  'web-chromium': 'config/targets/web.ts',
+  'macos-embedded': 'config/targets/macosEmbedded.ts',
+  'macos-mac2': 'config/targets/macos.ts',
 } as const satisfies Partial<Record<AutomationProfileId, string>>;
 
 type RunnableAutomationProfileId = keyof typeof RUNNER_CONFIG;
@@ -77,7 +79,7 @@ export function requireNpmExecPath(env: CommandEnvironment): string {
   const npmExecPath = env.npm_execpath;
   if (npmExecPath === undefined || npmExecPath.trim().length === 0) {
     throw new Error(
-      "Cannot build the E2E artifact because npm_execpath is missing. Start this command through pnpm so its pnpm.cjs entry point can be invoked through Node.",
+      'Cannot build the E2E artifact because npm_execpath is missing. Start this command through pnpm so its pnpm.cjs entry point can be invoked through Node.',
     );
   }
   return npmExecPath;
@@ -88,34 +90,36 @@ export function requireNpmExecPath(env: CommandEnvironment): string {
  * function is called whether the caller built first or requested --no-build.
  */
 export function requireE2EArtifact(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
   options: E2EArtifactValidationOptions = {},
 ): string {
-  if (target === "web") {
+  if (target === 'web') {
     return requireWebAppArtifact(options);
   }
-  return requirePackagedApp(MACOS_TARGET, {
-    mode: "debug",
-    ...options,
-  });
+  return assertPackagedNativeBundle(options);
 }
 
-function runnerFilterArgs(options: E2ECliOptions): readonly string[] {
-  return options.grep === undefined ? [] : ["--mochaOpts.grep", options.grep];
+function runnerForwardedArgs(options: E2ECliOptions): readonly string[] {
+  return [
+    ...(options.grep === undefined ? [] : ['--mochaOpts.grep', options.grep]),
+    ...(options.updateVisualBaseline === true
+      ? ['--update-visual-baseline']
+      : []),
+  ];
 }
 
 export function compileE2EOrchestrationPlan(
   options: E2ECliOptions,
   { env = process.env, execPath = process.execPath }: CommandPlanRuntime = {},
 ): E2EOrchestrationPlan {
-  const target = options.target === "web" ? WEB_TARGET : MACOS_TARGET;
+  const target = options.target === 'web' ? WEB_TARGET : MACOS_TARGET;
   const concreteSpecs = resolveSpecSelection(options.selection, target);
   const forcedProfile =
-    options.profile.mode === "forced"
+    options.profile.mode === 'forced'
       ? AUTOMATION_PROFILES[options.profile.id]
       : undefined;
   const plannedSpecs =
-    forcedProfile !== undefined && options.selection.kind === "suites"
+    forcedProfile !== undefined && options.selection.kind === 'suites'
       ? concreteSpecs.filter((spec) =>
           isSpecProfileEligible(target, forcedProfile, spec),
         )
@@ -124,16 +128,16 @@ export function compileE2EOrchestrationPlan(
     target,
     concreteSpecs: plannedSpecs,
     profileSelection:
-      options.profile.mode === "auto"
+      options.profile.mode === 'auto'
         ? options.profile
         : {
-            mode: "forced",
+            mode: 'forced',
             profile: AUTOMATION_PROFILES[options.profile.id],
           },
   });
-  const filterArgs = runnerFilterArgs(options);
-  const scope = options.profile.mode === "auto" ? "owned" : "eligible";
-  const wdioCli = resolve(e2eRoot, "node_modules/@wdio/cli/bin/wdio.js");
+  const runnerArgs = runnerForwardedArgs(options);
+  const scope = options.profile.mode === 'auto' ? 'owned' : 'eligible';
+  const wdioCli = resolve(e2eRoot, 'node_modules/@wdio/cli/bin/wdio.js');
 
   const profiles = executionPlan.partitions.map(
     ({
@@ -156,15 +160,15 @@ export function compileE2EOrchestrationPlan(
           executable: execPath,
           args: [
             wdioCli,
-            "run",
+            'run',
             RUNNER_CONFIG[profile.id],
-            ...filterArgs,
-            "--crystal-profile-scope",
+            ...runnerArgs,
+            '--crystal-profile-scope',
             scope,
           ],
           cwd: e2eRoot,
           env: {
-            WDIO_USE_NATIVE_FETCH: "1",
+            WDIO_USE_NATIVE_FETCH: '1',
             [WDIO_SPEC_PLAN_ENV]: serializeWdioSpecPlan({
               target,
               automationProfile: profile,
@@ -185,8 +189,8 @@ export function compileE2EOrchestrationPlan(
         executable: execPath,
         args: [
           requireNpmExecPath(env),
-          "run",
-          options.target === "web" ? "e2e:build:web" : "e2e:build:macos",
+          'run',
+          options.target === 'web' ? 'e2e:build:web' : 'e2e:build:macos',
         ],
         cwd: repoRoot,
       }

@@ -13,7 +13,7 @@
 
 /** Shape shared by every control tile, in either state. */
 export const CONTROL_TILE_CLASS =
-  'flex items-center rounded-xl transition-[color,background-color,transform] active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
+  'flex items-center rounded-[12px] transition-[color,background-color,transform] active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
 
 /** Engaged tile — the surface it opens is showing, or the tile is a primary action. */
 export const CONTROL_TILE_ACTIVE_CLASS =

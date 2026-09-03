@@ -22,6 +22,8 @@ vi.mock('@/features/editor/templates/primary', () => ({
 }));
 vi.mock('@/features/editor/devtools/installEditorDevtools', () => ({
   installEditorDevtools: vi.fn(),
+  setEditorTraceEnabled: vi.fn(),
+  subscribeEditorTrace: vi.fn(() => vi.fn()),
 }));
 vi.mock('@/features/editor/devtools/tabs/performance/metricsStream', () => ({
   maybeStartMetricsStream: vi.fn(),
@@ -217,6 +219,7 @@ describe('WorkspaceCatalogProvider', () => {
         composition={{
           screens: {},
           services: {
+            conversations: createLocalProductServices().conversations,
             workspaceCatalog: createService(createWorkspaceCatalog),
             workspacePreview: createLocalProductServices().workspacePreview,
           },
@@ -224,11 +227,11 @@ describe('WorkspaceCatalogProvider', () => {
       />,
     );
 
-    // The sidebar names no team, so the proof that the team query resolved is
-    // the navigation it gates: these links mount only once `useCurrentTeam`
-    // settles against the injected catalog.
+    // The dashboard names no team, so the proof that the team query resolved
+    // is the collection it gates: these sections mount only once
+    // `useCurrentTeam` settles against the injected catalog.
     expect(
-      await screen.findByRole('link', { name: 'All projects' }),
+      await screen.findByRole('region', { name: 'Projects' }),
     ).not.toBeNull();
     expect(createWorkspaceCatalog).toHaveBeenCalledOnce();
     expect(fake.catalog.getLocalIdentity).toHaveBeenCalledOnce();

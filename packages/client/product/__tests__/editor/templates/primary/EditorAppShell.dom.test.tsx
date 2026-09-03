@@ -6,11 +6,19 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PrimaryLayout } from '@/features/editor/templates/primary/Layout';
+import { PrimaryLayout as PrimaryLayoutView } from '@/features/editor/templates/primary/Layout';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import { APP_SHELL_STORAGE_KEYS } from '@/shared/app-shell';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
+import {
+  ConversationProvider,
+  conversationQueryKeys,
+  createConversationApplication,
+  InMemoryConversationRepository,
+} from '@/features/conversations';
 
 const bootstrap = vi.hoisted(() => ({
   current: {
@@ -19,6 +27,7 @@ const bootstrap = vi.hoisted(() => ({
     surface: {},
   } as
     | { state: 'ready'; doc: object; surface: object }
+    | { state: 'loading' }
     | { state: 'error'; error: string },
 }));
 const navigation = vi.hoisted(() => ({
@@ -131,6 +140,37 @@ vi.mock('@/features/editor/templates/primary/TopBarWorkspace', () => ({
   TopBarWorkspace: () => null,
 }));
 
+function PrimaryLayout({ workspaceId }: { workspaceId: string }) {
+  const [{ queryClient, service }] = useState(() => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    queryClient.setQueryData(conversationQueryKeys.all, []);
+    return {
+      queryClient,
+      service: {
+        application: createConversationApplication(
+          new InMemoryConversationRepository(),
+        ),
+        queryOptions: {
+          networkMode: 'always' as const,
+          staleTime: Infinity,
+          refetchOnWindowFocus: false,
+          retry: false,
+        },
+      },
+    };
+  });
+
+  return (
+    <QueryClientProvider client={queryClient}>
+      <ConversationProvider service={service}>
+        <PrimaryLayoutView workspaceId={workspaceId} />
+      </ConversationProvider>
+    </QueryClientProvider>
+  );
+}
+
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -147,6 +187,32 @@ afterEach(() => {
 });
 
 describe('primary editor AppShell composition', () => {
+  it('shows the editor shell skeleton while the workspace is loading', () => {
+    bootstrap.current = { state: 'loading' };
+
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const loadingStatus = screen.getByRole('status', {
+      name: 'Loading editor',
+    });
+    expect(loadingStatus.getAttribute('aria-busy')).toBe('true');
+    expect(screen.queryByText('Loading...')).toBeNull();
+  });
+
+  it('removes the skeleton as soon as a warm workspace is ready', () => {
+    bootstrap.current = { state: 'loading' };
+
+    const view = render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.getByRole('status', { name: 'Loading editor' })).toBeTruthy();
+
+    bootstrap.current = { state: 'ready', doc: {}, surface: {} };
+    view.rerender(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.getByRole('region', { name: 'Editor shell' })).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Loading editor' })).toBeNull();
+  });
+
   it('keeps the editor shell transparent for the renderer', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -169,6 +235,7 @@ describe('primary editor AppShell composition', () => {
       name: 'Workspace actions',
     });
 
+    expect(pagesTitlebar.style.height).toBe('42px');
     // The bar no longer paints itself: `TitlebarSurface` does, because it is
     // the only thing that knows where to stop for the active tab.
     expect(pagesTitlebar.style.backgroundColor).toBe('transparent');
@@ -179,6 +246,23 @@ describe('primary editor AppShell composition', () => {
       'var(--app-surface-bg)',
     );
     expect(canvasSurface?.contains(workspaceActions)).toBe(true);
+  });
+
+  it('keeps the decorative titlebar surface out of pointer hit-testing', () => {
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    const titlebar = screen.getByRole('banner', {
+      name: 'Editor titlebar',
+    });
+    const dragRegion = titlebar.querySelector('[data-tauri-drag-region]');
+    const titlebarSurface = titlebar.querySelector<HTMLElement>(
+      '[data-editor-titlebar-surface]',
+    );
+
+    expect(dragRegion).not.toBeNull();
+    expect(titlebarSurface?.classList.contains('pointer-events-none')).toBe(
+      true,
+    );
   });
 
   it('fills the rounded canvas masks with the white editor chrome', () => {
@@ -239,6 +323,8 @@ describe('primary editor AppShell composition', () => {
     // not move when a floating panel opens.
     expect(centeringWrapper?.classList.contains('inset-x-0')).toBe(true);
     expect(centeringWrapper?.classList.contains('justify-center')).toBe(true);
+    expect(centeringWrapper?.classList.contains('z-30')).toBe(false);
+    expect(centeringWrapper?.classList.contains('z-50')).toBe(false);
     expect(centeringWrapper?.style.bottom).toBe(
       'calc(12px + var(--safe-bottom))',
     );
@@ -282,7 +368,7 @@ describe('primary editor AppShell composition', () => {
     expect(column?.classList.contains('[&>*]:pointer-events-auto')).toBe(true);
   });
 
-  it('left-aligns the pages clear of the workspace and uses the 12px trailing-edge rhythm', () => {
+  it('clears the page strip from the workspace name past the tab shoulder', () => {
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
     const play = screen.getByRole('button', { name: 'Play preview' });
@@ -291,15 +377,22 @@ describe('primary editor AppShell composition', () => {
     const pagesViewport = pagesRail?.firstElementChild;
 
     expect(pagesRail?.classList.contains('absolute')).toBe(false);
+    // 24px: the active first tab flares a 12px shoulder into this gap, so
+    // half of it is eaten by the flare. At the old 6px the shoulder touched
+    // the name's zone and the white run of bar around "‹ name" read as a
+    // raised tab of its own, demoting the real active tab — a cutout to the
+    // DARKER canvas — to looking inactive beside it.
     expect(pagesRail?.classList.contains('ml-6')).toBe(true);
+    expect(pagesRail?.classList.contains('ml-1.5')).toBe(false);
     expect(pagesRail?.classList.contains('min-w-0')).toBe(true);
     expect(pagesViewport?.classList.contains('max-w-[50vw]')).toBe(true);
     expect(trailing?.classList.contains('gap-1.5')).toBe(true);
     expect(trailing?.classList.contains('mr-3')).toBe(true);
+    expect(trailing?.classList.contains('pt-[6px]')).toBe(false);
     expect((trailing as HTMLElement | null)?.style.width).toBe('264px');
   });
 
-  it('returns a failed workspace load to the Agent dashboard', async () => {
+  it('returns a failed workspace load to the dashboard', async () => {
     const user = userEvent.setup();
     bootstrap.current = { state: 'error', error: 'Unavailable' };
     render(<PrimaryLayout workspaceId='workspace-1' />);
@@ -308,7 +401,7 @@ describe('primary editor AppShell composition', () => {
       screen.getByRole('button', { name: 'Back to workspaces' }),
     );
 
-    expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'agent' });
+    expect(navigation.navigate).toHaveBeenCalledWith({ screen: 'dashboard' });
   });
 
   it('routes workspace panel actions through the shared shell controller', async () => {
@@ -322,6 +415,15 @@ describe('primary editor AppShell composition', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+  });
+
+  it('starts a fresh project closed despite a legacy open-workspace preference', () => {
+    localStorage.setItem('editor:panel:workSpace:collapsed', 'false');
+
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
   });
 
   it('keeps the canvas outside shell Main while shell controls remain interactive', async () => {
@@ -535,6 +637,9 @@ describe('primary editor AppShell composition', () => {
     const resizeHandle = within(inspector).getByRole('separator', {
       name: 'Resize panel',
     });
+    // The handle belongs directly to the unclipped overlay, so its invisible
+    // proximity target can straddle the surface edge toward the canvas.
+    expect(resizeHandle.parentElement).toBe(inspector);
 
     fireEvent.pointerDown(resizeHandle, { clientX: 300, pointerId: 1 });
     fireEvent.pointerMove(resizeHandle, { clientX: 240, pointerId: 1 });
@@ -554,7 +659,7 @@ describe('primary editor AppShell composition', () => {
     ).toBe('324');
   });
 
-  it('persists editor collapse controls only through editor storage keys', async () => {
+  it('persists inspector visibility without persisting workspace visibility', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -562,9 +667,7 @@ describe('primary editor AppShell composition', () => {
     await user.click(screen.getByRole('button', { name: 'Close Tokens' }));
     await user.click(screen.getByRole('button', { name: 'Hide inspector' }));
 
-    expect(
-      localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.workSpaceCollapsed}`),
-    ).toBe('true');
+    expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBeNull();
     expect(
       localStorage.getItem(`editor:${EDITOR_STORAGE_KEYS.inspectorCollapsed}`),
     ).toBe('true');

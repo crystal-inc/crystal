@@ -4,6 +4,8 @@ set -eu
 
 app_bundle=${1:?'usage: test-macos-app-bundle-metadata.sh /path/to/App.app'}
 app_bundle_info="$app_bundle/Contents/Info.plist"
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+tauri_config="$script_dir/../tauri.conf.json"
 
 if [ ! -f "$app_bundle_info" ]; then
   echo "app bundle Info.plist not found: $app_bundle_info" >&2
@@ -23,7 +25,8 @@ expect_plist_value() {
 
 expect_plist_value CFBundleDisplayName Crystal
 expect_plist_value CFBundleName Crystal
-expect_plist_value CFBundleIdentifier com.crystal.design
+expected_bundle_identifier=$(plutil -extract identifier raw -o - "$tauri_config")
+expect_plist_value CFBundleIdentifier "$expected_bundle_identifier"
 expect_plist_value CFBundleExecutable Crystal
 
 echo "macOS app bundle carries the Crystal name and identifier"

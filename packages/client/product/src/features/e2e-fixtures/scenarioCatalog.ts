@@ -27,6 +27,16 @@ import {
   type TokenValue,
 } from '@repo/engine/tokens';
 
+/**
+ * The fixture's own project. Every workspace belongs to one, and the suite
+ * needs a project it can name deterministically rather than whichever the
+ * catalog happened to seed.
+ */
+export const E2E_PROJECT = {
+  id: 'e2e-project',
+  name: 'E2E project',
+} as const;
+
 export const E2E_WORKSPACE = {
   id: 'e2e-workspace',
   name: 'E2E workspace',
@@ -38,7 +48,7 @@ export const E2E_WORKSPACE = {
  * click-target margins; concrete probe points remain local to the E2E specs.
  */
 export const TEXT_PROPERTIES_PROBE_REGION = {
-  x: 40,
+  x: 300,
   y: 520,
   width: 540,
   height: 90,
@@ -405,14 +415,13 @@ function fixtureId(name: string): string {
 }
 
 function fixtureTransform(index: number) {
-  // Keep every ordinary source inside the unobscured canvas at the default
-  // E2E viewport. Three compact columns avoid placing the fourth source under
-  // the inspector, while compact rows keep the final sources above the
+  // Keep every ordinary source between the floating Layers card and inspector
+  // at the default E2E viewport. Compact rows keep the final sources above the
   // floating toolbar and reachable by the same real canvas pointer path.
   const column = index % 3;
   const row = Math.floor(index / 3);
   return {
-    x: 40 + column * 230,
+    x: 300 + column * 200,
     y: 40 + row * 80,
     width: 190,
     height: 64,

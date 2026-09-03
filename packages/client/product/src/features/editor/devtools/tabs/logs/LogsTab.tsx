@@ -11,14 +11,37 @@ export function LogsTab({ state }: LogsTabProps) {
   if (!state.available) {
     return (
       <div className="p-3 text-foreground-muted">
-        <div className="font-semibold text-foreground">Trace unavailable</div>
-        <p>The development trace store is not installed.</p>
+        <div className="font-semibold text-foreground">Tracing is off</div>
+        <p>
+          Nothing is being collected. The trace is an instrument that costs time
+          inside every frame it observes, so it stays off until you ask for it —
+          which also means history starts when you turn it on, not before.
+        </p>
+        <button
+          type="button"
+          onClick={() => state.setTraceEnabled(true)}
+          className="mt-2 rounded bg-black/30 px-2 py-0.5 text-foreground hover:bg-black/50"
+        >
+          Start tracing
+        </button>
       </div>
     );
   }
 
   return (
     <div className="max-h-[80vh] overflow-y-auto overscroll-contain p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-foreground-muted">
+          Collecting — the trace adds cost to every frame it observes.
+        </span>
+        <button
+          type="button"
+          onClick={() => state.setTraceEnabled(false)}
+          className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+        >
+          Stop tracing
+        </button>
+      </div>
       <ChannelSelector
         selectedChannels={state.selectedChannels}
         disabled={state.isRecording}

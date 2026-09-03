@@ -1,4 +1,4 @@
-import { useMountEffect } from '@repo/shared/react';
+import { useLayoutEffect } from 'react';
 import { useWorkspacePreviewRuntime } from '../context/WorkspacePreviewRuntimeContext';
 import type { WorkspacePreviewGenerator } from '../generation/types';
 import {
@@ -40,14 +40,19 @@ function WorkspacePreviewCheckpoints({
   workspace: LifecycleWorkspace;
   generator: WorkspacePreviewGenerator;
 }) {
-  useMountEffect(() =>
-    connectWorkspacePreviewLifecycle({
-      workspace,
-      scheduler: new WorkspacePreviewCheckpointScheduler({
-        generator,
-        captureCheckpoint: () => workspacePreviewCheckpoint(workspace),
+  // This cleanup must run in React's layout phase. The editor bootstrap owns
+  // the document and destroys it in a passive cleanup; waiting for another
+  // passive cleanup would make the final checkpoint unreadable.
+  useLayoutEffect(
+    () =>
+      connectWorkspacePreviewLifecycle({
+        workspace,
+        scheduler: new WorkspacePreviewCheckpointScheduler({
+          generator,
+          captureCheckpoint: () => workspacePreviewCheckpoint(workspace),
+        }),
       }),
-    }),
+    [generator, workspace],
   );
 
   return null;

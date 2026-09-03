@@ -1,5 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProductApp } from '@/ProductApp';
 import { createLocalProductServices } from '@/createLocalProductServices';
@@ -29,6 +28,7 @@ function renderProduct(path: string) {
       composition={{
         screens: { editor: editorScreen },
         services: {
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,
@@ -57,11 +57,10 @@ describe('ProductApp dashboard routing', () => {
   });
 
   it.each([
-    ['/', 'Agent'],
-    ['/recent', 'Recent'],
-    ['/drafts', 'Drafts'],
-    ['/projects', 'All projects'],
-    ['/projects/project-1', 'Project'],
+    // The titlebar carries no route title any more — the sidebar's brand says
+    // whose window this is, and each page names itself in its own content.
+    ['/', 'Recents'],
+    ['/projects/project-1', 'Project not found'],
   ])(
     'renders %s through the workspace dashboard shell',
     async (path, title) => {
@@ -71,18 +70,16 @@ describe('ProductApp dashboard routing', () => {
         await screen.findByRole('region', { name: 'Workspace dashboard' }),
       ).toBeTruthy();
       expect(
-        screen.getByRole('heading', { level: 1, name: title }),
+        await screen.findByRole('heading', { level: 1, name: title }),
       ).toBeTruthy();
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-      // The right track is a reserved surface that starts collapsed on every
-      // dashboard route and carries no feature yet, so only the control that
-      // opens it is reachable up front.
+      // No side panel is reserved on the dashboard — the slot returns
+      // together with its first real occupant, so no toggle floats over the
+      // sheet pointing at nothing.
       expect(
         screen.queryByRole('complementary', { name: 'Side panel' }),
       ).toBeNull();
-      expect(
-        screen.getByRole('button', { name: 'Show side panel' }),
-      ).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /side panel/i })).toBeNull();
       expect(
         screen.queryByRole('button', { name: /zoom|view options/i }),
       ).toBeNull();
@@ -90,16 +87,34 @@ describe('ProductApp dashboard routing', () => {
     },
   );
 
-  it('uses Agent as the default route', async () => {
+  it('uses the dashboard as the default route', async () => {
     renderProduct('/');
 
+    expect(await screen.findByRole('region', { name: 'Recents' })).toBeTruthy();
     expect(
-      await screen.findByRole('region', { name: 'Start a chat' }),
+      await screen.findByRole('navigation', { name: 'Dashboard navigation' }),
     ).toBeTruthy();
-    expect(
-      screen.getByRole('link', { name: 'Agent' }).getAttribute('aria-current'),
-    ).toBe('page');
     expect(editorScreen).not.toHaveBeenCalled();
+  });
+
+  it('opens the product profiler from the dashboard shortcut', async () => {
+    renderProduct('/');
+    await screen.findByRole('region', { name: 'Workspace dashboard' });
+
+    act(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'P',
+          metaKey: true,
+          shiftKey: true,
+        }),
+      );
+    });
+
+    expect(
+      screen.getByRole('dialog', { name: 'Editor devtools' }),
+    ).toBeTruthy();
+    expect(screen.getByText(/canvas inactive/)).toBeTruthy();
   });
 
   it('preserves the injected editor screen outside dashboard routes', async () => {
@@ -126,23 +141,15 @@ describe('ProductApp dashboard routing', () => {
     },
   );
 
-  it('keeps native dragging in first-bar chrome and out of the work-surface track', async () => {
-    const user = userEvent.setup();
+  it('keeps native dragging in the titlebar and out of the work surface', async () => {
     renderProduct('/');
 
-    const left = await screen.findByRole('complementary', {
-      name: 'Workspace navigation',
-    });
-    const titlebar = screen.getByRole('banner', {
+    const titlebar = await screen.findByRole('banner', {
       name: 'Workspace titlebar',
     });
-    // The right track starts collapsed, so open it through its real control
-    // before asserting what it may and may not carry.
-    await user.click(screen.getByRole('button', { name: 'Show side panel' }));
-    const right = screen.getByRole('complementary', { name: 'Side panel' });
+    const surface = document.querySelector('[data-work-surface]');
 
-    expect(left.querySelector('[data-tauri-drag-region]')).not.toBeNull();
     expect(titlebar.querySelector('[data-tauri-drag-region]')).not.toBeNull();
-    expect(right.querySelector('[data-tauri-drag-region]')).toBeNull();
+    expect(surface?.querySelector('[data-tauri-drag-region]')).toBeNull();
   });
 });

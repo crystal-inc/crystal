@@ -13,6 +13,7 @@ import {
   hashCandidateSourceMapProjection,
   snapshotCandidateSourceMap,
 } from '../../../src/operations/candidate/candidateSourceMap';
+import { CandidateAuthorityError } from '../../../src/operations/candidate/candidateAuthority';
 import {
   candidateNode,
   EMPTY_CONTEXT,
@@ -222,6 +223,68 @@ describe('applyCandidateOperations authority', () => {
       expect(sawSecondPass).toBe(true);
       expect(result.ok).toBe(true);
       expect(authorityReads).toBe(2);
+    } finally {
+      await workspace.destroy();
+    }
+  });
+
+  it('runs the public application authorizer after fresh validation and before every write', async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: `authority-before-execute-${crypto.randomUUID()}`,
+    });
+    try {
+      const page = workspace.getPages()[0]!;
+      let authorityReads = 0;
+      const order: string[] = [];
+      const input: ApplyCandidateOperationsInput = {
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        operations: [
+          { kind: 'insertNode', node: candidateNode('must-not-land') },
+        ],
+        get authority() {
+          authorityReads += 1;
+          return { mode: 'candidate-create' as const };
+        },
+      };
+      const beforeUndo = workspace.undo.undoStackLength;
+
+      const result = await applyCandidateOperations(
+        input,
+        {
+          afterDryRunOperationApplied() {
+            order.push('dry-run-applied');
+          },
+          beforeTargetCommit() {
+            expect(authorityReads).toBe(1);
+            order.push('dry-run-complete');
+          },
+        },
+        {
+          beforeExecute() {
+            expect(authorityReads).toBe(2);
+            expect(page.sceneGraph.getNode('must-not-land')).toBeUndefined();
+            order.push('fresh-validation-complete');
+            throw new CandidateAuthorityError(
+              null,
+              'Candidate application authority was revoked',
+            );
+          },
+        },
+      );
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: 'authority-violation', operationIndex: null }],
+      });
+      expect(order).toEqual([
+        'dry-run-applied',
+        'dry-run-complete',
+        'fresh-validation-complete',
+      ]);
+      expect(page.sceneGraph.getNode('must-not-land')).toBeUndefined();
+      expect(workspace.undo.undoStackLength).toBe(beforeUndo);
     } finally {
       await workspace.destroy();
     }

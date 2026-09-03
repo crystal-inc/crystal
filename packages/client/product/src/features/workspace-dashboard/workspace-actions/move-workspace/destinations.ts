@@ -1,6 +1,5 @@
 import type {
   Project,
-  UserId,
   WorkspaceLocation,
   WorkspaceSummary,
 } from '@repo/workspace';
@@ -20,20 +19,16 @@ function locationsEqual(
   first: WorkspaceLocation,
   second: WorkspaceLocation,
 ): boolean {
-  if (first.kind !== second.kind || first.teamId !== second.teamId)
-    return false;
-  return first.kind === 'draft'
-    ? second.kind === 'draft' && first.ownerId === second.ownerId
-    : second.kind === 'project' && first.projectId === second.projectId;
+  return (
+    first.teamId === second.teamId && first.projectId === second.projectId
+  );
 }
 
 export function createMoveWorkspaceDestinations({
   projects,
-  userId,
   workspace,
 }: {
   projects: readonly Project[];
-  userId: UserId;
   workspace: WorkspaceSummary;
 }): MoveWorkspaceDestination[] {
   const availableProjects = projects.filter(
@@ -48,20 +43,11 @@ export function createMoveWorkspaceDestinations({
     },
     new Map(),
   );
-  const draftLocation: WorkspaceLocation = {
-    kind: 'draft',
-    teamId: workspace.location.teamId,
-    ownerId: userId,
-  };
 
-  return [
-    {
-      key: `draft:${workspace.location.teamId}:${userId}`,
-      label: 'Drafts',
-      description: 'Personal space',
-      location: draftLocation,
-    },
-    ...availableProjects.map(
+  // Every destination is a project, so the workspace's own is the only one
+  // filtered out — a move is always from one project to another.
+  return availableProjects
+    .map(
       (project): MoveWorkspaceDestination => ({
         key: `project:${project.id}`,
         label: project.name,
@@ -75,8 +61,9 @@ export function createMoveWorkspaceDestinations({
           projectId: project.id,
         },
       }),
-    ),
-  ].filter(
-    (destination) => !locationsEqual(destination.location, workspace.location),
-  );
+    )
+    .filter(
+      (destination) =>
+        !locationsEqual(destination.location, workspace.location),
+    );
 }

@@ -1,5 +1,6 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useMountEffect } from '@repo/shared/react';
 import { WorkspacePreviewRuntimeContext } from '@/features/workspace-preview/context/WorkspacePreviewRuntimeContext';
 import type { WorkspacePreviewRuntime } from '@/features/workspace-preview/context/WorkspacePreviewRuntimeContext';
 import { WorkspacePreviewLifecycle } from '@/features/workspace-preview/lifecycle/WorkspacePreviewLifecycle';
@@ -106,6 +107,42 @@ describe('WorkspacePreviewLifecycle', () => {
     expect(doc.detachRevision).toHaveBeenCalledOnce();
     expect(flush).toHaveBeenCalledOnce();
     expect(dispose).toHaveBeenCalledOnce();
+  });
+
+  it('captures before an owning passive cleanup destroys the workspace', async () => {
+    let destroyed = false;
+    const doc = fakeWorkspace();
+    const captureSnapshot = doc.workspace.captureSnapshot.bind(doc.workspace);
+    doc.workspace.captureSnapshot = () => {
+      if (destroyed) throw new Error('workspace destroyed');
+      return captureSnapshot();
+    };
+
+    function WorkspaceOwner() {
+      useMountEffect(() => () => {
+        destroyed = true;
+      });
+      return (
+        <WorkspacePreviewRuntimeContext
+          value={{ status: 'ready', value: runtime(generator) }}
+        >
+          <WorkspacePreviewLifecycle workspace={doc.workspace} />
+        </WorkspacePreviewRuntimeContext>
+      );
+    }
+
+    const view = render(<WorkspaceOwner />);
+    view.unmount();
+
+    await vi.waitFor(() =>
+      expect(generator.generateSnapshot).toHaveBeenCalledWith(
+        {
+          snapshot,
+          firstPageId: 'workspace-1/first',
+        },
+        { bypassMinInterval: true },
+      ),
+    );
   });
 
   it('observes nothing on a host that cannot bake previews', () => {

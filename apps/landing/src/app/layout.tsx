@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Script from 'next/script';
 import type { ReactNode } from 'react';
 import localFont from 'next/font/local';
 import { landingCopy } from '../content/landing-copy';
@@ -14,6 +15,23 @@ export const metadata: Metadata = {
   description: landingCopy.metadataDescription,
 };
 
+const UMAMI_DOMAINS = ['crystal.design'] as const;
+const UMAMI_WEBSITE_ID = '7c9f243d-3603-4929-8733-2999b1dfeed7';
+
+function UmamiAnalytics() {
+  return (
+    <Script
+      data-domains={UMAMI_DOMAINS.join(',')}
+      data-do-not-track="true"
+      data-exclude-hash="true"
+      data-website-id={UMAMI_WEBSITE_ID}
+      id="umami-analytics"
+      src="https://cloud.umami.is/script.js"
+      strategy="afterInteractive"
+    />
+  );
+}
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -21,7 +39,12 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className={inter.variable}>{children}</body>
+      <body className={inter.variable}>
+        {children}
+        {process.env.NODE_ENV === 'production' ? (
+          <UmamiAnalytics />
+        ) : null}
+      </body>
     </html>
   );
 }

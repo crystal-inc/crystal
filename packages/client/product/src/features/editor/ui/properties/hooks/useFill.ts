@@ -6,6 +6,7 @@ import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
 import { equalFill, type Fill, type Paint } from '@repo/paint';
 import { generateId } from '@repo/shared';
 import { sceneTargetKey, type ResolvedSceneTarget } from '@repo/engine/scene';
+import { createDefaultShapeFill } from '@repo/engine/nodes';
 
 const EMPTY_FILLS: readonly Fill[] = [];
 
@@ -74,11 +75,7 @@ export function useFill(targets: readonly ResolvedSceneTarget[]) {
           };
     });
 
-  const newFill: Fill = {
-    paint: { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } },
-    opacity: 1,
-    visible: true,
-  };
+  const newFill: Fill = createDefaultShapeFill();
 
   return {
     fills,

@@ -10,10 +10,14 @@ import { getCurrentCanvasEngine } from '@/features/editor/core/engine/currentCan
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import {
+  resetE2EEditorToolbarTransientState,
+  resetE2EEditorTransientState,
+} from './editorTransientStateReset';
+import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
+import {
   clearLocalPresence,
   presenceProvider,
 } from '@/features/editor/core/engine/presenceProvider';
-import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import {
@@ -28,10 +32,6 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneSelection } from '@/features/editor/core/selection/sceneSelection';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import {
-  EDITOR_STORAGE_KEYS,
-  editorStorage,
-} from '@/features/editor/core/storage/editorStorage';
 import {
   awaitWorkspaceActionsIdle,
   runWorkspaceAction,
@@ -51,6 +51,7 @@ import {
   type RebuiltE2EScenario,
 } from './scenarioWorkspace';
 import { clearE2EExternalClipboardPayload } from './externalClipboardTransport';
+import { resetE2EEditorStorageBaseline } from './editorStorageBaseline';
 import { surfaceViewportForReservedCanvas } from './viewportCoordinates';
 
 const CANONICAL_SUBTOOLS = {
@@ -77,23 +78,6 @@ async function rebuildScenario(
   return runWorkspaceAction(doc, 'Prepare E2E scenario', (mutation) => {
     return rebuildE2EScenario(doc, mutation, entry);
   });
-}
-
-function resetEditorStorageBaseline(): void {
-  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarView);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarWidth);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorWidth);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.inspectorCollapsed);
-  editorStorage.remove(EDITOR_STORAGE_KEYS.sidebarCollapsed);
-  editorStorage.set(
-    EDITOR_STORAGE_KEYS.canvasPreferences,
-    DEFAULT_CANVAS_PREFERENCES,
-  );
-  useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
-
-  // The mirror is the E2E transport itself, so its per-editor preference is
-  // intentionally part of the E2E baseline rather than removed.
-  useCanvasAccessibilityStore.getState().setEnabled(true);
 }
 
 function clearSessionState(): void {
@@ -150,6 +134,8 @@ async function resetTransientState(
   setInternalClipboard([]);
   clearE2EExternalClipboardPayload();
   doc.undo.clear();
+  resetE2EEditorToolbarTransientState();
+  await nextFrame();
 }
 
 function resetSelectionState(): void {
@@ -161,15 +147,17 @@ function resetSelectionState(): void {
   });
 }
 
-function cancelTransientState(): void {
+async function cancelTransientState(): Promise<void> {
   useTextEditMode.getState().unmount();
   useEditingStore.getState().exitEditingSilently();
   cancelCurrentLiveEditSession();
+  await resetE2EEditorTransientState();
   // Clear the old scenario selection before rebuilding its scene. Scene
   // pruning intentionally uses the public selection API, which captures
   // user-driven selections; leaving ids here would turn reset teardown into
   // a sequence of artificial sticky-property captures.
   resetSelectionState();
+  await nextFrame();
 }
 
 function nextFrame(): Promise<void> {
@@ -426,10 +414,11 @@ const dependencies: E2EResetDependencies = {
   },
   resetStorage(request) {
     if (request.sessionStorage === 'clear') clearSessionState();
-    resetEditorStorageBaseline();
+    resetE2EEditorStorageBaseline();
   },
   async settleRenderer() {
     if (!activeEngine) throw new Error('E2E reset engine was not frozen');
+    activeEngine.resync();
     return activeEngine.settleApplied();
   },
   waitForAccessibility() {

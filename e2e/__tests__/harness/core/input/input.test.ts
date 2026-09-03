@@ -1,16 +1,16 @@
-import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
 
-import { _setGlobal, browser } from "@wdio/globals";
+import { _setGlobal, browser } from '@wdio/globals';
 
 import {
   clearActionTrace,
   readActionTrace,
   type InputActionTraceEntry,
-} from "../../../../harness/core/input/actionTrace.ts";
-import { createControlActivation } from "../../../../harness/core/input/controlActivation.ts";
-import { clickGesture } from "../../../../harness/core/input/gesture.ts";
+} from '../../../../harness/core/input/actionTrace.ts';
+import { createControlActivation } from '../../../../harness/core/input/controlActivation.ts';
+import { clickGesture } from '../../../../harness/core/input/gesture.ts';
 import {
   createInput,
   InputUnavailableError,
@@ -18,50 +18,51 @@ import {
   pointInBounds,
   type DragDestination,
   type RelativePoint,
-} from "../../../../harness/core/input/input.ts";
-import type { InputBinding } from "../../../../harness/core/input/binding.ts";
+} from '../../../../harness/core/input/input.ts';
+import type { InputBinding } from '../../../../harness/core/input/binding.ts';
 import {
   encodeW3cInputProgram,
   type W3cKeyInputSource,
   type W3cInputSource,
   type W3cPointerInputSource,
-} from "../../../../harness/core/input/encoding/w3c.ts";
-import { encodeNativePointerProgram } from "../../../../harness/core/input/encoding/nativePointer.ts";
+} from '../../../../harness/core/input/encoding/w3c.ts';
+import { encodeNativePointerProgram } from '../../../../harness/core/input/encoding/nativePointer.ts';
 import {
   viewportPoint,
   type InputProgram,
-} from "../../../../harness/core/input/program.ts";
-import { performInputProgram } from "../../../../harness/core/input/transport/transport.ts";
+} from '../../../../harness/core/input/program.ts';
+import { performInputProgram } from '../../../../harness/core/input/transport/transport.ts';
 import {
   createInputReleaseFailureAttempt,
   performAndReleaseInputActions,
   releaseAllInputActions,
   type InputReleaseFailureAttempt,
-} from "../../../../harness/core/input/transport/lifecycle.ts";
-import { UnsupportedMac2MixedInputError } from "../../../../harness/core/input/transport/mac2.ts";
+} from '../../../../harness/core/input/transport/lifecycle.ts';
+import { UnsupportedMac2MixedInputError } from '../../../../harness/core/input/transport/mac2.ts';
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../../../harness/core/runtime/target.ts";
+} from '../../../../harness/core/runtime/target.ts';
 import {
   IOS_APPIUM_PROFILE,
   MACOS_EMBEDDED_PROFILE,
   MACOS_MAC2_PROFILE,
   WEB_CHROMIUM_PROFILE,
-} from "../../../../harness/core/runtime/automationProfile.ts";
+} from '../../../../harness/core/runtime/automationProfile.ts';
 import {
   NATIVE_POINTER_PROTOCOL_VERSION,
   type NativePerformSuccess,
   type NativePointerProgramRequest,
-} from "../../../../services/nativeRuntime/pointerProtocol.ts";
+} from '../../../../services/nativeRuntime/pointerProtocol.ts';
 import { isPointerAimQuestion, UNOBSTRUCTED_AIM } from './_fakeInput.ts';
+import { NATIVE_E2E_PROFILE } from '../../../../config/nativeE2EArtifact.ts';
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const ACTIVATE_CRYSTAL = Object.freeze({
-  command: "macos: activateApp",
-  parameters: Object.freeze({ bundleId: "com.crystal.design" }),
+  command: 'macos: activateApp',
+  parameters: Object.freeze({ bundleId: NATIVE_E2E_PROFILE.identifier }),
 });
 const TARGET = Object.freeze({
   async bounds() {
@@ -83,17 +84,17 @@ function installWebBrowser(options?: {
   readonly performError?: Error;
   readonly releaseError?: Error;
 }): WebRecording {
-  const performCalls: WebRecording["performCalls"] = [];
-  const releaseCalls: WebRecording["releaseCalls"] = [];
+  const performCalls: WebRecording['performCalls'] = [];
+  const releaseCalls: WebRecording['releaseCalls'] = [];
   const classicCalls: string[] = [];
   const executeCalls: unknown[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       isBidi: true,
       action() {
-        classicCalls.push("action");
-        throw new Error("classic action must not be used");
+        classicCalls.push('action');
+        throw new Error('classic action must not be used');
       },
       // `executeCalls` means "a NAMED command was run", which is what every
       // assertion below reads it as. Scrolling a control into view also travels
@@ -101,15 +102,15 @@ function installWebBrowser(options?: {
       // (see `scrollControlIntoView`) — and it arrives as a FUNCTION, so it is
       // told apart here instead of being counted as a command nobody sent.
       async execute(...parameters: unknown[]) {
-        if (typeof parameters[0] === "function") return undefined;
+        if (typeof parameters[0] === 'function') return undefined;
         executeCalls.push(parameters);
         return undefined;
       },
       async browsingContextGetTree() {
-        return { contexts: [{ context: "top-level-context" }] };
+        return { contexts: [{ context: 'top-level-context' }] };
       },
       async inputPerformActions(
-        parameters: WebRecording["performCalls"][number],
+        parameters: WebRecording['performCalls'][number],
       ) {
         performCalls.push(parameters);
         if (options?.performError !== undefined) throw options.performError;
@@ -149,21 +150,21 @@ function installMacBrowser(options?: {
   readonly releaseError?: Error;
   readonly releaseErrors?: readonly (Error | undefined)[];
 }): MacRecording {
-  const performCalls: MacRecording["performCalls"] = [];
+  const performCalls: MacRecording['performCalls'] = [];
   const pauseCalls: number[] = [];
   const releaseCalls: number[] = [];
   const nativeCalls: NativePointerProgramRequest[] = [];
   const nativeReleaseCalls: number[] = [];
-  const executeCalls: MacRecording["executeCalls"] = [];
+  const executeCalls: MacRecording['executeCalls'] = [];
   const classicCalls: string[] = [];
   const releaseErrors = [...(options?.releaseErrors ?? [])];
   const nativeReleaseErrors = [...(options?.nativeReleaseErrors ?? [])];
   _setGlobal(
-    "browser",
+    'browser',
     {
       action() {
-        classicCalls.push("action");
-        throw new Error("classic action must not be used");
+        classicCalls.push('action');
+        throw new Error('classic action must not be used');
       },
       async performActions(sources: readonly W3cInputSource[]) {
         performCalls.push(sources);
@@ -227,9 +228,9 @@ function nativePerformSuccess(
   request: NativePointerProgramRequest,
 ): NativePerformSuccess {
   return {
-    status: "success",
+    status: 'success',
     protocolVersion: NATIVE_POINTER_PROTOCOL_VERSION,
-    command: "perform",
+    command: 'perform',
     programId: request.programId,
     executedEventCount: request.ticks.reduce(
       (count, tick) => count + tick.actions.length,
@@ -253,7 +254,7 @@ function installEmbeddedBrowser(): EmbeddedRecording {
   const w3cPerformCalls: Array<readonly W3cInputSource[]> = [];
   const w3cReleaseCalls: number[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async crystalPerformNativePointer(
         request: NativePointerProgramRequest,
@@ -286,13 +287,13 @@ interface TouchRecording {
 }
 
 function installTouchBrowser(): TouchRecording {
-  const actionCalls: TouchRecording["actionCalls"] = [];
+  const actionCalls: TouchRecording['actionCalls'] = [];
   const performCalls: number[] = [];
   const multiActions: number[] = [];
   const elementRectCalls: string[] = [];
   const sequenceTransportCalls: string[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       action(type: string, options?: Readonly<Record<string, unknown>>) {
         actionCalls.push({ type, options });
@@ -319,10 +320,10 @@ function installTouchBrowser(): TouchRecording {
         multiActions.push(sources.length);
       },
       async performActions() {
-        sequenceTransportCalls.push("macos-w3c");
+        sequenceTransportCalls.push('macos-w3c');
       },
       async inputPerformActions() {
-        sequenceTransportCalls.push("web-bidi");
+        sequenceTransportCalls.push('web-bidi');
       },
       async getElementRect(elementId: string) {
         elementRectCalls.push(elementId);
@@ -346,38 +347,38 @@ function assertUnavailableContract(
 ): (error: unknown) => boolean {
   return (error: unknown) => {
     assert.ok(error instanceof InputUnavailableError);
-    assert.equal(error.name, "InputUnavailableError");
-    assert.equal(error.adapterKey, "appium-touch");
+    assert.equal(error.name, 'InputUnavailableError');
+    assert.equal(error.adapterKey, 'appium-touch');
     assert.equal(error.sequenceId, sequenceId);
     assertCause(error.cause);
     return true;
   };
 }
 
-test("public pointer input exposes only the approved physical day-zero surface", () => {
+test('public pointer input exposes only the approved physical day-zero surface', () => {
   installWebBrowser();
   const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
 
   assert.deepEqual(
     Object.keys(input).sort(),
     [
-      "clickBounds",
-      "clickControl",
-      "beginDragBoundsBy",
-      "doubleClick",
-      "dragBounds",
-      "dragBoundsAndCancel",
-      "dragBoundsBy",
-      "dragBoundsThrough",
-      "keyboard",
-      "longPress",
-      "movePointerTo",
-      "pinch",
-      "rightClick",
-      "rightClickControl",
-      "releaseAll",
-      "sequence",
-      "wheel",
+      'clickBounds',
+      'clickControl',
+      'beginDragBoundsBy',
+      'doubleClick',
+      'dragBounds',
+      'dragBoundsAndCancel',
+      'dragBoundsBy',
+      'dragBoundsThrough',
+      'keyboard',
+      'longPress',
+      'movePointerTo',
+      'pinch',
+      'rightClick',
+      'rightClickControl',
+      'releaseAll',
+      'sequence',
+      'wheel',
     ].sort(),
   );
 
@@ -393,10 +394,10 @@ test("public pointer input exposes only the approved physical day-zero surface",
   }
 });
 
-test("releaseAll routes cleanup through the active automation profile", async () => {
+test('releaseAll routes cleanup through the active automation profile', async () => {
   const web = installWebBrowser();
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).releaseAll();
-  assert.deepEqual(web.releaseCalls, [{ context: "top-level-context" }]);
+  assert.deepEqual(web.releaseCalls, [{ context: 'top-level-context' }]);
 
   const macos = installMacBrowser();
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).releaseAll();
@@ -406,7 +407,7 @@ test("releaseAll routes cleanup through the active automation profile", async ()
   const embeddedNativeReleases: number[] = [];
   const embeddedW3cReleases: number[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async crystalReleaseNativePointer() {
         embeddedNativeReleases.push(embeddedNativeReleases.length + 1);
@@ -422,9 +423,9 @@ test("releaseAll routes cleanup through the active automation profile", async ()
   assert.deepEqual(embeddedW3cReleases, []);
 });
 
-test("Mac2 releaseAll preserves W3C failure as primary, records native cleanup failure, and retries both channels", async () => {
-  const w3cFailure = new Error("W3C release failed");
-  const nativeFailure = new Error("native release failed");
+test('Mac2 releaseAll preserves W3C failure as primary, records native cleanup failure, and retries both channels', async () => {
+  const w3cFailure = new Error('W3C release failed');
+  const nativeFailure = new Error('native release failed');
   const recording = installMacBrowser({
     releaseErrors: [w3cFailure, undefined],
     nativeReleaseErrors: [nativeFailure, undefined],
@@ -448,14 +449,14 @@ test("Mac2 releaseAll preserves W3C failure as primary, records native cleanup f
   assert.deepEqual(recording.nativeReleaseCalls, [1, 2]);
 });
 
-test("Appium binding accepts only encoded pointer sources as an ordinary object", () => {
+test('Appium binding accepts only encoded pointer sources as an ordinary object', () => {
   const bindingSource = readFileSync(
-    new URL("../../../../harness/core/input/binding.ts", import.meta.url),
-    "utf8",
+    new URL('../../../../harness/core/input/binding.ts', import.meta.url),
+    'utf8',
   );
   const touchSource = readFileSync(
-    new URL("../../../../harness/core/input/touch.ts", import.meta.url),
-    "utf8",
+    new URL('../../../../harness/core/input/touch.ts', import.meta.url),
+    'utf8',
   );
 
   assert.match(
@@ -478,8 +479,8 @@ test("Appium binding accepts only encoded pointer sources as an ordinary object"
       async performControlClick() {},
     };
     const keySource: W3cKeyInputSource = {
-      type: "key",
-      id: "crystal-keyboard",
+      type: 'key',
+      id: 'crystal-keyboard',
       actions: [],
     };
     // @ts-expect-error Appium bindings accept encoded pointer sources only.
@@ -494,53 +495,53 @@ function namedGestureOperations(input: ReturnType<typeof createInput>): Array<{
 }> {
   return [
     {
-      name: "Shift click",
-      perform: () => input.clickBounds(BOUNDS, { whileHolding: ["Shift"] }),
-      sourceTypes: ["key", "pointer"],
+      name: 'Shift click',
+      perform: () => input.clickBounds(BOUNDS, { whileHolding: ['Shift'] }),
+      sourceTypes: ['key', 'pointer'],
     },
     {
-      name: "Space drag",
+      name: 'Space drag',
       perform: () =>
         input.dragBounds({
           bounds: BOUNDS,
           from: { x: 0.2, y: 0.5 },
           to: { x: 0.8, y: 0.5 },
-          whileHolding: ["Space"],
+          whileHolding: ['Space'],
         }),
-      sourceTypes: ["key", "pointer"],
+      sourceTypes: ['key', 'pointer'],
     },
     {
-      name: "middle drag",
+      name: 'middle drag',
       perform: () =>
-        input.dragBoundsBy(BOUNDS, { x: 40, y: 20 }, { button: "middle" }),
-      sourceTypes: ["pointer"],
+        input.dragBoundsBy(BOUNDS, { x: 40, y: 20 }, { button: 'middle' }),
+      sourceTypes: ['pointer'],
     },
     {
-      name: "modifier wheel",
+      name: 'modifier wheel',
       perform: () =>
-        input.wheel(BOUNDS, { deltaY: 240, whileHolding: ["Control"] }),
-      sourceTypes: ["key", "wheel"],
+        input.wheel(BOUNDS, { deltaY: 240, whileHolding: ['Control'] }),
+      sourceTypes: ['key', 'wheel'],
     },
     {
-      name: "hover",
+      name: 'hover',
       perform: () => input.movePointerTo(BOUNDS, { x: 0.25, y: 0.75 }),
-      sourceTypes: ["pointer"],
+      sourceTypes: ['pointer'],
     },
     {
-      name: "drag through",
+      name: 'drag through',
       perform: () =>
         input.dragBoundsThrough(BOUNDS, [
           { x: 0.1, y: 0.1 },
           { x: 0.5, y: 0.8 },
           { x: 0.9, y: 0.2 },
         ]),
-      sourceTypes: ["pointer"],
+      sourceTypes: ['pointer'],
     },
     {
-      name: "drag and cancel",
+      name: 'drag and cancel',
       perform: () =>
         input.dragBoundsAndCancel(BOUNDS, { by: { x: 60, y: 30 } }),
-      sourceTypes: ["key", "pointer"],
+      sourceTypes: ['key', 'pointer'],
     },
   ];
 }
@@ -565,7 +566,7 @@ function assertCompleteSources(
   );
 }
 
-test("web named gestures each submit exactly one complete compiled sequence", async () => {
+test('web named gestures each submit exactly one complete compiled sequence', async () => {
   const recording = installWebBrowser();
   const operations = namedGestureOperations(
     createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
@@ -585,26 +586,29 @@ test("web named gestures each submit exactly one complete compiled sequence", as
   assert.deepEqual(recording.executeCalls, []);
 });
 
-test("web beginDragBoundsBy leaves the button and modifier held for a probe, then releases once", async () => {
+test('web beginDragBoundsBy leaves the button and modifier held for a probe, then releases once', async () => {
   const recording = installWebBrowser();
   const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
 
   const held = await input.beginDragBoundsBy(
     BOUNDS,
     { x: 60, y: 40 },
-    { whileHolding: ["Control"] },
+    { whileHolding: ['Control'] },
   );
   assert.equal(recording.performCalls.length, 1);
   assert.deepEqual(recording.releaseCalls, []);
   const sources = recording.performCalls[0]?.actions;
   assert.ok(sources);
-  const pointer = sources.find((source) => source.type === "pointer");
-  const key = sources.find((source) => source.type === "key");
-  assert.equal(pointer?.actions.at(-1)?.type, "pointerMove");
-  assert.equal(key?.actions[0]?.type, "keyDown");
-  assert.equal(key?.actions.some((action) => action.type === "keyUp"), false);
+  const pointer = sources.find((source) => source.type === 'pointer');
+  const key = sources.find((source) => source.type === 'key');
+  assert.equal(pointer?.actions.at(-1)?.type, 'pointerMove');
+  assert.equal(key?.actions[0]?.type, 'keyDown');
+  assert.equal(
+    key?.actions.some((action) => action.type === 'keyUp'),
+    false,
+  );
 
-  const probeFailure = new Error("live screenshot failed");
+  const probeFailure = new Error('live screenshot failed');
   await assert.rejects(
     async () => {
       try {
@@ -616,13 +620,11 @@ test("web beginDragBoundsBy leaves the button and modifier held for a probe, the
     (error) => error === probeFailure,
   );
   await held.release();
-  assert.deepEqual(recording.releaseCalls, [
-    { context: "top-level-context" },
-  ]);
+  assert.deepEqual(recording.releaseCalls, [{ context: 'top-level-context' }]);
 });
 
-test("held release failure is stable across duplicate public release calls", async () => {
-  const releaseFailure = new Error("release failed");
+test('held release failure is stable across duplicate public release calls', async () => {
+  const releaseFailure = new Error('release failed');
   const recording = installWebBrowser({ releaseError: releaseFailure });
   const held = await createInput(
     WEB_TARGET,
@@ -631,13 +633,11 @@ test("held release failure is stable across duplicate public release calls", asy
 
   await assert.rejects(held.release(), (error) => error === releaseFailure);
   await assert.rejects(held.release(), (error) => error === releaseFailure);
-  assert.deepEqual(recording.releaseCalls, [
-    { context: "top-level-context" },
-  ]);
+  assert.deepEqual(recording.releaseCalls, [{ context: 'top-level-context' }]);
 });
 
-test("web held dispatch preserves its protocol failure after cleanup", async () => {
-  const performFailure = new Error("held perform failed");
+test('web held dispatch preserves its protocol failure after cleanup', async () => {
+  const performFailure = new Error('held perform failed');
   const recording = installWebBrowser({ performError: performFailure });
   const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
 
@@ -646,15 +646,13 @@ test("web held dispatch preserves its protocol failure after cleanup", async () 
     (error) => error === performFailure,
   );
   assert.equal(recording.performCalls.length, 1);
-  assert.deepEqual(recording.releaseCalls, [
-    { context: "top-level-context" },
-  ]);
+  assert.deepEqual(recording.releaseCalls, [{ context: 'top-level-context' }]);
 });
 
-test("web held dual failure keeps the perform error primary and records cleanup evidence", async () => {
+test('web held dual failure keeps the perform error primary and records cleanup evidence', async () => {
   clearActionTrace();
-  const performFailure = new Error("held perform failed");
-  const cleanupFailure = new Error("held cleanup failed");
+  const performFailure = new Error('held perform failed');
+  const cleanupFailure = new Error('held cleanup failed');
   const recording = installWebBrowser({
     performError: performFailure,
     releaseError: cleanupFailure,
@@ -666,24 +664,22 @@ test("web held dual failure keeps the perform error primary and records cleanup 
     (error) => error === performFailure,
   );
   assert.equal(recording.performCalls.length, 1);
-  assert.deepEqual(recording.releaseCalls, [
-    { context: "top-level-context" },
-  ]);
+  assert.deepEqual(recording.releaseCalls, [{ context: 'top-level-context' }]);
   const [entry] = readActionTrace();
-  assert.ok(entry && "sources" in entry);
-  assert.equal(entry.id, "held-drag");
-  assert.equal(entry.outcome, "failed");
+  assert.ok(entry && 'sources' in entry);
+  assert.equal(entry.id, 'held-drag');
+  assert.equal(entry.outcome, 'failed');
   assert.deepEqual(entry.error, {
-    name: "Error",
-    message: "held perform failed",
+    name: 'Error',
+    message: 'held perform failed',
   });
   assert.deepEqual(entry.cleanupError, {
-    name: "Error",
-    message: "held cleanup failed",
+    name: 'Error',
+    message: 'held cleanup failed',
   });
 });
 
-test("unsupported profiles reject held drag before any pointer dispatch", async () => {
+test('unsupported profiles reject held drag before any pointer dispatch', async () => {
   const recording = installMacBrowser();
   const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
@@ -691,8 +687,8 @@ test("unsupported profiles reject held drag before any pointer dispatch", async 
     input.beginDragBoundsBy(BOUNDS, { x: 60, y: 40 }),
     (error: unknown) => {
       assert.ok(error instanceof InputUnavailableError);
-      assert.equal(error.adapterKey, "macos-w3c");
-      assert.equal(error.sequenceId, "held-drag");
+      assert.equal(error.adapterKey, 'macos-w3c');
+      assert.equal(error.sequenceId, 'held-drag');
       return true;
     },
   );
@@ -702,14 +698,14 @@ test("unsupported profiles reject held drag before any pointer dispatch", async 
   assert.deepEqual(recording.executeCalls, []);
 });
 
-test("Mac2 public modifier-pointer gestures use native dispatch while scroll stays an atomic XCTest extension", async () => {
+test('Mac2 public modifier-pointer gestures use native dispatch while scroll stays an atomic XCTest extension', async () => {
   const recording = installMacBrowser();
   const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
-  await input.clickBounds(BOUNDS, { whileHolding: ["Shift"] });
+  await input.clickBounds(BOUNDS, { whileHolding: ['Shift'] });
   await input.wheel(BOUNDS, {
     deltaY: 240,
-    whileHolding: ["Control"],
+    whileHolding: ['Control'],
   });
   await input.movePointerTo(BOUNDS, { x: 0.25, y: 0.75 });
 
@@ -717,7 +713,7 @@ test("Mac2 public modifier-pointer gestures use native dispatch while scroll sta
     ACTIVATE_CRYSTAL,
     ACTIVATE_CRYSTAL,
     {
-      command: "macos: scroll",
+      command: 'macos: scroll',
       parameters: {
         x: 140,
         y: 220,
@@ -731,42 +727,42 @@ test("Mac2 public modifier-pointer gestures use native dispatch while scroll sta
   assert.deepEqual(recording.nativeCalls, [
     encodeNativePointerProgram(
       clickGesture(viewportPoint(140, 220), {
-        whileHolding: ["Shift"],
+        whileHolding: ['Shift'],
       }),
-      "screen-points",
+      'screen-points',
     ),
   ]);
   assert.equal(recording.performCalls.length, 1);
   assertCompleteSources(
     recording.performCalls[0],
-    ["pointer"],
-    "pointer-only hover",
+    ['pointer'],
+    'pointer-only hover',
   );
   assert.deepEqual(recording.releaseCalls, [1]);
   assert.deepEqual(recording.classicCalls, []);
 });
 
-test("Mac2 resolves Space then Shift pointer programs independently on one Input instance", async () => {
+test('Mac2 resolves Space then Shift pointer programs independently on one Input instance', async () => {
   const recording = installMacBrowser();
   const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
   await assert.rejects(
-    input.clickBounds(BOUNDS, { whileHolding: ["Space"] }),
+    input.clickBounds(BOUNDS, { whileHolding: ['Space'] }),
     UnsupportedMac2MixedInputError,
   );
-  await input.clickBounds(BOUNDS, { whileHolding: ["Shift"] });
+  await input.clickBounds(BOUNDS, { whileHolding: ['Shift'] });
 
   assert.equal(recording.nativeCalls.length, 1);
   assert.deepEqual(recording.executeCalls, [ACTIVATE_CRYSTAL]);
 });
 
-test("Mac2 resolves Shift then Space pointer programs independently on one Input instance", async () => {
+test('Mac2 resolves Shift then Space pointer programs independently on one Input instance', async () => {
   const recording = installMacBrowser();
   const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
-  await input.clickBounds(BOUNDS, { whileHolding: ["Shift"] });
+  await input.clickBounds(BOUNDS, { whileHolding: ['Shift'] });
   await assert.rejects(
-    input.clickBounds(BOUNDS, { whileHolding: ["Space"] }),
+    input.clickBounds(BOUNDS, { whileHolding: ['Space'] }),
     UnsupportedMac2MixedInputError,
   );
 
@@ -774,7 +770,7 @@ test("Mac2 resolves Shift then Space pointer programs independently on one Input
   assert.deepEqual(recording.executeCalls, [ACTIVATE_CRYSTAL]);
 });
 
-test("Mac2 ordinary pointer input is one complete canonical W3C request", async () => {
+test('Mac2 ordinary pointer input is one complete canonical W3C request', async () => {
   const recording = installMacBrowser();
 
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS);
@@ -789,7 +785,7 @@ test("Mac2 ordinary pointer input is one complete canonical W3C request", async 
   assert.deepEqual(recording.classicCalls, []);
 });
 
-test("Mac2 public Space drag and drag-and-cancel fail before driver access", async () => {
+test('Mac2 public Space drag and drag-and-cancel fail before driver access', async () => {
   const recording = installMacBrowser();
   const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
@@ -798,7 +794,7 @@ test("Mac2 public Space drag and drag-and-cancel fail before driver access", asy
       bounds: BOUNDS,
       from: { x: 0.2, y: 0.5 },
       to: { x: 0.8, y: 0.5 },
-      whileHolding: ["Space"],
+      whileHolding: ['Space'],
     }),
     /Space/,
   );
@@ -812,12 +808,12 @@ test("Mac2 public Space drag and drag-and-cancel fail before driver access", asy
   assert.deepEqual(recording.executeCalls, []);
 });
 
-test("embedded input uses native pointer and keeps standalone keyboard and wheel on W3C", async () => {
+test('embedded input uses native pointer and keeps standalone keyboard and wheel on W3C', async () => {
   const recording = installEmbeddedBrowser();
   const input = createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
 
   await input.clickBounds(BOUNDS);
-  await input.keyboard.press("Enter");
+  await input.keyboard.press('Enter');
   await input.wheel(BOUNDS, { deltaY: 120 });
 
   assert.deepEqual(recording.nativeCalls, [
@@ -827,21 +823,21 @@ test("embedded input uses native pointer and keeps standalone keyboard and wheel
     recording.w3cPerformCalls.map((sources) =>
       sources.map((source) => source.type),
     ),
-    [["key"], ["wheel"]],
+    [['key'], ['wheel']],
   );
   assert.deepEqual(recording.w3cReleaseCalls, [1, 2]);
 });
 
-test("embedded input routes a matched modifier click through one native program", async () => {
+test('embedded input routes a matched modifier click through one native program', async () => {
   const recording = installEmbeddedBrowser();
 
   await createInput(MACOS_TARGET, MACOS_EMBEDDED_PROFILE).clickBounds(BOUNDS, {
-    whileHolding: ["Shift"],
+    whileHolding: ['Shift'],
   });
   assert.deepEqual(recording.nativeCalls, [
     encodeNativePointerProgram(
       clickGesture(viewportPoint(140, 220), {
-        whileHolding: ["Shift"],
+        whileHolding: ['Shift'],
       }),
     ),
   ]);
@@ -849,32 +845,32 @@ test("embedded input routes a matched modifier click through one native program"
   assert.deepEqual(recording.w3cReleaseCalls, []);
 });
 
-test("composer is public and preserves its whole multi-source sequence on web and Mac2", async () => {
-  for (const platform of ["web", "mac"] as const) {
+test('composer is public and preserves its whole multi-source sequence on web and Mac2', async () => {
+  for (const platform of ['web', 'mac'] as const) {
     const recording =
-      platform === "web" ? installWebBrowser() : installMacBrowser();
+      platform === 'web' ? installWebBrowser() : installMacBrowser();
     const input =
-      platform === "web"
+      platform === 'web'
         ? createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE)
         : createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
     await input
       .sequence()
-      .keyDown("Shift")
+      .keyDown('Shift')
       .movePointerTo(TARGET)
       .pointerDown()
       .movePointerTo(TARGET, { x: 0.9, y: 0.9 })
       .pointerUp()
-      .keyUp("Shift")
+      .keyUp('Shift')
       .perform();
 
-    if (platform === "web") {
+    if (platform === 'web') {
       assert.equal(recording.performCalls.length, 1, platform);
       assert.deepEqual(
         (recording as WebRecording).performCalls[0]?.actions.map(
           (source) => source.type,
         ),
-        ["key", "pointer"],
+        ['key', 'pointer'],
       );
     } else {
       const macRecording = recording as MacRecording;
@@ -886,24 +882,24 @@ test("composer is public and preserves its whole multi-source sequence on web an
   }
 });
 
-test("control activation is adapter-keyed: Mac2 names a control, aims only when it must take focus", async () => {
+test('control activation is adapter-keyed: Mac2 names a control, aims only when it must take focus', async () => {
   // Naming reaches the control through the accessibility bridge, whose reported
   // geometry for a web control is not always the control's own. Aiming is kept
   // for the controls that have to end up holding keyboard focus, which naming
   // does not give a web input.
   const mac = installMacBrowser();
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl({
-    elementId: "native-control",
+    elementId: 'native-control',
   } as WebdriverIO.Element);
   assert.deepEqual(mac.performCalls, []);
   // Total, not filtered: naming a control is the ONLY driver command it takes.
   assert.deepEqual(mac.executeCalls, [
-    { command: "macos: click", parameters: { elementId: "native-control" } },
+    { command: 'macos: click', parameters: { elementId: 'native-control' } },
   ]);
 
   const focusing = installMacBrowser();
   await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
-    { elementId: "value-field" } as WebdriverIO.Element,
+    { elementId: 'value-field' } as WebdriverIO.Element,
     { mustBeAimed: 'takes-focus' },
   );
   assert.deepEqual(focusing.executeCalls, [ACTIVATE_CRYSTAL]);
@@ -915,7 +911,7 @@ test("control activation is adapter-keyed: Mac2 names a control, aims only when 
 
   const web = installWebBrowser();
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).clickControl({
-    elementId: "web-control",
+    elementId: 'web-control',
     async scrollIntoView() {},
     async execute(_script: unknown, question?: unknown) {
       if (isPointerAimQuestion(question)) return UNOBSTRUCTED_AIM;
@@ -925,7 +921,7 @@ test("control activation is adapter-keyed: Mac2 names a control, aims only when 
   assert.equal(web.performCalls.length, 1);
   assert.deepEqual(
     web.performCalls[0]?.actions.map((source) => source.type),
-    ["pointer"],
+    ['pointer'],
   );
   assert.deepEqual(web.executeCalls, []);
 });
@@ -967,11 +963,12 @@ test('Mac2 dispatches no wheel for a control with no named scroll container', as
   assert.equal(performCalls, 0);
 });
 
-test('Mac2 scrolls a property control within its explicit Inspector viewport', async () => {
+test('Mac2 centers a low aimed control within its explicit Inspector viewport', async () => {
   const executeCalls: Array<{
     command: string;
     parameters: Readonly<Record<string, unknown>>;
   }> = [];
+  const scrolledControls: unknown[] = [];
   let controlRectReads = 0;
   _setGlobal(
     'browser',
@@ -985,8 +982,14 @@ test('Mac2 scrolls a property control within its explicit Inspector viewport', a
         }
         controlRectReads += 1;
         return controlRectReads === 1
-          ? { x: 1060, y: 837, width: 52, height: 14 }
-          : { x: 1060, y: 780, width: 52, height: 14 };
+          ? { x: 1060, y: 720, width: 52, height: 14 }
+          : { x: 1060, y: 400, width: 52, height: 14 };
+      },
+      async getElementAttribute() {
+        return 'Effect 1 details';
+      },
+      async crystalScrollAccessibleControlIntoView(request: unknown) {
+        scrolledControls.push(request);
       },
       async execute(
         command: string,
@@ -1008,13 +1011,90 @@ test('Mac2 scrolls a property control within its explicit Inspector viewport', a
     },
   );
 
-  assert.deepEqual(executeCalls, [
-    {
-      command: 'macos: scroll',
-      parameters: { x: 1086, y: 820, deltaX: 0, deltaY: -24 },
-    },
-    ACTIVATE_CRYSTAL,
+  assert.deepEqual(scrolledControls, [
+    { controlName: 'Effect 1 details', x: 1086, y: 727 },
   ]);
+  assert.deepEqual(executeCalls, [ACTIVATE_CRYSTAL]);
+});
+
+test('Mac2 does not scroll a popover control through the Inspector behind it', async () => {
+  let runtimeScrollCalls = 0;
+  let performCalls = 0;
+  _setGlobal(
+    'browser',
+    {
+      async getElementRect(elementId: string) {
+        if (elementId === 'inspector') {
+          return { x: 1044, y: 90, width: 264, height: 704 };
+        }
+        return { x: 826, y: 678, width: 194, height: 28 };
+      },
+      async getElementAttribute() {
+        throw new Error(
+          'A popover control must not be scrolled as Inspector content',
+        );
+      },
+      async crystalScrollAccessibleControlIntoView() {
+        runtimeScrollCalls += 1;
+      },
+      async execute() {},
+      async performActions() {
+        performCalls += 1;
+      },
+      async releaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
+    { elementId: 'hex-color' } as WebdriverIO.Element,
+    {
+      scrollContainer: { elementId: 'inspector' } as WebdriverIO.Element,
+      mustBeAimed: 'takes-focus',
+    },
+  );
+
+  assert.equal(runtimeScrollCalls, 0);
+  assert.equal(performCalls, 1);
+});
+
+test('Mac2 keeps an aimed fixed control at the top of the Inspector', async () => {
+  let runtimeScrollCalls = 0;
+  let performCalls = 0;
+  _setGlobal(
+    'browser',
+    {
+      async getElementRect(elementId: string) {
+        if (elementId === 'inspector') {
+          return { x: 1044, y: 90, width: 264, height: 704 };
+        }
+        return { x: 1096, y: 146, width: 144, height: 18 };
+      },
+      async getElementAttribute() {
+        throw new Error('A fixed top control must not be scrolled');
+      },
+      async crystalScrollAccessibleControlIntoView() {
+        runtimeScrollCalls += 1;
+      },
+      async execute() {},
+      async performActions() {
+        performCalls += 1;
+      },
+      async releaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
+    { elementId: 'node-name' } as WebdriverIO.Element,
+    {
+      scrollContainer: { elementId: 'inspector' } as WebdriverIO.Element,
+      mustBeAimed: 'takes-focus',
+    },
+  );
+
+  assert.equal(runtimeScrollCalls, 0);
+  assert.equal(performCalls, 1);
 });
 
 test('Mac2 clicks a control whose center is within the visible lower window edge', async () => {
@@ -1051,6 +1131,50 @@ test('Mac2 clicks a control whose center is within the visible lower window edge
   assert.equal(scrollCalls, 0);
   assert.equal(clickCalls, 1);
   assert.equal(performCalls, 0);
+});
+
+test('Mac2 accepts a named control flush with its scroll container edge', async () => {
+  let rectReads = 0;
+  let runtimeScrollCalls = 0;
+  let clickCalls = 0;
+  _setGlobal(
+    'browser',
+    {
+      async getWindowRect() {
+        return { x: 0, y: 0, width: 1440, height: 900 };
+      },
+      async getElementRect(elementId: string) {
+        if (elementId === 'layer-tree') {
+          return { x: 136, y: 121, width: 256, height: 388 };
+        }
+        rectReads += 1;
+        return { x: 144, y: 481, width: 240, height: 28 };
+      },
+      async getElementAttribute() {
+        return 'Default';
+      },
+      async crystalScrollAccessibleControlIntoView() {
+        runtimeScrollCalls += 1;
+      },
+      async execute(command: string) {
+        if (command === 'macos: click') clickCalls += 1;
+      },
+      async performActions() {},
+      async releaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl(
+    { elementId: 'layer' } as WebdriverIO.Element,
+    {
+      scrollContainer: { elementId: 'layer-tree' } as WebdriverIO.Element,
+    },
+  );
+
+  assert.equal(rectReads, 1);
+  assert.equal(runtimeScrollCalls, 0);
+  assert.equal(clickCalls, 1);
 });
 
 test('Mac2 clicks the control bounds it already verified, without a second geometry read', async () => {
@@ -1098,9 +1222,9 @@ test('Mac2 clicks the control bounds it already verified, without a second geome
   assert.equal(controlRectReads, 1);
   assert.equal(actions.length, 1);
   assert.equal(
-    JSON.stringify(actions[0]).includes('"x":1073'),
+    JSON.stringify(actions[0]).includes('"x":1086'),
     true,
-    'the click point comes from the verified bounds (1060 + 0.25 * 52)',
+    'the click point is the center of the verified text-field bounds',
   );
 });
 
@@ -1118,6 +1242,10 @@ test('Mac2 refuses to click a control that remains outside the window after scro
         }
         return { x: 1110, y: 12, width: 142, height: 18 };
       },
+      async getElementAttribute() {
+        return 'Stuck offscreen control';
+      },
+      async crystalScrollAccessibleControlIntoView() {},
       async execute() {},
       async performActions() {
         performCalls += 1;
@@ -1135,7 +1263,7 @@ test('Mac2 refuses to click a control that remains outside the window after scro
         mustBeAimed: 'takes-focus',
       },
     ),
-    /remained outside its scroll container after 4 scroll attempts/i,
+    /remained outside its scroll container after page-runtime scrolling/i,
   );
   assert.equal(performCalls, 0);
 });
@@ -1213,11 +1341,8 @@ test('a named Mac2 click is recorded in the action trace', async () => {
   assert.deepEqual(mac.performCalls, []);
 });
 
-test('Mac2 scrolls UP for a control hiding above its container', async () => {
-  // The only cover for the upward branch: with it inverted, a control above the
-  // container would be scrolled further away and the direction would ship
-  // silently, since every other case here hides below the fold.
-  const wheels: Array<Record<string, unknown>> = [];
+test('Mac2 page-runtime scrolls a control hiding above its container', async () => {
+  const scrolledControls: unknown[] = [];
   let rectReads = 0;
   _setGlobal(
     'browser',
@@ -1231,9 +1356,13 @@ test('Mac2 scrolls UP for a control hiding above its container', async () => {
           ? { x: 1060, y: 40, width: 52, height: 20 }
           : { x: 1060, y: 400, width: 52, height: 20 };
       },
-      async execute(command: string, parameters: Record<string, unknown>) {
-        if (command === 'macos: scroll') wheels.push(parameters);
+      async getElementAttribute() {
+        return 'Above fold control';
       },
+      async crystalScrollAccessibleControlIntoView(request: unknown) {
+        scrolledControls.push(request);
+      },
+      async execute() {},
       async performActions() {},
       async releaseActions() {},
     },
@@ -1248,11 +1377,9 @@ test('Mac2 scrolls UP for a control hiding above its container', async () => {
     },
   );
 
-  // One wheel, dispatched at the container's top edge and carrying a POSITIVE
-  // delta — towards the control, not away from it.
-  assert.equal(wheels.length, 1);
-  assert.equal(wheels[0]?.y, 148);
-  assert.equal(wheels[0]?.deltaY, 98);
+  assert.deepEqual(scrolledControls, [
+    { controlName: 'Above fold control', x: 1086, y: 50 },
+  ]);
 });
 
 test('Mac2 aims at a menu item, which naming does not activate', async () => {
@@ -1288,20 +1415,19 @@ test('Mac2 aims at a menu item, which naming does not activate', async () => {
   );
 
   assert.deepEqual(executeCalls, ['macos: activateApp']);
-  assert.deepEqual(
-    performCalls,
-    [encodeW3cInputProgram(clickGesture(viewportPoint(688, 558)))],
-  );
+  assert.deepEqual(performCalls, [
+    encodeW3cInputProgram(clickGesture(viewportPoint(688, 558))),
+  ]);
 });
 
-test("web control activation resolves visual geometry only through its supplied DOM element", async () => {
-  const elementId = "injected-driver-control";
+test('web control activation resolves visual geometry only through its supplied DOM element', async () => {
+  const elementId = 'injected-driver-control';
   const visualRect = { x: 10, y: 20, width: 20, height: 10 } as const;
   _setGlobal(
-    "browser",
+    'browser',
     {
       async getElementRect() {
-        throw new Error("global browser geometry must not be read");
+        throw new Error('global browser geometry must not be read');
       },
       // Scrolling the control into view is asked of the document, not read off
       // it — this answers that request without offering any GEOMETRY, which is
@@ -1316,7 +1442,7 @@ test("web control activation resolves visual geometry only through its supplied 
   const programs: InputProgram[] = [];
   const driver = {
     async getElementRect() {
-      throw new Error("injected driver geometry must not be read");
+      throw new Error('injected driver geometry must not be read');
     },
   } as unknown as WebdriverIO.Browser;
   const element = {
@@ -1345,15 +1471,15 @@ test("web control activation resolves visual geometry only through its supplied 
   assert.deepEqual(programs, [clickGesture(viewportPoint(20, 25))]);
 });
 
-test("appium-touch control activation generically delegates one pointer source and element id to its unchanged binding", async () => {
-  const elementId = "touch-control";
+test('appium-touch control activation generically delegates one pointer source and element id to its unchanged binding', async () => {
+  const elementId = 'touch-control';
   const bindingCalls: Array<{
-    readonly source: Parameters<InputBinding["performControlClick"]>[0];
+    readonly source: Parameters<InputBinding['performControlClick']>[0];
     readonly elementId: string;
   }> = [];
   const binding: InputBinding = {
     async perform() {
-      throw new Error("generic control activation must not use perform");
+      throw new Error('generic control activation must not use perform');
     },
     async performControlClick(source, receivedElementId) {
       bindingCalls.push({ source, elementId: receivedElementId });
@@ -1361,10 +1487,10 @@ test("appium-touch control activation generically delegates one pointer source a
   };
   const programCalls: InputProgram[] = [];
   _setGlobal(
-    "browser",
+    'browser',
     {
       async getElementRect() {
-        throw new Error("global browser geometry must not be read");
+        throw new Error('global browser geometry must not be read');
       },
     },
     false,
@@ -1406,13 +1532,13 @@ test("appium-touch control activation generically delegates one pointer source a
   assert.deepEqual(recording.sequenceTransportCalls, []);
 });
 
-test("control activation stays generic and delegates the Mac2 driver command to the transport", () => {
+test('control activation stays generic and delegates the Mac2 driver command to the transport', () => {
   const activation = readFileSync(
     new URL(
-      "../../../../harness/core/input/controlActivation.ts",
+      '../../../../harness/core/input/controlActivation.ts',
       import.meta.url,
     ),
-    "utf8",
+    'utf8',
   );
   assert.doesNotMatch(
     activation,
@@ -1420,33 +1546,33 @@ test("control activation stays generic and delegates the Mac2 driver command to 
   );
 
   const input = readFileSync(
-    new URL("../../../../harness/core/input/input.ts", import.meta.url),
-    "utf8",
+    new URL('../../../../harness/core/input/input.ts', import.meta.url),
+    'utf8',
   );
   assert.doesNotMatch(
     input,
     /\b(?:if|switch)\s*\([^)]*target\.(?:id|os)|target\.(?:id|os)\s*(?:===|!==)|\bmobile\b/i,
   );
 
-  for (const file of ["input.ts", "gesture.ts", "composer.ts"]) {
+  for (const file of ['input.ts', 'gesture.ts', 'composer.ts']) {
     const source = readFileSync(
       new URL(`../../../../harness/core/input/${file}`, import.meta.url),
-      "utf8",
+      'utf8',
     );
     assert.doesNotMatch(source, /macos: click/);
   }
   assert.doesNotMatch(activation, /macos: click/);
   const mac2Transport = readFileSync(
     new URL(
-      "../../../../harness/core/input/transport/mac2.ts",
+      '../../../../harness/core/input/transport/mac2.ts',
       import.meta.url,
     ),
-    "utf8",
+    'utf8',
   );
   assert.match(mac2Transport, /macos: click/);
 });
 
-test("appium-touch replays approved single-pointer named gestures unchanged", async () => {
+test('appium-touch replays approved single-pointer named gestures unchanged', async () => {
   const recording = installTouchBrowser();
   const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
@@ -1457,13 +1583,13 @@ test("appium-touch replays approved single-pointer named gestures unchanged", as
   assert.equal(recording.actionCalls.length, 2);
 });
 
-test("appium-touch rejects multi-source gestures before partial replay", async () => {
+test('appium-touch rejects multi-source gestures before partial replay', async () => {
   const recording = installTouchBrowser();
   const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await assert.rejects(
-    input.clickBounds(BOUNDS, { whileHolding: ["Shift"] }),
-    assertUnavailableContract("click", (cause) => {
+    input.clickBounds(BOUNDS, { whileHolding: ['Shift'] }),
+    assertUnavailableContract('click', (cause) => {
       assert.ok(cause instanceof Error);
       assert.match(cause.message, /exactly one pointer source/i);
     }),
@@ -1473,36 +1599,36 @@ test("appium-touch rejects multi-source gestures before partial replay", async (
   assert.deepEqual(recording.sequenceTransportCalls, []);
 });
 
-test("appium-touch rejects composer, keyboard, and wheel before partial replay", async () => {
+test('appium-touch rejects composer, keyboard, and wheel before partial replay', async () => {
   const recording = installTouchBrowser();
   const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await assert.rejects(
     input.sequence().movePointerTo(TARGET).pointerDown().pointerUp().perform(),
-    assertUnavailableContract("composed-input", (cause) => {
+    assertUnavailableContract('composed-input', (cause) => {
       assert.ok(cause instanceof Error);
       assert.match(cause.message, /appium-touch.*no program transport/i);
     }),
   );
   await assert.rejects(
-    input.keyboard.press("Enter"),
-    assertUnavailableContract("keyboard-chord", (cause) => {
+    input.keyboard.press('Enter'),
+    assertUnavailableContract('keyboard-chord', (cause) => {
       assert.ok(cause instanceof CapabilityUnavailableError);
-      assert.equal(cause.capability, "keyboard");
+      assert.equal(cause.capability, 'keyboard');
       assert.equal(cause.targetId, IOS_TARGET.id);
     }),
   );
   await assert.rejects(
-    input.keyboard.type("text"),
-    assertUnavailableContract("keyboard-type", (cause) => {
+    input.keyboard.type('text'),
+    assertUnavailableContract('keyboard-type', (cause) => {
       assert.ok(cause instanceof CapabilityUnavailableError);
-      assert.equal(cause.capability, "keyboard");
+      assert.equal(cause.capability, 'keyboard');
       assert.equal(cause.targetId, IOS_TARGET.id);
     }),
   );
   await assert.rejects(
     input.wheel(BOUNDS, { deltaY: 120 }),
-    assertUnavailableContract("wheel", (cause) => {
+    assertUnavailableContract('wheel', (cause) => {
       assert.ok(cause instanceof Error);
       assert.match(cause.message, /exactly one pointer source/i);
     }),
@@ -1512,7 +1638,7 @@ test("appium-touch rejects composer, keyboard, and wheel before partial replay",
   assert.deepEqual(recording.sequenceTransportCalls, []);
 });
 
-test("pinch remains delegated to the existing synchronized multiTouch binding", async () => {
+test('pinch remains delegated to the existing synchronized multiTouch binding', async () => {
   clearActionTrace();
   const recording = installTouchBrowser();
 
@@ -1522,50 +1648,50 @@ test("pinch remains delegated to the existing synchronized multiTouch binding", 
   assert.equal(recording.performCalls.length, 0);
   assert.deepEqual(readActionTrace(), [
     {
-      kind: "pinch",
-      center: { coordinateSpace: "viewport", x: 140, y: 220 },
+      kind: 'pinch',
+      center: { coordinateSpace: 'viewport', x: 140, y: 220 },
       scale: 2,
-      outcome: "succeeded",
+      outcome: 'succeeded',
     },
   ]);
 });
 
-test("sequence tracing snapshots the exact synchronized multi-source request", async () => {
+test('sequence tracing snapshots the exact synchronized multi-source request', async () => {
   clearActionTrace();
   const recording = installWebBrowser();
 
   await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE)
     .sequence()
-    .keyDown("Shift")
+    .keyDown('Shift')
     .movePointerTo(TARGET)
     .pointerDown()
     .movePointerTo(TARGET, { x: 0.9, y: 0.9 })
     .pointerUp()
-    .keyUp("Shift")
+    .keyUp('Shift')
     .perform();
 
   const sentSources = recording.performCalls[0]?.actions;
   assert.ok(sentSources !== undefined);
   const [entry] = readActionTrace();
   assert.deepEqual(entry, {
-    id: "composed-input",
-    gesture: "sequence",
-    transport: "web-bidi",
+    id: 'composed-input',
+    gesture: 'sequence',
+    transport: 'web-bidi',
     sources: sentSources,
     geometry: [
       { x: 140, y: 220 },
       { x: 172, y: 236 },
     ],
     durationMs: 0,
-    heldKeys: ["Shift"],
-    outcome: "succeeded",
+    heldKeys: ['Shift'],
+    outcome: 'succeeded',
   } satisfies InputActionTraceEntry);
   assert.notEqual(
-    entry !== undefined && "sources" in entry ? entry.sources : undefined,
+    entry !== undefined && 'sources' in entry ? entry.sources : undefined,
     sentSources,
   );
   assert.equal(Object.isFrozen(entry), true);
-  if (entry !== undefined && "sources" in entry) {
+  if (entry !== undefined && 'sources' in entry) {
     assert.equal(Object.isFrozen(entry.sources), true);
     assert.equal(Object.isFrozen(entry.sources[0]), true);
     assert.equal(Object.isFrozen(entry.sources[0]?.actions), true);
@@ -1575,7 +1701,7 @@ test("sequence tracing snapshots the exact synchronized multi-source request", a
     assert.equal(Object.isFrozen(entry.heldKeys), true);
     assert.throws(() => {
       (entry.sources[0]?.actions as unknown[]).push({
-        type: "pause",
+        type: 'pause',
         duration: 1,
       });
     }, TypeError);
@@ -1583,15 +1709,15 @@ test("sequence tracing snapshots the exact synchronized multi-source request", a
       (entry.geometry[0] as { x: number }).x = 999;
     }, TypeError);
     assert.throws(() => {
-      (entry.heldKeys as string[]).push("Alt");
+      (entry.heldKeys as string[]).push('Alt');
     }, TypeError);
   }
 });
 
-test("canonical Mac2 W3C tracing preserves the primary perform error and separate cleanup evidence", async () => {
+test('canonical Mac2 W3C tracing preserves the primary perform error and separate cleanup evidence', async () => {
   clearActionTrace();
-  const performFailure = new Error("sequence failed");
-  const cleanupFailure = new Error("release failed");
+  const performFailure = new Error('sequence failed');
+  const cleanupFailure = new Error('release failed');
   const recording = installMacBrowser({
     performError: performFailure,
     releaseError: cleanupFailure,
@@ -1607,53 +1733,53 @@ test("canonical Mac2 W3C tracing preserves the primary perform error and separat
   );
   const [entry] = readActionTrace();
   assert.deepEqual(entry, {
-    id: "click",
-    gesture: "click",
-    transport: "macos-w3c",
+    id: 'click',
+    gesture: 'click',
+    transport: 'macos-w3c',
     sources: canonicalSources,
     geometry: [{ x: 140, y: 220 }],
     durationMs: 120,
     heldKeys: [],
-    outcome: "failed",
-    error: { name: "Error", message: "sequence failed" },
-    cleanupError: { name: "Error", message: "release failed" },
+    outcome: 'failed',
+    error: { name: 'Error', message: 'sequence failed' },
+    cleanupError: { name: 'Error', message: 'release failed' },
   } satisfies InputActionTraceEntry);
 });
 
-test("native Mac2 modifier tracing keeps the canonical program and never invents cleanup evidence", async () => {
+test('native Mac2 modifier tracing keeps the canonical program and never invents cleanup evidence', async () => {
   clearActionTrace();
-  const nativeFailure = new Error("native click failed");
+  const nativeFailure = new Error('native click failed');
   const recording = installMacBrowser({ nativeError: nativeFailure });
 
   await assert.rejects(
     createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS, {
-      whileHolding: ["Shift"],
+      whileHolding: ['Shift'],
     }),
     (error: unknown) => error === nativeFailure,
   );
 
   const canonicalSources = encodeW3cInputProgram(
-    clickGesture(viewportPoint(140, 220), { whileHolding: ["Shift"] }),
+    clickGesture(viewportPoint(140, 220), { whileHolding: ['Shift'] }),
   );
   const [entry] = readActionTrace();
   assert.deepEqual(entry, {
-    id: "click",
-    gesture: "click",
-    transport: "macos-native-pointer",
+    id: 'click',
+    gesture: 'click',
+    transport: 'macos-native-pointer',
     sources: canonicalSources,
     geometry: [{ x: 140, y: 220 }],
     durationMs: 120,
-    heldKeys: ["Shift"],
-    outcome: "failed",
-    error: { name: "Error", message: "native click failed" },
+    heldKeys: ['Shift'],
+    outcome: 'failed',
+    error: { name: 'Error', message: 'native click failed' },
   } satisfies InputActionTraceEntry);
   assert.deepEqual(recording.releaseCalls, []);
 });
 
-test("reusing a primary Error does not leak cleanup evidence into a later attempt", async () => {
+test('reusing a primary Error does not leak cleanup evidence into a later attempt', async () => {
   clearActionTrace();
-  const primary = new Error("reused primary");
-  const cleanup = new Error("first cleanup failed");
+  const primary = new Error('reused primary');
+  const cleanup = new Error('first cleanup failed');
   installMacBrowser({
     performError: primary,
     releaseErrors: [cleanup, undefined],
@@ -1666,36 +1792,36 @@ test("reusing a primary Error does not leak cleanup evidence into a later attemp
   const entries = readActionTrace();
   assert.equal(entries.length, 2);
   const [first, second] = entries;
-  assert.ok(first !== undefined && "sources" in first);
-  assert.ok(second !== undefined && "sources" in second);
+  assert.ok(first !== undefined && 'sources' in first);
+  assert.ok(second !== undefined && 'sources' in second);
   assert.deepEqual(first.cleanupError, {
-    name: "Error",
-    message: "first cleanup failed",
+    name: 'Error',
+    message: 'first cleanup failed',
   });
   assert.equal(second.cleanupError, undefined);
 });
 
 function hostileFailureTransport(failure: unknown) {
   return {
-    key: "macos-w3c" as const,
+    key: 'macos-w3c' as const,
     async perform() {
       throw failure;
     },
   };
 }
 
-test("hostile Error diagnostics cannot replace the primary input failure", async () => {
+test('hostile Error diagnostics cannot replace the primary input failure', async () => {
   clearActionTrace();
-  const primary = new Error("hidden");
+  const primary = new Error('hidden');
   Object.defineProperties(primary, {
     name: {
       get() {
-        throw new Error("hostile name getter");
+        throw new Error('hostile name getter');
       },
     },
     message: {
       get() {
-        throw new Error("hostile message getter");
+        throw new Error('hostile message getter');
       },
     },
   });
@@ -1711,16 +1837,16 @@ test("hostile Error diagnostics cannot replace the primary input failure", async
   const [entry] = readActionTrace();
   assert.equal(readActionTrace().length, 1);
   assert.deepEqual(entry?.error, {
-    name: "Error",
-    message: "[unavailable]",
+    name: 'Error',
+    message: '[unavailable]',
   });
 });
 
-test("hostile non-Error coercion cannot replace the primary input failure", async () => {
+test('hostile non-Error coercion cannot replace the primary input failure', async () => {
   clearActionTrace();
   const primary = {
     [Symbol.toPrimitive]() {
-      throw new Error("hostile coercion");
+      throw new Error('hostile coercion');
     },
   };
 
@@ -1735,14 +1861,14 @@ test("hostile non-Error coercion cannot replace the primary input failure", asyn
   const [entry] = readActionTrace();
   assert.equal(readActionTrace().length, 1);
   assert.deepEqual(entry?.error, {
-    name: "UnknownError",
-    message: "[unavailable]",
+    name: 'UnknownError',
+    message: '[unavailable]',
   });
 });
 
-test("hostile prototype inspection preserves the primary failure and cleanup trace", async () => {
+test('hostile prototype inspection preserves the primary failure and cleanup trace', async () => {
   clearActionTrace();
-  const prototypeTrap = new Error("hostile prototype inspection");
+  const prototypeTrap = new Error('hostile prototype inspection');
   const primary = new Proxy(
     {},
     {
@@ -1751,9 +1877,9 @@ test("hostile prototype inspection preserves the primary failure and cleanup tra
       },
     },
   );
-  const cleanup = new Error("cleanup failed");
+  const cleanup = new Error('cleanup failed');
   const transport = {
-    key: "macos-w3c" as const,
+    key: 'macos-w3c' as const,
     async perform(
       _program: InputProgram,
       attempt?: InputReleaseFailureAttempt,
@@ -1785,20 +1911,20 @@ test("hostile prototype inspection preserves the primary failure and cleanup tra
       traceCount: entries.length,
       error: entry?.error,
       cleanupError:
-        entry !== undefined && "sources" in entry
+        entry !== undefined && 'sources' in entry
           ? entry.cleanupError
           : undefined,
     },
     {
       primaryPreserved: true,
       traceCount: 1,
-      error: { name: "UnknownError", message: "[object Object]" },
-      cleanupError: { name: "Error", message: "cleanup failed" },
+      error: { name: 'UnknownError', message: '[object Object]' },
+      cleanupError: { name: 'Error', message: 'cleanup failed' },
     },
   );
 });
 
-test("single-pointer fallback rejects a multi-source chord without replaying any source", async () => {
+test('single-pointer fallback rejects a multi-source chord without replaying any source', async () => {
   const performed: W3cPointerInputSource[] = [];
   const binding: InputBinding = {
     async perform(source) {
@@ -1810,7 +1936,7 @@ test("single-pointer fallback rejects a multi-source chord without replaying any
   await assert.rejects(
     performSinglePointerProgram(
       binding,
-      clickGesture(viewportPoint(20, 30), { whileHolding: ["Shift"] }),
+      clickGesture(viewportPoint(20, 30), { whileHolding: ['Shift'] }),
     ),
     /exactly one pointer source/i,
   );
@@ -1822,10 +1948,10 @@ test("single-pointer fallback rejects a multi-source chord without replaying any
   assert.equal(performed.length, 1);
 });
 
-test("relative point defaults to center and remains distinct from viewport coordinates", () => {
+test('relative point defaults to center and remains distinct from viewport coordinates', () => {
   assert.deepEqual(pointInBounds(BOUNDS), viewportPoint(140, 220));
   assert.deepEqual(pointInBounds(BOUNDS, { x: 0.25, y: 0.75 }), {
-    coordinateSpace: "viewport",
+    coordinateSpace: 'viewport',
     x: 120,
     y: 230,
   });

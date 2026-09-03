@@ -18,6 +18,10 @@ import {
   nodeSelection,
   targetSelection,
 } from '../_sceneSelection';
+import {
+  InputLatencyProbe,
+  installInputLatencyProbe,
+} from '../../src/render-core/latency';
 
 const layers: InteractionLayer[] = [];
 
@@ -113,6 +117,7 @@ type ContextOptions = {
   activeTool?: { activeTool: string; activeSubTool: string };
   editingNodeId?: string | null;
   editingPathId?: string | null;
+  graph?: object;
   selectedIds?: string[];
   selectedTargets?: SceneTarget[];
 };
@@ -121,7 +126,7 @@ function context(options: ContextOptions = {}) {
   const canvas = document.createElement('canvas');
   const interactionTasks = new InteractionTaskScope();
   let pageId = 'page-a';
-  let graph = {};
+  let graph = options.graph ?? {};
   let listener: (() => void) | undefined;
   let keydownListener: ((event: KeyboardEvent) => void) | undefined;
   let activeTool = options.activeTool ?? {
@@ -216,9 +221,17 @@ function context(options: ContextOptions = {}) {
         editingNodeId = null;
       },
     },
-    swapPage: () => {
+    swapPage: (nextGraph: object = {}) => {
       pageId = 'page-b';
-      graph = {};
+      graph = nextGraph;
+      listener?.();
+    },
+    changePage: () => {
+      pageId = 'page-b';
+      listener?.();
+    },
+    changeGraph: (nextGraph: object) => {
+      graph = nextGraph;
       listener?.();
     },
     pressEscape,
@@ -562,6 +575,411 @@ describe('InteractionLayer', () => {
     handler.handleCalled = false;
     layer.route(pointer('pointerdown', 14, 1), ctx.canvas);
     expect(handler.handleCalled).toBe(true);
+  });
+
+  it('binds a delayed handler input only after its committed graph mutation settles', async () => {
+    const commit = deferred<void>();
+    let sceneRevision = 11;
+    const graph = { getVersion: () => sceneRevision };
+    class DelayedMutationHandler extends MockHandler {
+      latencyGesture(): 'drag' {
+        return 'drag';
+      }
+      override onPointerDown(): Promise<void> {
+        super.onPointerDown();
+        return commit.promise.then(() => {
+          sceneRevision = 12;
+        });
+      }
+    }
+
+    const layer = createLayer();
+    const handler = new DelayedMutationHandler(10, true);
+    const ctx = context();
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(handler);
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getGraph: () => graph,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 19, 1), ctx.canvas);
+
+    expect(probe.latestPendingIdentity()).toBeNull();
+    commit.resolve();
+    await vi.waitFor(() =>
+      expect(probe.latestPendingIdentity()).toEqual({
+        inputSeq: 1,
+        sceneRevision: 12,
+        viewportRevision: 1,
+      }),
+    );
+    uninstall();
+  });
+
+  it.each([
+    ['page-only', (ctx: ReturnType<typeof context>) => ctx.changePage()],
+    [
+      'graph-only',
+      (ctx: ReturnType<typeof context>) =>
+        ctx.changeGraph({ getVersion: () => 99 }),
+    ],
+  ] as const)(
+    'cancels every old-context measured input after a cleared handler observes a %s mismatch',
+    async (_mismatch, changeContext) => {
+      const commit = deferred<void>();
+      const graph = { getVersion: () => 11 };
+      class ProductionLikeSelectionHandler extends MockHandler {
+        latencyGesture(): 'selection' {
+          return 'selection';
+        }
+        override onPointerUp(event: PointerEvent): Promise<void> {
+          super.onPointerUp(event);
+          return commit.promise;
+        }
+      }
+
+      const layer = createLayer();
+      const handler = new ProductionLikeSelectionHandler(10, true);
+      const ctx = context({ graph });
+      let viewport = { x: 0, y: 0, scale: 1 };
+      const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+      probe.setEnabled(true);
+      const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+      layer.register(handler);
+      layer.initAll({
+        ...ctx,
+        state: {
+          ...ctx.state,
+          getViewport: () => viewport,
+        },
+      } as never);
+
+      layer.route(pointer('pointerdown', 22, 1), ctx.canvas);
+      expect(probe.latestPendingIdentity()).toEqual({
+        inputSeq: 1,
+        sceneRevision: 11,
+        viewportRevision: 1,
+      });
+
+      layer.route(pointer('pointerup', 22, 0), ctx.canvas);
+      expect(handler.isInteractionActive()).toBe(false);
+      viewport = { x: 100, y: 100, scale: 2 };
+      changeContext(ctx);
+
+      expect(probe.takeResolvedSamples()).toEqual([
+        {
+          kind: 'unsupported',
+          inputSeq: 1,
+          sceneRevision: 11,
+          viewportRevision: 1,
+          gesture: 'selection',
+        },
+        {
+          kind: 'unsupported',
+          inputSeq: 2,
+          gesture: 'selection',
+        },
+      ]);
+      expect(probe.latestPendingIdentity()).toBeNull();
+      expect(probe.claimLatestPendingIdentity()).toBeNull();
+      expect(
+        probe.onPresentedFrame(
+          {
+            inputSeq: 1,
+            sceneRevision: 11,
+            viewportRevision: 1,
+            frameId: 44,
+            presentedAtMs: 8,
+          },
+          performance.now(),
+        ),
+      ).toEqual([]);
+
+      commit.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(probe.takeResolvedSamples()).toEqual([]);
+      expect(probe.claimLatestPendingIdentity()).toBeNull();
+      uninstall();
+    },
+  );
+
+  it('binds a delayed pointer-up reservation when its interaction owner is unchanged', async () => {
+    const commit = deferred<void>();
+    let sceneRevision = 11;
+    const graph = { getVersion: () => sceneRevision };
+    class DelayedPointerUpHandler extends MockHandler {
+      latencyGesture(event: PointerEvent): 'drag' | null {
+        return event.type === 'pointerup' ? 'drag' : null;
+      }
+      override onPointerUp(event: PointerEvent): Promise<void> {
+        super.onPointerUp(event);
+        return commit.promise.then(() => {
+          sceneRevision = 12;
+        });
+      }
+    }
+
+    const layer = createLayer();
+    const ctx = context({ graph });
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(new DelayedPointerUpHandler(10, true));
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 23, 1), ctx.canvas);
+    layer.route(pointer('pointerup', 23, 0), ctx.canvas);
+    commit.resolve();
+
+    await vi.waitFor(() =>
+      expect(probe.latestPendingIdentity()).toEqual({
+        inputSeq: 1,
+        sceneRevision: 12,
+        viewportRevision: 1,
+      }),
+    );
+    uninstall();
+  });
+
+  it('keeps synchronous pointer-up reservation binding unchanged', () => {
+    const graph = { getVersion: () => 11 };
+    class SynchronousPointerUpHandler extends MockHandler {
+      latencyGesture(event: PointerEvent): 'drag' | null {
+        return event.type === 'pointerup' ? 'drag' : null;
+      }
+    }
+
+    const layer = createLayer();
+    const ctx = context({ graph });
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(new SynchronousPointerUpHandler(10, true));
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 26, 1), ctx.canvas);
+    layer.route(pointer('pointerup', 26, 0), ctx.canvas);
+
+    expect(probe.latestPendingIdentity()).toEqual({
+      inputSeq: 1,
+      sceneRevision: 11,
+      viewportRevision: 1,
+    });
+    uninstall();
+  });
+
+  it('cancels a measured reservation before rethrowing a synchronous handler error', () => {
+    const handlerError = new Error('synchronous handler failure');
+    class ThrowingHandler extends MockHandler {
+      latencyGesture(): 'drag' {
+        return 'drag';
+      }
+      override onPointerDown(): never {
+        throw handlerError;
+      }
+    }
+
+    const layer = createLayer();
+    const ctx = context({ graph: { getVersion: () => 11 } });
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(new ThrowingHandler(10, true));
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    let thrown: unknown;
+    try {
+      layer.route(pointer('pointerdown', 24, 1), ctx.canvas);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBe(handlerError);
+    expect(probe.takeResolvedSamples()).toEqual([
+      {
+        kind: 'unsupported',
+        inputSeq: 1,
+        gesture: 'drag',
+      },
+    ]);
+
+    layer.destroy();
+    expect(probe.takeResolvedSamples()).toEqual([]);
+    uninstall();
+  });
+
+  it('terminalizes a delayed reservation when reading its visual identity throws', async () => {
+    const commit = deferred<void>();
+    const contextError = new Error('graph read failed');
+    const graph = { getVersion: () => 11 };
+    let failGraphRead = false;
+    class DelayedMutationHandler extends MockHandler {
+      latencyGesture(): 'drag' {
+        return 'drag';
+      }
+      override onPointerDown(): Promise<void> {
+        super.onPointerDown();
+        return commit.promise;
+      }
+    }
+
+    const layer = createLayer();
+    const ctx = context({ graph });
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(new DelayedMutationHandler(10, true));
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getGraph: () => {
+          if (failGraphRead) throw contextError;
+          return graph;
+        },
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 25, 1), ctx.canvas);
+    failGraphRead = true;
+    commit.resolve();
+
+    await vi.waitFor(() =>
+      expect(probe.takeResolvedSamples()).toEqual([
+        {
+          kind: 'unsupported',
+          inputSeq: 1,
+          gesture: 'drag',
+        },
+      ]),
+    );
+    expect(probe.latestPendingIdentity()).toBeNull();
+    uninstall();
+  });
+
+  it('terminalizes a rejected delayed handler without binding stale visual identity', async () => {
+    const commit = deferred<void>();
+    const graph = { getVersion: () => 11 };
+    class RejectedMutationHandler extends MockHandler {
+      latencyGesture(): 'drag' {
+        return 'drag';
+      }
+      override onPointerDown(): Promise<void> {
+        super.onPointerDown();
+        return commit.promise;
+      }
+    }
+
+    const loggedError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const layer = createLayer();
+    const ctx = context();
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(new RejectedMutationHandler(10, true));
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getGraph: () => graph,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 20, 1), ctx.canvas);
+    commit.reject(new Error('commit rejected'));
+
+    await vi.waitFor(() =>
+      expect(probe.takeResolvedSamples()).toEqual([
+        {
+          kind: 'unsupported',
+          inputSeq: 1,
+          gesture: 'drag',
+        },
+      ]),
+    );
+    expect(probe.latestPendingIdentity()).toBeNull();
+    expect(loggedError).toHaveBeenCalledOnce();
+    expect(loggedError).toHaveBeenCalledWith(
+      '[InteractionLayer] async handler failed',
+      expect.objectContaining({ message: 'commit rejected' }),
+    );
+    uninstall();
+  });
+
+  it('cancels an unsettled input reservation on teardown and ignores its late settlement', async () => {
+    const commit = deferred<void>();
+    let sceneRevision = 11;
+    const graph = { getVersion: () => sceneRevision };
+    class TornDownMutationHandler extends MockHandler {
+      latencyGesture(): 'drag' {
+        return 'drag';
+      }
+      override onPointerDown(): Promise<void> {
+        super.onPointerDown();
+        return commit.promise.then(() => {
+          sceneRevision = 12;
+        });
+      }
+    }
+
+    const layer = createLayer();
+    const ctx = context();
+    const probe = new InputLatencyProbe({ supportsPresentedFrames: true });
+    probe.setEnabled(true);
+    const uninstall = installInputLatencyProbe(ctx.canvas, probe);
+    layer.register(new TornDownMutationHandler(10, true));
+    layer.initAll({
+      ...ctx,
+      state: {
+        ...ctx.state,
+        getGraph: () => graph,
+        getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      },
+    } as never);
+
+    layer.route(pointer('pointerdown', 21, 1), ctx.canvas);
+    layer.destroy();
+
+    expect(probe.takeResolvedSamples()).toEqual([
+      {
+        kind: 'unsupported',
+        inputSeq: 1,
+        gesture: 'drag',
+      },
+    ]);
+    commit.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(probe.latestPendingIdentity()).toBeNull();
+    expect(probe.takeResolvedSamples()).toEqual([]);
+    uninstall();
   });
 
   it('cancels an in-flight gesture with the reset reason', async () => {
