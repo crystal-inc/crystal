@@ -24,7 +24,10 @@ export function Navigation(): JSX.Element {
           >
             <CrystalMark className="size-[26px] flex-none" solid />
           </a>
-          <WaitlistTrigger className="cursor-pointer rounded-full bg-ink px-5 py-[11px] text-sm font-medium tracking-tight text-white transition duration-150 ease-out hover:scale-[1.045] hover:bg-black active:scale-[0.96]">
+          <WaitlistTrigger
+            className="cursor-pointer rounded-full bg-ink px-5 py-[11px] text-sm font-medium tracking-tight text-white transition duration-150 ease-out hover:scale-[1.045] hover:bg-black active:scale-[0.96]"
+            placement="navigation"
+          >
             {landingCopy.framer.navigation.action}
           </WaitlistTrigger>
         </div>
