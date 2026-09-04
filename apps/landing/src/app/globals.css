@@ -88,7 +88,7 @@
 body {
   min-height: 100vh;
   margin: 0;
-  overflow: hidden;
+  overflow-x: hidden;
   background: #ffffff;
   color: var(--color-ink);
   font-family: var(--font-sans);
