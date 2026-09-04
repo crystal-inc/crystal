@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { D1DatabaseLike, D1ResultLike } from '../../d1';
 import {
   createD1WaitlistRepository,
   WaitlistConfigurationError,
-  type D1DatabaseLike,
-  type D1ResultLike,
 } from '../d1-waitlist-repository';
 
 function databaseReturning(

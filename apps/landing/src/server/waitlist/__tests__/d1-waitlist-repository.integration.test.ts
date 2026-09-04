@@ -8,12 +8,12 @@ import {
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  createD1WaitlistRepository,
-  type D1DatabaseLike,
-  type D1PreparedStatementLike,
-  type D1ResultLike,
-} from '../d1-waitlist-repository';
+import type {
+  D1DatabaseLike,
+  D1PreparedStatementLike,
+  D1ResultLike,
+} from '../../d1';
+import { createD1WaitlistRepository } from '../d1-waitlist-repository';
 
 function migration(filename: string): string {
   return readFileSync(
