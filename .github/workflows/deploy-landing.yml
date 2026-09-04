@@ -1,0 +1,137 @@
+name: Landing CI and deployment
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      # prettier-ignore
+      - "apps/landing/**"
+      # prettier-ignore
+      - ".github/workflows/deploy-landing.yml"
+      # prettier-ignore
+      - "scripts/verify-landing-deploy-workflow.mjs"
+      # prettier-ignore
+      - "package.json"
+      # prettier-ignore
+      - "pnpm-lock.yaml"
+      # prettier-ignore
+      - "pnpm-workspace.yaml"
+      # prettier-ignore
+      - "turbo.json"
+  push:
+    branches: [main]
+    paths:
+      # prettier-ignore
+      - "apps/landing/**"
+      # prettier-ignore
+      - ".github/workflows/deploy-landing.yml"
+      # prettier-ignore
+      - "scripts/verify-landing-deploy-workflow.mjs"
+      # prettier-ignore
+      - "package.json"
+      # prettier-ignore
+      - "pnpm-lock.yaml"
+      # prettier-ignore
+      - "pnpm-workspace.yaml"
+      # prettier-ignore
+      - "turbo.json"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate landing
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Verify deployment configuration
+        run: pnpm verify:landing-deploy
+
+      - name: Test landing
+        run: pnpm --filter=landing test
+
+      - name: Lint landing
+        run: pnpm --filter=landing lint
+
+      - name: Typecheck landing
+        run: pnpm --filter=landing check-types
+
+      - name: Check Vinext compatibility
+        run: pnpm --filter=landing check:vinext
+
+      - name: Build landing for Workers
+        run: pnpm --filter=landing build:vinext
+
+      - name: Verify generated Worker configuration
+        run: pnpm --filter=landing verify:cloudflare:built
+
+      - name: Validate generated Worker bundle
+        run: pnpm --filter=landing exec wrangler deploy --dry-run --config dist/server/wrangler.json
+
+  deploy:
+    name: Deploy landing to production
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://crystal.design
+    concurrency:
+      group: landing-production
+      cancel-in-progress: true
+    steps:
+      - name: Checkout crystal
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Apply D1 migrations
+        working-directory: apps/landing
+        run: pnpm exec wrangler d1 migrations apply crystal-waitlist --remote --config wrangler.jsonc
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Build landing for Workers
+        run: pnpm --filter=landing build:vinext
+
+      - name: Deploy Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: apps/landing
+          command: deploy --config dist/server/wrangler.json

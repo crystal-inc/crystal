@@ -4,6 +4,7 @@ import {
   collectMeasurementChrome,
   MEASURE_RED,
 } from '../../../src/render-core/chrome/collectMeasurementChrome';
+import { CONTAINER_LABEL_GAP_PX } from '../../../src/config';
 
 describe('collectMeasurementChrome', () => {
   it('returns empty arrays for no measurements', () => {
@@ -41,8 +42,31 @@ describe('collectMeasurementChrome', () => {
     const label = labels[0]!;
     expect(label.text).toBe('36');
     expect(label.color).toBe(MEASURE_RED);
-    expect(label.x).toBe(90); // midpoint x
-    expect(label.y).toBe(32); // midpoint y (14..50)
+    expect(label.anchorX).toBe(90); // midpoint x
+    expect(label.anchorY).toBe(32); // midpoint y (14..50)
+  });
+
+  it('places the number upright above the segment, whatever the segment does', () => {
+    // A VERTICAL segment. The number reads along world +x and is lifted along
+    // world -y (screen up) all the same — a measurement is upright by rule, not
+    // by following the thing it measures. `start` puts the anchor at the number's
+    // left edge, which is the midpoint-anchored placement it has always had.
+    const m: Measurement = {
+      side: 'top',
+      x1: 90,
+      y1: 14,
+      x2: 90,
+      y2: 50,
+      distance: 36,
+      targetId: 'above',
+    };
+    const label = collectMeasurementChrome([m]).labels[0]!;
+    expect(label.tangentX).toBe(1);
+    expect(label.tangentY).toBe(0);
+    expect(label.normalX).toBe(0);
+    expect(label.normalY).toBe(-1);
+    expect(label.gapPx).toBe(CONTAINER_LABEL_GAP_PX);
+    expect(label.align).toBe('start');
   });
 
   it('rounds the distance for the number text', () => {

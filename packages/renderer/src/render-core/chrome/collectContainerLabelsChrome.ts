@@ -2,23 +2,28 @@
  * Walk the scene + presence overrides into container-label chrome records
  * (`FlatChromeLabel[]`). The collector consumes the shared `layoutContainerLabels`
  * pass for eligibility, anchors, canvas-measured ellipsis, collision ordering,
- * and the minimum-width gate.
+ * and the fits-an-ellipsis visibility gate.
  *
- * THE DECISION (locked): the label READBACK (`measureLabel`) is async, so it
- * can't drive a synchronous per-frame collect. TS therefore does the full label
- * LAYOUT here — including synchronous canvas `measureText` — and emits the final
- * surviving labels with their already-
- * ellipsized text. Rust draws each label dumb at its box's projected top-left
- * (the existing label-draw path, unchanged). The canvas-metrics-vs-Skia-metrics
- * drift is one-character cosmetic on ellipsis (labels are Inter-only, short,
- * single-line) — accepted v1; switching to the `measureLabel` readback is a
- * flip-time precision refinement.
+ * THE DECISION (locked): TS does the full label LAYOUT here — including
+ * synchronous canvas `measureText` — and emits the final surviving labels with
+ * their already-ellipsized text, because the layout has to answer within the
+ * frame that asks for it. The canvas-metrics-vs-Skia-metrics drift on ELLIPSIS
+ * is one character at worst (labels are Inter-only, short, single-line), from an
+ * advance-width difference under 1%; accepted.
  *
- * Each emitted label record carries the node's WORLD box (`x,y,w,h,rotation`);
- * render-core projects it to the same viewport the tile blit used and anchors
- * the text just above the box's top-left (no swim). The COLOR is resolved
- * TS-side (gray idle → selection accent when selected/hovered → component-family
- * label accent for components/instances) and baked straight into the record.
+ * The renderer's `measureLabel` readback is sometimes proposed as the way to
+ * close that. It is not: it returns an ADVANCE WIDTH and no height, so it
+ * answers neither the drift above nor the taller seam documented on
+ * `boxLabelPlacement` — and it is not wired to anything in production.
+ *
+ * Each emitted record carries the RESOLVED PLACEMENT the shared layout produced
+ * — the world anchor on the frame's visual top edge, the readable tangent, the
+ * outward normal and the gap — so render-core projects and paints that, rather
+ * than finding a corner of the box for itself. That is what keeps the painted
+ * name, the collision bounds and the click target one answer on a turned frame.
+ * The COLOR is resolved TS-side (gray idle → selection accent when
+ * selected/hovered → component-family label accent for components/instances)
+ * and baked straight into the record.
  *
  * LOD: emits NOTHING when `lodFlags.showContainerLabels` is false (zoomed too
  * far out) — the whole layout pass is skipped, matching the renderer.
@@ -41,7 +46,7 @@ import {
   type LabelMeasure,
   type LaidOutContainerLabel,
 } from '../../rendering/helpers/containerLabelLayout';
-import { degToRad, type FlatChromeLabel } from './encodeChrome';
+import { labelPlacementFields, type FlatChromeLabel } from './encodeChrome';
 
 export interface CollectContainerLabelsChromeInputs {
   graph: SceneGraphLike;
@@ -91,18 +96,13 @@ export function createCanvasLabelMeasurer():
 }
 
 /**
- * Build the container-label chrome records, or an empty array when LOD hides
- * labels. Eligibility / anchor / ellipsis / collision live in the shared
- * `layoutContainerLabels`; this maps its survivors to wire records (world box,
- * rotation via `degToRad`, color as 0xRRGGBBAA straight).
- */
-/**
  * Run the shared container-label layout for the chrome inputs — the single pass
  * behind BOTH the drawn labels (`collectContainerLabelsChrome`, below) and the
  * click-to-select hit test (`ChromeProducer.hitTestLabel`), so the two can't
- * drift. Empty when LOD hides labels. Returns the laid-out survivors (screen
- * anchor + measured TEXT extent per label) — the hit test consumes the text
- * extent only, so a label is clickable exactly where its name is painted.
+ * drift. Empty when LOD hides labels. Returns the laid-out survivors, each
+ * carrying its resolved world placement and the screen quad that placement
+ * paints into — the hit test consumes that quad, so a name is clickable exactly
+ * where it is drawn, on a turned frame as much as on an upright one.
  */
 export function laidOutContainerLabels(
   inputs: CollectContainerLabelsChromeInputs,
@@ -133,26 +133,24 @@ export function laidOutContainerLabels(
   });
 }
 
+/**
+ * The wire records for the laid-out survivors — the placement carried across
+ * unchanged, the resolved fill flattened onto the record's one colour field.
+ * Empty when LOD hides labels.
+ */
 export function collectContainerLabelsChrome(
   inputs: CollectContainerLabelsChromeInputs,
 ): FlatChromeLabel[] {
   return laidOutContainerLabels(inputs).map((l) => {
     // 24-bit fill → 0xRRGGBBAA straight. A hovered-but-unselected label dims to
     // CONTAINER_LABEL_HOVER_ALPHA; everything else is opaque. The wire's only
-    // per-label alpha is
-    // the color's A byte, so the dim is baked there.
+    // per-label alpha is the color's A byte, so the dim is baked there.
     const alpha =
       l.hovered && !l.selected ? Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255) : 0xff;
     return {
-      x: l.world.x,
-      y: l.world.y,
-      w: l.world.width,
-      h: l.world.height,
-      rotation: degToRad(l.world.rotationDeg),
+      ...labelPlacementFields(l.placement),
       fontSize: l.fontSize,
       color: (((l.color << 8) | alpha) >>> 0),
-      selected: l.selected,
-      hovered: l.hovered,
       text: l.text,
     };
   });
