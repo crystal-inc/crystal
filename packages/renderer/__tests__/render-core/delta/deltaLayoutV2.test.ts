@@ -59,7 +59,7 @@ import {
   CHROME_PEN_GUIDE_OFFSETS,
   CHROME_HEADER_FLAGS,
   CHROME_SELECTION_FLAGS,
-  CHROME_LABEL_FLAGS,
+  CHROME_LABEL_ALIGNS,
   CHROME_MEASURE_LINE_FLAGS,
   CHROME_PEN_GUIDE_FLAGS,
   HANDLE_FLAG_IN,
@@ -80,7 +80,7 @@ import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT, LOD_MIN_LABEL } from '../.
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(7);
+    expect(DELTA_V2_VERSION).toBe(9);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
     // The CORE record size is the TS↔Rust layout contract: the Rust reader
@@ -196,7 +196,7 @@ describe('delta layout v2', () => {
     expect(CHROME_SNAP_LINE_RECORD_SIZE).toBe(8);
     expect(CHROME_MARQUEE_RECT_SIZE).toBe(16);
     expect(CHROME_HOVER_VERTEX_RECORD_SIZE).toBe(28);
-    expect(CHROME_LABEL_RECORD_SIZE).toBe(32);
+    expect(CHROME_LABEL_RECORD_SIZE).toBe(44);
     expect(CHROME_CURSOR_RECORD_SIZE).toBe(16);
     expect(CHROME_CORNER_HANDLE_RECORD_SIZE).toBe(40);
     expect(CHROME_PATH_VERTEX_RECORD_SIZE).toBe(28);
@@ -252,8 +252,16 @@ describe('delta layout v2', () => {
       STARTS_SUB_PATH: 0x04,
     });
     expect(CHROME_SNAP_LINE_OFFSETS.value).toBe(4);
-    expect(CHROME_LABEL_OFFSETS.color).toBe(24);
-    expect(CHROME_LABEL_OFFSETS.textByteLen).toBe(30);
+    // The label record is a resolved placement: anchor, readable tangent,
+    // outward normal, CSS-px gap, then the presentation.
+    expect(CHROME_LABEL_OFFSETS.anchorX).toBe(0);
+    expect(CHROME_LABEL_OFFSETS.tangentX).toBe(8);
+    expect(CHROME_LABEL_OFFSETS.normalX).toBe(16);
+    expect(CHROME_LABEL_OFFSETS.gapPx).toBe(24);
+    expect(CHROME_LABEL_OFFSETS.color).toBe(32);
+    expect(CHROME_LABEL_OFFSETS.align).toBe(37);
+    // 38 is _pad1, where the retired presentation kind used to sit.
+    expect(CHROME_LABEL_OFFSETS.textByteLen).toBe(40);
     expect(CHROME_CURSOR_OFFSETS.color).toBe(8);
     expect(CHROME_CURSOR_OFFSETS.nameByteLen).toBe(12);
     // Flag-mask bits derived from each record's `bits` declaration.
@@ -268,7 +276,9 @@ describe('delta layout v2', () => {
       SHOW_HANDLES: 0x04,
       IS_DROP_TARGET: 0x08,
     });
-    expect(CHROME_LABEL_FLAGS).toEqual({ SELECTED: 0x01, HOVERED: 0x02, SIZE_BADGE: 0x04 });
+    // Where a label sits along its edge, and which presentation it takes —
+    // both selectors the Rust reader mirrors from this one schema.
+    expect(CHROME_LABEL_ALIGNS).toEqual({ start: 0, center: 1, end: 2 });
   });
 
   it('generated view constants match the live LOD ladder + thresholds (drift guard)', () => {

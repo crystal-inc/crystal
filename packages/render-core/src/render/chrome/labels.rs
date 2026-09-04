@@ -1,18 +1,28 @@
-//! Text overlays: container-name labels and selection size badges above their
-//! box + remote-collaborator cursors (pointer arrow + name). All run LAST in the
-//! `paint_chrome` back-to-front pass (on top of every other chrome element).
+//! Text overlays: container-name labels and selection size badges on the edge
+//! each was placed against + remote-collaborator cursors (pointer arrow +
+//! name). All run LAST in the `paint_chrome` back-to-front pass (on top of
+//! every other chrome element).
 
-use super::consts::{CONTAINER_LABEL_GAP_PX, CURSOR_ARROW_PX, HAIRLINE_PX, TEXT_GAP_PX};
-use super::project::{device_corners, world_to_device};
+use super::consts::{
+    CURSOR_ARROW_PX, HAIRLINE_PX, TEXT_GAP_PX,
+};
+use super::project::world_to_device;
 use crate::render::Viewport;
 use crate::render::paints::rgba_color;
-use crate::scene::chrome_state::ChromeState;
+use crate::scene::chrome_state::{ChromeLabelAlign, ChromeState};
 use crate::text::fonts::FontStore;
-use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, TextBlob};
+use skia_safe::{Canvas, Color, Font, Matrix, Paint, PaintStyle, PathBuilder, TextBlob};
 
-/// Draw the container-name labels above their boxes. Caller applies the LOD gate
+/// Draw the labels hanging off their edges. Caller applies the LOD gate
 /// (`show_labels` + non-empty) before calling — this draws whatever labels it's
-/// handed, exactly as the inline `paint_chrome` loop did.
+/// handed.
+///
+/// Each label arrives as a RESOLVED PLACEMENT (see `ChromeLabel`), so this pass
+/// chooses no edge, corner or side: it projects the anchor, builds the label's
+/// own frame from the tangent and the outward normal, pushes the label off the
+/// edge by the record's gap, and paints. Both kinds go through the one
+/// placement; the kind decides only what is painted in it — plain glyphs, or a
+/// filled pill with white glyphs on top.
 pub(super) fn draw_labels(
     canvas: &Canvas,
     chrome: &ChromeState,
@@ -20,39 +30,93 @@ pub(super) fn draw_labels(
     fonts: &FontStore,
     dpr: f32,
 ) {
-    if let Some(typeface) = fonts.inter_typeface() {
-        for label in &chrome.labels {
-            if label.text.is_empty() {
-                continue;
-            }
-            let corners = device_corners(&label.bbox, viewport);
-            // The text's bottom-left sits `CONTAINER_LABEL_GAP_PX` above the
-            // node's rotated top-left corner. Skia's draw_text_blob anchors
-            // at the alphabetic BASELINE, so lift by the font's descent —
-            // without it every label sits roughly one descent too low.
-            let font_px = label.font_size * dpr;
-            let font = Font::from_typeface(typeface.clone(), font_px);
-            let (_, metrics) = font.metrics();
-            let (tl, tr) = (corners[0], corners[1]);
-            // The size badge right-aligns to the top-RIGHT corner (its advance
-            // width pulled back from it), every other label left-aligns at the
-            // top-LEFT — so a selected container's name and its size badge sit
-            // at opposite ends of the same edge and never overlap.
-            let (anchor, baseline_x) = if label.size_badge {
-                let (advance, _) = font.measure_str(&label.text, None);
-                (tr, tr.0 - advance)
-            } else {
-                (tl, tl.0)
-            };
-            let baseline_y = anchor.1 - CONTAINER_LABEL_GAP_PX * dpr - metrics.descent;
-            let mut paint = Paint::default();
-            paint.set_anti_alias(true);
-            paint.set_color(rgba_color(label.color));
-            if let Some(blob) = TextBlob::from_str(&label.text, &font) {
-                canvas.draw_text_blob(&blob, (baseline_x, baseline_y), &paint);
-            }
+    let Some(typeface) = fonts.inter_typeface() else {
+        return;
+    };
+
+    for label in &chrome.labels {
+        if label.text.is_empty() {
+            continue;
         }
+
+        let (ax, ay) = world_to_device(label.anchor_x, label.anchor_y, viewport);
+        // The label's own axes, in DEVICE space. `ux` is the direction the text
+        // reads along; `uy` is glyph-DOWN, its perpendicular. The wire's normal
+        // is parallel to `uy` but says nothing about which of the two signs
+        // points away from the box, so `outward` reads that off it — which is
+        // what puts a name ABOVE its frame and a badge BELOW its selection
+        // without either side naming a "top" or a "bottom". Only the SIGN of
+        // that agreement is read, so the normal needs no normalizing.
+        let ux = unit(label.tangent_x, label.tangent_y);
+        let uy = (-ux.1, ux.0);
+        let outward = if uy.0 * label.normal_x + uy.1 * label.normal_y >= 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+
+        let font_px = label.font_size * dpr;
+        let font = Font::from_typeface(typeface.clone(), font_px);
+        let (_, metrics) = font.metrics();
+        // Skia's ascent is NEGATIVE (up from the baseline) and its descent
+        // positive, so the line's height is the difference.
+        let text_h = metrics.descent - metrics.ascent;
+        let (advance, _) = font.measure_str(&label.text, None);
+
+        // Every label is plain glyphs in its own colour, hugging the placement
+        // with no inset. The size badge used to be a second presentation here —
+        // a filled pill with white text — and is now an ordinary accent label
+        // like the container name it faces, which left this with nothing to
+        // decide.
+        let (pad_x, pad_y) = (0.0f32, 0.0f32);
+        let glyph_color = rgba_color(label.color);
+        let w = advance + 2.0 * pad_x;
+        let h = text_h + 2.0 * pad_y;
+
+        // Along the tangent, the alignment decides where the anchor sits in the
+        // label; across it, the gap is a clearance to the NEAREST side, so the
+        // far side lands a whole label-height further out.
+        let x0 = match label.align {
+            ChromeLabelAlign::Start => 0.0,
+            ChromeLabelAlign::Center => -w * 0.5,
+            ChromeLabelAlign::End => -w,
+        };
+        let gap_dev = label.gap_px * dpr;
+        let near = outward * gap_dev;
+        let far = outward * (gap_dev + h);
+        // Only the FAR side is needed: the baseline is lifted off it by the
+        // descent. The near side mattered while a pill was filled between them.
+        let y1 = near.max(far);
+
+        // Paint INSIDE the label's frame: everything below is stated in the
+        // label's own coordinates, so a turned label is the upright one drawn
+        // through a different basis rather than a second set of arithmetic.
+        canvas.save();
+        canvas.concat(&Matrix::new_all(
+            ux.0, uy.0, ax, //
+            ux.1, uy.1, ay, //
+            0.0, 0.0, 1.0,
+        ));
+
+        let mut paint = Paint::default();
+        paint.set_anti_alias(true);
+        paint.set_color(glyph_color);
+        // `draw_text_blob` anchors at the alphabetic BASELINE, so lift off the
+        // label's far side by the descent — without it every label sits roughly
+        // one descent too low.
+        if let Some(blob) = TextBlob::from_str(&label.text, &font) {
+            canvas.draw_text_blob(&blob, (x0 + pad_x, y1 - pad_y - metrics.descent), &paint);
+        }
+
+        canvas.restore();
     }
+}
+
+/// Normalize the direction the text reads along. The decoder has already
+/// refused a label whose tangent is the origin, so the length here is positive.
+fn unit(x: f32, y: f32) -> (f32, f32) {
+    let len = x.hypot(y);
+    (x / len, y / len)
 }
 
 /// Draw the remote-collaborator cursors: each a pointer arrow at the peer's

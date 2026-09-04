@@ -21,8 +21,8 @@ use render_core::scene::paint_data::{
 };
 use render_core::scene::{
     apply_delta_v2, decode_chrome, dump_json_v2, ChromeContourVertex, ChromeCornerHandles,
-    ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex, ChromePenGuide, ChromeRemoteSelection,
-    ChromeStateBox, Kind, PropValue, ShapesPool, SnapLine,
+    ChromeLabelAlign, ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex,
+    ChromePenGuide, ChromeRemoteSelection, ChromeStateBox, Kind, PropValue, ShapesPool, SnapLine,
 };
 
 fn fixtures_dir() -> PathBuf {
@@ -352,14 +352,33 @@ fn chrome_roundtrip() {
         ]
     );
 
-    // Label text + flags from the trailing blob.
-    assert_eq!(chrome.labels.len(), 1);
-    let label = &chrome.labels[0];
-    assert_eq!(label.text, "Frame 1");
-    assert_eq!(label.font_size, 11.0);
-    assert_eq!(label.color, 0xFFFFFFFF);
-    assert!(label.selected);
-    assert!(!label.hovered);
+    // Labels are RESOLVED PLACEMENTS, and this pins the whole of one
+    // cross-language: the world anchor on the edge, the readable tangent, the
+    // outward normal, the CSS-px gap and font size, and the alignment and kind
+    // bytes. The two records are deliberately unlike each other — a plain name
+    // on a slanted edge, and a size badge centred on a horizontal one — so a
+    // decoder reading a field at the wrong offset cannot pass both.
+    assert_eq!(chrome.labels.len(), 2);
+
+    let name = &chrome.labels[0];
+    assert_eq!(name.text, "Frame 1");
+    assert_eq!((name.anchor_x, name.anchor_y), (1.0, 2.0));
+    assert_eq!((name.tangent_x, name.tangent_y), (0.6, 0.8));
+    assert_eq!((name.normal_x, name.normal_y), (0.8, -0.6));
+    assert_eq!(name.gap_px, 6.0);
+    assert_eq!(name.font_size, 11.0);
+    assert_eq!(name.color, 0xFFFFFFFF);
+    assert_eq!(name.align, ChromeLabelAlign::Start);
+
+    let badge = &chrome.labels[1];
+    assert_eq!(badge.text, "120 × 64");
+    assert_eq!((badge.anchor_x, badge.anchor_y), (-3.5, 7.25));
+    assert_eq!((badge.tangent_x, badge.tangent_y), (1.0, 0.0));
+    assert_eq!((badge.normal_x, badge.normal_y), (0.0, 1.0));
+    assert_eq!(badge.gap_px, 8.0);
+    assert_eq!(badge.font_size, 10.0);
+    assert_eq!(badge.color, 0x0D99FFFF);
+    assert_eq!(badge.align, ChromeLabelAlign::Center);
 
     // Cursor name from the trailing blob.
     assert_eq!(chrome.cursors.len(), 1);

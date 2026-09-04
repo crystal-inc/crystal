@@ -43,6 +43,7 @@ The scene channel is one-way. Renderer-to-TypeScript results are explicit readba
 - **Incremental updates.** Ordinary deltas process changed nodes and authoritative reorders. Bulk deltas seed or recover the complete mirror.
 - **Explicit resources.** Font and image bytes travel on registration channels rather than inside scene records and must be re-registered after context recreation.
 - **Screen-space chrome.** Selection, handles, labels, guides, marquee, and other editor chrome use device-pixel coordinates; document content uses world coordinates.
+- **Labels arrive placed.** A chrome label record is a RESOLVED PLACEMENT, not a box: a world anchor on the edge the label hangs off, the readable tangent and outward normal, the outside gap in CSS pixels, and an alignment along that tangent. This core projects the anchor, keeps the directions, applies the gap and paints; it does not choose an edge, a corner or a side, because the layer that owns collision, ellipsis and hit testing already chose one and everything has to agree with that choice. There is one presentation and no kind to select it: every label is plain glyphs in its own colour. The selection size badge used to be a second one — a filled pill whose padding and corner radius lived here — and is now an ordinary accent label like the container name it faces, which left the kind byte carrying nothing and it was retired to `_pad1`.
 - **Injected capabilities.** Time, images, instances, and text layout enter through explicit providers with inert defaults.
 - **Bounded work and memory.** Tile baking, text layout, decoding, snapshots, and cache eviction have explicit budgets or caps.
 
@@ -111,7 +112,7 @@ The core handles all engine node kinds and the shared paint model, including:
 
 - solid and gradient fills, per-side strokes, dashes, blend modes, and group opacity;
 - Bézier paths, even-odd holes, arrows, rounded corners, and squircles;
-- clipping containers, slices, layout/grid chrome, selections, labels, and guides;
+- clipping containers, slices, layout/grid chrome, selections, guides, and labels — the last of which are painted from a transported placement rather than from a box, so a name or a size badge follows the edge it was placed on however its element is turned;
 - the hover outline, which is a variable-length world-space CONTOUR on the chrome wire (anchors plus absolute bezier handle endpoints, grouped into rings) rather than a box, and is stroked as one closed Skia path per ring;
 - drop/inner shadows, layer blur, and background blur;
 - image fit/crop/tile/adjustment behavior and mipmapped assets;

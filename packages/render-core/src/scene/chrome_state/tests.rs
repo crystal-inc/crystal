@@ -82,20 +82,30 @@ fn build_chrome_buffer() -> Vec<u8> {
 
     // (no hover — flag clear)
 
-    // Label record "Frame 1" (selected, not hovered).
+    // Label record "Frame 1" (selected, not hovered) — a resolved placement on
+    // a slanted edge: anchor (1,2), reading along (0.6,0.8), outward normal
+    // (0.8,-0.6), a 6 CSS-px gap, aligned at the anchor, plain text.
     let label_text = "Frame 1";
     let mut label = vec![0u8; CHROME_LABEL_RECORD_SIZE];
-    label[CHROME_LABEL_OFFSET_X..CHROME_LABEL_OFFSET_X + 4].copy_from_slice(&1.0f32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_Y..CHROME_LABEL_OFFSET_Y + 4].copy_from_slice(&2.0f32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_W..CHROME_LABEL_OFFSET_W + 4].copy_from_slice(&3.0f32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_H..CHROME_LABEL_OFFSET_H + 4].copy_from_slice(&4.0f32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_ROTATION..CHROME_LABEL_OFFSET_ROTATION + 4]
-        .copy_from_slice(&0.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_ANCHORX..CHROME_LABEL_OFFSET_ANCHORX + 4]
+        .copy_from_slice(&1.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_ANCHORY..CHROME_LABEL_OFFSET_ANCHORY + 4]
+        .copy_from_slice(&2.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_TANGENTX..CHROME_LABEL_OFFSET_TANGENTX + 4]
+        .copy_from_slice(&0.6f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_TANGENTY..CHROME_LABEL_OFFSET_TANGENTY + 4]
+        .copy_from_slice(&0.8f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_NORMALX..CHROME_LABEL_OFFSET_NORMALX + 4]
+        .copy_from_slice(&0.8f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_NORMALY..CHROME_LABEL_OFFSET_NORMALY + 4]
+        .copy_from_slice(&(-0.6f32).to_le_bytes());
+    label[CHROME_LABEL_OFFSET_GAPPX..CHROME_LABEL_OFFSET_GAPPX + 4]
+        .copy_from_slice(&6.0f32.to_le_bytes());
     label[CHROME_LABEL_OFFSET_FONTSIZEPX..CHROME_LABEL_OFFSET_FONTSIZEPX + 4]
         .copy_from_slice(&11.0f32.to_le_bytes());
     label[CHROME_LABEL_OFFSET_COLOR..CHROME_LABEL_OFFSET_COLOR + 4]
         .copy_from_slice(&0xFFFFFFFFu32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_FLAGS] = CHROME_LABEL_FLAG_SELECTED;
+    label[CHROME_LABEL_OFFSET_ALIGN] = CHROME_LABEL_ALIGN_START;
     label[CHROME_LABEL_OFFSET_TEXTBYTELEN..CHROME_LABEL_OFFSET_TEXTBYTELEN + 2]
         .copy_from_slice(&(label_text.len() as u16).to_le_bytes());
     buf.extend_from_slice(&label);
@@ -306,14 +316,17 @@ fn decodes_full_chrome_buffer() {
     );
     assert!(chrome.hover.is_empty());
 
-    // Label text + flags from the blob.
+    // Label placement + text + flags from the blob.
     assert_eq!(chrome.labels.len(), 1);
     let label = &chrome.labels[0];
     assert_eq!(label.text, "Frame 1");
+    assert_eq!((label.anchor_x, label.anchor_y), (1.0, 2.0));
+    assert_eq!((label.tangent_x, label.tangent_y), (0.6, 0.8));
+    assert_eq!((label.normal_x, label.normal_y), (0.8, -0.6));
+    assert_eq!(label.gap_px, 6.0);
     assert_eq!(label.font_size, 11.0);
     assert_eq!(label.color, 0xFFFFFFFF);
-    assert!(label.selected);
-    assert!(!label.hovered);
+    assert_eq!(label.align, ChromeLabelAlign::Start);
 
     // Cursor name from the blob.
     assert_eq!(chrome.cursors.len(), 1);
@@ -536,19 +549,146 @@ fn hover_vertices_are_walked_even_when_the_flag_is_clear() {
     buf[CHROME_HEADER_OFFSET_LABELCOUNT..CHROME_HEADER_OFFSET_LABELCOUNT + 2]
         .copy_from_slice(&1u16.to_le_bytes());
     buf.extend_from_slice(&hover_vertex_bytes((1.0, 2.0), None, None, true));
-    let mut label = vec![0u8; CHROME_LABEL_RECORD_SIZE];
-    label[CHROME_LABEL_OFFSET_X..CHROME_LABEL_OFFSET_X + 4]
-        .copy_from_slice(&7.0f32.to_le_bytes());
-    label[CHROME_LABEL_OFFSET_TEXTBYTELEN..CHROME_LABEL_OFFSET_TEXTBYTELEN + 2]
-        .copy_from_slice(&2u16.to_le_bytes());
-    buf.extend_from_slice(&label);
+    buf.extend_from_slice(&label_record_bytes(
+        (7.0, 0.0),
+        (1.0, 0.0),
+        (0.0, -1.0),
+        2,
+    ));
     buf.extend_from_slice(b"Hi");
 
     let chrome = decode_chrome(&buf).expect("buffer decodes");
     assert!(chrome.hover.is_empty(), "the flag gates the outline");
     assert_eq!(chrome.labels.len(), 1);
     assert_eq!(chrome.labels[0].text, "Hi");
-    assert_eq!(chrome.labels[0].bbox.x, 7.0);
+    assert_eq!(chrome.labels[0].anchor_x, 7.0);
+}
+
+/// One label record: a placement plus the blob length it claims. Everything a
+/// label needs to be USABLE is filled in, so a test that wants an unusable one
+/// says exactly which part it is breaking.
+fn label_record_bytes(
+    anchor: (f32, f32),
+    tangent: (f32, f32),
+    normal: (f32, f32),
+    text_byte_len: u16,
+) -> Vec<u8> {
+    let mut label = vec![0u8; CHROME_LABEL_RECORD_SIZE];
+    let put = |label: &mut Vec<u8>, off: usize, value: f32| {
+        label[off..off + 4].copy_from_slice(&value.to_le_bytes());
+    };
+    put(&mut label, CHROME_LABEL_OFFSET_ANCHORX, anchor.0);
+    put(&mut label, CHROME_LABEL_OFFSET_ANCHORY, anchor.1);
+    put(&mut label, CHROME_LABEL_OFFSET_TANGENTX, tangent.0);
+    put(&mut label, CHROME_LABEL_OFFSET_TANGENTY, tangent.1);
+    put(&mut label, CHROME_LABEL_OFFSET_NORMALX, normal.0);
+    put(&mut label, CHROME_LABEL_OFFSET_NORMALY, normal.1);
+    put(&mut label, CHROME_LABEL_OFFSET_GAPPX, 6.0);
+    put(&mut label, CHROME_LABEL_OFFSET_FONTSIZEPX, 11.0);
+    label[CHROME_LABEL_OFFSET_TEXTBYTELEN..CHROME_LABEL_OFFSET_TEXTBYTELEN + 2]
+        .copy_from_slice(&text_byte_len.to_le_bytes());
+    label
+}
+
+/// A chrome header carrying nothing but `count` label records.
+fn label_only_header(count: u16) -> Vec<u8> {
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+    buf[CHROME_HEADER_OFFSET_LABELCOUNT..CHROME_HEADER_OFFSET_LABELCOUNT + 2]
+        .copy_from_slice(&count.to_le_bytes());
+    buf
+}
+
+/// The wire-boundary guard on a placement: a non-finite number anywhere in it,
+/// or a direction that is the origin, keeps that label out of the paint pass —
+/// where it would otherwise be normalized into NaN and land nowhere at all.
+///
+/// The buffer stays valid and the OTHER label is still drawn, which is the
+/// point: labels are independent, so one corrupt record costs one name.
+#[test]
+fn an_unusable_label_placement_is_dropped_and_its_neighbour_kept() {
+    let broken = [
+        ("nan anchor", (f32::NAN, 0.0), (1.0, 0.0), (0.0, -1.0)),
+        ("infinite anchor", (0.0, f32::INFINITY), (1.0, 0.0), (0.0, -1.0)),
+        ("nan tangent", (0.0, 0.0), (f32::NAN, 0.0), (0.0, -1.0)),
+        ("zero tangent", (0.0, 0.0), (0.0, 0.0), (0.0, -1.0)),
+        ("nan normal", (0.0, 0.0), (1.0, 0.0), (0.0, f32::NAN)),
+        ("zero normal", (0.0, 0.0), (1.0, 0.0), (0.0, 0.0)),
+    ];
+
+    for (what, anchor, tangent, normal) in broken {
+        let mut buf = label_only_header(2);
+        buf.extend_from_slice(&label_record_bytes(anchor, tangent, normal, 3));
+        buf.extend_from_slice(&label_record_bytes(
+            (5.0, 6.0),
+            (1.0, 0.0),
+            (0.0, -1.0),
+            4,
+        ));
+        buf.extend_from_slice(b"BadGood");
+
+        let chrome = decode_chrome(&buf)
+            .unwrap_or_else(|_| panic!("{what}: the buffer is still a valid one"));
+        assert_eq!(chrome.labels.len(), 1, "{what}: the bad label is dropped");
+        // The survivor's text is its OWN, which is the whole reason the dropped
+        // record's blob slice is still consumed: the blob is positional, and
+        // skipping three bytes would have handed this label "dGoo".
+        assert_eq!(chrome.labels[0].text, "Good", "{what}: blob stayed aligned");
+        assert_eq!(chrome.labels[0].anchor_x, 5.0, "{what}");
+    }
+}
+
+/// A non-finite gap or font size is the same kind of corruption as a non-finite
+/// anchor: it would reach the draw as a NaN offset or a NaN glyph size.
+#[test]
+fn a_non_finite_gap_or_font_size_drops_the_label() {
+    for offset in [CHROME_LABEL_OFFSET_GAPPX, CHROME_LABEL_OFFSET_FONTSIZEPX] {
+        let mut buf = label_only_header(1);
+        let mut label = label_record_bytes((0.0, 0.0), (1.0, 0.0), (0.0, -1.0), 2);
+        label[offset..offset + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+        buf.extend_from_slice(&label);
+        buf.extend_from_slice(b"Hi");
+
+        let chrome = decode_chrome(&buf).expect("the buffer is still valid");
+        assert!(chrome.labels.is_empty(), "offset {offset} must gate the label");
+    }
+}
+
+/// An alignment or kind byte this build does not know is a label somebody still
+/// wants to read, so it lands on the defined default instead of failing the
+/// buffer or panicking.
+#[test]
+fn an_unknown_align_byte_falls_back_to_the_default() {
+    let mut buf = label_only_header(1);
+    let mut label = label_record_bytes((0.0, 0.0), (1.0, 0.0), (0.0, -1.0), 2);
+    label[CHROME_LABEL_OFFSET_ALIGN] = 0xEE;
+    buf.extend_from_slice(&label);
+    buf.extend_from_slice(b"Hi");
+
+    let chrome = decode_chrome(&buf).expect("the buffer is still valid");
+    assert_eq!(chrome.labels.len(), 1);
+    assert_eq!(chrome.labels[0].align, ChromeLabelAlign::Start);
+}
+
+/// Every alignment byte the schema defines round-trips to its own variant —
+/// the fallback above must not be swallowing a real value.
+#[test]
+fn every_defined_align_byte_decodes_to_its_own_variant() {
+    let aligns = [
+        (CHROME_LABEL_ALIGN_START, ChromeLabelAlign::Start),
+        (CHROME_LABEL_ALIGN_CENTER, ChromeLabelAlign::Center),
+        (CHROME_LABEL_ALIGN_END, ChromeLabelAlign::End),
+    ];
+
+    for (align_byte, align) in aligns {
+        let mut buf = label_only_header(1);
+        let mut label = label_record_bytes((0.0, 0.0), (1.0, 0.0), (0.0, -1.0), 2);
+        label[CHROME_LABEL_OFFSET_ALIGN] = align_byte;
+        buf.extend_from_slice(&label);
+        buf.extend_from_slice(b"Hi");
+
+        let chrome = decode_chrome(&buf).expect("the buffer is still valid");
+        assert_eq!(chrome.labels[0].align, align);
+    }
 }
 
 /// The wire-boundary guard: one non-finite coordinate discards the whole

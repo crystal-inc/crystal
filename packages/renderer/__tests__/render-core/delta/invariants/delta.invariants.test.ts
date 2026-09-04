@@ -9,10 +9,16 @@
  * This is the property-level companion to the committed cross-language
  * fixtures: the fixtures pin specific scenes, the property covers the space.
  *
- * We use vanilla `fc.assert(fc.property(...))` (not `@fast-check/vitest`
- * `it.prop`) deliberately — that package pins `vitest ^4` while this workspace
- * runs vitest 3.x, so importing it throws at module-eval time. This matches the
- * existing `node-sync.invariants.test.ts` in this package.
+ * We use vanilla `fc.assert(fc.property(...))` here rather than
+ * `@fast-check/vitest`'s `it.prop`, for the shrink and seed control the
+ * cross-language corpus needs.
+ *
+ * The reason once given for that choice — that `@fast-check/vitest` pins
+ * `vitest ^4` and throws at import here — is NOT true and never was: 0.3.x
+ * declares its peer as `^1 || ^2 || ^3 || ^4`, and several suites in this same
+ * package import `it.prop` and run. Corrected rather than deleted because a
+ * plausible-sounding reason left lying around is how a whole package ends up
+ * avoiding a tool that works.
  */
 
 import { describe, it, expect } from 'vitest';

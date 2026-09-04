@@ -1069,17 +1069,35 @@ function buildChromeState(): FlatChromeState {
       usesComponentAccent: false,
     },
     labels: [
+      // A plain container name on a SLANTED edge, so the cross-language fixture
+      // pins a placement no axis-aligned box could have produced.
       {
-        x: 1,
-        y: 2,
-        w: 3,
-        h: 4,
-        rotation: 0,
+        anchorX: 1,
+        anchorY: 2,
+        tangentX: 0.6,
+        tangentY: 0.8,
+        normalX: 0.8,
+        normalY: -0.6,
+        gapPx: 6,
         fontSize: 11,
         color: 0xffffffff,
-        selected: true,
-        hovered: false,
+        align: 'start',
         text: 'Frame 1',
+      },
+      // The selection size badge: the other presentation kind, centred, with its
+      // own gap.
+      {
+        anchorX: -3.5,
+        anchorY: 7.25,
+        tangentX: 1,
+        tangentY: 0,
+        normalX: 0,
+        normalY: 1,
+        gapPx: 8,
+        fontSize: 10,
+        color: 0x0d99ffff,
+        align: 'center',
+        text: '120 × 64',
       },
     ],
     cursors: [{ x: 30, y: 40, color: 0xff00ffff, name: 'Ann' }],
