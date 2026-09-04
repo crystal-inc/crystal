@@ -13,8 +13,8 @@
  * merges with a neighboring frame's region (`kinds: [frame]` → re-baseline) or
  * stands alone (`kinds: []` → must-fix) — a nondeterministic gate.
  *
- * The fix: hand the attributor one box per SURVIVING label (same shared layout,
- * same anchor math as the chrome collector), kind `text` with `reBaseline: true` — a
+ * The fix: hand the attributor one box per SURVIVING label — the screen AABB the
+ * shared layout already derived for it — kind `text` with `reBaseline: true`. A
  * label diff then classifies exactly like any other glyph-rasterizer
  * divergence: re-baseline class, surfaced for human sign-off, never a silent
  * pass and never a roaming must-fix.
@@ -26,6 +26,7 @@ import {
   layoutContainerLabels,
   type LabelMeasure,
 } from '../../rendering/helpers/containerLabelLayout';
+import { createCanvasLabelMeasurer } from './collectContainerLabelsChrome';
 import type { ProjectedNodeBox } from '../instrumentation/parityAttribution';
 
 /** Margin (device px) padded around each label box — covers AA fringe + the
@@ -52,15 +53,17 @@ export interface ProjectLabelBoxesInputs {
 export function projectLabelBoxes(inputs: ProjectLabelBoxesInputs): ProjectedNodeBox[] {
   const { graph, presence, viewport, dpr, deviceWidth, deviceHeight } = inputs;
 
-  const ctx = document.createElement('canvas').getContext('2d');
-  const measure = (text: string, fontSize: number): LabelMeasure => {
-    if (!ctx) return { width: text.length * fontSize * 0.6, height: fontSize * 1.2 };
-    ctx.font = `${fontSize}px Inter, sans-serif`;
-    const m = ctx.measureText(text);
-    const ascent = m.actualBoundingBoxAscent || fontSize * 0.8;
-    const descent = m.actualBoundingBoxDescent || fontSize * 0.2;
-    return { width: m.width, height: ascent + descent };
-  };
+  // The chrome collector's own measurer, so the font string and the
+  // ascent/descent height are stated once and attribution measures what the
+  // drawn labels were measured with. Where there is no 2-D canvas to measure
+  // against, a rough box is enough: every box here is padded anyway, and this
+  // is a broad phase.
+  const measure: (text: string, fontSize: number) => LabelMeasure =
+    createCanvasLabelMeasurer() ??
+    ((text, fontSize) => ({
+      width: text.length * fontSize * 0.6,
+      height: fontSize * 1.2,
+    }));
 
   const labels = layoutContainerLabels({
     graph,
@@ -79,11 +82,15 @@ export function projectLabelBoxes(inputs: ProjectLabelBoxesInputs): ProjectedNod
 
   const out: ProjectedNodeBox[] = [];
   for (const label of labels) {
-    // The anchor is the text's BOTTOM-left (both renderers' convention).
-    const x = label.anchorX * dpr - LABEL_BOX_PAD_PX;
-    const y = (label.anchorY - label.screenHeight) * dpr - LABEL_BOX_PAD_PX;
-    const width = label.screenWidth * dpr + 2 * LABEL_BOX_PAD_PX;
-    const height = label.screenHeight * dpr + 2 * LABEL_BOX_PAD_PX;
+    // The label's own screen AABB — already the bounds of the oriented quad the
+    // name is painted into, so a turned frame's label is attributed where its
+    // pixels actually are. Attribution is a broad phase, so the AABB (not the
+    // quad) is the right shape here.
+    const { aabb } = label.bounds;
+    const x = aabb.x * dpr - LABEL_BOX_PAD_PX;
+    const y = aabb.y * dpr - LABEL_BOX_PAD_PX;
+    const width = aabb.width * dpr + 2 * LABEL_BOX_PAD_PX;
+    const height = aabb.height * dpr + 2 * LABEL_BOX_PAD_PX;
     if (x + width < 0 || y + height < 0 || x > deviceWidth || y > deviceHeight) continue;
     out.push({ id: `label:${label.nodeId}`, kind: 'text', x, y, width, height, reBaseline: true });
   }

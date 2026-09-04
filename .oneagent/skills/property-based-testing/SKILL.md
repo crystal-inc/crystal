@@ -7,7 +7,7 @@ description: Provides guidance for property-based testing in this TypeScript mon
 
 Use this skill proactively during development when you encounter patterns where PBT provides stronger coverage than example-based tests.
 
-**This monorepo's stack: `fast-check` + `vitest` + raw `fc.assert(fc.property(...))`.** See [references/libraries.md]({baseDir}/references/libraries.md) for why we don't use `@fast-check/vitest`.
+**This monorepo's stack: `fast-check` + `vitest`.** New invariant suites use `it.prop` from `@fast-check/vitest` — that is what `.oneagent/rules/testing-conventions.md` asks for, and what the suites under `packages/renderer/__tests__/**/invariants/` do. Reach for raw `fc.assert(fc.property(...))` when you need explicit shrink configuration, seed handling, or a stateful `fc.commands` run. See [references/libraries.md]({baseDir}/references/libraries.md) for both shapes and the version constraint.
 
 ## When to Invoke (Automatic Detection)
 

@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 7;
+export const DELTA_V2_VERSION = 9;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -297,6 +297,13 @@ export const SNAP_AXES = {
   y: 1,
 } as const;
 
+// Where a chrome label sits along its edge, and which presentation it takes.
+export const CHROME_LABEL_ALIGNS = {
+  start: 0,
+  center: 1,
+  end: 2,
+} as const;
+
 // CHROME channel fixed-record sizes + field offsets. The channel is a header,
 // then selectionCount selection records, snapLineCount snap-line records, an
 // optional marquee rect (flags.hasMarquee), hoverVertexCount hover-CONTOUR
@@ -312,7 +319,7 @@ export const CHROME_SELECTION_RECORD_SIZE = 28;
 export const CHROME_SNAP_LINE_RECORD_SIZE = 8;
 export const CHROME_MARQUEE_RECT_SIZE = 16;
 export const CHROME_HOVER_VERTEX_RECORD_SIZE = 28;
-export const CHROME_LABEL_RECORD_SIZE = 32;
+export const CHROME_LABEL_RECORD_SIZE = 44;
 export const CHROME_CURSOR_RECORD_SIZE = 16;
 export const CHROME_CORNER_HANDLE_RECORD_SIZE = 40;
 export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
@@ -379,16 +386,21 @@ export const CHROME_HOVER_VERTEX_OFFSETS = {
 } as const;
 
 export const CHROME_LABEL_OFFSETS = {
-  x: 0,
-  y: 4,
-  w: 8,
-  h: 12,
-  rotation: 16,
-  fontSizePx: 20,
-  color: 24,
-  flags: 28,
-  _pad: 29,
-  textByteLen: 30,
+  anchorX: 0,
+  anchorY: 4,
+  tangentX: 8,
+  tangentY: 12,
+  normalX: 16,
+  normalY: 20,
+  gapPx: 24,
+  fontSizePx: 28,
+  color: 32,
+  _pad0: 36,
+  align: 37,
+  _pad1: 38,
+  _pad: 39,
+  textByteLen: 40,
+  _pad2: 42,
 } as const;
 
 export const CHROME_CURSOR_OFFSETS = {
@@ -477,11 +489,7 @@ export const CHROME_SELECTION_FLAGS = {
   SHOW_HANDLES: 0x04,
   IS_DROP_TARGET: 0x08,
 } as const;
-export const CHROME_LABEL_FLAGS = {
-  SELECTED: 0x01,
-  HOVERED: 0x02,
-  SIZE_BADGE: 0x04,
-} as const;
+
 export const CHROME_HOVER_VERTEX_FLAGS = {
   HAS_IN: 0x01,
   HAS_OUT: 0x02,

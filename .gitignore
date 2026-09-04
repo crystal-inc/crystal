@@ -30,6 +30,8 @@ coverage
 out/
 build
 dist
+.vinext/
+.wrangler/
 
 
 # Debug
