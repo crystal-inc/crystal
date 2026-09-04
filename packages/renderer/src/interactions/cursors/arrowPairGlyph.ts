@@ -1,117 +1,77 @@
 /**
- * THE RESIZE CURSOR ITSELF — two triangles, drawn at whatever angle they are asked for.
+ * The resize cursor: two solid triangles facing away from each other across a
+ * gap, drawn at any angle. The platform's four keywords cover 0/45/90/135° only,
+ * so a turned selection cannot be served by one — see the renderer README.
  *
- * The platform offers four resize cursors: `ns`, `nesw`, `ew`, `nwse`, at 0°, 45°,
- * 90° and 135°. A selection can sit at any angle, so a cursor chosen from that
- * vocabulary is wrong by up to 22.5° and, worse, contradicts the handles drawn
- * underneath it. This module draws the arrow instead, so the angle is exact.
+ * The proportions are MEASURED off the system artwork, not eyeballed:
+ * `resizeeastwest` in HIServices is a vector PDF with a 24 × 18 pt MediaBox, and
+ * its centre scanline puts the ink at x 3.15..8.92 and 15.07..20.77 about a
+ * hotspot at 12, y 6.07..11.85 about one at 9.
  *
- * WHAT IT DRAWS is the macOS resize pair, and the proportions are MEASURED rather
- * than eyeballed. `resizeeastwest` in HIServices.framework is a vector PDF with a
- * 24 × 18 pt MediaBox; rendered and sampled along its centre scanline, the ink runs
- * x 3.15..8.92 and 15.07..20.77 about a hotspot at x 12, and y 6.07..11.85 about a
- * hotspot at y 9. That is the whole shape: two solid triangles facing away from
- * each other across a gap, with no shaft and no bar between them.
- *
- * The bar belongs to a different cursor. `col-resize` maps to `resizeleftright`,
- * which adds one — it means "column divider", and a handle on a turned box divides
- * nothing, so it is deliberately absent here.
- *
- * NO HALO AND NO SHADOW, both deliberate. Apple draws a ~1.12 pt white outline and
- * asks the window server for a shadow (blur 2, 1 pt down, black at 45%). We draw
- * neither: the shadow cannot be had at all — the window server draws it for system
- * cursors and not for a CSS one, so ours would be baked into the image where it
- * cannot respond to anything — and the halo was dropped for simplicity. The cost
- * is bounded and worth knowing: this cursor only appears over a resize handle, and
- * those are white 8 px squares, so the middle of the glyph always has white under
- * it. The tips reach 8.8 px from the hotspot and hang off the handle onto whatever
- * is behind, which is where it can be lost against dark artwork. Reinstating the
- * outline is one constant (see `HALO_PT`, currently 0).
- *
- * NOT GUARDED BY THE CANONICAL-TRANSFORM RULE, and the guard's own comment says
- * why: files that measure "angles of an input, not of a node's basis" are absent
- * on purpose. This rotates a drawing, in its own 24-unit box, and touches no node
- * transform — the same category as a gradient axis or a star's vertices.
+ * NOT GUARDED by the canonical-transform rule: that guard exempts files
+ * measuring "angles of an input, not of a node's basis", and this rotates a
+ * drawing in its own box, touching no node transform.
  */
 
 /**
- * The cursor's declared size in CSS pixels, and the hotspot at its centre.
- *
- * 24 matches the width of the system artwork, so the arrow lands the same size as
- * every other cursor on the machine. The box is SQUARE where Apple's is 24 × 18,
- * because theirs never turns and ours does: the glyph reaches 8.8 from the centre
- * in every direction once it can be rotated, which needs 17.6 of height as readily
- * as of width.
+ * Cursor size in CSS px, hotspot at its centre. 24 matches the system artwork's
+ * width; square rather than Apple's 24 × 18 because ours turns, and the glyph
+ * reaches 8.8 from the centre in every direction once it can.
  */
 export const RESIZE_CURSOR_BOX_PX = 24;
 
 /**
- * How finely the angle is rounded before drawing, in degrees.
- *
- * The drawing itself would take any angle — it is a number in a path — so this
- * buys nothing visually. It buys the CACHE: a data URI is reparsed by the browser
- * every time `style.cursor` receives a new string, and a pointer moving along a
- * handle would otherwise mint one per event. 5° leaves 36 strings covering the
- * half-turn and a residual error of 2.5°, against 22.5° for the platform's four.
+ * Angle quantisation. Visually free — the drawing takes any angle — but it caps
+ * the cache at 36 strings, and without one a pointer moving along a handle mints
+ * a fresh data URI per event. Residual error 2.5°, against 22.5° for a keyword.
  */
 export const RESIZE_CURSOR_STEP_DEG = 5;
 
-/** Measured: half the gap, i.e. how far each triangle's base sits from the hotspot. */
+/** Measured: base to hotspot (half the gap), tip to hotspot, half base height. */
 const BASE_PT = 3.08;
-/** Measured: how far each tip reaches from the hotspot. */
 const TIP_PT = 8.8;
-/** Measured: half a triangle's base height. */
 const HALF_H_PT = 2.89;
 
 /**
- * Ink stroke width. Half of it is the corner radius, so the triangle is authored
- * half a unit small and stroked back out to the measured size — one step that
- * rounds the corners and restores the dimensions together.
+ * Ink stroke width; half of it is the corner radius. The triangle is authored
+ * half a unit small and stroked back out, which rounds the corners and restores
+ * the measured size in one step.
  */
 const ROUND_PT = 1.0;
 
 /**
- * White outline, per side. Apple measures 1.12 pt along a base and 1.88 past a
- * tip; we draw none. Set this above zero to bring it back — nothing else needs
- * to change, and the box already has room for it.
+ * White outline per side — Apple's is 1.12 pt along a base, 1.88 past a tip. We
+ * draw none, deliberately: this cursor only appears over a resize handle, and
+ * those are white 8 px squares, so only the tips hang off onto artwork. Raise
+ * this above zero to bring it back; nothing else needs to change.
+ *
+ * Apple's drop shadow is absent for a harder reason — the window server draws it
+ * for system cursors and never for a CSS one, so ours would be baked into the
+ * image where it responds to nothing.
  */
 const HALO_PT = 0;
 
 const INK = '#131417';
 const C = RESIZE_CURSOR_BOX_PX / 2;
 const INSET = ROUND_PT / 2;
-
 const STEPS = 180 / RESIZE_CURSOR_STEP_DEG;
 
-/** The four platform keywords by 45° octant, as the fallback behind the drawing. */
+/** The four platform keywords by 45° octant — the fallback behind the drawing. */
 const KEYWORD_BY_OCTANT = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'] as const;
 
-/** An angle folded onto the half turn the double-ended pair is symmetric under. */
+/** Folded onto the half turn the double-ended pair is symmetric under. */
 function foldDegrees(angleRad: number): number {
   if (!Number.isFinite(angleRad)) return 0;
   const deg = (angleRad * 180) / Math.PI;
   return ((deg % 180) + 180) % 180;
 }
 
-/**
- * The platform cursor whose axis lies nearest `angleRad`.
- *
- * Exported because it is also the fallback written after the data URI: if the
- * image cannot be fetched or drawn, the pointer still gets a resize cursor
- * pointing roughly the right way rather than an arrow.
- */
+/** The platform cursor whose axis lies nearest `angleRad`. */
 export function resizeCursorKeyword(angleRad: number): string {
   return KEYWORD_BY_OCTANT[Math.round(foldDegrees(angleRad) / 45) % 4]!;
 }
 
-/**
- * The two triangles, as SVG path data, already turned by `angleRad`.
- *
- * The rotation is baked into the coordinates rather than carried as a `transform`
- * so the emitted document is self-contained — nothing downstream has to compose a
- * matrix to know where the ink lands, which is also what lets a test read the
- * extents straight out of the string.
- */
+/** The two triangles as path data, rotation baked into the coordinates. */
 function armPaths(angleRad: number): readonly [string, string] {
   const cos = Math.cos(angleRad);
   const sin = Math.sin(angleRad);
@@ -144,21 +104,15 @@ function glyphSvg(angleRad: number): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${box}" height="${box}" viewBox="0 0 ${box} ${box}">${halo}${paint(INK, ROUND_PT)}</svg>`;
 }
 
-/** One slot per quantised angle, filled the first time that angle is asked for. */
 const cache: (string | undefined)[] = new Array<string | undefined>(STEPS);
 
 /**
- * The complete CSS `cursor` value for a resize axis lying at `angleRad`.
+ * The complete CSS `cursor` value for a resize axis at `angleRad`.
  *
- * Quantised and cached: asking twice for the same angle returns the very same
- * string. That alone saves only the drawing — assigning `style.cursor` reparses
- * whatever it is given, identical string or not — so the saving is only real
- * because `CursorManager` skips an assignment whose value has not changed. The
- * two halves are what make a pointer moving along a handle cost nothing.
- *
- * A non-finite angle is drawn as 0 rather than allowed to reach the path data,
- * where it would produce `NaN` coordinates and a cursor that silently fails to
- * render.
+ * Cached per quantised angle. That alone saves only the drawing — `style.cursor`
+ * reparses whatever it is assigned — so the saving depends on `CursorManager`
+ * skipping a write whose value has not changed. A non-finite angle draws as 0
+ * rather than reaching the path data as `NaN`.
  */
 export function resizeCursorValue(angleRad: number): string {
   const step = Math.round(foldDegrees(angleRad) / RESIZE_CURSOR_STEP_DEG) % STEPS;
