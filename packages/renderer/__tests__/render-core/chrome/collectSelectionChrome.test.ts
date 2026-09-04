@@ -4,6 +4,7 @@ import {
   ALL_HANDLES_MASK,
   HANDLE_BIT,
 } from '../../../src/rendering/helpers/selectionGeometry';
+import { COMPONENT_SELECTION_COLOR } from '../../../src/config';
 import {
   getNodeWorldCorners,
   getRotatedCornersWorld,
@@ -14,6 +15,8 @@ import type { SceneGraphLike } from '@repo/engine/scene';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 import type { FlatChromeBox } from '../../../src/render-core/chrome/encodeChrome';
+import { resolveBoxLabelPlacement } from '../../../src/rendering/helpers/boxLabelPlacement';
+import { CONTAINER_NAME_PLACEMENT } from '../../../src/rendering/helpers/containerLabelLayout';
 
 function makeNode(
   id: string,
@@ -137,11 +140,118 @@ describe('collectSelectionChrome', () => {
     expect(sel.showHandles).toBe(true);
     expect(sel.isPrimary).toBe(true);
     expect(sel.handleMask).toBe(ALL_HANDLES_MASK);
-    // One box, one size badge, text "100 × 50".
+    // One box, one size badge, text "100 × 50" — centred under the box.
     expect(result.sizeBadges).toHaveLength(1);
-    expect(result.sizeBadges[0]!.text).toBe('100 × 50');
-    expect(result.sizeBadges[0]!.sizeBadge).toBe(true);
-    expect(result.sizeBadges[0]!.color).toBe(0x3b82f6ff);
+    const badge = result.sizeBadges[0]!;
+    expect(badge.text).toBe('100 × 50');
+    expect(badge.color).toBe(0x3b82f6ff);
+    expect(badge.align).toBe('center');
+    // The two metrics the spec FIXES, written as the numbers it fixes them to.
+    // Reading them back off `SIZE_BADGE_GAP_PX` / `SIZE_BADGE_FONT_PX` would
+    // assert a constant against itself and follow any future edit to it; these
+    // are 8 CSS px of clearance and a 10 CSS px badge, and a change to either
+    // should have to come here.
+    expect(badge.gapPx).toBe(8);
+    expect(badge.fontSize).toBe(10);
+    expect(badge.anchorX).toBeCloseTo(60, 9); // bottom-edge midpoint
+    expect(badge.anchorY).toBeCloseTo(70, 9);
+    expect(badge.normalX).toBeCloseTo(0, 9);
+    expect(badge.normalY).toBeCloseTo(1, 9); // pointing down, away from the box
+    expect(badge.tangentX).toBeCloseTo(1, 9); // reading left to right
+    expect(badge.tangentY).toBeCloseTo(0, 9);
+  });
+
+  it('puts a named container’s badge on the edge opposite its name, at every rotation', () => {
+    for (const rotation of [0, 45, -45, 90, -90, 135, -135, 180]) {
+      const graph = makeGraph({
+        a: makeNode(
+          'a',
+          { x: 0, y: 0, width: 200, height: 80, rotation },
+          'frame',
+        ),
+      });
+      const box = {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 80,
+        rotation,
+        skew: 0,
+      };
+      const name = resolveBoxLabelPlacement(box, CONTAINER_NAME_PLACEMENT)!;
+      const result = collectSelectionChrome({
+        selectedIds: new Set(['a']),
+        dropTargetFrameId: null,
+        graph,
+        presence: noPresence,
+        worldTransformCache: new WorldTransformCache(),
+        selectionColor: SELECTION_COLOR,
+      });
+
+      const badge = result.sizeBadges[0]!;
+      // The badge faces the opposite way from the name and reads the same way up.
+      expect(
+        badge.normalX * name.normal.x + badge.normalY * name.normal.y,
+      ).toBeCloseTo(-1, 6);
+      expect(
+        badge.tangentX * name.tangent.x + badge.tangentY * name.tangent.y,
+      ).toBeCloseTo(1, 6);
+      // Pure rotation never changes the reported size.
+      expect(badge.text).toBe('200 × 80');
+    }
+  });
+
+  it('puts an unnamed box’s badge on its visual bottom', () => {
+    // A rect gets no persistent name, so its badge resolves visual bottom on its
+    // own rather than pairing with an edge nothing is drawn on.
+    const BOX = { x: 0, y: 0, width: 200, height: 80, rotation: 90, skew: 0 };
+    const graph = makeGraph({
+      a: makeNode('a', {
+        x: BOX.x,
+        y: BOX.y,
+        width: BOX.width,
+        height: BOX.height,
+        rotation: BOX.rotation,
+      }),
+    });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['a']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+
+    // Derived WITHOUT the placement model: the visual bottom is the edge whose
+    // two corners `getRotatedCornersWorld` puts lowest on screen, and a centred
+    // badge anchors on that edge's midpoint. Asking `resolveBoxLabelPlacement`
+    // where the bottom is would be using the thing under test as its own
+    // oracle — it would agree with itself however wrong it became.
+    const corners = getRotatedCornersWorld(
+      BOX.x,
+      BOX.y,
+      BOX.width,
+      BOX.height,
+      BOX.rotation,
+      BOX.skew,
+    );
+    const [low, nextLow] = corners
+      .map((point, index) => ({ point, index }))
+      .sort((a, b) => b.point.y - a.point.y);
+    // The two lowest corners have to be the two ends of ONE edge for their
+    // midpoint to be that edge's midpoint — adjacent in the corner ring, i.e.
+    // an odd index apart. A quarter-turned box has no tie here.
+    expect(Math.abs(low!.index - nextLow!.index) % 2).toBe(1);
+    const midpoint = {
+      x: (low!.point.x + nextLow!.point.x) / 2,
+      y: (low!.point.y + nextLow!.point.y) / 2,
+    };
+
+    const badge = result.sizeBadges[0]!;
+    expect(badge.normalY).toBeGreaterThan(0);
+    expect(badge.anchorX).toBeCloseTo(midpoint.x, 6);
+    expect(badge.anchorY).toBeCloseTo(midpoint.y, 6);
   });
 
   it('converts the selected node rotation from engine degrees to wire radians', () => {
@@ -275,6 +385,29 @@ describe('collectSelectionChrome', () => {
       selectionColor: SELECTION_COLOR,
     });
     expect(result.selection[0]!.usesComponentAccent).toBe(true);
+  });
+
+  it('colours the size badge with the component accent too, not just the outline', () => {
+    // The badge carries its own resolved colour on the wire — the outline's
+    // `usesComponentAccent` flag does not reach it — so the two would drift
+    // silently if only one of them followed the rule.
+    const instance = makeNode('instance');
+    (instance.components as unknown as Record<string, unknown>).instance = {
+      componentSetId: 'componentVariant',
+    };
+    const graph = makeGraph({ instance });
+    const result = collectSelectionChrome({
+      selectedIds: new Set(['instance']),
+      dropTargetFrameId: null,
+      graph,
+      presence: noPresence,
+      worldTransformCache: new WorldTransformCache(),
+      selectionColor: SELECTION_COLOR,
+    });
+    const badge = result.sizeBadges[0]!;
+    // Purple, opaque, and NOT the ordinary selection accent.
+    expect(badge.color).toBe(COMPONENT_SELECTION_COLOR);
+    expect(badge.color).not.toBe(SELECTION_COLOR);
   });
 
   it('uses the component accent for a deeply nested child of a component', () => {

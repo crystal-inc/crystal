@@ -11,7 +11,6 @@ export function validateLocation(
   location: WorkspaceLocation,
 ): void {
   requireTeam(roots.teams, location.teamId);
-  if (location.kind === 'draft') return;
   const projectMap = roots.projects.get(location.projectId);
   const project = projectMap
     ? decodeProject(readRecord(projectMap))

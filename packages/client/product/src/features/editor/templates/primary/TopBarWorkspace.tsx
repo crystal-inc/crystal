@@ -1,109 +1,299 @@
-import { Folder } from '@repo/ui-kit/icons';
+import { Fragment, useState } from 'react';
+import { Check, ChevronDown, ChevronLeft, Pencil } from '@repo/ui-kit/icons';
+import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
+import { Popover } from '@repo/ui-kit/containers/Popover';
 import { cn } from '@repo/ui-kit/utils/cn';
+import type { ProjectId, TeamId } from '@repo/workspace';
+import { useNavigation } from '@/navigation/RouterProvider';
+import {
+  useProjects,
+  useWorkspaceCollection,
+} from '@/features/workspace-catalog';
 import {
   useWorkspaceName,
   useWorkspaceNameAvailability,
-  type WorkspaceNameAvailability,
 } from '@/features/editor/core/hooks';
-import { useNavigation } from '@/navigation/RouterProvider';
+import { useOptionalWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { WorkspaceNameField } from './shell/WorkspaceNameField';
-import { AppShell, TRAFFIC_LIGHT_RESERVE } from '@/shared/app-shell';
+import { TOP_BAR_ICON_BUTTON_CLASS_NAME } from './topBarStyles';
 
-/** Shared box of the name slot, so the editable and the read-only presentation
- *  occupy identical space and the top bar cannot shift as one replaces the
- *  other. */
-const NAME_SLOT =
-  'block min-w-0 flex-1 truncate text-label font-medium leading-[1.25]';
+/** Align the dashboard chevron to the compact leading position beside the
+ *  traffic lights. */
+const HOME_LEADING_OFFSET = 89;
 
-/** Left cluster of the canvas titlebar: the workspace name (inline-renameable).
- *  With no work-space open it reserves the native window controls. When a
- *  work-space is open, its own titlebar owns that reserve and this cluster
- *  begins with the canvas track. */
+/**
+ * The name shares the page tabs' quiet metrics but one step up in weight —
+ * it names the document, they name its parts. `translate-y-px` is an optical
+ * correction, not layout: the active tab hangs one pixel into the canvas and
+ * the traffic lights centre on the bar's true middle, so text centred by flex
+ * alone reads a pixel high next to both.
+ */
+const NAME_TRIGGER_CLASS_NAME =
+  'flex h-[30px] max-w-[320px] translate-y-px items-center gap-1 rounded-[9px] px-1.5 text-label font-medium text-foreground transition-colors hover:bg-app-control-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+
+const NAME_INPUT_CLASS_NAME =
+  'h-[30px] w-[240px] translate-y-px rounded-[9px] bg-app-control-hover px-1.5 text-label font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30';
+
+/** The zoom menu's row metrics, on the same inverted card. */
+const MENU_ROW_CLASS_NAME =
+  'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-section-label font-medium text-app-inverted-foreground transition-colors hover:bg-app-inverted-foreground/10 focus-visible:ring-2 focus-visible:ring-app-inverted-foreground/30';
+
+/** A project's name heading its group of workspaces — a label, not a row. */
+const MENU_GROUP_LABEL_CLASS_NAME =
+  'select-none px-2.5 pb-1 pt-2 text-caption font-semibold uppercase tracking-wide text-app-inverted-foreground/50';
+
+/**
+ * The crumb is context in a tight bar, so a name ending in the word "project"
+ * drops it — "Default's project" reads as "Default's / Netflix", the crumb's
+ * own position already saying it is a project. Only the SHORT display does
+ * this: the menu's group headings and the accessible label keep the full name,
+ * and a name that IS just "Project" keeps it too rather than vanishing.
+ */
+function projectCrumbLabel(name: string): string {
+  const shortened = name.replace(/\s+projects?$/i, '');
+  return shortened.length > 0 ? shortened : name;
+}
+
+/**
+ * The bar's leading cluster: the way back to the dashboard — a chevron, the
+ * "one level up" glyph, rather than an iconographic destination — then the
+ * open workspace's location and name.
+ */
 export function TopBarWorkspace({
   panelCloseVisible,
 }: {
   panelCloseVisible: boolean;
 }) {
-  const { route, back } = useNavigation();
-  const workspaceId = route.screen === 'editor' ? route.workspaceId : null;
-  // The name lives in the workspace catalog, which the editor does NOT wait
-  // for — the document opens from its own database. Splitting the two
-  // presentations here is also what keeps `useWorkspaceName` mounted only where
-  // its catalog exists.
-  const availability = useWorkspaceNameAvailability();
+  const { navigate } = useNavigation();
 
   return (
     <div
-      className='pointer-events-auto flex min-w-0 max-w-52 items-center gap-1.5'
+      className='pointer-events-auto flex h-full min-w-0 items-center gap-1'
       style={{
-        marginLeft: panelCloseVisible ? 0 : TRAFFIC_LIGHT_RESERVE,
+        marginLeft: panelCloseVisible ? 0 : HOME_LEADING_OFFSET,
       }}
     >
-      <AppShell.BackButton onClick={back} />
-      <Folder
-        aria-hidden='true'
-        className='shrink-0 text-foreground-secondary'
-        size={16}
-        strokeWidth={1.5}
-      />
-      {availability === 'ready' ? (
-        <EditableWorkspaceName
-          key={`topbar-workspace-${workspaceId ?? 'none'}`}
-          workspaceId={workspaceId}
-        />
-      ) : (
-        <UnnamedWorkspace availability={availability} />
-      )}
+      <button
+        type='button'
+        aria-label='Go to dashboard'
+        title='Go to dashboard'
+        className={TOP_BAR_ICON_BUTTON_CLASS_NAME}
+        onClick={() => navigate({ screen: 'dashboard' })}
+      >
+        <ChevronLeft aria-hidden='true' size={16} strokeWidth={1.75} />
+      </button>
+      <WorkspaceName />
     </div>
   );
 }
 
-function EditableWorkspaceName({
-  workspaceId,
-}: {
-  workspaceId: string | null;
-}) {
-  const { name, rename } = useWorkspaceName(workspaceId);
+/**
+ * The catalog names the workspace, lists its siblings and performs the rename,
+ * and the editor deliberately opens without one (private browsing, storage
+ * exhausted). Until it is ready there is nothing true to write here — a wrong
+ * name flashing right before the real one is worse than a beat of quiet bar —
+ * and if it never becomes ready there is nothing to offer, so both states
+ * render nothing rather than a dead control.
+ */
+function WorkspaceName() {
+  const availability = useWorkspaceNameAvailability();
+  const doc = useOptionalWorkspaceDoc();
+  // No open document — a bar rendered outside the booted editor tree — means
+  // there is no workspace to name; degrade to quiet bar, don't throw.
+  if (availability !== 'ready' || !doc) return null;
+  return <WorkspaceCrumbs docId={doc.id} />;
+}
+
+function WorkspaceCrumbs({ docId }: { docId: string }) {
+  const { navigate } = useNavigation();
+  const { name, rename, project } = useWorkspaceName(docId);
+  const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
   return (
-    <WorkspaceNameField
-      name={name}
-      onRename={rename}
-      displayClassName={cn(
-        NAME_SLOT,
-        'text-foreground-secondary hover:text-foreground',
+    <div className='flex min-w-0 items-center'>
+      {renaming ? (
+        <WorkspaceNameField
+          name={name}
+          onRename={rename}
+          initiallyEditing
+          onEditingComplete={() => setRenaming(false)}
+          inputClassName={NAME_INPUT_CLASS_NAME}
+        />
+      ) : (
+        // ONE select: the whole crumb — project, slash, name — is a single
+        // trigger. The project reads muted and the name carries the weight,
+        // so the label still says "context / subject" while there is only one
+        // thing to click; changing PROJECT and changing WORKSPACE are both
+        // the menu's job, through its groups.
+        <button
+          ref={setTrigger}
+          type='button'
+          aria-haspopup='menu'
+          aria-expanded={open}
+          // Explicit, because the visible spans concatenate into
+          // "DraftsLanding redesign" for assistive tech — the label restores
+          // the separator the aria-hidden slash only draws.
+          aria-label={project ? `${project.name} / ${name}` : name}
+          title='Switch workspace'
+          className={NAME_TRIGGER_CLASS_NAME}
+          onClick={() => setOpen((wasOpen) => !wasOpen)}
+        >
+          {project ? (
+            <>
+              <span className='shrink-0 font-[420] text-foreground-subtle'>
+                {projectCrumbLabel(project.name)}
+              </span>
+              <span
+                aria-hidden='true'
+                className='shrink-0 font-[420] text-foreground-subtle'
+              >
+                /
+              </span>
+            </>
+          ) : null}
+          <span className='truncate'>{name}</span>
+          <ChevronDown
+            aria-hidden='true'
+            size={10}
+            strokeWidth={1.75}
+            className={cn(
+              'shrink-0 text-foreground-subtle transition-transform',
+              open && 'rotate-180',
+            )}
+          />
+        </button>
       )}
-      inputClassName='h-7 min-w-[120px] max-w-40 appearance-none rounded-[9px] border-0 bg-[var(--app-toolbar-active-bg)] px-2.5 text-label font-medium leading-[1.25] text-foreground outline-none [box-shadow:var(--app-surface-shadow)] [field-sizing:content]'
-    />
+
+      {open && trigger ? (
+        <Popover
+          anchor={trigger}
+          onClose={() => setOpen(false)}
+          placement='bottom-start'
+          gap={6}
+          surface='bare'
+        >
+          <FloatingContainer
+            role='menu'
+            aria-label='Switch workspace'
+            tone='inverted'
+            className='w-[240px] p-1.5'
+          >
+            <div className='flex max-h-[360px] flex-col overflow-y-auto'>
+              {project ? (
+                <TeamWorkspaceGroups
+                  teamId={project.teamId}
+                  currentId={docId}
+                  onPick={(workspaceId) => {
+                    setOpen(false);
+                    if (workspaceId !== docId) {
+                      navigate({ screen: 'editor', workspaceId });
+                    }
+                  }}
+                />
+              ) : null}
+            </div>
+            <div
+              aria-hidden='true'
+              className='mx-2 my-1 h-px bg-app-inverted-foreground/10'
+            />
+            <button
+              type='button'
+              role='menuitem'
+              className={MENU_ROW_CLASS_NAME}
+              onClick={() => {
+                setOpen(false);
+                setRenaming(true);
+              }}
+            >
+              <Pencil aria-hidden='true' size={14} strokeWidth={1.75} />
+              Rename workspace
+            </button>
+          </FloatingContainer>
+        </Popover>
+      ) : null}
+    </div>
   );
 }
 
 /**
- * The name slot without a catalog behind it.
- *
- * Deliberately inert and deliberately labelled: the document is open and fine,
- * it is the catalog that is missing, so the slot says which of the two states
- * it is in rather than showing a plausible name nobody can change. One live
- * region covers both, so resolving into the failure announces itself.
+ * Every project of the team, each heading its own workspaces — the select's
+ * groups. One flat menu would answer "which sibling?"; the groups answer
+ * "which project, which workspace?" without a second control, which is what
+ * lets the trigger's crumb collapse to one click.
  */
-function UnnamedWorkspace({
-  availability,
+function TeamWorkspaceGroups({
+  teamId,
+  currentId,
+  onPick,
 }: {
-  availability: Exclude<WorkspaceNameAvailability, 'ready'>;
+  teamId: TeamId;
+  currentId: string;
+  onPick: (workspaceId: string) => void;
 }) {
-  const unavailable = availability === 'unavailable';
+  const projects = useProjects(teamId);
+  const visible =
+    projects.data?.filter(
+      (project) => project.teamId === teamId && project.trashedAt === null,
+    ) ?? [];
 
   return (
-    <span
-      role='status'
-      className={cn(NAME_SLOT, 'text-foreground-muted')}
-      title={
-        unavailable
-          ? 'The workspace catalog could not be opened, so this workspace cannot be named or renamed here.'
-          : undefined
-      }
-    >
-      {unavailable ? 'Name unavailable' : 'Loading…'}
-    </span>
+    <>
+      {visible.map((project) => (
+        <Fragment key={project.id}>
+          <div className={MENU_GROUP_LABEL_CLASS_NAME}>{project.name}</div>
+          <ProjectWorkspaceOptions
+            teamId={teamId}
+            projectId={project.id}
+            currentId={currentId}
+            onPick={onPick}
+          />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+function ProjectWorkspaceOptions({
+  teamId,
+  projectId,
+  currentId,
+  onPick,
+}: {
+  teamId: TeamId;
+  projectId: ProjectId;
+  currentId: string;
+  onPick: (workspaceId: string) => void;
+}) {
+  const workspaces = useWorkspaceCollection({
+    kind: 'project',
+    teamId,
+    projectId,
+  });
+  const visible =
+    workspaces.data?.filter((workspace) => workspace.trashedAt === null) ?? [];
+
+  return (
+    <>
+      {visible.map((workspace) => {
+        const current = workspace.id === currentId;
+        return (
+          <button
+            key={workspace.id}
+            type='button'
+            role='menuitemradio'
+            aria-checked={current}
+            className={MENU_ROW_CLASS_NAME}
+            onClick={() => onPick(workspace.id)}
+          >
+            <span className='min-w-0 flex-1 truncate'>{workspace.name}</span>
+            {current && (
+              <Check aria-hidden='true' size={12} strokeWidth={2} />
+            )}
+          </button>
+        );
+      })}
+    </>
   );
 }

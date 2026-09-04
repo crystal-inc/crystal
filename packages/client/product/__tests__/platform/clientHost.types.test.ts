@@ -10,6 +10,7 @@ import type {
 } from '@repo/renderer';
 import type {
   ClientHost,
+  LocalFileDragEvent,
   WebRenderCoreLoadCallbacksV1,
   WebRenderCoreHostV1,
 } from '@repo/product/platform';
@@ -38,7 +39,33 @@ const requiredCapabilities = {
 };
 
 describe('ClientHost render capability contracts', () => {
-  it('requires detached rendering and a concrete web loader', () => {
+  it('exposes local file drag events in viewport coordinates', () => {
+    type ExpectedLocalFileDragEvent =
+      | {
+          readonly type: 'enter' | 'over';
+          readonly position: Readonly<{ x: number; y: number }>;
+        }
+      | {
+          readonly type: 'drop';
+          readonly position: Readonly<{ x: number; y: number }>;
+          readonly files: readonly {
+            readonly path: string;
+            readonly name: string;
+            readonly previewUrl?: string;
+          }[];
+        }
+      | { readonly type: 'leave' };
+
+    expectTypeOf<LocalFileDragEvent>().toEqualTypeOf<ExpectedLocalFileDragEvent>();
+    expectTypeOf<ClientHost['files']['subscribeLocalFileDrag']>().toEqualTypeOf<
+      | ((
+          listener: (event: LocalFileDragEvent) => void,
+        ) => Promise<() => void>)
+      | undefined
+    >();
+  });
+
+  it('requires detached rendering and a concrete web loader', async () => {
     expectTypeOf<ClientHost['detachedRenderer']>().toEqualTypeOf<
       SceneRasterizerHostFactoryV1
     >();
@@ -55,6 +82,25 @@ describe('ClientHost render capability contracts', () => {
       detachedRenderer,
     } satisfies ClientHost;
     expectTypeOf(completeHost).toMatchTypeOf<ClientHost>();
+
+    const localReference = {
+      path: '/Users/example/mockup.png',
+      name: 'mockup.png',
+      previewUrl: 'asset://localhost/mockup.png',
+    };
+    const hostWithPicker = {
+      ...requiredCapabilities,
+      files: {
+        ...requiredCapabilities.files,
+        pickLocalFiles: async () => [localReference],
+      },
+      renderer: { kind: 'wasm' as const, load: async () => webCore },
+      detachedRenderer,
+    } satisfies ClientHost;
+
+    expectTypeOf(await hostWithPicker.files.pickLocalFiles()).toEqualTypeOf<
+      typeof localReference[]
+    >();
 
     // @ts-expect-error detachedRenderer is a required host capability
     const missingDetachedRenderer: ClientHost = {

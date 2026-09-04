@@ -33,15 +33,15 @@ describe('InspectorContent', () => {
     vi.clearAllMocks();
   });
 
-  it('renders properties and the shared resize interaction without owning a surface landmark', () => {
+  it('renders only the properties content; the shell owns its resize edge', () => {
     renderInspectorContent();
 
     const properties = screen.getByTestId('properties-content');
 
     expect(properties).toBeTruthy();
     expect(
-      screen.getByRole('separator', { name: 'Resize panel' }),
-    ).toBeTruthy();
+      screen.queryByRole('separator', { name: 'Resize panel' }),
+    ).toBeNull();
     expect(screen.queryByRole('complementary')).toBeNull();
   });
 });

@@ -11,8 +11,12 @@ import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specia
 import {
   createAiTask,
   selectAiTaskModel,
+  type AiChatAgentActivity,
+  type AiChatMessage,
+  type AiChatTimingActivity,
   type AiTask,
 } from '@/features/ai-agent/domain/aiTask';
+import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
 import type { EditorConversationPersistence } from '@/features/conversations';
 import {
   useConversationAgentRuns,
@@ -26,6 +30,25 @@ interface AiChatTaskCollection {
   rename(taskId: string, title: string): void;
   duplicate(taskId: string): void;
   selectModel(taskId: string, model: string): void;
+  recordPrompt(
+    taskId: string,
+    content: string,
+    attachments?: readonly AiAttachmentRef[],
+  ): void;
+  recordAssistantMessage(
+    taskId: string,
+    message: Readonly<Pick<AiChatMessage, 'id' | 'content' | 'activity'>>,
+  ): void;
+  updateAgentActivity(
+    taskId: string,
+    messageId: string,
+    agents: AiChatAgentActivity['agents'],
+  ): void;
+  updateTimingActivity(
+    taskId: string,
+    messageId: string,
+    activity: AiChatTimingActivity,
+  ): void;
   remove(
     taskId: string,
     onRemoved: (fallbackTaskId: string | null) => void,
@@ -154,11 +177,11 @@ function initialAiChatTasksState(
 export function useAiChatTasks({
   availableModels,
   conversationPersistence,
-  connectSpecializedWorkScope,
+  connectCanvasWorkScope,
 }: {
   availableModels: readonly AgentModelSummary[];
   conversationPersistence?: EditorConversationPersistence;
-  connectSpecializedWorkScope?: (
+  connectCanvasWorkScope?: (
     opened: SpecializedWorkScopeOpenedEvent,
     signal: AbortSignal,
   ) => Promise<void>;
@@ -178,6 +201,9 @@ export function useAiChatTasks({
   );
   const pendingPersistenceByTaskId = useRef(
     new Map<string, PendingTaskPersistence>(),
+  );
+  const submissionControllersByTaskId = useRef(
+    new Map<string, AbortController>(),
   );
   const [pendingMessagesByTaskId, setPendingMessagesByTaskId] = useState<
     Readonly<Record<string, readonly PendingAgentMessage[]>>
@@ -285,6 +311,11 @@ export function useAiChatTasks({
           messages: source.messages.map((message) => ({
             ...message,
             id: `message-${generateId()}`,
+            activity:
+              message.activity?.kind === 'run-timing' &&
+              message.activity.status === 'working'
+                ? { ...message.activity, status: 'stopped' }
+                : message.activity,
           })),
         };
         return [
@@ -310,6 +341,125 @@ export function useAiChatTasks({
     [availableModels, setTasks],
   );
 
+  const recordPrompt = useCallback(
+    (
+      taskId: string,
+      content: string,
+      attachments: readonly AiAttachmentRef[] = [],
+    ) => {
+      const nextContent = content.trim();
+      if (!nextContent && attachments.length === 0) return;
+      setTasks((current) =>
+        current.map((task) => {
+          if (task.id !== taskId) return task;
+          const messageId = `message-${generateId()}`;
+          return {
+            ...task,
+            messages: [
+              ...task.messages,
+              {
+                id: messageId,
+                turnId: `local-turn-${messageId}`,
+                role: 'user',
+                content: nextContent,
+                ...(attachments.length > 0
+                  ? {
+                      attachments: attachments.map((attachment) => ({
+                        ...attachment,
+                      })),
+                    }
+                  : {}),
+              },
+            ],
+          };
+        }),
+      );
+    },
+    [setTasks],
+  );
+
+  const recordAssistantMessage = useCallback(
+    (
+      taskId: string,
+      message: Readonly<Pick<AiChatMessage, 'id' | 'content' | 'activity'>>,
+    ) => {
+      setTasks((current) =>
+        current.map((task) => {
+          if (task.id !== taskId) return task;
+          const latestUserTurnId = [...task.messages]
+            .reverse()
+            .find((candidate) => candidate.role === 'user')?.turnId;
+          return {
+            ...task,
+            messages: [
+              ...task.messages,
+              {
+                id: message.id,
+                turnId: latestUserTurnId ?? `local-turn-${message.id}`,
+                role: 'assistant',
+                content: message.content,
+                ...(message.activity ? { activity: message.activity } : {}),
+              },
+            ],
+          };
+        }),
+      );
+    },
+    [setTasks],
+  );
+
+  const updateAgentActivity = useCallback(
+    (
+      taskId: string,
+      messageId: string,
+      agents: AiChatAgentActivity['agents'],
+    ) => {
+      setTasks((current) =>
+        current.map((task) =>
+          task.id !== taskId
+            ? task
+            : {
+                ...task,
+                messages: task.messages.map((message) =>
+                  message.id !== messageId ||
+                  message.activity?.kind !== 'agent-progress'
+                    ? message
+                    : {
+                        ...message,
+                        activity: {
+                          kind: 'agent-progress',
+                          agents: agents.map((agent) => ({ ...agent })),
+                        },
+                      },
+                ),
+              },
+        ),
+      );
+    },
+    [setTasks],
+  );
+
+  const updateTimingActivity = useCallback(
+    (taskId: string, messageId: string, activity: AiChatTimingActivity) => {
+      setTasks((current) =>
+        current.map((task) =>
+          task.id !== taskId
+            ? task
+            : {
+                ...task,
+                messages: task.messages.map((message) =>
+                  message.id !== messageId ||
+                  message.activity?.kind !== 'run-timing'
+                    ? message
+                    : { ...message, activity: { ...activity } },
+                ),
+              },
+        ),
+      );
+    },
+    [setTasks],
+  );
+
   const remove = useCallback(
     async (
       taskId: string,
@@ -324,6 +474,10 @@ export function useAiChatTasks({
       const pendingPersistence = pendingPersistenceByTaskId.current.get(taskId);
       if (pendingPersistence) await pendingPersistence.local;
       const removeProjection = () => {
+        submissionControllersByTaskId.current
+          .get(taskId)
+          ?.abort('conversation-removed');
+        submissionControllersByTaskId.current.delete(taskId);
         agentRuns.remove(taskId);
         setPendingMessagesByTaskId((current) => {
           if (!(taskId in current)) return current;
@@ -353,6 +507,13 @@ export function useAiChatTasks({
       const task = tasks.find((candidate) => candidate.id === taskId);
       if (!nextContent || !task || !conversationPersistence) return false;
       const liveState = agentRuns.get(taskId).state;
+      const startsNewRun = liveState.kind !== 'running';
+      const submissionController = startsNewRun
+        ? new AbortController()
+        : undefined;
+      if (submissionController) {
+        submissionControllersByTaskId.current.set(taskId, submissionController);
+      }
       const liveRoot =
         liveState.kind === 'running' && liveState.projection !== null
           ? liveState.projection.nodes[liveState.projection.rootNodeId]
@@ -382,6 +543,20 @@ export function useAiChatTasks({
         let sawTerminalEvent = false;
         const specializedWorkConnection = new AbortController();
         const specializedWorkConnectionTasks = new Set<Promise<void>>();
+        const cancelCanvasWork = () => {
+          if (
+            submissionController?.signal.reason === 'user-cancelled' &&
+            !specializedWorkConnection.signal.aborted
+          ) {
+            specializedWorkConnection.abort('cancelled');
+          }
+        };
+        submissionController?.signal.addEventListener(
+          'abort',
+          cancelCanvasWork,
+          { once: true },
+        );
+        if (submissionController?.signal.aborted) cancelCanvasWork();
         let acceptedNewTurn = false;
         try {
           const completedTask = await conversationPersistence.sendMessage(
@@ -417,11 +592,11 @@ export function useAiChatTasks({
             (opened) => {
               if (
                 opened.scope.conversationId !== taskId ||
-                connectSpecializedWorkScope === undefined
+                connectCanvasWorkScope === undefined
               ) {
                 return;
               }
-              const task = connectSpecializedWorkScope(
+              const task = connectCanvasWorkScope(
                 opened,
                 specializedWorkConnection.signal,
               ).catch(() => undefined);
@@ -431,6 +606,7 @@ export function useAiChatTasks({
               );
             },
             clientMessageId,
+            submissionController?.signal,
           );
           setTasks((current) =>
             current.map((candidate) => {
@@ -473,7 +649,20 @@ export function useAiChatTasks({
           }
           throw error;
         } finally {
-          specializedWorkConnection.abort('disconnected');
+          if (
+            submissionController &&
+            submissionControllersByTaskId.current.get(taskId) ===
+              submissionController
+          ) {
+            submissionControllersByTaskId.current.delete(taskId);
+          }
+          submissionController?.signal.removeEventListener(
+            'abort',
+            cancelCanvasWork,
+          );
+          if (!specializedWorkConnection.signal.aborted) {
+            specializedWorkConnection.abort('disconnected');
+          }
           await Promise.allSettled(specializedWorkConnectionTasks);
         }
       })();
@@ -483,7 +672,7 @@ export function useAiChatTasks({
       agentRuns,
       conversationPersistence,
       setTasks,
-      connectSpecializedWorkScope,
+      connectCanvasWorkScope,
       removePendingMessage,
       tasks,
       trackPersistence,
@@ -491,6 +680,10 @@ export function useAiChatTasks({
   );
 
   const reset = useCallback(() => {
+    for (const controller of submissionControllersByTaskId.current.values()) {
+      controller.abort('workspace-reset');
+    }
+    submissionControllersByTaskId.current.clear();
     dispatchTasks({ type: 'reset' });
     agentRuns.resetAll();
     setPendingMessagesByTaskId({});
@@ -501,6 +694,21 @@ export function useAiChatTasks({
     [pendingMessagesByTaskId],
   );
 
+  const cancelRun = useCallback((taskId: string) => {
+    const controller = submissionControllersByTaskId.current.get(taskId);
+    if (!controller || controller.signal.aborted) return false;
+    controller.abort('user-cancelled');
+    return true;
+  }, []);
+
+  const agentRun = useCallback(
+    (taskId: string): ConversationAgentRun => ({
+      ...agentRuns.get(taskId),
+      cancel: () => cancelRun(taskId),
+    }),
+    [agentRuns, cancelRun],
+  );
+
   return {
     tasks,
     initialSelectedTaskId,
@@ -508,10 +716,14 @@ export function useAiChatTasks({
     rename,
     duplicate,
     selectModel,
+    recordPrompt,
+    recordAssistantMessage,
+    updateAgentActivity,
+    updateTimingActivity,
     remove,
     sendMessage,
     pendingMessages,
-    agentRun: agentRuns.get,
+    agentRun,
     reset,
   };
 }

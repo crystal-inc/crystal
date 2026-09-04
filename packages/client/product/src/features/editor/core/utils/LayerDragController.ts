@@ -95,9 +95,17 @@ export class LayerDragController {
 
     let intent: DropIntent;
     if (acceptsChildren) {
+      // `after` means "beside the target, under the target's parent", and its
+      // indicator is drawn along the target row's BOTTOM edge. When the target
+      // is expanded, the row under that edge is the target's own first child —
+      // so the gap the user is pointing at is INSIDE the container, and an
+      // `after` there would draw a line promising one placement and perform its
+      // opposite. The whole lower part of an expanded row is therefore `into`.
+      // Nothing becomes unreachable: the slot beside such a container is the
+      // `before` half of the next row that is not its descendant.
       if (zone < 0.25) {
         intent = { type: 'before', targetId, newParentId: parentId };
-      } else if (zone > 0.75) {
+      } else if (zone > 0.75 && !this._rowIsExpanded(rowEl)) {
         intent = { type: 'after', targetId, newParentId: parentId };
       } else {
         intent = { type: 'into', frameId: targetId };
@@ -118,6 +126,23 @@ export class LayerDragController {
       if (!this.options.canDrop(this.sourceId, newParentId)) return null;
     }
     return intent;
+  }
+
+  /**
+   * Whether this row currently shows its children beneath it — asked of the
+   * rendered tree rather than of the graph, because the question is about what
+   * the user is pointing AT. `aria-expanded` is the tree's own answer: the
+   * treeitem carries it for keyboard and screen-reader users already, it is set
+   * only on rows that have children, and it follows the projection exactly,
+   * including logical rows inside a component instance that the graph's own
+   * child list never mentions. A list whose rows are not treeitems (pages,
+   * Token Sets) has no such attribute and keeps the plain before/after zones.
+   */
+  private _rowIsExpanded(rowEl: HTMLElement): boolean {
+    const item = rowEl.matches('[aria-expanded]')
+      ? rowEl
+      : rowEl.querySelector('[aria-expanded]');
+    return item?.getAttribute('aria-expanded') === 'true';
   }
 
   private _intentEqual(a: DropIntent, b: DropIntent): boolean {

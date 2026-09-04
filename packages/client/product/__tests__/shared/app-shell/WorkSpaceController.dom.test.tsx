@@ -12,11 +12,13 @@ import {
 } from '@/features/editor/core/storage/editorStorage';
 import { renderWithDoc } from '../../_test-utils';
 
-// The real editor adapter, not a stub: the point of the persistence assertion
-// below is to pin the production key format the editor template will supply.
+const TEST_COLLAPSED_KEY = 'panel:testWorkSpace:collapsed';
+
+// The real editor adapter, with a caller-owned collapse key proving the shared
+// controller still supports persistence even though editor workspaces opt out.
 const persistence = editorPanelPersistence({
   sizeKey: EDITOR_STORAGE_KEYS.workSpaceWidth,
-  collapsedKey: EDITOR_STORAGE_KEYS.workSpaceCollapsed,
+  collapsedKey: TEST_COLLAPSED_KEY,
 });
 
 function Harness({ openInitially = false }: { openInitially?: boolean }) {
@@ -62,13 +64,13 @@ describe('useAppShellWorkSpaceController', () => {
     await user.click(screen.getByRole('button', { name: 'Toggle' }));
 
     expect(screen.getByText('false')).toBeTruthy();
-    expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBe(
+    expect(localStorage.getItem('editor:panel:testWorkSpace:collapsed')).toBe(
       'false',
     );
   });
 
   it('starts open for a route-selected conversation despite collapsed persistence', async () => {
-    localStorage.setItem('editor:panel:workSpace:collapsed', 'true');
+    localStorage.setItem('editor:panel:testWorkSpace:collapsed', 'true');
 
     await renderWithDoc(<Harness openInitially />);
 
@@ -98,7 +100,7 @@ describe('useAppShellWorkSpaceController', () => {
     expect(readout.getAttribute('data-width')).toBe(
       String(WORK_SPACE_DEFAULT_WIDTH),
     );
-    expect(localStorage.getItem('editor:panel:workSpace:collapsed')).toBe(
+    expect(localStorage.getItem('editor:panel:testWorkSpace:collapsed')).toBe(
       'true',
     );
     expect(localStorage.getItem('editor:panel:workSpace:width')).toBe('420');

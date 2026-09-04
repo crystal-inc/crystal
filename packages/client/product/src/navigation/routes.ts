@@ -1,10 +1,7 @@
 import type { ProjectId } from '@repo/workspace';
 
 export type Route =
-  | { screen: 'agent' }
-  | { screen: 'recent' }
-  | { screen: 'drafts' }
-  | { screen: 'projects' }
+  | { screen: 'dashboard' }
   | { screen: 'project'; projectId: ProjectId }
   | { screen: 'editor'; workspaceId: string; conversationId?: string }
   | { screen: 'bench'; sceneId: string }
@@ -15,7 +12,7 @@ export type Route =
 
 export type DashboardRoute = Extract<
   Route,
-  { screen: 'agent' | 'recent' | 'drafts' | 'projects' | 'project' }
+  { screen: 'dashboard' | 'project' }
 >;
 
 interface RoutePattern {
@@ -70,10 +67,9 @@ const routePatterns: RoutePattern[] = [
         : null;
     },
   },
-  exact('/recent', { screen: 'recent' }),
-  exact('/drafts', { screen: 'drafts' }),
-  exact('/projects', { screen: 'projects' }),
-  exact('/', { screen: 'agent' }),
+  // The dashboard is one screen holding every collection, so it is the root
+  // itself rather than a redirect to a named collection.
+  exact('/', { screen: 'dashboard' }),
 ];
 
 export function parseRoute(path: string): Route {
@@ -81,19 +77,13 @@ export function parseRoute(path: string): Route {
     const route = pattern.match(path);
     if (route) return route;
   }
-  return { screen: 'agent' };
+  return { screen: 'dashboard' };
 }
 
 export function routeToPath(route: Route): string {
   switch (route.screen) {
-    case 'agent':
+    case 'dashboard':
       return '/';
-    case 'recent':
-      return '/recent';
-    case 'drafts':
-      return '/drafts';
-    case 'projects':
-      return '/projects';
     case 'project':
       return `/projects/${route.projectId}`;
     case 'editor':

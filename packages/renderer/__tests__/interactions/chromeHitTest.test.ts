@@ -13,7 +13,7 @@ import {
   SELECTION_HANDLE_SIZE,
   SELECTION_ROTATE_ZONE,
 } from '../../src/config';
-import type { ViewportState } from '@repo/engine/geometry';
+import type { Point, ViewportState } from '@repo/engine/geometry';
 
 // A simple unrotated 100×60 box at screen (10,10). Handles are the 8 named
 // screen points; corners carry their outward unit vector for the rotate arc.
@@ -230,12 +230,26 @@ describe('hitTestCornerHandles', () => {
 });
 
 describe('hitTestLabel', () => {
-  // Label anchor is the bottom-left; rect = [anchorX, anchorX+w] × [anchorY-h, anchorY].
+  /** The quad an UPRIGHT label of `w × h` painted from its bottom-left occupies. */
+  function uprightQuad(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): [Point, Point, Point, Point] {
+    return [
+      { x, y: y - h },
+      { x: x + w, y: y - h },
+      { x: x + w, y },
+      { x, y },
+    ];
+  }
+
   const labels: LabelHitInfo[] = [
-    { nodeId: 'a', anchorX: 10, anchorY: 20, width: 40, height: 12 },
+    { nodeId: 'a', quad: uprightQuad(10, 20, 40, 12) },
   ];
 
-  it('returns the node id for a point inside the label rect', () => {
+  it('returns the node id for a point inside the label quad', () => {
     expect(hitTestLabel(30, 15, labels)).toBe('a');
   });
 
@@ -257,11 +271,35 @@ describe('hitTestLabel', () => {
     expect(hitTestLabel(30, 15, [])).toBeNull();
   });
 
-  it('returns the FIRST containing label when rects overlap (front-to-back order)', () => {
+  it('returns the FIRST containing label when quads overlap (front-to-back order)', () => {
     const overlapping: LabelHitInfo[] = [
-      { nodeId: 'front', anchorX: 0, anchorY: 20, width: 50, height: 12 },
-      { nodeId: 'back', anchorX: 0, anchorY: 20, width: 50, height: 12 },
+      { nodeId: 'front', quad: uprightQuad(0, 20, 50, 12) },
+      { nodeId: 'back', quad: uprightQuad(0, 20, 50, 12) },
     ];
     expect(hitTestLabel(10, 15, overlapping)).toBe('front');
+  });
+
+  it('follows a TURNED label round its own corners, not the box it fits into', () => {
+    // A 40 × 12 label laid along a 45° edge, anchored at the origin: its own
+    // rectangle is a thin slanted bar, and the upright box it fits into is a
+    // square roughly 37 on a side.
+    const c = Math.SQRT1_2;
+    const t = { x: c, y: c }; // readable tangent, down-right
+    const d = { x: -c, y: c }; // the glyphs' down direction
+    const at = (u: number, v: number): Point => ({
+      x: t.x * u + d.x * v,
+      y: t.y * u + d.y * v,
+    });
+    const turned: LabelHitInfo[] = [
+      { nodeId: 'turned', quad: [at(0, 0), at(40, 0), at(40, 12), at(0, 12)] },
+    ];
+
+    // The bar's own middle — a hit.
+    expect(hitTestLabel(at(20, 6).x, at(20, 6).y, turned)).toBe('turned');
+
+    // A corner of the upright box the bar fits into: the old axis-aligned rect
+    // would have taken this, and it is 14px clear of the bar's nearest edge —
+    // well past the grab padding.
+    expect(hitTestLabel(at(40, 0).x, at(0, 12).y, turned)).toBeNull();
   });
 });

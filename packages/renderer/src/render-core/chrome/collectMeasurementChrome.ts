@@ -9,6 +9,7 @@
  * EXISTING label path (red color), so no new label type is introduced.
  */
 import type { AltMeasureLine, EqualSpacingSegment, Measurement } from '@repo/engine/snapping';
+import { CONTAINER_LABEL_GAP_PX } from '../../config';
 import type { FlatChromeLabel, FlatMeasureLine } from './encodeChrome';
 
 /**
@@ -37,9 +38,8 @@ export interface CollectedMeasurementChrome {
 /**
  * Build the measurement chrome (segments + red number labels) from the engine's
  * measurements. Both end-ticks are drawn on every segment (edge caps). The
- * number text is the rounded pixel gap; it anchors at the segment midpoint via a
- * zero-size label box (the render-core label path lifts text above the box's
- * top-left, so the number sits just above each segment).
+ * number text is the rounded pixel gap, anchored at the segment midpoint and
+ * lifted just above it — see `measureNumber` for how that is stated.
  */
 export function collectMeasurementChrome(
   measurements: readonly Measurement[],
@@ -63,11 +63,18 @@ export function collectMeasurementChrome(
 }
 
 /**
- * A distance-number label anchored at a segment's midpoint via a zero-size box
- * (shared by all three measurement collectors — drag gaps, equal-spacing, and
- * alt-measure). The render-core label path lifts text above the box's top-left.
- * `color` defaults to the measurement red; equal-spacing passes magenta so its
- * markers read as one set.
+ * A distance-number label anchored at a segment's midpoint, reading left to
+ * right and lifted straight up off it (shared by all three measurement
+ * collectors — drag gaps, equal-spacing, and alt-measure). `color` defaults to
+ * the measurement red; equal-spacing passes magenta so its markers read as one
+ * set.
+ *
+ * A measurement number does NOT hang off a box, so it does not go through the
+ * placement model: it states its own placement directly, and it is deliberately
+ * the SAME placement it has always had. The tangent is world +x and the outward
+ * normal world -y (screen up), which is upright regardless of how the elements
+ * being measured are turned — a number that leaned with the thing it measures
+ * would be harder to read, not easier.
  */
 function measureNumber(
   x1: number,
@@ -78,15 +85,18 @@ function measureNumber(
   color: number = MEASURE_RED,
 ): FlatChromeLabel {
   return {
-    x: (x1 + x2) / 2,
-    y: (y1 + y2) / 2,
-    w: 0,
-    h: 0,
-    rotation: 0,
+    anchorX: (x1 + x2) / 2,
+    anchorY: (y1 + y2) / 2,
+    tangentX: 1,
+    tangentY: 0,
+    normalX: 0,
+    normalY: -1,
+    // The shared plain-text label gap — the same clearance a container name
+    // keeps off its frame's edge. Unchanged for measurements.
+    gapPx: CONTAINER_LABEL_GAP_PX,
     fontSize: MEASURE_LABEL_FONT_PX,
     color,
-    selected: false,
-    hovered: false,
+    align: 'start',
     text: String(Math.round(distance)),
   };
 }

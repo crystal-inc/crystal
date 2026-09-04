@@ -69,8 +69,6 @@ export function PageTab({
       style={wrapperStyle}
     >
       {insertBefore ? <PageStripInsertionIndicator side='before' /> : null}
-      {connected ? <ConnectedPageTabShoulders /> : null}
-      {connected ? <ConnectedPageTabBlurBand /> : null}
       {editing ? (
         <PageTabNameInput
           name={name}
@@ -97,7 +95,7 @@ export function PageTab({
           onContextMenu={onContextMenu}
           onDoubleClick={onStartRename}
           className={cn(
-            'flex w-full min-w-0 items-center text-label font-medium leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
+            'flex w-full min-w-0 items-center text-label font-[420] leading-[1.25] transition-[border-color,color,background-color,box-shadow,opacity]',
             // The label stops short of the delete control rather than sliding
             // under it, so a long name ellipsises where the X begins.
             deletable ? 'pl-4 pr-7' : 'px-4',
@@ -153,53 +151,6 @@ export function PageTab({
   );
 }
 
-/** Only the part of the renderer that physically enters the last 10px of the
- * connected tab is sampled. The titlebar remains opaque everywhere outside
- * the tab silhouette, so this rectangle can include both shoulders without
- * turning any neighbouring canvas or chrome into glass. */
-function ConnectedPageTabBlurBand() {
-  return (
-    <span
-      aria-hidden='true'
-      data-native-toolbar-glass='tabBlur'
-      className='page-tab-connected-blur-band pointer-events-none absolute right-[-10px] bottom-px left-[-10px] z-10 h-[10px]'
-    />
-  );
-}
-
-/** The concave fillets either side of a connected tab, where the tab flares out
- *  into the bar. Each is a quarter-disc of canvas colour, tangent to the
- *  horizontal at its own bottom edge — so that edge has to sit on the WORK
- *  SURFACE'S TOP, not on the tab's. The tab overhangs it by the one pixel it
- *  laps onto the canvas (`pb-px`), which is why these sit at `bottom-px`: at
- *  `bottom-0` the arc reaches tangency a pixel below the bar and is cut off
- *  mid-curve at x = sqrt(r² - (r-1)²) ≈ 4.4px, leaving a visible hard corner
- *  against the contour, whose own shoulder IS tangent at the surface top. */
-function ConnectedPageTabShoulders() {
-  return (
-    <>
-      <span
-        aria-hidden='true'
-        data-page-tab-shoulder='left'
-        className='page-tab-shoulder-surface pointer-events-none absolute bottom-px left-[-10px] z-20 h-[10px] w-[11px]'
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at top left, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
-        }}
-      />
-      <span
-        aria-hidden='true'
-        data-page-tab-shoulder='right'
-        className='page-tab-shoulder-surface pointer-events-none absolute right-[-10px] bottom-px z-20 h-[10px] w-[11px]'
-        style={{
-          backgroundImage:
-            'radial-gradient(circle at top right, transparent 0 10px, var(--page-tab-connected-bg) 10px)',
-        }}
-      />
-    </>
-  );
-}
-
 function PageTabNameInput({
   name,
   connected,
@@ -245,9 +196,9 @@ function PageTabNameInput({
            field being edited has the caret and its own selection saying so,
            and a ring around the tab it lives in reads as a second border. */
         className={cn(
-          'h-full w-full min-w-0 appearance-none border-0 bg-transparent px-4 text-label font-medium leading-[1.25] outline-none',
+          'h-full w-full min-w-0 appearance-none border-0 bg-transparent px-4 text-label font-[420] leading-[1.25] outline-none',
           connected
-            ? 'rounded-t-[10px] rounded-b-none'
+            ? 'rounded-t-[12px] rounded-b-none'
             : PAGE_TAB_RADIUS_CLASS_NAME,
         )}
       />

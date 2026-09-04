@@ -7,10 +7,11 @@
 /// parallelogram, and a rotation-only outline would sit off its corners.
 ///
 /// Only the selection record outlines a NODE with a shear on the wire. A
-/// marquee is axis-aligned by construction and the label and remote-selection
-/// records have no `skew` field, so those default to `0.0` — the exact
-/// identity, which leaves their corners bit-for-bit what they were. The hover
-/// outline is not a box at all (see `ChromeContourVertex`).
+/// marquee is axis-aligned by construction and the remote-selection record has
+/// no `skew` field, so those default to `0.0` — the exact identity, which
+/// leaves their corners bit-for-bit what they were. Two chrome kinds are not
+/// boxes at all: the hover outline is a contour (see `ChromeContourVertex`) and
+/// a label is a placement (see `ChromeLabel`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ChromeBox {
     pub x: f32,
@@ -70,20 +71,62 @@ pub struct SnapLine {
     pub value: f32,
 }
 
-/// A text label above a node's box: a container name (frame/section/
+/// Where a label sits along the tangent it reads along: at the anchor, centred
+/// on it, or ending at it. The producer picks this together with the edge, so
+/// "the name starts at the corner" and "the badge is centred under the box" are
+/// the same statement said twice with a different value.
+///
+/// An unknown byte on the wire decodes to `Start` rather than being rejected —
+/// an alignment nobody here knows is still a label somebody wants to read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChromeLabelAlign {
+    #[default]
+    Start,
+    Center,
+    End,
+}
+
+/// A text label hanging off an edge: a container name (frame/section/
 /// component-set), a measurement number, or the selection size badge.
+///
+/// It is a resolved PLACEMENT rather than a box, and that is the point. While
+/// it was a box, TypeScript chose one corner of it to hit-test and lay out
+/// against, and this side independently chose another to paint from — two
+/// choices of the same thing, agreeing only while nothing was turned. A rotated
+/// frame's name was therefore drawn in one place and clickable in another.
+///
+/// So the producer resolves the placement once and ships the answer: the world
+/// point ON the edge the label hangs off, the direction the text reads along
+/// (already turned so text is never upside down), the direction that points
+/// AWAY from the box, and how far off the edge to sit. This side projects the
+/// anchor, keeps the directions, applies the gap, and paints. It picks no edge,
+/// corner or side of its own, so there is nothing left for the two sides to
+/// disagree about.
+///
+/// `gap_px` and `font_size` are CSS pixels and stay that size at every zoom —
+/// they scale with `dpr` and never with the canvas scale.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChromeLabel {
-    pub bbox: ChromeBox,
+    /// World point on the edge the label hangs off. The gap is NOT applied yet.
+    pub anchor_x: f32,
+    pub anchor_y: f32,
+    /// World-space unit vector: the direction the text reads along.
+    pub tangent_x: f32,
+    pub tangent_y: f32,
+    /// World-space unit vector perpendicular to the tangent, pointing AWAY from
+    /// the box the label is attached to.
+    pub normal_x: f32,
+    pub normal_y: f32,
+    /// Clearance in CSS px between the edge and the nearest side of the painted
+    /// label. Canvas zoom must never scale it.
+    pub gap_px: f32,
+    /// Glyph size in CSS px.
     pub font_size: f32,
+    /// The GLYPH colour, straight-alpha `0xRRGGBBAA`. Every label is plain
+    /// text — a container's name, a selection's dimensions, a measurement — so
+    /// there is one colour and no presentation to choose between.
     pub color: u32,
-    pub selected: bool,
-    pub hovered: bool,
-    /// The selection "W × H" size badge. It right-aligns to the box's top-RIGHT
-    /// corner; every other label left-aligns at the top-LEFT, so a selected
-    /// container shows its name and its size on opposite ends of the same edge
-    /// instead of painting them over each other.
-    pub size_badge: bool,
+    pub align: ChromeLabelAlign,
     pub text: String,
 }
 

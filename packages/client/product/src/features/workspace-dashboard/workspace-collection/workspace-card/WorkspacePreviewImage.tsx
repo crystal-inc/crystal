@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import type { WorkspaceId } from '@repo/workspace';
-import { DEFAULT_WORK_SURFACE_COLOR } from '@/shared/work-surface';
 import { useWorkspacePreviewVisibility } from './useWorkspacePreviewVisibility';
 
 interface WorkspacePreviewImageProps {
@@ -10,17 +9,11 @@ interface WorkspacePreviewImageProps {
 }
 
 /**
- * What is under a preview before one exists: the canvas's own colour, and
- * nothing else.
- *
- * Never a generated pattern standing in for the workspace. An invented picture
- * reads as content and is wrong about a workspace nobody has seen yet; the bare
- * canvas colour is what an empty one actually looks like.
- */
-const EMPTY_PREVIEW = { backgroundColor: DEFAULT_WORK_SURFACE_COLOR } as const;
-
-/**
  * A workspace's baked preview.
+ *
+ * What is under it before one exists is the CALLER's surface and nothing else
+ * — never a generated pattern standing in for the workspace, which would read
+ * as content and be wrong about a workspace nobody has seen yet.
  *
  * The image is loaded only once its own surface becomes visible, which is also
  * what asks for a missing or stale preview to be generated. A source that fails
@@ -38,7 +31,7 @@ export function WorkspacePreviewImage({
   const displayedSrc = src !== null && failedSrc !== src ? src : null;
 
   return (
-    <div ref={targetRef} className={className} style={EMPTY_PREVIEW}>
+    <div ref={targetRef} className={className}>
       {displayedSrc ? (
         <img
           src={displayedSrc}

@@ -29,6 +29,28 @@ const teamId = (value: string) => value as TeamId;
 const projectId = (value: string) => value as ProjectId;
 const workspaceId = (value: string) => value as WorkspaceId;
 
+
+/**
+ * Every workspace lives in a project, so a placement needs one. A case gets its
+ * OWN project rather than the bootstrap-seeded one, whose listing already holds
+ * the seeded workspace and would report it beside the case's own.
+ */
+async function ownProject(
+  catalog: WorkspaceCatalog,
+  teamId: TeamId,
+  actorId: UserId,
+  key: string,
+): Promise<ProjectId> {
+  const project = await catalog.createProject({
+    id: `${key}-project` as ProjectId,
+    teamId,
+    name: key,
+    actorId,
+    at: 0,
+  });
+  return project.id;
+}
+
 async function withHarness(
   factory: WorkspaceCatalogContractHarnessFactory,
   scope: string,
@@ -117,24 +139,30 @@ export function defineWorkspaceCatalogContract(
           actorId: identity.userId,
           at: 10,
         });
+        const home = await ownProject(
+          first,
+          team.id,
+          identity.userId,
+          'durable-home',
+        );
         const moved = await first.createWorkspace({
           id: workspaceId('durable-moved'),
           name: 'Before rename',
           location: {
-            kind: 'draft',
+            kind: 'project',
             teamId: team.id,
-            ownerId: identity.userId,
+            projectId: home,
           },
           actorId: identity.userId,
           at: 11,
         });
-        const recentDraft = await first.createWorkspace({
-          id: workspaceId('durable-recent-draft'),
-          name: 'Recent draft',
+        const recentWorkspace = await first.createWorkspace({
+          id: workspaceId('durable-recent'),
+          name: 'Recent workspace',
           location: {
-            kind: 'draft',
+            kind: 'project',
             teamId: team.id,
-            ownerId: identity.userId,
+            projectId: home,
           },
           actorId: identity.userId,
           at: 12,
@@ -169,7 +197,7 @@ export function defineWorkspaceCatalogContract(
         });
         await first.recordVisit(moved.id, identity.userId, 40);
         await first.recordVisit(moved.id, identity.userId, 30);
-        await first.recordVisit(recentDraft.id, identity.userId, 35);
+        await first.recordVisit(recentWorkspace.id, identity.userId, 35);
         await first.recordVisit(trashed.id, identity.userId, 50);
         await first.trashWorkspace(trashed.id, editor, 51);
         await close(first);
@@ -205,12 +233,12 @@ export function defineWorkspaceCatalogContract(
 
         await expect(
           reopened.listWorkspaces({
-            kind: 'drafts',
+            kind: 'project',
             teamId: team.id,
-            userId: identity.userId,
+            projectId: home,
           }),
         ).resolves.toContainEqual(
-          expect.objectContaining({ id: recentDraft.id }),
+          expect.objectContaining({ id: recentWorkspace.id }),
         );
         await expect(
           reopened.listWorkspaces({
@@ -221,7 +249,7 @@ export function defineWorkspaceCatalogContract(
         ).resolves.toEqual([
           expect.objectContaining({ id: moved.id, lastOpenedAt: 40 }),
           expect.objectContaining({
-            id: recentDraft.id,
+            id: recentWorkspace.id,
             lastOpenedAt: 35,
           }),
         ]);
@@ -256,61 +284,6 @@ export function defineWorkspaceCatalogContract(
         );
         await expect(
           catalog.listProjects(teamId('another-team')),
-        ).resolves.toEqual([]);
-      });
-    });
-
-    it('creates current-user Drafts and returns them only from that Draft query', async () => {
-      await withHarness(factory, 'draft-ownership', async ({ open }) => {
-        const catalog = await open();
-        const identity = await catalog.getLocalIdentity();
-        const team = await catalog.getCurrentTeam();
-        const draft = await catalog.createWorkspace({
-          id: workspaceId('contract-draft'),
-          name: 'Private draft',
-          location: {
-            kind: 'draft',
-            teamId: team.id,
-            ownerId: identity.userId,
-          },
-          actorId: identity.userId,
-          at: 200,
-        });
-        const otherOwnerId = userId(`other:${identity.userId}`);
-        const otherOwnerDraft = await catalog.createWorkspace({
-          id: workspaceId('contract-other-owner-draft'),
-          name: 'Another owner draft',
-          location: {
-            kind: 'draft',
-            teamId: team.id,
-            ownerId: otherOwnerId,
-          },
-          actorId: otherOwnerId,
-          at: 201,
-        });
-
-        expect(draft.location).toEqual({
-          kind: 'draft',
-          teamId: team.id,
-          ownerId: identity.userId,
-        });
-        const currentUserDrafts = await catalog.listWorkspaces({
-          kind: 'drafts',
-          teamId: team.id,
-          userId: identity.userId,
-        });
-        expect(currentUserDrafts).toContainEqual(
-          expect.objectContaining({ id: draft.id }),
-        );
-        expect(
-          currentUserDrafts.map((workspace) => workspace.id),
-        ).not.toContain(otherOwnerDraft.id);
-        await expect(
-          catalog.listWorkspaces({
-            kind: 'drafts',
-            teamId: team.id,
-            userId: userId('another-user'),
-          }),
         ).resolves.toEqual([]);
       });
     });
@@ -355,18 +328,20 @@ export function defineWorkspaceCatalogContract(
           }),
         ).rejects.toThrow();
 
-        const draft = await catalog.createWorkspace({
+        const origin = await ownProject(
+          catalog,
+          team.id,
+          identity.userId,
+          'move-validation',
+        );
+        const placed = await catalog.createWorkspace({
           ...base,
           id: workspaceId('move-validation-workspace'),
-          location: {
-            kind: 'draft',
-            teamId: team.id,
-            ownerId: identity.userId,
-          },
+          location: { kind: 'project', teamId: team.id, projectId: origin },
         });
         await expect(
           catalog.moveWorkspace({
-            id: draft.id,
+            id: placed.id,
             location: {
               kind: 'project',
               teamId: teamId('another-team'),
@@ -377,11 +352,15 @@ export function defineWorkspaceCatalogContract(
           }),
         ).rejects.toThrow();
         const [unchanged] = await catalog.listWorkspaces({
-          kind: 'drafts',
+          kind: 'project',
           teamId: team.id,
-          userId: identity.userId,
+          projectId: origin,
         });
-        expect(unchanged?.location.kind).toBe('draft');
+        expect(unchanged?.location).toEqual({
+          kind: 'project',
+          teamId: team.id,
+          projectId: origin,
+        });
       });
     });
 
@@ -390,14 +369,16 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        const home = await ownProject(
+          catalog,
+          team.id,
+          identity.userId,
+          'rename',
+        );
         const workspace = await catalog.createWorkspace({
           id: workspaceId('rename-workspace'),
           name: 'Before',
-          location: {
-            kind: 'draft',
-            teamId: team.id,
-            ownerId: identity.userId,
-          },
+          location: { kind: 'project', teamId: team.id, projectId: home },
           actorId: identity.userId,
           at: 400,
         });
@@ -410,9 +391,9 @@ export function defineWorkspaceCatalogContract(
           at: 401,
         });
         const [renamed] = await catalog.listWorkspaces({
-          kind: 'drafts',
+          kind: 'project',
           teamId: team.id,
-          userId: identity.userId,
+          projectId: home,
         });
         expect(renamed).toMatchObject({
           id: workspace.id,
@@ -429,15 +410,15 @@ export function defineWorkspaceCatalogContract(
           }),
         ).rejects.toThrow();
         const [unchanged] = await catalog.listWorkspaces({
-          kind: 'drafts',
+          kind: 'project',
           teamId: team.id,
-          userId: identity.userId,
+          projectId: home,
         });
         expect(unchanged?.name).toBe('After');
       });
     });
 
-    it('moves a Workspace Draft → Project → current-user Draft atomically', async () => {
+    it('moves a Workspace between Projects atomically', async () => {
       await withHarness(factory, 'move', async ({ open }) => {
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
@@ -449,14 +430,16 @@ export function defineWorkspaceCatalogContract(
           actorId: identity.userId,
           at: 500,
         });
+        const origin = await ownProject(
+          catalog,
+          team.id,
+          identity.userId,
+          'move-origin',
+        );
         const workspace = await catalog.createWorkspace({
           id: workspaceId('move-workspace'),
           name: 'Movable',
-          location: {
-            kind: 'draft',
-            teamId: team.id,
-            ownerId: identity.userId,
-          },
+          location: { kind: 'project', teamId: team.id, projectId: origin },
           actorId: identity.userId,
           at: 501,
         });
@@ -492,33 +475,25 @@ export function defineWorkspaceCatalogContract(
         );
         await expect(
           catalog.listWorkspaces({
-            kind: 'drafts',
+            kind: 'project',
             teamId: team.id,
-            userId: identity.userId,
+            projectId: origin,
           }),
         ).resolves.toEqual([]);
 
         await catalog.moveWorkspace({
           id: workspace.id,
-          location: {
-            kind: 'draft',
-            teamId: team.id,
-            ownerId: identity.userId,
-          },
+          location: { kind: 'project', teamId: team.id, projectId: origin },
           actorId: identity.userId,
           at: 503,
         });
         const [movedBack] = await catalog.listWorkspaces({
-          kind: 'drafts',
+          kind: 'project',
           teamId: team.id,
-          userId: identity.userId,
+          projectId: origin,
         });
         expect(movedBack).toMatchObject({
-          location: {
-            kind: 'draft',
-            teamId: team.id,
-            ownerId: identity.userId,
-          },
+          location: { kind: 'project', teamId: team.id, projectId: origin },
           updatedBy: identity.userId,
           updatedAt: 503,
         });
@@ -530,13 +505,19 @@ export function defineWorkspaceCatalogContract(
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
         const team = await catalog.getCurrentTeam();
+        const trashProject = await ownProject(
+          catalog,
+          team.id,
+          identity.userId,
+          'trash-home',
+        );
         const workspace = await catalog.createWorkspace({
           id: workspaceId('trash-workspace'),
           name: 'Trash me',
           location: {
-            kind: 'draft',
+            kind: 'project',
             teamId: team.id,
-            ownerId: identity.userId,
+            projectId: trashProject,
           },
           actorId: identity.userId,
           at: 600,
@@ -546,9 +527,9 @@ export function defineWorkspaceCatalogContract(
 
         await expect(
           catalog.listWorkspaces({
-            kind: 'drafts',
+            kind: 'project',
             teamId: team.id,
-            userId: identity.userId,
+            projectId: trashProject,
           }),
         ).resolves.toEqual([]);
         await expect(
@@ -584,7 +565,7 @@ export function defineWorkspaceCatalogContract(
       });
     });
 
-    it('returns all-and-only current-user visited live Draft and Project workspaces in Recent order', async () => {
+    it('returns all-and-only current-user visited live workspaces across Projects in Recent order', async () => {
       await withHarness(factory, 'visits', async ({ open }) => {
         const catalog = await open();
         const identity = await catalog.getLocalIdentity();
@@ -597,10 +578,17 @@ export function defineWorkspaceCatalogContract(
           actorId: identity.userId,
           at: 700,
         });
-        const draftLocation = {
-          kind: 'draft' as const,
+        // Recent spans projects, so the case needs two: the bootstrap-seeded
+        // one and the project it authored above.
+        const otherLocation = {
+          kind: 'project' as const,
           teamId: team.id,
-          ownerId: identity.userId,
+          projectId: await ownProject(
+            catalog,
+            team.id,
+            identity.userId,
+            'recent-other',
+          ),
         };
         const projectLocation = {
           kind: 'project' as const,
@@ -610,7 +598,7 @@ export function defineWorkspaceCatalogContract(
         const create = async (
           id: string,
           sortAt: number,
-          location: typeof draftLocation | typeof projectLocation,
+          location: typeof otherLocation | typeof projectLocation,
         ) =>
           catalog.createWorkspace({
             id: workspaceId(id),
@@ -619,12 +607,12 @@ export function defineWorkspaceCatalogContract(
             actorId: identity.userId,
             at: sortAt,
           });
-        const newestDraft = await create(
-          'recent-newest-draft',
+        const newestOther = await create(
+          'recent-newest-other',
           701,
-          draftLocation,
+          otherLocation,
         );
-        const tiedDraft = await create('recent-tied-draft', 702, draftLocation);
+        const tiedOther = await create('recent-tied-other', 702, otherLocation);
         const tiedProject = await create(
           'recent-tied-project',
           703,
@@ -635,10 +623,10 @@ export function defineWorkspaceCatalogContract(
           704,
           projectLocation,
         );
-        const otherUserOnlyDraft = await create(
-          'recent-other-user-draft',
+        const otherUserOnly = await create(
+          'recent-other-user',
           705,
-          draftLocation,
+          otherLocation,
         );
         const trashedVisitedProject = await create(
           'recent-trashed-project',
@@ -646,13 +634,13 @@ export function defineWorkspaceCatalogContract(
           projectLocation,
         );
 
-        await catalog.recordVisit(newestDraft.id, identity.userId, 710);
-        await catalog.recordVisit(newestDraft.id, identity.userId, 730);
-        await catalog.recordVisit(newestDraft.id, identity.userId, 715);
-        await catalog.recordVisit(tiedDraft.id, identity.userId, 720);
+        await catalog.recordVisit(newestOther.id, identity.userId, 710);
+        await catalog.recordVisit(newestOther.id, identity.userId, 730);
+        await catalog.recordVisit(newestOther.id, identity.userId, 715);
+        await catalog.recordVisit(tiedOther.id, identity.userId, 720);
         await catalog.recordVisit(tiedProject.id, identity.userId, 720);
-        await catalog.recordVisit(otherUserOnlyDraft.id, otherUserId, 999);
-        await catalog.recordVisit(newestDraft.id, otherUserId, 998);
+        await catalog.recordVisit(otherUserOnly.id, otherUserId, 999);
+        await catalog.recordVisit(newestOther.id, otherUserId, 998);
         await catalog.recordVisit(
           trashedVisitedProject.id,
           identity.userId,
@@ -670,8 +658,8 @@ export function defineWorkspaceCatalogContract(
           userId: identity.userId,
         });
         const expectedMembers = new Set([
-          newestDraft.id,
-          tiedDraft.id,
+          newestOther.id,
+          tiedOther.id,
           tiedProject.id,
         ]);
         expect(new Set(recent.map((item) => item.id))).toEqual(expectedMembers);
@@ -680,14 +668,17 @@ export function defineWorkspaceCatalogContract(
           unvisitedProject.id,
         );
         expect(recent.map((item) => item.id)).not.toContain(
-          otherUserOnlyDraft.id,
+          otherUserOnly.id,
         );
         expect(recent.map((item) => item.id)).not.toContain(
           trashedVisitedProject.id,
         );
-        expect(recent.find((item) => item.id === newestDraft.id)).toMatchObject(
+        expect(recent.find((item) => item.id === newestOther.id)).toMatchObject(
           {
-            location: { kind: 'draft' },
+            location: {
+              kind: 'project',
+              projectId: otherLocation.projectId,
+            },
             lastOpenedAt: 730,
           },
         );
@@ -698,7 +689,7 @@ export function defineWorkspaceCatalogContract(
           },
         );
 
-        const tiedExpected = [tiedDraft, tiedProject]
+        const tiedExpected = [tiedOther, tiedProject]
           .sort((left, right) => {
             if (left.sortKey !== right.sortKey) {
               return left.sortKey < right.sortKey ? -1 : 1;
@@ -709,7 +700,7 @@ export function defineWorkspaceCatalogContract(
         expect(
           recent.map((item: WorkspaceSummary) => [item.id, item.lastOpenedAt]),
         ).toEqual([
-          [newestDraft.id, 730],
+          [newestOther.id, 730],
           [tiedExpected[0], 720],
           [tiedExpected[1], 720],
         ]);
@@ -756,9 +747,14 @@ export function defineWorkspaceCatalogContract(
           id: workspaceId('cancelled-visit-workspace'),
           name: 'Cancelled visit',
           location: {
-            kind: 'draft',
+            kind: 'project',
             teamId: team.id,
-            ownerId: identity.userId,
+            projectId: await ownProject(
+              catalog,
+              team.id,
+              identity.userId,
+              'cancelled-visit',
+            ),
           },
           actorId: identity.userId,
           at: 800,

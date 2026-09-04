@@ -1,5 +1,7 @@
 import {
-  getRotatedCornersWorld,
+  getIntersectionArea,
+  SpatialIndex,
+  type Bounds,
   type ViewportState,
   type WorldTransformCache,
 } from '@repo/engine/geometry';
@@ -10,8 +12,17 @@ import {
 } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
-import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
-import { CONTAINER_LABEL_GAP_PX, CONTAINER_LABEL_MIN_WIDTH_PX } from '../../config';
+import { createEffectiveTransformFrame } from '../../core/effectiveTransform';
+import { effectiveWorldBox } from './effectiveWorldBox';
+import { CONTAINER_LABEL_GAP_PX } from '../../config';
+import {
+  boxLabelBounds,
+  projectBoxLabelPlacement,
+  resolveBoxLabelPlacement,
+  type BoxLabelBounds,
+  type BoxLabelPlacement,
+  type BoxLabelPlacementRequest,
+} from './boxLabelPlacement';
 import {
   resolveNodeInteractionColor,
   type NodeInteractionColors,
@@ -21,39 +32,27 @@ interface GraphShim {
   getParent(id: string): BaseNode | null;
 }
 
-export interface LabelAnchor {
-  x: number;
-  y: number;
-  maxWidth: number;
-}
+/**
+ * What a container's name asks the shared placement model for: the visual top,
+ * start-aligned, the existing outside gap.
+ *
+ * It is exported because the selection size badge is defined as sitting on the
+ * edge OPPOSITE this one. Reading the side from here is what makes that a fact
+ * about one placement rather than two constants that have to be kept level.
+ */
+export const CONTAINER_NAME_PLACEMENT: BoxLabelPlacementRequest = {
+  side: 'top',
+  align: 'start',
+  gapPx: CONTAINER_LABEL_GAP_PX,
+};
 
 /**
- * Compute the screen-space anchor point for a container label.
- * Anchor is at the transformed top-left corner of the frame, projected to
- * screen, then lifted by `gapPx` in screen-space y.
- *
- * `skewDeg` has no default, mirroring `getRotatedCornersWorld`: the label has to
- * sit on the corner the canvas actually draws, and a shear moves that corner
- * without any other symptom.
+ * The one ellipsis a truncated label ends in. Exported because the visibility
+ * gate is stated in terms of it — a label is drawn exactly when its edge can
+ * hold at least this — and two spellings of it would let the gate and the
+ * truncation disagree about what "fits" means.
  */
-export function computeContainerLabelLayout(
-  worldX: number,
-  worldY: number,
-  width: number,
-  height: number,
-  rotationDeg: number,
-  skewDeg: number,
-  viewport: ViewportState,
-  gapPx: number,
-): LabelAnchor {
-  const corners = getRotatedCornersWorld(worldX, worldY, width, height, rotationDeg, skewDeg);
-  const tl = corners[0]!;
-  return {
-    x: tl.x * viewport.scale + viewport.x,
-    y: tl.y * viewport.scale + viewport.y - gapPx,
-    maxWidth: width * viewport.scale,
-  };
-}
+export const LABEL_ELLIPSIS = '…';
 
 /**
  * Binary-search the longest prefix of `text` whose width (via `measure`)
@@ -68,7 +67,7 @@ export function truncateToWidth(
   text: string,
   maxWidth: number,
   measure: (s: string) => number,
-  ellipsis = '…',
+  ellipsis = LABEL_ELLIPSIS,
 ): string {
   if (measure(text) < maxWidth) return text;
 
@@ -134,14 +133,22 @@ export interface LaidOutContainerLabel {
   nodeId: string;
   /** Already-ellipsized text (the final string to draw). */
   text: string;
-  /** Screen-space anchor (bottom-left of the text, lifted above the box). */
-  anchorX: number;
-  anchorY: number;
-  /** Measured screen-space size of the (ellipsized) text. */
-  screenWidth: number;
-  screenHeight: number;
-  /** World box (top-left + size + rotation in DEGREES) — drives the chrome wire. */
-  world: { x: number; y: number; width: number; height: number; rotationDeg: number };
+  /**
+   * The resolved WORLD placement — the anchor, readable tangent and outward
+   * normal the chrome wire carries to the renderer.
+   */
+  placement: BoxLabelPlacement;
+  /**
+   * The same placement's screen footprint at the laid-out viewport: the oriented
+   * quad the name occupies and its AABB. Collision compares the AABB and the
+   * click target is the quad, both built from `placement` — the same placement
+   * render-core projects and paints from, so all three sit on one edge, at one
+   * anchor, at one angle. They can still differ by a pixel or two of HEIGHT,
+   * because this footprint is measured with a canvas ink box and the renderer
+   * draws from the font's line box; see `boxLabelPlacement`'s header for that
+   * seam and where it closes.
+   */
+  bounds: BoxLabelBounds;
   /** Font size in CSS px (per the node's `getDisplayConfig`). */
   fontSize: number;
   /** Resolved 24-bit `0xRRGGBB` fill color. */
@@ -164,15 +171,32 @@ export interface LayoutContainerLabelsInputs {
 
 /**
  * The single container-label layout pass used by `collectContainerLabelsChrome`.
- * Walks every eligible node, computes its screen anchor (presence-aware world
- * transform → screen), resolves its color, truncates the name to fit the box
- * width with an ellipsis (hiding labels narrower than the min), then places the
- * survivors largest-NODE-area-first and drops any whose AABB overlaps an
+ * Walks every eligible node, resolves where its name sits through the shared
+ * placement model, resolves its colour, truncates the name to the chosen edge
+ * with an ellipsis (hiding only where not even the ellipsis fits), then places
+ * the survivors largest-NODE-area-first and drops any whose AABB overlaps an
  * already-placed one. Returns the ordered surviving labels (largest first).
+ *
+ * EVERY BOX HERE IS THE COMPLETE EFFECTIVE AFFINE — `effectiveWorldBox`, the
+ * same projection `selectionScopeBoxes` measures a selection with. Rebuilding it
+ * from `getEffectiveWorldTransform` plus the local size is right until an
+ * ancestry composes an axis SCALE, which nesting shears does and which that
+ * projection does not carry. MEASURED on a frame under two sheared ancestors:
+ * the real box is 261 × 148 where the rebuilt one says 200 × 100, and its origin
+ * is some forty units away — so the name would be anchored off the corner it is
+ * meant to sit on and truncated against an edge length the frame does not have.
+ *
+ * It would NOT have put the name and its size badge on non-opposite edges,
+ * though it looks at first as if it must: the edge contest reads only the
+ * DIRECTIONS of the four edges, and both derivations report the same rotation
+ * and the same shear (34.991° / 73.693° in that measurement) — it is the size
+ * and the position they disagree about. So this is one box for the honest reason
+ * rather than the dramatic one: the smaller box is simply the wrong box to hang
+ * a label off.
  *
  * Pure: no engine/renderer state beyond the injected inputs. The `measure`
  * callback is the only side-channel; it supplies text metrics while the
- * eligibility, anchor, ellipsis, and collision logic lives here once.
+ * eligibility, placement, ellipsis, and collision logic lives here once.
  */
 export function layoutContainerLabels(
   inputs: LayoutContainerLabelsInputs,
@@ -180,94 +204,117 @@ export function layoutContainerLabels(
   const { graph, presence, worldTransformCache, viewport, selectedIds, hoveredId, colors, measure } =
     inputs;
 
-  // Phase 1: collect eligible nodes + their anchors, sorted by node area so the
-  // collision pass keeps the largest container's label and hides smaller ones.
+  // Phase 1: collect eligible nodes + their resolved placements, sorted by node
+  // area so the collision pass keeps the largest container's label and hides
+  // smaller ones.
   interface Pending {
     id: string;
     node: BaseNode;
-    anchor: LabelAnchor;
-    world: LaidOutContainerLabel['world'];
+    placement: BoxLabelPlacement;
     area: number;
   }
   const pending: Pending[] = [];
+  // Measured once and shared: a gesture's live overrides are one snapshot, and
+  // reading them per node would let two labels in the same frame disagree about
+  // where the drag had got to.
+  const transformFrame = createEffectiveTransformFrame(presence.getLocalPresence());
   for (const [id, node] of graph.getAllNodes()) {
     if (!eligibleForLabel(node, graph)) continue;
-    const world = getEffectiveWorldTransform(graph, worldTransformCache, presence, id);
-    const size = getEffectiveLocalSize(graph, presence, id) ?? node.components.transform;
-    const anchor = computeContainerLabelLayout(
-      world.x,
-      world.y,
-      size.width,
-      size.height,
-      world.rotation,
-      world.skew,
-      viewport,
-      CONTAINER_LABEL_GAP_PX,
-    );
-    pending.push({
+    const box = effectiveWorldBox(
+      graph,
+      worldTransformCache,
+      presence,
       id,
-      node,
-      anchor,
-      world: {
-        x: world.x,
-        y: world.y,
-        width: size.width,
-        height: size.height,
-        rotationDeg: world.rotation,
-      },
-      area: size.width * size.height,
-    });
+      transformFrame,
+    );
+    if (box === null) continue;
+    const placement = resolveBoxLabelPlacement(box, CONTAINER_NAME_PLACEMENT);
+    // A box with no eligible edge — collapsed, or non-finite — has nowhere to
+    // hang a name.
+    if (placement === null) continue;
+    pending.push({ id, node, placement, area: box.width * box.height });
   }
   pending.sort((a, b) => b.area - a.area);
 
   // Phase 2: per label, resolve color + truncate + collision-check.
-  const placedAABBs: { x: number; y: number; w: number; h: number }[] = [];
+  //
+  // The collision check asks "does this box overlap anything already placed",
+  // which is a spatial query, and it used to answer it by scanning every placed
+  // box. That is quadratic in the labels that SURVIVE, so a document whose
+  // frames are spread out — the ordinary case, since overlapping frames are what
+  // suppresses labels in the first place — paid worst-case cost. MEASURED
+  // against a scan, on a scene of that shape: 1.2 ms of a 2.2 ms pass at 100
+  // labels, 3.7 of 9.4 at 500, and 14.4 of 24.3 at 1000. The whole pass re-runs
+  // on every frame of a drag, so that is a per-frame tax on a 16.6 ms budget.
+  //
+  // An R-tree answers the same question in log time. It is a PRE-FILTER only:
+  // rbush counts a shared edge as an intersection and the rule here does not, so
+  // every candidate it returns is still measured by `getIntersectionArea`. The
+  // survivors, and their order, are therefore identical to the scan's.
+  const placedIndex = new SpatialIndex();
+  const placedAABBs = new Map<string, Bounds>();
   const out: LaidOutContainerLabel[] = [];
 
-  for (const { id, node, anchor, world } of pending) {
-    if (anchor.maxWidth < CONTAINER_LABEL_MIN_WIDTH_PX) continue;
+  for (const { id, node, placement } of pending) {
+    const screen = projectBoxLabelPlacement(placement, viewport);
+    const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
+
+    // A name is drawn whenever its edge can hold at least an ellipsis, and
+    // TRUNCATED to that edge otherwise. It is never hidden for being short.
+    //
+    // The alternative — a fixed minimum, which this used to be — reads fine on
+    // an upright frame and badly on a turned one: the budget is the edge the
+    // name RUNS ALONG, so a 900 × 10 banner turned past 45° presents its
+    // 10-unit side and would lose its name for half of every turn. Losing it is
+    // the wrong answer, because the label is not a caption. It is the canvas
+    // handle for selecting the frame, and in the tools this follows it is the
+    // canvas route to renaming one too; a frame that cannot be named from the
+    // canvas because of its rotation is a frame that has lost a control.
+    //
+    // Below one ellipsis there is genuinely nothing left: drawing it would
+    // paint a label wider than the frame it names. That is the only floor.
+    if (screen.edgeLengthPx < measure(LABEL_ELLIPSIS, fontSize).width) continue;
 
     const isSelected = selectedIds.has(id);
     const isHovered = hoveredId === id;
     const color = resolveNodeInteractionColor(graph, node, isSelected || isHovered, colors);
-    const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
 
-    // Truncate the name to fit the box width. `truncateToWidth`'s strict-< guard
+    // Truncate the name to fit that edge. `truncateToWidth`'s strict-< guard
     // truncates at exact-equal widths (sub-pixel clip safety), matching the
     // legacy `text.width >= maxWidth` check.
     const text = truncateToWidth(
       node.name,
-      anchor.maxWidth,
+      screen.edgeLengthPx,
       (s) => measure(s, fontSize).width,
     );
+    // A container whose name has been emptied has nothing to draw, and the
+    // renderer already skips it for exactly that reason. Dropping it HERE too
+    // is what keeps the two in step: a label kept on this side but never
+    // painted is an invisible click target sitting over the canvas, and it is
+    // the frame under it that would stop being selectable.
+    if (text.length === 0) continue;
     const final = measure(text, fontSize);
+    const bounds = boxLabelBounds(screen, final);
 
-    const aabb = {
-      x: anchor.x,
-      y: anchor.y - final.height,
-      w: final.width,
-      h: final.height,
-    };
-    const collides = placedAABBs.some(
-      (b) =>
-        !(
-          aabb.x + aabb.w <= b.x ||
-          b.x + b.w <= aabb.x ||
-          aabb.y + aabb.h <= b.y ||
-          b.y + b.h <= aabb.y
-        ),
-    );
-    if (collides) continue;
-    placedAABBs.push(aabb);
+    // Touching edges do not collide — `getIntersectionArea` is zero unless the
+    // overlap has area, which is the rule the hand-written comparison it
+    // replaces was stating the long way round.
+    //
+    // Only PLACED labels are in the index, so a name already dropped cannot go
+    // on to drop a third.
+    const { aabb } = bounds;
+    const overlapping = placedIndex
+      .search(aabb)
+      .some((placedId) => getIntersectionArea(aabb, placedAABBs.get(placedId)!) > 0);
+    if (overlapping) continue;
+    placedIndex.insert(id, aabb);
+    placedAABBs.set(id, aabb);
 
     out.push({
       nodeId: id,
       text,
-      anchorX: anchor.x,
-      anchorY: anchor.y,
-      screenWidth: final.width,
-      screenHeight: final.height,
-      world,
+      placement,
+      bounds,
       fontSize,
       color,
       selected: isSelected,

@@ -8,6 +8,7 @@ import {
 import { sampleTree } from '../convert/fixtures/sampleTree';
 import {
   createFakeWorkspaceCatalog,
+  fakeProjectId,
   fakeTeamId,
   fakeUserId,
 } from '../../workspace-catalog/_fakeCatalog';
@@ -42,11 +43,19 @@ describe('normalizeImportUrl', () => {
   });
 });
 
+/** Imports land in a project like any other workspace. */
+const importLocation = {
+  kind: 'project',
+  teamId: fakeTeamId,
+  projectId: fakeProjectId,
+} as const;
+
 describe('importWebPage', () => {
   it('renders (injected fake), converts, and inserts into a fresh workspace', async () => {
     const fake = createFakeWorkspaceCatalog();
     const { workspaceId } = await importWebPage('https://example.com', {
       catalog: fake.catalog,
+      location: importLocation,
       render: async () => captureResult(sampleTree),
     });
 
@@ -75,6 +84,7 @@ describe('importWebPage', () => {
     let seenUrl: string | undefined;
     await importWebPage('https://example.com/page', {
       catalog: fake.catalog,
+      location: importLocation,
       render: async (url) => {
         seenUrl = url;
         return captureResult(sampleTree);
@@ -89,6 +99,7 @@ describe('importWebPage', () => {
     let seenUrl: string | undefined;
     await importWebPage('  stripe.com  ', {
       catalog: fake.catalog,
+      location: importLocation,
       render: async (url) => {
         seenUrl = url;
         return captureResult(sampleTree);
@@ -101,6 +112,7 @@ describe('importWebPage', () => {
     const fake = createFakeWorkspaceCatalog();
     const { warnings } = await importWebPage('https://example.com', {
       catalog: fake.catalog,
+      location: importLocation,
       render: async () => captureResult(sampleTree),
     });
     expect(warnings).toEqual([]);
@@ -135,6 +147,7 @@ describe('importWebPage', () => {
 
     const { warnings } = await importWebPage('https://example.com', {
       catalog: fake.catalog,
+      location: importLocation,
       render: async () =>
         captureResult(treeWithMissingAsset, [
           {

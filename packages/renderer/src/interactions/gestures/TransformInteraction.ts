@@ -40,6 +40,7 @@ import {
   type SelectionHitGeometry,
 } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
+import { resizeCursorForWorldBox } from '../cursors/resizeCursor';
 import type { SelectionScopeBox } from '../../rendering/helpers/selectionScopeBoxes';
 import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { hasMod } from '@repo/shared';
@@ -205,17 +206,6 @@ function captureConstraintFrames(
   visit(rootFrameId);
   return frames;
 }
-
-const HANDLE_CURSORS: Record<HandlePosition, string> = {
-  nw: 'nwse-resize',
-  n: 'ns-resize',
-  ne: 'nesw-resize',
-  e: 'ew-resize',
-  se: 'nwse-resize',
-  s: 'ns-resize',
-  sw: 'nesw-resize',
-  w: 'ew-resize',
-};
 
 function pointUpdateForTransform(
   node: NonNullable<ReturnType<SceneGraphLike['getNode']>>,
@@ -1060,10 +1050,22 @@ export class TransformInteraction implements CanvasInteraction {
 
     const screenX = e.clientX - canvasRect.left;
     const screenY = e.clientY - canvasRect.top;
-    const { hit } = this.hitTestSelectionHandles(screenX, screenY);
+    const { hit, geometry } = this.hitTestSelectionHandles(screenX, screenY);
 
     if (hit?.type === 'handle') {
-      cursorManager?.setTemporary(HANDLE_CURSORS[hit.position]);
+      // The arrow points the way this handle actually pulls. The box it belongs
+      // to is the one the hit was taken against — the handle carries the index
+      // of the scope it was placed from, into the array built in that same pass —
+      // so the cursor and the resize that follows read one measurement of one
+      // box. `resizeCursorForWorldBox` owns the choice of frame within it.
+      const { box } = geometry.scopes[hit.scopeIndex]!;
+      cursorManager?.setTemporary(
+        resizeCursorForWorldBox(
+          hit.position,
+          box,
+          this.context.state.getViewport(),
+        ),
+      );
       this.cursorSet = true;
     } else if (hit?.type === 'rotate') {
       cursorManager?.setTemporary('alias');

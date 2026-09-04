@@ -198,6 +198,41 @@ describe('moveSelection', () => {
     expect(graph.getNode('outer')).toBeUndefined();
   });
 
+  it('reorders a run inside its OWN parent as one contiguous block', async () => {
+    // Ascending sys:index; the Layers panel reads this bottom-to-top.
+    for (const id of ['a', 'b', 'c', 'd', 'e']) {
+      graph.addNode({ ...createTestNode('rect'), id });
+    }
+
+    // Drag a + b up and drop them directly below `d` — i.e. into the slot
+    // between c and d, which is index 3 of the pre-move sibling list.
+    const result = await _moveSelection({
+      nodeIds: ['a', 'b'] as NodeId[],
+      anchorId: 'a' as NodeId,
+      targetParentId: null,
+      dropIndex: 3,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getChildIds(null)).toEqual(['c', 'a', 'b', 'd', 'e']);
+  });
+
+  it('reorders a run to the very bottom of its own parent', async () => {
+    for (const id of ['a', 'b', 'c', 'd']) {
+      graph.addNode({ ...createTestNode('rect'), id });
+    }
+
+    const result = await _moveSelection({
+      nodeIds: ['c', 'd'] as NodeId[],
+      anchorId: 'c' as NodeId,
+      targetParentId: null,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getChildIds(null)).toEqual(['c', 'd', 'a', 'b']);
+  });
+
   it('keeps a group when only SOME children are reparented out', async () => {
     graph.addNode({ ...createTestNode('frame'), id: 'target' });
     graph.addNode({ ...createTestNode('group'), id: 'grp' });
