@@ -18,7 +18,7 @@ import {
   CHROME_HOVER_VERTEX_FLAGS,
   CHROME_HOVER_VERTEX_OFFSETS,
   CHROME_HOVER_VERTEX_RECORD_SIZE,
-  CHROME_LABEL_FLAGS,
+  CHROME_LABEL_ALIGNS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
   CHROME_LAYOUT_GRID_OFFSETS,
@@ -104,27 +104,29 @@ function fullState(): FlatChromeState {
     },
     labels: [
       {
-        x: 1,
-        y: 2,
-        w: 3,
-        h: 4,
-        rotation: 0,
+        anchorX: 1,
+        anchorY: 2,
+        tangentX: 1,
+        tangentY: 0,
+        normalX: 0,
+        normalY: -1,
+        gapPx: 6,
         fontSize: 11,
         color: 0xffffffff,
-        selected: true,
-        hovered: false,
+        align: 'start',
         text: 'Frame 1',
       },
       {
-        x: 5,
-        y: 6,
-        w: 7,
-        h: 8,
-        rotation: 0,
+        anchorX: 5,
+        anchorY: 6,
+        tangentX: 0,
+        tangentY: 1,
+        normalX: 1,
+        normalY: 0,
+        gapPx: 8,
         fontSize: 12,
         color: 0x0d99ffff,
-        selected: false,
-        hovered: true,
+        align: 'center',
         text: 'Sékcja ₂', // multi-byte UTF-8 (é, ₂)
       },
     ],
@@ -340,12 +342,31 @@ describe('encodeChrome', () => {
       );
       expect(byteLen).toBe(utf8.encode(label.text).length);
       labelByteLens.push(byteLen);
-      const recFlags = view.getUint8(off + CHROME_LABEL_OFFSETS.flags);
-      expect(Boolean(recFlags & CHROME_LABEL_FLAGS.SELECTED)).toBe(
-        label.selected,
+      // The record IS the resolved placement: an anchor on the edge, the
+      // readable tangent, the outward normal, and the CSS-px gap.
+      expect(view.getFloat32(off + CHROME_LABEL_OFFSETS.anchorX, true)).toBe(
+        label.anchorX,
       );
-      expect(Boolean(recFlags & CHROME_LABEL_FLAGS.HOVERED)).toBe(
-        label.hovered,
+      expect(view.getFloat32(off + CHROME_LABEL_OFFSETS.anchorY, true)).toBe(
+        label.anchorY,
+      );
+      expect(view.getFloat32(off + CHROME_LABEL_OFFSETS.tangentX, true)).toBe(
+        label.tangentX,
+      );
+      expect(view.getFloat32(off + CHROME_LABEL_OFFSETS.tangentY, true)).toBe(
+        label.tangentY,
+      );
+      expect(view.getFloat32(off + CHROME_LABEL_OFFSETS.normalX, true)).toBe(
+        label.normalX,
+      );
+      expect(view.getFloat32(off + CHROME_LABEL_OFFSETS.normalY, true)).toBe(
+        label.normalY,
+      );
+      expect(view.getFloat32(off + CHROME_LABEL_OFFSETS.gapPx, true)).toBe(
+        label.gapPx,
+      );
+      expect(view.getUint8(off + CHROME_LABEL_OFFSETS.align)).toBe(
+        CHROME_LABEL_ALIGNS[label.align],
       );
       off += CHROME_LABEL_RECORD_SIZE;
     }

@@ -40,21 +40,18 @@ export interface Project {
   trashedAt: number | null;
 }
 
-export interface DraftWorkspaceLocation {
-  kind: 'draft';
-  teamId: TeamId;
-  ownerId: UserId;
-}
-
 export interface ProjectWorkspaceLocation {
   kind: 'project';
   teamId: TeamId;
   projectId: ProjectId;
 }
 
-export type WorkspaceLocation =
-  | DraftWorkspaceLocation
-  | ProjectWorkspaceLocation;
+/**
+ * Every workspace lives in a project. There is no unlocated workspace, so this
+ * is a union of one — kept as a named alias because the location is a concept
+ * the catalog speaks, and a second placement would land here.
+ */
+export type WorkspaceLocation = ProjectWorkspaceLocation;
 
 export interface Workspace {
   id: WorkspaceId;
@@ -91,22 +88,13 @@ export interface RecentWorkspaceQuery {
   userId: UserId;
 }
 
-export interface DraftWorkspaceQuery {
-  kind: 'drafts';
-  teamId: TeamId;
-  userId: UserId;
-}
-
 export interface ProjectWorkspaceQuery {
   kind: 'project';
   teamId: TeamId;
   projectId: ProjectId;
 }
 
-export type WorkspaceQuery =
-  | RecentWorkspaceQuery
-  | DraftWorkspaceQuery
-  | ProjectWorkspaceQuery;
+export type WorkspaceQuery = RecentWorkspaceQuery | ProjectWorkspaceQuery;
 
 export interface CreateProjectInput {
   id: ProjectId;

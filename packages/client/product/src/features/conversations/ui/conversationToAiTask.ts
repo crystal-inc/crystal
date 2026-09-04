@@ -33,7 +33,19 @@ export function conversationToAiTask(
       }
     }
     const lastEntry = turn.entries.at(-1);
-    if (turn.status !== 'completed' && lastEntry) {
+    const isUnremarkableLivePendingTurn =
+      turn.status === 'pending' &&
+      options.pendingIsLive === true &&
+      turn.error === undefined;
+    const isGenericInterruptedTurn =
+      turn.status === 'interrupted' &&
+      turn.error === 'The agent turn was interrupted';
+    if (
+      turn.status !== 'completed' &&
+      lastEntry &&
+      !isUnremarkableLivePendingTurn &&
+      !isGenericInterruptedTurn
+    ) {
       conversationNotices.push({
         id: `${turn.id}-status`,
         afterMessageId: lastEntry.id,
@@ -41,9 +53,7 @@ export function conversationToAiTask(
         message:
           turn.error ??
           (turn.status === 'pending'
-            ? options.pendingIsLive
-              ? 'The agent is working on this turn'
-              : 'Crystal could not confirm how this turn ended'
+            ? 'Crystal could not confirm how this turn ended'
             : 'This turn did not complete'),
       });
     }

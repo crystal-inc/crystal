@@ -1,5 +1,5 @@
 import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
-import { CrystalMark } from '@/features/editor/ui/ai/CrystalMark';
+import { CrystalMark } from '@/shared/components/CrystalMark';
 
 interface AiToolProps {
   active?: boolean;

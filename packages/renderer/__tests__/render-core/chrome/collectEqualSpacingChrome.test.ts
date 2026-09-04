@@ -45,8 +45,11 @@ describe('collectEqualSpacingChrome', () => {
     // distinguish them from plain red distance measurements.
     expect(labels[0]!.color).toBe(MEASURE_MAGENTA);
     expect(labels[0]!.color).not.toBe(MEASURE_RED);
-    expect(labels[0]!.x).toBe(70); // midpoint x
-    expect(labels[0]!.y).toBe(25);
+    expect(labels[0]!.anchorX).toBe(70); // midpoint x
+    expect(labels[0]!.anchorY).toBe(25);
+    // Upright and lifted, exactly like a plain red measurement number.
+    expect(labels[0]!.tangentX).toBe(1);
+    expect(labels[0]!.normalY).toBe(-1);
   });
 
   it('produces one segment + one label per equal-spacing segment', () => {
@@ -83,8 +86,8 @@ describe('collectAltMeasureChrome', () => {
     expect(labels).toHaveLength(1);
     expect(labels[0]!.text).toBe('30');
     expect(labels[0]!.color).toBe(MEASURE_RED);
-    expect(labels[0]!.x).toBe(65); // midpoint
-    expect(labels[0]!.y).toBe(25);
+    expect(labels[0]!.anchorX).toBe(65); // midpoint
+    expect(labels[0]!.anchorY).toBe(25);
   });
 
   it('produces one segment + one label per line (H + V)', () => {

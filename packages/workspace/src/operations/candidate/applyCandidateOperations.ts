@@ -104,6 +104,11 @@ export interface ExecutePreparedCandidateOperationsOptions {
   readonly afterOperationApplied?: (operationIndex: number) => void;
 }
 
+/** Production hooks evaluated at the final live application boundary. */
+export interface ApplyCandidateOperationsOptions {
+  readonly beforeExecute?: () => void;
+}
+
 const PREPARED_EXECUTIONS = new WeakMap<
   PreparedCandidateOperationExecution,
   ApplyCandidateOperationsInput
@@ -112,6 +117,7 @@ const PREPARED_EXECUTIONS = new WeakMap<
 export async function applyCandidateOperations(
   input: ApplyCandidateOperationsInput,
   testSeam?: CandidateExecutionTestSeam,
+  options: ApplyCandidateOperationsOptions = {},
 ): Promise<CandidateApplyResult> {
   let prepared: PreparedCandidateOperationExecution;
   try {
@@ -160,6 +166,7 @@ export async function applyCandidateOperations(
   let applyResult: CandidateApplySuccess | undefined;
   const commit = await runner.run("Apply candidate", () => {
     applyResult = executePreparedCandidateOperations(prepared, {
+      beforeExecute: options.beforeExecute,
       afterOperationApplied: testSeam?.afterTargetOperationApplied,
     });
   });

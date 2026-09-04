@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   createLocalWorkspaceCatalog,
+  type ProjectId,
+  type TeamId,
+  type UserId,
   type WorkspaceId,
 } from '../../src';
 import { WORKSPACE_CATALOG_ROOT_KEYS } from '../../src/catalog/catalogKeys';
@@ -10,6 +13,28 @@ import { Persistence } from '../../src/persistence/Persistence';
 import { defineWorkspacePreviewRepositoryContract } from './_WorkspacePreviewRepository.contract';
 
 const workspaceId = (value: string) => value as WorkspaceId;
+
+
+/**
+ * Every workspace lives in a project, so a placement needs one. A case gets its
+ * OWN project rather than the bootstrap-seeded one, whose listing already holds
+ * the seeded workspace and would report it beside the case's own.
+ */
+async function ownProject(
+  catalog: Awaited<ReturnType<typeof createLocalWorkspaceCatalog>>,
+  teamId: TeamId,
+  actorId: UserId,
+  key: string,
+): Promise<ProjectId> {
+  const project = await catalog.createProject({
+    id: `${key}-project` as ProjectId,
+    teamId,
+    name: key,
+    actorId,
+    at: 0,
+  });
+  return project.id;
+}
 
 function deleteDatabase(name: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -51,7 +76,11 @@ describe('LocalWorkspacePreviewRepository', () => {
       await catalog.createWorkspace({
         id,
         name: 'Crypto namespace',
-        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        location: {
+          kind: 'project',
+          teamId: team.id,
+          projectId: await ownProject(catalog, team.id, identity.userId, id),
+        },
         actorId: identity.userId,
         at: 0,
       });
@@ -105,7 +134,11 @@ describe('LocalWorkspacePreviewRepository', () => {
       await catalog.createWorkspace({
         id,
         name: 'Delayed marker',
-        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        location: {
+          kind: 'project',
+          teamId: team.id,
+          projectId: await ownProject(catalog, team.id, identity.userId, id),
+        },
         actorId: identity.userId,
         at: 0,
       });
@@ -152,9 +185,9 @@ describe('LocalWorkspacePreviewRepository', () => {
       try {
         await expect(
           reopened.listWorkspaces({
-            kind: 'drafts',
+            kind: 'project',
             teamId: team.id,
-            userId: identity.userId,
+            projectId: `${id}-project` as ProjectId,
           }),
         ).resolves.toEqual([
           expect.objectContaining({ id, thumbnail: reference }),
@@ -197,7 +230,11 @@ describe('LocalWorkspacePreviewRepository', () => {
       await first.createWorkspace({
         id,
         name: 'Cross-tab authority',
-        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        location: {
+          kind: 'project',
+          teamId: team.id,
+          projectId: await ownProject(first, team.id, identity.userId, id),
+        },
         actorId: identity.userId,
         at: 0,
       });
@@ -287,7 +324,11 @@ describe('LocalWorkspacePreviewRepository', () => {
       await first.createWorkspace({
         id,
         name: 'Asset copy',
-        location: { kind: 'draft', teamId: team.id, ownerId: identity.userId },
+        location: {
+          kind: 'project',
+          teamId: team.id,
+          projectId: await ownProject(first, team.id, identity.userId, id),
+        },
         actorId: identity.userId,
         at: 0,
       });

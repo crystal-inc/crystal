@@ -4,10 +4,7 @@ import type { SceneTargetKey } from '@repo/engine/scene';
 export interface LayersContextValue {
   state: {
     collapsedKeys: Set<SceneTargetKey>;
-    /** Id of the page currently in inline-rename mode, or `null`. Lifted up
-     *  to context so the `Section` header's `+` button can both insert a
-     *  fresh page and immediately put it in edit mode without `Pages` having
-     *  to expose imperative handles. */
+    /** Id of the page currently in inline-rename mode, or `null`. */
     editingPageId: string | null;
     /** Row currently rendering its inline rename input. `null` when idle. */
     renamingNodeId: string | null;

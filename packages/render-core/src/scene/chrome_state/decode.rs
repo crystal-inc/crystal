@@ -13,26 +13,27 @@ use crate::delta::generated_layout_v2::{
     CHROME_HEADER_FLAG_HAS_HOVER, CHROME_HEADER_FLAG_HAS_MARQUEE,
     CHROME_HEADER_FLAG_HOVER_USES_COMPONENT_ACCENT, CHROME_HEADER_OFFSET_COMPONENTSELECTIONCOLOR,
     CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, CHROME_HEADER_OFFSET_CURSORCOUNT,
-    CHROME_HEADER_OFFSET_FLAGS, CHROME_HEADER_OFFSET_LABELCOUNT,
-    CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, CHROME_HEADER_OFFSET_MEASURELINECOUNT,
-    CHROME_HEADER_OFFSET_PATHVERTEXCOUNT, CHROME_HEADER_OFFSET_PENGUIDECOUNT,
-    CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT, CHROME_HEADER_OFFSET_SELECTIONCOLOR,
-    CHROME_HEADER_OFFSET_SELECTIONCOUNT, CHROME_HEADER_OFFSET_SNAPLINECOUNT,
-    CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
+    CHROME_HEADER_OFFSET_FLAGS, CHROME_HEADER_OFFSET_HOVERVERTEXCOUNT,
+    CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT,
+    CHROME_HEADER_OFFSET_MEASURELINECOUNT, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT,
+    CHROME_HEADER_OFFSET_PENGUIDECOUNT, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT,
+    CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
+    CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
     CHROME_HOVER_VERTEX_FLAG_HAS_IN, CHROME_HOVER_VERTEX_FLAG_HAS_OUT,
     CHROME_HOVER_VERTEX_FLAG_STARTS_SUB_PATH, CHROME_HOVER_VERTEX_OFFSET_AX,
     CHROME_HOVER_VERTEX_OFFSET_AY, CHROME_HOVER_VERTEX_OFFSET_FLAGS,
     CHROME_HOVER_VERTEX_OFFSET_INX, CHROME_HOVER_VERTEX_OFFSET_INY,
     CHROME_HOVER_VERTEX_OFFSET_OUTX, CHROME_HOVER_VERTEX_OFFSET_OUTY,
-    CHROME_HOVER_VERTEX_RECORD_SIZE,
-    CHROME_LABEL_FLAG_HOVERED, CHROME_LABEL_FLAG_SELECTED, CHROME_LABEL_FLAG_SIZE_BADGE,
-    CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FLAGS, CHROME_LABEL_OFFSET_FONTSIZEPX,
-    CHROME_LABEL_OFFSET_H, CHROME_LABEL_OFFSET_ROTATION, CHROME_LABEL_OFFSET_TEXTBYTELEN,
-    CHROME_LABEL_OFFSET_W, CHROME_LABEL_OFFSET_X, CHROME_LABEL_OFFSET_Y, CHROME_LABEL_RECORD_SIZE,
-    CHROME_LAYOUT_GRID_OFFSET_COLOR, CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W,
-    CHROME_LAYOUT_GRID_OFFSET_X, CHROME_LAYOUT_GRID_OFFSET_Y, CHROME_LAYOUT_GRID_RECORD_SIZE,
-    CHROME_MARQUEE_OFFSET_H, CHROME_MARQUEE_OFFSET_W, CHROME_MARQUEE_OFFSET_X,
-    CHROME_MARQUEE_OFFSET_Y, CHROME_MARQUEE_RECT_SIZE, CHROME_MEASURE_LINE_FLAG_END_TICK,
+    CHROME_HOVER_VERTEX_RECORD_SIZE, CHROME_LABEL_ALIGN_CENTER, CHROME_LABEL_ALIGN_END,
+    CHROME_LABEL_OFFSET_ALIGN, CHROME_LABEL_OFFSET_ANCHORX, CHROME_LABEL_OFFSET_ANCHORY,
+    CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FONTSIZEPX,
+    CHROME_LABEL_OFFSET_GAPPX, CHROME_LABEL_OFFSET_NORMALX,
+    CHROME_LABEL_OFFSET_NORMALY, CHROME_LABEL_OFFSET_TANGENTX, CHROME_LABEL_OFFSET_TANGENTY,
+    CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_RECORD_SIZE, CHROME_LAYOUT_GRID_OFFSET_COLOR,
+    CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W, CHROME_LAYOUT_GRID_OFFSET_X,
+    CHROME_LAYOUT_GRID_OFFSET_Y, CHROME_LAYOUT_GRID_RECORD_SIZE, CHROME_MARQUEE_OFFSET_H,
+    CHROME_MARQUEE_OFFSET_W, CHROME_MARQUEE_OFFSET_X, CHROME_MARQUEE_OFFSET_Y,
+    CHROME_MARQUEE_RECT_SIZE, CHROME_MEASURE_LINE_FLAG_END_TICK,
     CHROME_MEASURE_LINE_FLAG_EQUAL_MARK, CHROME_MEASURE_LINE_FLAG_START_TICK,
     CHROME_MEASURE_LINE_OFFSET_FLAGS, CHROME_MEASURE_LINE_OFFSET_X1, CHROME_MEASURE_LINE_OFFSET_X2,
     CHROME_MEASURE_LINE_OFFSET_Y1, CHROME_MEASURE_LINE_OFFSET_Y2, CHROME_MEASURE_LINE_RECORD_SIZE,
@@ -64,8 +65,8 @@ use super::types::*;
 /// offset consts so a future layout shuffle stays correct.
 ///
 /// `off_skew` is `None` for the records whose layout has no shear field — the
-/// label and remote-selection records outline no node, so their
-/// box reads a shear of `0.0`, the exact identity.
+/// remote-selection record outlines no node of ours, so its box reads a shear
+/// of `0.0`, the exact identity.
 #[allow(clippy::too_many_arguments)]
 fn read_box(
     buf: &[u8],
@@ -81,7 +82,7 @@ fn read_box(
         x: f32_at(buf, base + off_x),
         y: f32_at(buf, base + off_y),
         // `.max(0.0)` (P0 #16): the ONE shared decode path every `ChromeBox`
-        // (selection / hover / label / corner-handles / remote-selection) goes
+        // (selection / hover / corner-handles / remote-selection) goes
         // through, so sanitizing `w`/`h` HERE closes the wire boundary for all
         // of them at once, per the fix's own instruction ("one boundary, not
         // inside the drawing code"). Without it, a corrupted/fuzzed negative
@@ -118,6 +119,48 @@ fn hover_vertex_is_finite(v: &ChromeContourVertex) -> bool {
     [v.ax, v.ay, v.in_x, v.in_y, v.out_x, v.out_y]
         .iter()
         .all(|value| value.is_finite())
+}
+
+/// A label placement is usable: every number it carries is finite, and both of
+/// its directions are directions rather than the origin.
+///
+/// Same wire-boundary line `read_box` and `hover_vertex_is_finite` hold — a
+/// decoder checks the bytes it is handed, whatever was true where they were
+/// written. The zero-length check is the extra one a placement needs: the paint
+/// pass normalizes both vectors, and normalizing `(0, 0)` yields NaN, which
+/// would put a label's whole frame at no coordinate at all.
+///
+/// One bad label is dropped and the rest of the chrome is kept, which is the
+/// opposite of the hover outline's rule and deliberately so: labels are
+/// independent of each other, so losing one loses one name, while a contour
+/// with a vertex missing is not a shape anyone asked to see.
+fn label_placement_is_usable(label: &ChromeLabel) -> bool {
+    let finite = [
+        label.anchor_x,
+        label.anchor_y,
+        label.tangent_x,
+        label.tangent_y,
+        label.normal_x,
+        label.normal_y,
+        label.gap_px,
+        label.font_size,
+    ]
+    .iter()
+    .all(|value| value.is_finite());
+
+    finite
+        && label.tangent_x.hypot(label.tangent_y) > 0.0
+        && label.normal_x.hypot(label.normal_y) > 0.0
+}
+
+/// An alignment byte this build does not know is still a label somebody wants
+/// to read, so it lands on the default rather than failing the buffer.
+fn label_align(byte: u8) -> ChromeLabelAlign {
+    match byte {
+        CHROME_LABEL_ALIGN_CENTER => ChromeLabelAlign::Center,
+        CHROME_LABEL_ALIGN_END => ChromeLabelAlign::End,
+        _ => ChromeLabelAlign::Start,
+    }
 }
 
 /// Unaligned LE reads at a fixed offset within an already-bounds-checked slice.
@@ -177,10 +220,14 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     // trailing blob). `take` returns the record slice or `Truncated`.
     let mut c = Cursor::new(buf, CHROME_HEADER_SIZE, buf.len());
 
-    // Per-record byte lengths for the trailing blob, in wire order: labels first,
-    // then cursors. Filled as we read each record so the blob walk below stays a
-    // single linear pass.
-    let mut label_byte_lens: Vec<usize> = Vec::with_capacity(label_count);
+    // Per-record blob claims, in wire order: labels first, then cursors. Filled
+    // as we read each record so the blob walk below stays a single linear pass.
+    //
+    // A label's entry is `None` when its placement failed the wire-boundary
+    // check — the blob length is kept either way, because the blob is indexed by
+    // record ORDER and a skipped record still owns its slice. Consuming it is
+    // what keeps every LATER label's text its own.
+    let mut label_claims: Vec<(Option<ChromeLabel>, usize)> = Vec::with_capacity(label_count);
     let mut cursor_byte_lens: Vec<usize> = Vec::with_capacity(cursor_count);
 
     // -- selection records -------------------------------------------------
@@ -264,30 +311,24 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     }
 
     // -- label records (text comes from the trailing blob) -----------------
-    state.labels.reserve(label_count);
     for _ in 0..label_count {
         let rec = c.take(CHROME_LABEL_RECORD_SIZE)?;
-        let rec_flags = rec[CHROME_LABEL_OFFSET_FLAGS];
         let byte_len = u16_at(rec, CHROME_LABEL_OFFSET_TEXTBYTELEN) as usize;
-        label_byte_lens.push(byte_len);
-        state.labels.push(ChromeLabel {
-            bbox: read_box(
-                rec,
-                0,
-                CHROME_LABEL_OFFSET_X,
-                CHROME_LABEL_OFFSET_Y,
-                CHROME_LABEL_OFFSET_W,
-                CHROME_LABEL_OFFSET_H,
-                CHROME_LABEL_OFFSET_ROTATION,
-                None,
-            ),
+        let label = ChromeLabel {
+            anchor_x: f32_at(rec, CHROME_LABEL_OFFSET_ANCHORX),
+            anchor_y: f32_at(rec, CHROME_LABEL_OFFSET_ANCHORY),
+            tangent_x: f32_at(rec, CHROME_LABEL_OFFSET_TANGENTX),
+            tangent_y: f32_at(rec, CHROME_LABEL_OFFSET_TANGENTY),
+            normal_x: f32_at(rec, CHROME_LABEL_OFFSET_NORMALX),
+            normal_y: f32_at(rec, CHROME_LABEL_OFFSET_NORMALY),
+            gap_px: f32_at(rec, CHROME_LABEL_OFFSET_GAPPX),
             font_size: f32_at(rec, CHROME_LABEL_OFFSET_FONTSIZEPX),
             color: u32_at(rec, CHROME_LABEL_OFFSET_COLOR),
-            selected: rec_flags & CHROME_LABEL_FLAG_SELECTED != 0,
-            hovered: rec_flags & CHROME_LABEL_FLAG_HOVERED != 0,
-            size_badge: rec_flags & CHROME_LABEL_FLAG_SIZE_BADGE != 0,
+            align: label_align(rec[CHROME_LABEL_OFFSET_ALIGN]),
             text: String::new(), // filled from the blob below
-        });
+        };
+        let usable = label_placement_is_usable(&label);
+        label_claims.push((usable.then_some(label), byte_len));
     }
 
     // -- cursor records (name comes from the trailing blob) ----------------
@@ -429,8 +470,15 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     }
 
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
-    for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
-        label.text = take_blob_str(&mut c, len)?;
+    // EVERY label record's slice is taken, kept or not — the blob is positional,
+    // so skipping one would hand the next label the wrong name.
+    state.labels.reserve(label_claims.len());
+    for (label, len) in label_claims {
+        let text = take_blob_str(&mut c, len)?;
+        if let Some(mut label) = label {
+            label.text = text;
+            state.labels.push(label);
+        }
     }
     for (cursor, len) in state.cursors.iter_mut().zip(cursor_byte_lens) {
         cursor.name = take_blob_str(&mut c, len)?;

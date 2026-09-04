@@ -5,8 +5,8 @@ import {
 } from '@/shared/app-shell/metrics';
 
 const CONNECTED_PAGE_TAB_HEIGHT = 36;
-const CONNECTED_PAGE_TAB_SHOULDER_RADIUS = 10;
-const CONNECTED_PAGE_TAB_TOP_RADIUS = 10;
+const CONNECTED_PAGE_TAB_SHOULDER_RADIUS = 12;
+const CONNECTED_PAGE_TAB_TOP_RADIUS = 12;
 
 export interface RectLike {
   left: number;

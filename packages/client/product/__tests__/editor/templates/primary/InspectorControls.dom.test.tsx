@@ -175,6 +175,10 @@ describe('EditorZoomControl', () => {
 
     expect(controls.contains(zoom)).toBe(true);
     expect(controls.contains(toggle)).toBe(true);
+    expect(zoom.classList.contains('rounded-[12px]')).toBe(true);
+    expect(toggle.classList.contains('rounded-[12px]')).toBe(true);
+    expect(zoom.classList.contains('rounded-[10px]')).toBe(false);
+    expect(toggle.classList.contains('rounded-[10px]')).toBe(false);
   });
 });
 
@@ -195,6 +199,8 @@ describe('Canvas inspector control', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(trigger.getAttribute('aria-controls')).toBe('canvas-inspector');
     expect(trigger.classList.contains('bg-app-surface')).toBe(true);
+    expect(trigger.classList.contains('rounded-[12px]')).toBe(true);
+    expect(trigger.classList.contains('rounded-[10px]')).toBe(false);
 
     await user.click(trigger);
     expect(onToggle).toHaveBeenCalledOnce();

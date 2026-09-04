@@ -1,0 +1,1 @@
+../../.oneagent/rules/apps-landing-architecture.md

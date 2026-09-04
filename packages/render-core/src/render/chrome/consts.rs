@@ -38,14 +38,20 @@ pub(super) const CURSOR_ARROW_PX: f32 = 14.0;
 /// Remote-collaborator selection outline width in CSS px (× dpr). Drawn a touch
 /// thicker than a 1px hairline so the colored box reads as a peer's selection.
 pub(super) const REMOTE_SELECTION_STROKE_PX: f32 = 1.5;
-/// Label / cursor-name text gap from its anchor, CSS px (× dpr).
+/// Cursor-name text gap from the arrow tip, CSS px (× dpr). A label's own gap
+/// is not this: it rides the chrome wire, because how far a label sits off its
+/// edge is part of where it was placed, and TypeScript places it.
 pub(super) const TEXT_GAP_PX: f32 = 4.0;
 
-/// Gap between a container label's TEXT BOTTOM and the node's top edge, in CSS
-/// px — MUST equal the TS `CONTAINER_LABEL_GAP_PX` (renderer `config.ts`): the
-/// shared layout pass (`layoutContainerLabels`) computes anchors with it, and
-/// the wire ships only the node box, so this pass re-derives the same anchor.
-pub(super) const CONTAINER_LABEL_GAP_PX: f32 = 6.0;
+/// The selection size badge's own presentation: the pill's horizontal and
+/// vertical insets around its text, and its corner radius. All three are CSS px
+/// multiplied by `dpr`, so the badge keeps its size at every zoom.
+///
+/// These live here because they are PAINT — how a badge looks once it has been
+/// told where to go. The two numbers that decide where it goes, its gap off the
+/// edge and its font size, deliberately do NOT: they arrive on the wire,
+/// because placement is resolved TypeScript-side and this pass never re-derives
+/// any part of it.
 /// Corner-radius handle circle radius in CSS px (× dpr). Mirrors the TS
 /// `CORNER_RADIUS_HANDLE_RADIUS`.
 pub(super) const CORNER_HANDLE_RADIUS_PX: f32 = 3.5;

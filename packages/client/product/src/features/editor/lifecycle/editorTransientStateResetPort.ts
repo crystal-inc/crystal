@@ -2,7 +2,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { createPublishedCapability } from '@/shared/capability/createPublishedCapability';
 
 interface EditorTransientStateResetActions {
-  resetDraft(): Promise<void>;
+  resetCanvasWork(): Promise<void>;
   resetAgentRun?(): void;
   resetWorkspace(): void;
   resetPanel(): void;
@@ -23,7 +23,7 @@ export function getCurrentEditorTransientStateResetPort(): EditorTransientStateR
 }
 
 export function usePublishEditorTransientStateResetPort({
-  resetDraft,
+  resetCanvasWork,
   resetAgentRun,
   resetWorkspace,
   resetPanel,
@@ -32,7 +32,7 @@ export function usePublishEditorTransientStateResetPort({
   useMountEffect(() =>
     current.publish({
       async resetEditorTransientState() {
-        await resetDraft();
+        await resetCanvasWork();
         resetAgentRun?.();
         resetWorkspace();
         resetPanel();

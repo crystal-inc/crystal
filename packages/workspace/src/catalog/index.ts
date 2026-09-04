@@ -21,8 +21,6 @@ export {
   isWorkspaceLocationAllowed,
   selectRecentWorkspaces,
   sortRecentWorkspaces,
-  type PersistedDraftWorkspace,
-  type PersistedDraftWorkspaceLocation,
   type PersistedProject,
   type PersistedProjectWorkspace,
   type PersistedProjectWorkspaceLocation,
@@ -35,8 +33,6 @@ export { WORKSPACE_CATALOG_ROOT_KEYS, workspaceVisitKey } from './catalogKeys';
 export type {
   CreateProjectInput,
   CreateWorkspaceInput,
-  DraftWorkspaceLocation,
-  DraftWorkspaceQuery,
   LocalIdentity,
   MoveWorkspaceInput,
   Project,

@@ -64,8 +64,8 @@ const expectedForbiddenMarkers = [
   'apps/native/src-tauri/plugins/tauri-plugin-crystal-dev-profile/src/lib.rs',
 ] as const;
 const expectedProductFlowMarkers = [
-  'Planning your design',
-  'Draft progress',
+  'Canvas work',
+  'Working on the canvas',
 ] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 
@@ -103,7 +103,7 @@ describe('production bundle targets', () => {
 
   it('runs the common Conversation and canvas vertical in production mode', () => {
     expect(packageJson.scripts['test:production-conversation-flow']).toBe(
-      'NODE_ENV=production vitest run --mode production __tests__/features/live-draft/liveDraftDescriptorIntegration.test.ts',
+      'NODE_ENV=production vitest run --mode production __tests__/features/canvas-work/canvasWorkDescriptorIntegration.test.ts',
     );
   });
 

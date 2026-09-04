@@ -486,7 +486,12 @@ export function createConversationApplication(
               : {}),
           });
         } catch {
-          result = { kind: 'uncertain' };
+          result = abortController.signal.aborted
+            ? {
+                kind: 'interrupted',
+                continuationReference: activeSubmission.continuationReference,
+              }
+            : { kind: 'uncertain' };
         }
         if (result.kind !== 'uncertain') {
           activeSubmission.continuationReference = result.continuationReference;
