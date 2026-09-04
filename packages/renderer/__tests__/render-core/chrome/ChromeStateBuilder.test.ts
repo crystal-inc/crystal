@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildChromeState } from '../../../src/render-core/chrome/ChromeStateBuilder';
+import type { FlatChromeLabel } from '../../../src/render-core/chrome/encodeChrome';
 
 describe('buildChromeState', () => {
   it('normalizes a marquee drag (start/current corners) into x,y,w,h', () => {
@@ -179,17 +180,18 @@ describe('buildChromeState', () => {
     const measureLines = [
       { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: true },
     ];
-    const measureLabels = [
+    const measureLabels: FlatChromeLabel[] = [
       {
-        x: 100,
-        y: 60,
-        w: 0,
-        h: 0,
-        rotation: 0,
+        anchorX: 100,
+        anchorY: 60,
+        tangentX: 1,
+        tangentY: 0,
+        normalX: 0,
+        normalY: -1,
+        gapPx: 6,
         fontSize: 11,
         color: 0xff0000ff,
-        selected: false,
-        hovered: false,
+        align: 'start',
         text: '100',
       },
     ];
@@ -218,16 +220,22 @@ describe('buildChromeState', () => {
       isDropTarget: false,
       handleMask: 0xff,
     };
-    const sizeBadge = {
-      x: 10,
-      y: 20,
-      w: 100,
-      h: 50,
-      rotation: 0,
-      fontSize: 11,
+    const sizeBadge: FlatChromeLabel = {
+      // The badge rides the bottom edge of the box above: anchored at its
+      // centre, reading left-to-right, lifted DOWN-screen (outward normal +y).
+      anchorX: 60,
+      anchorY: 70,
+      tangentX: 1,
+      tangentY: 0,
+      normalX: 0,
+      normalY: 1,
+      gapPx: 8,
+      // The two metrics the size badge is specified with — 8 CSS px of
+      // clearance and a 10 CSS px face. A fixture standing for a value the
+      // producer never emits reads as a claim about the product.
+      fontSize: 10,
       color: 0xffffffff,
-      selected: true,
-      hovered: false,
+      align: 'center',
       text: '100 × 50',
     };
     const state = buildChromeState({
