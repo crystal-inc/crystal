@@ -19,6 +19,9 @@ const MESH_COLORS = [
 ];
 
 const MESH_SPEED = 0.68;
+const WEBGL_CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
+  preserveDrawingBuffer: true,
+};
 
 function canRenderShader(): boolean {
   return document.createElement('canvas').getContext('webgl2') !== null;
@@ -52,7 +55,7 @@ export function HeroMesh({
 
   return (
     <SimplexNoise
-      className="absolute inset-0"
+      className='absolute inset-0'
       colors={MESH_COLORS}
       // The canvas is fullscreen (the intro clips a window onto it), so on a
       // retina display the default resolution is 5M+ fragments per frame.
@@ -63,6 +66,7 @@ export function HeroMesh({
       softness={1}
       speed={speed}
       stepsPerColor={2}
+      webGlContextAttributes={WEBGL_CONTEXT_ATTRIBUTES}
     />
   );
 }
