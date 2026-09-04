@@ -1,28 +1,9 @@
+import type { D1DatabaseLike } from '../d1';
+import { prepareNewsletterSubscription } from '../newsletter/d1-newsletter-repository';
 import type { WaitlistRepository } from './subscribe-to-waitlist';
 
-export interface D1ResultLike {
-  readonly success: boolean;
-  readonly meta: {
-    readonly changes: number;
-  };
-}
-
-export interface D1PreparedStatementLike {
-  bind(...values: unknown[]): D1PreparedStatementLike;
-  run(): Promise<D1ResultLike>;
-}
-
-export interface D1DatabaseLike {
-  batch(statements: D1PreparedStatementLike[]): Promise<D1ResultLike[]>;
-  prepare(query: string): D1PreparedStatementLike;
-}
-
-const NEWSLETTER_SOURCE = 'landing_waitlist';
-const NEWSLETTER_SUBSCRIPTION_VERSION = 'crystal_updates@1';
 const WAITLIST_INSERT =
   'INSERT OR IGNORE INTO waitlist_subscribers (email) VALUES (?)';
-const NEWSLETTER_INSERT =
-  'INSERT INTO newsletter_subscriptions (email, source, subscription_version) VALUES (?, ?, ?) ON CONFLICT DO NOTHING';
 
 export class WaitlistConfigurationError extends Error {
   constructor() {
@@ -53,9 +34,10 @@ export function createD1WaitlistRepository(
         return result.meta.changes > 0 ? 'created' : 'already-subscribed';
       }
 
-      const newsletterInsert = database
-        .prepare(NEWSLETTER_INSERT)
-        .bind(email, NEWSLETTER_SOURCE, NEWSLETTER_SUBSCRIPTION_VERSION);
+      const newsletterInsert = prepareNewsletterSubscription(database, {
+        email,
+        source: 'landing_waitlist',
+      });
       const results = await database.batch([waitlistInsert, newsletterInsert]);
 
       if (results.length !== 2 || results.some((result) => !result.success)) {
