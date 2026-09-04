@@ -19,7 +19,9 @@ const MESH_COLORS = [
 ];
 
 const MESH_SPEED = 0.68;
-const WEBGL_CONTEXT_ATTRIBUTES = { preserveDrawingBuffer: true };
+const WEBGL_CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
+  preserveDrawingBuffer: true,
+};
 
 function canRenderShader(): boolean {
   return document.createElement('canvas').getContext('webgl2') !== null;
