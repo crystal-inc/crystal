@@ -3,11 +3,12 @@ import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
+// Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import {
   e2eBuildFlagPlugin,
   viteExtensions,
   type PlatformTarget,
-} from '@repo/platform-resolution';
+} from '../../packages/tooling/platform-resolution/src/index';
 
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
 export const nativeDevServer = {
