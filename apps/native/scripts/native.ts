@@ -203,7 +203,7 @@ async function signMacosApp(
   // rejects it during signing. Clean the final artifact, then sign nested code
   // before the containing application.
   await run({
-    command: 'xattr',
+    command: '/usr/bin/xattr',
     args: ['-c', '-r', appBundlePath],
     cwd: tauriRoot,
   });

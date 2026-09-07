@@ -78,18 +78,19 @@ sed "s|\${BUNDLE_ID}|$BUNDLE_ID|g" "$CRATE_DIR/macos/Info.plist.tmpl" >"$CONTENT
 cp "$CRATE_DIR/target/release/crystal-plugin-host-macos" "$CONTENTS/MacOS/CrystalPluginHost"
 
 # 3. Ad-hoc sign with the App Sandbox entitlements.
-xattr -cr "$STAGING/CrystalPluginHost.xpc"
+# Python installations can shadow Apple's xattr with one lacking recursive mode.
+/usr/bin/xattr -cr "$STAGING/CrystalPluginHost.xpc"
 codesign --force --sign - \
   --entitlements "$CRATE_DIR/macos/plugin-host.entitlements" \
   "$STAGING/CrystalPluginHost.xpc"
-xattr -cr "$STAGING/CrystalPluginHost.xpc"
+/usr/bin/xattr -cr "$STAGING/CrystalPluginHost.xpc"
 codesign --verify --strict "$STAGING/CrystalPluginHost.xpc"
 
 # 4. Publish to the destination.
 rm -rf "$DESTINATION"
 COPYFILE_DISABLE=1 cp -R "$STAGING/CrystalPluginHost.xpc" "$DESTINATION"
-xattr -cr "$DESTINATION"
+/usr/bin/xattr -cr "$DESTINATION"
 # A File Provider volume may attach an empty FinderInfo xattr to a fresh bundle —
 # metadata, not an input; drop it so the signature verifies.
-xattr -d com.apple.FinderInfo "$DESTINATION" 2>/dev/null || true
+/usr/bin/xattr -d com.apple.FinderInfo "$DESTINATION" 2>/dev/null || true
 codesign --verify --strict "$DESTINATION"

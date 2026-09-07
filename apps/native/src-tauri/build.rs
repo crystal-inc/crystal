@@ -102,7 +102,7 @@ fn build_macos_plugin_host(plugin_host_bundle_id: &str) {
     // directory. macOS codesign rejects those attributes when Tauri embeds and
     // signs the app, so normalize this exact build artifact before bundling.
     let xpc_bundle = out_dir.join("CrystalPluginHost.xpc");
-    let status = Command::new("xattr")
+    let status = Command::new("/usr/bin/xattr")
         .args(["-c", "-r"])
         .arg(&xpc_bundle)
         .status()
