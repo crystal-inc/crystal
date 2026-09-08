@@ -3,12 +3,17 @@ use skia_safe::{
     textlayout::{FontCollection, TypefaceFontProvider},
     Font, FontMgr, FontStyle, Typeface,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 struct FamilyFaces {
     canonical: Option<String>,
     secondary: Vec<String>,
+}
+
+#[derive(Default)]
+struct TextFallbackFamily {
+    styles: std::collections::HashMap<(u32, bool), String>,
 }
 
 /// Per-font registration flags (is_emoji / is_fallback bits).
@@ -68,12 +73,13 @@ pub struct FontStore {
     decoder: FontMgr,
     provider: TypefaceFontProvider,
     collection: FontCollection,
-    /// Aliases registered as fallbacks (appended to each run's family chain).
-    fallback_aliases: Vec<String>,
+    /// The one logical text-fallback family, with one alias per registered
+    /// weight/slant. Physical unicode-subset faces remain in `family_faces`.
+    text_fallback: Option<TextFallbackFamily>,
     /// Every registered alias (drives `uses_family` + tile invalidation).
     aliases: HashSet<String>,
     /// Physical faces that jointly implement one logical family alias.
-    family_faces: std::collections::HashMap<String, FamilyFaces>,
+    family_faces: HashMap<String, FamilyFaces>,
     /// Exact reconstructed-sfnt bytes for each registered physical face. PDF
     /// export uses these sizes to admit text layout before shaping allocates.
     face_table_bytes: std::collections::HashMap<String, usize>,
@@ -96,10 +102,10 @@ impl FontStore {
             decoder,
             provider,
             collection,
-            fallback_aliases: Vec::new(),
+            text_fallback: None,
             aliases: HashSet::new(),
-            family_faces: std::collections::HashMap::new(),
-            face_table_bytes: std::collections::HashMap::new(),
+            family_faces: HashMap::new(),
+            face_table_bytes: HashMap::new(),
             emoji_alias: None,
             inter_typeface: None,
         }
@@ -108,7 +114,7 @@ impl FontStore {
     /// Register a font's bytes under `alias`. Re-registering the same alias
     /// replaces it. Returns true if the typeface decoded.
     pub fn register(&mut self, bytes: &[u8], alias: &str, flags: FontFlags) -> bool {
-        self.register_family_face(bytes, alias, alias, true, flags)
+        self.register_family_face_with_style(bytes, alias, alias, true, 400, false, flags)
     }
 
     /// Register one physical face as part of a logical font family. A family may
@@ -120,6 +126,29 @@ impl FontStore {
         family_alias: &str,
         face_alias: &str,
         canonical: bool,
+        flags: FontFlags,
+    ) -> bool {
+        self.register_family_face_with_style(
+            bytes,
+            family_alias,
+            face_alias,
+            canonical,
+            400,
+            false,
+            flags,
+        )
+    }
+
+    /// Register a physical face together with the logical family/style tuple
+    /// needed by text-fallback selection.
+    pub fn register_family_face_with_style(
+        &mut self,
+        bytes: &[u8],
+        family_alias: &str,
+        face_alias: &str,
+        canonical: bool,
+        weight: u32,
+        italic: bool,
         flags: FontFlags,
     ) -> bool {
         let Some(typeface) = self.decoder.new_from_data(bytes, None) else {
@@ -156,8 +185,31 @@ impl FontStore {
             family.secondary.push(face_alias.to_string());
             family.secondary.sort_unstable();
         }
-        if flags.is_fallback && !self.fallback_aliases.iter().any(|a| a == face_alias) {
-            self.fallback_aliases.push(face_alias.to_string());
+        if canonical && flags.is_fallback {
+            let fallback = self.text_fallback.get_or_insert_with(Default::default);
+            if fallback
+                .styles
+                .get(&(weight, italic))
+                .is_some_and(|active| active != family_alias)
+            {
+                fallback.styles.clear();
+            }
+            fallback
+                .styles
+                .insert((weight, italic), family_alias.to_string());
+        } else if canonical {
+            if let Some(fallback) = self.text_fallback.as_mut() {
+                if fallback
+                    .styles
+                    .get(&(weight, italic))
+                    .is_some_and(|active| active == family_alias)
+                {
+                    fallback.styles.remove(&(weight, italic));
+                }
+                if fallback.styles.is_empty() {
+                    self.text_fallback = None;
+                }
+            }
         }
         if flags.is_emoji {
             self.emoji_alias = Some(face_alias.to_string());
@@ -188,10 +240,38 @@ impl FontStore {
         self.aliases.contains(alias)
     }
 
-    /// The fallback alias chain (Noto families + emoji), appended to a run's
-    /// own family so SkParagraph resolves missing glyphs per-grapheme.
-    pub fn fallback_chain(&self) -> &[String] {
-        &self.fallback_aliases
+    /// Select exactly one logical fallback alias for a run: exact weight/slant,
+    /// then regular upright. A family without either slot contributes no face.
+    pub fn fallback_for(&self, weight: u32, italic: bool) -> Option<&str> {
+        let fallback = self.text_fallback.as_ref()?;
+        fallback
+            .styles
+            .get(&(weight, italic))
+            .or_else(|| fallback.styles.get(&(400, false)))
+            .map(String::as_str)
+    }
+
+    pub fn is_active_fallback_alias(&self, alias: &str) -> bool {
+        self.text_fallback
+            .as_ref()
+            .is_some_and(|fallback| fallback.styles.values().any(|active| active == alias))
+    }
+
+    /// Append the selected logical fallback and all of its physical subset
+    /// faces. Other styles in the fallback family are deliberately excluded.
+    pub fn append_fallback_family_faces<'a>(
+        &'a self,
+        weight: u32,
+        italic: bool,
+        out: &mut Vec<&'a str>,
+    ) {
+        let Some(alias) = self.fallback_for(weight, italic) else {
+            return;
+        };
+        if !out.contains(&alias) {
+            out.push(alias);
+        }
+        self.append_secondary_family_faces(alias, out);
     }
 
     pub fn emoji_alias(&self) -> Option<&str> {
@@ -216,7 +296,19 @@ impl FontStore {
                 physical.extend(family.secondary.iter().map(String::as_str));
             }
         }
-        physical.extend(self.fallback_aliases.iter().map(String::as_str));
+        for alias in self
+            .text_fallback
+            .iter()
+            .flat_map(|fallback| fallback.styles.values().map(String::as_str))
+        {
+            physical.insert(alias);
+            if let Some(family) = self.family_faces.get(alias) {
+                if let Some(canonical) = family.canonical.as_deref() {
+                    physical.insert(canonical);
+                }
+                physical.extend(family.secondary.iter().map(String::as_str));
+            }
+        }
         if let Some(emoji) = self.emoji_alias.as_deref() {
             physical.insert(emoji);
         }
@@ -235,9 +327,13 @@ impl FontStore {
     }
 
     pub(crate) fn layout_global_font_alias_slots(&self) -> Option<usize> {
-        self.fallback_aliases
-            .len()
-            .checked_add(usize::from(self.emoji_alias.is_some()))
+        let fallback_slots = match self.text_fallback.as_ref() {
+            Some(fallback) => fallback.styles.values().try_fold(0usize, |total, alias| {
+                total.checked_add(self.layout_font_alias_slots(alias).unwrap_or(1))
+            })?,
+            None => 0,
+        };
+        fallback_slots.checked_add(usize::from(self.emoji_alias.is_some()))
     }
 
     pub(crate) fn layout_font_table_bytes_bounded<'a>(
@@ -256,7 +352,19 @@ impl FontStore {
                 physical.extend(family.secondary.iter().map(String::as_str));
             }
         }
-        physical.extend(self.fallback_aliases.iter().map(String::as_str));
+        for alias in self
+            .text_fallback
+            .iter()
+            .flat_map(|fallback| fallback.styles.values().map(String::as_str))
+        {
+            physical.insert(alias);
+            if let Some(family) = self.family_faces.get(alias) {
+                if let Some(canonical) = family.canonical.as_deref() {
+                    physical.insert(canonical);
+                }
+                physical.extend(family.secondary.iter().map(String::as_str));
+            }
+        }
         if let Some(emoji) = self.emoji_alias.as_deref() {
             physical.insert(emoji);
         }
@@ -361,6 +469,117 @@ mod tests {
         assert!(store.inter_typeface().is_some());
         // A fresh, unseeded store has no bundled typeface handle.
         assert!(FontStore::new().inter_typeface().is_none());
+    }
+
+    #[test]
+    fn text_fallback_selects_exact_style_then_regular_upright() {
+        let mut store = FontStore::new();
+        let bytes = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let fallback = FontFlags {
+            is_fallback: true,
+            is_emoji: false,
+        };
+        assert!(store.register_family_face_with_style(
+            bytes,
+            "101-400-normal",
+            "101-400-normal",
+            true,
+            400,
+            false,
+            fallback,
+        ));
+        assert!(store.register_family_face_with_style(
+            bytes,
+            "202-700-italic",
+            "202-700-italic",
+            true,
+            700,
+            true,
+            fallback,
+        ));
+
+        assert_eq!(store.fallback_for(700, true), Some("202-700-italic"));
+        assert_eq!(store.fallback_for(500, true), Some("101-400-normal"));
+    }
+
+    #[test]
+    fn registration_without_fallback_marker_clears_the_active_style() {
+        let mut store = FontStore::new();
+        let bytes = include_bytes!("text_fonts/Inter-Regular.ttf");
+        assert!(store.register_family_face_with_style(
+            bytes,
+            "7-400-normal",
+            "7-400-normal",
+            true,
+            400,
+            false,
+            FontFlags {
+                is_fallback: true,
+                is_emoji: false,
+            },
+        ));
+        assert!(store.is_active_fallback_alias("7-400-normal"));
+        assert!(store.register_family_face_with_style(
+            bytes,
+            "7-400-normal",
+            "7-400-normal",
+            true,
+            400,
+            false,
+            FontFlags::default(),
+        ));
+
+        assert_eq!(store.fallback_for(400, false), None);
+        assert!(!store.is_active_fallback_alias("7-400-normal"));
+    }
+
+    #[test]
+    fn replacing_text_fallback_family_drops_the_previous_logical_choice() {
+        let mut store = FontStore::new();
+        let bytes = include_bytes!("text_fonts/Inter-Regular.ttf");
+        let fallback = FontFlags {
+            is_fallback: true,
+            is_emoji: false,
+        };
+        assert!(store.register_family_face_with_style(
+            bytes,
+            "7-400-normal",
+            "7-400-normal",
+            true,
+            400,
+            false,
+            fallback,
+        ));
+        assert!(store.register_family_face_with_style(
+            bytes,
+            "8-700-italic",
+            "8-700-italic",
+            true,
+            700,
+            true,
+            fallback,
+        ));
+        assert!(store.register_family_face_with_style(
+            bytes,
+            "9-400-normal",
+            "9-400-normal",
+            true,
+            400,
+            false,
+            fallback,
+        ));
+        assert!(store.register_family_face_with_style(
+            bytes,
+            "10-700-italic",
+            "10-700-italic",
+            true,
+            700,
+            true,
+            fallback,
+        ));
+
+        assert_eq!(store.fallback_for(400, false), Some("9-400-normal"));
+        assert_eq!(store.fallback_for(700, true), Some("10-700-italic"));
     }
 
     #[test]

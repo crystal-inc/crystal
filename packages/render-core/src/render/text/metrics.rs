@@ -33,7 +33,7 @@
 //! it covers (glyphs plus authored decorations) and what it deliberately leaves
 //! to the caller (the text stroke, which is already a painted outset).
 //!
-//! ## The trailing-letter-spacing correction (spec invariant 6)
+//! ## Letter-spacing edges (spec invariant 6)
 //!
 //! SkParagraph distributes letter spacing as a half-gap on EACH side of every
 //! glyph cluster, so an N-cluster line is widened by N full spacings and its
@@ -49,28 +49,21 @@
 //! | 13-cluster string at −10 % | −130 (13 gaps) | −120 (12 gaps) |
 //! | single cluster `é` at +20 % | +20.00 | 0.00 |
 //!
-//! So the correction is exactly ONE spacing unit per laid-out line, taken from
-//! the run that ends it — which for the single-cluster case removes the entire
-//! difference, and for the 13-cluster case turns 13 gaps into 12.
-//!
-//! It is applied HERE, in the metrics extraction, and not in `layout.rs`: the
-//! paint path still draws Skia's own distribution, so a spaced node's ink can
-//! sit outside its (correct) logical box. The ink bounds report that honestly
-//! rather than being shifted to match a layout nobody painted.
+//! Canonical layout removes the leading and trailing half-gaps once when it
+//! builds `CachedText`. Metrics, paint, ink, caret/selection readback and exports
+//! therefore consume the same corrected origin and width.
 //!
 //! The correction does not touch heights. Auto line height for the bundled
 //! Inter at 100 px measures exactly the reference tool's 121 px, and an explicit
 //! 150 px line height measures exactly 150 — those are already right and must
 //! stay bit-for-bit unchanged.
 
-use skia_safe::textlayout::Paragraph;
-
-use crate::scene::paint_data::LetterSpacingUnit;
-use crate::text::doc::{TextData, TextParagraph, TextSpan};
+use crate::text::doc::{TextData, TextParagraph};
 use crate::text::fonts::FontStore;
 
-use super::ink::InkBounds;
+use super::ink::{text_vertical_offset, InkBounds};
 use super::layout::{layout_text, layout_width};
+use super::snapshot::serialize_layout_snapshot;
 use super::style::build_paragraph;
 use super::CachedText;
 
@@ -80,6 +73,29 @@ pub const TEXT_LAYOUT_METRICS_VERSION: u32 = 1;
 
 /// Encoded size of one metrics record: twelve little-endian 4-byte fields.
 pub const TEXT_LAYOUT_METRICS_BYTES: usize = 48;
+
+/// Largest TEXT section allowed through the same-frame synchronous measurement
+/// path. The wire itself accounts for every expensive shape: 16 bytes per
+/// paragraph, 52 bytes per span, and every UTF-8 byte. A single byte ceiling
+/// therefore bounds text, spans and paragraphs without three drifting limits.
+///
+/// Why 4 KiB: the checked-in 20-case layout corpus tops out at 316 encoded
+/// bytes. On the reference Apple-Silicon release build a worst-case 4,095-byte
+/// single span wrapped at 600 px measured in 6.5 ms; 2,125 bytes took 1.7 ms,
+/// while 16,460 bytes took 125 ms. The 4 KiB boundary leaves headroom inside a
+/// 16 ms frame and is still about 13x the largest reference-corpus payload.
+pub const MAX_SYNC_TEXT_MEASUREMENT_BYTES: usize = 4 * 1024;
+
+/// A synchronous measurement failure, kept typed at the canonical Rust seam so
+/// an admission rejection can never be mistaken for a zero-sized measurement.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TextLayoutMeasurementError {
+    InvalidInput,
+    LimitExceeded {
+        actual_bytes: usize,
+        max_bytes: usize,
+    },
+}
 
 /// First-line metrics, node-local. `baseline_from_top` is measured from the top
 /// of the first line box, so a caller aligning to the baseline never has to
@@ -102,50 +118,6 @@ pub struct TextLayoutMetrics {
     pub first_line: Option<FirstLineMetrics>,
     /// `None` when the payload paints no glyph (empty or whitespace-only).
     pub ink_bounds: Option<InkBounds>,
-}
-
-/// One run's letter spacing in px. Percent is relative to that run's own font
-/// size — the same conversion `span_to_text_style` hands to Skia.
-fn span_letter_spacing_px(span: &TextSpan) -> f32 {
-    let spacing = match span.letter_spacing_unit {
-        LetterSpacingUnit::Percent => span.letter_spacing / 100.0 * span.font_size,
-        LetterSpacingUnit::Px => span.letter_spacing,
-    };
-    if spacing.is_finite() {
-        spacing
-    } else {
-        0.0
-    }
-}
-
-/// The width Skia spends on the two ENDS of this paragraph's line — the half-gap
-/// before its first cluster plus the half-gap after its last. That sum is the
-/// whole of what the product contract does not want.
-///
-/// **The convention, stated because a MIXED-spacing paragraph makes it
-/// observable.** Skia places `S/2` on each side of every cluster, where `S` is
-/// that cluster's own run's spacing. An internal boundary between clusters from
-/// runs A and B therefore receives `(S_A + S_B)/2` — the average of its two
-/// sides — while the two ends receive `S_first/2` and `S_last/2`. Removing
-/// `(S_first + S_last)/2` leaves exactly the internal boundaries whatever mix of
-/// rates the runs carry, and collapses to one full spacing unit in the uniform
-/// case every other row here exercises.
-///
-/// Taking only the LAST run's rate would be exact under a DIFFERENT convention
-/// ("the left cluster owns the whole boundary") and wrong by
-/// `(S_last − S_first)/2` under this one — 20 px for a run at +40 % followed by
-/// a run at 0 %. Skia's own half-gaps are what the product paints, so this is
-/// the convention used, and it is not an oversight:
-/// `mixed_span_letter_spacing_removes_only_the_two_ends` pins it.
-///
-/// A paragraph with no glyph-bearing run has no ends to remove.
-fn end_letter_spacing(para: &TextParagraph) -> f32 {
-    let mut runs = para.spans.iter().filter(|span| !span.text.is_empty());
-    let Some(first) = runs.next() else {
-        return 0.0;
-    };
-    let last = runs.next_back().unwrap_or(first);
-    (span_letter_spacing_px(first) + span_letter_spacing_px(last)) / 2.0
 }
 
 /// The line box an EMPTY paragraph would have if the caret typed one character
@@ -187,45 +159,15 @@ fn empty_paragraph_first_line(
         })
 }
 
-/// The logical width of one laid-out paragraph, node-local and corrected.
-///
-/// `max_intrinsic_width` is the shaped advance of the paragraph laid out on one
-/// line — the same quantity `CachedText::content_width` is built from, and the
-/// quantity that keeps leading/trailing spaces significant. `LineMetrics::width`
-/// is deliberately NOT used: it EXCLUDES trailing whitespace (`"A "` measures
-/// 68.99 there against 97.12 intrinsic), which would silently break the
-/// whitespace invariant.
-///
-/// The paragraph's own `x_origin` (first-line indent + list gutter) shifts the
-/// content right, so it is part of the occupied width.
-fn paragraph_logical_width(paragraph: &Paragraph, x_origin: f32, source: &TextParagraph) -> f32 {
-    let raw = paragraph.max_intrinsic_width() + x_origin;
-    let corrected = raw - end_letter_spacing(source);
-    corrected.max(0.0)
-}
-
 /// Extract the canonical metrics from an ALREADY laid-out `CachedText`.
 ///
-/// `text` is the payload the cache was laid out from; it supplies the per-run
-/// letter spacing the end-gap correction needs, and the style an empty
-/// paragraph's line box is measured in. Truncation only ever drops TRAILING
-/// paragraphs, so cache slot `i` corresponds to `text.paragraphs[i]`.
+/// `text` supplies the style an empty paragraph's line box is measured in.
 pub fn metrics_from_cached(
     fonts: &FontStore,
     cached: &CachedText,
     text: &TextData,
     revision: u32,
 ) -> TextLayoutMetrics {
-    let mut logical_width = 0.0_f32;
-
-    for slot in 0..cached.paragraphs.len() {
-        let x_origin = cached.x_origins[slot];
-        if let Some(source) = text.paragraphs.get(slot) {
-            let width = paragraph_logical_width(&cached.paragraphs[slot], x_origin, source);
-            logical_width = logical_width.max(width);
-        }
-    }
-
     // The first line, or — for a paragraph Skia emits no line metrics for, which
     // is any paragraph with no text — the line box the caret would type into.
     // A click-created node's FIRST FRAME is exactly that case, so answering it
@@ -245,7 +187,7 @@ pub fn metrics_from_cached(
 
     TextLayoutMetrics {
         revision,
-        logical_width,
+        logical_width: cached.content_width,
         logical_height: cached.total_height,
         first_line,
         // Measured once, at layout time, and read here — the SAME number the
@@ -336,22 +278,57 @@ pub fn encode_text_layout_metrics(
 ///
 /// `document` is the TEXT section bytes the existing delta encoder produces
 /// (`encodeText` on the TypeScript side); it is parsed by the SAME decoder the
-/// scene mirror uses, so there is no second text schema. A malformed payload
-/// returns `None` — the caller reports "no measurement", and never a guess.
+/// scene mirror uses, so there is no second text schema. A malformed payload or
+/// one beyond synchronous admission returns a typed failure — the caller
+/// reports "no measurement", and never a guess.
 pub fn measure_text_layout_payload(
     fonts: &FontStore,
     document: &[u8],
     box_w: f32,
     box_h: f32,
     revision: u32,
-) -> Option<[u8; TEXT_LAYOUT_METRICS_BYTES]> {
-    if !box_w.is_finite() || !box_h.is_finite() {
-        return None;
-    }
-    let text = crate::scene::apply_delta_v2::parse_text_section(document).ok()?;
+) -> Result<[u8; TEXT_LAYOUT_METRICS_BYTES], TextLayoutMeasurementError> {
+    let text = parse_text_layout_payload(document, box_w, box_h)?;
     let metrics = measure_text_layout(fonts, &text, box_w, box_h, revision);
     if !metrics.logical_width.is_finite() || !metrics.logical_height.is_finite() {
-        return None;
+        return Err(TextLayoutMeasurementError::InvalidInput);
     }
-    Some(encode_text_layout_metrics(&metrics))
+    Ok(encode_text_layout_metrics(&metrics))
+}
+
+/// Decode one current TEXT payload and return the glyph-complete positions
+/// snapshot produced by the same SkParagraph layout used by measurement and
+/// paint. This is the occurrence path: the effective node payload travels in,
+/// so no retained source-node cache can be borrowed accidentally.
+pub fn snapshot_text_layout_payload(
+    fonts: &FontStore,
+    document: &[u8],
+    box_w: f32,
+    box_h: f32,
+    revision: u32,
+) -> Result<Vec<u8>, TextLayoutMeasurementError> {
+    let text = parse_text_layout_payload(document, box_w, box_h)?;
+    let constraint = layout_width(text.auto_resize, box_w);
+    let cached = layout_text(fonts, &text, constraint, box_h, revision as u64, None);
+    let v_offset = text_vertical_offset(Some(&text), box_h, cached.total_height);
+    Ok(serialize_layout_snapshot(&cached, &text, v_offset))
+}
+
+fn parse_text_layout_payload(
+    document: &[u8],
+    box_w: f32,
+    box_h: f32,
+) -> Result<TextData, TextLayoutMeasurementError> {
+    if document.len() > MAX_SYNC_TEXT_MEASUREMENT_BYTES {
+        return Err(TextLayoutMeasurementError::LimitExceeded {
+            actual_bytes: document.len(),
+            max_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+        });
+    }
+    if !box_w.is_finite() || !box_h.is_finite() {
+        return Err(TextLayoutMeasurementError::InvalidInput);
+    }
+    let text = crate::scene::apply_delta_v2::parse_text_section(document)
+        .map_err(|_| TextLayoutMeasurementError::InvalidInput)?;
+    Ok(text)
 }

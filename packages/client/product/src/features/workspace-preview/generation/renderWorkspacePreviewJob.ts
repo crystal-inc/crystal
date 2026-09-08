@@ -196,6 +196,7 @@ function pushResources(
     host.registerFont(familyId, faceId, font.bytes, {
       weight: font.weight,
       italic: font.italic,
+      ...(font.isFallback ? { isFallback: true } : {}),
     });
   }
 }

@@ -17,7 +17,10 @@ import {
 } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
 import type { TextEditingEntrySelection } from '@repo/renderer';
-import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
+import {
+  resolveLayoutSnapshotFromSource,
+  subscribeTextLayoutSnapshots,
+} from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildTextStoredMarks } from './storedMarks';
 import {
@@ -337,11 +340,10 @@ export function mountTextEditor(
     getNodeId: () => nodeId,
     subscribeNodeChanges: (listener) =>
       subscribeEffectiveSceneNode(nodeId, listener),
-    // Read-back-first layout source. It returns render-core's glyph-complete
-    // snapshot when available, or `null` so the plugin uses in-thread
-    // `layoutTextDoc`. The first-frame race is
-    // covered without a missing caret.
+    // Canonical revision-gated readback. Miss/stale suppresses the custom
+    // overlay until render-core has laid out the exact current payload.
     getLayoutSnapshot: resolveLayoutSnapshotFromSource,
+    subscribeLayoutSnapshots: subscribeTextLayoutSnapshots,
   };
 
   const plugins: Plugin[] = [
@@ -354,7 +356,11 @@ export function mountTextEditor(
     // command that returns `true` wins. Out-of-range moves return `false`
     // and fall through to `baseKeymap` (so e.g. ArrowDown at the last line
     // still gets PM's "leave the editor / no-op" semantics).
-    buildNavigationKeymap(getEditingNode),
+    buildNavigationKeymap(
+      getEditingNode,
+      () => nodeId,
+      resolveLayoutSnapshotFromSource,
+    ),
     ...buildTextKeymap(fragment, onUndo, onRedo),
     keymap({
       Escape: (_state, _dispatch, view) => {

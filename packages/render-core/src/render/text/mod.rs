@@ -44,8 +44,8 @@ pub use layout::{effective_layout_box, layout_text, layout_width};
 pub use measurement::TextMeasurementStore;
 pub use metrics::{
     encode_text_layout_metrics, measure_text_layout, measure_text_layout_payload,
-    metrics_from_cached, FirstLineMetrics, TextLayoutMetrics, TEXT_LAYOUT_METRICS_BYTES,
-    TEXT_LAYOUT_METRICS_VERSION,
+    metrics_from_cached, snapshot_text_layout_payload, FirstLineMetrics, TextLayoutMeasurementError, TextLayoutMetrics,
+    MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
 };
 pub(crate) use layout::{
     text_layout_working_bytes, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,

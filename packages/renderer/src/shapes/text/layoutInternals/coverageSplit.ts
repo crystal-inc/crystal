@@ -28,9 +28,8 @@
  * the same font during the parent measurement.
  *
  * Cold-start: when harfbuzzjs isn't loaded yet, `coverageCheck` returns
- * null and we skip the split (return runs unchanged). The existing FOUT
- * mitigation in TextShape covers cold-start rendering. Once HB loads,
- * the next scene-dirty recompute splits properly.
+ * null and we skip the split (return runs unchanged). Font registration
+ * invalidates geometry, so the next projection splits with complete data.
  */
 import { graphemeBoundaries } from '../graphemeBoundaries';
 import { checkCodepointsCovered } from '../harfbuzzjs/coverageCheck';
@@ -60,7 +59,7 @@ export function splitRunsByCoverage(
     }
     // Resolve the primary typeface. If the family isn't registered yet
     // (cold start, lazy fetch in flight), we can't check coverage — emit
-    // the run unchanged. FOUT mitigation in TextShape covers the render.
+    // the run unchanged until font registration invalidates geometry.
     const italicBool = run.fontStyle === 'italic';
     const primary = getRegistered(run.fontFamily, run.fontWeight, italicBool);
     if (!primary) {

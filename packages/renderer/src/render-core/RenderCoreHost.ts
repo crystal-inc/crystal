@@ -4,7 +4,10 @@ import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
 import type { FrameMetricsCapabilities } from './readback/renderCoreFrameMetrics';
 import type { GpuTimingProbe } from './gpu';
 import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
-import type { TextLayoutMetricsTransport } from './readback/TextLayoutMetricsChannel';
+import type {
+  TextLayoutMetricsTransport,
+  TextLayoutSnapshotTransport,
+} from './readback/TextLayoutMetricsChannel';
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
@@ -26,6 +29,15 @@ import type { TextLayoutMetricsTransport } from './readback/TextLayoutMetricsCha
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  /**
+   * When canonical layout-snapshot availability can change. An in-process host
+   * completes layout inside `render`, which is the default. An IPC host warms a
+   * read cache later and publishes availability only when that async reply is
+   * stored; treating its frame boundary as readiness creates a false retry.
+   */
+  readonly textLayoutSnapshotAvailability?:
+    | 'render-boundary'
+    | 'async-cache';
   /**
    * GPU timing, where the host can offer it. Absent on a host that cannot
    * measure the GPU at all — which is not the same as a GPU that costs nothing,
@@ -181,6 +193,12 @@ export interface RenderCoreHost {
    * rather than an estimated one.
    */
   textLayoutMetrics?: TextLayoutMetricsTransport;
+  /**
+   * Canonical glyph/line positions for a current encoded TEXT payload. This is
+   * the synchronous occurrence counterpart of `layoutSnapshot(nodeId)` and is
+   * optional only for hosts that cannot own same-call layout.
+   */
+  textLayoutSnapshot?: TextLayoutSnapshotTransport;
   /**
    * EYEDROPPER PIXEL READ-BACK. The RGBA of a single DEVICE pixel at top-left
    * screen-space `(x, y)` on the painted GL/Skia surface. Returns `null` when the

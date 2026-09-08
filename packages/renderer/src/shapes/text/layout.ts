@@ -68,8 +68,8 @@ export function layoutTextDoc(
     // font (Inter same weight+italic for most cases; Noto Sans JP/SC/KR
     // for CJK). Cluster-aware (combining marks, ZWJ emoji, variation
     // selectors stay together). Cold-start (harfbuzzjs not loaded yet)
-    // passes runs through unchanged; FOUT mitigation in TextShape handles
-    // render.
+    // passes runs through unchanged; font registration invalidates geometry
+    // so the next projection can split the runs with complete coverage data.
     const unwrappedRuns = splitRunsByCoverage(
       extractRuns(block, pmContentStart),
       environment,
@@ -213,8 +213,7 @@ export function layoutTextDoc(
   lines = truncationResult.lines;
   lines = applyVerticalAlign(lines, options);
 
-  // Final bounding metrics for the caller (TextShape may use these for
-  // auto-* mode size syncing).
+  // Final bounding metrics for callers that project text geometry.
   const totalBlockSize =
     lines.length === 0
       ? 0

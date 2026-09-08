@@ -88,6 +88,24 @@ function fakeModule(record: Uint8Array | null = new Uint8Array(48).fill(3)) {
       return resultPtr;
     },
     _measure_text_layout_metrics_len: () => resultLen,
+    _measure_text_layout_snapshot: (ptr, len, boxW, boxH, revision) => {
+      measured.push({
+        document: [...heap.subarray(ptr, ptr + len)],
+        boxW,
+        boxH,
+        revision,
+      });
+      if (record === null) {
+        resultPtr = 0;
+        resultLen = 0;
+        return 0;
+      }
+      resultPtr = 32;
+      resultLen = record.byteLength;
+      heap.set(record, resultPtr);
+      return resultPtr;
+    },
+    _measure_text_layout_snapshot_len: () => resultLen,
   };
   return { exports, faces, measured, resultPtrOf: () => resultPtr };
 }
@@ -190,6 +208,26 @@ describe('the native text measurement core', () => {
     expect(result).toEqual(record);
     // A COPY, not a view onto the live heap: the static result buffer is
     // overwritten by the next measurement and the heap can be replaced whole.
+    expect(result?.buffer).not.toBe(module.exports.HEAPU8.buffer);
+  });
+
+  it('carries an occurrence payload through the canonical snapshot export', async () => {
+    const snapshot = new Uint8Array([4, 23, 0, 0, 0]);
+    const module = fakeModule(snapshot);
+    const core = createNativeTextMeasurementCore(async () => module.exports);
+    await core.whenReady();
+
+    const result = core.textLayoutSnapshot(
+      new Uint8Array([6, 5, 4]),
+      72,
+      48,
+      23,
+    );
+
+    expect(module.measured).toEqual([
+      { document: [6, 5, 4], boxW: 72, boxH: 48, revision: 23 },
+    ]);
+    expect(result).toEqual(snapshot);
     expect(result?.buffer).not.toBe(module.exports.HEAPU8.buffer);
   });
 

@@ -27,7 +27,10 @@
 //! flag decoding here; the parity test in `tests/text_layout_metrics.rs` holds
 //! this store byte-for-byte against the native `RenderHost`.
 
-use super::metrics::{measure_text_layout_payload, TEXT_LAYOUT_METRICS_BYTES};
+use super::metrics::{
+    measure_text_layout_payload, snapshot_text_layout_payload, TextLayoutMeasurementError,
+    TEXT_LAYOUT_METRICS_BYTES,
+};
 use crate::text::fonts::{font_face_alias, font_family_alias, FontFlags, FontStore};
 
 /// A font store that can be asked how big text is, and nothing else.
@@ -65,26 +68,41 @@ impl TextMeasurementStore {
         style: u8,
         flags: u8,
     ) -> bool {
-        self.fonts.register_family_face(
+        self.fonts.register_family_face_with_style(
             bytes,
             &font_family_alias(family_id, weight, style),
             &font_face_alias(family_id, face_id, weight, style),
             face_id == family_id,
+            weight,
+            style == 1,
             FontFlags::from_bits(flags),
         )
     }
 
     /// Measure a TEXT delta section against a box, returning the encoded metrics
-    /// record — or `None` when the payload could not be decoded, which the
-    /// caller must report as "no measurement" and never as a zero-sized box.
+    /// record — or a typed failure when admission or decoding rejected it. The
+    /// caller must report that as "no measurement", never as a zero-sized box.
     pub fn measure(
         &self,
         document: &[u8],
         box_w: f32,
         box_h: f32,
         revision: u32,
-    ) -> Option<[u8; TEXT_LAYOUT_METRICS_BYTES]> {
+    ) -> Result<[u8; TEXT_LAYOUT_METRICS_BYTES], TextLayoutMeasurementError> {
         measure_text_layout_payload(&self.fonts, document, box_w, box_h, revision)
+    }
+
+    /// Lay out the current payload and return its glyph-complete canonical
+    /// positions snapshot. Shares this store's fonts and the measurement path's
+    /// parser/admission gate; it never consults a retained node cache.
+    pub fn snapshot(
+        &self,
+        document: &[u8],
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+    ) -> Result<Vec<u8>, TextLayoutMeasurementError> {
+        snapshot_text_layout_payload(&self.fonts, document, box_w, box_h, revision)
     }
 }
 

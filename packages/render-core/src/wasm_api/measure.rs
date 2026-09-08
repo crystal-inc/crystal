@@ -54,6 +54,7 @@ thread_local! {
 
 static mut MEASURE_METRICS_BUF: [u8; TEXT_LAYOUT_METRICS_BYTES] = [0; TEXT_LAYOUT_METRICS_BYTES];
 static mut MEASURE_METRICS_LEN: usize = 0;
+static mut MEASURE_SNAPSHOT_BUF: Vec<u8> = Vec::new();
 
 /// Register one physical font face into the MEASUREMENT store.
 ///
@@ -101,7 +102,7 @@ pub extern "C" fn measure_text_layout_metrics(
     }
     let document = unsafe { std::slice::from_raw_parts(ptr, len) };
     let encoded = MEASURE.with(|store| store.borrow().measure(document, box_w, box_h, revision));
-    let Some(encoded) = encoded else {
+    let Ok(encoded) = encoded else {
         return std::ptr::null();
     };
     unsafe {
@@ -116,4 +117,38 @@ pub extern "C" fn measure_text_layout_metrics(
 #[no_mangle]
 pub extern "C" fn measure_text_layout_metrics_len() -> usize {
     unsafe { MEASURE_METRICS_LEN }
+}
+
+/// Measurement-store twin returning glyph-complete positions for the supplied
+/// current payload. Native uses this surfaceless path so positions and sizing
+/// see exactly the same registered faces.
+#[no_mangle]
+pub extern "C" fn measure_text_layout_snapshot(
+    ptr: *const u8,
+    len: usize,
+    box_w: f32,
+    box_h: f32,
+    revision: u32,
+) -> *const u8 {
+    unsafe { MEASURE_SNAPSHOT_BUF.clear() };
+    if ptr.is_null() || len == 0 {
+        return std::ptr::null();
+    }
+    let document = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let encoded = MEASURE.with(|store| {
+        store
+            .borrow()
+            .snapshot(document, box_w, box_h, revision)
+    });
+    let Ok(encoded) = encoded else {
+        return std::ptr::null();
+    };
+    unsafe { MEASURE_SNAPSHOT_BUF = encoded };
+    unsafe { (*(&raw const MEASURE_SNAPSHOT_BUF)).as_ptr() }
+}
+
+/// Byte length of the LAST measurement-store layout snapshot.
+#[no_mangle]
+pub extern "C" fn measure_text_layout_snapshot_len() -> usize {
+    unsafe { (*&raw const MEASURE_SNAPSHOT_BUF).len() }
 }

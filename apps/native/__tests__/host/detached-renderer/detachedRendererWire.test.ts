@@ -14,6 +14,7 @@ import {
   DETACHED_RENDERER_ERRORS,
   DETACHED_RENDERER_INVALID_PAYLOAD,
   DETACHED_RENDERER_LIMITS,
+  DETACHED_RENDERER_WIRE_VERSION,
   packApplyDeltas,
   packRegisterAssetRgba,
   packRegisterFont,
@@ -29,10 +30,11 @@ import {
 
 const fixture = JSON.parse(
   readFileSync(
-    resolve(process.cwd(), 'fixtures/detached-renderer-wire-v1.json'),
+    resolve(process.cwd(), 'fixtures/detached-renderer-wire-v2.json'),
     'utf8',
   ),
 ) as {
+  version: number;
   commands: string[];
   session: {
     decimal: string;
@@ -42,7 +44,8 @@ const fixture = JSON.parse(
   binary: {
     registerFont: {
       headerBytes: number;
-      id: number;
+      familyId: number;
+      faceId: number;
       weight: number;
       style: number;
       flags: number;
@@ -101,7 +104,30 @@ const bytes = (value: string): Uint8Array =>
     value.match(/.{2}/g)?.map((pair) => parseInt(pair, 16)) ?? [],
   );
 
-describe('detached renderer wire v1', () => {
+describe('detached renderer wire v2', () => {
+  it('pins the lockstep TS and Tauri wire version', () => {
+    expect(fixture.version).toBe(DETACHED_RENDERER_WIRE_VERSION);
+  });
+
+  it('keeps distinct font-family and font-face ids in the Metal payload', () => {
+    const packed = packRegisterFont({
+      sessionId: fixture.session.decimal,
+      familyId: 0x11223344,
+      faceId: 0x55667788,
+      weight: 700,
+      style: 1,
+      flags: 2,
+      bytes: new Uint8Array([0xaa, 0xbb]),
+    });
+    const view = new DataView(packed.buffer);
+    expect(view.getUint32(8, true)).toBe(0x11223344);
+    expect(view.getUint32(12, true)).toBe(0x55667788);
+    expect(view.getUint32(16, true)).toBe(700);
+    expect(view.getUint32(20, true)).toBe(1);
+    expect(view.getUint32(24, true)).toBe(2);
+    expect(packed.slice(28)).toEqual(new Uint8Array([0xaa, 0xbb]));
+  });
+
   it('pins all command names and parses the canonical u64 without number coercion', () => {
     expect(Object.values(DETACHED_RENDERER_COMMANDS)).toEqual(fixture.commands);
     const session = parseDetachedSessionId(fixture.session.decimal);
@@ -118,12 +144,13 @@ describe('detached renderer wire v1', () => {
 
   it('packs exact little-endian font, RGBA, and delta payloads', () => {
     const font = fixture.binary.registerFont;
-    expect(font.headerBytes).toBe(24);
+    expect(font.headerBytes).toBe(28);
     expect(
       hex(
         packRegisterFont({
           sessionId: fixture.session.decimal,
-          id: font.id,
+          familyId: font.familyId,
+          faceId: font.faceId,
           weight: font.weight,
           style: font.style,
           flags: font.flags,
@@ -229,7 +256,7 @@ describe('detached renderer wire v1', () => {
     expect(
       buildGeometryRequest({
         sessionId: fixture.session.decimal,
-        id: fixture.binary.registerFont.id,
+        id: fixture.binary.registerFont.familyId,
         scale: 1,
         contentsOnly: true,
       }),
@@ -240,7 +267,7 @@ describe('detached renderer wire v1', () => {
     expect(
       buildExportRequest({
         sessionId: fixture.session.decimal,
-        id: fixture.binary.registerFont.id,
+        id: fixture.binary.registerFont.familyId,
         scale: 1,
         format: 0,
         quality: 100,
@@ -375,7 +402,19 @@ describe('detached renderer wire v1', () => {
     expect(() =>
       packRegisterFont({
         sessionId: fixture.session.decimal,
-        id: 1,
+        familyId: 1,
+        faceId: 2,
+        weight: 400,
+        style: 0,
+        flags: 0,
+        bytes: new Uint8Array(),
+      }),
+    ).toThrow(fixture.errors.invalidPayload);
+    expect(() =>
+      packRegisterFont({
+        sessionId: fixture.session.decimal,
+        familyId: 1,
+        faceId: 2,
         weight: 700,
         style: 2,
         flags: 0,

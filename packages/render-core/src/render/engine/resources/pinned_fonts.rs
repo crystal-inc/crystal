@@ -99,8 +99,7 @@ impl FontRegistration {
         // Derived through the shared alias functions rather than formatted here,
         // so the measurement-only store and the painting store register the same
         // face under the same name by construction.
-        let family_alias: Arc<str> =
-            font_family_alias(key.family_id, key.weight, key.style).into();
+        let family_alias: Arc<str> = font_family_alias(key.family_id, key.weight, key.style).into();
         let alias: Arc<str> =
             font_face_alias(key.family_id, key.face_id, key.weight, key.style).into();
         Self {
@@ -184,11 +183,13 @@ impl FontResourceStore {
     }
 
     pub(crate) fn register(&mut self, registration: Arc<FontRegistration>) -> bool {
-        if !self.cache.register_family_face(
+        if !self.cache.register_family_face_with_style(
             registration.bytes(),
             registration.family_alias(),
             registration.alias(),
             registration.is_canonical(),
+            registration.key.weight,
+            registration.key.style == 1,
             registration.font_flags(),
         ) {
             return false;
@@ -319,11 +320,13 @@ impl FontResourceStore {
         }
         #[cfg(test)]
         self.export_snapshot_touches.fetch_add(1, Ordering::Relaxed);
-        if !snapshot.register_family_face(
+        if !snapshot.register_family_face_with_style(
             registration.bytes(),
             registration.family_alias(),
             registration.alias(),
             registration.is_canonical(),
+            registration.key.weight,
+            registration.key.style == 1,
             registration.font_flags(),
         ) {
             return FontExportSnapshotStep::ResourceBytes;

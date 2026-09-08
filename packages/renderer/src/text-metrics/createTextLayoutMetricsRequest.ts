@@ -1,13 +1,20 @@
-import type { TextComponent } from "@repo/engine/nodes";
+import type { TextComponent } from '@repo/engine/nodes';
 import {
   encodeText,
   measureText as measureEncodedTextByteLength,
-} from "../render-core/delta/encodeSections";
+} from '../render-core/delta/encodeSections';
 import {
   flattenTextDoc,
   type FlatTextEmptyParagraphStyle,
-} from "../render-core/readback/flattenTextDoc";
-import type { TextLayoutMetricsRequest } from "./types";
+} from '../render-core/readback/flattenTextDoc';
+import {
+  MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+  MAX_SYNC_TEXT_MEASUREMENT_DEPTH,
+  MAX_SYNC_TEXT_MEASUREMENT_NODES,
+  TextLayoutMetricsError,
+  type TextMeasurementAdmission,
+  type TextLayoutMetricsRequest,
+} from './types';
 
 /**
  * Everything {@link createTextLayoutMetricsRequest} reads: the node's
@@ -30,7 +37,7 @@ export interface CreateTextLayoutMetricsRequestInput {
   readonly revision: number;
   readonly text: Pick<
     TextComponent,
-    "autoResize" | "verticalAlign" | "textTruncation" | "maxLines" | "doc"
+    'autoResize' | 'verticalAlign' | 'textTruncation' | 'maxLines' | 'doc'
   >;
   /** Transform box width — becomes {@link TextLayoutMetricsRequest.boxWidth}. */
   readonly boxWidth: number;
@@ -65,13 +72,51 @@ export interface CreateTextLayoutMetricsRequestInput {
  */
 export function createTextLayoutMetricsRequest(
   input: CreateTextLayoutMetricsRequestInput,
+  admission?: TextMeasurementAdmission,
 ): TextLayoutMetricsRequest {
   const flat = flattenTextDoc(
     input.text,
     input.internFont,
     input.emptyParagraphStyle,
+    {
+      maxEncodedBytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+      maxNodes: MAX_SYNC_TEXT_MEASUREMENT_NODES,
+      maxDepth: MAX_SYNC_TEXT_MEASUREMENT_DEPTH,
+      onExceeded: (failure) => {
+        if (failure.kind === 'encoded-bytes') {
+          admission?.admit(input.nodeId, failure.observedMinimumBytes);
+          throw new TextLayoutMetricsError(
+            `${failure.observedMinimumBytes} document bytes exceeds the synchronous ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte limit for node ${input.nodeId}`,
+            'measurement-limit-exceeded',
+          );
+        }
+
+        // Structural failures must exhaust the shared geometry-pass ledger as
+        // well. It is byte-shaped today, so one byte beyond its ceiling is the
+        // deterministic sentinel for "this request was not admitted".
+        admission?.admit(
+          input.nodeId,
+          MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1,
+        );
+        const observed =
+          failure.kind === 'node-count'
+            ? failure.observedNodes
+            : failure.observedDepth;
+        const maximum =
+          failure.kind === 'node-count'
+            ? MAX_SYNC_TEXT_MEASUREMENT_NODES
+            : MAX_SYNC_TEXT_MEASUREMENT_DEPTH;
+        const unit = failure.kind === 'node-count' ? 'nodes' : 'depth';
+        const limitUnit = failure.kind === 'node-count' ? 'node' : 'level';
+        throw new TextLayoutMetricsError(
+          `${observed} document ${unit} exceeds the synchronous ${maximum}-${limitUnit} limit for node ${input.nodeId}`,
+          'measurement-limit-exceeded',
+        );
+      },
+    },
   );
   const byteLength = measureEncodedTextByteLength(flat);
+  admission?.admit(input.nodeId, byteLength);
   const buffer = new ArrayBuffer(byteLength);
   encodeText(new DataView(buffer), 0, flat);
 

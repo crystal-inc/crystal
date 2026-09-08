@@ -100,6 +100,21 @@ async function collectFonts(
       });
     }
   }
+  for (const fallback of fonts.findFallbacks?.() ?? []) {
+    let mergedIntoSelectedTuple = false;
+    for (const [index, font] of resolved.entries()) {
+      if (
+        font.family !== fallback.family ||
+        font.weight !== fallback.weight ||
+        font.italic !== fallback.italic
+      ) {
+        continue;
+      }
+      resolved[index] = { ...font, isFallback: true };
+      mergedIntoSelectedTuple = true;
+    }
+    if (!mergedIntoSelectedTuple) resolved.push(fallback);
+  }
   return resolved;
 }
 

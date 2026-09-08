@@ -44,15 +44,18 @@ export interface ReadbackChannel {
    * while mapping a caret/selection — at the flip this reads a pushed cache; the
    * direct wasm read here is structured so a cache slots in transparently.
    *
-   * GLYPH-COMPLETE `LayoutResult` (9b.8): one snapshot line per cached
-   * paragraph, with per-line geometry (blockStart, baseline, blockSize,
+   * GLYPH-COMPLETE `LayoutResult` (9b.8): one snapshot record per cached
+   * visual line (including soft wraps), with painted geometry (blockStart, baseline, blockSize,
    * inlineSize, pmStart/pmEnd) and per-run PM spans + painted extents PLUS the
    * glyph-level fields the caret/selection mappers index between glyphs —
    * `glyphAdvances` (run-local cumulative trailing edge per source code unit),
    * `graphemeToSourceCodeUnit`, and `sourceText`. See
    * {@link decodeLayoutSnapshot}.
    */
-  getLayoutSnapshot(nodeId: string): LayoutResult | null;
+  getLayoutSnapshot(
+    nodeId: string,
+    expectedRevision: number,
+  ): LayoutResult | null;
 
   /** Measured rendered extents of a text node, by node id. */
   textExtents(nodeId: string): Promise<{ width: number; height: number }>;
@@ -114,7 +117,12 @@ const DIRECTION: Direction = 'ltr';
  * empty result on a mismatch, so a stale Rust/TS pairing fails closed (no caret)
  * rather than mis-parsing the byte stream.
  */
-export const LAYOUT_SNAPSHOT_VERSION = 2;
+export const LAYOUT_SNAPSHOT_VERSION = 4;
+
+export interface CanonicalLayoutSnapshot {
+  readonly revision: number;
+  readonly layout: LayoutResult;
+}
 
 /**
  * Decode the glyph-complete binary layout snapshot (produced by render-core's
@@ -124,6 +132,7 @@ export const LAYOUT_SNAPSHOT_VERSION = 2;
  *
  * Byte layout (all little-endian, matching `serialize_layout_snapshot`):
  *   u8  version             (= LAYOUT_SNAPSHOT_VERSION)
+ *   u64 revision             (render-core CachedText.version)
  *   u32 line_count
  *   per line:
  *     f32 block_start
@@ -138,8 +147,10 @@ export const LAYOUT_SNAPSHOT_VERSION = 2;
  *       u32 run_pm_end
  *       f32 x_offset          (run inline offset within the line)
  *       f32 width             (run painted inline width)
- *       u32 source_text_len   (UTF-8 byte length of source_text)
+ *       u32 source_text_len   (UTF-8 byte length of authored source_text)
  *       u8[source_text_len]   source_text bytes (pre-textCase run slice)
+ *       u32 painted_text_len  (UTF-8 byte length of painted text)
+ *       u8[painted_text_len]  exact textCase-applied run slice
  *       u32 step_count        (= source code-unit count of the run)
  *       per step:
  *         u32 source_code_unit  (run-local source offset: 0,1,2,…)
@@ -150,21 +161,35 @@ export const LAYOUT_SNAPSHOT_VERSION = 2;
  * decodes to a result with zero lines.
  */
 export function decodeLayoutSnapshot(buf: ArrayBuffer): LayoutResult {
+  return decodeCanonicalLayoutSnapshot(buf)?.layout ?? emptyLayoutResult();
+}
+
+/** Decode the revision-bearing canonical snapshot; malformed/v2 input is rejected. */
+export function decodeCanonicalLayoutSnapshot(
+  buf: ArrayBuffer,
+): CanonicalLayoutSnapshot | null {
+  try {
+    return decodeCanonicalLayoutSnapshotUnchecked(buf);
+  } catch {
+    return null;
+  }
+}
+
+function decodeCanonicalLayoutSnapshotUnchecked(
+  buf: ArrayBuffer,
+): CanonicalLayoutSnapshot | null {
   const view = new DataView(buf);
   const lines: LayoutLine[] = [];
-  const empty: LayoutResult = {
-    lines,
-    truncated: false,
-    writingMode: WRITING_MODE,
-    inlineSize: 0,
-    blockSize: 0,
-  };
 
-  // Header: version byte (1) + line_count (4).
-  if (buf.byteLength < 5) return empty;
-  if (view.getUint8(0) !== LAYOUT_SNAPSHOT_VERSION) return empty;
+  // Header: version byte (1) + u64 revision (8) + line_count (4).
+  if (buf.byteLength < 13) return null;
+  if (view.getUint8(0) !== LAYOUT_SNAPSHOT_VERSION) return null;
 
   let offset = 1;
+  const revisionBig = view.getBigUint64(offset, true);
+  if (revisionBig > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  const revision = Number(revisionBig);
+  offset += 8;
   const lineCount = view.getUint32(offset, true);
   offset += 4;
 
@@ -202,8 +227,17 @@ export function decodeLayoutSnapshot(buf: ArrayBuffer): LayoutResult {
 
       const sourceTextLen = view.getUint32(offset, true);
       offset += 4;
-      const sourceText = decoder.decode(new Uint8Array(buf, offset, sourceTextLen));
+      const sourceText = decoder.decode(
+        new Uint8Array(buf, offset, sourceTextLen),
+      );
       offset += sourceTextLen;
+
+      const paintedTextLen = view.getUint32(offset, true);
+      offset += 4;
+      const paintedText = decoder.decode(
+        new Uint8Array(buf, offset, paintedTextLen),
+      );
+      offset += paintedTextLen;
 
       const stepCount = view.getUint32(offset, true);
       offset += 4;
@@ -225,39 +259,64 @@ export function decodeLayoutSnapshot(buf: ArrayBuffer): LayoutResult {
         makeRun({
           pmStart: runPmStart,
           pmEnd: runPmEnd,
+          inlineOffset: xOffset,
           width,
           blockSize: lineBlockSize,
           sourceText,
+          paintedText,
           glyphAdvances,
           graphemeToSourceCodeUnit,
         }),
       );
     }
 
-    lines.push(makeLine({
-      runs,
-      baseline,
-      blockStart,
-      blockSize: lineBlockSize,
-      xOrigin,
-      pmStart,
-      pmEnd,
-      inlineSize: lineInlineSize,
-    }));
+    lines.push(
+      makeLine({
+        runs,
+        baseline,
+        blockStart,
+        blockSize: lineBlockSize,
+        xOrigin,
+        pmStart,
+        pmEnd,
+        inlineSize: lineInlineSize,
+      }),
+    );
 
     inlineSize = Math.max(inlineSize, xOrigin + lineInlineSize);
     blockSize = Math.max(blockSize, blockStart + lineBlockSize);
   }
 
-  return { lines, truncated: false, writingMode: WRITING_MODE, inlineSize, blockSize };
+  return {
+    revision,
+    layout: {
+      lines,
+      truncated: false,
+      writingMode: WRITING_MODE,
+      inlineSize,
+      blockSize,
+    },
+  };
+}
+
+function emptyLayoutResult(): LayoutResult {
+  return {
+    lines: [],
+    truncated: false,
+    writingMode: WRITING_MODE,
+    inlineSize: 0,
+    blockSize: 0,
+  };
 }
 
 interface MakeRunFields {
   pmStart: number;
   pmEnd: number;
+  inlineOffset: number;
   width: number;
   blockSize: number;
   sourceText: string;
+  paintedText: string;
   /** Run-local cumulative trailing-edge x, one per source code unit. */
   glyphAdvances: readonly number[];
   /** Run-local source code-unit offset per step (+ a trailing boundary). */
@@ -275,7 +334,7 @@ interface MakeRunFields {
  */
 function makeRun(fields: MakeRunFields): LayoutRun {
   return {
-    text: '',
+    text: fields.paintedText,
     fontSize: 0,
     fontFamily: '',
     fontWeight: 400,
@@ -292,6 +351,7 @@ function makeRun(fields: MakeRunFields): LayoutRun {
     hyperlink: null,
     pmStart: fields.pmStart,
     pmEnd: fields.pmEnd,
+    inlineOffset: fields.inlineOffset,
     inlineSize: fields.width,
     blockSize: fields.blockSize,
     glyphAdvances: fields.glyphAdvances,
@@ -350,12 +410,17 @@ function makeLine(fields: {
 export function createRenderCoreReadbackChannel(
   mod: RenderCoreReadbackExports,
   idResolver: NodeIdResolver,
-  snapshotCache?: ReadonlyMap<string, LayoutResult>,
+  snapshotCache?: ReadonlyMap<string, CanonicalLayoutSnapshot>,
 ): ReadbackChannel {
   return {
-    getLayoutSnapshot(nodeId: string): LayoutResult | null {
+    getLayoutSnapshot(
+      nodeId: string,
+      expectedRevision: number,
+    ): LayoutResult | null {
       const cached = snapshotCache?.get(nodeId);
-      if (cached) return cached;
+      if (cached) {
+        return cached.revision === expectedRevision ? cached.layout : null;
+      }
 
       const id = idResolver(nodeId);
       if (id === undefined) return null;
@@ -377,7 +442,8 @@ export function createRenderCoreReadbackChannel(
       // detached/grown by a later wasm call, and the static return buffer is
       // overwritten by the next snapshot call.
       const bytes = mod.HEAPU8.slice(ptr, ptr + len);
-      return decodeLayoutSnapshot(bytes.buffer);
+      const snapshot = decodeCanonicalLayoutSnapshot(bytes.buffer);
+      return snapshot?.revision === expectedRevision ? snapshot.layout : null;
     },
 
     textExtents(nodeId: string): Promise<{ width: number; height: number }> {

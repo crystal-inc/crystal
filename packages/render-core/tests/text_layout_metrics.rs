@@ -39,10 +39,12 @@ const REFERENCE: &str = "AV To fj Żółć";
 const SIZE: f32 = 100.0;
 
 /// Enough words, at `SIZE`, that the widths below land on different line counts.
+#[cfg(feature = "metal")]
 const WRAPPING_REFERENCE: &str = "AV To fj Żółć AV To fj Żółć AV To fj Żółć";
 
 /// Descending, so each successive box must wrap to strictly MORE lines. The
 /// test asserts that, which is what proves the width reached the layout.
+#[cfg(feature = "metal")]
 const WRAPPING_WIDTHS: [f32; 3] = [2400.0, 1200.0, 600.0];
 
 /// Padding around the laid-out box for the raster cross-check, in device px.
@@ -484,6 +486,7 @@ fn text_section_bytes(text: &str, font_id: u32, spacing_percent: f32) -> Vec<u8>
 /// A WRAPPING payload — `Fixed` is one of the two modes `layout_width` passes
 /// `box_w` through to, so this is what makes a box width an input to the layout
 /// rather than a number the mode discards.
+#[cfg(feature = "metal")]
 fn wrapping_text_section_bytes(text: &str, font_id: u32) -> Vec<u8> {
     text_section_bytes_with_mode(
         text,
@@ -563,10 +566,10 @@ fn parity_measurement_store() -> TextMeasurementStore {
 fn the_measurement_only_store_matches_the_shared_entrypoint() {
     for (label, document) in parity_payloads() {
         let expected = measure_text_layout_payload(&parity_font_store(), &document, 0.0, f32::MAX, 7)
-            .unwrap_or_else(|| panic!("{label}: the shared entrypoint measures"));
+            .unwrap_or_else(|_| panic!("{label}: the shared entrypoint measures"));
         let actual = parity_measurement_store()
             .measure(&document, 0.0, f32::MAX, 7)
-            .unwrap_or_else(|| panic!("{label}: the measurement store measures"));
+            .unwrap_or_else(|_| panic!("{label}: the measurement store measures"));
         assert_eq!(
             actual, expected,
             "{label}: a surfaceless measurement must equal the painting core's, byte for byte",
@@ -577,7 +580,7 @@ fn the_measurement_only_store_matches_the_shared_entrypoint() {
     assert!(
         parity_measurement_store()
             .measure(&[0u8; 3], 0.0, f32::MAX, 1)
-            .is_none(),
+            .is_err(),
         "a truncated payload has no measurement",
     );
 }
@@ -609,9 +612,9 @@ fn the_shared_entrypoint_is_deterministic_for_identical_payloads_and_fonts() {
     // bytes and the same registered faces produce the same record, every time.
     for (label, document) in parity_payloads() {
         let first = measure_text_layout_payload(&parity_font_store(), &document, 0.0, f32::MAX, 7)
-            .unwrap_or_else(|| panic!("{label}: measures"));
+            .unwrap_or_else(|_| panic!("{label}: measures"));
         let second = measure_text_layout_payload(&parity_font_store(), &document, 0.0, f32::MAX, 7)
-            .unwrap_or_else(|| panic!("{label}: measures"));
+            .unwrap_or_else(|_| panic!("{label}: measures"));
         assert_eq!(
             first, second,
             "{label}: two independently built font stores must measure identically",
@@ -678,7 +681,7 @@ mod native_host {
         for (label, document) in parity_payloads() {
             let expected =
                 measure_text_layout_payload(&parity_font_store(), &document, 0.0, f32::MAX, 7)
-                    .unwrap_or_else(|| panic!("{label}: the shared entrypoint measures"));
+                    .unwrap_or_else(|_| panic!("{label}: the shared entrypoint measures"));
             let actual = host
                 .text_layout_metrics(&document, 0.0, f32::MAX, 7)
                 .expect("the host is alive");
@@ -728,7 +731,7 @@ mod native_host {
                 .expect("the host is alive");
             let measured = measurement
                 .measure(&document, 0.0, f32::MAX, 7)
-                .unwrap_or_else(|| panic!("{label}: the measurement store measures"));
+                .unwrap_or_else(|_| panic!("{label}: the measurement store measures"));
             assert_eq!(
                 measured.to_vec(),
                 painted,

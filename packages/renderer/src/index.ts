@@ -115,10 +115,15 @@ export type {
   SceneRasterizerHostReadinessV1,
   SceneRasterizerHostSessionV1,
   SceneRasterizerOrderedRootExportV1,
+  SceneRasterizerPrepareGeometryInputV1,
   SceneRasterizerRegisterResourcesInputV1,
   SceneRasterizerRootBoundsV1,
   SceneRasterizerSettleRenderInputV1,
 } from './render-core/candidateRenderHost';
+export {
+  prepareCandidateRenderGeometryWithMetrics,
+  type CandidateRenderGeometryResultV1,
+} from './render-core/candidateRenderGeometry';
 export {
   CANDIDATE_RENDER_LIMITS,
   isCandidateDimensionWithinLimits,

@@ -18,8 +18,13 @@ fn evict_text_layouts_for_nodes<T, U, K>(
     override_layout.retain(|(id, _), _| !affected.contains(id));
 }
 
-fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &str) {
-    // Collect world regions of every text node whose doc references this family.
+fn invalidate_text_rendering_for_family(
+    state: &mut RenderState,
+    family_alias: &str,
+    is_fallback: bool,
+) {
+    // A fallback can shape missing glyphs in any authored family, so changing
+    // it invalidates every text node. Authored-family registrations stay narrow.
     let mut regions: Vec<Bounds> = Vec::new();
     let mut affected: HashSet<u32> = HashSet::new();
     let mut dirty_variants: HashSet<u32> = HashSet::new();
@@ -31,11 +36,12 @@ fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &
         if !matches!(shape.kind, Kind::Text) {
             continue;
         }
-        let uses = shape
-            .text
-            .as_ref()
-            .map(|t| t.uses_family(family_alias))
-            .unwrap_or(false);
+        let uses = is_fallback
+            || shape
+                .text
+                .as_ref()
+                .map(|t| t.uses_family(family_alias))
+                .unwrap_or(false);
         if !uses {
             continue;
         }
@@ -102,6 +108,8 @@ impl RenderState {
         flags: u8,
     ) {
         let family_alias = font_family_alias(family_id, weight, style);
+        let changes_fallback =
+            flags & 0b01 != 0 || self.fonts.is_active_fallback_alias(&family_alias);
         let registration = Arc::new(FontRegistration::new(
             FontKey::for_face(family_id, face_id, weight, style),
             bytes.to_vec(),
@@ -109,7 +117,7 @@ impl RenderState {
         ));
         let registered = self.fonts.register(registration);
         if registered {
-            invalidate_text_rendering_for_family(self, &family_alias);
+            invalidate_text_rendering_for_family(self, &family_alias, changes_fallback);
         }
     }
 }

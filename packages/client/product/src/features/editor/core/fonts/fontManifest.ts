@@ -99,7 +99,7 @@ function toManifestEntry(font: FontEntry): FontManifestEntry {
 /**
  * Build a `FontManifest` covering every entry in the app's `FONT_LIST`. The
  * resulting manifest is passed to `createFontLoader` and powers the shared
- * loader the FontPicker / TextShape / bootstrap pre-scan all share.
+ * loader used by the font picker and bootstrap pre-scan.
  *
  * Generic name on purpose — the *implementation* currently emits URLs that
  * point at the fontsource CDN (see file header for why), but the long-term

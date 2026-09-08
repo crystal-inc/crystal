@@ -52,10 +52,13 @@
  */
 import {
   TextLayoutMetricsError,
+  MAX_SYNC_TEXT_MEASUREMENT_BYTES,
   type TextLayoutMetrics,
   type TextLayoutMetricsProvider,
   type TextLayoutMetricsRequest,
 } from '../../text-metrics/types';
+
+export { MAX_SYNC_TEXT_MEASUREMENT_BYTES } from '../../text-metrics/types';
 
 /**
  * Wasm exports this channel reaches. Pinned against the Rust `#[no_mangle]`
@@ -77,6 +80,16 @@ export interface RenderCoreTextMetricsExports {
   ): number;
   /** Byte length of the LAST `_text_layout_metrics` result. Read it AFTER. */
   _text_layout_metrics_len(): number;
+  /** Glyph-complete positions for the supplied current TEXT payload. */
+  _text_layout_payload_snapshot(
+    ptr: number,
+    len: number,
+    boxW: number,
+    boxH: number,
+    revision: number,
+  ): number;
+  /** Byte length of the LAST payload snapshot. Read it after the call. */
+  _text_layout_payload_snapshot_len(): number;
   _malloc(n: number): number;
   _free(p: number): void;
   HEAPU8: Uint8Array;
@@ -113,6 +126,9 @@ export type TextLayoutMetricsTransport = (
   boxHeight: number,
   revision: number,
 ) => Uint8Array | null;
+
+/** Payload-in/canonical-positions-out twin used for virtual occurrences. */
+export type TextLayoutSnapshotTransport = TextLayoutMetricsTransport;
 
 /**
  * Interns a resolved `(family, weight, italic)` tuple to the numeric font id
@@ -249,6 +265,36 @@ export function createRenderCoreTextLayoutMetricsTransport(
 }
 
 /**
+ * Build the payload snapshot transport over the same heap and font-owning
+ * render-core instance as metrics. The returned bytes use the existing v4
+ * layout snapshot wire decoded by `decodeCanonicalLayoutSnapshot`.
+ */
+export function createRenderCoreTextLayoutSnapshotTransport(
+  mod: RenderCoreTextMetricsExports,
+): TextLayoutSnapshotTransport {
+  return (document, boxWidth, boxHeight, revision) => {
+    if (document.byteLength === 0) return null;
+    const ptr = mod._malloc(document.byteLength);
+    if (ptr === 0) return null;
+    try {
+      mod.HEAPU8.set(document, ptr);
+      const result = mod._text_layout_payload_snapshot(
+        ptr,
+        document.byteLength,
+        boxWidth,
+        boxHeight,
+        revision,
+      );
+      const length = mod._text_layout_payload_snapshot_len();
+      if (result === 0 || length === 0) return null;
+      return mod.HEAPU8.slice(result, result + length);
+    } finally {
+      mod._free(ptr);
+    }
+  };
+}
+
+/**
  * Build the canonical provider over a host transport and the font-id space
  * render-core registered its faces under.
  */
@@ -263,6 +309,12 @@ export function createTextLayoutMetricsChannel(
 
     measureText(request: TextLayoutMetricsRequest): TextLayoutMetrics {
       const { revision } = request;
+      if (request.document.byteLength > MAX_SYNC_TEXT_MEASUREMENT_BYTES) {
+        throw new TextLayoutMetricsError(
+          `${request.document.byteLength} document bytes exceeds the synchronous ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte limit for node ${request.nodeId}`,
+          'measurement-limit-exceeded',
+        );
+      }
       if (
         !Number.isInteger(revision) ||
         revision < 0 ||

@@ -63,6 +63,7 @@ export function createFontPushChannel(deps: FontPushChannelDeps): FontPushChanne
       italic: boolean;
       buffer: ArrayBuffer;
       subsetTag?: string;
+      isFallback?: boolean;
     },
   ): void => {
     const core = deps.getCore();
@@ -77,6 +78,7 @@ export function createFontPushChannel(deps: FontPushChannelDeps): FontPushChanne
     core.registerFont(familyId, faceId, new Uint8Array(entry.buffer), {
       weight: entry.weight,
       italic: entry.italic,
+      ...(entry.isFallback ? { isFallback: true } : {}),
     });
     deps.onFontPushed?.();
   };

@@ -17,7 +17,6 @@ import {
   type TextCreationProperties,
 } from '@repo/engine/nodes';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
-import { decodeFlatTextDocument } from '../../src/geometry-projection/fontTableMeasure';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { setActiveTextLayoutMetricsProvider } from '../../src/text-metrics';
 import type {
@@ -99,48 +98,32 @@ function setAutoResize(
 /**
  * The installed authority, standing in for render-core's SkParagraph layout.
  *
- * A line is `lineHeight` tall and a character `charWidth` wide — deliberately
- * crude, because nothing here is a claim about a font. What matters is that the
- * answer varies with the DOCUMENT (so growth is observable) and is otherwise
- * fixed (so a box that moved was moved by the policy).
+ * The dimensions are supplied explicitly per scenario — deliberately detached
+ * from the encoded document, because wire decoding belongs to render-core's
+ * canonical decoder tests. This system suite observes that the provider sees
+ * the request and that its answer drives the geometry policy.
  */
 function installProvider(options: {
-  readonly charWidth?: number;
-  readonly lineHeight?: number;
+  readonly width?: number;
+  readonly height?: number;
 } = {}) {
-  const charWidth = options.charWidth ?? 10;
-  const lineHeight = options.lineHeight ?? 20;
+  const width = options.width ?? 50;
+  const height = options.height ?? 20;
   const requests: TextLayoutMetricsRequest[] = [];
   const provider: TextLayoutMetricsProvider = {
     internFont: () => 0,
     measureText: (request): TextLayoutMetrics => {
       requests.push(request);
-      const paragraphs = decodeFlatTextDocument(request.document);
-      const lines = paragraphs.length;
-      const characters = paragraphs.reduce(
-        (total, paragraph) =>
-          total +
-          paragraph.spans.reduce((sum, span) => sum + span.text.length, 0),
-        0,
-      );
       return {
         revision: request.revision,
-        logicalSize: {
-          width: characters * charWidth,
-          height: lines * lineHeight,
-        },
-        firstLine: { blockSize: lineHeight, baselineFromTop: lineHeight * 0.8 },
+        logicalSize: { width, height },
+        firstLine: { blockSize: 20, baselineFromTop: 16 },
         inkBounds: null,
       };
     },
   };
   setActiveTextLayoutMetricsProvider(provider);
   return { provider, requests };
-}
-
-/** Paragraph count of an encoded TEXT section. */
-function countParagraphs(document: Uint8Array): number {
-  return decodeFlatTextDocument(document).length;
 }
 
 /**
@@ -270,7 +253,7 @@ describe('SceneGeometrySystem', () => {
         makeMultiParagraphJSON(['The quick brown fox', 'jumps over the dog']),
       );
 
-      installProvider();
+      installProvider({ height: 40 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
       system.init({ state } as never);
@@ -294,7 +277,7 @@ describe('SceneGeometrySystem', () => {
       setAutoResize(g, node.id, 'auto-width');
       writeContent(g, node.id, makeParagraphJSON('Hello world'));
 
-      installProvider();
+      installProvider({ width: 110 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
       system.init({ state } as never);
@@ -388,7 +371,7 @@ describe('SceneGeometrySystem', () => {
       setAutoResize(g, node.id, 'auto-both');
       writeContent(g, node.id, makeEmptyParagraphJSON());
 
-      const { requests } = installProvider();
+      const { requests } = installProvider({ width: 0 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
       system.init({ state } as never);
@@ -399,7 +382,8 @@ describe('SceneGeometrySystem', () => {
       expect(after.components.transform.height).toBe(20);
       // The paragraph reaches the provider carrying a run, not empty-handed —
       // that synthesized zero-length run is what carries its style.
-      expect(countParagraphs(requests[0]!.document)).toBe(1);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.document.byteLength).toBeGreaterThan(0);
     });
 
     it('auto-height: empty paragraph height is one line height', () => {
@@ -470,7 +454,7 @@ describe('SceneGeometrySystem', () => {
         makeMultiParagraphJSON(['Line A', 'Line B', 'Line C']),
       );
 
-      installProvider();
+      installProvider({ height: 60 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
       system.init({ state } as never);
@@ -492,13 +476,14 @@ describe('SceneGeometrySystem', () => {
       setAutoResize(g, node.id, 'auto-both');
       writeContent(g, node.id, makeMultiParagraphJSON(['A', '', 'B']));
 
-      const { requests } = installProvider();
+      const { requests } = installProvider({ height: 60 });
       const { state } = makeContext(g);
       const system = new SceneGeometrySystem();
       system.init({ state } as never);
       system.update();
 
-      expect(countParagraphs(requests[0]!.document)).toBe(3);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]!.document.byteLength).toBeGreaterThan(0);
       expect(g.getNode(node.id)!.components.transform.height).toBe(60);
     });
   });

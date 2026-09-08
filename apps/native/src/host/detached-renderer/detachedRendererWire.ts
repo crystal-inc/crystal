@@ -1,5 +1,12 @@
 import type { CandidateRendererIdentityV1 } from '@repo/renderer';
 
+/**
+ * The detached command wire ships lockstep with its Rust Tauri implementation.
+ * Raw payloads intentionally carry no compatibility prefix: changing this
+ * schema requires updating both halves and the shared fixture in one build.
+ */
+export const DETACHED_RENDERER_WIRE_VERSION = 2 as const;
+
 export const DETACHED_RENDERER_COMMANDS = Object.freeze({
   createSession: 'detached_renderer_create_session',
   destroySession: 'detached_renderer_destroy_session',
@@ -404,13 +411,16 @@ function allocateWithSession(
 
 export function packRegisterFont(input: {
   readonly sessionId: string;
-  readonly id: number;
+  readonly familyId: number;
+  readonly faceId: number;
   readonly weight: number;
   readonly style: number;
   readonly flags: number;
   readonly bytes: Uint8Array;
 }): Uint8Array {
-  assertU32(input.id);
+  assertU32(input.familyId);
+  assertU32(input.faceId);
+  if (input.bytes.byteLength === 0) invalidPayload();
   if (
     !Number.isInteger(input.weight) ||
     input.weight < 1 ||
@@ -420,11 +430,12 @@ export function packRegisterFont(input: {
   if (input.style !== 0 && input.style !== 1) invalidPayload();
   if (!Number.isInteger(input.flags) || input.flags < 0 || input.flags > 3)
     invalidPayload();
-  const packed = allocateWithSession(input.sessionId, 24, input.bytes);
-  packed.view.setUint32(8, input.id, true);
-  packed.view.setUint32(12, input.weight, true);
-  packed.view.setUint32(16, input.style, true);
-  packed.view.setUint32(20, input.flags, true);
+  const packed = allocateWithSession(input.sessionId, 28, input.bytes);
+  packed.view.setUint32(8, input.familyId, true);
+  packed.view.setUint32(12, input.faceId, true);
+  packed.view.setUint32(16, input.weight, true);
+  packed.view.setUint32(20, input.style, true);
+  packed.view.setUint32(24, input.flags, true);
   return packed.bytes;
 }
 

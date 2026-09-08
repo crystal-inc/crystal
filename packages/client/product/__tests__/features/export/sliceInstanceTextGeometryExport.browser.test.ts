@@ -25,27 +25,31 @@ vi.mock('@repo/renderer/shapes/text/layout', async () => {
       const words = plainText(textFragmentToPmJson(doc)).split(' ');
       const wordsPerLine = options.boxWidth < 50 ? 1 : 2;
       const lines = [];
+      let pmCursor = 1;
       for (let index = 0; index < words.length; index += wordsPerLine) {
         const text = words.slice(index, index + wordsPerLine).join(' ');
         const line: number = lines.length;
+        const pmStart = pmCursor;
+        const pmEnd = pmStart + text.length;
         lines.push({
-          pmStart: 1,
+          pmStart,
+          pmEnd,
           blockStart: line * 30,
-          baseline: 24,
+          baseline: line * 30 + 24,
           blockSize: 30,
+          paragraphIndent: 0,
           runs: [
             {
+              sourceText: text,
               text,
+              pmStart,
+              pmEnd,
+              inlineOffset: 0,
               inlineSize: text.length * 9,
-              fontFamily: 'Arial',
-              fontSize: 18,
-              fontWeight: 400,
-              fontStyle: 'normal',
-              color: '#000000',
-              textDecoration: 'none',
             },
           ],
         });
+        pmCursor = pmEnd + 1;
       }
       return { lines };
     },
@@ -61,6 +65,8 @@ import {
   createInstanceNode,
   createNode,
 } from '@repo/engine/nodes';
+import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
+import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
   componentLayerId,
   type InstancePropertyOverride,
@@ -183,7 +189,31 @@ async function setup() {
     graph.addNode(ordinary);
   });
 
+  const layoutFor = (node: typeof source) =>
+    layoutTextDoc(node.components.text!.doc, {
+      boxWidth: node.components.transform.width,
+      boxHeight: node.components.transform.height,
+      autoResize: node.components.text!.autoResize,
+      verticalAlign: node.components.text!.verticalAlign,
+      textTruncation: node.components.text!.textTruncation,
+      maxLines: node.components.text!.maxLines,
+    });
+  setActiveTextLayoutSource({
+    getLayoutSnapshot: (nodeId) => {
+      const node = graph.getNode(nodeId);
+      return node?.components.text ? layoutFor(node as typeof source) : null;
+    },
+    getLayoutSnapshotForOccurrence: (occurrence) =>
+      occurrence.node.components.text
+        ? {
+            ...occurrence,
+            layout: layoutFor(occurrence.node as typeof source),
+          }
+        : null,
+  });
+
   cleanups.push(() => {
+    setActiveTextLayoutSource(null);
     detach();
     setCurrentDoc(null);
     void doc.destroy();

@@ -372,7 +372,7 @@ fn fallback_chain_is_appended_to_run_families() {
         },
     );
     assert!(
-        !fonts.fallback_chain().is_empty(),
+        fonts.fallback_for(400, false).is_some(),
         "registering a fallback must populate the chain"
     );
 
@@ -389,12 +389,82 @@ fn fallback_chain_is_appended_to_run_families() {
 }
 
 #[test]
+fn bundled_arabic_fallback_shapes_the_figma_reference_without_tofu_metrics() {
+    use crate::text::fonts::FontFlags;
+
+    let mut fonts = FontStore::with_bundled();
+    let node = |text| TextData {
+        auto_resize: AutoResize::AutoBoth,
+        paragraphs: vec![paragraph(vec![span(
+            text,
+            "inter-400-normal",
+            100.0,
+            0x000000FF,
+        )])],
+        ..Default::default()
+    };
+    let latin_before_fallback = measure_text_layout(&fonts, &node("A"), 0.0, f32::MAX, 1);
+
+    let noto_arabic = include_bytes!(
+        "../../../../client/product/src/assets/fonts/NotoSansArabic-Regular.ttf"
+    );
+    assert!(fonts.register(
+        noto_arabic,
+        "noto-arabic-400-normal",
+        FontFlags {
+            is_fallback: true,
+            is_emoji: false,
+        },
+    ));
+
+    let measured = measure_text_layout(&fonts, &node("سلام"), 0.0, f32::MAX, 1);
+    let latin_measured = measure_text_layout(&fonts, &node("A"), 0.0, f32::MAX, 1);
+    let mixed_measured = measure_text_layout(&fonts, &node("Aسلام"), 0.0, f32::MAX, 1);
+
+    assert!(
+        (186.0..=188.0).contains(&measured.logical_width),
+        "Noto Sans Arabic 2.013 should match Figma's 187 px reference, got {}",
+        measured.logical_width,
+    );
+    assert!(
+        (measured.logical_height - 121.0).abs() < 0.01,
+        "fallback glyphs must keep the authored Inter auto line box, got {}",
+        measured.logical_height,
+    );
+    assert!(
+        (measured.first_line.unwrap().baseline_from_top
+            - latin_measured.first_line.unwrap().baseline_from_top)
+            .abs()
+            < 0.01,
+        "fallback glyphs must keep the authored Inter baseline: Arabic {:?}, Latin {:?}",
+        measured.first_line,
+        latin_measured.first_line,
+    );
+    assert_eq!(
+        latin_measured, latin_before_fallback,
+        "registering a fallback must not change Inter-only geometry",
+    );
+    assert!(
+        measured
+            .ink_bounds
+            .is_some_and(|ink| ink.y + ink.height > measured.logical_height),
+        "Arabic ink should retain its natural overflow below the authored line box: {:?}",
+        measured.ink_bounds,
+    );
+    assert!(
+        (mixed_measured.logical_height - 121.0).abs() < 0.01,
+        "mixed-script fallback must not combine Inter and Noto metrics into a taller box, got {}",
+        mixed_measured.logical_height,
+    );
+}
+
+#[test]
 fn empty_fallback_chain_leaves_only_the_run_family() {
     // With the default bundled store (Inter only), the chain is empty, so the
     // family list is just the run alias — byte-identical to pre-B.10 (this is
     // why existing goldens don't shift: an empty-chain append is a no-op).
     let fonts = FontStore::with_bundled();
-    assert!(fonts.fallback_chain().is_empty());
+    assert!(fonts.fallback_for(400, false).is_none());
     let s = span("Hello", "inter-400-normal", 16.0, 0x000000FF);
     let style = span_to_text_style(&fonts, &s);
     let fams = style.font_families();
@@ -622,14 +692,18 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
     let fonts = FontStore::with_bundled();
     let text = two_paragraph_node();
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text);
-    // Header: version byte then line_count == 2.
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
+    // Header: version byte, the exact cached-content revision, then line_count.
     assert_eq!(buf[0], LAYOUT_SNAPSHOT_VERSION);
-    let line_count = u32::from_le_bytes(buf[1..5].try_into().unwrap());
+    assert_eq!(
+        u64::from_le_bytes(buf[1..9].try_into().unwrap()),
+        cached.version
+    );
+    let line_count = u32::from_le_bytes(buf[9..13].try_into().unwrap());
     assert_eq!(line_count, 2);
     // First line: read block_start, baseline, height, x_origin, pm_start,
     // pm_end, run_count (offset starts after the version byte).
-    let mut off = 5usize;
+    let mut off = 13usize;
     let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let block_start = read_f32(&buf, off);
@@ -639,7 +713,11 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
     let pm_start = read_u32(&buf, off + 16);
     let pm_end = read_u32(&buf, off + 20);
     let run_count = read_u32(&buf, off + 24);
-    assert_eq!(block_start, 0.0, "first paragraph at the top");
+    let first_metrics = cached.paragraphs[0].get_line_metrics_at(0).unwrap();
+    assert!(
+        (block_start - (first_metrics.baseline - first_metrics.ascent) as f32).abs() < 0.01,
+        "first visual line starts at its painted top"
+    );
     assert!(baseline > 0.0 && height > 0.0);
     assert_eq!(pm_start, 1);
     assert_eq!(pm_end, 6);
@@ -660,6 +738,10 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
     assert_eq!(src_len, 5);
     assert_eq!(&buf[off..off + src_len], b"Hello");
     off += src_len;
+    let painted_len = read_u32(&buf, off) as usize;
+    off += 4;
+    assert_eq!(&buf[off..off + painted_len], b"Hello");
+    off += painted_len;
     // step_count == source code units == 5; advances strictly increasing,
     // run-local (relative to the run's own left edge, first ~ width of 'H').
     let step_count = read_u32(&buf, off) as usize;
@@ -682,6 +764,124 @@ fn snapshot_serializes_per_paragraph_lines_and_runs() {
 }
 
 #[test]
+fn snapshot_keeps_authored_text_and_exposes_the_exact_textcase_paint() {
+    let fonts = FontStore::with_bundled();
+    for (source, text_case, expected_paint) in [
+        ("aßb", TextCase::Upper, "ASSB"),
+        ("HeLLo", TextCase::Lower, "hello"),
+        ("hello world", TextCase::Title, "Hello World"),
+        ("abc", TextCase::SmallCaps, "abc"),
+    ] {
+        let mut s = span(source, "inter-400-normal", 24.0, 0x000000FF);
+        s.pm_start = 1;
+        s.text_case = text_case;
+        let text = TextData {
+            paragraphs: vec![paragraph(vec![s])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 17, None);
+        let buf = serialize_layout_snapshot(&cached, &text, 0.0);
+        let read_u32 = |offset: usize| {
+            u32::from_le_bytes(buf[offset..offset + 4].try_into().unwrap()) as usize
+        };
+        let mut offset = 13 + 28 + 16;
+        let source_len = read_u32(offset);
+        offset += 4;
+        assert_eq!(
+            &buf[offset..offset + source_len],
+            source.as_bytes(),
+            "authored source remains unchanged for {text_case:?}",
+        );
+        offset += source_len;
+        let painted_len = read_u32(offset);
+        offset += 4;
+        assert_eq!(
+            &buf[offset..offset + painted_len],
+            expected_paint.as_bytes(),
+            "snapshot exposes exact painted text for {text_case:?}",
+        );
+    }
+}
+
+#[test]
+fn snapshot_serializes_wrapped_visual_lines_in_painted_coordinates() {
+    let fonts = FontStore::with_bundled();
+    let mut s = span(
+        "The quick brown fox jumps over the lazy dog",
+        "inter-400-normal",
+        24.0,
+        0x000000FF,
+    );
+    s.pm_start = 1;
+    let text = TextData {
+        paragraphs: vec![paragraph(vec![s])],
+        ..Default::default()
+    };
+    let cached = layout_text(&fonts, &text, 150.0, 300.0, 91, None);
+    let visual_lines = cached.paragraphs[0].get_line_metrics();
+    assert!(visual_lines.len() > 1, "fixture must wrap");
+
+    let v_offset = 37.0;
+    let buf = serialize_layout_snapshot(&cached, &text, v_offset);
+    let line_count = u32::from_le_bytes(buf[9..13].try_into().unwrap()) as usize;
+    assert_eq!(line_count, visual_lines.len());
+
+    let first_block_start = f32::from_le_bytes(buf[13..17].try_into().unwrap());
+    let first_baseline = f32::from_le_bytes(buf[17..21].try_into().unwrap());
+    let metrics = &visual_lines[0];
+    assert!(
+        (first_block_start
+            - (v_offset + cached.block_offsets[0] + metrics.baseline as f32
+                - metrics.ascent as f32))
+            .abs()
+            < 0.01
+    );
+    assert!(
+        (first_baseline - (v_offset + cached.block_offsets[0] + metrics.baseline as f32)).abs()
+            < 0.01
+    );
+}
+
+#[test]
+fn snapshot_preserves_center_and_right_alignment_with_vertical_paint_offsets() {
+    let fonts = FontStore::with_bundled();
+    for align in [TextAlign::Center, TextAlign::Right] {
+        let mut first = span("AV ", "inter-400-normal", 24.0, 0x000000FF);
+        first.pm_start = 1;
+        let mut second = span("To", "inter-700-normal", 24.0, 0x000000FF);
+        second.pm_start = 4;
+        second.font_weight = 700;
+        let mut para = paragraph(vec![first, second]);
+        para.align = align;
+        let text = TextData {
+            paragraphs: vec![para],
+            auto_resize: AutoResize::Fixed,
+            vertical_align: VerticalAlign::Bottom,
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, 300.0, 180.0, 92, None);
+        let metrics = cached.paragraphs[0].get_line_metrics_at(0).unwrap();
+        assert!(metrics.left > 0.0, "fixture must carry horizontal alignment");
+
+        let v_offset = 180.0 - cached.total_height;
+        let buf = serialize_layout_snapshot(&cached, &text, v_offset);
+        let block_start = f32::from_le_bytes(buf[13..17].try_into().unwrap());
+        let x_origin = f32::from_le_bytes(buf[25..29].try_into().unwrap());
+        assert!(
+            (block_start
+                - (v_offset + cached.block_offsets[0] + metrics.baseline as f32
+                    - metrics.ascent as f32))
+                .abs()
+                < 0.01
+        );
+        assert!(
+            (x_origin - (cached.x_origins[0] + metrics.left as f32)).abs() < 0.01,
+            "{align:?} line origin must remain in painted coordinates"
+        );
+    }
+}
+
+#[test]
 fn snapshot_advances_position_caret_mid_word() {
     // The glyph-complete snapshot must let a caret land BETWEEN glyphs of a
     // word — the precision the editor needs after the flip. We decode the
@@ -696,16 +896,18 @@ fn snapshot_advances_position_caret_mid_word() {
         ..Default::default()
     };
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text);
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
 
     // Walk to the run's advances (header + line header + run header + source).
     let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
-    let mut off = 5usize + 24 + 4; // version+count, line geom, run_count
+    let mut off = 13usize + 24 + 4; // version+revision+count, line geom, run_count
     off += 16; // run pm_start/pm_end/x_offset/width
     let x_offset = read_f32(&buf, off - 8);
     let src_len = read_u32(&buf, off) as usize;
     off += 4 + src_len;
+    let painted_len = read_u32(&buf, off) as usize;
+    off += 4 + painted_len;
     let step_count = read_u32(&buf, off) as usize;
     off += 4;
     let mut advances = Vec::with_capacity(step_count);
@@ -741,12 +943,12 @@ fn snapshot_advances_track_multi_run_line() {
         ..Default::default()
     };
     let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let buf = serialize_layout_snapshot(&cached, &text);
+    let buf = serialize_layout_snapshot(&cached, &text, 0.0);
 
     let read_f32 = |b: &[u8], o: usize| f32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     let read_u32 = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
     // Skip version + line_count + line geom (24) → run_count.
-    let mut off = 5usize + 24;
+    let mut off = 13usize + 24;
     let run_count = read_u32(&buf, off);
     off += 4;
     assert_eq!(run_count, 2);
@@ -756,6 +958,8 @@ fn snapshot_advances_track_multi_run_line() {
     off += 16;
     let r0_src_len = read_u32(&buf, off) as usize;
     off += 4 + r0_src_len;
+    let r0_painted_len = read_u32(&buf, off) as usize;
+    off += 4 + r0_painted_len;
     let r0_steps = read_u32(&buf, off) as usize;
     off += 4 + r0_steps * 8;
     assert!(r0_x_offset.abs() < 0.5, "first run starts at the line left");
@@ -765,6 +969,8 @@ fn snapshot_advances_track_multi_run_line() {
     let r1_src_len = read_u32(&buf, off) as usize;
     assert_eq!(&buf[off + 4..off + 4 + r1_src_len], b"World");
     off += 4 + r1_src_len;
+    let r1_painted_len = read_u32(&buf, off) as usize;
+    off += 4 + r1_painted_len;
     let r1_steps = read_u32(&buf, off) as usize;
     off += 4;
     let first_advance = read_f32(&buf, off + 4);
@@ -1346,6 +1552,44 @@ fn paint_text_applies_node_opacity_and_hides_glyphs_at_zero() {
     );
 }
 
+#[test]
+fn auto_width_raster_keeps_single_cluster_ink_at_its_natural_x() {
+    let fonts = FontStore::with_bundled();
+    let render_left_edge = |spacing: f32| -> i32 {
+        let mut run = span("\u{00e9}", "inter-400-normal", 100.0, 0x000000FF);
+        run.letter_spacing = spacing;
+        run.letter_spacing_unit = LetterSpacingUnit::Px;
+        let text = TextData {
+            auto_resize: AutoResize::AutoBoth,
+            paragraphs: vec![paragraph(vec![run])],
+            ..Default::default()
+        };
+        let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+        const W: i32 = 160;
+        const H: i32 = 140;
+        let mut surface = skia_safe::surfaces::raster_n32_premul((W, H)).expect("raster surface");
+        let canvas = surface.canvas();
+        canvas.clear(skia_safe::Color::WHITE);
+        paint_text(canvas, &fonts, &cached, 32.0, 4.0, 0.0, 1.0);
+
+        let info = skia_safe::ImageInfo::new_n32_premul((W, H), None);
+        let row_bytes = (W * 4) as usize;
+        let mut pixels = vec![0u8; row_bytes * H as usize];
+        assert!(canvas.read_pixels(&info, &mut pixels, row_bytes, (0, 0)));
+        pixels
+            .chunks_exact(4)
+            .enumerate()
+            .find_map(|(index, pixel)| {
+                (pixel[0] < 250 || pixel[1] < 250 || pixel[2] < 250).then_some(index as i32 % W)
+            })
+            .expect("glyph paints pixels")
+    };
+
+    let natural = render_left_edge(0.0);
+    assert_eq!(render_left_edge(20.0), natural);
+    assert_eq!(render_left_edge(-10.0), natural);
+}
+
 // ── CP-D — TEXT (characters) override helpers ────────────────────────────
 
 #[test]
@@ -1441,8 +1685,11 @@ fn override_layout_differs_from_base_for_a_different_string_and_matches_for_the_
 // tool does not) and a fix that stops being a fix the moment it is approximate.
 mod canonical_metrics {
     use super::super::{
-        encode_text_layout_metrics, measure_text_layout, measure_text_layout_payload,
-        TextLayoutMetrics, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
+        caret_rect_for, encode_text_layout_metrics, layout_text, measure_text_layout,
+        measure_text_layout_payload, selection_rects_for, serialize_layout_snapshot,
+        snapshot_text_layout_payload, TextLayoutMeasurementError, TextLayoutMetrics,
+        LAYOUT_SNAPSHOT_VERSION,
+        MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
     };
     use crate::scene::paint_data::{
         AutoResize, LetterSpacingUnit, LineHeightUnit, ListStyle, TextAlign, TextCase,
@@ -1718,6 +1965,112 @@ mod canonical_metrics {
     }
 
     #[test]
+    fn auto_width_cache_and_metrics_share_the_corrected_logical_width() {
+        let fonts = FontStore::with_bundled();
+        let text = payload(REFERENCE, AUTO, 20.0);
+        let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+        let measured = measure_text_layout(&fonts, &text, 0.0, f32::MAX, 1);
+
+        assert!(
+            (cached.content_width - measured.logical_width).abs() < 0.01,
+            "the canonical cache and metrics must expose one logical width: cache {}, metrics {}",
+            cached.content_width,
+            measured.logical_width,
+        );
+    }
+
+    #[test]
+    fn auto_width_spacing_preserves_a_single_clusters_natural_left_ink_inset() {
+        let fonts = FontStore::with_bundled();
+        for text in ["\u{00e9}", "e\u{0301}"] {
+            let base = layout_text(
+                &fonts,
+                &payload(text, AUTO, 0.0),
+                f32::MAX,
+                f32::MAX,
+                1,
+                None,
+            );
+            let base_x = base.paint_ink.expect("base glyph ink").x;
+            for spacing in [20.0, -10.0] {
+                let spaced = layout_text(
+                    &fonts,
+                    &payload(text, AUTO, spacing),
+                    f32::MAX,
+                    f32::MAX,
+                    1,
+                    None,
+                );
+                let spaced_x = spaced.paint_ink.expect("spaced glyph ink").x;
+                assert!(
+                    (spaced_x - base_x).abs() < 0.01,
+                    "{text:?} at {spacing}% must preserve its natural left ink inset: \
+                     base {base_x}, spaced {spaced_x}",
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn auto_width_caret_selection_and_snapshot_share_the_corrected_origin() {
+        let fonts = FontStore::with_bundled();
+        for spacing in [20.0, -10.0] {
+            let text = payload("A", AUTO, spacing);
+            let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+            let expected_origin = -(SIZE * spacing / 100.0) / 2.0;
+
+            assert!((cached.x_origins[0] - expected_origin).abs() < 0.01);
+
+            let (caret_x, _, _) = caret_rect_for(&cached, 0);
+            let selection_x = selection_rects_for(&cached, 0, 1)[0].0;
+            assert!(
+                (caret_x - selection_x).abs() < 0.01,
+                "caret and selection must share the painted leading edge: {caret_x} vs {selection_x}",
+            );
+
+            let snapshot = serialize_layout_snapshot(&cached, &text, 0.0);
+            assert_eq!(snapshot[0], LAYOUT_SNAPSHOT_VERSION);
+            let header_bytes = 1 + std::mem::size_of::<u64>() + std::mem::size_of::<u32>();
+            let x_origin_offset = header_bytes + 3 * std::mem::size_of::<f32>();
+            let snapshot_origin = f32::from_le_bytes(
+                snapshot[x_origin_offset..x_origin_offset + std::mem::size_of::<f32>()]
+                    .try_into()
+                    .unwrap(),
+            );
+            let first_run_x_offset = header_bytes
+                + 4 * std::mem::size_of::<f32>()
+                + 3 * std::mem::size_of::<u32>()
+                + 2 * std::mem::size_of::<u32>();
+            let run_x = f32::from_le_bytes(
+                snapshot[first_run_x_offset..first_run_x_offset + std::mem::size_of::<f32>()]
+                    .try_into()
+                    .unwrap(),
+            );
+            assert!(
+                (snapshot_origin + run_x - selection_x).abs() < 0.01,
+                "snapshot line+run origin {} must equal painted selection {selection_x}",
+                snapshot_origin + run_x,
+            );
+        }
+    }
+
+    #[test]
+    fn hard_newline_paragraphs_each_remove_their_own_spacing_edges() {
+        let fonts = FontStore::with_bundled();
+        let text = payload("A\nVV", AUTO, 20.0);
+        let cached = layout_text(&fonts, &text, f32::MAX, f32::MAX, 1, None);
+        let expected = measure_spaced("VV", 20.0).logical_width;
+
+        assert_eq!(cached.paragraphs.len(), 2);
+        assert!(cached.x_origins.iter().all(|x| (*x + 10.0).abs() < 0.01));
+        assert!(
+            (cached.content_width - expected).abs() < 0.01,
+            "the widest corrected hard-newline paragraph owns the node width: {} vs {expected}",
+            cached.content_width,
+        );
+    }
+
+    #[test]
     fn letter_spacing_does_not_move_the_height() {
         for spacing in [20.0, -10.0] {
             assert!(
@@ -1772,6 +2125,7 @@ mod canonical_metrics {
             },
         ];
         let measured = measure_text_layout(&fonts, &mixed, 0.0, f32::MAX, 1).logical_width;
+        let cached = layout_text(&fonts, &mixed, f32::MAX, f32::MAX, 1, None);
 
         assert!(
             (measured - base - 60.0).abs() < 0.01,
@@ -1781,6 +2135,8 @@ mod canonical_metrics {
              delta {}",
             measured - base,
         );
+        assert!((cached.x_origins[0] + 20.0).abs() < 0.01);
+        assert!((cached.content_width - measured).abs() < 0.01);
 
         // Reversing the two rates is the mirror image, and pins that the rule
         // reads BOTH ends rather than one of them by luck:
@@ -1797,6 +2153,32 @@ mod canonical_metrics {
         assert!(
             (mirrored - measured).abs() < 0.01,
             "the rule is symmetric in the two ends: {measured} vs {mirrored}",
+        );
+    }
+
+    #[test]
+    fn wrapped_mixed_spacing_retains_skias_visual_line_edges() {
+        // Characterization: the cache has one origin per logical paragraph, not
+        // per visual line. Until that model changes, fixed/auto-height wrapping
+        // must retain Skia's outer half-gaps instead of applying a paragraph-wide
+        // shift that would only be correct for the first visual line.
+        let fonts = FontStore::with_bundled();
+        let mut text = payload("AAAA BBBB", AUTO, 0.0);
+        text.auto_resize = AutoResize::Fixed;
+        text.paragraphs[0].spans = vec![
+            styled("AAAA ", AUTO, 40.0),
+            TextSpan {
+                pm_start: 5,
+                ..styled("BBBB", AUTO, -10.0)
+            },
+        ];
+        let cached = layout_text(&fonts, &text, 260.0, f32::MAX, 1, None);
+
+        assert!(cached.paragraphs[0].get_line_metrics().len() > 1);
+        assert_eq!(cached.x_origins[0], 0.0);
+        assert!(
+            (cached.content_width - cached.paragraphs[0].max_intrinsic_width()).abs() < 0.01,
+            "wrapped modes retain Skia's uncorrected paragraph-wide intrinsic extent",
         );
     }
 
@@ -2121,6 +2503,40 @@ B", AUTO, 0.0);
         out
     }
 
+    fn empty_text_structure(paragraphs: usize, spans_per_paragraph: usize) -> Vec<u8> {
+        use crate::delta::generated_layout_v2::{
+            AUTO_RESIZE_FIXED, LIST_STYLE_NONE, TEXT_ALIGN_LEFT, TEXT_SPAN_OFFSET_COLOR,
+            TEXT_SPAN_OFFSET_FONTSIZE, TEXT_SPAN_OFFSET_FONTWEIGHT, TEXT_SPAN_RECORD_SIZE,
+            TEXT_TRUNCATION_NONE, VERTICAL_ALIGN_TOP,
+        };
+        let mut out = vec![
+            AUTO_RESIZE_FIXED,
+            VERTICAL_ALIGN_TOP,
+            TEXT_TRUNCATION_NONE,
+            0,
+        ];
+        out.extend_from_slice(&(-1i32).to_le_bytes());
+        out.extend_from_slice(&(paragraphs as u16).to_le_bytes());
+        out.extend_from_slice(&[0u8; 2]);
+        for _ in 0..paragraphs {
+            out.extend_from_slice(&(spans_per_paragraph as u16).to_le_bytes());
+            out.push(TEXT_ALIGN_LEFT);
+            out.push(LIST_STYLE_NONE);
+            out.extend_from_slice(&[0u8; 12]);
+            for _ in 0..spans_per_paragraph {
+                let mut record = vec![0u8; TEXT_SPAN_RECORD_SIZE];
+                record[TEXT_SPAN_OFFSET_FONTSIZE..TEXT_SPAN_OFFSET_FONTSIZE + 4]
+                    .copy_from_slice(&SIZE.to_le_bytes());
+                record[TEXT_SPAN_OFFSET_FONTWEIGHT..TEXT_SPAN_OFFSET_FONTWEIGHT + 4]
+                    .copy_from_slice(&400i32.to_le_bytes());
+                record[TEXT_SPAN_OFFSET_COLOR..TEXT_SPAN_OFFSET_COLOR + 4]
+                    .copy_from_slice(&0x000000FFu32.to_le_bytes());
+                out.extend_from_slice(&record);
+            }
+        }
+        out
+    }
+
     #[test]
     fn the_payload_entrypoint_decodes_the_real_text_section_wire() {
         let fonts = FontStore::with_bundled();
@@ -2148,20 +2564,110 @@ B", AUTO, 0.0);
     }
 
     #[test]
+    fn payload_snapshot_echoes_revision_and_shares_the_sync_admission_limit() {
+        let fonts = FontStore::with_bundled();
+        let payload = text_section_bytes("SAME SAME SAME SAME", 0);
+        let bytes = snapshot_text_layout_payload(&fonts, &payload, 32.0, 180.0, 73)
+            .expect("an admitted current payload has canonical positions");
+        assert_eq!(bytes[0], LAYOUT_SNAPSHOT_VERSION);
+        assert_eq!(u64::from_le_bytes(bytes[1..9].try_into().unwrap()), 73);
+        assert!(u32::from_le_bytes(bytes[9..13].try_into().unwrap()) > 0);
+
+        let over = vec![0u8; MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1];
+        assert_eq!(
+            snapshot_text_layout_payload(&fonts, &over, 32.0, 180.0, 73),
+            Err(TextLayoutMeasurementError::LimitExceeded {
+                actual_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1,
+                max_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+            }),
+        );
+    }
+
+    #[test]
     fn a_malformed_payload_measures_nothing_rather_than_guessing() {
         let fonts = FontStore::with_bundled();
         let good = text_section_bytes("A", 0);
         // Every strict prefix of a valid section is truncated somewhere.
         for cut in [0usize, 1, 4, 11, 12, 20, good.len() - 1] {
             assert!(
-                measure_text_layout_payload(&fonts, &good[..cut], 0.0, f32::MAX, 1).is_none(),
+                matches!(
+                    measure_text_layout_payload(&fonts, &good[..cut], 0.0, f32::MAX, 1),
+                    Err(TextLayoutMeasurementError::InvalidInput)
+                ),
                 "a section truncated at {cut} must not produce metrics",
             );
         }
         // A non-finite constraint is not a measurement either.
         assert!(
-            measure_text_layout_payload(&fonts, &good, f32::NAN, f32::MAX, 1).is_none(),
+            matches!(
+                measure_text_layout_payload(&fonts, &good, f32::NAN, f32::MAX, 1),
+                Err(TextLayoutMeasurementError::InvalidInput)
+            ),
             "a NaN box width must not produce metrics",
         );
+    }
+
+    #[test]
+    fn synchronous_measurement_admits_below_and_at_the_byte_limit_then_rejects_above_it() {
+        let fonts = FontStore::with_bundled();
+        // One paragraph + one span has 80 bytes of structural wire overhead.
+        for total in [
+            MAX_SYNC_TEXT_MEASUREMENT_BYTES - 1,
+            MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+        ] {
+            let text = "a".repeat(total - 80);
+            let payload = text_section_bytes(&text, 0);
+            assert_eq!(payload.len(), total);
+            assert!(
+                measure_text_layout_payload(&fonts, &payload, 600.0, f32::MAX, 1).is_ok(),
+                "{total} bytes is inside the synchronous admission boundary",
+            );
+        }
+
+        let text = "a".repeat(MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1 - 80);
+        let payload = text_section_bytes(&text, 0);
+        assert_eq!(payload.len(), MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1);
+        assert_eq!(
+            measure_text_layout_payload(&fonts, &payload, 600.0, f32::MAX, 1),
+            Err(TextLayoutMeasurementError::LimitExceeded {
+                actual_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1,
+                max_bytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+            }),
+        );
+    }
+
+    #[test]
+    fn impossible_declared_counts_fail_before_the_text_parser_allocates_for_them() {
+        let fonts = FontStore::with_bundled();
+        let mut paragraph_bomb = vec![0u8; 12];
+        paragraph_bomb[8..10].copy_from_slice(&u16::MAX.to_le_bytes());
+        assert!(matches!(
+            measure_text_layout_payload(&fonts, &paragraph_bomb, 600.0, f32::MAX, 1),
+            Err(TextLayoutMeasurementError::InvalidInput)
+        ));
+
+        let mut span_bomb = vec![0u8; 28];
+        span_bomb[8..10].copy_from_slice(&1u16.to_le_bytes());
+        span_bomb[12..14].copy_from_slice(&u16::MAX.to_le_bytes());
+        assert!(matches!(
+            measure_text_layout_payload(&fonts, &span_bomb, 600.0, f32::MAX, 1),
+            Err(TextLayoutMeasurementError::InvalidInput)
+        ));
+    }
+
+    #[test]
+    fn the_byte_boundary_also_admits_pathological_empty_paragraph_and_span_shapes() {
+        let fonts = FontStore::with_bundled();
+        for (label, payload) in [
+            ("255 paragraphs", empty_text_structure(255, 0)),
+            ("78 spans", empty_text_structure(1, 78)),
+            ("60 one-span paragraphs", empty_text_structure(60, 1)),
+        ] {
+            assert!(payload.len() <= MAX_SYNC_TEXT_MEASUREMENT_BYTES, "{label}");
+            assert!(
+                measure_text_layout_payload(&fonts, &payload, 600.0, f32::MAX, 1).is_ok(),
+                "{label} is fully charged by its encoded bytes and remains admissible",
+            );
+        }
     }
 }

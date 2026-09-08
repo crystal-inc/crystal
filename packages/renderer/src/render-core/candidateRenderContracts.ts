@@ -22,6 +22,9 @@ export type CandidateRenderRequiredResourceV1 =
       readonly family: string;
       readonly weight: number;
       readonly style: 'normal' | 'italic';
+      /** Stable identity of one physical Unicode-subset face. */
+      readonly subsetTag?: string;
+      readonly isFallback?: boolean;
     }
   | {
       readonly kind: 'image';
@@ -91,6 +94,15 @@ export type CandidateRenderReadinessFailureV1 =
     }
   | { readonly kind: 'missing-font'; readonly resourceId: string }
   | {
+      readonly kind: 'text-measurement-unavailable';
+      readonly reason:
+        | 'provider-unavailable'
+        | 'resource-unavailable'
+        | 'measurement-unavailable'
+        | 'measurement-limit-exceeded';
+      readonly message: string;
+    }
+  | {
       readonly kind: 'unsupported-font';
       readonly resourceId: string;
       readonly reason: string;
@@ -146,6 +158,7 @@ export type CandidateRasterizerFailureV1 =
       readonly operation:
         | 'create-session'
         | 'register-resources'
+        | 'prepare-geometry'
         | 'apply-snapshot'
         | 'settle-render'
         | 'export-root'

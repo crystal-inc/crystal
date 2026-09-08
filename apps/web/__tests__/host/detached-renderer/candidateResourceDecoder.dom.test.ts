@@ -298,6 +298,7 @@ describe('candidate resource decoder', () => {
           family: 'Canonical Font',
           weight: 500,
           style: 'normal',
+          subsetTag: 'latin-ext',
           bytes: [1, 2, 3],
         },
       ],
@@ -334,7 +335,12 @@ describe('candidate resource decoder', () => {
       }),
       expect.objectContaining({ status: 'ready', kind: 'image', id: imageId }),
     ]);
-    expect(result.fonts).toHaveLength(1);
+    expect(result.fonts).toEqual([
+      expect.objectContaining({
+        id: 'canonical-font',
+        subsetTag: 'latin-ext',
+      }),
+    ]);
     expect(result.images).toHaveLength(1);
   });
 

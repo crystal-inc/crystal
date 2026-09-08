@@ -14,7 +14,6 @@ export { resolveTextFirstLineBaseline } from "./resolveTextFirstLineBaseline";
 export type { GeometryStage } from "../systems/sceneGeometry/types";
 export {
   createFontTableMeasureContextFactory,
-  createFontTableTextLayoutMetricsProvider,
   preparedFaceCount,
   MissingFontFaceError,
   UnusableFontFaceError,

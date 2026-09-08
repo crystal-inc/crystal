@@ -50,8 +50,12 @@
  * going through that method.
  */
 import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
-import { createRenderCoreTextLayoutMetricsTransport } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
-import type { TextLayoutMetricsTransport } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
+import {
+  createRenderCoreTextLayoutMetricsTransport,
+  createRenderCoreTextLayoutSnapshotTransport,
+  type TextLayoutMetricsTransport,
+  type TextLayoutSnapshotTransport,
+} from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
 
 /**
  * The surfaceless measurement exports, and NOTHING else the module offers.
@@ -89,6 +93,14 @@ export interface RenderCoreTextMeasurementExports {
   ): number;
   /** Byte length of the LAST measurement. Read it AFTER, never before. */
   _measure_text_layout_metrics_len(): number;
+  _measure_text_layout_snapshot(
+    ptr: number,
+    len: number,
+    boxW: number,
+    boxH: number,
+    revision: number,
+  ): number;
+  _measure_text_layout_snapshot_len(): number;
   _malloc(n: number): number;
   _free(p: number): void;
   HEAPU8: Uint8Array;
@@ -133,6 +145,8 @@ export interface NativeTextMeasurementCore {
    * this frame". Never a zero-sized or estimated record.
    */
   readonly textLayoutMetrics: TextLayoutMetricsTransport;
+  /** Canonical occurrence positions from this same surfaceless font store. */
+  readonly textLayoutSnapshot: TextLayoutSnapshotTransport;
   /**
    * Resolves when the module is loaded and every buffered face is resident, or
    * REJECTS when it cannot load — including when it simply never arrives, which
@@ -198,6 +212,16 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
       _text_layout_metrics: (ptr, len, boxW, boxH, revision) =>
         exports._measure_text_layout_metrics(ptr, len, boxW, boxH, revision),
       _text_layout_metrics_len: () => exports._measure_text_layout_metrics_len(),
+      _text_layout_payload_snapshot: (ptr, len, boxW, boxH, revision) =>
+        exports._measure_text_layout_snapshot(
+          ptr,
+          len,
+          boxW,
+          boxH,
+          revision,
+        ),
+      _text_layout_payload_snapshot_len: () =>
+        exports._measure_text_layout_snapshot_len(),
     },
   };
 }
@@ -253,6 +277,7 @@ export function createNativeTextMeasurementCore(
 ): NativeTextMeasurementCore {
   let adapted: ReturnType<typeof adaptForSharedChannels> | null = null;
   let transport: TextLayoutMetricsTransport | null = null;
+  let snapshotTransport: TextLayoutSnapshotTransport | null = null;
   let pending: PendingFont[] = [];
   let disposed = false;
 
@@ -267,6 +292,9 @@ export function createNativeTextMeasurementCore(
       if (disposed) return;
       adapted = adaptForSharedChannels(exports);
       transport = createRenderCoreTextLayoutMetricsTransport(adapted.metrics);
+      snapshotTransport = createRenderCoreTextLayoutSnapshotTransport(
+        adapted.metrics,
+      );
       const replay = pending;
       pending = [];
       for (const font of replay) {
@@ -331,6 +359,10 @@ export function createNativeTextMeasurementCore(
       transport === null
         ? null
         : transport(document, boxWidth, boxHeight, revision),
+    textLayoutSnapshot: (document, boxWidth, boxHeight, revision) =>
+      snapshotTransport === null
+        ? null
+        : snapshotTransport(document, boxWidth, boxHeight, revision),
     whenReady() {
       ready ??= awaitLoadWithinBound();
       return ready;
@@ -339,6 +371,7 @@ export function createNativeTextMeasurementCore(
       disposed = true;
       adapted = null;
       transport = null;
+      snapshotTransport = null;
       pending = [];
     },
   };

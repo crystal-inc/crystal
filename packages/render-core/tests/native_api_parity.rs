@@ -81,6 +81,14 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "measure_register_font",
     "measure_text_layout_metrics",
     "measure_text_layout_metrics_len",
+    // Payload snapshots share the same surfaceless measurement-store boundary.
+    // Web calls the live-core spelling; native's `textMeasurementCore` maps that
+    // shared transport to the `measure_*` exports because a synchronous `Msg`
+    // round trip is impossible. Neither spelling belongs on the render thread.
+    "measure_text_layout_snapshot",
+    "measure_text_layout_snapshot_len",
+    "text_layout_payload_snapshot",
+    "text_layout_payload_snapshot_len",
 ];
 
 /// Every top-level variant identifier of `pub(crate) enum Msg { … }` in

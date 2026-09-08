@@ -46,10 +46,13 @@ import type {
   GeometryStage,
   SceneGeometryPlan,
 } from './sceneGeometry/types';
+import {
+  MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+  TextLayoutMetricsError,
+  type TextMeasurementAdmission,
+} from '../text-metrics/types';
 
-export {
-  ZERO_GEOMETRY_FRAME_STATS,
-} from './sceneGeometry/types';
+export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 export type {
   GeometryFrameStats,
   GeometryProjectionDiagnostic,
@@ -110,12 +113,49 @@ export class SceneGeometryProjection {
     let patches: SceneGeometryPlan = new Map();
     let passes = 0;
     let changingStages: string[] = [];
+    let passDiagnostics: GeometryProjectionDiagnostic[] = [];
     // Per-stage wall time, accumulated across passes. `null` on an unmeasured
     // frame so the loop below takes no clock reading at all.
     const stageMs = options.measureStages ? new Map<string, number>() : null;
 
     for (let pass = 1; pass <= this.maxPasses; pass += 1) {
       passes = pass;
+      passDiagnostics = [];
+      let admittedTextBytes = 0;
+      let textLimitReported = false;
+      // One ledger spans every stage in this fixpoint pass. It resets on the
+      // next pass, but deterministic ordering means each pass admits the same
+      // prefix; the typed diagnostic exposes that the tail is not ready.
+      const textMeasurementAdmission: TextMeasurementAdmission = {
+        get exhausted() {
+          return textLimitReported;
+        },
+        admit: (nodeId, encodedBytes) => {
+          if (
+            textLimitReported ||
+            admittedTextBytes + encodedBytes > MAX_SYNC_TEXT_MEASUREMENT_BYTES
+          ) {
+            if (!textLimitReported) {
+              textLimitReported = true;
+              passDiagnostics.push({
+                kind: 'text-measurement-limit',
+                passes: pass,
+                stages: ['text-intrinsic'],
+                affectedIds: [nodeId],
+                maxBytes: MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+                admittedBytes: admittedTextBytes,
+                firstRejectedNodeId: nodeId,
+                firstRejectedBytes: encodedBytes,
+              });
+            }
+            throw new TextLayoutMetricsError(
+              `the geometry pass admitted ${admittedTextBytes} document bytes; node ${nodeId} needs ${encodedBytes} more than the ${MAX_SYNC_TEXT_MEASUREMENT_BYTES}-byte synchronous limit`,
+              'measurement-limit-exceeded',
+            );
+          }
+          admittedTextBytes += encodedBytes;
+        },
+      };
       const beforePass = patches;
       changingStages = [];
       for (const stage of this.stages) {
@@ -128,6 +168,8 @@ export class SceneGeometryProjection {
           previousContainerSizes,
           environment: this.environment,
           activeTextCreationProperties: options.activeTextCreationProperties,
+          textMeasurementAdmission,
+          reportDiagnostic: (diagnostic) => passDiagnostics.push(diagnostic),
         });
         patches = mergeDesiredGeometry(read, patches, desired);
         if (stageMs) {
@@ -143,7 +185,7 @@ export class SceneGeometryProjection {
         return {
           patches,
           passes,
-          diagnostics: [],
+          diagnostics: Object.freeze(passDiagnostics),
           stageDurations: collectStageDurations(stageMs),
         };
       }
@@ -153,6 +195,7 @@ export class SceneGeometryProjection {
       patches,
       passes,
       diagnostics: [
+        ...passDiagnostics,
         {
           kind: 'non-convergence',
           passes,
@@ -246,11 +289,18 @@ export class SceneGeometrySystem implements EngineSystem {
     this.frameStats = {
       patches: result.patches.size,
       passes: result.passes,
-      nonConvergence: result.diagnostics.length,
+      nonConvergence: result.diagnostics.filter(
+        (diagnostic) => diagnostic.kind === 'non-convergence',
+      ).length,
       stages: result.stageDurations,
     };
 
-    if (result.diagnostics.length === 0 && result.patches.size > 0) {
+    if (
+      !result.diagnostics.some(
+        (diagnostic) => diagnostic.kind === 'non-convergence',
+      ) &&
+      result.patches.size > 0
+    ) {
       this.context.state.commitEphemeral(() =>
         writeGeometryPlan(graph, result.patches),
       );
@@ -464,7 +514,8 @@ class LayoutLiveEditProjection implements LiveEditProjection<
     const affectedNodeIds = new Set<string>();
     for (const plan of result.plans) {
       if ('nodeId' in plan.write) affectedNodeIds.add(plan.write.nodeId);
-      if ('instanceId' in plan.write) affectedNodeIds.add(plan.write.instanceId);
+      if ('instanceId' in plan.write)
+        affectedNodeIds.add(plan.write.instanceId);
     }
     return {
       patches: projectPlannedEditIntents(result.plans),

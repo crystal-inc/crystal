@@ -14,7 +14,7 @@ use crate::text::fonts::FontStore;
 
 use super::ink::{decoration_ink, paragraph_ink, union_ink, InkBounds};
 use super::lists::{compute_list_item_indices, list_indent, list_prefix};
-use super::style::{build_paragraph, collect_decoration_overlays};
+use super::style::{build_paragraph, collect_decoration_overlays, letter_spacing_px};
 use super::textcase::build_pm_range;
 use super::{CachedText, DecorationOverlay, ListPrefix, ParagraphPmRange, TextStroke};
 
@@ -299,6 +299,7 @@ struct LaidParagraph {
     /// Index of the source paragraph (used by decoration overlays).
     source_index: usize,
     x_origin: f32,
+    inline_spacing_edges: InlineSpacingEdges,
     prefix: Option<ListPrefix>,
     /// Inter-paragraph gap ABOVE this paragraph (0 for the first).
     gap_above: f32,
@@ -311,6 +312,31 @@ struct LaidParagraph {
     decoration_ink: Option<InkBounds>,
     /// PM range + source→painted code-unit map for the caret read-back (C.1).
     pm_range: ParagraphPmRange,
+}
+
+/// SkParagraph contributes half of a run's letter spacing outside each end of
+/// an unwrapped paragraph. Auto-width layouts remove those two outer half-gaps
+/// once here so every cache consumer shares the same logical and paint origin.
+#[derive(Clone, Copy, Debug, Default)]
+struct InlineSpacingEdges {
+    leading: f32,
+    trailing: f32,
+}
+
+impl InlineSpacingEdges {
+    fn for_unwrapped_paragraph(para: &TextParagraph) -> Self {
+        let mut runs = para.spans.iter().filter(|span| !span.text.is_empty());
+        let Some(first) = runs.next() else {
+            return Self::default();
+        };
+        let last = runs.next_back().unwrap_or(first);
+        let leading = letter_spacing_px(first) / 2.0;
+        let trailing = letter_spacing_px(last) / 2.0;
+        Self {
+            leading: if leading.is_finite() { leading } else { 0.0 },
+            trailing: if trailing.is_finite() { trailing } else { 0.0 },
+        }
+    }
 }
 
 /// The effective layout width of a paragraph: `box_w` minus its first-line indent
@@ -341,6 +367,14 @@ fn lay_out_paragraph(
     item_index: u32,
 ) -> LaidParagraph {
     let (x_origin, avail) = paragraph_inset(para, box_w);
+    // Only auto-width/auto-both reach layout with the sentinel unbounded width.
+    // Wrapped fixed/auto-height needs visual-line edge data; preserve its
+    // existing behavior until the cache represents those lines explicitly.
+    let inline_spacing_edges = if box_w == f32::MAX {
+        InlineSpacingEdges::for_unwrapped_paragraph(para)
+    } else {
+        InlineSpacingEdges::default()
+    };
     let mut paragraph = build_paragraph(fonts, para, avail, max_lines, style_transform);
     paragraph.layout(avail);
 
@@ -372,7 +406,8 @@ fn lay_out_paragraph(
     LaidParagraph {
         paragraph,
         source_index,
-        x_origin,
+        x_origin: x_origin - inline_spacing_edges.leading,
+        inline_spacing_edges,
         prefix,
         gap_above: if source_index > 0 {
             para.paragraph_spacing
@@ -488,6 +523,10 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
     let mut pm_ranges = Vec::with_capacity(laid.len());
     let mut decoration_overlays = Vec::new();
     let mut paint_ink: Option<InkBounds> = None;
+    // Widest canonical inline extent across paragraphs. For unwrapped auto
+    // modes this excludes Skia's leading/trailing outer half-gaps; wrapped
+    // modes retain their paragraph-wide intrinsic extent.
+    let mut content_width = 0.0_f32;
     let mut block_y = 0.0_f32;
     // Overlays carry the SOURCE paragraph index; after dropping/reordering on
     // truncation they must point at the cache slot, so remap source → slot.
@@ -507,17 +546,13 @@ fn assemble(version: u64, box_w: f32, box_h: f32, laid: Vec<LaidParagraph>) -> C
         let placed = union_ink(paragraph_ink(&mut lp.paragraph), lp.decoration_ink)
             .map(|ink| ink.translate(lp.x_origin, block_y));
         paint_ink = union_ink(paint_ink, placed);
+        content_width = content_width.max(
+            (lp.paragraph.max_intrinsic_width() + lp.x_origin - lp.inline_spacing_edges.trailing)
+                .max(0.0),
+        );
         block_y += lp.paragraph.height();
         paragraphs.push(lp.paragraph);
     }
-    // Widest unwrapped content across paragraphs — drives auto-width sizing and
-    // the C.2 read-back. The paragraph's own x origin (indent + list gutter)
-    // shifts the content right, so include it in the occupied width.
-    let content_width = paragraphs
-        .iter()
-        .zip(x_origins.iter())
-        .map(|(p, x)| p.max_intrinsic_width() + *x)
-        .fold(0.0_f32, f32::max);
     CachedText {
         version,
         box_w,

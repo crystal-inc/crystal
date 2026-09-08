@@ -21,12 +21,30 @@ export interface TextLayoutMetricsRequest {
   readonly nodeId: string;
   readonly revision: number;
   readonly document: Uint8Array;
-  readonly autoResize: "fixed" | "auto-height" | "auto-width" | "auto-both";
+  readonly autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   /** Transform box width — the wrap/alignment constraint for modes that use one. */
   readonly boxWidth: number;
   /** Transform box height — the fit/vertical-align constraint for modes that use one. */
   readonly boxHeight: number;
 }
+
+/**
+ * Shared per-request and per-geometry-pass synchronous admission ceiling. The
+ * TEXT wire charges 16 bytes per paragraph, 52 per span, and every UTF-8 byte,
+ * so this one bound covers all three sources of work. Keep in sync with
+ * render-core's `MAX_SYNC_TEXT_MEASUREMENT_BYTES`; boundary tests pin both
+ * sides at 4 KiB.
+ */
+export const MAX_SYNC_TEXT_MEASUREMENT_BYTES = 4 * 1024;
+
+/**
+ * Structural companions to the byte ceiling. Wrapper nodes do not occupy the
+ * flattened TEXT wire, but converting an unbounded Yjs tree still costs
+ * synchronous traversal and allocation. These limits keep that pre-wire work
+ * finite without reducing the byte budget available to ordinary paragraphs.
+ */
+export const MAX_SYNC_TEXT_MEASUREMENT_NODES = 256;
+export const MAX_SYNC_TEXT_MEASUREMENT_DEPTH = 64;
 
 /**
  * The semantic result of measuring a {@link TextLayoutMetricsRequest}. Owns
@@ -93,6 +111,16 @@ export interface TextLayoutMetricsProvider {
 }
 
 /**
+ * One admission ledger shared by every text measurement attempted during one
+ * synchronous Scene Geometry fixpoint pass. Cached requests are charged too:
+ * flattening, encoding and comparing their bytes is still main-thread work.
+ */
+export interface TextMeasurementAdmission {
+  readonly exhausted: boolean;
+  admit(nodeId: string, encodedBytes: number): void;
+}
+
+/**
  * A measurement that did not happen: the provider was asked and could not
  * answer for this payload.
  *
@@ -108,8 +136,16 @@ export interface TextLayoutMetricsProvider {
  * rather than a transient, and Scene Geometry lets that one escape.
  */
 export class TextLayoutMetricsError extends Error {
-  constructor(message: string) {
+  readonly kind: 'measurement-unavailable' | 'measurement-limit-exceeded';
+
+  constructor(
+    message: string,
+    kind:
+      | 'measurement-unavailable'
+      | 'measurement-limit-exceeded' = 'measurement-unavailable',
+  ) {
     super(`text layout metrics: ${message}`);
-    this.name = "TextLayoutMetricsError";
+    this.name = 'TextLayoutMetricsError';
+    this.kind = kind;
   }
 }

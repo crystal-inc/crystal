@@ -88,8 +88,11 @@ pub fn caret_rect_for(cached: &CachedText, pm_pos: u32) -> (f32, f32, f32) {
     let dx = cached.x_origins[slot];
     let dy = cached.block_offsets[slot];
 
-    let leading =
-        paragraph.get_rects_for_range(offset..offset + 1, RectHeightStyle::Max, RectWidthStyle::Tight);
+    let leading = paragraph.get_rects_for_range(
+        offset..offset + 1,
+        RectHeightStyle::Max,
+        RectWidthStyle::Tight,
+    );
     if let Some(tb) = leading.first() {
         let r = tb.rect;
         return (r.left + dx, r.top + dy, r.height());
@@ -145,10 +148,9 @@ pub fn selection_rects_for(cached: &CachedText, from: u32, to: u32) -> Vec<(f32,
             None => (sel_lo - para_start) as usize,
         };
         let mut off_hi = match &range.source_to_painted {
-            Some(map) => {
-                *map.get((sel_hi - para_start) as usize)
-                    .unwrap_or(&range.code_unit_len) as usize
-            }
+            Some(map) => *map
+                .get((sel_hi - para_start) as usize)
+                .unwrap_or(&range.code_unit_len) as usize,
             None => (sel_hi - para_start) as usize,
         };
         // 9b.8 truncated-tail clamp: an ellipsized paragraph's painted text stops

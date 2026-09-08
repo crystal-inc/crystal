@@ -54,6 +54,7 @@ function toPair(result: unknown): { width: number; height: number } | null {
 export class NativeReadCache {
   private readonly invoke: ReadInvoke;
   private readonly isHostAlive: () => boolean;
+  private readonly onLayoutSnapshotAvailable: () => void;
   private readonly extents = new Map<number, { width: number; height: number } | null>();
   private readonly snapshots = new Map<number, Uint8Array | null>();
   private readonly inflight = new Set<string>();
@@ -61,9 +62,14 @@ export class NativeReadCache {
   private textEpoch = 0;
   private lifecycleGeneration = 0;
 
-  constructor(invoke: ReadInvoke, isHostAlive: () => boolean) {
+  constructor(
+    invoke: ReadInvoke,
+    isHostAlive: () => boolean,
+    onLayoutSnapshotAvailable: () => void,
+  ) {
     this.invoke = invoke;
     this.isHostAlive = isHostAlive;
+    this.onLayoutSnapshotAvailable = onLayoutSnapshotAvailable;
   }
 
   invalidateText(): void {
@@ -83,11 +89,20 @@ export class NativeReadCache {
   }
 
   layoutSnapshot(nodeId: number): Uint8Array | null {
-    if (this.snapshots.has(nodeId)) return this.snapshots.get(nodeId) ?? null;
+    if (this.snapshots.has(nodeId)) {
+      const snapshot = this.snapshots.get(nodeId) ?? null;
+      if (snapshot !== null) return snapshot;
+    }
     const epoch = this.textEpoch;
     this.refresh(`snapshot:${nodeId}`, () => this.textEpoch === epoch, async (isCurrent) => {
       const result = await this.invoke('text_layout_snapshot', { id: nodeId });
-      if (isCurrent()) this.snapshots.set(nodeId, decodeNativeBytes(result));
+      if (!isCurrent()) return;
+      const decoded = decodeNativeBytes(result);
+      // Native returns an empty byte vector when the requested revision has no
+      // snapshot yet. Keep that as a miss so the next poll retries it.
+      const snapshot = decoded !== null && decoded.byteLength > 0 ? decoded : null;
+      this.snapshots.set(nodeId, snapshot);
+      if (snapshot !== null) this.onLayoutSnapshotAvailable();
     });
     return null;
   }

@@ -652,11 +652,101 @@ function reportDiagnostics(
 interface OwnedSession {
   readonly renderer: CandidateRendererIdentityV1;
   readonly registerResources: SceneRasterizerHostReadinessV1['registerResources'];
+  readonly prepareGeometry: SceneRasterizerHostReadinessV1['prepareGeometry'];
   readonly applySnapshot: SceneRasterizerHostReadinessV1['applySnapshot'];
   readonly settleRender: SceneRasterizerHostReadinessV1['settleRender'];
   readonly exportNode: SceneRasterizerCaptureV1['exportChannel']['exportNode'];
   readonly composePng: SceneRasterizerCaptureV1['composePng'];
   readonly dispose: SceneRasterizerHostSessionV1['dispose'];
+}
+
+function snapshotGeometryResult(
+  value: unknown,
+): ReturnType<typeof prepareCandidateRenderGeometry> {
+  if (value === null || typeof value !== 'object') {
+    throw new HostContractError('geometry result must be an object');
+  }
+  const ok = Object.getOwnPropertyDescriptor(value, 'ok');
+  if (!ok || !('value' in ok) || ok.enumerable !== true) {
+    throw new HostContractError('geometry result.ok must be enumerable data');
+  }
+  if (ok.value === true) {
+    strictRecord(value, ['ok'], 'geometry result');
+    return Object.freeze({ ok: true });
+  }
+  if (ok.value !== false) {
+    throw new HostContractError('geometry result.ok must be boolean');
+  }
+  const result = strictRecord(value, ['ok', 'failure'], 'geometry result');
+  if (result.failure === null || typeof result.failure !== 'object') {
+    throw new HostContractError('geometry result.failure must be an object');
+  }
+  const kind = Object.getOwnPropertyDescriptor(result.failure, 'kind');
+  if (!kind || !('value' in kind)) {
+    throw new HostContractError('geometry result.failure.kind is invalid');
+  }
+  if (kind.value === 'layout-unsettled') {
+    const failure = strictRecord(
+      result.failure,
+      ['kind', 'passes', 'stages'],
+      'geometry result.failure',
+    );
+    const passes = finiteNumber(failure.passes, 'geometry result.failure.passes');
+    if (!Number.isSafeInteger(passes) || passes <= 0) {
+      throw new HostContractError('geometry result.failure.passes is invalid');
+    }
+    const stages = strictArray(
+      failure.stages,
+      CANDIDATE_RENDER_READINESS_LIMITS.maxGeometryPasses,
+      'geometry result.failure.stages',
+    ).map((stage, index) =>
+      nonEmptyString(stage, `geometry result.failure.stages[${index}]`),
+    );
+    return Object.freeze({
+      ok: false,
+      failure: Object.freeze({
+        kind: 'layout-unsettled',
+        passes,
+        stages: Object.freeze(stages),
+      }),
+    });
+  }
+  if (kind.value === 'text-measurement-unavailable') {
+    const failure = strictRecord(
+      result.failure,
+      ['kind', 'reason', 'message'],
+      'geometry result.failure',
+    );
+    const reasons = new Set([
+      'provider-unavailable',
+      'resource-unavailable',
+      'measurement-unavailable',
+      'measurement-limit-exceeded',
+    ]);
+    if (!reasons.has(failure.reason as string)) {
+      throw new HostContractError('geometry result.failure.reason is invalid');
+    }
+    const message = nonEmptyString(
+      failure.message,
+      'geometry result.failure.message',
+    );
+    if (message.length > MAX_ERROR_MESSAGE_CODE_UNITS) {
+      throw new HostContractError('geometry result.failure.message is too long');
+    }
+    return Object.freeze({
+      ok: false,
+      failure: Object.freeze({
+        kind: 'text-measurement-unavailable',
+        reason: failure.reason as
+          | 'provider-unavailable'
+          | 'resource-unavailable'
+          | 'measurement-unavailable'
+          | 'measurement-limit-exceeded',
+        message,
+      }),
+    });
+  }
+  throw new HostContractError('geometry result.failure.kind is invalid');
 }
 
 function snapshotSession(value: unknown): OwnedSession {
@@ -667,7 +757,7 @@ function snapshotSession(value: unknown): OwnedSession {
   );
   const readiness = strictRecord(
     session.readiness,
-    ['registerResources', 'applySnapshot', 'settleRender'],
+    ['registerResources', 'prepareGeometry', 'applySnapshot', 'settleRender'],
     'session.readiness',
   );
   const capture = strictRecord(
@@ -697,6 +787,10 @@ function snapshotSession(value: unknown): OwnedSession {
     readiness.applySnapshot,
     'session.readiness.applySnapshot',
   );
+  const prepareGeometry = strictFunction(
+    readiness.prepareGeometry,
+    'session.readiness.prepareGeometry',
+  );
   const settleRender = strictFunction(
     readiness.settleRender,
     'session.readiness.settleRender',
@@ -706,6 +800,9 @@ function snapshotSession(value: unknown): OwnedSession {
     registerResources: registerResources.bind(
       session.readiness,
     ) as SceneRasterizerHostReadinessV1['registerResources'],
+    prepareGeometry: prepareGeometry.bind(
+      session.readiness,
+    ) as SceneRasterizerHostReadinessV1['prepareGeometry'],
     applySnapshot: applySnapshot.bind(
       session.readiness,
     ) as SceneRasterizerHostReadinessV1['applySnapshot'],
@@ -1074,16 +1171,7 @@ function createSceneRasterizerLifecycle(
 ): SceneRasterizerV1 {
   const createSession = hostFactory.createSession.bind(hostFactory);
   const now = hooks?.now ?? (() => performance.now());
-  // Built once, ahead of any session, so it cannot be given this rasterizer's
-  // own core as its text authority — see `prepareCandidateRenderGeometry` for
-  // what that means for text sizing here. Scoping a provider per session would
-  // mean building the projection per session, which is a change to this
-  // lifecycle rather than to the stage.
-  const projection =
-    hooks?.projection ??
-    new SceneGeometryProjection({
-      maxPasses: CANDIDATE_RENDER_READINESS_LIMITS.maxGeometryPasses,
-    });
+  const testingProjection = hooks?.projection;
 
   return Object.freeze({
     rasterize: async (request: unknown): Promise<SceneRasterizerResultV1> => {
@@ -1178,32 +1266,35 @@ function createSceneRasterizerLifecycle(
           ]);
         }
 
-        let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
-        try {
-          geometry = prepareCandidateRenderGeometry(graph, projection);
-        } catch (error) {
-          const status = boundaryStatus(context);
-          if (status !== 'ok') {
+        let preparedGraphVersion = graph.getVersion();
+        if (testingProjection) {
+          let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
+          try {
+            geometry = prepareCandidateRenderGeometry(graph, testingProjection);
+          } catch (error) {
+            const status = boundaryStatus(context);
+            if (status !== 'ok') {
+              return await finishFailure([
+                stageFailure(status, 'create-session', null),
+              ]);
+            }
             return await finishFailure([
-              stageFailure(status, 'create-session', null),
+              operationFailure(
+                'create-session',
+                'internal-error',
+                safeErrorMessage(error, 'Geometry projection failed'),
+              ),
             ]);
           }
-          return await finishFailure([
-            operationFailure(
-              'create-session',
-              'internal-error',
-              safeErrorMessage(error, 'Geometry projection failed'),
-            ),
-          ]);
+          const afterGeometry = boundaryStatus(context);
+          if (afterGeometry !== 'ok') {
+            return await finishFailure([
+              stageFailure(afterGeometry, 'create-session', null),
+            ]);
+          }
+          if (!geometry.ok) return await finishFailure([geometry.failure]);
+          preparedGraphVersion = graph.getVersion();
         }
-        const afterGeometry = boundaryStatus(context);
-        if (afterGeometry !== 'ok') {
-          return await finishFailure([
-            stageFailure(afterGeometry, 'create-session', null),
-          ]);
-        }
-        if (!geometry.ok) return await finishFailure([geometry.failure]);
-        const preparedGraphVersion = graph.getVersion();
 
         const collectionReadiness = reduceCandidateRenderCollectionDiagnostics(
           prepared.collectionDiagnostics,
@@ -1310,6 +1401,7 @@ function createSceneRasterizerLifecycle(
           ]);
         }
         const registerInput = Object.freeze({
+          graph,
           requiredResources: prepared.requiredResources,
           source,
           signal: controller.signal,
@@ -1349,6 +1441,12 @@ function createSceneRasterizerLifecycle(
             ),
           ]);
         }
+        const registerMutation = graphMutationFailure(
+          graph,
+          preparedGraphVersion,
+          'register-resources',
+        );
+        if (registerMutation) return await finishFailure([registerMutation]);
         let resourceReadiness;
         try {
           resourceReadiness = reduceCandidateRenderResourceAcknowledgements(
@@ -1380,6 +1478,74 @@ function createSceneRasterizerLifecycle(
           return await finishFailure(resourceReadiness.failures);
         }
 
+        if (!testingProjection) {
+          const beforeGeometry = boundaryStatus(context);
+          if (beforeGeometry !== 'ok') {
+            return await finishFailure([
+              stageFailure(beforeGeometry, 'prepare-geometry', null),
+            ]);
+          }
+          let rawGeometry: ReturnType<OwnedSession['prepareGeometry']>;
+          try {
+            rawGeometry = session.prepareGeometry(
+              Object.freeze({
+                signal: controller.signal,
+                remainingMs: context.deadline - context.lastNow,
+              }),
+            );
+          } catch (error) {
+            const status = boundaryStatus(context);
+            if (status !== 'ok') {
+              return await finishFailure([
+                stageFailure(status, 'prepare-geometry', null),
+              ]);
+            }
+            return await finishFailure([
+              operationFailure(
+                'prepare-geometry',
+                'host-rejected',
+                safeErrorMessage(error, 'Geometry preparation threw'),
+              ),
+            ]);
+          }
+          const pendingGeometryStage = awaitStage(rawGeometry, context);
+          const geometryStage = isStageResultPromise(pendingGeometryStage)
+            ? await pendingGeometryStage
+            : pendingGeometryStage;
+          if (geometryStage.status !== 'value') {
+            return await finishFailure([
+              stageFailure(
+                geometryStage.status,
+                'prepare-geometry',
+                null,
+                geometryStage.status === 'rejected'
+                  ? geometryStage.error
+                  : undefined,
+              ),
+            ]);
+          }
+          let geometry: ReturnType<typeof prepareCandidateRenderGeometry>;
+          try {
+            geometry = snapshotGeometryResult(geometryStage.value);
+          } catch (error) {
+            const status = boundaryStatus(context);
+            if (status !== 'ok') {
+              return await finishFailure([
+                stageFailure(status, 'prepare-geometry', null),
+              ]);
+            }
+            return await finishFailure([
+              operationFailure(
+                'prepare-geometry',
+                'host-rejected',
+                safeErrorMessage(error, 'Malformed geometry result'),
+              ),
+            ]);
+          }
+          if (!geometry.ok) return await finishFailure([geometry.failure]);
+          preparedGraphVersion = graph.getVersion();
+        }
+
         const beforeApply = boundaryStatus(context);
         if (beforeApply !== 'ok') {
           return await finishFailure([
@@ -1387,7 +1553,6 @@ function createSceneRasterizerLifecycle(
           ]);
         }
         const applyInput = Object.freeze({
-          graph,
           selection: prepared.selection,
           viewport: prepared.viewport,
           signal: controller.signal,

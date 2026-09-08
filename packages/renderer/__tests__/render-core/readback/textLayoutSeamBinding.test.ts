@@ -44,6 +44,7 @@ function makeCore(): RenderCoreHost {
 function makeSerializer(): DeltaSerializerV2 {
   return {
     internedId: () => 1,
+    expectedTextLayoutRevision: () => 1,
     resolveFontId: () => 1,
   } as unknown as DeltaSerializerV2;
 }
@@ -84,7 +85,9 @@ describe('text layout seam binding', () => {
   });
 
   it('a host that cannot measure synchronously is a degraded configuration, not a disagreement', () => {
-    const core = { layoutSnapshot: () => new Uint8Array(0) } as unknown as RenderCoreHost;
+    const core = {
+      layoutSnapshot: () => new Uint8Array(0),
+    } as unknown as RenderCoreHost;
     const serializer = makeSerializer();
 
     installTextLayoutSource(core, serializer);

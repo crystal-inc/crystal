@@ -91,7 +91,11 @@ pub(super) fn compute_list_item_indices(paragraphs: &[TextParagraph]) -> Vec<u32
                 idx
             }
             _ => {
-                stack.push(OpenRun { level, style, next: 1 });
+                stack.push(OpenRun {
+                    level,
+                    style,
+                    next: 1,
+                });
                 0
             }
         };
