@@ -1,8 +1,8 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { verticalAlignBlockOffset } from '../shapes/text/verticalAlign';
-import { getActiveTextLayoutMetricsProvider } from '../text-metrics/activeTextLayoutMetricsProvider';
 import {
   TextLayoutMetricsError,
+  type TextLayoutMetricsProvider,
   type TextMeasurementAdmission,
 } from '../text-metrics/types';
 import type { FlatTextEmptyParagraphStyle } from '../render-core/readback/flattenTextDoc';
@@ -43,6 +43,7 @@ import type { GeometryProjectionEnvironment } from '../geometry-projection/envir
 export function resolveAutoLayoutBaselineOffset(
   node: BaseNode,
   environment?: GeometryProjectionEnvironment,
+  textLayoutMetrics: TextLayoutMetricsProvider | null = null,
   emptyParagraphStyle?: FlatTextEmptyParagraphStyle,
   admission?: TextMeasurementAdmission,
 ): number | null | undefined {
@@ -59,10 +60,9 @@ export function resolveAutoLayoutBaselineOffset(
       return environment.resolveAutoLayoutBaseline(node, admission!);
     }
 
-    const provider = getActiveTextLayoutMetricsProvider();
-    if (!provider) return null;
+    if (!textLayoutMetrics) return null;
     ({ metrics } = measureTextIntrinsic(
-      provider,
+      textLayoutMetrics,
       node.id,
       text,
       transform,

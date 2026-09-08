@@ -51,14 +51,6 @@ it("property: allowed-id permutations produce the same ordered patch sequence wi
           resolveAutoLayoutBaseline: () => undefined,
           compareCodeUnits,
           createStages: () => [stage],
-          textLayoutMetrics: {
-            internFont: () => {
-              throw new Error("textLayoutMetrics is not used by this stage");
-            },
-            measureText: () => {
-              throw new Error("textLayoutMetrics is not used by this stage");
-            },
-          },
         });
         const permutation = [...ids].sort((left, right) => {
           const leftHint = hints[ids.indexOf(left)] ?? 0;
