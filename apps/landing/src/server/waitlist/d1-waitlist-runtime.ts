@@ -1,9 +1,7 @@
 import { env } from 'cloudflare:workers';
 
-import {
-  createD1WaitlistRepository,
-  type D1DatabaseLike,
-} from './d1-waitlist-repository';
+import type { D1DatabaseLike } from '../d1';
+import { createD1WaitlistRepository } from './d1-waitlist-repository';
 
 interface WaitlistBindings {
   readonly WAITLIST_DB?: D1DatabaseLike;

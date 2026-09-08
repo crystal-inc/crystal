@@ -95,7 +95,7 @@ describe('native lifecycle', () => {
         cwd: '/workspace/crystal/apps/native/src-tauri',
       },
       {
-        command: 'xattr',
+        command: '/usr/bin/xattr',
         args: [
           '-c',
           '-r',
@@ -235,7 +235,7 @@ describe('native lifecycle', () => {
     ]);
     expect(steps[3]?.args).not.toContain('--debug');
     expect(steps.slice(4).map(({ command }) => command)).toEqual([
-      'xattr',
+      '/usr/bin/xattr',
       'codesign',
       'codesign',
       'codesign',
