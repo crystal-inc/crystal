@@ -49,8 +49,10 @@ import type {
 import {
   MAX_SYNC_TEXT_MEASUREMENT_BYTES,
   TextLayoutMetricsError,
+  type TextLayoutMetricsProvider,
   type TextMeasurementAdmission,
 } from '../text-metrics/types';
+import { getActiveTextLayoutMetricsProvider } from '../text-metrics/activeTextLayoutMetricsProvider';
 
 export { ZERO_GEOMETRY_FRAME_STATS } from './sceneGeometry/types';
 export type {
@@ -82,15 +84,23 @@ export class SceneGeometryProjection {
   private readonly stages: readonly GeometryStage[];
   private readonly maxPasses: number;
   private readonly environment?: GeometryProjectionEnvironment;
+  /** `undefined` reads the live binding, `null` explicitly disables sizing. */
+  private readonly textLayoutMetrics?: TextLayoutMetricsProvider | null;
 
   constructor(
     options: {
       readonly stages?: readonly GeometryStage[];
       readonly maxPasses?: number;
       readonly environment?: GeometryProjectionEnvironment;
+      readonly textLayoutMetrics?: TextLayoutMetricsProvider | null;
     } = {},
   ) {
     this.environment = options.environment;
+    this.textLayoutMetrics = options.textLayoutMetrics !== undefined
+      ? options.textLayoutMetrics
+      : options.environment
+        ? null
+        : undefined;
     this.stages = Object.freeze([
       ...(options.stages ??
         (options.environment
@@ -104,6 +114,9 @@ export class SceneGeometryProjection {
     read: GeometryReadView,
     options: GeometryProjectionOptions = {},
   ): GeometryProjectionResult {
+    const textLayoutMetrics = this.textLayoutMetrics === undefined
+      ? getActiveTextLayoutMetricsProvider()
+      : this.textLayoutMetrics;
     const affectedIds = collectGeometryInvalidation(
       read,
       options.invalidatedIds,
@@ -167,6 +180,7 @@ export class SceneGeometryProjection {
           affectedIds,
           previousContainerSizes,
           environment: this.environment,
+          textLayoutMetrics,
           activeTextCreationProperties: options.activeTextCreationProperties,
           textMeasurementAdmission,
           reportDiagnostic: (diagnostic) => passDiagnostics.push(diagnostic),

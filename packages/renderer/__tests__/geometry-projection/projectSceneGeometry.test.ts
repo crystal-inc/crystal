@@ -11,9 +11,11 @@ import {
   type GeometryStage,
   type TextMeasureContext,
 } from "../../src/geometry-projection";
+import type { TextLayoutMetricsProvider } from "../../src/text-metrics";
 import * as fontRegistry from "../../src/shapes/text/harfbuzzjs/fontRegistry";
 import * as coverageCheck from "../../src/shapes/text/harfbuzzjs/coverageCheck";
 import * as activeTextLayout from "../../src/render-core/readback/activeTextLayoutSource";
+import { setActiveTextLayoutMetricsProvider } from "../../src/text-metrics";
 import type { UnwrappedRun } from "../../src/shapes/text/wrap";
 
 function compareCodeUnits(left: string, right: string): number {
@@ -119,7 +121,7 @@ const ambientPerturbations: readonly {
  */
 function stubTextLayoutMetrics(
   onMeasure?: () => void,
-): GeometryProjectionEnvironment["textLayoutMetrics"] {
+): TextLayoutMetricsProvider {
   const ids = new Map<string, number>();
   return {
     internFont: (family, weight, italic) => {
@@ -152,7 +154,6 @@ function makeEnvironment(
     resolveAutoLayoutBaseline: () => undefined,
     compareCodeUnits,
     createStages: createDefaultGeometryStages,
-    textLayoutMetrics: stubTextLayoutMetrics(),
     ...overrides,
   });
 }
@@ -180,11 +181,37 @@ function writeText(
 }
 
 afterEach(() => {
+  setActiveTextLayoutMetricsProvider(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
 describe("projectSceneGeometry", () => {
+  it("keeps an explicit projection unchanged when it has no canonical text metrics authority", () => {
+    const graph = createStandaloneSceneGraph();
+    const text = createNode("text", {
+      transform: { x: 0, y: 0, width: 73, height: 29 },
+    });
+    text.id = "text";
+    graph.addNode(text);
+    writeText(graph, text.id, "Canonical metrics only");
+
+    setActiveTextLayoutMetricsProvider(stubTextLayoutMetrics());
+    const environment: GeometryProjectionEnvironment = makeEnvironment();
+
+    const result = projectSceneGeometry(graph, {
+      environment,
+      allowedNodeIds: [text.id],
+      maxPasses: 2,
+    });
+
+    expect(result).toEqual({
+      patches: [],
+      passes: 1,
+      diagnostics: [],
+    });
+  });
+
   it("uses the explicit metric, coverage, segmentation, baseline, ordering, and exact stage environment", () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode("frame", {
@@ -217,6 +244,7 @@ describe("projectSceneGeometry", () => {
     writeText(graph, second.id, "C");
 
     const calls: string[] = [];
+    const textLayoutMetrics = stubTextLayoutMetrics(() => calls.push("metrics"));
     const environment = makeEnvironment({
       createMeasureContext: () => {
         calls.push("measure");
@@ -237,7 +265,6 @@ describe("projectSceneGeometry", () => {
         calls.push(`segment:${text}`);
         return text.length === 0 ? [] : [0];
       },
-      textLayoutMetrics: stubTextLayoutMetrics(() => calls.push("metrics")),
       resolveAutoLayoutBaseline: (node) => {
         calls.push(`baseline:${node.id}`);
         return node.id === first.id ? 3 : 9;
@@ -254,6 +281,7 @@ describe("projectSceneGeometry", () => {
 
     const result = projectSceneGeometry(graph, {
       environment,
+      textLayoutMetrics,
       allowedNodeIds: [frame.id, first.id, second.id],
       maxPasses: 8,
     });

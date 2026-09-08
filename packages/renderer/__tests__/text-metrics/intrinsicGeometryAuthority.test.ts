@@ -109,6 +109,23 @@ describe('intrinsic text geometry — one authority', () => {
     });
   });
 
+  it('honors an explicit null authority instead of borrowing the ambient provider', () => {
+    const { graph, id } = textGraph('auto-both', { width: 7, height: 3 });
+    const ambient = recordingProvider({
+      logicalSize: { width: 129.25, height: 121.5 },
+      firstLine: { blockSize: 121.5, baselineFromTop: 97.25 },
+      inkBounds: null,
+    });
+    setActiveTextLayoutMetricsProvider(ambient);
+
+    const result = new SceneGeometryProjection({
+      textLayoutMetrics: null,
+    }).project(graphGeometryRead(graph));
+
+    expect(result.patches.has(id)).toBe(false);
+    expect(ambient.requests).toEqual([]);
+  });
+
   it('reaches no ambient text-measurement facility while sizing', () => {
     const { graph } = textGraph('auto-both', { width: 10, height: 10 });
     setActiveTextLayoutMetricsProvider(

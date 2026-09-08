@@ -31,14 +31,6 @@ function environment(calls: string[]): GeometryProjectionEnvironment {
       left < right ? -1 : left > right ? 1 : 0,
     createStages: (_explicit: GeometryProjectionEnvironment) =>
       [] as readonly GeometryStage[],
-    textLayoutMetrics: {
-      internFont: () => {
-        throw new Error("textLayoutMetrics is not used by layoutTextDoc");
-      },
-      measureText: () => {
-        throw new Error("textLayoutMetrics is not used by layoutTextDoc");
-      },
-    },
   });
 }
 

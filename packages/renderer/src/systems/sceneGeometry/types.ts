@@ -1,7 +1,10 @@
 import type { BaseNode, TextCreationProperties } from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
-import type { TextMeasurementAdmission } from '../../text-metrics/types';
+import type {
+  TextLayoutMetricsProvider,
+  TextMeasurementAdmission,
+} from '../../text-metrics/types';
 import { NO_STAGE_TIMINGS, type StageTiming } from '../../core/frameTiming';
 
 export interface GeometryReadView {
@@ -110,6 +113,8 @@ export interface GeometryStageContext {
   readonly affectedIds: ReadonlySet<string>;
   readonly previousContainerSizes: ReadonlyMap<string, GeometrySize>;
   readonly environment?: GeometryProjectionEnvironment;
+  /** Canonical sizing authority resolved once by the projection coordinator. */
+  readonly textLayoutMetrics: TextLayoutMetricsProvider | null;
   readonly activeTextCreationProperties:
     | GeometryProjectionOptions['activeTextCreationProperties']
     | undefined;

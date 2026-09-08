@@ -14,7 +14,6 @@ import {
   type LayoutChildInput,
 } from '@repo/engine/layout';
 import type { NodeComponentOverride } from '../../core/PresenceProvider';
-import { getActiveTextLayoutMetricsProvider } from '../../text-metrics/activeTextLayoutMetricsProvider';
 import { TextLayoutMetricsError } from '../../text-metrics/types';
 import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
 import { measureTextIntrinsic, textBoxFromMetrics } from './textIntrinsicSize';
@@ -90,12 +89,15 @@ function caretParagraphStyle(
 const textIntrinsicStage: GeometryStage = {
   name: 'text-intrinsic',
   project(context) {
-    const { read, affectedIds, activeTextCreationProperties, environment } =
-      context;
+    const {
+      read,
+      affectedIds,
+      activeTextCreationProperties,
+      environment,
+      textLayoutMetrics,
+    } = context;
     const plan = new Map<string, NodeComponentOverride>();
-    const provider =
-      environment?.textLayoutMetrics ?? getActiveTextLayoutMetricsProvider();
-    if (!provider) return plan;
+    if (!textLayoutMetrics) return plan;
     for (const id of orderedGeometryIds(
       read,
       affectedIds,
@@ -117,7 +119,7 @@ const textIntrinsicStage: GeometryStage = {
       let metrics;
       try {
         ({ metrics } = measureTextIntrinsic(
-          provider,
+          textLayoutMetrics,
           id,
           node.components.text,
           transform,
@@ -158,6 +160,7 @@ export function projectAutoLayout(
   read: GeometryReadView,
   frameIds: readonly string[],
   environment?: GeometryProjectionEnvironment,
+  textLayoutMetrics: GeometryStageContext['textLayoutMetrics'] = null,
   activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
   textMeasurementAdmission?: TextMeasurementAdmission,
 ): SceneGeometryPlan {
@@ -198,6 +201,7 @@ export function projectAutoLayout(
         const baseline = resolveAutoLayoutBaselineOffset(
           child,
           environment,
+          textLayoutMetrics,
           activeProperties ? caretParagraphStyle(activeProperties) : undefined,
           textMeasurementAdmission,
         );
@@ -244,6 +248,7 @@ const autoLayoutStage: GeometryStage = {
         environment?.compareCodeUnits,
       ),
       environment,
+      context.textLayoutMetrics,
       activeTextCreationProperties,
       context.textMeasurementAdmission,
     );

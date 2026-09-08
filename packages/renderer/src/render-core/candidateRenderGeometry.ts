@@ -139,13 +139,13 @@ export function prepareCandidateRenderGeometryWithMetrics(
     },
     compareCodeUnits,
     createStages: createDefaultGeometryStages,
-    textLayoutMetrics: strictProvider,
   });
   const result = prepareCandidateRenderGeometry(
     graph,
     new SceneGeometryProjection({
       maxPasses: CANDIDATE_RENDER_READINESS_LIMITS.maxGeometryPasses,
       environment,
+      textLayoutMetrics: strictProvider,
     }),
   );
   return unavailable ? metricsFailure(unavailable) : result;

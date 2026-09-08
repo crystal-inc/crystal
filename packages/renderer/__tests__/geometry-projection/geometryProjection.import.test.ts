@@ -47,6 +47,15 @@ it("imports and projects with an explicit runtime without constructing the ambie
   const result = publicApi.projectSceneGeometry(graph, {
     allowedNodeIds: [text.id],
     maxPasses: 8,
+    textLayoutMetrics: {
+      internFont: () => 0,
+      measureText: (request) => ({
+        revision: request.revision,
+        logicalSize: { width: 20, height: 12 },
+        firstLine: { blockSize: 12, baselineFromTop: 10 },
+        inkBounds: null,
+      }),
+    },
     environment: {
       createMeasureContext: () => ({
         font: "",
@@ -66,15 +75,6 @@ it("imports and projects with an explicit runtime without constructing the ambie
       compareCodeUnits: (left, right) =>
         left < right ? -1 : left > right ? 1 : 0,
       createStages: publicApi.createDefaultGeometryStages,
-      textLayoutMetrics: {
-        internFont: () => 0,
-        measureText: (request) => ({
-          revision: request.revision,
-          logicalSize: { width: 20, height: 12 },
-          firstLine: { blockSize: 12, baselineFromTop: 10 },
-          inkBounds: null,
-        }),
-      },
     },
   });
 
