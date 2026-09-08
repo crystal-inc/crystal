@@ -21,7 +21,6 @@ export interface TextLayoutMetricsRequest {
   readonly nodeId: string;
   readonly revision: number;
   readonly document: Uint8Array;
-  readonly autoResize: 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
   /** Transform box width — the wrap/alignment constraint for modes that use one. */
   readonly boxWidth: number;
   /** Transform box height — the fit/vertical-align constraint for modes that use one. */
@@ -65,17 +64,6 @@ export interface TextLayoutMetrics {
   readonly firstLine: {
     readonly blockSize: number;
     readonly baselineFromTop: number;
-  } | null;
-  /**
-   * The actual painted/ink extent, in the node's local space. `null` means
-   * "no ink" — an empty or whitespace-only document — and callers fall back
-   * to the logical box.
-   */
-  readonly inkBounds: {
-    readonly x: number;
-    readonly y: number;
-    readonly width: number;
-    readonly height: number;
   } | null;
 }
 

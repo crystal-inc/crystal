@@ -12,8 +12,7 @@
  * change lands. This one answers from render-core's last rendered frame, so a
  * node edited this frame reports its previous content; sizing a box from that
  * is the one-frame-late defect CRY-165 removed. The two seams are held to one
- * authority by `textLayoutSeamBinding.ts`, which asserts they are installed
- * against the same core and serializer.
+ * authority at their single shared install site in `RenderCoreGraphBinding`.
  *
  * With no source registered, or while the latest authored payload has not yet
  * reached render-core, the seam returns `null`. Consumers fail closed: custom
@@ -73,11 +72,6 @@ export function setActiveTextLayoutSource(
 ): void {
   activeSource = source;
   notifyTextLayoutSnapshotGeneration();
-}
-
-/** Monotonic generation of render-core snapshot availability. */
-export function getTextLayoutSnapshotGeneration(): number {
-  return generation;
 }
 
 /** Subscribe to frame-boundary changes in canonical snapshot availability. */

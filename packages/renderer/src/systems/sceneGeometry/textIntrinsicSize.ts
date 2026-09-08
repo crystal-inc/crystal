@@ -70,7 +70,6 @@ function layoutConstraintHeight(
 /** One node's last measurement, and the exact request it answered. */
 interface CacheEntry {
   readonly document: Uint8Array;
-  readonly autoResize: TextComponent['autoResize'];
   readonly constraintWidth: number;
   readonly constraintHeight: number;
   readonly revision: number;
@@ -235,14 +234,6 @@ export function textBoxFromMetrics(
   }
 }
 
-/** What {@link measureTextIntrinsic} answered, plus the request it answered. */
-export interface TextIntrinsicMeasurement {
-  readonly request: TextLayoutMetricsRequest;
-  readonly metrics: TextLayoutMetrics;
-  /** `false` when the cached measurement for this exact payload was reused. */
-  readonly measured: boolean;
-}
-
 /**
  * Measure one text node through `provider`, reusing the last answer when the
  * payload, the wrapping constraint and the box height are all unchanged.
@@ -268,7 +259,7 @@ export function measureTextIntrinsic(
   transform: Pick<TransformComponent, 'width' | 'height'>,
   emptyParagraphStyle?: FlatTextEmptyParagraphStyle,
   admission?: TextMeasurementAdmission,
-): TextIntrinsicMeasurement {
+): TextLayoutMetrics {
   const cache = cacheFor(provider);
   const previous = cache.get(nodeId);
   const constraintWidth = layoutConstraintWidth(
@@ -300,16 +291,11 @@ export function measureTextIntrinsic(
 
   if (
     previous &&
-    previous.autoResize === text.autoResize &&
     previous.constraintWidth === constraintWidth &&
     previous.constraintHeight === constraintHeight &&
     sameBytes(previous.document, probe.document)
   ) {
-    return {
-      request: { ...probe, revision: previous.revision },
-      metrics: previous.metrics,
-      measured: false,
-    };
+    return previous.metrics;
   }
 
   const revision = previous ? (previous.revision + 1) >>> 0 : 0;
@@ -324,11 +310,10 @@ export function measureTextIntrinsic(
   if (cache.size >= MAX_CACHED_NODES) cache.clear();
   cache.set(nodeId, {
     document: request.document,
-    autoResize: text.autoResize,
     constraintWidth,
     constraintHeight,
     revision,
     metrics,
   });
-  return { request, metrics, measured: true };
+  return metrics;
 }

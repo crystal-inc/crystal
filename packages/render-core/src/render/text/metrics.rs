@@ -71,8 +71,8 @@ use super::CachedText;
 /// this version MUST reject the buffer rather than guess at its fields.
 pub const TEXT_LAYOUT_METRICS_VERSION: u32 = 1;
 
-/// Encoded size of one metrics record: twelve little-endian 4-byte fields.
-pub const TEXT_LAYOUT_METRICS_BYTES: usize = 48;
+/// Encoded size of one metrics record: seven little-endian 4-byte fields.
+pub const TEXT_LAYOUT_METRICS_BYTES: usize = 28;
 
 /// Largest TEXT section allowed through the same-frame synchronous measurement
 /// path. The wire itself accounts for every expensive shape: 16 bytes per
@@ -162,7 +162,7 @@ fn empty_paragraph_first_line(
 /// Extract the canonical metrics from an ALREADY laid-out `CachedText`.
 ///
 /// `text` supplies the style an empty paragraph's line box is measured in.
-pub fn metrics_from_cached(
+fn metrics_from_cached(
     fonts: &FontStore,
     cached: &CachedText,
     text: &TextData,
@@ -191,8 +191,7 @@ pub fn metrics_from_cached(
         logical_height: cached.total_height,
         first_line,
         // Measured once, at layout time, and read here — the SAME number the
-        // tile index, the tile cull and the export framing cover, so the wire's
-        // answer and the invalidation region cannot describe two regions.
+        // tile index, the tile cull and the export framing cover.
         ink_bounds: cached.paint_ink,
     }
 }
@@ -231,11 +230,6 @@ pub fn measure_text_layout(
 /// u32 has_first_line
 /// f32 first_line_block_size
 /// f32 first_line_baseline_from_top
-/// u32 has_ink_bounds
-/// f32 ink_x
-/// f32 ink_y
-/// f32 ink_width
-/// f32 ink_height
 /// ```
 ///
 /// The absent-value slots are written as zero rather than left undefined, so a
@@ -258,23 +252,12 @@ pub fn encode_text_layout_metrics(
     out[20..24].copy_from_slice(&first.block_size.to_le_bytes());
     out[24..28].copy_from_slice(&first.baseline_from_top.to_le_bytes());
 
-    let ink = metrics.ink_bounds.unwrap_or(InkBounds {
-        x: 0.0,
-        y: 0.0,
-        width: 0.0,
-        height: 0.0,
-    });
-    out[28..32].copy_from_slice(&u32::from(metrics.ink_bounds.is_some()).to_le_bytes());
-    out[32..36].copy_from_slice(&ink.x.to_le_bytes());
-    out[36..40].copy_from_slice(&ink.y.to_le_bytes());
-    out[40..44].copy_from_slice(&ink.width.to_le_bytes());
-    out[44..48].copy_from_slice(&ink.height.to_le_bytes());
     out
 }
 
 /// Decode one TEXT delta section, measure it, and encode the result — the whole
-/// job of the WASM export and the native `Msg::TextLayoutMetrics` handler, in
-/// ONE place so the two hosts cannot drift.
+/// job of both the painting and measurement-only WASM exports, in one place so
+/// the two instances cannot drift.
 ///
 /// `document` is the TEXT section bytes the existing delta encoder produces
 /// (`encodeText` on the TypeScript side); it is parsed by the SAME decoder the

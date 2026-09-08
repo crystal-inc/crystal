@@ -300,7 +300,6 @@ function stubMetricsProvider(
           baselineFromTop === null
             ? null
             : { blockSize: 30, baselineFromTop },
-        inkBounds: null,
       };
     },
   };

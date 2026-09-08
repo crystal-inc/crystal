@@ -61,14 +61,14 @@ export function resolveAutoLayoutBaselineOffset(
     }
 
     if (!textLayoutMetrics) return null;
-    ({ metrics } = measureTextIntrinsic(
+    metrics = measureTextIntrinsic(
       textLayoutMetrics,
       node.id,
       text,
       transform,
       emptyParagraphStyle,
       admission,
-    ));
+    );
   } catch (error) {
     // The same one failure the sizing stage absorbs, absorbed the same way:
     // the authority could not answer for this payload, so there is no baseline

@@ -44,14 +44,14 @@ pub use layout::{effective_layout_box, layout_text, layout_width};
 pub use measurement::TextMeasurementStore;
 pub use metrics::{
     encode_text_layout_metrics, measure_text_layout, measure_text_layout_payload,
-    metrics_from_cached, snapshot_text_layout_payload, FirstLineMetrics, TextLayoutMeasurementError, TextLayoutMetrics,
+    snapshot_text_layout_payload, FirstLineMetrics, TextLayoutMeasurementError, TextLayoutMetrics,
     MAX_SYNC_TEXT_MEASUREMENT_BYTES, TEXT_LAYOUT_METRICS_BYTES, TEXT_LAYOUT_METRICS_VERSION,
 };
 pub(crate) use layout::{
     text_layout_working_bytes, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep,
 };
 pub use paint::{paint_text, paint_text_shadows};
-pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for, text_extents};
+pub use readback::{caret_rect_for, pm_pos_at_point, selection_rects_for};
 pub use snapshot::{serialize_layout_snapshot, LAYOUT_SNAPSHOT_VERSION};
 pub use textcase::apply_text_case;
 
@@ -369,11 +369,10 @@ pub struct CachedText {
     /// List markers per paragraph. B.6 fills these; `None` everywhere in B.1.
     pub prefixes: Vec<Option<ListPrefix>>,
     /// Total block height of all paragraphs stacked. B.7 (vertical-align) and
-    /// the textExtents read-back consume this.
+    /// intrinsic geometry consume this.
     pub total_height: f32,
     /// Max intrinsic (unwrapped) content width across all paragraphs — the width
-    /// the laid-out content actually occupies. Drives auto-width box sizing and
-    /// the C.2 textExtents read-back.
+    /// the laid-out content actually occupies. Drives auto-width box sizing.
     pub content_width: f32,
     /// Self-painted underline segments for D5 offset runs (empty in the common
     /// no-offset case — those runs use Skia's native decoration instead).
@@ -386,10 +385,6 @@ pub struct CachedText {
     /// Computed ONCE here, at layout time, because `extended_visit` and
     /// `get_rects_for_range` are pre-pass primitives — the paint walk, the tile
     /// indexer and the export framing all read it and none of them may lay out.
-    /// It is also the single source of `TextLayoutMetrics::ink_bounds`, so the
-    /// number the invalidation path covers and the number the wire reports are
-    /// one measurement rather than two that agree by inspection.
-    ///
     /// Free to be negative and to exceed the box: legal overhang belongs outside
     /// the logical node (spec invariant 3) and this is what stops it being
     /// clipped there (invariant 4).

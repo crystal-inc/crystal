@@ -65,7 +65,6 @@ describe('intrinsic text geometry — one authority', () => {
     const provider = recordingProvider({
       logicalSize: { width: 129.25, height: 121.5 },
       firstLine: { blockSize: 121.5, baselineFromTop: 97.25 },
-      inkBounds: null,
     });
     setActiveTextLayoutMetricsProvider(provider);
 
@@ -114,7 +113,6 @@ describe('intrinsic text geometry — one authority', () => {
     const ambient = recordingProvider({
       logicalSize: { width: 129.25, height: 121.5 },
       firstLine: { blockSize: 121.5, baselineFromTop: 97.25 },
-      inkBounds: null,
     });
     setActiveTextLayoutMetricsProvider(ambient);
 
@@ -132,7 +130,6 @@ describe('intrinsic text geometry — one authority', () => {
       recordingProvider({
         logicalSize: { width: 40, height: 20 },
         firstLine: { blockSize: 20, baselineFromTop: 16 },
-        inkBounds: null,
       }),
     );
 
@@ -157,7 +154,6 @@ describe('intrinsic text geometry — one authority', () => {
     const provider = recordingProvider({
       logicalSize: { width: 40, height: 20 },
       firstLine: { blockSize: 20, baselineFromTop: 16 },
-      inkBounds: null,
     });
     setActiveTextLayoutMetricsProvider(provider);
 
@@ -187,7 +183,6 @@ describe('intrinsic text geometry — one authority', () => {
         revision: request.revision + 1,
         logicalSize: { width: 40, height: 20 },
         firstLine: null,
-        inkBounds: null,
       }),
     });
 
@@ -239,7 +234,6 @@ describe('auto-layout baseline alignment', () => {
       recordingProvider({
         logicalSize: { width: 60, height: 40 },
         firstLine: { blockSize: 40, baselineFromTop: 36 },
-        inkBounds: null,
       }),
     );
 
@@ -280,7 +274,6 @@ describe('auto-layout baseline alignment', () => {
       recordingProvider({
         logicalSize: { width: 60, height: 40 },
         firstLine: { blockSize: 40, baselineFromTop: 36 },
-        inkBounds: null,
       }),
     );
 

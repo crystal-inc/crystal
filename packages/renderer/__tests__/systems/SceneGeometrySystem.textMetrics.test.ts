@@ -35,7 +35,7 @@ import {
 } from '../../src/text-metrics';
 // From the module rather than the barrel: a test double has no business on the
 // package's public surface.
-import { FixtureTextLayoutMetricsProvider } from '../../src/text-metrics/fixtureTextLayoutMetricsProvider';
+import { FixtureTextLayoutMetricsProvider } from '../text-metrics/FixtureTextLayoutMetricsProvider';
 import type {
   TextLayoutMetrics,
   TextLayoutMetricsProvider,
@@ -52,7 +52,6 @@ const CANONICAL: TextLayoutMetrics = Object.freeze({
   revision: 0,
   logicalSize: Object.freeze({ width: 129.25, height: 121.5 }),
   firstLine: Object.freeze({ blockSize: 121.5, baselineFromTop: 97.2 }),
-  inkBounds: null,
 });
 
 type AutoResize = 'fixed' | 'auto-height' | 'auto-width' | 'auto-both';
@@ -215,7 +214,6 @@ describe('text intrinsic sizing — resize-mode policy', () => {
       constantProvider({
         logicalSize: CANONICAL.logicalSize,
         firstLine: CANONICAL.firstLine,
-        inkBounds: null,
       });
 
     // CANONICAL measures 129.25 x 121.5 — every axis a mode owns is ceiled
@@ -245,7 +243,6 @@ describe('text intrinsic sizing — resize-mode policy', () => {
       provider: constantProvider({
         logicalSize: { width: 129.25, height: 121.5 },
         firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-        inkBounds: null,
       }),
     });
     // Ceiled, not rounded: 129.25 -> 130 (rounding to nearest would give 129,
@@ -264,7 +261,6 @@ describe('text intrinsic sizing — resize-mode policy', () => {
       provider: constantProvider({
         logicalSize: { width: 130, height: 120 },
         firstLine: { blockSize: 120, baselineFromTop: 96 },
-        inkBounds: null,
       }),
     });
     expect(width).toBe(130);
@@ -283,7 +279,6 @@ describe('text intrinsic sizing — resize-mode policy', () => {
       constantProvider({
         logicalSize: { width: 129.25, height: 364.5 },
         firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-        inkBounds: null,
       }),
     );
     const projected = new SceneGeometryProjection().project(
@@ -308,7 +303,6 @@ describe('text intrinsic sizing — resize-mode policy', () => {
       constantProvider({
         logicalSize: { width: 129.25, height: 121.5 },
         firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-        inkBounds: null,
       }),
     );
     const system = new SceneGeometrySystem();
@@ -329,7 +323,6 @@ describe('text intrinsic sizing — resize-mode policy', () => {
           revision: 3,
           logicalSize: { width: 40, height: 12 },
           firstLine: null,
-          inkBounds: null,
         },
         { width: 999, height: 999 },
       ),
@@ -362,7 +355,6 @@ describe('text intrinsic sizing — convergence', () => {
       constantProvider({
         logicalSize: { width: 129.25, height: 121.5 },
         firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-        inkBounds: null,
       }),
     );
 
@@ -456,7 +448,6 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     const provider = constantProvider({
       logicalSize: CANONICAL.logicalSize,
       firstLine: CANONICAL.firstLine,
-      inkBounds: null,
     });
     install(provider);
 
@@ -502,7 +493,6 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     const provider = constantProvider({
       logicalSize: CANONICAL.logicalSize,
       firstLine: CANONICAL.firstLine,
-      inkBounds: null,
     });
     install(provider);
 
@@ -569,18 +559,14 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     const provider = constantProvider({
       logicalSize: { width: 129.25, height: 121.5 },
       firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-      inkBounds: null,
     });
     clearTextIntrinsicMetricsCache(provider);
 
     const component = graph.getNode(node.id)!.components.text!;
     const box = { width: 200, height: 40 };
-    const first = measureTextIntrinsic(provider, node.id, component, box);
-    const second = measureTextIntrinsic(provider, node.id, component, box);
+    measureTextIntrinsic(provider, node.id, component, box);
+    measureTextIntrinsic(provider, node.id, component, box);
 
-    expect(first.measured).toBe(true);
-    expect(second.measured).toBe(false);
-    expect(second.request.revision).toBe(first.request.revision);
     expect(provider.requests.length).toBe(1);
   });
 
@@ -589,28 +575,28 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     const provider = constantProvider({
       logicalSize: { width: 129.25, height: 121.5 },
       firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-      inkBounds: null,
     });
     clearTextIntrinsicMetricsCache(provider);
     const box = { width: 200, height: 40 };
 
-    const before = measureTextIntrinsic(
+    measureTextIntrinsic(
       provider,
       node.id,
       graph.getNode(node.id)!.components.text!,
       box,
     );
     writeContent(graph, node.id, paragraphJSON('Hello!'));
-    const after = measureTextIntrinsic(
+    measureTextIntrinsic(
       provider,
       node.id,
       graph.getNode(node.id)!.components.text!,
       box,
     );
 
-    expect(after.measured).toBe(true);
-    expect(after.request.revision).toBe(before.request.revision + 1);
     expect(provider.requests.length).toBe(2);
+    expect(provider.requests[1]!.revision).toBe(
+      provider.requests[0]!.revision + 1,
+    );
   });
 
   it('re-measures a wrapping mode when the box width moves, and an unwrapped mode never does', () => {
@@ -618,7 +604,6 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     const provider = constantProvider({
       logicalSize: { width: 129.25, height: 121.5 },
       firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-      inkBounds: null,
     });
 
     // auto-height WRAPS to the box, so a different width is a different layout.
@@ -629,26 +614,27 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
       width: 200,
       height: 40,
     });
-    const wrapped = measureTextIntrinsic(provider, node.id, wrapping, {
+    measureTextIntrinsic(provider, node.id, wrapping, {
       width: 120,
       height: 40,
     });
-    expect(wrapped.measured).toBe(true);
+    expect(provider.requests.length).toBe(2);
 
     // auto-both lays out UNBOUNDED — the width the fixpoint is growing toward
     // cannot change the answer, so it must not force another layout.
     graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
     clearTextIntrinsicMetricsCache(provider);
+    const requestsBeforeUnbounded = provider.requests.length;
     const unbounded = graph.getNode(node.id)!.components.text!;
     measureTextIntrinsic(provider, node.id, unbounded, {
       width: 200,
       height: 40,
     });
-    const grown = measureTextIntrinsic(provider, node.id, unbounded, {
+    measureTextIntrinsic(provider, node.id, unbounded, {
       width: 129.25,
       height: 40,
     });
-    expect(grown.measured).toBe(false);
+    expect(provider.requests.length).toBe(requestsBeforeUnbounded + 1);
   });
 
   it('passes the box it was given as the wrap constraint', () => {
@@ -659,7 +645,6 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     const provider = constantProvider({
       logicalSize: { width: 129.25, height: 121.5 },
       firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-      inkBounds: null,
     });
     clearTextIntrinsicMetricsCache(provider);
     graph.updateComponent(node.id, 'text', { autoResize: 'auto-height' });
@@ -674,7 +659,6 @@ describe('text intrinsic sizing — when a measurement is taken', () => {
     expect(provider.requests[0]).toMatchObject({
       boxWidth: 91.5,
       boxHeight: 33.25,
-      autoResize: 'auto-height',
     });
   });
 });
@@ -710,7 +694,6 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
           revision: request.revision,
           logicalSize: size,
           firstLine: { blockSize: size.height, baselineFromTop: size.height },
-          inkBounds: null,
         };
       },
     };
@@ -795,7 +778,6 @@ describe('text intrinsic sizing — first-frame lifecycle', () => {
       revision: 0,
       logicalSize: { width: 0, height: 24 },
       firstLine: { blockSize: 24, baselineFromTop: 19 },
-      inkBounds: null,
     });
     install(provider);
 

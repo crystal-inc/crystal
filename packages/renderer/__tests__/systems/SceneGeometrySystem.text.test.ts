@@ -118,7 +118,6 @@ function installProvider(options: {
         revision: request.revision,
         logicalSize: { width, height },
         firstLine: { blockSize: 20, baselineFromTop: 16 },
-        inkBounds: null,
       };
     },
   };

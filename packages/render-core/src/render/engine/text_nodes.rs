@@ -1,4 +1,4 @@
-use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, snapshot_text_layout_payload, text_extents as text_extents_query, text_paint_extent, text_vertical_offset};
+use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, snapshot_text_layout_payload, text_paint_extent, text_vertical_offset};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shapes_pool::ShapeSource;
@@ -518,18 +518,6 @@ impl RenderState {
         }
     }
 
-    /// Laid-out extents (packed `[content_width, total_height]`) for text node
-    /// `id`'s cached layout. A cache miss returns `[0, 0]`.
-    pub fn text_extents(&self, id: u32) -> [f32; 2] {
-        match self.text_layout.get(&id) {
-            Some(cached) => {
-                let (w, h) = text_extents_query(cached);
-                [w, h]
-            }
-            None => [0.0, 0.0],
-        }
-    }
-
     /// Rendered width of the UTF-8 label string measured with the bundled Inter at
     /// `font_size` (device units). Single-line advance width via `SkFont::measure_str`
     /// — no SkParagraph layout. Returns 0.0 on a non-positive `font_size` or a
@@ -549,8 +537,8 @@ impl RenderState {
     /// registered faces and the fallback chain that decide what the text shapes
     /// as. It reads no shape, no layout cache and no painted surface, which is
     /// exactly why it can answer for a payload that has never been rendered.
-    /// Both hosts route through the same `measure_text_layout_payload`, so the
-    /// browser and the native shell cannot answer differently.
+    /// Both WASM instances route through the same `measure_text_layout_payload`,
+    /// so painting and measurement cannot answer differently.
     pub fn text_layout_metrics(
         &self,
         document: &[u8],

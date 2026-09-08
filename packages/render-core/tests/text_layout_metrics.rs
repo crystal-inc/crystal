@@ -1,6 +1,6 @@
 //! CRY-165 — cross-checks the CANONICAL text-layout metrics against things a
 //! unit test inside the crate cannot reach: an actual raster, a second font
-//! binary, and the native render host.
+//! binary, and the measurement-only store.
 //!
 //! Three questions, one file:
 //!
@@ -12,11 +12,9 @@
 //!   2. **Does Auto line height come from the font?** Answering that needs two
 //!      font binaries, and only one is bundled in the crate. Lobster is the
 //!      checked-in e2e fixture.
-//!   3. **Do web and native agree?** Both hosts route through the SAME
-//!      `measure_text_layout_payload`, so parity is asserted at that entrypoint
-//!      with identical serialized payloads and identical registered font bytes;
-//!      the native `RenderHost` message path is additionally driven end to end
-//!      under the `metal` feature.
+//!   3. **Do painting and measurement agree?** Both WASM instances route through
+//!      the SAME `measure_text_layout_payload`, so parity is asserted with
+//!      identical serialized payloads and identical registered font bytes.
 
 use render_core::render::text::{
     measure_text_layout, measure_text_layout_payload, paint_text, text_paint_extent, InkBounds,
@@ -37,15 +35,6 @@ const INTER: &str = "inter-400-normal";
 const LOBSTER_ALIAS: &str = "lobster-400-normal";
 const REFERENCE: &str = "AV To fj Żółć";
 const SIZE: f32 = 100.0;
-
-/// Enough words, at `SIZE`, that the widths below land on different line counts.
-#[cfg(feature = "metal")]
-const WRAPPING_REFERENCE: &str = "AV To fj Żółć AV To fj Żółć AV To fj Żółć";
-
-/// Descending, so each successive box must wrap to strictly MORE lines. The
-/// test asserts that, which is what proves the width reached the layout.
-#[cfg(feature = "metal")]
-const WRAPPING_WIDTHS: [f32; 3] = [2400.0, 1200.0, 600.0];
 
 /// Padding around the laid-out box for the raster cross-check, in device px.
 /// Ink can sit LEFT OF and ABOVE the layout origin (a swash, an accent at a
@@ -483,19 +472,6 @@ fn text_section_bytes(text: &str, font_id: u32, spacing_percent: f32) -> Vec<u8>
     )
 }
 
-/// A WRAPPING payload — `Fixed` is one of the two modes `layout_width` passes
-/// `box_w` through to, so this is what makes a box width an input to the layout
-/// rather than a number the mode discards.
-#[cfg(feature = "metal")]
-fn wrapping_text_section_bytes(text: &str, font_id: u32) -> Vec<u8> {
-    text_section_bytes_with_mode(
-        text,
-        font_id,
-        0.0,
-        render_core::delta::generated_layout_v2::AUTO_RESIZE_FIXED,
-    )
-}
-
 /// The payloads both hosts are asked to measure. Font id 1 is registered from
 /// the Lobster bytes on each side, so parity covers a face that arrived over the
 /// registration channel and not only the crate-bundled one.
@@ -511,7 +487,7 @@ fn parity_payloads() -> Vec<(&'static str, Vec<u8>)> {
     ]
 }
 
-fn decode(bytes: &[u8]) -> (u32, u32, f32, f32, u32, f32, f32, u32, f32, f32, f32, f32) {
+fn decode(bytes: &[u8]) -> (u32, u32, f32, f32, u32, f32, f32) {
     assert_eq!(bytes.len(), TEXT_LAYOUT_METRICS_BYTES);
     let u32_at = |off: usize| u32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
     let f32_at = |off: usize| f32::from_le_bytes(bytes[off..off + 4].try_into().unwrap());
@@ -523,11 +499,6 @@ fn decode(bytes: &[u8]) -> (u32, u32, f32, f32, u32, f32, f32, u32, f32, f32, f3
         u32_at(16),
         f32_at(20),
         f32_at(24),
-        u32_at(28),
-        f32_at(32),
-        f32_at(36),
-        f32_at(40),
-        f32_at(44),
     )
 }
 
@@ -624,187 +595,5 @@ fn the_shared_entrypoint_is_deterministic_for_identical_payloads_and_fonts() {
         assert_eq!(revision, 7, "{label}: the request revision is echoed");
         assert!(width > 0.0 && height > 0.0, "{label}: {width}x{height}");
         assert_eq!(has_line, 1, "{label}: a laid-out payload has a first line");
-    }
-}
-
-#[cfg(feature = "metal")]
-mod native_host {
-    use super::*;
-    use render_core::native_api::{
-        BuiltTarget, HostConfig, RenderDrivePolicy, RenderHost,
-    };
-    use render_core::platform::metal;
-    use render_core::render::Viewport;
-
-    const SURFACE: i32 = 256;
-
-    fn spawn() -> Option<RenderHost> {
-        metal::offscreen_pair(64, 64)?;
-        RenderHost::spawn(
-            || {
-                let (ctx, screen) = metal::offscreen_pair(SURFACE, SURFACE)?;
-                Some(BuiltTarget {
-                    ctx,
-                    screen,
-                    target: Box::new(render_core::native_api::OffscreenTarget),
-                    resize: Box::new(metal::offscreen_surface),
-                })
-            },
-            HostConfig {
-                viewport: Viewport {
-                    scale: 1.0,
-                    dpr: 1.0,
-                    surface_w: SURFACE as f32,
-                    surface_h: SURFACE as f32,
-                    ..Viewport::default()
-                },
-                budget: None,
-                frame_budget_ms: 16.0,
-                render_drive: RenderDrivePolicy::Autonomous,
-            },
-        )
-        .ok()
-    }
-
-    /// The native host answers the SAME record the shared entrypoint produces,
-    /// for the same bytes and the same registered face — including one that
-    /// arrived over the runtime font-registration channel, which is the only
-    /// part of the font store the two hosts populate differently.
-    #[test]
-    fn the_native_host_returns_the_shared_entrypoints_record() {
-        let Some(host) = spawn() else {
-            eprintln!("text_layout_metrics native parity: no Metal device; skipping");
-            return;
-        };
-        host.register_font(1, 1, LOBSTER.to_vec(), 400, 0, 0).unwrap();
-
-        for (label, document) in parity_payloads() {
-            let expected =
-                measure_text_layout_payload(&parity_font_store(), &document, 0.0, f32::MAX, 7)
-                    .unwrap_or_else(|_| panic!("{label}: the shared entrypoint measures"));
-            let actual = host
-                .text_layout_metrics(&document, 0.0, f32::MAX, 7)
-                .expect("the host is alive");
-            assert_eq!(
-                actual,
-                expected.to_vec(),
-                "{label}: native must return the shared entrypoint's record byte for byte",
-            );
-        }
-
-        // A malformed payload is "no measurement", not a zero-filled record: a
-        // caller that mistook zeros for a measurement would collapse the box.
-        assert!(
-            host.text_layout_metrics(&[0u8; 3], 0.0, f32::MAX, 1)
-                .expect("the host is alive")
-                .is_empty(),
-            "a truncated payload replies with an empty buffer",
-        );
-
-        host.shutdown();
-    }
-
-    /// THE Task-4 claim, end to end: the surfaceless store the native shell
-    /// measures with and the Metal render host that paints agree byte for byte.
-    ///
-    /// These are the two instances that actually run side by side on native —
-    /// one compiled to wasm inside the webview, one on the render thread — and
-    /// they are fed here the way the product feeds them: the same serialized
-    /// TEXT section, and the same font bytes pushed through each side's own
-    /// registration entrypoint with the same `(family_id, face_id, weight,
-    /// style, flags)` tuple. Nothing about the aliasing, the fallback chain or
-    /// the layout is asserted separately; the encoded record covers all three,
-    /// and a byte-for-byte equality is stronger than any tolerance a comparison
-    /// of logical fields could state.
-    #[test]
-    fn the_measurement_store_and_the_native_host_agree() {
-        let Some(host) = spawn() else {
-            eprintln!("text_layout_metrics measurement parity: no Metal device; skipping");
-            return;
-        };
-        host.register_font(1, 1, LOBSTER.to_vec(), 400, 0, 0).unwrap();
-        let measurement = parity_measurement_store();
-
-        for (label, document) in parity_payloads() {
-            let painted = host
-                .text_layout_metrics(&document, 0.0, f32::MAX, 7)
-                .expect("the host is alive");
-            let measured = measurement
-                .measure(&document, 0.0, f32::MAX, 7)
-                .unwrap_or_else(|_| panic!("{label}: the measurement store measures"));
-            assert_eq!(
-                measured.to_vec(),
-                painted,
-                "{label}: the in-webview measurement instance and the Metal painting host \
-                 must return the same record",
-            );
-        }
-
-        // The same equality under a WRAPPING constraint. This is the case the
-        // unbounded payloads above cannot reach: two stores agreeing on one long
-        // line say nothing about whether they choose the SAME line breaks, which
-        // is where a divergent face or fallback chain would first show up.
-        //
-        // The payload is `Fixed` deliberately. `layout_width` returns `f32::MAX`
-        // for the auto-width modes, so varying `box_w` on an auto-both payload
-        // measures one unbounded layout several times over.
-        let document = wrapping_text_section_bytes(WRAPPING_REFERENCE, 1);
-        let mut heights = Vec::new();
-        for box_w in WRAPPING_WIDTHS {
-            let measured = measurement
-                .measure(&document, box_w, f32::MAX, 11)
-                .expect("the measurement store measures");
-            assert_eq!(
-                measured.to_vec(),
-                host.text_layout_metrics(&document, box_w, f32::MAX, 11)
-                    .expect("the host is alive"),
-                "wrapping at box width {box_w} must break identically on both instances",
-            );
-            heights.push(decode(&measured).3);
-        }
-        // …and prove the widths were load-bearing. Equal heights would mean the
-        // constraint never reached the layout and the assertions above compared
-        // one answer to itself three times — the exact way this test was wrong
-        // before.
-        //
-        // Measured: 125 / 250 / 375 at the three widths — one, two and three
-        // lines of a 125-unit line box.
-        assert!(
-            heights.windows(2).all(|pair| pair[0] < pair[1]),
-            "each narrower box must wrap to strictly more lines (taller result); \
-             got heights {heights:?}",
-        );
-
-        host.shutdown();
-    }
-
-    /// R8: the measurement carries its own payload, so it must NOT be
-    /// classified as a read-back. A read-back makes the loop drain the pending
-    /// schedule to `Full` first — silently reacquiring on native the one-frame
-    /// lag this whole change removes. Asserted behaviourally: a scene delta is
-    /// applied (leaving the renderer dirty) and the measurement still answers
-    /// immediately with the right numbers.
-    #[test]
-    fn a_dirty_renderer_measures_without_first_draining_a_frame() {
-        let Some(host) = spawn() else {
-            eprintln!("text_layout_metrics dirty-renderer probe: no Metal device; skipping");
-            return;
-        };
-        assert_eq!(
-            host.apply_deltas(render_core::testing::tiny_scene_delta_v2().0)
-                .unwrap(),
-            0,
-        );
-        let document = text_section_bytes(REFERENCE, 0, 0.0);
-        let expected =
-            measure_text_layout_payload(&FontStore::with_bundled(), &document, 0.0, f32::MAX, 3)
-                .expect("the shared entrypoint measures");
-        assert_eq!(
-            host.text_layout_metrics(&document, 0.0, f32::MAX, 3)
-                .expect("the host is alive"),
-            expected.to_vec(),
-            "a payload measurement does not depend on anything having been painted",
-        );
-        host.shutdown();
     }
 }

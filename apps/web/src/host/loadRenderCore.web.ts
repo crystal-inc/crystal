@@ -161,14 +161,12 @@ export interface RenderCoreModule {
   _sample_pixels: (x: number, y: number, w: number, h: number) => number;
   _sample_pixels_len: () => number;
   // Text-layout READ-BACK channel (9b.8 / C.2) — the editor caret/selection
-  // geometry + auto-resize box-fit read these after the flip. `_text_layout_snapshot`
+  // geometry read these after the flip. `_text_layout_snapshot`
   // returns a byte pointer to a static glyph-complete snapshot buffer of
-  // `_text_layout_snapshot_len` bytes; `_text_extents` returns a byte pointer to
-  // 2×LE-f32 [content_width, total_height]; `_measure_label` returns a one-line
+  // `_text_layout_snapshot_len` bytes; `_measure_label` returns a one-line
   // advance width. A cache miss yields len 0 / a zero pointer.
   _text_layout_snapshot: (id: number) => number;
   _text_layout_snapshot_len: (id: number) => number;
-  _text_extents: (id: number) => number;
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
   // Canonical text SIZING (CRY-165). Unlike the read-backs above, this takes the
   // payload rather than a node id, so it answers for scene state that has not
@@ -405,14 +403,6 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
     y: number,
   ) => { r: number; g: number; b: number; a: number } | null;
   /**
-   * Host-owned text extents read-back. Rendered `{ width, height }`
-   * of a text node BY ITS INTERNED numeric id, decoded from the `_text_extents`
-   * static buffer. `null` on a cache miss (unknown / not-yet-laid-out id, or a
-   * zero-size read on a non-empty node) so the auto-resize system falls back to
-   * an in-thread measurement rather than collapsing the box.
-   */
-  textExtents: (nodeId: number) => { width: number; height: number } | null;
-  /**
    * Host-owned glyph-complete layout snapshot bytes of a text node
    * BY ITS INTERNED numeric id — the wire the engine decodes via
    * `decodeLayoutSnapshot` for the editor caret/selection geometry. A COPY off
@@ -422,7 +412,7 @@ export interface LoadedRenderCore extends WebRenderCoreHostV1 {
   /**
    * CANONICAL TEXT SIZING (CRY-165) — measure an encoded TEXT delta section
    * against a box, in this call, with nothing rendered. The payload travels IN,
-   * so unlike `textExtents` / `layoutSnapshot` it can answer for scene state the
+   * so unlike `layoutSnapshot` it can answer for scene state the
    * renderer has never painted, which is what lets a text box be correct on the
    * frame the edit lands rather than the one after it.
    */
@@ -864,20 +854,6 @@ export async function loadRenderCore(
     // reads `RenderCoreCanvasEngine.installTextLayoutSource` used to do against
     // the raw wasm `_text_*` exports — the engine now interns the string node id
     // and calls these, keeping the byte→LayoutResult parse engine-side.
-    textExtents: (nodeId: number) => {
-      const ptr = module._text_extents(nodeId);
-      if (ptr === 0) return null;
-      // Copy off the heap before reading — `HEAPU8.buffer` DETACHES on wasm
-      // memory growth, so a view onto it is only valid until the next wasm call.
-      const view = new DataView(module.HEAPU8.slice(ptr, ptr + 8).buffer);
-      const width = view.getFloat32(0, true);
-      const height = view.getFloat32(4, true);
-      // A zero-size read on a non-empty node means the layout cache hasn't been
-      // populated for it this frame — treat it as a miss so the caller falls
-      // back to an in-thread measurement rather than collapsing the box.
-      if (width === 0 && height === 0) return null;
-      return { width, height };
-    },
     layoutSnapshot: (nodeId: number) => {
       // ORDER CONTRACT (`wasm_api.rs`): `_text_layout_snapshot(id)` SERIALIZES
       // into the static buffer and returns its pointer; `_len` returns the

@@ -124,7 +124,6 @@ export function createTextLayoutMetricsRequest(
     nodeId: input.nodeId,
     revision: input.revision,
     document: new Uint8Array(buffer),
-    autoResize: input.text.autoResize,
     boxWidth: input.boxWidth,
     boxHeight: input.boxHeight,
   };

@@ -250,7 +250,6 @@ describe('SceneGeometryProjection pipeline', () => {
         revision: request.revision,
         logicalSize: measured,
         firstLine: { blockSize: 121.5, baselineFromTop: 97.2 },
-        inkBounds: null,
       }),
     });
 

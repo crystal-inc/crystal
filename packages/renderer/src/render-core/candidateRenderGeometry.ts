@@ -114,14 +114,14 @@ export function prepareCandidateRenderGeometryWithMetrics(
       if (!hasComponent(node, 'text')) return undefined;
       let metrics;
       try {
-        ({ metrics } = measureTextIntrinsic(
+        metrics = measureTextIntrinsic(
           strictProvider,
           node.id,
           node.components.text,
           node.components.transform,
           undefined,
           admission,
-        ));
+        );
       } catch (error) {
         if (error instanceof TextLayoutMetricsError) unavailable ??= error;
         throw error;

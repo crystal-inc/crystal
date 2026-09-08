@@ -35,7 +35,6 @@ function record(revision: number): Uint8Array {
   view.setUint32(16, 1, true);
   view.setFloat32(20, 121.5, true);
   view.setFloat32(24, 97.25, true);
-  view.setUint32(28, 0, true);
   return bytes;
 }
 
@@ -69,7 +68,6 @@ describe('installTextLayoutMetricsProvider', () => {
       nodeId: 'n1',
       revision: 3,
       document: new Uint8Array([1, 2, 3]),
-      autoResize: 'auto-both',
       boxWidth: 300,
       boxHeight: 80,
     });
@@ -78,7 +76,6 @@ describe('installTextLayoutMetricsProvider', () => {
       revision: 3,
       logicalSize: { width: 129.25, height: 121.5 },
       firstLine: { blockSize: 121.5, baselineFromTop: 97.25 },
-      inkBounds: null,
     });
     expect(transport).toHaveBeenCalledWith(
       new Uint8Array([1, 2, 3]),

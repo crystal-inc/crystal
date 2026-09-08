@@ -307,7 +307,6 @@ fn host_export_parity_smoke() {
     // ── text read-backs on a MISSING id → documented wasm miss conventions ────
     let missing = 999u32;
     assert_eq!(host.caret_rect_for(missing, 0).unwrap(), [0.0, 0.0, 0.0]);
-    assert_eq!(host.text_extents(missing).unwrap(), [0.0, 0.0]);
     assert_eq!(host.pm_pos_at_point(missing, 1.0, 1.0).unwrap(), 0);
     assert!(host.text_layout_snapshot(missing).unwrap().is_empty());
     // A live-host `selection_rects_for` miss returns the 4-byte count-0 list

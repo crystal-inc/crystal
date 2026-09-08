@@ -158,15 +158,6 @@ export interface RenderCoreHost {
    */
   readFrameMetrics?(): FrameMetricsSnapshot;
   /**
-   * Synchronous rendered extents of a text node BY ITS INTERNED numeric id — the
-   * per-frame auto-resize box-fit reads it inline. `null` on a miss (unknown /
-   * not-yet-laid-out id, or a zero-size read on a non-empty node) so the caller
-   * falls back to an in-thread measurement rather than collapsing the box. An IPC
-   * host answers from a cache warmed by background refresh; the WASM host decodes
-   * the `_text_extents` static buffer.
-   */
-  textExtents(nodeId: number): { width: number; height: number } | null;
-  /**
    * Synchronous glyph-complete layout snapshot BYTES of a text node BY ITS
    * INTERNED numeric id (the wire the engine decodes via `decodeLayoutSnapshot`).
    * `null` on a cache miss (the node hasn't been laid out by render-core's render
@@ -179,8 +170,8 @@ export interface RenderCoreHost {
    * against a box and return the encoded metrics record, or `null` when the
    * host could not measure it.
    *
-   * Deliberately NOT a sibling of {@link textExtents} / {@link layoutSnapshot}:
-   * those look a node up BY ID in the layout cache render-core's render
+   * Deliberately NOT a sibling of {@link layoutSnapshot}: that method looks a
+   * node up BY ID in the layout cache render-core's render
    * pre-pass fills, so they answer nothing for a payload that has just arrived
    * and answer the PREVIOUSLY painted layout after an edit — the one-frame lag
    * this replaces. Here the payload travels IN with the call and no frame need

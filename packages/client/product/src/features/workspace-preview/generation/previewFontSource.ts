@@ -36,7 +36,7 @@ export interface PreviewFontSource {
   findFallbacks?(): readonly PreviewFontResource[];
 }
 
-export interface PreviewFontFace {
+interface PreviewFontFace {
   bytes: Uint8Array;
   subsetTag?: string;
 }

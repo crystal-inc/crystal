@@ -20,7 +20,7 @@
  * where it did not, would block the UI thread for up to a frame per measured
  * node; `SharedArrayBuffer` + `Atomics.wait()` bridges frontend contexts only,
  * never JS↔Rust, and throws on the main thread by spec. A warmed asynchronous
- * cache — what {@link NativeReadCache} does for `textExtents` / `layoutSnapshot`
+ * cache — what {@link NativeReadCache} does for `layoutSnapshot`
  * — is exactly the one-frame-late readback this work removed, so metrics must
  * never be routed through it.
  *
@@ -231,7 +231,7 @@ function adaptForSharedChannels(exports: RenderCoreTextMeasurementExports): {
  * injectable so a test can drive the buffering/teardown contract without an 11 MB
  * artifact and an emscripten runtime.
  */
-export type RenderCoreMeasurementModuleLoader =
+type RenderCoreMeasurementModuleLoader =
   () => Promise<RenderCoreTextMeasurementExports>;
 
 const loadMeasurementModule: RenderCoreMeasurementModuleLoader = async () => {

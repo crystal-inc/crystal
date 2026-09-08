@@ -5,7 +5,6 @@ use render_core::renderer_build_id as compiled_renderer_build_id;
 static mut TEXT_CARET_BUF: [f32; 3] = [0.0; 3];
 static mut TEXT_SELECTION_BUF: Vec<u8> = Vec::new();
 static mut TEXT_SNAPSHOT_BUF: Vec<u8> = Vec::new();
-static mut TEXT_EXTENTS_BUF: [f32; 2] = [0.0; 2];
 static mut TEXT_LAYOUT_METRICS_BUF: [u8; TEXT_LAYOUT_METRICS_BYTES] =
     [0; TEXT_LAYOUT_METRICS_BYTES];
 static mut TEXT_LAYOUT_METRICS_LEN: usize = 0;
@@ -93,28 +92,12 @@ pub extern "C" fn text_layout_snapshot_len(_id: u32) -> usize {
     unsafe { (*&raw const TEXT_SNAPSHOT_BUF).len() }
 }
 
-#[no_mangle]
-pub extern "C" fn text_extents(id: u32) -> *const u8 {
-    let value = with_state(|state| {
-        state
-            .map(|state| state.text_extents(id))
-            .unwrap_or([0.0; 2])
-    });
-    unsafe { TEXT_EXTENTS_BUF = value };
-    (&raw const TEXT_EXTENTS_BUF) as *const u8
-}
-
 /// CANONICAL TEXT-LAYOUT METRICS (CRY-165) — measure the text payload the
 /// caller is holding RIGHT NOW, in this call, and return the encoded metrics
 /// record (see `render::text::metrics` for the wire).
 ///
-/// This is deliberately NOT `text_extents(id)`. That one answers from the
-/// per-node layout cache the render pre-pass fills, so a payload that has just
-/// arrived has no entry at all (it answers `[0, 0]`) and a payload that was
-/// just edited still answers with the PREVIOUSLY PAINTED layout — one frame
-/// late, which is the defect this export exists to remove. Here the payload
-/// travels IN, nothing is looked up by node id, and no frame has to have been
-/// rendered.
+/// The payload travels in with the request, nothing is looked up by node id,
+/// and no frame has to have been rendered.
 ///
 /// `ptr`/`len` are the TEXT delta section bytes; `box_w`/`box_h` the node's
 /// transform box; `revision` is echoed back so the caller can prove the metrics

@@ -241,27 +241,6 @@ fn empty_text_lays_out_to_zero_paragraphs() {
 }
 
 #[test]
-fn text_extents_returns_content_width_and_total_height() {
-    let fonts = FontStore::with_bundled();
-    let text = TextData {
-        paragraphs: vec![paragraph(vec![span(
-            "The quick brown fox",
-            "inter-400-normal",
-            24.0,
-            0x000000FF,
-        )])],
-        ..Default::default()
-    };
-    let cached = layout_text(&fonts, &text, 1000.0, f32::MAX, 1, None);
-    let (w, h) = text_extents(&cached);
-    assert_eq!(w, cached.content_width);
-    assert_eq!(h, cached.total_height);
-    // A laid-out non-empty single line has positive extents.
-    assert!(w > 0.0);
-    assert!(h > 0.0);
-}
-
-#[test]
 fn narrower_box_wraps_to_a_taller_layout() {
     // The layout box width drives wrapping — a narrow box is taller. This
     // is exactly why a box-width change must invalidate the cache.
@@ -1083,7 +1062,7 @@ fn font_pushed_under_numeric_id_renders_as_real_inter() {
         ..Default::default()
     };
     let cached = layout_text(&pushed, &text, 1000.0, f32::MAX, 1, None);
-    let (w, _h) = text_extents(&cached);
+    let w = cached.content_width;
     assert!(w > 0.0, "numeric-id Inter must shape glyphs");
 
     // CROSS-CHECK: the numeric-aliased face IS Inter — its content width
@@ -1101,7 +1080,7 @@ fn font_pushed_under_numeric_id_renders_as_real_inter() {
         ..Default::default()
     };
     let bundled_cached = layout_text(&bundled, &bundled_text, 1000.0, f32::MAX, 1, None);
-    let (bw, _bh) = text_extents(&bundled_cached);
+    let bw = bundled_cached.content_width;
     assert!(
         (w - bw).abs() < 0.5,
         "numeric-id face must be Inter (width {w} vs bundled Inter {bw})"
@@ -1142,9 +1121,9 @@ fn non_bundled_font_pushed_under_numeric_id_changes_production_layout() {
     };
     let inter_layout = layout_text(&pushed, &inter_text, 2000.0, f32::MAX, 1, None);
 
-    let (lobster_width, _) = text_extents(&lobster_layout);
-    let (fallback_width, _) = text_extents(&fallback_layout);
-    let (inter_width, _) = text_extents(&inter_layout);
+    let lobster_width = lobster_layout.content_width;
+    let fallback_width = fallback_layout.content_width;
+    let inter_width = inter_layout.content_width;
     assert!(lobster_width > 0.0);
     assert!(
         (lobster_width - fallback_width).abs() > 1.0,
@@ -1213,8 +1192,8 @@ fn logical_font_family_keeps_canonical_face_when_subset_arrives_later() {
         None,
     );
 
-    let (actual_width, _) = text_extents(&actual_layout);
-    let (expected_width, _) = text_extents(&expected_layout);
+    let actual_width = actual_layout.content_width;
+    let expected_width = expected_layout.content_width;
     assert!(
         (actual_width - expected_width).abs() < 0.5,
         "a later subset face must not replace the canonical face: {actual_width} vs {expected_width}",
@@ -1280,8 +1259,8 @@ fn logical_font_family_uses_secondary_face_for_a_missing_script() {
         None,
     );
 
-    let (actual_width, _) = text_extents(&actual_layout);
-    let (expected_width, _) = text_extents(&expected_layout);
+    let actual_width = actual_layout.content_width;
+    let expected_width = expected_layout.content_width;
     assert!(
         (actual_width - expected_width).abs() < 0.5,
         "a glyph absent from the canonical face must resolve through the family's secondary face: {actual_width} vs {expected_width}",
@@ -2431,26 +2410,6 @@ B", AUTO, 0.0);
         let first = metrics.first_line.expect("line");
         assert_eq!(f32_at(20), first.block_size);
         assert_eq!(f32_at(24), first.baseline_from_top);
-        assert_eq!(u32_at(28), 1);
-        let ink = metrics.ink_bounds.expect("ink");
-        assert_eq!(f32_at(32), ink.x);
-        assert_eq!(f32_at(36), ink.y);
-        assert_eq!(f32_at(40), ink.width);
-        assert_eq!(f32_at(44), ink.height);
-    }
-
-    #[test]
-    fn an_absent_ink_box_is_flagged_and_zero_filled_rather_than_left_undefined() {
-        let bytes = encode_text_layout_metrics(&measure("   "));
-        assert_eq!(
-            u32::from_le_bytes(bytes[28..32].try_into().unwrap()),
-            0,
-            "whitespace-only text must report has_ink_bounds = 0",
-        );
-        assert!(
-            bytes[32..48].iter().all(|byte| *byte == 0),
-            "the absent ink slots must be determinate zeros",
-        );
     }
 
     /// The exact bytes the delta encoder writes for a TEXT section, built here

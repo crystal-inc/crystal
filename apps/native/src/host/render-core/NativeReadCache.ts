@@ -43,19 +43,10 @@ const ZERO_FRAME_METRICS: NativeFrameMetricsSnapshot = {
   nativeGpu: null,
 };
 
-function toPair(result: unknown): { width: number; height: number } | null {
-  if (!Array.isArray(result) || result.length < 2) return null;
-  const [width, height] = result;
-  return typeof width === 'number' && typeof height === 'number'
-    ? { width, height }
-    : null;
-}
-
 export class NativeReadCache {
   private readonly invoke: ReadInvoke;
   private readonly isHostAlive: () => boolean;
   private readonly onLayoutSnapshotAvailable: () => void;
-  private readonly extents = new Map<number, { width: number; height: number } | null>();
   private readonly snapshots = new Map<number, Uint8Array | null>();
   private readonly inflight = new Set<string>();
   private metrics: NativeFrameMetricsSnapshot | null = null;
@@ -74,18 +65,7 @@ export class NativeReadCache {
 
   invalidateText(): void {
     this.textEpoch += 1;
-    this.extents.clear();
     this.snapshots.clear();
-  }
-
-  textExtents(nodeId: number): { width: number; height: number } | null {
-    if (this.extents.has(nodeId)) return this.extents.get(nodeId) ?? null;
-    const epoch = this.textEpoch;
-    this.refresh(`extents:${nodeId}`, () => this.textEpoch === epoch, async (isCurrent) => {
-      const result = await this.invoke('text_extents', { id: nodeId });
-      if (isCurrent()) this.extents.set(nodeId, toPair(result));
-    });
-    return null;
   }
 
   layoutSnapshot(nodeId: number): Uint8Array | null {
@@ -135,7 +115,6 @@ export class NativeReadCache {
   dispose(): void {
     this.lifecycleGeneration += 1;
     this.textEpoch += 1;
-    this.extents.clear();
     this.snapshots.clear();
     this.metrics = null;
     this.inflight.clear();

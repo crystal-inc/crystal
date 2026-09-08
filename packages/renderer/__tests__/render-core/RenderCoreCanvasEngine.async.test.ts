@@ -66,7 +66,6 @@ function asyncRecordingCore(applyResponses: (number | Promise<number>)[]): {
       return 0;
     },
     isContextLost: () => false,
-    textExtents: () => null,
     layoutSnapshot: () => null,
     samplePixel: () => null,
     teardown: () => {},

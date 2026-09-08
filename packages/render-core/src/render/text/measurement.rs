@@ -7,25 +7,19 @@
 //! a GPU context, a Skia surface, a tile grid, a shape pool — is, for a
 //! measurement, weight that has to be constructed and can fail.
 //!
-//! That matters on the native host. There, render-core paints through Metal on
-//! its own thread, and Tauri v2 offers no synchronous JS→Rust call, so the
-//! webview cannot ASK the painting core how big a text node is inside the frame
-//! that needs the answer. What it can do is hold a second copy of the same Rust,
-//! compiled to wasm, in-process and synchronous — for measurement only. Building
-//! that second copy on `RenderState` would mean acquiring a WebGL context inside
-//! the webview purely to satisfy a constructor, and would make text SIZING fail
-//! whenever that context was lost — a failure mode with no relationship
-//! whatever to what it does.
+//! Native render-core paints through Metal on its own thread, while the webview
+//! needs a synchronous answer during scene-geometry evaluation. It therefore
+//! holds a second copy of the same Rust, compiled to wasm, for measurement only.
+//! Building that instance on `RenderState` would require a WebGL context purely
+//! to satisfy a constructor and would couple sizing to an unrelated resource.
 //!
 //! So the measurement instance is a font store and nothing else.
 //!
 //! **The semantics are shared, not reimplemented.** Registration derives its
 //! aliases from `font_family_alias` / `font_face_alias` — the same functions
 //! `FontRegistration` derives them from — and measurement calls
-//! `measure_text_layout_payload`, the same entrypoint both hosts already route
-//! through. There is no second layout, no second alias scheme and no second
-//! flag decoding here; the parity test in `tests/text_layout_metrics.rs` holds
-//! this store byte-for-byte against the native `RenderHost`.
+//! `measure_text_layout_payload`, the same entrypoint the painting instance
+//! uses. There is no second layout, alias scheme, or flag decoder here.
 
 use super::metrics::{
     measure_text_layout_payload, snapshot_text_layout_payload, TextLayoutMeasurementError,

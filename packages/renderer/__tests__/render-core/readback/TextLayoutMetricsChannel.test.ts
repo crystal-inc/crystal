@@ -24,7 +24,7 @@ import type { TextLayoutMetricsRequest } from '../../../src/text-metrics/types';
  * record is worth more here than one this test could compose for itself.
  *
  * Decoded, it says: version 1, revision 7, logical 68.99 × 121, first line
- * 121 tall with its baseline 96.88 down, ink at (1, 23) sized 67 × 75.
+ * 121 tall with its baseline 96.88 down.
  */
 const RUST_RECORD_A = new Uint8Array([
   1,
@@ -55,26 +55,6 @@ const RUST_RECORD_A = new Uint8Array([
   194,
   193,
   66, // first_line_baseline_from_top 96.88
-  1,
-  0,
-  0,
-  0, // has_ink_bounds
-  0,
-  0,
-  128,
-  63, // ink_x       1
-  0,
-  0,
-  184,
-  65, // ink_y      23
-  0,
-  0,
-  134,
-  66, // ink_width  67
-  0,
-  0,
-  150,
-  66, // ink_height 75
 ]);
 
 interface RecordFields {
@@ -83,7 +63,6 @@ interface RecordFields {
   logicalWidth?: number;
   logicalHeight?: number;
   firstLine?: { blockSize: number; baselineFromTop: number } | null;
-  inkBounds?: { x: number; y: number; width: number; height: number } | null;
 }
 
 /** Compose a record with the same layout, for the cases Rust would not emit. */
@@ -101,15 +80,6 @@ function record(fields: RecordFields = {}): Uint8Array {
   view.setUint32(16, firstLine === null ? 0 : 1, true);
   view.setFloat32(20, firstLine?.blockSize ?? 0, true);
   view.setFloat32(24, firstLine?.baselineFromTop ?? 0, true);
-  const ink =
-    fields.inkBounds === undefined
-      ? { x: 0, y: 0, width: 10, height: 20 }
-      : fields.inkBounds;
-  view.setUint32(28, ink === null ? 0 : 1, true);
-  view.setFloat32(32, ink?.x ?? 0, true);
-  view.setFloat32(36, ink?.y ?? 0, true);
-  view.setFloat32(40, ink?.width ?? 0, true);
-  view.setFloat32(44, ink?.height ?? 0, true);
   return bytes;
 }
 
@@ -120,7 +90,6 @@ function request(
     nodeId: 'node-1',
     revision: 1,
     document: new Uint8Array([1, 2, 3, 4]),
-    autoResize: 'auto-both',
     boxWidth: 0,
     boxHeight: 0,
     ...overrides,
@@ -136,37 +105,13 @@ describe('decodeTextLayoutMetrics', () => {
     expect(metrics.firstLine).not.toBeNull();
     expect(metrics.firstLine?.blockSize).toBe(121);
     expect(metrics.firstLine?.baselineFromTop).toBeCloseTo(96.88, 2);
-    expect(metrics.inkBounds).toEqual({ x: 1, y: 23, width: 67, height: 75 });
   });
 
-  it('reads the absent-value flags rather than the zero-filled slots', () => {
-    const metrics = decodeTextLayoutMetrics(
-      record({ firstLine: null, inkBounds: null }),
-    );
+  it('reads the absent-value flag rather than the zero-filled slots', () => {
+    const metrics = decodeTextLayoutMetrics(record({ firstLine: null }));
     expect(metrics.firstLine).toBeNull();
-    expect(metrics.inkBounds).toBeNull();
-    // The logical box is still a real measurement — whitespace occupies width
-    // even though it paints no ink.
+    // The logical box is still a real measurement.
     expect(metrics.logicalSize).toEqual({ width: 10, height: 20 });
-  });
-
-  it('accepts ink that sits outside the logical box', () => {
-    // Legal overhang: a swash past the right edge, an accent above the top.
-    // This is exactly what paint invalidation needs to see, so it must survive
-    // the wire rather than being clamped or rejected.
-    const metrics = decodeTextLayoutMetrics(
-      record({
-        logicalWidth: 100,
-        logicalHeight: 50,
-        inkBounds: { x: -4, y: -12, width: 130, height: 90 },
-      }),
-    );
-    expect(metrics.inkBounds).toEqual({
-      x: -4,
-      y: -12,
-      width: 130,
-      height: 90,
-    });
   });
 
   it('rejects a wire version it does not know instead of reading it anyway', () => {
@@ -183,7 +128,7 @@ describe('decodeTextLayoutMetrics', () => {
       decodeTextLayoutMetrics(
         RUST_RECORD_A.slice(0, TEXT_LAYOUT_METRICS_BYTES - 1),
       ),
-    ).toThrow(/expected at least 48/);
+    ).toThrow(/expected at least 28/);
     expect(() => decodeTextLayoutMetrics(new Uint8Array(0))).toThrow(
       TextLayoutMetricsError,
     );
@@ -196,10 +141,6 @@ describe('decodeTextLayoutMetrics', () => {
       [
         'firstLine.blockSize',
         record({ firstLine: { blockSize: Number.NaN, baselineFromTop: 1 } }),
-      ],
-      [
-        'inkBounds.width',
-        record({ inkBounds: { x: 0, y: 0, width: Number.NaN, height: 1 } }),
       ],
     ] as const) {
       expect(() => decodeTextLayoutMetrics(bytes), label).toThrow(
@@ -219,34 +160,30 @@ describe('decodeTextLayoutMetrics', () => {
         logicalWidth: 11,
         logicalHeight: 22,
         firstLine: { blockSize: 33, baselineFromTop: 44 },
-        inkBounds: { x: 55, y: 66, width: 77, height: 88 },
       }),
     );
     expect(metrics).toEqual({
       revision: 3,
       logicalSize: { width: 11, height: 22 },
       firstLine: { blockSize: 33, baselineFromTop: 44 },
-      inkBounds: { x: 55, y: 66, width: 77, height: 88 },
     });
   });
 
-  it('reads each presence flag from its own slot, not from the value beside it', () => {
-    // Both flags are 0 while every value slot holds a NON-ZERO number. A
+  it('reads the presence flag from its own slot, not from the value beside it', () => {
+    // The flag is 0 while every value slot holds a NON-ZERO number. A
     // decoder reading a flag one slot along would find that number, decide the
-    // field is present, and hand geometry a box that was never measured.
-    const bytes = record({ inkBounds: { x: 5, y: 6, width: 10, height: 20 } });
+    // field is present, and hand geometry a line that was never measured.
+    const bytes = record();
     const view = new DataView(bytes.buffer);
     view.setUint32(16, 0, true); // has_first_line = 0, block size stays 20
-    view.setUint32(28, 0, true); // has_ink_bounds = 0, ink x stays 5
     // Every slot a mis-offset read could land on is non-zero, so it would be
     // mistaken for a set flag.
-    for (const offset of [12, 20, 24, 32]) {
+    for (const offset of [12, 20, 24]) {
       expect(view.getFloat32(offset, true), `offset ${offset}`).not.toBe(0);
     }
 
     const metrics = decodeTextLayoutMetrics(bytes);
     expect(metrics.firstLine).toBeNull();
-    expect(metrics.inkBounds).toBeNull();
   });
 
   it('decodes a view into a larger buffer without reading past its window', () => {
