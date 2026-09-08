@@ -6,6 +6,7 @@ import type {
 } from '@repo/engine/export';
 import {
   type CandidateRendererIdentityV1,
+  type CandidateRenderGeometryResultV1,
   createRenderCoreExportChannel,
   type ExportChannel,
   type ExportNodeIdResolver,
@@ -14,10 +15,14 @@ import {
   type SceneRasterizerApplySnapshotResultV1,
   type SceneRasterizerHostFactoryV1,
   type SceneRasterizerHostSessionV1,
+  type SceneRasterizerPrepareGeometryInputV1,
   type SceneRasterizerRegisterResourcesInputV1,
   type SceneRasterizerSettleRenderInputV1,
   type SceneRasterizerViewportV1,
+  prepareCandidateRenderGeometryWithMetrics,
 } from '@repo/renderer';
+import type { TextLayoutMetricsProvider } from '@repo/renderer/text-metrics';
+import { createTextLayoutMetricsChannel } from '@repo/renderer/render-core/readback/TextLayoutMetricsChannel';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import { sha256Bytes } from '@repo/shared';
 import {
@@ -37,6 +42,7 @@ interface DetachedCoreCallbacks {
 type DetachedCore = Pick<
   LoadedRenderCore,
   | 'rendererBuildId'
+  | 'textLayoutMetrics'
   | 'rasterExport'
   | 'registerFont'
   | 'registerAsset'
@@ -54,7 +60,12 @@ type DetachedCore = Pick<
 interface DetachedSerializer {
   serializeBulk(): ArrayBuffer;
   resolveFontId(family: string, weight: number, italic: boolean): number;
-  resolveFontFaceId(family: string, weight: number, italic: boolean): number;
+  resolveFontFaceId(
+    family: string,
+    weight: number,
+    italic: boolean,
+    subsetTag?: string,
+  ): number;
   resolveAssetId(id: string): number;
   internedId(id: string): number | undefined;
   dispose(): void;
@@ -77,6 +88,10 @@ export interface DetachedRenderCoreHostDependencies {
     resolveId: ExportNodeIdResolver,
   ) => ExportChannel;
   readonly createPngComposer: () => DetachedPngComposer;
+  readonly prepareCandidateGeometry: (
+    graph: SceneGraph,
+    provider: TextLayoutMetricsProvider,
+  ) => CandidateRenderGeometryResultV1;
   readonly now: () => number;
 }
 
@@ -90,6 +105,7 @@ const defaultDependencies: DetachedRenderCoreHostDependencies = {
   createExportChannel: (rasterExport, resolveId) =>
     createRenderCoreExportChannel(rasterExport, resolveId),
   createPngComposer: () => createDetachedPngComposer(),
+  prepareCandidateGeometry: prepareCandidateRenderGeometryWithMetrics,
   now: () => performance.now(),
 };
 
@@ -254,11 +270,16 @@ export function createDetachedRenderCoreHost(
       let terminal: Error | null = null;
       let disposed = false;
       const lifetime = new AbortController();
-      let stage: 'created' | 'resources-ready' | 'snapshot-applied' | 'full' =
-        'created';
+      let stage:
+        | 'created'
+        | 'resources-ready'
+        | 'geometry-ready'
+        | 'snapshot-applied'
+        | 'full' = 'created';
       let settleUsed = false;
       let resources: DecodedCandidateResources | null = null;
       let serializer: DetachedSerializer | null = null;
+      let registeredGraph: SceneGraph | null = null;
       let selectedRootIds: readonly string[] = Object.freeze([]);
       let appliedViewport: SceneRasterizerViewportV1 | null = null;
       let operationActive = false;
@@ -433,38 +454,13 @@ export function createDetachedRenderCoreHost(
           );
           assertLive();
           assertSignal(input.signal);
-          stage = 'resources-ready';
-          return resources.acknowledgements;
-        } catch (error) {
-          terminal = asError(error);
-          throw error;
-        } finally {
-          operationActive = false;
-        }
-      };
-
-      const applySnapshot = async function (
-        this: unknown,
-        input: SceneRasterizerApplySnapshotInputV1,
-      ): Promise<SceneRasterizerApplySnapshotResultV1> {
-        assertReadinessReceiver(this);
-        assertCoreAvailable();
-        assertSignal(input.signal);
-        if (stage !== 'resources-ready' || resources === null) {
-          throw new Error(
-            'applySnapshot requires one successful registerResources call.',
-          );
-        }
-        beginOperation();
-        try {
           const localScene = dependencies.createLocalScene(input.graph);
           const nextSerializer = dependencies.createSerializer(
             input.graph,
             localScene,
           );
           serializer = nextSerializer;
-          const bulk = nextSerializer.serializeBulk();
-
+          registeredGraph = input.graph;
           for (const font of resources.fonts) {
             assertCoreAvailable();
             assertSignal(input.signal);
@@ -477,23 +473,92 @@ export function createDetachedRenderCoreHost(
               font.family,
               font.weight,
               font.style === 'italic',
+              font.subsetTag,
             );
             sessionCore.registerFont(familyId, faceId, font.bytes, {
               weight: font.weight,
               italic: font.style === 'italic',
+              ...(font.isFallback ? { isFallback: true } : {}),
             });
           }
           for (const image of resources.images) {
             assertCoreAvailable();
             assertSignal(input.signal);
-            const id = nextSerializer.resolveAssetId(image.id);
             sessionCore.registerAssetRgba(
-              id,
+              nextSerializer.resolveAssetId(image.id),
               image.rgba,
               image.width,
               image.height,
             );
           }
+          stage = 'resources-ready';
+          return resources.acknowledgements;
+        } catch (error) {
+          terminal = asError(error);
+          throw error;
+        } finally {
+          operationActive = false;
+        }
+      };
+
+      const prepareGeometry = function (
+        this: unknown,
+        input: SceneRasterizerPrepareGeometryInputV1,
+      ) {
+        assertReadinessReceiver(this);
+        assertCoreAvailable();
+        assertSignal(input.signal);
+        if (stage !== 'resources-ready' || serializer === null) {
+          throw new Error(
+            'prepareGeometry requires registered candidate resources.',
+          );
+        }
+        if (
+          'graph' in input &&
+          (input as SceneRasterizerPrepareGeometryInputV1 & { graph?: unknown })
+            .graph !== registeredGraph
+        ) {
+          throw new Error('prepareGeometry received a foreign graph.');
+        }
+        const result = dependencies.prepareCandidateGeometry(
+          registeredGraph!,
+          createTextLayoutMetricsChannel(
+            sessionCore.textLayoutMetrics,
+            (family, weight, italic) =>
+              serializer!.resolveFontId(family, weight, italic),
+          ),
+        );
+        stage = 'geometry-ready';
+        return result;
+      };
+
+      const applySnapshot = async function (
+        this: unknown,
+        input: SceneRasterizerApplySnapshotInputV1,
+      ): Promise<SceneRasterizerApplySnapshotResultV1> {
+        assertReadinessReceiver(this);
+        assertCoreAvailable();
+        assertSignal(input.signal);
+        if (
+          stage !== 'geometry-ready' ||
+          resources === null ||
+          serializer === null
+        ) {
+          throw new Error(
+            'applySnapshot requires prepared candidate geometry.',
+          );
+        }
+        if (
+          'graph' in input &&
+          (input as SceneRasterizerApplySnapshotInputV1 & { graph?: unknown })
+            .graph !== registeredGraph
+        ) {
+          throw new Error('applySnapshot received a foreign graph.');
+        }
+        beginOperation();
+        try {
+          const nextSerializer = serializer;
+          const bulk = nextSerializer.serializeBulk();
 
           assertCoreAvailable();
           assertSignal(input.signal);
@@ -858,6 +923,7 @@ export function createDetachedRenderCoreHost(
             selectedRootIds = Object.freeze([]);
             appliedViewport = null;
             resources = null;
+            registeredGraph = null;
           },
         ]) {
           try {
@@ -872,6 +938,7 @@ export function createDetachedRenderCoreHost(
 
       const readiness = Object.freeze({
         registerResources,
+        prepareGeometry,
         applySnapshot,
         settleRender,
       });

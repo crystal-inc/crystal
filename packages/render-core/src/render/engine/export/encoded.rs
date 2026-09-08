@@ -6,8 +6,9 @@
 use skia_safe::{gpu, ClipOp, Color, Image, Matrix, Rect};
 
 use super::job::{
-    ExportJob, ExportJobFailure, ExportPhase, ResourceOccurrenceCursor, ResourceOccurrenceStep,
-    EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
+    ExportFramingPlan, ExportJob, ExportJobFailure, ExportPhase, ResourceOccurrenceCursor,
+    ResourceOccurrenceStep, EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP,
+    EXPORT_WALK_POPS_PER_CHUNK,
 };
 use super::region_resources::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
 use super::request::AcceptedExport;
@@ -30,7 +31,7 @@ use crate::render::engine::{
     alloc_render_target, AssetStore, RenderState, TextLayoutCache, MAX_TEXT_LAYOUTS_PER_FRAME,
 };
 use crate::render::paint::try_paint_export_root_slice;
-use crate::render::text::OccurrenceTextSource;
+use crate::render::text::{EmptyTextLayoutProvider, OccurrenceTextSource};
 use crate::render::{Clock, FrameType};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::{SceneWalkError, SCENE_WALK_VISIT_LIMIT};
@@ -120,23 +121,18 @@ pub(super) fn encode_export(
 }
 
 /// Everything a validated export request has settled by the time it becomes a
-/// job: which roots, whether live gesture overlays participate, the
-/// world-to-surface camera, the surface size, and how to encode it. A request
-/// starting its turn builds one of these; `build_export_job` turns it into an
-/// `ExportJob` (or, on a GPU alloc failure, into no job at all).
+/// job. Explicit crops carry fixed framing; ordinary nodes carry a deferred
+/// framing plan whose geometry is resolved from export-owned text layouts.
 struct ExportStart {
     roots: ExportRootSelection,
     /// The gesture-overlay SNAPSHOT the job paints against — the live map for a
     /// node export, an empty one for a region (preview) export.
     modifiers: Modifiers,
-    base: Matrix,
+    framing: ExportFramingPlan,
     paint_scale: f32,
-    /// Device surface size in pixels.
-    device: (i32, i32),
     clear: Color,
     format: u32,
     quality: u32,
-    paint_clip: Option<(f32, f32)>,
 }
 
 impl RenderState {
@@ -170,10 +166,12 @@ impl RenderState {
     /// later starts from the revision retained when it was accepted. Two clicks on
     /// two Export rows therefore produce two files without host-side queueing.
     ///
-    /// The request receives `Rejected`, never a truncated/placeholder image, on: a
-    /// non-positive `scale`, an unknown `format` code, an unknown id / degenerate
-    /// box, or an over-cap device size (`> 4096` px in either axis). A GPU
-    /// surface-allocation failure receives `Failed`.
+    /// The request receives `Rejected`, never a truncated/placeholder image, on a
+    /// non-finite/non-positive `scale`, unknown `format` code/id, or certainly
+    /// invalid, degenerate, or over-cap box-only geometry. Authoritative node
+    /// bounds are finalized after export-owned layout; ink that expands an
+    /// otherwise valid lower bound beyond the cap, or a GPU surface-allocation
+    /// failure, then receives `Failed`.
     ///
     /// JPEG (no alpha) flattens onto a WHITE background (the mainstream tools'
     /// JPG convention); PNG clears to transparent.
@@ -272,7 +270,7 @@ impl RenderState {
             quality,
             contents_only,
         } = request;
-        if scale <= 0.0 || export_encoded_format(format).is_none() {
+        if !scale.is_finite() || scale <= 0.0 || export_encoded_format(format).is_none() {
             return None;
         }
         if ExportFraming::for_kind(&pool.get(id)?.kind) == ExportFraming::DocumentRegion {
@@ -295,37 +293,30 @@ impl RenderState {
                 // Editor drag/resize previews, selection, pan, zoom, and chrome
                 // are not document content and cannot affect an exported asset.
                 modifiers: Modifiers::new(),
-                base,
+                framing: ExportFramingPlan::Fixed {
+                    base,
+                    device: raster_geometry.device,
+                    paint_clip: Some(raster_geometry.exact_clip),
+                },
                 paint_scale: scale,
-                device: raster_geometry.device,
                 clear,
                 format,
                 quality,
-                paint_clip: Some(raster_geometry.exact_clip),
             });
         }
-        let (device_left, device_top, dw, dh) = compute_node_export_geometry(
+        // CHEAP CERTAIN-FAILURE GATE. Text ink can only expand this box-only
+        // geometry, never repair an invalid/degenerate box or shrink an already
+        // over-cap device. Reject those requests before resource discovery and
+        // layout; valid lower bounds still defer their authoritative framing to
+        // the export-owned layouts populated by `Prepare`.
+        compute_node_export_geometry(
             pool,
             modifiers,
-            // FRAMING reads the frame's text cache, which the BAKE deliberately
-            // does not (see `TextLayouts`): the surface size has to be known
-            // before the job lays its own text out, and this is the only laid-out
-            // text that exists at accept time. It is a working set, so a text node
-            // the current frame never laid out contributes its box — exactly what
-            // the framing did before text overhang was accounted for at all, never
-            // anything smaller. TODO(CRY-165): frame after the Prepare phase so
-            // the job's own layouts, not the camera, decide the surface.
-            &TextLayouts(&self.text_layout, &self.text_override_layout),
+            &EmptyTextLayoutProvider,
             id,
             scale,
             contents_only,
         )?;
-        let origin_x = device_left as f32 / scale;
-        let origin_y = device_top as f32 / scale;
-        let parent_world = parent_world_matrix(pool, modifiers, id);
-        let base = Matrix::scale((scale, scale))
-            * Matrix::translate((-origin_x, -origin_y))
-            * parent_world;
         let clear = if format == EXPORT_FORMAT_JPEG {
             Color::WHITE
         } else {
@@ -335,13 +326,15 @@ impl RenderState {
             roots: ExportRootSelection::Single(id),
             // The acceptance-time modifier copy used by both bounds and paint.
             modifiers: modifiers.clone(),
-            base,
+            framing: ExportFramingPlan::Node {
+                id,
+                scale,
+                contents_only,
+            },
             paint_scale: scale,
-            device: (dw, dh),
             clear,
             format,
             quality,
-            paint_clip: None,
         })
     }
 
@@ -363,25 +356,26 @@ impl RenderState {
             roots: ExportRootSelection::Document,
             // The preview bake never observes live gesture overlays.
             modifiers: Modifiers::new(),
-            base,
+            framing: ExportFramingPlan::Fixed {
+                base,
+                device: geometry.device,
+                paint_clip: None,
+            },
             paint_scale: geometry.factor,
-            device: geometry.device,
             clear,
             format: EXPORT_FORMAT_JPEG,
             quality: PREVIEW_JPEG_QUALITY,
-            paint_clip: None,
         })
     }
 
-    /// Turn a validated request into the in-flight job. The surface is allocated
-    /// UP FRONT — it measures 0.01 ms, so it earns neither a phase nor a resume
-    /// point. A GPU allocation failure terminalizes this id as `Failed` instead
-    /// of installing a `Done`-with-no-surface job.
+    /// Turn a validated request into the in-flight job. Fixed crop surfaces are
+    /// allocated up front; ordinary node surfaces stay absent until `Prepare`
+    /// owns every text layout that can affect their bounds.
     ///
-    /// It is allocated when the turn STARTS rather than when the request was made,
-    /// so a queue of exports holds one offscreen target at a time, not one per
-    /// waiting caller — at the 4096² cap, 67 MB in total rather than 67 MB times
-    /// the queue's length, all of it charged to the tile pool (see
+    /// A queue holds at most one offscreen target: fixed crops allocate when their
+    /// turn starts, ordinary nodes at the end of their active job's `Prepare`.
+    /// Waiting callers allocate nothing — at the 4096² cap, 67 MB in total rather
+    /// than 67 MB times the queue's length, all charged to the tile pool (see
     /// `ExportJob::surface`). Shapes and modifiers were planned through the pin;
     /// assets and fonts below are materialized from that same accepted revision.
     fn build_export_job(
@@ -392,13 +386,11 @@ impl RenderState {
         let ExportStart {
             roots,
             modifiers,
-            base,
+            framing,
             paint_scale,
-            device: (dw, dh),
             clear,
             format,
             quality,
-            paint_clip,
         } = start;
         let (roots, resource_snapshot_remaining_bytes) = {
             let shapes = self.pool.pinned(&accepted.pin);
@@ -413,25 +405,24 @@ impl RenderState {
             materialize_export_roots(borrowed, RASTER_RESOURCE_SNAPSHOT_BYTES)
                 .map_err(ExportJobBuildError::Export)?
         };
-        let surface =
-            alloc_render_target(&mut self.ctx, dw, dh).ok_or(ExportJobBuildError::Allocation)?;
         // Effective discovery owns admission. Starting with empty export-local
         // stores prevents hidden or unreferenced registrations from being
         // decoded/parsed before the bounded occurrence walk selects them.
         let assets = AssetStore::empty_export();
         let fonts = crate::text::fonts::FontStore::with_bundled();
-        Ok(ExportJob {
+        let mut job = ExportJob {
             pin: accepted.pin,
             assets,
             fonts,
-            surface: Some(surface),
-            base,
+            framing,
+            surface: None,
+            base: Matrix::new_identity(),
             paint_scale,
             clear,
             modifiers,
             format,
             quality,
-            paint_clip,
+            paint_clip: None,
             phase: ExportPhase::Prepare,
             // This prepares text into an id-keyed map before paint, so traversal
             // order cannot move a pixel. The persistent iterator also lets the
@@ -466,7 +457,57 @@ impl RenderState {
             font_family_id_set: std::collections::HashSet::new(),
             bytes: None,
             failure: None,
-        })
+        };
+        if matches!(&job.framing, ExportFramingPlan::Fixed { .. })
+            && !self.finalize_export_framing(&mut job)
+        {
+            return Err(ExportJobBuildError::Allocation);
+        }
+        Ok(job)
+    }
+
+    /// Resolve exactly one job-owned framing plan and allocate its target.
+    /// Ordinary node geometry uses the same retained scene/modifiers and the
+    /// same export-owned base/override layouts that paint will consume.
+    fn finalize_export_framing(&mut self, job: &mut ExportJob) -> bool {
+        let (base, device, paint_clip) = match &job.framing {
+            ExportFramingPlan::Fixed {
+                base,
+                device,
+                paint_clip,
+            } => (*base, *device, *paint_clip),
+            ExportFramingPlan::Node {
+                id,
+                scale,
+                contents_only,
+            } => {
+                let shapes = self.pool.pinned(&job.pin);
+                let Some((device_left, device_top, dw, dh)) = compute_node_export_geometry(
+                    &shapes,
+                    &job.modifiers,
+                    &TextLayouts(&job.subtree_text, &job.override_text),
+                    *id,
+                    *scale,
+                    *contents_only,
+                ) else {
+                    return false;
+                };
+                let origin_x = device_left as f32 / *scale;
+                let origin_y = device_top as f32 / *scale;
+                let parent_world = parent_world_matrix(&shapes, &job.modifiers, *id);
+                let base = Matrix::scale((*scale, *scale))
+                    * Matrix::translate((-origin_x, -origin_y))
+                    * parent_world;
+                (base, (dw, dh), None)
+            }
+        };
+        let Some(surface) = alloc_render_target(&mut self.ctx, device.0, device.1) else {
+            return false;
+        };
+        job.base = base;
+        job.paint_clip = paint_clip;
+        job.surface = Some(surface);
+        true
     }
 
     /// Advance the in-flight export within `budget_ms`. `Full` means the bytes are
@@ -999,6 +1040,13 @@ impl RenderState {
                 }
             }
             if job.effective_override_laid_out < job.effective_override_text.len() {
+                return;
+            }
+            if matches!(&job.framing, ExportFramingPlan::Node { .. })
+                && !self.finalize_export_framing(job)
+            {
+                job.surface = None;
+                job.phase = ExportPhase::Done;
                 return;
             }
             job.phase = ExportPhase::Paint;

@@ -23,6 +23,8 @@ import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { renderWithDoc } from '../_test-utils';
 import { textSchema } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
+import { layoutTextDoc } from '@repo/renderer/shapes/text/layout';
+import { setActiveTextLayoutSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
@@ -32,9 +34,11 @@ import { TextEditorOverlay } from '@/features/text-editor/TextEditorOverlay';
 function makeFragmentWithText(text: string): Y.XmlFragment {
   const tempDoc = new Y.Doc();
   const fragment = tempDoc.get('src', Y.XmlFragment);
-  const pmJson = textSchema.nodes.doc!.create(null, [
-    textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
-  ]).toJSON();
+  const pmJson = textSchema.nodes
+    .doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, textSchema.text(text)),
+    ])
+    .toJSON();
   prosemirrorJSONToYXmlFragment(textSchema, pmJson, fragment);
   return fragment;
 }
@@ -53,7 +57,12 @@ async function seedTextNode(
     parentId: null,
     components: {
       transform: { x: 0, y: 0, width: 200, height: 50, rotation: 0 },
-      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 1,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
       text: {
         autoResize: 'fixed',
         verticalAlign: 'top',
@@ -72,7 +81,9 @@ async function seedTextNode(
 
 async function findProseMirror(): Promise<HTMLElement> {
   for (let i = 0; i < 50; i++) {
-    const el = document.querySelector<HTMLElement>('.ProseMirror[contenteditable="true"]');
+    const el = document.querySelector<HTMLElement>(
+      '.ProseMirror[contenteditable="true"]',
+    );
     if (el) return el;
     await new Promise<void>((resolve) => setTimeout(resolve, 10));
   }
@@ -88,18 +99,38 @@ async function findProseMirror(): Promise<HTMLElement> {
  * `HOST_RECT.width === DOM_WIDTH` ⇒ scale === 1, so we can pass raw
  * `clientX`/`clientY` and the handler treats them as already-local.
  */
-const HOST_RECT = { left: 0, top: 0, width: 200, height: 50, right: 200, bottom: 50, x: 0, y: 0, toJSON() {} };
+const HOST_RECT = {
+  left: 0,
+  top: 0,
+  width: 200,
+  height: 50,
+  right: 200,
+  bottom: 50,
+  x: 0,
+  y: 0,
+  toJSON() {},
+};
 const DOM_WIDTH = 200;
 
 function stubHostGeometry(host: HTMLElement, dom: HTMLElement): void {
   host.getBoundingClientRect = () => ({ ...HOST_RECT }) as DOMRect;
-  Object.defineProperty(dom, 'offsetWidth', { configurable: true, value: DOM_WIDTH });
+  Object.defineProperty(dom, 'offsetWidth', {
+    configurable: true,
+    value: DOM_WIDTH,
+  });
 }
 
-function firePointer(target: HTMLElement, type: string, x: number, y: number, opts: PointerEventInit = {}): Event {
+function firePointer(
+  target: HTMLElement,
+  type: string,
+  x: number,
+  y: number,
+  opts: PointerEventInit = {},
+): Event {
   // jsdom has no native PointerEvent constructor in some configurations —
   // fall back to a plain Event with the relevant fields tacked on.
-  const PE = (globalThis as { PointerEvent?: typeof PointerEvent }).PointerEvent;
+  const PE = (globalThis as { PointerEvent?: typeof PointerEvent })
+    .PointerEvent;
   let event: Event;
   if (PE) {
     event = new PE(type, {
@@ -116,7 +147,13 @@ function firePointer(target: HTMLElement, type: string, x: number, y: number, op
   } else {
     event = new Event(type, { bubbles: true, cancelable: true });
     Object.assign(event, {
-      clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true, ...opts,
+      clientX: x,
+      clientY: y,
+      button: 0,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      ...opts,
     });
   }
   target.dispatchEvent(event);
@@ -131,17 +168,49 @@ beforeEach(() => {
     selectionEnd: null,
   });
   useSceneStore.setState({ graph: null } as never);
+  setActiveTextLayoutSource({
+    getLayoutSnapshot: (nodeId) => {
+      const node = useSceneStore.getState().graph?.getNode(nodeId);
+      if (!node?.components.text) return null;
+      const { text, transform } = node.components;
+      return layoutTextDoc(text.doc, {
+        boxWidth: transform.width,
+        boxHeight: transform.height,
+        autoResize: text.autoResize,
+        verticalAlign: text.verticalAlign,
+        textTruncation: text.textTruncation,
+        maxLines: text.maxLines,
+      });
+    },
+  });
   if (!('elementFromPoint' in document)) {
-    (document as Document & { elementFromPoint: () => null }).elementFromPoint = () => null;
+    (document as Document & { elementFromPoint: () => null }).elementFromPoint =
+      () => null;
   }
 });
 
 afterEach(() => {
   useSceneStore.setState({ graph: null } as never);
   setCurrentLocalScene(null);
+  setActiveTextLayoutSource(null);
 });
 
 describe('text editor pointer hit-testing', () => {
+  it('leaves the native/ProseMirror pointer sequence untouched on a canonical miss', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    const host = view.dom.parentElement as HTMLElement;
+    stubHostGeometry(host, view.dom as HTMLElement);
+    setActiveTextLayoutSource({ getLayoutSnapshot: () => null });
+
+    const pointerDown = firePointer(view.dom, 'pointerdown', 1, 5);
+    expect(pointerDown.defaultPrevented).toBe(false);
+  });
+
   it('pointerdown at the host left edge sets caret at line start', async () => {
     const { doc } = await renderWithDoc(<TextEditorOverlay />);
     const nodeId = await seedTextNode(doc, 'hello');
@@ -276,10 +345,12 @@ describe('text editor pointer hit-testing', () => {
 
     expect(pointerDown.defaultPrevented).toBe(true);
     expect(view.state.selection.empty).toBe(false);
-    expect(view.state.doc.textBetween(
-      view.state.selection.from,
-      view.state.selection.to,
-    )).toMatch(/hello|world/);
+    expect(
+      view.state.doc.textBetween(
+        view.state.selection.from,
+        view.state.selection.to,
+      ),
+    ).toMatch(/hello|world/);
   });
 
   it('rotated text node: pointerdown at the rotated local origin sets caret at line start', async () => {
@@ -308,7 +379,12 @@ describe('text editor pointer hit-testing', () => {
       parentId: null,
       components: {
         transform: { x: 100, y: 100, width: 200, height: 50, rotation: 90 },
-        appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
         text: {
           autoResize: 'fixed',
           verticalAlign: 'top',

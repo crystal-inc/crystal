@@ -12,6 +12,7 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
+import { subscribeTextLayoutSnapshots } from '../../src/render-core/readback/activeTextLayoutSource';
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
@@ -476,6 +477,29 @@ describe('RenderCoreCanvasEngine', () => {
     expect(applyIdx).toBeLessThan(renderIdx);
     expect(backgroundIdx).toBeLessThan(renderIdx);
 
+    engine.destroy();
+  });
+
+  it('does not publish false snapshot readiness at an async-cache frame boundary', () => {
+    const { core } = recordingCore();
+    const asyncCore: RenderCoreHandle = {
+      ...core,
+      textLayoutSnapshotAvailability: 'async-cache',
+    };
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(asyncCore, makeCanvas());
+    const seen: number[] = [];
+    const unsubscribe = subscribeTextLayoutSnapshots((generation) => {
+      seen.push(generation);
+    });
+
+    engine.init(document.createElement('div'), provider, makePresence());
+    const beforeFrame = seen.length;
+    flushFrames(1);
+
+    expect(seen).toHaveLength(beforeFrame);
+    unsubscribe();
     engine.destroy();
   });
 

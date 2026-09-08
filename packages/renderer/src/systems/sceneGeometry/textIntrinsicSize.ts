@@ -9,16 +9,17 @@
  * production, a deterministic fixture in tests. There is no second measurement
  * path and no estimate: a stage with no provider skips the node.
  */
-import type { TextComponent, TransformComponent } from "@repo/engine/nodes";
-import type { FlatTextEmptyParagraphStyle } from "../../render-core/readback/flattenTextDoc";
-import { logicalToPhysical } from "../../shapes/text/logicalToPhysical";
-import type { WritingMode } from "../../shapes/text/types";
-import { createTextLayoutMetricsRequest } from "../../text-metrics";
+import type { TextComponent, TransformComponent } from '@repo/engine/nodes';
+import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
+import { logicalToPhysical } from '../../shapes/text/logicalToPhysical';
+import type { WritingMode } from '../../shapes/text/types';
+import { createTextLayoutMetricsRequest } from '../../text-metrics';
 import type {
+  TextMeasurementAdmission,
   TextLayoutMetrics,
   TextLayoutMetricsProvider,
   TextLayoutMetricsRequest,
-} from "../../text-metrics/types";
+} from '../../text-metrics/types';
 
 /**
  * The only writing mode the text pipeline implements today (see
@@ -26,7 +27,7 @@ import type {
  * rather than inlined so the future vertical/RTL work has one place to change
  * here as well.
  */
-const WRITING_MODE: WritingMode = "horizontal-tb";
+const WRITING_MODE: WritingMode = 'horizontal-tb';
 
 /**
  * Mirror of render-core's `render::text::layout::layout_width` — the ONLY use
@@ -42,10 +43,10 @@ const WRITING_MODE: WritingMode = "horizontal-tb";
  * box and the mode and computes this itself, and it stays the authority on it.
  */
 function layoutConstraintWidth(
-  autoResize: TextComponent["autoResize"],
+  autoResize: TextComponent['autoResize'],
   boxWidth: number,
 ): number {
-  return autoResize === "auto-width" || autoResize === "auto-both"
+  return autoResize === 'auto-width' || autoResize === 'auto-both'
     ? Number.POSITIVE_INFINITY
     : boxWidth;
 }
@@ -60,16 +61,16 @@ function layoutConstraintWidth(
  * same answer back.
  */
 function layoutConstraintHeight(
-  textTruncation: TextComponent["textTruncation"],
+  textTruncation: TextComponent['textTruncation'],
   boxHeight: number,
 ): number {
-  return textTruncation === "ending" ? boxHeight : Number.POSITIVE_INFINITY;
+  return textTruncation === 'ending' ? boxHeight : Number.POSITIVE_INFINITY;
 }
 
 /** One node's last measurement, and the exact request it answered. */
 interface CacheEntry {
   readonly document: Uint8Array;
-  readonly autoResize: TextComponent["autoResize"];
+  readonly autoResize: TextComponent['autoResize'];
   readonly constraintWidth: number;
   readonly constraintHeight: number;
   readonly revision: number;
@@ -191,7 +192,7 @@ function ceilContentExtent(extent: number): number {
  * not a measurement, so there is no content lower bound to enforce on it.
  */
 export function textBoxFromMetrics(
-  autoResize: TextComponent["autoResize"],
+  autoResize: TextComponent['autoResize'],
   metrics: TextLayoutMetrics,
   current: { readonly width: number; readonly height: number },
 ): { readonly width: number; readonly height: number } {
@@ -212,12 +213,12 @@ export function textBoxFromMetrics(
     metrics.logicalSize.height,
   );
   switch (autoResize) {
-    case "auto-both":
+    case 'auto-both':
       return {
         width: ceilContentExtent(full.width),
         height: ceilContentExtent(full.height),
       };
-    case "auto-width": {
+    case 'auto-width': {
       const firstLine = toPhysical(
         metrics.logicalSize.width,
         metrics.firstLine?.blockSize ?? metrics.logicalSize.height,
@@ -227,9 +228,9 @@ export function textBoxFromMetrics(
         height: ceilContentExtent(firstLine.height),
       };
     }
-    case "auto-height":
+    case 'auto-height':
       return { width: current.width, height: ceilContentExtent(full.height) };
-    case "fixed":
+    case 'fixed':
       return current;
   }
 }
@@ -264,8 +265,9 @@ export function measureTextIntrinsic(
   provider: TextLayoutMetricsProvider,
   nodeId: string,
   text: TextComponent,
-  transform: Pick<TransformComponent, "width" | "height">,
+  transform: Pick<TransformComponent, 'width' | 'height'>,
   emptyParagraphStyle?: FlatTextEmptyParagraphStyle,
+  admission?: TextMeasurementAdmission,
 ): TextIntrinsicMeasurement {
   const cache = cacheFor(provider);
   const previous = cache.get(nodeId);
@@ -282,16 +284,19 @@ export function measureTextIntrinsic(
   // decides whether the answer can have changed, and it is only knowable once
   // encoded. The encode is linear in the document; the layout it guards is not.
   // The revision is settled afterwards — it is not part of the encoded bytes.
-  const probe = createTextLayoutMetricsRequest({
-    nodeId,
-    revision: 0,
-    text,
-    boxWidth: transform.width,
-    boxHeight: transform.height,
-    ...(emptyParagraphStyle ? { emptyParagraphStyle } : {}),
-    internFont: (family, weight, italic) =>
-      provider.internFont(family, weight, italic),
-  });
+  const probe = createTextLayoutMetricsRequest(
+    {
+      nodeId,
+      revision: 0,
+      text,
+      boxWidth: transform.width,
+      boxHeight: transform.height,
+      ...(emptyParagraphStyle ? { emptyParagraphStyle } : {}),
+      internFont: (family, weight, italic) =>
+        provider.internFont(family, weight, italic),
+    },
+    admission,
+  );
 
   if (
     previous &&

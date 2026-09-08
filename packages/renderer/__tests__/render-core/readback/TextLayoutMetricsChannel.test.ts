@@ -1,9 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   createRenderCoreTextLayoutMetricsTransport,
+  createRenderCoreTextLayoutSnapshotTransport,
   createTextLayoutMetricsChannel,
   decodeTextLayoutMetrics,
   TextLayoutMetricsError,
+  MAX_SYNC_TEXT_MEASUREMENT_BYTES,
   TEXT_LAYOUT_METRICS_BYTES,
   TEXT_LAYOUT_METRICS_VERSION,
   type RenderCoreTextMetricsExports,
@@ -25,18 +27,54 @@ import type { TextLayoutMetricsRequest } from '../../../src/text-metrics/types';
  * 121 tall with its baseline 96.88 down, ink at (1, 23) sized 67 × 75.
  */
 const RUST_RECORD_A = new Uint8Array([
-  1, 0, 0, 0, // version
-  7, 0, 0, 0, // revision
-  225, 250, 137, 66, // logical_width   68.99
-  0, 0, 242, 66, // logical_height  121
-  1, 0, 0, 0, // has_first_line
-  0, 0, 242, 66, // first_line_block_size          121
-  0, 194, 193, 66, // first_line_baseline_from_top 96.88
-  1, 0, 0, 0, // has_ink_bounds
-  0, 0, 128, 63, // ink_x       1
-  0, 0, 184, 65, // ink_y      23
-  0, 0, 134, 66, // ink_width  67
-  0, 0, 150, 66, // ink_height 75
+  1,
+  0,
+  0,
+  0, // version
+  7,
+  0,
+  0,
+  0, // revision
+  225,
+  250,
+  137,
+  66, // logical_width   68.99
+  0,
+  0,
+  242,
+  66, // logical_height  121
+  1,
+  0,
+  0,
+  0, // has_first_line
+  0,
+  0,
+  242,
+  66, // first_line_block_size          121
+  0,
+  194,
+  193,
+  66, // first_line_baseline_from_top 96.88
+  1,
+  0,
+  0,
+  0, // has_ink_bounds
+  0,
+  0,
+  128,
+  63, // ink_x       1
+  0,
+  0,
+  184,
+  65, // ink_y      23
+  0,
+  0,
+  134,
+  66, // ink_width  67
+  0,
+  0,
+  150,
+  66, // ink_height 75
 ]);
 
 interface RecordFields {
@@ -75,7 +113,9 @@ function record(fields: RecordFields = {}): Uint8Array {
   return bytes;
 }
 
-function request(overrides: Partial<TextLayoutMetricsRequest> = {}): TextLayoutMetricsRequest {
+function request(
+  overrides: Partial<TextLayoutMetricsRequest> = {},
+): TextLayoutMetricsRequest {
   return {
     nodeId: 'node-1',
     revision: 1,
@@ -121,7 +161,12 @@ describe('decodeTextLayoutMetrics', () => {
         inkBounds: { x: -4, y: -12, width: 130, height: 90 },
       }),
     );
-    expect(metrics.inkBounds).toEqual({ x: -4, y: -12, width: 130, height: 90 });
+    expect(metrics.inkBounds).toEqual({
+      x: -4,
+      y: -12,
+      width: 130,
+      height: 90,
+    });
   });
 
   it('rejects a wire version it does not know instead of reading it anyway', () => {
@@ -135,7 +180,9 @@ describe('decodeTextLayoutMetrics', () => {
 
   it('rejects a record shorter than the fixed layout', () => {
     expect(() =>
-      decodeTextLayoutMetrics(RUST_RECORD_A.slice(0, TEXT_LAYOUT_METRICS_BYTES - 1)),
+      decodeTextLayoutMetrics(
+        RUST_RECORD_A.slice(0, TEXT_LAYOUT_METRICS_BYTES - 1),
+      ),
     ).toThrow(/expected at least 48/);
     expect(() => decodeTextLayoutMetrics(new Uint8Array(0))).toThrow(
       TextLayoutMetricsError,
@@ -248,6 +295,22 @@ function fakeModule(
       calls.push('len');
       return result === null ? 0 : result.length;
     },
+    _text_layout_payload_snapshot(
+      ptr: number,
+      len: number,
+      boxW: number,
+      boxH: number,
+      revision: number,
+    ) {
+      calls.push(`snapshot:${ptr}:${len}:${boxW}:${boxH}:${revision}`);
+      if (result === null) return 0;
+      heap.set(result, 2048);
+      return 2048;
+    },
+    _text_layout_payload_snapshot_len() {
+      calls.push('snapshot-len');
+      return result === null ? 0 : result.length;
+    },
   };
 }
 
@@ -303,9 +366,34 @@ describe('createRenderCoreTextLayoutMetricsTransport', () => {
     const calls: string[] = [];
     const mod = fakeModule(RUST_RECORD_A, calls);
     expect(
-      createRenderCoreTextLayoutMetricsTransport(mod)(new Uint8Array(0), 0, 0, 1),
+      createRenderCoreTextLayoutMetricsTransport(mod)(
+        new Uint8Array(0),
+        0,
+        0,
+        1,
+      ),
     ).toBeNull();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('createRenderCoreTextLayoutSnapshotTransport', () => {
+  it('copies an occurrence payload and reads snapshot length after the call', () => {
+    const calls: string[] = [];
+    const mod = fakeModule(new Uint8Array([4, 3, 2, 1]), calls);
+    const output = createRenderCoreTextLayoutSnapshotTransport(mod)(
+      new Uint8Array([9, 8]),
+      32,
+      180,
+      11,
+    );
+    expect(output).toEqual(new Uint8Array([4, 3, 2, 1]));
+    expect(calls).toEqual([
+      'malloc:2',
+      'snapshot:1024:2:32:180:11',
+      'snapshot-len',
+      'free:1024',
+    ]);
   });
 });
 
@@ -330,7 +418,10 @@ describe('createTextLayoutMetricsChannel', () => {
     // The fontId space belongs to the provider — a request built with any other
     // numbering is not this provider's to measure.
     const resolveFontId = vi.fn(() => 12);
-    const provider = createTextLayoutMetricsChannel(() => RUST_RECORD_A, resolveFontId);
+    const provider = createTextLayoutMetricsChannel(
+      () => RUST_RECORD_A,
+      resolveFontId,
+    );
     expect(provider.internFont('Inter', 700, true)).toBe(12);
     expect(resolveFontId).toHaveBeenCalledWith('Inter', 700, true);
   });
@@ -340,6 +431,42 @@ describe('createTextLayoutMetricsChannel', () => {
     expect(() => provider.measureText(request({ nodeId: 'text-9' }))).toThrow(
       /could not measure node text-9/,
     );
+  });
+
+  it('admits documents below and at the synchronous byte limit', () => {
+    const transport = vi.fn<TextLayoutMetricsTransport>(() => RUST_RECORD_A);
+    const provider = createTextLayoutMetricsChannel(transport, noFonts);
+
+    for (const byteLength of [
+      MAX_SYNC_TEXT_MEASUREMENT_BYTES - 1,
+      MAX_SYNC_TEXT_MEASUREMENT_BYTES,
+    ]) {
+      provider.measureText(
+        request({ revision: 7, document: new Uint8Array(byteLength) }),
+      );
+    }
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a typed limit failure without calling the synchronous transport', () => {
+    const transport = vi.fn<TextLayoutMetricsTransport>(() => RUST_RECORD_A);
+    const provider = createTextLayoutMetricsChannel(transport, noFonts);
+    let failure: unknown;
+    try {
+      provider.measureText(
+        request({
+          document: new Uint8Array(MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1),
+        }),
+      );
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBeInstanceOf(TextLayoutMetricsError);
+    expect(failure).toMatchObject({ kind: 'measurement-limit-exceeded' });
+    expect(String(failure)).toContain(`${MAX_SYNC_TEXT_MEASUREMENT_BYTES + 1}`);
+    expect(String(failure)).toContain(`${MAX_SYNC_TEXT_MEASUREMENT_BYTES}`);
+    expect(transport).not.toHaveBeenCalled();
   });
 
   it('refuses metrics whose revision is not the one it asked about', () => {
@@ -355,7 +482,10 @@ describe('createTextLayoutMetricsChannel', () => {
   });
 
   it('refuses a revision that cannot survive the u32 wire', () => {
-    const provider = createTextLayoutMetricsChannel(() => RUST_RECORD_A, noFonts);
+    const provider = createTextLayoutMetricsChannel(
+      () => RUST_RECORD_A,
+      noFonts,
+    );
     for (const revision of [-1, 1.5, 2 ** 32, Number.NaN]) {
       expect(() => provider.measureText(request({ revision }))).toThrow(
         /is not a u32/,
@@ -364,7 +494,10 @@ describe('createTextLayoutMetricsChannel', () => {
   });
 
   it('refuses a non-finite constraint box', () => {
-    const provider = createTextLayoutMetricsChannel(() => RUST_RECORD_A, noFonts);
+    const provider = createTextLayoutMetricsChannel(
+      () => RUST_RECORD_A,
+      noFonts,
+    );
     expect(() =>
       provider.measureText(request({ boxWidth: Number.NaN })),
     ).toThrow(/is not finite/);

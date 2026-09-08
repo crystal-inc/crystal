@@ -22,8 +22,8 @@ import type { TextMeasureContext } from '../../geometry-projection/environment';
  * - `createAutoBothTextSeed`, for the one pre-measurement frame of a
  *   click-created node, before the geometry projection replaces the whole box
  *   with the measured one;
- * - an explicit `GeometryProjectionEnvironment`'s own interim provider, which
- *   declares its approximation in its hashed profile.
+ * - an explicit `GeometryProjectionEnvironment`'s in-thread position pipeline,
+ *   whose measurement profile is hashed with the projected result.
  */
 export const APPROXIMATE_LINE_HEIGHT_RATIO = 1.2;
 
@@ -44,9 +44,7 @@ export const DEFAULT_FONT_SIZE = 16;
  * reads `TextLayoutMetrics.firstLine.baselineFromTop` — the real baseline of
  * the real line box — and does not come through here.
  *
- * `layout.ts` uses this for every laid-out line's `baseline` field; the interim
- * `createFontTableTextLayoutMetricsProvider` imports it rather than restating
- * the ratio, so the approximation has exactly one definition.
+ * `layout.ts` uses this for every laid-out line's `baseline` field.
  */
 export const APPROXIMATE_BASELINE_RATIO = 0.8;
 

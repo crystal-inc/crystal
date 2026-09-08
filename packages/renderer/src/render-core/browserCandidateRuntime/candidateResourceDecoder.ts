@@ -92,6 +92,8 @@ export interface RetainedCandidateFont {
   readonly family: string;
   readonly weight: number;
   readonly style: 'normal' | 'italic';
+  readonly subsetTag?: string;
+  readonly isFallback?: boolean;
   readonly bytes: Uint8Array;
 }
 
@@ -345,7 +347,9 @@ function fontMetadataMatches(
     stored.contentHash === required.contentHash &&
     stored.family === required.family &&
     stored.weight === required.weight &&
-    stored.style === required.style
+    stored.style === required.style &&
+    stored.subsetTag === required.subsetTag &&
+    Boolean(stored.isFallback) === Boolean(required.isFallback)
   );
 }
 
@@ -369,6 +373,10 @@ function fontContentHash(stored: FrozenSceneFontResourceV1): string {
     family: stored.family,
     weight: stored.weight,
     style: stored.style,
+    ...(stored.subsetTag === undefined
+      ? {}
+      : { subsetTag: stored.subsetTag }),
+    ...(stored.isFallback ? { isFallback: true } : {}),
     bytes: Array.from(stored.bytes),
   });
 }
@@ -540,6 +548,10 @@ export function createCandidateResourceDecoder(
         family: required.family,
         weight: required.weight,
         style: required.style,
+        ...(required.subsetTag === undefined
+          ? {}
+          : { subsetTag: required.subsetTag }),
+        ...(required.isFallback ? { isFallback: true } : {}),
         bytes,
       });
       return {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { FRAME_METRICS_BYTES } from '@repo/renderer';
+import { subscribeTextLayoutSnapshots } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
   createTauriRenderCoreHost,
   type TauriInvoke,
@@ -544,6 +545,106 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     const snap = host.layoutSnapshot(2);
     expect(snap).toBeInstanceOf(Uint8Array);
     expect(Array.from(snap!)).toEqual([1, 2, 3]);
+  });
+
+  it('publishes snapshot readiness once, after the native cache is actually warm', async () => {
+    let resolveSnapshot!: (value: unknown) => void;
+    const invoke = vi.fn<TauriInvoke>(
+      () =>
+        new Promise((resolve) => {
+          resolveSnapshot = resolve;
+        }),
+    );
+    const seen: number[] = [];
+    const unsubscribe = subscribeTextLayoutSnapshots((generation) => {
+      seen.push(generation);
+    });
+    const host = make(invoke);
+
+    expect(host.layoutSnapshot(2)).toBeNull();
+    expect(seen).toEqual([]);
+
+    resolveSnapshot(new Uint8Array([1, 2, 3]));
+    await flush();
+    expect(seen).toHaveLength(1);
+
+    expect(Array.from(host.layoutSnapshot(2)!)).toEqual([1, 2, 3]);
+    expect(seen).toHaveLength(1);
+    unsubscribe();
+  });
+
+  it('retries a null snapshot miss and publishes when a later read becomes available', async () => {
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(new Uint8Array([4, 5, 6]));
+    const seen: number[] = [];
+    const unsubscribe = subscribeTextLayoutSnapshots((generation) => {
+      seen.push(generation);
+    });
+    const host = make(invoke);
+
+    expect(host.layoutSnapshot(2)).toBeNull();
+    await flush();
+    expect(seen).toEqual([]);
+
+    expect(host.layoutSnapshot(2)).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    await flush();
+
+    expect(Array.from(host.layoutSnapshot(2)!)).toEqual([4, 5, 6]);
+    expect(seen).toHaveLength(1);
+    unsubscribe();
+  });
+
+  it('treats an empty native snapshot as a cache miss and retries without publishing', async () => {
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockResolvedValueOnce(new Uint8Array())
+      .mockResolvedValueOnce(new Uint8Array([7, 8, 9]));
+    const seen: number[] = [];
+    const unsubscribe = subscribeTextLayoutSnapshots((generation) => {
+      seen.push(generation);
+    });
+    const host = make(invoke);
+
+    expect(host.layoutSnapshot(2)).toBeNull();
+    await flush();
+    expect(seen).toEqual([]);
+
+    expect(host.layoutSnapshot(2)).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    await flush();
+
+    expect(Array.from(host.layoutSnapshot(2)!)).toEqual([7, 8, 9]);
+    expect(seen).toHaveLength(1);
+    unsubscribe();
+  });
+
+  it('does not publish readiness for a snapshot invalidated before its reply', async () => {
+    let resolveSnapshot!: (value: unknown) => void;
+    const invoke = vi.fn<TauriInvoke>((command) => {
+      if (command === 'text_layout_snapshot') {
+        return new Promise((resolve) => {
+          resolveSnapshot = resolve;
+        });
+      }
+      return Promise.resolve(0);
+    });
+    const seen: number[] = [];
+    const unsubscribe = subscribeTextLayoutSnapshots((generation) => {
+      seen.push(generation);
+    });
+    const host = make(invoke);
+
+    expect(host.layoutSnapshot(2)).toBeNull();
+    host.applyDeltas(new Uint8Array([1]).buffer);
+    resolveSnapshot(new Uint8Array([1, 2, 3]));
+    await flush();
+
+    expect(seen).toEqual([]);
+    expect(host.layoutSnapshot(2)).toBeNull();
+    unsubscribe();
   });
 
   it('applyDeltas invalidates the TEXT read caches but RETAINS frame metrics', async () => {

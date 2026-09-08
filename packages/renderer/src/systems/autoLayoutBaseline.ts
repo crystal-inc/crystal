@@ -1,7 +1,10 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { verticalAlignBlockOffset } from '../shapes/text/verticalAlign';
 import { getActiveTextLayoutMetricsProvider } from '../text-metrics/activeTextLayoutMetricsProvider';
-import { TextLayoutMetricsError } from '../text-metrics/types';
+import {
+  TextLayoutMetricsError,
+  type TextMeasurementAdmission,
+} from '../text-metrics/types';
 import type { FlatTextEmptyParagraphStyle } from '../render-core/readback/flattenTextDoc';
 import { measureTextIntrinsic } from './sceneGeometry/textIntrinsicSize';
 import type { GeometryProjectionEnvironment } from '../geometry-projection/environment';
@@ -41,27 +44,30 @@ export function resolveAutoLayoutBaselineOffset(
   node: BaseNode,
   environment?: GeometryProjectionEnvironment,
   emptyParagraphStyle?: FlatTextEmptyParagraphStyle,
+  admission?: TextMeasurementAdmission,
 ): number | null | undefined {
   if (!hasComponent(node, 'text')) return undefined;
-
-  // An explicit projection environment names its own baseline oracle — it is
-  // part of the environment's declared, hashed profile — so it stays in
-  // control of the answer here.
-  if (environment) return environment.resolveAutoLayoutBaseline(node);
-
-  const provider = getActiveTextLayoutMetricsProvider();
-  if (!provider) return null;
 
   const text = node.components.text;
   const transform = node.components.transform;
   let metrics;
   try {
+    // An explicit projection environment owns the oracle, but not a separate
+    // synchronous budget: candidate sizing and baseline resolution share the
+    // pass ledger supplied by Scene Geometry.
+    if (environment) {
+      return environment.resolveAutoLayoutBaseline(node, admission!);
+    }
+
+    const provider = getActiveTextLayoutMetricsProvider();
+    if (!provider) return null;
     ({ metrics } = measureTextIntrinsic(
       provider,
       node.id,
       text,
       transform,
       emptyParagraphStyle,
+      admission,
     ));
   } catch (error) {
     // The same one failure the sizing stage absorbs, absorbed the same way:

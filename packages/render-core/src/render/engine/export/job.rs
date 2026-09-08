@@ -5,12 +5,14 @@
 //! reports `Full` (bytes ready) or `Partial` (call again), and every piece of
 //! state the next step needs lives HERE rather than on a call stack.
 //!
-//! THREE phases, not five. The surface alloc costs 0.01 ms on every bench scene,
-//! so it earns neither a phase nor a resume point; the walk costs 0.1–6.0 ms and
-//! is folded into the phase whose data it produces. What is left is one large
-//! divisible cost (text layout, 198 of 245 ms on `text-5k`), one medium divisible
-//! cost (paint), and one atomic tail (encode — 2–4 ms as JPEG, 15–19 ms if a user
-//! asked for PNG).
+//! THREE phases, not five. Surface allocation costs 0.01 ms on every bench scene,
+//! so it earns neither a phase nor a resume point: fixed crops allocate at job
+//! start, while node exports allocate atomically at the end of `Prepare`, after
+//! their owned text layouts exist. The walk costs 0.1–6.0 ms and is folded into
+//! the phase whose data it produces. What is left is one large divisible cost
+//! (text layout, 198 of 245 ms on `text-5k`), one medium divisible cost (paint),
+//! and one atomic tail (encode — 2–4 ms as JPEG, 15–19 ms if a user asked for
+//! PNG).
 //!
 //! ASSET SNAPSHOTTING IS BUDGETED INSIDE `Prepare`: one selected registration is
 //! admitted, copied and decoded before the cursor advances, then the deadline is
@@ -129,6 +131,24 @@ pub(crate) enum ExportJobFailure {
     ResourceLimit,
     ResourceBytes,
     SceneCycle,
+}
+
+/// Geometry that an encoded export owns until its surface is allocated.
+///
+/// Region and Slice requests have an explicit crop, so their framing is fixed
+/// at acceptance. An ordinary node request cannot settle its bounds until
+/// `Prepare` has built the exact text layouts the job will paint.
+pub(crate) enum ExportFramingPlan {
+    Fixed {
+        base: Matrix,
+        device: (i32, i32),
+        paint_clip: Option<(f32, f32)>,
+    },
+    Node {
+        id: u32,
+        scale: f32,
+        contents_only: bool,
+    },
 }
 
 pub(super) enum ResourceOccurrenceStep {
@@ -280,20 +300,24 @@ pub(crate) struct ExportJob {
     /// Export-local materializations selected through `pin`.
     pub assets: AssetStore,
     pub fonts: FontStore,
-    /// The offscreen target, allocated UP FRONT (0.01 ms) so a GPU alloc failure
-    /// is a rejected request — "no job" — rather than a phase that can fail.
+    /// The export-owned framing input. Fixed crops finalize when the job starts;
+    /// node framing finalizes after `Prepare` has populated `subtree_text` and
+    /// `override_text`, so viewport cache history cannot choose the surface.
+    pub framing: ExportFramingPlan,
+    /// The offscreen target. Fixed crops allocate when the job starts; ordinary
+    /// node requests allocate at the end of `Prepare` from export-owned layouts.
     ///
-    /// `None` from `Encode` onwards. COST is why: this is a real GPU render target
-    /// held across however many frames the job takes — up to ~67 MB at the 4096²
-    /// `MAX_EXPORT_PX` cap (RGBA8888) — allocated `Budgeted::Yes`, so it counts in
-    /// the `resource_bytes` that `run_priority_eviction_if_over_target` sizes its
-    /// eviction against WITHOUT ever being a candidate for it. Every byte of it is
-    /// therefore charged to the tile pool, which sheds and re-bakes tiles around
-    /// it — the very jank a budgeted export exists to remove. So it is dropped the
-    /// moment the encoded bytes exist rather than when the caller gets round to
-    /// taking them; a `Done` job nobody collects then pins nothing but its bytes.
+    /// `None` before deferred node framing and from `Encode` onwards. COST is why:
+    /// this is a real GPU render target held across however many frames remain —
+    /// up to ~67 MB at the 4096² `MAX_EXPORT_PX` cap (RGBA8888) — allocated
+    /// `Budgeted::Yes`, so it counts in the `resource_bytes` that
+    /// `run_priority_eviction_if_over_target` sizes its eviction against WITHOUT
+    /// ever being a candidate for it. Every byte is therefore charged to the tile
+    /// pool, which sheds and re-bakes tiles around it. It is dropped the moment
+    /// encoded bytes exist rather than when the caller takes them; a `Done` job
+    /// nobody collects then pins nothing but its bytes.
     pub surface: Option<Surface>,
-    /// World → surface CTM.
+    /// World → surface CTM. Identity only while node framing is still pending.
     pub base: Matrix,
     /// The export device factor, driving the pass's per-shape sub-pixel and
     /// gradient-perceptibility decisions.

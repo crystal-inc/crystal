@@ -7,6 +7,7 @@ import {
 import type { CandidateResourceDigestV1 } from '@repo/engine/serialization';
 import { fontTupleKey, scanDocFontUsages } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
+import type { PreviewFontResource } from './types';
 import {
   ensureDocumentFontsResident,
   getSharedFontLoader,
@@ -31,6 +32,8 @@ export interface PreviewFontSource {
     weight: number,
     italic: boolean,
   ): readonly PreviewFontFace[];
+  /** The physical faces of the single source-marked text fallback family. */
+  findFallbacks?(): readonly PreviewFontResource[];
 }
 
 export interface PreviewFontFace {
@@ -138,6 +141,18 @@ export const editorPreviewFontSource: EditorPreviewFontSource = {
       .sort((left, right) =>
         (left.subsetTag ?? '').localeCompare(right.subsetTag ?? ''),
       );
+  },
+  findFallbacks() {
+    return getAllRegistered()
+      .filter((font) => font.isFallback)
+      .map((font) => ({
+        family: font.family,
+        weight: font.weight,
+        italic: font.italic,
+        bytes: new Uint8Array(font.buffer.slice(0)),
+        ...(font.subsetTag === undefined ? {} : { subsetTag: font.subsetTag }),
+        isFallback: true,
+      }));
   },
   findByDigest(digest) {
     const font = getAllRegistered().find(

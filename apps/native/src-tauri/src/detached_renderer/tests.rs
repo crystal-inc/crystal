@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const WIRE_FIXTURE: &str = include_str!("../../../fixtures/detached-renderer-wire-v1.json");
+const WIRE_FIXTURE: &str = include_str!("../../../fixtures/detached-renderer-wire-v2.json");
 
 fn wire_fixture() -> serde_json::Value {
     serde_json::from_str(WIRE_FIXTURE).expect("valid shared wire fixture")
@@ -96,6 +96,7 @@ struct FakeHost {
     cancellation: FakeCancellation,
     calls: Arc<AtomicUsize>,
     registrations: Arc<AtomicUsize>,
+    font_registrations: Arc<Mutex<Vec<(u32, u32, Vec<u8>, u32, u8, u8)>>>,
     registration_gate: Option<Arc<Gate>>,
     fail_registration: Arc<AtomicBool>,
     panic_registration_before: Arc<AtomicBool>,
@@ -118,11 +119,12 @@ impl DetachedHost for FakeHost {
 
     fn register_font(
         &self,
-        _id: u32,
-        _bytes: Vec<u8>,
-        _weight: u32,
-        _style: u8,
-        _flags: u8,
+        family_id: u32,
+        face_id: u32,
+        bytes: Vec<u8>,
+        weight: u32,
+        style: u8,
+        flags: u8,
     ) -> Result<(), String> {
         assert!(
             !self.panic_registration_before.swap(false, Ordering::SeqCst),
@@ -130,6 +132,7 @@ impl DetachedHost for FakeHost {
         );
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.registrations.fetch_add(1, Ordering::SeqCst);
+        lock(&self.font_registrations).push((family_id, face_id, bytes, weight, style, flags));
         assert!(
             !self.panic_registration_after.swap(false, Ordering::SeqCst),
             "injected registration panic after mutation"
@@ -249,6 +252,7 @@ struct FakeFacts {
     next_host: AtomicUsize,
     calls: Arc<AtomicUsize>,
     registrations: Arc<AtomicUsize>,
+    font_registrations: Arc<Mutex<Vec<(u32, u32, Vec<u8>, u32, u8, u8)>>>,
     shutdowns: Arc<AtomicUsize>,
     barriers: Arc<AtomicUsize>,
     events: Arc<Mutex<Vec<String>>>,
@@ -282,6 +286,7 @@ impl FakeFacts {
             },
             calls: Arc::clone(&self.calls),
             registrations: Arc::clone(&self.registrations),
+            font_registrations: Arc::clone(&self.font_registrations),
             registration_gate: lock(&self.registration_gate).clone(),
             fail_registration: Arc::clone(&self.fail_registration),
             panic_registration_before: Arc::clone(&self.panic_registration_before),
@@ -1111,13 +1116,30 @@ fn ready_for_apply(registry: &DetachedRenderSessionRegistry<FakeHost>, id: u64) 
 }
 
 #[test]
+fn font_registration_preserves_distinct_family_and_face_ids_bytes_and_flags() {
+    let facts = Arc::new(FakeFacts::default());
+    let registry = registry(Arc::clone(&facts));
+    let session_id = registry.create_session().unwrap();
+    let (prepared, bytes) = registry
+        .prepare_font_registration(session_id, 71, 72, &[4, 5, 6], 450, 1, 2)
+        .unwrap();
+
+    registry.finish_font_registration(prepared, bytes).unwrap();
+
+    assert_eq!(
+        lock(&facts.font_registrations).as_slice(),
+        &[(71, 72, vec![4, 5, 6], 450, 1, 2)]
+    );
+}
+
+#[test]
 fn prepared_guards_rollback_direct_drop_and_clone_unwind_before_host_work() {
     let facts = Arc::new(FakeFacts::default());
     let registry = registry(Arc::clone(&facts));
 
     let resource_id = registry.create_session().unwrap();
     let (prepared, bytes) = registry
-        .prepare_font_registration(resource_id, 71, &[1, 2, 3], 450, 1, 2)
+        .prepare_font_registration(resource_id, 71, 72, &[1, 2, 3], 450, 1, 2)
         .unwrap();
     drop(bytes);
     drop(prepared);
@@ -1178,7 +1200,7 @@ fn prepared_guards_terminalize_host_panics_before_and_after_simulated_mutation()
         let registry = registry(Arc::clone(&facts));
         let id = registry.create_session().unwrap();
         let (prepared, bytes) = registry
-            .prepare_font_registration(id, 91, &[1, 2], 500, 1, 3)
+            .prepare_font_registration(id, 91, 92, &[1, 2], 500, 1, 3)
             .unwrap();
         let panic = catch_unwind(AssertUnwindSafe(|| {
             registry.finish_font_registration(prepared, bytes)

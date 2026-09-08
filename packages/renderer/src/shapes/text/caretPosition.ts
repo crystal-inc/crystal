@@ -77,7 +77,9 @@ export function mapPMPosToLayout(opts: MapPMPosToLayoutOptions): CaretPosition {
     // reflects the caret's actual height. Synthesize from the mark instead so
     // the caret rectangle matches what the next typed character will produce.
     const blockSize =
-      fontSizeFromMarks !== null ? fontSize * APPROXIMATE_LINE_HEIGHT_RATIO : line.blockSize;
+      fontSizeFromMarks !== null
+        ? fontSize * APPROXIMATE_LINE_HEIGHT_RATIO
+        : line.blockSize;
     return {
       line: lineIndex,
       inlineStart: lineStart,
@@ -89,15 +91,13 @@ export function mapPMPosToLayout(opts: MapPMPosToLayoutOptions): CaretPosition {
   }
 
   const { runIndex, runOffset, run } = locateInRuns(line.runs, pmPos);
-  const priorRunsInlineSize = line.runs
-    .slice(0, runIndex)
-    .reduce((sum, r) => sum + r.inlineSize, 0);
+  const runStart = inlineOffsetOfRun(line.runs, runIndex);
 
   const xWithinRun = inlineOffsetForRunOffset(run, runOffset);
 
   return {
     line: lineIndex,
-    inlineStart: lineStart + priorRunsInlineSize + xWithinRun,
+    inlineStart: lineStart + runStart + xWithinRun,
     blockStart: line.blockStart,
     blockSize: line.blockSize,
     fontSize: run.fontSize,
@@ -105,7 +105,9 @@ export function mapPMPosToLayout(opts: MapPMPosToLayoutOptions): CaretPosition {
   };
 }
 
-function emptyDocFallback(storedMarks: readonly CaretMarkLike[] | null): CaretPosition {
+function emptyDocFallback(
+  storedMarks: readonly CaretMarkLike[] | null,
+): CaretPosition {
   const fontSize = readFontSizeFromMarks(storedMarks) ?? DEFAULT_FONT_SIZE;
   const color = readColorFromMarks(storedMarks) ?? DEFAULT_COLOR;
   return {
@@ -118,7 +120,9 @@ function emptyDocFallback(storedMarks: readonly CaretMarkLike[] | null): CaretPo
   };
 }
 
-function readFontSizeFromMarks(marks: readonly CaretMarkLike[] | null): number | null {
+function readFontSizeFromMarks(
+  marks: readonly CaretMarkLike[] | null,
+): number | null {
   if (!marks) return null;
   for (const mark of marks) {
     if (mark.type.name === 'fontSize') {
@@ -129,7 +133,9 @@ function readFontSizeFromMarks(marks: readonly CaretMarkLike[] | null): number |
   return null;
 }
 
-function readColorFromMarks(marks: readonly CaretMarkLike[] | null): string | null {
+function readColorFromMarks(
+  marks: readonly CaretMarkLike[] | null,
+): string | null {
   if (!marks) return null;
   for (const mark of marks) {
     if (mark.type.name === 'color') {
@@ -184,7 +190,10 @@ function findLineForPos(pmPos: number, lines: LayoutLine[]): number {
  * runOffset=0 — so the caret sits at the line start, not the trailing edge
  * of the last run.
  */
-function locateInRuns(runs: LayoutRun[], pmPos: number): { runIndex: number; runOffset: number; run: LayoutRun } {
+function locateInRuns(
+  runs: LayoutRun[],
+  pmPos: number,
+): { runIndex: number; runOffset: number; run: LayoutRun } {
   if (pmPos < runs[0]!.pmStart) {
     return { runIndex: 0, runOffset: 0, run: runs[0]! };
   }
@@ -203,7 +212,11 @@ function locateInRuns(runs: LayoutRun[], pmPos: number): { runIndex: number; run
     }
   }
   const last = runs[runs.length - 1]!;
-  return { runIndex: runs.length - 1, runOffset: last.pmEnd - last.pmStart, run: last };
+  return {
+    runIndex: runs.length - 1,
+    runOffset: last.pmEnd - last.pmStart,
+    run: last,
+  };
 }
 
 /**
@@ -245,20 +258,26 @@ export function locatePMPosAtInline(opts: LocatePMPosAtInlineOptions): number {
     return line.runs[0]!.pmStart;
   }
 
-  // Walk runs, accumulating inline-axis cursor.
-  let cursor = 0;
-  for (const run of line.runs) {
+  // Walk the canonical run origins when present; in-thread layouts retain the
+  // contiguous-flow fallback.
+  for (let runIndex = 0; runIndex < line.runs.length; runIndex++) {
+    const run = line.runs[runIndex]!;
+    const cursor = inlineOffsetOfRun(line.runs, runIndex);
     const runEnd = cursor + run.inlineSize;
     if (localTarget <= runEnd) {
       const withinRun = Math.max(0, localTarget - cursor);
-      const graphemeIndex = closestGraphemeTrailingEdge(run.glyphAdvances, withinRun);
+      const graphemeIndex = closestGraphemeTrailingEdge(
+        run.glyphAdvances,
+        withinRun,
+      );
       if (graphemeIndex < 0) {
         // Before first grapheme — clamp to run start.
         return run.pmStart;
       }
       // Snap to leading vs trailing edge of the chosen grapheme.
       const trailing = run.glyphAdvances[graphemeIndex]!;
-      const leading = graphemeIndex === 0 ? 0 : run.glyphAdvances[graphemeIndex - 1]!;
+      const leading =
+        graphemeIndex === 0 ? 0 : run.glyphAdvances[graphemeIndex - 1]!;
       const closerToLeading = withinRun - leading < trailing - withinRun;
       if (closerToLeading) {
         // Leading edge of grapheme[graphemeIndex] = position before this grapheme.
@@ -271,9 +290,20 @@ export function locatePMPosAtInline(opts: LocatePMPosAtInlineOptions): number {
       }
       return run.pmEnd;
     }
-    cursor = runEnd;
   }
   return line.pmEnd;
+}
+
+/** Resolved inline origin of a run in its visual line. */
+export function inlineOffsetOfRun(
+  runs: readonly LayoutRun[],
+  index: number,
+): number {
+  const explicit = runs[index]?.inlineOffset;
+  if (explicit !== undefined) return explicit;
+  let cursor = 0;
+  for (let i = 0; i < index; i++) cursor += runs[i]!.inlineSize;
+  return cursor;
 }
 
 /**
@@ -284,7 +314,10 @@ export function locatePMPosAtInline(opts: LocatePMPosAtInlineOptions): number {
  * Linear scan for now — runs are typically small. Binary search is a future
  * optimisation when profiling shows it.
  */
-function closestGraphemeTrailingEdge(advances: readonly number[], target: number): number {
+function closestGraphemeTrailingEdge(
+  advances: readonly number[],
+  target: number,
+): number {
   if (advances.length === 0) return -1;
   if (target <= 0) return 0;
   if (target >= advances[advances.length - 1]!) return advances.length - 1;
@@ -309,7 +342,10 @@ const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
  * Operates over a single line's reconstructed source text (concatenating
  * each run's `sourceText`). Word boundaries don't cross line breaks.
  */
-export function expandSelectionToWord(opts: ExpandSelectionOptions): { from: number; to: number } {
+export function expandSelectionToWord(opts: ExpandSelectionOptions): {
+  from: number;
+  to: number;
+} {
   const { pmPos, layout } = opts;
   const lineIndex = findLineForPos(pmPos, layout.lines);
   const line = layout.lines[lineIndex]!;
@@ -329,7 +365,10 @@ export function expandSelectionToWord(opts: ExpandSelectionOptions): { from: num
 
   if (lineText.length === 0) return { from: line.pmStart, to: line.pmEnd };
 
-  const relIndex = Math.max(0, Math.min(charToPos.length - 1, pmPos - line.pmStart));
+  const relIndex = Math.max(
+    0,
+    Math.min(charToPos.length - 1, pmPos - line.pmStart),
+  );
   const initialChar = lineText[relIndex] ?? '';
   const isWordChar = WORD_CHAR_RE.test(initialChar);
 
@@ -337,10 +376,12 @@ export function expandSelectionToWord(opts: ExpandSelectionOptions): { from: num
   let end = relIndex;
   if (isWordChar) {
     while (start > 0 && WORD_CHAR_RE.test(lineText[start - 1] ?? '')) start--;
-    while (end < lineText.length && WORD_CHAR_RE.test(lineText[end] ?? '')) end++;
+    while (end < lineText.length && WORD_CHAR_RE.test(lineText[end] ?? ''))
+      end++;
   } else {
     while (start > 0 && !WORD_CHAR_RE.test(lineText[start - 1] ?? '')) start--;
-    while (end < lineText.length && !WORD_CHAR_RE.test(lineText[end] ?? '')) end++;
+    while (end < lineText.length && !WORD_CHAR_RE.test(lineText[end] ?? ''))
+      end++;
   }
 
   // Snap [start, end) to grapheme boundaries so a double-click on an astral
@@ -349,11 +390,17 @@ export function expandSelectionToWord(opts: ExpandSelectionOptions): { from: num
   // a surrogate half and cut mid-grapheme.
   const graphemeStarts = graphemeBoundaries(lineText);
   for (let i = graphemeStarts.length - 1; i >= 0; i--) {
-    if (graphemeStarts[i]! <= start) { start = graphemeStarts[i]!; break; }
+    if (graphemeStarts[i]! <= start) {
+      start = graphemeStarts[i]!;
+      break;
+    }
   }
   let snappedEnd = lineText.length;
   for (const b of graphemeStarts) {
-    if (b >= end) { snappedEnd = b; break; }
+    if (b >= end) {
+      snappedEnd = b;
+      break;
+    }
   }
   end = snappedEnd;
 
@@ -367,7 +414,10 @@ export function expandSelectionToWord(opts: ExpandSelectionOptions): { from: num
  * Expands a position to the bounds of the paragraph containing it.
  * Paragraph = all lines sharing the same `paragraphIndex`.
  */
-export function expandSelectionToParagraph(opts: ExpandSelectionOptions): { from: number; to: number } {
+export function expandSelectionToParagraph(opts: ExpandSelectionOptions): {
+  from: number;
+  to: number;
+} {
   const { pmPos, layout } = opts;
   const lineIndex = findLineForPos(pmPos, layout.lines);
   const target = layout.lines[lineIndex]!;

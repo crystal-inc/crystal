@@ -17,10 +17,7 @@ import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import { getActiveTextLayoutMetricsProvider } from '../../text-metrics/activeTextLayoutMetricsProvider';
 import { TextLayoutMetricsError } from '../../text-metrics/types';
 import type { FlatTextEmptyParagraphStyle } from '../../render-core/readback/flattenTextDoc';
-import {
-  measureTextIntrinsic,
-  textBoxFromMetrics,
-} from './textIntrinsicSize';
+import { measureTextIntrinsic, textBoxFromMetrics } from './textIntrinsicSize';
 import { resolveAutoLayoutBaselineOffset } from '../autoLayoutBaseline';
 import {
   geometryDepth,
@@ -36,6 +33,7 @@ import type {
   SceneGeometryPlan,
 } from './types';
 import type { GeometryProjectionEnvironment } from '../../geometry-projection/environment';
+import type { TextMeasurementAdmission } from '../../text-metrics/types';
 
 function setDesiredTransform(
   plan: Map<string, NodeComponentOverride>,
@@ -92,7 +90,8 @@ function caretParagraphStyle(
 const textIntrinsicStage: GeometryStage = {
   name: 'text-intrinsic',
   project(context) {
-    const { read, affectedIds, activeTextCreationProperties, environment } = context;
+    const { read, affectedIds, activeTextCreationProperties, environment } =
+      context;
     const plan = new Map<string, NodeComponentOverride>();
     const provider =
       environment?.textLayoutMetrics ?? getActiveTextLayoutMetricsProvider();
@@ -123,6 +122,7 @@ const textIntrinsicStage: GeometryStage = {
           node.components.text,
           transform,
           activeProperties ? caretParagraphStyle(activeProperties) : undefined,
+          context.textMeasurementAdmission,
         ));
       } catch (error) {
         // "The provider could not answer" is the ONE failure this stage
@@ -131,7 +131,14 @@ const textIntrinsicStage: GeometryStage = {
         // measurement of the WRONG state above all — escapes, because a box
         // written from it would be wrong in a way nothing downstream could
         // attribute, and a thrown frame is cheaper to find than that.
-        if (error instanceof TextLayoutMetricsError) continue;
+        if (error instanceof TextLayoutMetricsError) {
+          // Once the aggregate pass ceiling is crossed, stop before flattening
+          // any remaining nodes. The admitted prefix may still commit, while
+          // every remaining box stays untouched and the projection result
+          // carries the typed limit diagnostic created by the shared ledger.
+          if (error.kind === 'measurement-limit-exceeded') break;
+          continue;
+        }
         throw error;
       }
       const { width, height } = textBoxFromMetrics(
@@ -152,14 +159,17 @@ export function projectAutoLayout(
   frameIds: readonly string[],
   environment?: GeometryProjectionEnvironment,
   activeTextCreationProperties?: GeometryStageContext['activeTextCreationProperties'],
+  textMeasurementAdmission?: TextMeasurementAdmission,
 ): SceneGeometryPlan {
   const plan = new Map<string, NodeComponentOverride>();
   const effective = patchedGeometryRead(read, plan);
   const frames = [...new Set(frameIds)].sort(
     (left, right) =>
       geometryDepth(read, right) - geometryDepth(read, left) ||
-      (environment?.compareCodeUnits ?? ((leftId, rightId) =>
-        leftId.localeCompare(rightId)))(left, right),
+      (
+        environment?.compareCodeUnits ??
+        ((leftId, rightId) => leftId.localeCompare(rightId))
+      )(left, right),
   );
 
   for (const frameId of frames) {
@@ -177,7 +187,7 @@ export function projectAutoLayout(
         transform: child.components.transform,
         layoutChild: child.components.layoutChild,
       };
-      if (wantsBaseline) {
+      if (wantsBaseline && !textMeasurementAdmission?.exhausted) {
         // The caret style goes with the node id it belongs to, so the baseline
         // oracle builds the SAME measurement request the sizing stage built
         // for this node — a cache hit on one revision, not a second layout.
@@ -189,6 +199,7 @@ export function projectAutoLayout(
           child,
           environment,
           activeProperties ? caretParagraphStyle(activeProperties) : undefined,
+          textMeasurementAdmission,
         );
         if (baseline !== null && baseline !== undefined)
           input.baselineOffset = baseline;
@@ -234,6 +245,7 @@ const autoLayoutStage: GeometryStage = {
       ),
       environment,
       activeTextCreationProperties,
+      context.textMeasurementAdmission,
     );
   },
 };
@@ -298,13 +310,8 @@ const groupResizeStage: GeometryStage = {
 const constraintsStage: GeometryStage = {
   name: 'constraints',
   project(context) {
-    const {
-      baseRead,
-      read,
-      affectedIds,
-      previousContainerSizes,
-      environment,
-    } = context;
+    const { baseRead, read, affectedIds, previousContainerSizes, environment } =
+      context;
     const plan = new Map<string, NodeComponentOverride>();
     for (const id of orderedGeometryIds(
       read,
@@ -424,11 +431,13 @@ export function createDefaultGeometryStages(
   environment: GeometryProjectionEnvironment,
 ): readonly GeometryStage[] {
   return Object.freeze(
-    DEFAULT_GEOMETRY_STAGES.map((stage) => Object.freeze({
-      name: stage.name,
-      project(context: GeometryStageContext): SceneGeometryPlan {
-        return stage.project({ ...context, environment });
-      },
-    })),
+    DEFAULT_GEOMETRY_STAGES.map((stage) =>
+      Object.freeze({
+        name: stage.name,
+        project(context: GeometryStageContext): SceneGeometryPlan {
+          return stage.project({ ...context, environment });
+        },
+      }),
+    ),
   );
 }

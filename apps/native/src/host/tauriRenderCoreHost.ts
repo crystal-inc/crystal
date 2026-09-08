@@ -152,6 +152,8 @@
  */
 import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
+import { encodeTextFallbackFontFlag } from '@repo/renderer/render-core/channels/registerFont';
+import { notifyTextLayoutSnapshotGeneration } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import {
   getInputLatencyProbeForHost,
   registerInputLatencyHostPixelReadbackCapability,
@@ -352,7 +354,11 @@ export function createTauriRenderCoreHost(
     return !dead;
   }
 
-  const readCache = new NativeReadCache(orderedInvoke, isHostAlive);
+  const readCache = new NativeReadCache(
+    orderedInvoke,
+    isHostAlive,
+    notifyTextLayoutSnapshotGeneration,
+  );
   const exportTransport = new NativeExportTransport({
     orderedInvoke,
     invoke,
@@ -558,6 +564,7 @@ export function createTauriRenderCoreHost(
       rendererCostMeasured: false,
       frameIntervalMeaning: 'commit-cadence',
     },
+    textLayoutSnapshotAvailability: 'async-cache',
 
     // ── delta channel ───────────────────────────────────────────────────────
     applyDeltas(buf: ArrayBuffer): number | Promise<number> {
@@ -631,7 +638,7 @@ export function createTauriRenderCoreHost(
      */
     registerFont(familyId, faceId, bytes, fontOpts): void {
       textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
-      const flags = (fontOpts.isFallback ? 0b01 : 0) | (fontOpts.isEmoji ? 0b10 : 0);
+      const flags = encodeTextFallbackFontFlag(fontOpts) | (fontOpts.isEmoji ? 0b10 : 0);
       fireVoid(
         'register_font',
         withHeader(
@@ -683,6 +690,7 @@ export function createTauriRenderCoreHost(
      * transport is not.
      */
     textLayoutMetrics: textMeasurement.textLayoutMetrics,
+    textLayoutSnapshot: textMeasurement.textLayoutSnapshot,
     /**
      * Resolves once this host can measure text. The mount awaits it before
      * starting the engine, so no frame is projected without the text authority.

@@ -1,4 +1,4 @@
-use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query, text_paint_extent, text_vertical_offset};
+use crate::render::text::{CachedText, TextStroke, TEXT_LAYOUT_METRICS_BYTES, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, measure_text_layout_payload, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, snapshot_text_layout_payload, text_extents as text_extents_query, text_paint_extent, text_vertical_offset};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::Paint as PaintData;
 use crate::scene::shapes_pool::ShapeSource;
@@ -511,7 +511,7 @@ impl RenderState {
     pub fn text_layout_snapshot(&self, id: u32) -> Vec<u8> {
         match (self.text_layout.get(&id), self.pool.get(id)) {
             (Some(cached), Some(shape)) => match shape.text.as_ref() {
-                Some(text) => serialize_layout_snapshot(cached, text),
+                Some(text) => serialize_layout_snapshot(cached, text, text_v_offset(self, id, cached)),
                 None => Vec::new(),
             },
             _ => Vec::new(),
@@ -558,7 +558,19 @@ impl RenderState {
         box_h: f32,
         revision: u32,
     ) -> Option<[u8; TEXT_LAYOUT_METRICS_BYTES]> {
-        measure_text_layout_payload(&self.fonts, document, box_w, box_h, revision)
+        measure_text_layout_payload(&self.fonts, document, box_w, box_h, revision).ok()
+    }
+
+    /// Canonical payload-in/positions-out twin of `text_layout_metrics` for a
+    /// materialized occurrence that has no physical retained node id.
+    pub fn text_layout_payload_snapshot(
+        &self,
+        document: &[u8],
+        box_w: f32,
+        box_h: f32,
+        revision: u32,
+    ) -> Option<Vec<u8>> {
+        snapshot_text_layout_payload(&self.fonts, document, box_w, box_h, revision).ok()
     }
 }
 

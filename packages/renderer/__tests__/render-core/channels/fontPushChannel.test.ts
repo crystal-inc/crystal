@@ -7,6 +7,7 @@ const registry = vi.hoisted(() => ({
     italic: boolean;
     buffer: ArrayBuffer;
     subsetTag?: string;
+    isFallback?: boolean;
   }) => void),
   entries: [] as Array<{
     family: string;
@@ -14,6 +15,7 @@ const registry = vi.hoisted(() => ({
     italic: boolean;
     buffer: ArrayBuffer;
     subsetTag?: string;
+    isFallback?: boolean;
   }>,
 }));
 
@@ -136,6 +138,51 @@ describe('fontPushChannel', () => {
       2,
       7,
       0x8000_0000,
+      new Uint8Array([2]),
+      { weight: 400, italic: false },
+    );
+  });
+
+  it('carries the source fallback marker through production registration', () => {
+    const registerFont = vi.fn();
+    const channel = createFontPushChannel({
+      getCore: () => ({ registerFont }),
+      getSerializer: () => ({
+        resolveFontId: () => 7,
+        resolveFontFaceId: () => 7,
+      }),
+      markDirty: vi.fn(),
+    } as unknown as FontPushChannelDeps);
+
+    registry.entries = [
+      {
+        family: 'Inter',
+        weight: 700,
+        italic: true,
+        buffer: new Uint8Array([1]).buffer,
+        isFallback: true,
+      },
+      {
+        family: 'Lobster',
+        weight: 400,
+        italic: false,
+        buffer: new Uint8Array([2]).buffer,
+      },
+    ];
+
+    channel.pushAll();
+
+    expect(registerFont).toHaveBeenNthCalledWith(
+      1,
+      7,
+      7,
+      new Uint8Array([1]),
+      { weight: 700, italic: true, isFallback: true },
+    );
+    expect(registerFont).toHaveBeenNthCalledWith(
+      2,
+      7,
+      7,
       new Uint8Array([2]),
       { weight: 400, italic: false },
     );

@@ -125,7 +125,9 @@ function makeContext(
  */
 function constantProvider(
   metrics: Omit<TextLayoutMetrics, 'revision'>,
-): TextLayoutMetricsProvider & { readonly requests: TextLayoutMetricsRequest[] } {
+): TextLayoutMetricsProvider & {
+  readonly requests: TextLayoutMetricsRequest[];
+} {
   const requests: TextLayoutMetricsRequest[] = [];
   return {
     requests,
@@ -153,7 +155,13 @@ function textGraph(
 ) {
   const graph = createStandaloneSceneGraph();
   const node = createNode('text', {
-    transform: { x: 0, y: 0, width: box.width, height: box.height, rotation: 0 },
+    transform: {
+      x: 0,
+      y: 0,
+      width: box.width,
+      height: box.height,
+      rotation: 0,
+    },
   });
   graph.addNode(node);
   graph.updateComponent(node.id, 'text', { autoResize: mode });
@@ -292,7 +300,10 @@ describe('text intrinsic sizing — resize-mode policy', () => {
     // `textBoxFromMetrics` ceils before this ever reaches the plan, so the
     // scene graph's own write boundary — which still runs, for every node
     // type — has nothing left to round: the stored box IS the ceiled one.
-    const { graph, nodeId } = textGraph('auto-both', { width: 300, height: 80 });
+    const { graph, nodeId } = textGraph('auto-both', {
+      width: 300,
+      height: 80,
+    });
     install(
       constantProvider({
         logicalSize: { width: 129.25, height: 121.5 },
@@ -343,7 +354,10 @@ describe('text intrinsic sizing — convergence', () => {
     // forever. Ceiling the measured value BEFORE it reaches the plan makes it
     // an integer the storage boundary's rounding cannot move — so the second
     // projection's recomputation compares equal to what is already stored.
-    const { graph, nodeId } = textGraph('auto-both', { width: 300, height: 80 });
+    const { graph, nodeId } = textGraph('auto-both', {
+      width: 300,
+      height: 80,
+    });
     install(
       constantProvider({
         logicalSize: { width: 129.25, height: 121.5 },
@@ -414,7 +428,10 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
     install({
       internFont: () => 0,
       measureText: () => {
-        throw new TextLayoutMetricsError('the renderer could not measure it');
+        throw new TextLayoutMetricsError(
+          '4097 document bytes exceeds the synchronous 4096-byte limit',
+          'measurement-limit-exceeded',
+        );
       },
     });
 
@@ -428,6 +445,88 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
       height: 80,
     });
     expect(commitEphemeralMock.mock.calls.length).toBe(0);
+  });
+
+  it('rejects a huge document before allocating or calling the measurement transport', () => {
+    const { graph, nodeId } = textGraph('auto-both', {
+      width: 300,
+      height: 80,
+    });
+    writeContent(graph, nodeId, paragraphJSON('x'.repeat(1_000_000)));
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+      inkBounds: null,
+    });
+    install(provider);
+
+    const { state, commitEphemeralMock } = makeContext(graph);
+    const system = new SceneGeometrySystem();
+    system.init({ state } as never);
+    system.update();
+
+    expect(provider.requests).toHaveLength(0);
+    expect(graph.getNode(nodeId)!.components.transform).toMatchObject({
+      width: 300,
+      height: 80,
+    });
+    expect(commitEphemeralMock).not.toHaveBeenCalled();
+    expect(system.getDiagnostics()).toEqual([
+      expect.objectContaining({
+        kind: 'text-measurement-limit',
+        maxBytes: 4096,
+        admittedBytes: 0,
+        firstRejectedNodeId: nodeId,
+      }),
+    ]);
+  });
+
+  it('bounds the aggregate encoded bytes for a pass and reports the untouched tail', () => {
+    const graph = createStandaloneSceneGraph();
+    const nodeIds: string[] = [];
+    for (let index = 0; index < 10; index += 1) {
+      const node = createNode('text', {
+        transform: {
+          x: 0,
+          y: index * 100,
+          width: 300,
+          height: 80,
+          rotation: 0,
+        },
+      });
+      graph.addNode(node);
+      graph.updateComponent(node.id, 'text', { autoResize: 'auto-both' });
+      writeContent(graph, node.id, paragraphJSON('a'.repeat(500)));
+      nodeIds.push(node.id);
+    }
+    const provider = constantProvider({
+      logicalSize: CANONICAL.logicalSize,
+      firstLine: CANONICAL.firstLine,
+      inkBounds: null,
+    });
+    install(provider);
+
+    const system = new SceneGeometrySystem();
+    system.init({ state: makeContext(graph).state } as never);
+    system.update();
+
+    // Each request is 580 bytes (80 bytes of records + 500 bytes of text), so
+    // exactly seven fit (4,060 bytes); the eighth exhausts the 4,096-byte pass
+    // and the loop stops before flattening or mutating nodes nine and ten.
+    expect(provider.requests).toHaveLength(7);
+    const widths = nodeIds.map(
+      (id) => graph.getNode(id)!.components.transform.width,
+    );
+    expect(widths.filter((width) => width === 130)).toHaveLength(7);
+    expect(widths.filter((width) => width === 300)).toHaveLength(3);
+    expect(system.getDiagnostics()).toEqual([
+      expect.objectContaining({
+        kind: 'text-measurement-limit',
+        maxBytes: 4096,
+        admittedBytes: 4060,
+        firstRejectedBytes: 580,
+      }),
+    ]);
   });
 
   it('writes no text geometry at all when no provider is installed', () => {

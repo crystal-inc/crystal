@@ -131,6 +131,12 @@ export class DeltaSerializerV2 {
    */
   private overlayWasActive = false;
 
+  /** Revision/fingerprint of the last text UPSERT encoded for render-core. */
+  private readonly textLayoutIdentity = new Map<
+    string,
+    { readonly revision: number; readonly fingerprint: string }
+  >();
+
   /** Unsubscribe handle for the LocalScene subscription (see `dispose`). */
   private readonly unsubscribeOverlay: () => void;
   private readonly unsubscribeComponents: () => void;
@@ -199,6 +205,22 @@ export class DeltaSerializerV2 {
    */
   internedId(nodeId: string): number | undefined {
     return this.registry.internedId(nodeId);
+  }
+
+  /**
+   * Revision the live effective text payload is expected to have in render-core.
+   * `null` means the current graph/preview payload has not been emitted yet.
+   * Recomputing the fingerprint here closes the edit→serialize→render race:
+   * nested Y.XmlFragment edits are rejected even before DirtyTracker drains them.
+   */
+  expectedTextLayoutRevision(nodeId: string): number | null {
+    const emitted = this.textLayoutIdentity.get(nodeId);
+    const current = this.localScene.getEffectiveNode(nodeId);
+    if (emitted === undefined || current?.components.text === undefined)
+      return null;
+    return textLayoutFingerprint(current) === emitted.fingerprint
+      ? emitted.revision
+      : null;
   }
 
   /**
@@ -310,6 +332,8 @@ export class DeltaSerializerV2 {
     void this.graph.getRecentChangedNodeIds();
 
     const buffer = encodeRecords(records, HEADER_FLAGS.BULK, this.encodeCtx());
+    this.textLayoutIdentity.clear();
+    this.recordTextLayoutUpserts(records);
     devTrace('delta-serializer.bulk', () => ({
       serializerId: this.debugId,
       recordCount: records.length,
@@ -616,6 +640,14 @@ export class DeltaSerializerV2 {
       });
       this.overlayPrev = result.overlayPrev;
       this.overlayWasActive = result.overlayWasActive;
+      for (const id of result.affectedIds) {
+        if (
+          this.localScene.getEffectiveNode(id)?.components.text === undefined
+        ) {
+          this.textLayoutIdentity.delete(id);
+        }
+      }
+      this.recordTextLayoutUpserts(result.records);
       devTrace('delta-serializer.overlay-incremental', () => ({
         serializerId: this.debugId,
         committedChanged: [...committedChanged],
@@ -778,6 +810,7 @@ export class DeltaSerializerV2 {
         if (removeId === undefined) continue;
         affectedParents.add(this.registry.parentOf.get(nodeId) ?? null);
         records.push({ op: OPS.REMOVE, removeId });
+        this.textLayoutIdentity.delete(nodeId);
         this.registry.retireSubtree(nodeId);
         continue;
       }
@@ -839,7 +872,25 @@ export class DeltaSerializerV2 {
     this.overlayWasActive = false;
     if (this.overlayPrev.size > 0) this.overlayPrev.clear();
 
-    return encodeRecords(records, 0, this.encodeCtx());
+    const buffer = encodeRecords(records, 0, this.encodeCtx());
+    this.recordTextLayoutUpserts(records);
+    return buffer;
+  }
+
+  private recordTextLayoutUpserts(records: readonly RecordV2[]): void {
+    for (const record of records) {
+      if (record.op !== OPS.UPSERT) continue;
+      const { node } = record;
+      if (node.components.text === undefined) {
+        this.textLayoutIdentity.delete(node.id);
+        continue;
+      }
+      const previous = this.textLayoutIdentity.get(node.id);
+      this.textLayoutIdentity.set(node.id, {
+        revision: previous === undefined ? 1 : previous.revision + 1,
+        fingerprint: textLayoutFingerprint(node),
+      });
+    }
   }
 
   /**
@@ -929,6 +980,19 @@ export class DeltaSerializerV2 {
       );
     }
   }
+}
+
+function textLayoutFingerprint(node: BaseNode): string {
+  const text = node.components.text;
+  if (text === undefined) return '';
+  return JSON.stringify({
+    transform: node.components.transform,
+    text: {
+      ...text,
+      doc: text.doc.toJSON(),
+    },
+    strokes: node.components.strokes,
+  });
 }
 
 /**

@@ -34,6 +34,12 @@ vi.mock('../../../../src/shapes/text/harfbuzzjs/fontRegistry', () => ({
     const entry = registeredFamilies.get(family);
     return entry ? [entry] : [];
   },
+  getTextFallbackRegistered: (_weight: number, _italic: boolean) => {
+    const entry = registeredFamilies.get('Noto Sans Arabic');
+    return entry
+      ? { ...entry, family: 'Noto Sans Arabic', weight: 400, italic: false }
+      : null;
+  },
 }));
 
 function makeRun(overrides: Partial<UnwrappedRun> = {}): UnwrappedRun {
@@ -91,7 +97,7 @@ describe('splitRunsByCoverage', () => {
 
   it('no split when primary covers every cluster', () => {
     seedCoverage('Lobster', [0x48, 0x65, 0x6c, 0x6f]); // H, e, l, o
-    seedCoverage('Inter', [0x48, 0x65, 0x6c, 0x6f]);
+    seedCoverage('Noto Sans Arabic', [0x48, 0x65, 0x6c, 0x6f]);
     const run = makeRun({ text: 'Hello' });
     const out = splitRunsByCoverage([run]);
     expect(out).toHaveLength(1);
@@ -99,21 +105,26 @@ describe('splitRunsByCoverage', () => {
     expect(out[0]!.fontFamily).toBe('Lobster');
   });
 
-  it('splits into primary + Inter fallback at coverage boundary', () => {
+  it('splits into primary + the one registered fallback at a coverage boundary', () => {
     // Lobster covers H, e, l, o but not ż
     seedCoverage('Lobster', [0x48, 0x65, 0x6c, 0x6f, 0x79]);
-    seedCoverage('Inter', [0x17c]); // Inter covers ż
+    seedCoverage('Noto Sans Arabic', [0x17c]);
     const run = makeRun({ text: 'Heży', pmStart: 0, pmEnd: 4 });
     const out = splitRunsByCoverage([run]);
     expect(out).toHaveLength(3);
     expect(out[0]).toMatchObject({ text: 'He', fontFamily: 'Lobster', pmStart: 0, pmEnd: 2 });
-    expect(out[1]).toMatchObject({ text: 'ż', fontFamily: 'Inter', pmStart: 2, pmEnd: 3 });
+    expect(out[1]).toMatchObject({
+      text: 'ż',
+      fontFamily: 'Noto Sans Arabic',
+      pmStart: 2,
+      pmEnd: 3,
+    });
     expect(out[2]).toMatchObject({ text: 'y', fontFamily: 'Lobster', pmStart: 3, pmEnd: 4 });
   });
 
-  it('preserves weight + italic across fallback (Bold-italic stays Bold-italic in Inter)', () => {
+  it('uses the one registered regular-upright fallback for every primary style', () => {
     seedCoverage('Lobster', [0x48, 0x65]); // H, e
-    seedCoverage('Inter', [0x17c]);
+    seedCoverage('Noto Sans Arabic', [0x17c]);
     const run = makeRun({
       text: 'Hż',
       fontWeight: 700,
@@ -125,28 +136,27 @@ describe('splitRunsByCoverage', () => {
     expect(out).toHaveLength(2);
     expect(out[1]).toMatchObject({
       text: 'ż',
-      fontFamily: 'Inter',
-      fontWeight: 700,
-      fontStyle: 'italic',
+      fontFamily: 'Noto Sans Arabic',
+      fontWeight: 400,
+      fontStyle: 'normal',
     });
   });
 
-  it('falls back to Inter Regular when primary weight/italic not registered', () => {
+  it('falls back to the regular face when the primary weight/italic is not registered', () => {
     seedCoverage('Lobster', [0x48]);
-    // Inter Regular only — no Bold registered
-    seedCoverage('Inter', [0x17c]);
+    seedCoverage('Noto Sans Arabic', [0x17c]);
     const run = makeRun({ text: 'Hż', fontWeight: 700, fontStyle: 'italic' });
     const out = splitRunsByCoverage([run]);
-    // Inter Bold-italic isn't registered (our mock only registers 'Inter' once,
-    // and the mock's getRegistered ignores weight/italic — but resolver tries
-    // Inter at the primary weight+italic first, which our mock returns as
-    // registered → resolution returns Inter at 700/italic preserved).
-    expect(out[1]).toMatchObject({ fontFamily: 'Inter', fontWeight: 700, fontStyle: 'italic' });
+    expect(out[1]).toMatchObject({
+      fontFamily: 'Noto Sans Arabic',
+      fontWeight: 400,
+      fontStyle: 'normal',
+    });
   });
 
   it('keeps cluster on primary when no fallback resolves (defensive)', () => {
     seedCoverage('Lobster', [0x48]);
-    // Inter NOT registered → no fallback → primary keeps the char
+    // No registry-marked fallback → primary keeps the char.
     const run = makeRun({ text: 'Hż', pmStart: 0, pmEnd: 2 });
     const out = splitRunsByCoverage([run]);
     // Single emit, all on primary (no fallback resolved, no split)
@@ -158,19 +168,19 @@ describe('splitRunsByCoverage', () => {
     // Lobster has 'n' (0x6E) but not combining tilde (0x303). Decomposed ñ.
     // CSS Fonts L4 § 5.3: if font fails ANY codepoint in cluster, fall
     // back the whole cluster. Otherwise the combining mark would render
-    // in Inter's coordinate space over Lobster's base — visually broken.
+    // in another font's coordinate space over Lobster's base — visually broken.
     seedCoverage('Lobster', [0x6e]);
-    seedCoverage('Inter', [0x6e, 0x303]);
+    seedCoverage('Noto Sans Arabic', [0x6e, 0x303]);
     const run = makeRun({ text: 'n\u0303', pmStart: 0, pmEnd: 2 });
     const out = splitRunsByCoverage([run]);
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ text: 'n\u0303', fontFamily: 'Inter' });
+    expect(out[0]).toMatchObject({ text: 'n\u0303', fontFamily: 'Noto Sans Arabic' });
   });
 
   it('combining marks: cluster stays on primary when ALL codepoints are covered', () => {
     // Lobster has both base AND combining mark → no fallback needed.
     seedCoverage('Lobster', [0x6e, 0x303]);
-    seedCoverage('Inter', [0x6e, 0x303]);
+    seedCoverage('Noto Sans Arabic', [0x6e, 0x303]);
     const run = makeRun({ text: 'n\u0303' });
     const out = splitRunsByCoverage([run]);
     expect(out).toHaveLength(1);
@@ -180,7 +190,7 @@ describe('splitRunsByCoverage', () => {
   it('emoji ZWJ sequence stays as one cluster', () => {
     // 👨‍👩‍👧 = 1F468 + ZWJ + 1F469 + ZWJ + 1F467
     seedCoverage('Lobster', [0x48]); // primary covers H only
-    seedCoverage('Inter', [0x1f468]);
+    seedCoverage('Noto Sans Arabic', [0x1f468]);
     const emoji = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
     const run = makeRun({ text: `H${emoji}`, pmStart: 0, pmEnd: 1 + emoji.length });
     const out = splitRunsByCoverage([run]);
@@ -197,12 +207,17 @@ describe('splitRunsByCoverage', () => {
 
   it('surrogate pair codepoint handled correctly (single cluster, not two halves)', () => {
     seedCoverage('Lobster', [0x48]); // H only
-    seedCoverage('Inter', [0x1f600]); // 😀 in Inter (hypothetical for test)
+    seedCoverage('Noto Sans Arabic', [0x1f600]); // Hypothetical coverage for cluster testing.
     const run = makeRun({ text: 'H😀', pmStart: 0, pmEnd: 3 });
     const out = splitRunsByCoverage([run]);
     expect(out).toHaveLength(2);
     expect(out[0]).toMatchObject({ text: 'H', fontFamily: 'Lobster' });
-    expect(out[1]).toMatchObject({ text: '😀', fontFamily: 'Inter', pmStart: 1, pmEnd: 3 });
+    expect(out[1]).toMatchObject({
+      text: '😀',
+      fontFamily: 'Noto Sans Arabic',
+      pmStart: 1,
+      pmEnd: 3,
+    });
   });
 
   it('empty text run passes through', () => {
@@ -214,24 +229,29 @@ describe('splitRunsByCoverage', () => {
 
   it('multiple consecutive uncovered clusters collapse into single fallback segment', () => {
     seedCoverage('Lobster', [0x48, 0x69]); // H, i
-    seedCoverage('Inter', [0x17c, 0x142, 0x107]); // ż, ł, ć
+    seedCoverage('Noto Sans Arabic', [0x17c, 0x142, 0x107]); // ż, ł, ć
     const run = makeRun({ text: 'Hżłći', pmStart: 0, pmEnd: 5 });
     const out = splitRunsByCoverage([run]);
-    // Expect 3 segments: H (Lobster), żłć (Inter — collapsed), i (Lobster)
+    // Expect 3 segments: H (Lobster), żłć (fallback — collapsed), i (Lobster)
     expect(out).toHaveLength(3);
     expect(out[0]).toMatchObject({ text: 'H', fontFamily: 'Lobster' });
-    expect(out[1]).toMatchObject({ text: 'żłć', fontFamily: 'Inter' });
+    expect(out[1]).toMatchObject({ text: 'żłć', fontFamily: 'Noto Sans Arabic' });
     expect(out[2]).toMatchObject({ text: 'i', fontFamily: 'Lobster' });
   });
 
   it('passes through runs from multiple input entries independently', () => {
     seedCoverage('Lobster', [0x48, 0x65]);
-    seedCoverage('Inter', [0x17c]);
+    seedCoverage('Noto Sans Arabic', [0x17c]);
     const r1 = makeRun({ text: 'He', pmStart: 0, pmEnd: 2 });
     const r2 = makeRun({ text: 'ż', pmStart: 10, pmEnd: 11 }); // different PM range
     const out = splitRunsByCoverage([r1, r2]);
     expect(out).toHaveLength(2);
     expect(out[0]).toEqual(r1);
-    expect(out[1]).toMatchObject({ text: 'ż', fontFamily: 'Inter', pmStart: 10, pmEnd: 11 });
+    expect(out[1]).toMatchObject({
+      text: 'ż',
+      fontFamily: 'Noto Sans Arabic',
+      pmStart: 10,
+      pmEnd: 11,
+    });
   });
 });

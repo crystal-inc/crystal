@@ -5,8 +5,8 @@
  * Sits on top of the bundled-font bootstrap: bundled families (the Inter
  * fallback we register at app boot for instant first paint) keep that path,
  * and EVERY other family routes through here. Production hosts construct
- * one loader at boot with the catalog manifest; renderer-side consumers
- * (TextShape, future picker) call `ensureFontLoaded` / `preloadFamily`.
+ * one loader at boot with the catalog manifest; product-side consumers call
+ * `ensureFontLoaded` / `preloadFamily`.
  *
  * Concurrency contract:
  *   - `ensureFontLoaded` for the same (family, weight, italic) coalesces
@@ -41,7 +41,7 @@ export interface FontLoader {
    * marks the slot `'failed'` so subsequent ticks don't retry-storm).
    *
    * If `family` isn't in the manifest, resolves immediately as a no-op —
-   * callers (`TextShape`) should fall back to the bundled font in that case.
+   * callers should fall back to the bundled font in that case.
    */
   ensureFontLoaded(family: string, weight: number, italic: boolean): Promise<void>;
   /**

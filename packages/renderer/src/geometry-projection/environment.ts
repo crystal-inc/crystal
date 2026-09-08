@@ -1,7 +1,10 @@
-import type { BaseNode } from "@repo/engine/nodes";
-import type { UnwrappedRun } from "../shapes/text/wrap";
-import type { GeometryStage } from "../systems/sceneGeometry/types";
-import type { TextLayoutMetricsProvider } from "../text-metrics/types";
+import type { BaseNode } from '@repo/engine/nodes';
+import type { UnwrappedRun } from '../shapes/text/wrap';
+import type { GeometryStage } from '../systems/sceneGeometry/types';
+import type {
+  TextLayoutMetricsProvider,
+  TextMeasurementAdmission,
+} from '../text-metrics/types';
 
 /** Minimal text-measurement surface used by the pure layout pipeline. */
 export interface TextMeasureContext {
@@ -42,6 +45,7 @@ export interface GeometryProjectionEnvironment {
    */
   readonly resolveAutoLayoutBaseline: (
     node: BaseNode,
+    admission: TextMeasurementAdmission,
   ) => number | null | undefined;
   readonly compareCodeUnits: (left: string, right: string) => number;
   readonly createStages: (
@@ -49,8 +53,7 @@ export interface GeometryProjectionEnvironment {
   ) => readonly GeometryStage[];
   /**
    * The canonical deep text-layout metrics seam (sizing only — see
-   * `text-metrics/types.ts` and `createFontTableTextLayoutMetricsProvider` in
-   * `./fontTableMeasure.ts`). Required, not optional: every explicit
+   * `text-metrics/types.ts`). Required, not optional: every explicit
    * projection environment must name an authority for text intrinsic sizing,
    * the same way it must name one for grapheme segmentation or font-coverage
    * fallback. Production installs the canonical render-core-backed provider;
