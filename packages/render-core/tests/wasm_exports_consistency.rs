@@ -161,7 +161,7 @@ fn signature(params: &[&str], return_type: &str) -> ScalarSignature {
 /// Both sites need pinning. Structural assignability only ties the loader's SEVEN
 /// export members to `RenderCoreExportExports`; the loader declares 36
 /// `_`-prefixed members in total, and the other 29 (`_apply_deltas`,
-/// `_text_extents`, `_sample_pixels`, `_measure_label`, …) are called as
+/// `_sample_pixels`, `_measure_label`, …) are called as
 /// `module._x(...)` with nothing checking they exist — the identical
 /// invisible-break class, one folder over.
 const TS_EXPORT_INTERFACES: &[(&str, &str, &[&str])] = &[

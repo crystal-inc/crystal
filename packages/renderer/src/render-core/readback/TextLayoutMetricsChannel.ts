@@ -3,8 +3,7 @@
  * {@link TextLayoutMetricsProvider}, backed by render-core's own SkParagraph
  * layout, the one that also paints the glyphs.
  *
- * This is deliberately NOT a sibling of {@link ReadbackChannel}'s
- * `textExtents(nodeId)`. That reads the per-node layout cache render-core's
+ * The retired extents read-back used the per-node layout cache render-core's
  * pre-pass fills, so it answers `{0, 0}` for a payload that has just arrived and
  * answers with the PREVIOUSLY PAINTED layout after an edit — one frame late,
  * which is the defect this channel exists to remove. Here the payload travels
@@ -13,7 +12,7 @@
  *
  * ## Two seams, one decoder
  *
- * The wire is a fixed 48-byte little-endian record produced by render-core's
+ * The wire is a fixed 28-byte little-endian record produced by render-core's
  * `render::text::metrics::encode_text_layout_metrics`. Both hosts produce it
  * from the SAME Rust entrypoint (`measure_text_layout_payload`), so the browser
  * and the native shell cannot answer differently — and both are decoded by the
@@ -46,7 +45,7 @@
  * render-core measures such a payload as exactly the line box that same style
  * produces with text in it: `logicalSize` `0 × lineHeight`, a `firstLine` whose
  * block size and baseline match the text-bearing reference bit for bit, and
- * `inkBounds: null`. Pinned by render-core's
+ * no painted extent of its own. Pinned by render-core's
  * `an_empty_paragraph_measures_the_line_box_its_style_implies` and
  * `an_empty_paragraph_scales_with_its_font_size`.
  */
@@ -99,7 +98,7 @@ export interface RenderCoreTextMetricsExports {
 export const TEXT_LAYOUT_METRICS_VERSION = 1;
 
 /** Encoded size of one metrics record — render-core's `TEXT_LAYOUT_METRICS_BYTES`. */
-export const TEXT_LAYOUT_METRICS_BYTES = 48;
+export const TEXT_LAYOUT_METRICS_BYTES = 28;
 
 /** The highest `revision` the u32 wire field can carry without truncating. */
 const MAX_REVISION = 0xffffffff;
@@ -117,8 +116,8 @@ export { TextLayoutMetricsError } from '../../text-metrics/types';
  * Move one measurement across a host boundary: the encoded TEXT delta section
  * in, the encoded metrics record out, or `null` when the host could not measure
  * it. The browser transport is {@link createRenderCoreTextLayoutMetricsTransport};
- * a native shell supplies its own over the `RenderHost` channel, and both decode
- * through the same {@link decodeTextLayoutMetrics}.
+ * the native shell supplies the same contract through its measurement-only
+ * WASM instance, and both decode through {@link decodeTextLayoutMetrics}.
  */
 export type TextLayoutMetricsTransport = (
   document: Uint8Array,
@@ -138,7 +137,7 @@ export type TextLayoutSnapshotTransport = TextLayoutMetricsTransport;
  * contract the id space belongs to the provider, and for this provider the
  * provider is render-core, so nothing else may invent one.
  */
-export type FontIdResolver = (
+type FontIdResolver = (
   family: string,
   weight: number,
   italic: boolean,
@@ -166,22 +165,12 @@ function readFloat(view: DataView, offset: number, field: string): number {
  * 16  u32 has_first_line
  * 20  f32 first_line_block_size
  * 24  f32 first_line_baseline_from_top
- * 28  u32 has_ink_bounds
- * 32  f32 ink_x
- * 36  f32 ink_y
- * 40  f32 ink_width
- * 44  f32 ink_height
  * ```
  *
  * A version this decoder does not know is REJECTED rather than read
  * optimistically: the fields after the header would be interpreted under the
  * wrong contract, and a plausible-looking wrong box is the one failure mode
  * this whole change exists to remove.
- *
- * `inkBounds` may sit outside the logical size — negative `x`/`y`, or an extent
- * past `logicalSize` — and that is legal, not a decode error. Legal glyph
- * overhang (a swash, an accent at a small line height, a synthesized oblique)
- * is exactly what paint invalidation needs to see.
  */
 export function decodeTextLayoutMetrics(bytes: Uint8Array): TextLayoutMetrics {
   if (bytes.byteLength < TEXT_LAYOUT_METRICS_BYTES) {
@@ -210,21 +199,10 @@ export function decodeTextLayoutMetrics(bytes: Uint8Array): TextLayoutMetrics {
       }
     : null;
 
-  const hasInkBounds = view.getUint32(28, true) !== 0;
-  const inkBounds = hasInkBounds
-    ? {
-        x: readFloat(view, 32, 'inkBounds.x'),
-        y: readFloat(view, 36, 'inkBounds.y'),
-        width: readFloat(view, 40, 'inkBounds.width'),
-        height: readFloat(view, 44, 'inkBounds.height'),
-      }
-    : null;
-
   return {
     revision,
     logicalSize: { width, height },
     firstLine,
-    inkBounds,
   };
 }
 
@@ -242,20 +220,40 @@ export function decodeTextLayoutMetrics(bytes: Uint8Array): TextLayoutMetrics {
 export function createRenderCoreTextLayoutMetricsTransport(
   mod: RenderCoreTextMetricsExports,
 ): TextLayoutMetricsTransport {
+  return createHeapTextLayoutTransport(
+    mod,
+    (...args) => mod._text_layout_metrics(...args),
+    () => mod._text_layout_metrics_len(),
+  );
+}
+
+type TextLayoutHeapCall = (
+  ptr: number,
+  len: number,
+  boxWidth: number,
+  boxHeight: number,
+  revision: number,
+) => number;
+
+function createHeapTextLayoutTransport(
+  mod: Pick<RenderCoreTextMetricsExports, '_malloc' | '_free' | 'HEAPU8'>,
+  call: TextLayoutHeapCall,
+  resultLength: () => number,
+): TextLayoutMetricsTransport {
   return (document, boxWidth, boxHeight, revision) => {
     if (document.byteLength === 0) return null;
     const ptr = mod._malloc(document.byteLength);
     if (ptr === 0) return null;
     try {
       mod.HEAPU8.set(document, ptr);
-      const result = mod._text_layout_metrics(
+      const result = call(
         ptr,
         document.byteLength,
         boxWidth,
         boxHeight,
         revision,
       );
-      const length = mod._text_layout_metrics_len();
+      const length = resultLength();
       if (result === 0 || length === 0) return null;
       return mod.HEAPU8.slice(result, result + length);
     } finally {
@@ -272,26 +270,11 @@ export function createRenderCoreTextLayoutMetricsTransport(
 export function createRenderCoreTextLayoutSnapshotTransport(
   mod: RenderCoreTextMetricsExports,
 ): TextLayoutSnapshotTransport {
-  return (document, boxWidth, boxHeight, revision) => {
-    if (document.byteLength === 0) return null;
-    const ptr = mod._malloc(document.byteLength);
-    if (ptr === 0) return null;
-    try {
-      mod.HEAPU8.set(document, ptr);
-      const result = mod._text_layout_payload_snapshot(
-        ptr,
-        document.byteLength,
-        boxWidth,
-        boxHeight,
-        revision,
-      );
-      const length = mod._text_layout_payload_snapshot_len();
-      if (result === 0 || length === 0) return null;
-      return mod.HEAPU8.slice(result, result + length);
-    } finally {
-      mod._free(ptr);
-    }
-  };
+  return createHeapTextLayoutTransport(
+    mod,
+    (...args) => mod._text_layout_payload_snapshot(...args),
+    () => mod._text_layout_payload_snapshot_len(),
+  );
 }
 
 /**

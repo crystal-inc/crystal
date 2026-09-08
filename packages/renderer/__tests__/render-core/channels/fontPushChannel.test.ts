@@ -41,7 +41,10 @@ import {
   measureTextIntrinsic,
   textBoxFromMetrics,
 } from '../../../src/systems/sceneGeometry/textIntrinsicSize';
-import type { TextLayoutMetricsProvider } from '../../../src/text-metrics/types';
+import type {
+  TextLayoutMetricsProvider,
+  TextLayoutMetricsRequest,
+} from '../../../src/text-metrics/types';
 
 describe('fontPushChannel', () => {
   beforeEach(() => {
@@ -274,29 +277,30 @@ describe('fontPushChannel — invalidates the text-intrinsic-size cache on font 
     // provider, whose answer genuinely changes once render-core's font table
     // gains the face.
     let fontIsResident = false;
+    const measureText = vi.fn((request: TextLayoutMetricsRequest) => ({
+      revision: request.revision,
+      logicalSize: fontIsResident
+        ? { width: 400, height: 24 }
+        : { width: 200, height: 24 },
+      firstLine: { blockSize: 24, baselineFromTop: 19 },
+    }));
     const provider: TextLayoutMetricsProvider = {
       internFont: () => 0,
-      measureText: (request) => ({
-        revision: request.revision,
-        logicalSize: fontIsResident
-          ? { width: 400, height: 24 }
-          : { width: 200, height: 24 },
-        firstLine: { blockSize: 24, baselineFromTop: 19 },
-        inkBounds: null,
-      }),
+      measureText,
     };
     clearTextIntrinsicMetricsCache(provider);
 
     const before = measureTextIntrinsic(provider, node.id, node.components.text!, box);
-    expect(before.measured).toBe(true);
-    const boxBefore = textBoxFromMetrics('auto-both', before.metrics, box);
+    expect(measureText).toHaveBeenCalledTimes(1);
+    const boxBefore = textBoxFromMetrics('auto-both', before, box);
     expect(boxBefore.width).toBe(200);
 
     // Re-measuring immediately, with nothing having changed, must hit the
     // cache — this is what makes the LATER re-measurement meaningful rather
     // than a channel that simply never caches.
     const stillCached = measureTextIntrinsic(provider, node.id, node.components.text!, box);
-    expect(stillCached.measured).toBe(false);
+    expect(stillCached).toBe(before);
+    expect(measureText).toHaveBeenCalledTimes(1);
 
     const channel = createFontPushChannel({
       getCore: () => ({ registerFont: vi.fn() }),
@@ -321,8 +325,8 @@ describe('fontPushChannel — invalidates the text-intrinsic-size cache on font 
     dispose();
 
     const after = measureTextIntrinsic(provider, node.id, node.components.text!, box);
-    expect(after.measured).toBe(true);
-    const boxAfter = textBoxFromMetrics('auto-both', after.metrics, box);
+    expect(measureText).toHaveBeenCalledTimes(2);
+    const boxAfter = textBoxFromMetrics('auto-both', after, box);
     expect(boxAfter.width).toBe(400);
     expect(boxAfter.width).not.toBe(boxBefore.width);
   });

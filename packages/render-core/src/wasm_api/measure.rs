@@ -16,9 +16,8 @@
 //!
 //! What backs these instead is `TextMeasurementStore`: a font store and the
 //! shared `measure_text_layout_payload`, which is the same entrypoint the
-//! browser's `text_layout_metrics` and the native `RenderHost`'s
-//! `Msg::TextLayoutMetrics` both already call. Same Rust, same font bytes, same
-//! record — pinned by `tests/text_layout_metrics.rs`.
+//! painting instance uses. Same Rust, same font bytes, same record — pinned by
+//! `tests/text_layout_metrics.rs`.
 
 use std::cell::RefCell;
 

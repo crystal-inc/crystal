@@ -13,7 +13,6 @@ import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
 } from './activeTextLayoutSource';
-import { recordTextLayoutSourceBinding } from './textLayoutSeamBinding';
 import { decodeCanonicalLayoutSnapshot } from './ReadbackChannel';
 
 /**
@@ -26,9 +25,7 @@ import { decodeCanonicalLayoutSnapshot } from './ReadbackChannel';
  * This is the POSITIONS seam and nothing else. Auto-resize box fitting used to
  * read it and no longer does: how big a text node is comes from the SIZING seam
  * (`installTextLayoutMetricsProvider`), measured against the current payload in
- * the frame the change lands. See `activeTextLayoutSource.ts` for the split and
- * `textLayoutSeamBinding.ts` for the invariant that keeps the two seams one
- * authority.
+ * the frame the change lands. See `activeTextLayoutSource.ts` for the split.
  *
  * No-op only when there is no core yet (the source stays cleared and surface
  * consumers defer custom positions). `layoutSnapshot` is a REQUIRED host
@@ -42,7 +39,6 @@ export function installTextLayoutSource(
 ): void {
   if (!core) {
     setActiveTextLayoutSource(null);
-    recordTextLayoutSourceBinding(null);
     return;
   }
   // Host-owned read-back: the seam interns the string node id and asks the
@@ -106,5 +102,4 @@ export function installTextLayoutSource(
       : {}),
   };
   setActiveTextLayoutSource(source);
-  recordTextLayoutSourceBinding({ core, serializer });
 }

@@ -53,7 +53,6 @@ it("imports and projects with an explicit runtime without constructing the ambie
         revision: request.revision,
         logicalSize: { width: 20, height: 12 },
         firstLine: { blockSize: 12, baselineFromTop: 10 },
-        inkBounds: null,
       }),
     },
     environment: {

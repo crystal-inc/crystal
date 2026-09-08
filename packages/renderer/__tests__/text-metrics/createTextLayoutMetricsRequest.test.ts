@@ -9,7 +9,7 @@ import {
   createTextLayoutMetricsRequest,
   type CreateTextLayoutMetricsRequestInput,
 } from '../../src/text-metrics/createTextLayoutMetricsRequest';
-import { FixtureTextLayoutMetricsProvider } from '../../src/text-metrics/fixtureTextLayoutMetricsProvider';
+import { FixtureTextLayoutMetricsProvider } from './FixtureTextLayoutMetricsProvider';
 import {
   MAX_SYNC_TEXT_MEASUREMENT_DEPTH,
   MAX_SYNC_TEXT_MEASUREMENT_NODES,
@@ -401,16 +401,6 @@ describe('createTextLayoutMetricsRequest', () => {
     expect(internFont).not.toHaveBeenCalled();
   });
 
-  it.each(['fixed', 'auto-height', 'auto-width', 'auto-both'] as const)(
-    'carries the %s resize mode straight through',
-    (autoResize) => {
-      const request = createTextLayoutMetricsRequest(
-        baseInput({ text: { ...BASE_TEXT, autoResize } }),
-      );
-      expect(request.autoResize).toBe(autoResize);
-    },
-  );
-
   it('carries explicit width/height constraints and never a measured value', () => {
     const request = createTextLayoutMetricsRequest(
       baseInput({
@@ -420,7 +410,7 @@ describe('createTextLayoutMetricsRequest', () => {
       }),
     );
 
-    expect(request.autoResize).toBe('auto-both');
+    expect(request).not.toHaveProperty('autoResize');
     expect(request.boxWidth).toBe(320);
     expect(request.boxHeight).toBe(240);
     expect(request).not.toHaveProperty('measuredWidth');
@@ -504,7 +494,6 @@ describe('createTextLayoutMetricsRequest', () => {
     expect(request.document.byteLength).toBeGreaterThan(0);
     expect(Object.keys(request).sort()).toEqual(
       [
-        'autoResize',
         'boxHeight',
         'boxWidth',
         'document',
@@ -597,7 +586,6 @@ describe('FixtureTextLayoutMetricsProvider', () => {
     revision: 3,
     logicalSize: { width: 42, height: 18 },
     firstLine: { blockSize: 18, baselineFromTop: 14 },
-    inkBounds: null,
   };
 
   it("returns the exact registered metrics and records every request it saw — built with the provider's own internFont, per the seam's fontId contract", () => {

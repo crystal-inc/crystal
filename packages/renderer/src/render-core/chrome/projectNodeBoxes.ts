@@ -16,11 +16,7 @@
  * box lines up with the captured frame.)
  */
 import type { SceneGraphLike } from '@repo/engine/scene';
-import {
-  getNodeRotatedVisualBounds,
-  mapAffinePoint,
-  nodeWorldAffine,
-} from '@repo/engine/geometry';
+import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { ProjectedNodeBox } from '../instrumentation/parityAttribution';
 
@@ -69,28 +65,6 @@ function isReBaselineNode(graph: SceneGraphLike, id: string): boolean {
   return false;
 }
 
-export interface ProjectNodeBoxesOptions {
-  /**
-   * Where a TEXT node's marks actually LAND, in the node's own local space —
-   * `TextLayoutMetrics.inkBounds`, the same measurement render-core's tile
-   * index, tile cull and export framing cover.
-   *
-   * A text node paints outside its transform box in every direction: a swash
-   * past the right edge, a synthesized oblique's slant, a negative left side
-   * bearing, ink above the origin at a small line height, an authored underline
-   * below the block. Without this, a divergent window over any of that misses
-   * the text box, attributes to the surrounding frame, and a glyph-rasterizer
-   * diff (re-baseline class) escalates to a parity failure.
-   *
-   * `x`/`y` may be negative and the extent may exceed the logical size — that is
-   * the point. Return `null` when no measurement is available; the box is then
-   * used as-is rather than padded by a guess.
-   */
-  textInk?: (
-    nodeId: string,
-  ) => { x: number; y: number; width: number; height: number } | null;
-}
-
 /**
  * Project every node's rotated visual AABB into device-pixel screen space,
  * culling boxes fully outside the captured frame. Returns the boxes the
@@ -99,7 +73,6 @@ export interface ProjectNodeBoxesOptions {
 export function projectNodeBoxes(
   graph: SceneGraphLike,
   viewport: ProjectViewport,
-  opts?: ProjectNodeBoxesOptions,
 ): ProjectedNodeBox[] {
   const { x: vx, y: vy, scale, dpr, deviceWidth, deviceHeight } = viewport;
   const out: ProjectedNodeBox[] = [];
@@ -108,38 +81,11 @@ export function projectNodeBoxes(
     const wb = getNodeRotatedVisualBounds(graph, node.id);
     if (wb.width <= 0 && wb.height <= 0) continue;
 
-    // Text overflow: union the node's visual AABB with where its marks actually
-    // land. The ink rect is LOCAL, so it is carried out through the node's own
-    // world affine — which is what makes a rotated, skewed or mirrored text node
-    // exact rather than a special case skipped for being hard. (`kind` is the
-    // attribution vocabulary here, so this text check mirrors the classifier's
-    // own TEXT_KIND dispatch, not per-type render behavior.)
-    let left = wb.x;
-    let top = wb.y;
-    let right = wb.x + wb.width;
-    let bottom = wb.y + wb.height;
-    const ink = node.type === 'text' ? (opts?.textInk?.(node.id) ?? null) : null;
-    if (ink) {
-      const world = nodeWorldAffine(graph, node.id);
-      for (const corner of [
-        { x: ink.x, y: ink.y },
-        { x: ink.x + ink.width, y: ink.y },
-        { x: ink.x, y: ink.y + ink.height },
-        { x: ink.x + ink.width, y: ink.y + ink.height },
-      ]) {
-        const p = mapAffinePoint(world, corner);
-        left = Math.min(left, p.x);
-        top = Math.min(top, p.y);
-        right = Math.max(right, p.x);
-        bottom = Math.max(bottom, p.y);
-      }
-    }
-
     // world → CSS screen → device pixels.
-    const sx = left * scale * dpr + vx * dpr;
-    const sy = top * scale * dpr + vy * dpr;
-    const sw = (right - left) * scale * dpr;
-    const sh = (bottom - top) * scale * dpr;
+    const sx = wb.x * scale * dpr + vx * dpr;
+    const sy = wb.y * scale * dpr + vy * dpr;
+    const sw = wb.width * scale * dpr;
+    const sh = wb.height * scale * dpr;
 
     // Cull boxes fully off-frame — they can't overlap any divergent window.
     if (sx + sw < 0 || sy + sh < 0 || sx > deviceWidth || sy > deviceHeight) continue;

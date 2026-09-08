@@ -336,7 +336,6 @@ describe('revision-gated layout readback', () => {
     const mod = {
       _text_layout_snapshot: () => ptr,
       _text_layout_snapshot_len: () => encoded.length,
-      _text_extents: () => 0,
       _measure_label: () => 0,
       _sample_pixels: () => 0,
       _sample_pixels_len: () => 0,
@@ -543,7 +542,6 @@ describe('samplePixel over a mock render-core module', () => {
     const mod: RenderCoreReadbackExports = {
       _text_layout_snapshot: () => 0,
       _text_layout_snapshot_len: () => 0,
-      _text_extents: () => 0,
       _measure_label: () => 0,
       _sample_pixels: (x, y, w, h) => {
         calls.push({ x, y, w, h });
@@ -584,9 +582,8 @@ describe('createStubReadbackChannel', () => {
     expect(channel.samplePixel(0, 0)).toBeNull();
   });
 
-  it('rejects the async read-backs', async () => {
+  it('rejects async label measurement', async () => {
     const channel = createStubReadbackChannel();
-    await expect(channel.textExtents('n')).rejects.toThrow();
     await expect(channel.measureLabel('x', 12)).rejects.toThrow();
   });
 });

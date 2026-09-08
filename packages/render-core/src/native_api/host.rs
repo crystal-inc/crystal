@@ -631,10 +631,6 @@ impl RenderHost {
         self.request(|reply| Msg::TextLayoutSnapshot { id, reply })
     }
 
-    pub fn text_extents(&self, id: u32) -> Result<[f32; 2], HostDead> {
-        self.request(|reply| Msg::TextExtents { id, reply })
-    }
-
     pub fn sample_pixels(&self, x: i32, y: i32, w: i32, h: i32) -> Result<Vec<u8>, HostDead> {
         self.request(|reply| Msg::SamplePixels { x, y, w, h, reply })
     }
@@ -719,31 +715,6 @@ impl RenderHost {
         self.request(|reply| Msg::MeasureLabel {
             text,
             font_size,
-            reply,
-        })
-    }
-
-    /// CANONICAL TEXT-LAYOUT METRICS (CRY-165) for `document` — the TEXT delta
-    /// section bytes of the payload being measured. Returns the encoded metrics
-    /// record, or an EMPTY buffer when the payload could not be decoded; the
-    /// caller reports "no measurement" and never substitutes an estimate.
-    ///
-    /// The payload travels with the request, so this asks nothing of the
-    /// painted scene and is not classified as a read-back — the loop answers it
-    /// without first draining the previous frame.
-    pub fn text_layout_metrics(
-        &self,
-        document: &[u8],
-        box_w: f32,
-        box_h: f32,
-        revision: u32,
-    ) -> Result<Vec<u8>, HostDead> {
-        let document = document.to_vec();
-        self.request(|reply| Msg::TextLayoutMetrics {
-            document,
-            box_w,
-            box_h,
-            revision,
             reply,
         })
     }

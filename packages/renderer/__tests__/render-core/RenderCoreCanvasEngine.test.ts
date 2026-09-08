@@ -118,7 +118,6 @@ function recordingCore(
       return codes.length > 0 ? codes.shift()! : 0; // default Full
     },
     isContextLost: () => lost.value,
-    textExtents: () => null,
     layoutSnapshot: () => null,
     samplePixel: () => null,
     teardown: () => {},
@@ -1057,7 +1056,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0, // always Full
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1174,7 +1172,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0,
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1278,7 +1275,6 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0,
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -1507,7 +1503,6 @@ describe('RenderCoreCanvasEngine', () => {
         render: () => 0,
         isContextLost: () => false,
         readFrameMetrics: () => snapshotWith({ tilePaintUs: ++reads.n }),
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},
@@ -2111,7 +2106,6 @@ describe('RenderCoreCanvasEngine', () => {
           return 0;
         },
         isContextLost: () => false,
-        textExtents: () => null,
         layoutSnapshot: () => null,
         samplePixel: () => null,
         teardown: () => {},

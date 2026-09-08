@@ -23,7 +23,7 @@
  *     permanently-failing transport; it idles while `onHostDead` surfaces the
  *     terminal renderer failure. A frame abandoned by teardown settles the same
  *     way, so a buffered delta promise never dangles.
- *   - VALUE reads (`textExtents` / `layoutSnapshot` / `readFrameMetrics`) are
+ *   - VALUE reads (`layoutSnapshot` / `readFrameMetrics`) are
  *     SYNC-OR-CACHED: a miss returns null (or a zero snapshot for metrics) AND
  *     fires ONE background `invoke` (in-flight-deduped per key) that warms the
  *     cache for the NEXT frame. The TEXT caches are invalidated on every
@@ -122,7 +122,6 @@
  *   registerAsset       | register_asset      | body: [u32 id] LE ++ encoded bytes
  *   registerAssetRgba   | register_asset_rgba | body: [u32 id, u32 w, u32 h] LE ++ rgba
  *                       |                     |   w,h = pixels; rgba = w·h·4 unpremult bytes
- *   textExtents         | text_extents        | { id } → [w, h] — world-units extents
  *   layoutSnapshot      | text_layout_snapshot| { id } → ArrayBuffer
  *   readFrameMetrics    | read_frame_metrics  | (none) → fixed-layout metrics buffer
  *                       |                     |   ++ the appended native present block
@@ -671,9 +670,6 @@ export function createTauriRenderCoreHost(
     },
 
     // ── value read-backs (cache + background refresh) ────────────────────────
-    textExtents(nodeId): { width: number; height: number } | null {
-      return readCache.textExtents(nodeId);
-    },
     layoutSnapshot(nodeId): Uint8Array | null {
       return readCache.layoutSnapshot(nodeId);
     },

@@ -75,12 +75,12 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     // them: they exist BECAUSE the native host cannot answer a measurement
     // synchronously (Tauri v2 has no synchronous JS→Rust call), so the native
     // shell loads this wasm module a second time and asks it in-process. A `Msg`
-    // twin would be the very round trip they exist to avoid — and the painting
-    // side of the pair, `Msg::TextLayoutMetrics`, already exists for callers on
-    // the render thread's own side of the boundary.
+    // twin would be the very round trip they exist to avoid. The painting core
+    // exposes its synchronous browser-side spelling separately.
     "measure_register_font",
     "measure_text_layout_metrics",
     "measure_text_layout_metrics_len",
+    "text_layout_metrics",
     // Payload snapshots share the same surfaceless measurement-store boundary.
     // Web calls the live-core spelling; native's `textMeasurementCore` maps that
     // shared transport to the `measure_*` exports because a synchronous `Msg`

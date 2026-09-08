@@ -135,7 +135,6 @@ function stubTextLayoutMetrics(
         revision: request.revision,
         logicalSize: { width: 26, height: 10 },
         firstLine: { blockSize: 10, baselineFromTop: 8 },
-        inkBounds: null,
       };
     },
   };

@@ -118,14 +118,14 @@ const textIntrinsicStage: GeometryStage = {
           : undefined;
       let metrics;
       try {
-        ({ metrics } = measureTextIntrinsic(
+        metrics = measureTextIntrinsic(
           textLayoutMetrics,
           id,
           node.components.text,
           transform,
           activeProperties ? caretParagraphStyle(activeProperties) : undefined,
           context.textMeasurementAdmission,
-        ));
+        );
       } catch (error) {
         // "The provider could not answer" is the ONE failure this stage
         // absorbs, and it absorbs it exactly the way it absorbs having no

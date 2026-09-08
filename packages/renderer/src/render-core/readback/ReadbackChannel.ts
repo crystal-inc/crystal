@@ -10,7 +10,6 @@
  * `wasm_api::readback`):
  *   - `text_layout_snapshot(id)` + `text_layout_snapshot_len(id)` → a binary
  *     per-line + per-run snapshot decoded by {@link decodeLayoutSnapshot}.
- *   - `text_extents(id)` → 2×f32 `[content_width, total_height]`.
  *   - `measure_label(ptr, len, font_size)` → an f32 advance width.
  *
  * {@link createRenderCoreReadbackChannel} is the production implementation used
@@ -57,9 +56,6 @@ export interface ReadbackChannel {
     expectedRevision: number,
   ): LayoutResult | null;
 
-  /** Measured rendered extents of a text node, by node id. */
-  textExtents(nodeId: string): Promise<{ width: number; height: number }>;
-
   /** Measured rendered width of a label string at a given font size. */
   measureLabel(text: string, fontSizePx: number): Promise<number>;
 
@@ -79,7 +75,6 @@ export interface ReadbackChannel {
 export interface RenderCoreReadbackExports {
   _text_layout_snapshot(id: number): number;
   _text_layout_snapshot_len(id: number): number;
-  _text_extents(id: number): number;
   _measure_label(ptr: number, len: number, fontSize: number): number;
   /** Read a `w×h` device-pixel rect at top-left `(x,y)`; returns a heap pointer. */
   _sample_pixels(x: number, y: number, w: number, h: number): number;
@@ -446,21 +441,6 @@ export function createRenderCoreReadbackChannel(
       return snapshot?.revision === expectedRevision ? snapshot.layout : null;
     },
 
-    textExtents(nodeId: string): Promise<{ width: number; height: number }> {
-      const id = idResolver(nodeId);
-      if (id === undefined) return Promise.resolve({ width: 0, height: 0 });
-
-      const ptr = mod._text_extents(id);
-      // Copy the 8 bytes off the heap before reading: `HEAPU8.buffer` DETACHES
-      // if wasm memory grows, so a view onto it is only valid until the next
-      // wasm call. Reading from the copy is order-independent (matches the
-      // snapshot/sample readers above).
-      const view = new DataView(mod.HEAPU8.slice(ptr, ptr + 8).buffer);
-      const width = view.getFloat32(0, true);
-      const height = view.getFloat32(4, true);
-      return Promise.resolve({ width, height });
-    },
-
     measureLabel(text: string, fontSizePx: number): Promise<number> {
       const bytes = new TextEncoder().encode(text);
       if (bytes.length === 0) return Promise.resolve(0);
@@ -488,8 +468,7 @@ export function createRenderCoreReadbackChannel(
 /**
  * Stub {@link ReadbackChannel} for callers that don't have a render-core module
  * yet. `getLayoutSnapshot` returns `null` (a caret reader degrades gracefully);
- * the async methods reject so a real consumer can't silently get bogus zero
- * extents from the stub.
+ * the async label method rejects so a real consumer cannot silently continue.
  */
 const NOT_IMPLEMENTED = 'render-core readback: no module attached';
 
@@ -497,9 +476,6 @@ export function createStubReadbackChannel(): ReadbackChannel {
   return {
     getLayoutSnapshot(): LayoutResult | null {
       return null;
-    },
-    textExtents(): Promise<{ width: number; height: number }> {
-      return Promise.reject(new Error(NOT_IMPLEMENTED));
     },
     measureLabel(): Promise<number> {
       return Promise.reject(new Error(NOT_IMPLEMENTED));

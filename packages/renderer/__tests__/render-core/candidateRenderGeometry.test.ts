@@ -50,7 +50,6 @@ function constantMetrics(
         revision: request.revision,
         logicalSize: { width, height },
         firstLine: { blockSize: height, baselineFromTop: height * 0.8 },
-        inkBounds: null,
       };
     },
   };

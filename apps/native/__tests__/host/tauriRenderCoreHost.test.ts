@@ -511,32 +511,6 @@ describe('createTauriRenderCoreHost — render / context / resize', () => {
 });
 
 describe('createTauriRenderCoreHost — read-back cache + background refresh', () => {
-  it('textExtents miss → null + fires ONE background refresh', () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue([120, 40]);
-    const host = make(invoke);
-    expect(host.textExtents(1)).toBeNull();
-    expect(invoke).toHaveBeenCalledTimes(1);
-    expect(invoke).toHaveBeenCalledWith('text_extents', { id: 1 });
-  });
-
-  it('textExtents warms to the cached value after the refresh resolves', async () => {
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue([120, 40]);
-    const host = make(invoke);
-    host.textExtents(1); // prime
-    await flush();
-    expect(host.textExtents(1)).toEqual({ width: 120, height: 40 });
-  });
-
-  it('dedups in-flight reads (two reads, one invoke)', () => {
-    let resolveIt: (v: unknown) => void = () => {};
-    const invoke = vi.fn<TauriInvoke>(() => new Promise((res) => (resolveIt = res)));
-    const host = make(invoke);
-    host.textExtents(9);
-    host.textExtents(9);
-    expect(invoke).toHaveBeenCalledTimes(1);
-    resolveIt([1, 1]);
-  });
-
   it('layoutSnapshot caches an ArrayBuffer result as a Uint8Array', async () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([1, 2, 3]).buffer);
     const host = make(invoke);
@@ -647,29 +621,32 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     unsubscribe();
   });
 
-  it('applyDeltas invalidates the TEXT read caches but RETAINS frame metrics', async () => {
+  it('applyDeltas invalidates TEXT snapshots but RETAINS frame metrics', async () => {
     const metricsBuf = new ArrayBuffer(FRAME_METRICS_BYTES);
     new DataView(metricsBuf).setUint32(4, 9, true); // tilesPainted @ offset 4
     const invoke = vi.fn<TauriInvoke>((cmd) => {
       if (cmd === 'read_frame_metrics') return Promise.resolve(metricsBuf);
       if (cmd === 'frame_commit') return Promise.resolve(0);
-      return Promise.resolve([120, 40]);
+      if (cmd === 'text_layout_snapshot') {
+        return Promise.resolve(new Uint8Array([1, 2, 3]));
+      }
+      return Promise.resolve(undefined);
     });
     const host = make(invoke);
-    host.textExtents(1);
+    host.layoutSnapshot(1);
     host.readFrameMetrics!(); // prime both text + metrics caches
     await flush();
-    expect(host.textExtents(1)).toEqual({ width: 120, height: 40 });
+    expect(host.layoutSnapshot(1)).toEqual(new Uint8Array([1, 2, 3]));
     expect(host.readFrameMetrics!().tilesPainted).toBe(9);
 
     invoke.mockClear();
     const applied = host.applyDeltas(new Uint8Array().buffer);
     host.render(0, 16);
     await Promise.resolve(applied);
-    // Text cache cleared → next read is a miss (null) that re-fetches.
-    expect(host.textExtents(1)).toBeNull();
+    // Snapshot cache cleared → next read is a miss (null) that re-fetches.
+    expect(host.layoutSnapshot(1)).toBeNull();
     await flush();
-    expect(invoke).toHaveBeenCalledWith('text_extents', { id: 1 });
+    expect(invoke).toHaveBeenCalledWith('text_layout_snapshot', { id: 1 });
     // Metrics change per RENDER not per delta — the snapshot SURVIVES the
     // invalidation (still 9, not the zero-singleton) so the HUD keeps reading it.
     expect(host.readFrameMetrics!().tilesPainted).toBe(9);
@@ -962,9 +939,9 @@ describe('createTauriRenderCoreHost — addressed native export', () => {
 describe('createTauriRenderCoreHost — teardown', () => {
   it('teardown clears caches + latches dead WITHOUT calling onHostDead', async () => {
     const onHostDead = vi.fn();
-    const invoke = vi.fn<TauriInvoke>().mockResolvedValue([120, 40]);
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(new Uint8Array([1, 2, 3]));
     const host = make(invoke, onHostDead);
-    host.textExtents(1);
+    host.layoutSnapshot(1);
     await flush();
 
     host.teardown();
@@ -973,7 +950,7 @@ describe('createTauriRenderCoreHost — teardown', () => {
     invoke.mockClear();
     host.setViewport(1, 2, 3, 4, 5, 6); // dead → no-op
     expect(invoke).not.toHaveBeenCalled();
-    expect(host.textExtents(1)).toBeNull(); // caches cleared, no re-fetch when dead
+    expect(host.layoutSnapshot(1)).toBeNull(); // caches cleared, no re-fetch when dead
     expect(invoke).not.toHaveBeenCalled();
     expect(await host.applyDeltas(new Uint8Array().buffer)).toBe(0);
   });
@@ -1027,13 +1004,6 @@ describe('createTauriRenderCoreHost — teardown', () => {
   });
 
   it.each([
-    {
-      name: 'text extents',
-      start: (host: ReturnType<typeof make>) => host.textExtents(1),
-      result: [120, 40],
-      read: (host: ReturnType<typeof make>) => host.textExtents(1),
-      empty: null,
-    },
     {
       name: 'layout snapshots',
       start: (host: ReturnType<typeof make>) => host.layoutSnapshot(1),
