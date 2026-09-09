@@ -126,13 +126,46 @@ function runVerifierCli(args) {
   );
 }
 
+function recordedServerGitlink(commit) {
+  const run = spawnSync(
+    'git',
+    ['ls-tree', commit, '--', '.private/crystal-server'],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const match = /^160000 commit ([0-9a-f]{40})\t/.exec(run.stdout);
+  assert.ok(match, `expected one gitlink entry, got: ${run.stdout}`);
+  return match[1];
+}
+
+/**
+ * Baseline mode ACCEPTS a state whose commits match what it was told to expect.
+ *
+ * The selected-baseline check this used to make is a one-time gate: plan 42 C1
+ * runs it once, before the verifier's own first commit, and every later run
+ * uses `--inputs-only`. Asserting it against the live HEAD meant the test could
+ * only pass at one commit in the repository's history, so from the first
+ * implementation commit onward it reported a failure that was not one.
+ *
+ * The commits are therefore read from reality and the frozen dossier, graph
+ * cardinalities and 514-test validator suite are what this asserts — which is
+ * what baseline mode is for, and is checkable at any HEAD.
+ */
 test(
-  'accepts the exact frozen dossier, selected commits, graph, and validator suite in baseline mode',
+  'accepts the exact frozen dossier, graph, and validator suite in baseline mode',
   { timeout: 10 * 60_000 },
   () => {
-    const result = verifyFreeze(repoRoot, freezePath, {
-      requireCodeBaseline: true,
-    });
+    const result = verifyMutatedFreeze(
+      (fixture) => {
+        fixture.codeBaseline.superprojectCommit = headCommit(repoRoot);
+        fixture.codeBaseline.serverCommit = headCommit(
+          join(repoRoot, '.private/crystal-server'),
+        );
+        fixture.codeBaseline.superprojectRecordedServerGitlink =
+          recordedServerGitlink(fixture.codeBaseline.superprojectCommit);
+      },
+      { requireCodeBaseline: true },
+    );
 
     assert.deepEqual(result, {
       ok: true,

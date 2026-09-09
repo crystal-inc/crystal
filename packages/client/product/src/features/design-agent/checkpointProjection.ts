@@ -8,6 +8,10 @@ import type {
   OwnedLocalScene,
   OverlayOwner,
 } from '@repo/engine/scene';
+import {
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
 import type {
   CheckpointArtifactExpectationsV2,
   CheckpointArtifactPreparerV2,
@@ -17,6 +21,34 @@ import type { DesignRunGatewayV2 } from './designRunGateway';
 import type { DesignRunProjectionLifecycleV2 } from './designRunDependencies';
 import type { AppliedCheckpointCursorV2 } from './eventStream';
 import type { DesignRunViewStateV2 } from './designRunReducer';
+
+/** The overlay a checkpoint is projected onto, or nothing when no canvas is live. */
+export type DesignRunProjectionTargetV2 = Readonly<{
+  localScene: LocalSceneView;
+}>;
+
+export interface DesignRunProjectionTargetSourceV2 {
+  getTarget(): DesignRunProjectionTargetV2 | null;
+  subscribeTarget(listener: () => void): () => void;
+}
+
+/**
+ * The live canvas overlay this application is drawing.
+ *
+ * There is exactly one, published by engine bootstrap, and a checkpoint must be
+ * projected onto that one rather than onto a second scene the runtime made for
+ * itself — otherwise the preview a user approves is not the preview they saw.
+ */
+export function createCurrentLocalSceneProjectionTarget(): DesignRunProjectionTargetSourceV2 {
+  return Object.freeze({
+    getTarget: () => {
+      const localScene = getCurrentLocalScene();
+      return localScene === null ? null : Object.freeze({ localScene });
+    },
+    subscribeTarget: (listener: () => void) =>
+      subscribeCurrentLocalScene(listener),
+  });
+}
 
 export type CheckpointPublicationV2 = Readonly<{
   runId: string;
@@ -28,6 +60,14 @@ export type CheckpointPublicationV2 = Readonly<{
   artifactId: string;
   branchId: string;
   fences: RunEventFencesV1;
+  /**
+   * Published by the recovery snapshot's active checkpoint and absent from the
+   * durable event, which is why both are optional here. The manifest carries
+   * them on every path; where the snapshot states them too, the artifact
+   * preparer holds the two to each other.
+   */
+  placementHash?: string;
+  rendererCapabilityId?: string;
 }>;
 
 export type LastGoodCheckpointV2 = CheckpointPublicationV2 &
@@ -186,12 +226,8 @@ export function createCheckpointProjection(
   input: Readonly<{
     gateway: Pick<DesignRunGatewayV2, 'readCheckpoint'>;
     artifactPreparer: CheckpointArtifactPreparerV2;
-    getTarget: () => Readonly<{ localScene: LocalSceneView }> | null;
+    getTarget: () => DesignRunProjectionTargetV2 | null;
     subscribeTarget: (listener: () => void) => () => void;
-    resolveExpectations: (checkpoint: CheckpointPublicationV2) => Readonly<{
-      placementHash: string;
-      rendererCapabilityId: string;
-    }>;
     retry?: CheckpointProjectionRetryV2;
     /** Tests/adapters with an already-acquired canvas may opt in explicitly. */
     initialViewActive?: boolean;
@@ -285,9 +321,6 @@ export function createCheckpointProjection(
     if (signal.aborted) throw new CheckpointProjectionError('ABORTED');
     const immutable = clonePublication(checkpoint);
     const requestGeneration = ++generation;
-    const localExpectations = Object.freeze({
-      ...input.resolveExpectations(immutable),
-    });
     const expectations: CheckpointArtifactExpectationsV2 = Object.freeze({
       runId: immutable.runId,
       checkpointId: immutable.checkpointId,
@@ -297,8 +330,12 @@ export function createCheckpointProjection(
       artifactId: immutable.artifactId,
       branchId: immutable.branchId,
       fences: immutable.fences,
-      placementHash: localExpectations.placementHash,
-      rendererCapabilityId: localExpectations.rendererCapabilityId,
+      ...(immutable.placementHash === undefined
+        ? {}
+        : { placementHash: immutable.placementHash }),
+      ...(immutable.rendererCapabilityId === undefined
+        ? {}
+        : { rendererCapabilityId: immutable.rendererCapabilityId }),
     });
 
     blocked = Object.freeze({
@@ -470,6 +507,8 @@ export function createCheckpointProjection(
         artifactId: checkpoint.artifactId,
         branchId: checkpoint.branchId,
         fences: runSnapshot.fences,
+        placementHash: checkpoint.placementHash,
+        rendererCapabilityId: checkpoint.rendererCapabilityId,
       },
       signal,
     );

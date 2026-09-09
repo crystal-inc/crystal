@@ -14,6 +14,7 @@ import {
   createWorkspaceHeadController,
   type WorkspaceHeadController,
 } from './workspaceHead';
+import { workspaceHeadRegistry } from './workspaceHeadRegistry';
 
 export type WorkspaceRealtimeOpenDocument = (input: {
   workspaceId: string;
@@ -40,6 +41,8 @@ type OpenResource = Readonly<{
   document: WorkspaceDoc;
   head: WorkspaceHeadController;
   client: WorkspaceRealtimeClient;
+  /** Retracts this document's head from the application-lifetime registry. */
+  unpublishHead: () => void;
 }>;
 
 interface DocumentLifecycle {
@@ -62,6 +65,7 @@ function createDocumentLifecycle(): DocumentLifecycle {
           return;
         }
         try {
+          resource.unpublishHead();
           await resource.client.dispose();
         } finally {
           await resource.document.destroy();
@@ -94,8 +98,13 @@ function WorkspaceRealtimeDocumentProvider({
     let cancelled = false;
     const opening = lifecycle.open(async () => {
       const document = await openDocument({ workspaceId: documentId });
+      let unpublishHead: (() => void) | undefined;
       try {
         const head = createWorkspaceHeadController(documentId);
+        // Publish before the socket starts: anything composed at application
+        // lifetime reads the head through the registry, and must observe the
+        // real store from the first authoritative frame onwards.
+        unpublishHead = workspaceHeadRegistry.publish(documentId, head.store);
         const client = createClient({
           document,
           roomId,
@@ -104,8 +113,9 @@ function WorkspaceRealtimeDocumentProvider({
           head,
           onAuthenticationRevoked,
         });
-        return Object.freeze({ document, head, client });
+        return Object.freeze({ document, head, client, unpublishHead });
       } catch (error) {
+        unpublishHead?.();
         await document.destroy();
         throw error;
       }

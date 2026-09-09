@@ -78,6 +78,7 @@ describe('ProductApp dashboard routing', () => {
                 'https://api.crystal.test/auth/oidc/company/start',
               session: {
                 getSnapshot: () => unauthenticated,
+                getProviders: () => [],
                 subscribe: () => () => undefined,
                 bootstrap,
                 refresh: async () => undefined,

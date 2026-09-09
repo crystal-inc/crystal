@@ -1,5 +1,8 @@
 import { useState } from 'react';
-import type { RunCommandKindV1 } from '@repo/api-contracts';
+import type {
+  ReviewArtifactRefsV1,
+  RunCommandKindV1,
+} from '@repo/api-contracts';
 import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
 import type { DesignRunCommandIntentV2 } from '../designRunSession';
 import type { DesignRunSessionV2 } from '../designRunSession';
@@ -16,6 +19,7 @@ import type {
   DesignRunEvidenceStateV2,
   DesignRunReviewDataV2,
   DesignRunStartInputV2,
+  DesignRunStartOptionsV2,
 } from './types';
 
 export interface DesignRunPanelProps {
@@ -24,6 +28,14 @@ export interface DesignRunPanelProps {
   allowedCommands: DesignRunAllowedCommandsV2;
   evidence: DesignRunEvidenceStateV2;
   review: DesignRunReviewDataV2 | null;
+  /** Server-published review-artifact identity; a null member is a named UNKNOWN. */
+  reviewArtifacts: ReviewArtifactRefsV1 | null;
+  /**
+   * The legal start choices: the server's published policy plus the
+   * destinations the OPEN document can accept. `null` blocks start by name —
+   * nothing here is ever replaced by a local constant.
+   */
+  startOptions: DesignRunStartOptionsV2 | null;
   canonicalSyncStatus: DesignRunCanonicalSyncStatusV2;
   onStart(input: DesignRunStartInputV2): boolean | Promise<boolean>;
 }
@@ -36,11 +48,154 @@ function commandLabel(kind: RunCommandKindV1): string {
     .join(' ');
 }
 
+function RequiredChoice({
+  label,
+  value,
+  options,
+  onChange,
+}: Readonly<{
+  label: string;
+  value: string;
+  options: readonly Readonly<{ value: string; label: string }>[];
+  onChange(next: string): void;
+}>) {
+  return (
+    <label className='block text-label'>
+      <span className='font-medium'>{label}</span>
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+        className='mt-1 block w-full rounded border border-app-line bg-app-surface px-2 py-1'
+      >
+        {/*
+          No preselected value: every one of these is a statement only the
+          person starting the run can make, so an unmade choice stays visibly
+          required rather than defaulting to something plausible.
+        */}
+        <option value=''>Required · choose {label.toLowerCase()}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function DesignRunStartForm({
+  startOptions,
+  destinationId,
+  onDestinationChange,
+  autonomy,
+  onAutonomyChange,
+  latencyPriority,
+  onLatencyPriorityChange,
+  requestedDiversity,
+  onRequestedDiversityChange,
+  explanationDepth,
+  onExplanationDepthChange,
+}: Readonly<{
+  startOptions: DesignRunStartOptionsV2 | null;
+  destinationId: string;
+  onDestinationChange(next: string): void;
+  autonomy: string;
+  onAutonomyChange(next: string): void;
+  latencyPriority: string;
+  onLatencyPriorityChange(next: string): void;
+  requestedDiversity: string;
+  onRequestedDiversityChange(next: string): void;
+  explanationDepth: string;
+  onExplanationDepthChange(next: string): void;
+}>) {
+  if (startOptions === null) {
+    return (
+      <p role='alert' aria-label='Start policy' className='text-label'>
+        UNKNOWN · the server has not published a start policy for this
+        document. Budget and policy ranges are server-owned, so a run cannot be
+        assembled locally.
+      </p>
+    );
+  }
+  const { policy, destinations } = startOptions;
+  return (
+    <div aria-label='Design run request' className='space-y-2'>
+      {destinations.length === 0 ? (
+        <p role='alert' aria-label='Destination' className='text-label'>
+          UNKNOWN · this document publishes no destination a run can be placed
+          into.
+        </p>
+      ) : (
+        <RequiredChoice
+          label='Destination'
+          value={destinationId}
+          onChange={onDestinationChange}
+          options={destinations.map((option) => ({
+            value: option.optionId,
+            label: option.label,
+          }))}
+        />
+      )}
+      <RequiredChoice
+        label='Autonomy'
+        value={autonomy}
+        onChange={onAutonomyChange}
+        options={policy.autonomyOptions.map((value) => ({
+          value,
+          label: value,
+        }))}
+      />
+      <RequiredChoice
+        label='Latency priority'
+        value={latencyPriority}
+        onChange={onLatencyPriorityChange}
+        options={policy.latencyOptions.map((value) => ({ value, label: value }))}
+      />
+      <RequiredChoice
+        label='Diversity'
+        value={requestedDiversity}
+        onChange={onRequestedDiversityChange}
+        options={policy.diversityOptions.map((value) => ({
+          value,
+          label: value,
+        }))}
+      />
+      <RequiredChoice
+        label='Explanation depth'
+        value={explanationDepth}
+        onChange={onExplanationDepthChange}
+        options={policy.explanationOptions.map((value) => ({
+          value,
+          label: value,
+        }))}
+      />
+      <dl
+        aria-label='Server budget'
+        className='grid grid-cols-[auto_1fr] gap-x-2 text-label text-foreground-secondary'
+      >
+        <dt>Wall clock</dt>
+        <dd>{policy.budget.wallClockMs} ms</dd>
+        <dt>Provider attempts</dt>
+        <dd>{policy.budget.providerAttempts}</dd>
+        <dt>Candidates</dt>
+        <dd>{policy.budget.generatedCandidates}</dd>
+        <dt>Output bytes</dt>
+        <dd>{policy.budget.outputBytes}</dd>
+        <dt>Policy digest</dt>
+        <dd className='break-all'>{policy.policyDefaultsHash}</dd>
+      </dl>
+    </div>
+  );
+}
+
 export function DesignRunPanel({
   session,
   allowedCommands,
   evidence,
   review,
+  reviewArtifacts,
+  startOptions,
   canonicalSyncStatus,
   onStart,
 }: DesignRunPanelProps) {
@@ -50,6 +205,11 @@ export function DesignRunPanel({
     'IDLE' | 'SUBMITTING' | 'CONNECTING' | 'REJECTED'
   >('IDLE');
   const [startFailure, setStartFailure] = useState<string | null>(null);
+  const [destinationId, setDestinationId] = useState('');
+  const [autonomy, setAutonomy] = useState('');
+  const [latencyPriority, setLatencyPriority] = useState('');
+  const [requestedDiversity, setRequestedDiversity] = useState('');
+  const [explanationDepth, setExplanationDepth] = useState('');
   const [pendingCommand, setPendingCommand] = useState<RunCommandKindV1 | null>(
     null,
   );
@@ -61,15 +221,39 @@ export function DesignRunPanel({
   const hasUnreadyEvidence = evidence.selected.some(
     (item) => item.status !== 'READY',
   );
+  const chosenDestination =
+    startOptions?.destinations.find(
+      (option) => option.optionId === destinationId,
+    ) ?? null;
+  const unstatedRequirements = [
+    startOptions === null ? 'Server start policy' : null,
+    startOptions !== null && startOptions.destinations.length === 0
+      ? 'An accepting destination in this document'
+      : null,
+    chosenDestination === null ? 'Destination' : null,
+    autonomy === '' ? 'Autonomy' : null,
+    latencyPriority === '' ? 'Latency priority' : null,
+    requestedDiversity === '' ? 'Diversity' : null,
+    explanationDepth === '' ? 'Explanation depth' : null,
+  ].filter((value): value is string => value !== null);
+  const startBlocked = unstatedRequirements.length > 0 || hasUnreadyEvidence;
 
   const start = async (content: string) => {
-    if (hasUnreadyEvidence) return;
+    if (startBlocked || chosenDestination === null) return;
     setStartState('SUBMITTING');
     setStartFailure(null);
     try {
       const accepted = await onStart({
         prompt: content,
         evidenceIds: evidence.selected.map((item) => item.evidenceId),
+        destination: chosenDestination.destination,
+        autonomy: autonomy as DesignRunStartInputV2['autonomy'],
+        latencyPriority:
+          latencyPriority as DesignRunStartInputV2['latencyPriority'],
+        requestedDiversity:
+          requestedDiversity as DesignRunStartInputV2['requestedDiversity'],
+        explanationDepth:
+          explanationDepth as DesignRunStartInputV2['explanationDepth'],
       });
       if (!accepted) {
         setStartState('REJECTED');
@@ -192,12 +376,25 @@ export function DesignRunPanel({
               </ul>
             )}
           </div>
+          <DesignRunStartForm
+            startOptions={startOptions}
+            destinationId={destinationId}
+            onDestinationChange={setDestinationId}
+            autonomy={autonomy}
+            onAutonomyChange={setAutonomy}
+            latencyPriority={latencyPriority}
+            onLatencyPriorityChange={setLatencyPriority}
+            requestedDiversity={requestedDiversity}
+            onRequestedDiversityChange={setRequestedDiversity}
+            explanationDepth={explanationDepth}
+            onExplanationDepthChange={setExplanationDepth}
+          />
           <AiChatInput
             id='design-run-composer'
             value={prompt}
             onValueChange={setPrompt}
             onSubmit={(content) => void start(content)}
-            disabled={startState === 'SUBMITTING' || hasUnreadyEvidence}
+            disabled={startState === 'SUBMITTING' || startBlocked}
             regionLabel='Design request prompt'
             inputLabel='Design request'
             submitLabel='Start design run'
@@ -208,6 +405,11 @@ export function DesignRunPanel({
               Every selected evidence item must be READY before starting.
             </p>
           ) : null}
+          {unstatedRequirements.length === 0 ? null : (
+            <p role='alert' aria-label='Start requirements' className='text-label'>
+              Start is blocked · still required: {unstatedRequirements.join(', ')}
+            </p>
+          )}
           {startFailure === null ? null : (
             <p role='alert' className='text-label'>
               {startFailure}
@@ -266,11 +468,12 @@ export function DesignRunPanel({
               availability={(intent) => session.commandAvailability(intent)}
             />
           ) : null}
-          <DesignRunReview review={review} />
+          <DesignRunReview review={review} reviewArtifacts={reviewArtifacts} />
           <DesignRunControls
             view={view}
             allowedCommands={allowed}
             review={review}
+            reviewArtifacts={reviewArtifacts}
             disabled={pendingCommand !== null}
             dispatch={dispatch}
             availability={(intent) => session.commandAvailability(intent)}

@@ -1150,6 +1150,7 @@ describe('replayable and ephemeral event envelopes', () => {
           }),
           payload: {
             kind: 'ROLLBACK_RESULT',
+            rollbackRunId: id('rollback-run'),
             rollbackResultId: id('rollback-result'),
             rollbackResultHash: hash('6'),
             originalTransactionId: id('transaction'),
@@ -1570,6 +1571,7 @@ describe('terminal outcomes and rollback facts', () => {
         }),
         payload: {
           kind: 'ROLLBACK_RESULT',
+          rollbackRunId: id('rollback-run'),
           rollbackResultId: id('rollback-result'),
           rollbackResultHash: hash('6'),
           originalTransactionId: id('transaction'),

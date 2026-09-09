@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { RequestEvidenceRefSchema } from './evidence';
 import {
   IdSchema,
+  MAX_USER_TEXT_LENGTH,
   Sha256Schema,
   SequenceSchema,
   VersionSchema,
@@ -141,7 +142,7 @@ export const RunRequestSchema = z
       })
       .strict(),
     requestedScope: RequestedDesignScopeSchema,
-    userText: z.string().min(1).max(100_000),
+    userText: z.string().min(1).max(MAX_USER_TEXT_LENGTH),
     selectedEntityIds: z.array(IdSchema).max(10_000),
     gestureInputs: z.array(GestureInputSchema).max(256),
     attachments: z.array(RequestEvidenceRefSchema).max(32),

@@ -66,6 +66,8 @@ export function snapshot(
     candidateIds: [],
     pendingInteraction: null,
     rollback: null,
+    allowedCommands: [],
+    reviewArtifacts: null,
     authoritativeCommit: null,
     outcome: null,
     capturedAt: '2026-08-31T12:00:00.000Z',

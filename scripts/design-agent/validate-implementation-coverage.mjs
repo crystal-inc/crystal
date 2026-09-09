@@ -1,4 +1,9 @@
-import { realpathSync, readdirSync, readFileSync } from 'node:fs';
+import {
+  realpathSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import {
   dirname,
   extname,
@@ -12,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript-task6';
 import { assertCatalogProjection } from './build-algorithm-catalog.mjs';
+import { PLAN_45_CLIENT_OBSERVABLE_DELIVERY_SLICE_OVERRIDES } from './plan45-client-observable-rows.mjs';
 
 const FROZEN_COUNTS = Object.freeze({
   NODE: 1_313,
@@ -24,6 +30,21 @@ const SLICE_ORDER = Object.freeze({
   PLAN_43: 1,
   PLAN_44: 2,
   PLAN_45: 3,
+});
+/**
+ * Completion addendum FC-42-08, base half: the deterministic slice a physical
+ * row receives from the module `moduleForNodeId` already derives for it. The
+ * carve-out half — and ONLY the carve-out half — may move a row later, and it
+ * is a reviewed literal rather than a rule (see
+ * `plan45-client-observable-rows.mjs`).
+ */
+export const BASE_DELIVERY_SLICE_BY_MODULE = Object.freeze({
+  PROFILE: 'PLAN_42',
+  M: 'PLAN_43',
+  A: 'PLAN_43',
+  B: 'PLAN_43',
+  C: 'PLAN_44',
+  RB: 'PLAN_44',
 });
 export const DEFAULT_REGISTRATION_ROOTS = Object.freeze([
   '.private/crystal-server/apps/server/src/features/frontier-run/v2',
@@ -62,8 +83,31 @@ export const DEFAULT_TEST_ROOTS = Object.freeze([
   ['apps/web', 'apps/web/__tests__'],
   ['apps/native', 'apps/native/__tests__'],
 ]);
+/**
+ * The trust anchor: the ONE declaration a coverage registration's `satisfies`
+ * type must resolve to. Completion addendum FC-42-22 moved it out of the
+ * private server repository into the public contracts package, because product,
+ * workspace and app registrations cannot import a server path without breaching
+ * their dependency boundary — and so could not emit a recognized registration
+ * at all. The server's `module-contracts.ts` re-exports this exact symbol, and
+ * the alias unwrapping in `resolvesToModuleContract` follows that re-export back
+ * here, so server registrations keep validating unchanged.
+ *
+ * Accepting a structurally similar LOCALLY declared type stays forbidden: that
+ * is the whole point of anchoring on a declaration rather than on a shape.
+ */
 const DEFAULT_MODULE_CONTRACTS_PATH =
-  '.private/crystal-server/apps/server/src/features/frontier-run/v2/domain/module-contracts.ts';
+  'packages/server/api-contracts/src/frontier-run/v2/implementation-coverage.ts';
+
+/**
+ * Where the anchor itself is allowed to live. Deliberately separate from
+ * DEFAULT_REGISTRATION_ROOTS: the contracts package holds the anchor but is NOT
+ * a place registrations are scanned for, and conflating the two would silently
+ * widen what counts as a registration site.
+ */
+export const DEFAULT_ANCHOR_ROOTS = Object.freeze([
+  'packages/server/api-contracts/src',
+]);
 const PROFILE_RELATIVE_PATH =
   'docs/research/design-frontier/algorithm-v0.2-greenfield-profile.generated.json';
 const SCENE_RELATIVE_PATH =
@@ -1254,9 +1298,13 @@ export function discoverCoverageEvidence(options = {}) {
       options.moduleContractsPath ?? DEFAULT_MODULE_CONTRACTS_PATH,
     ),
   );
+  const anchorRoots = [
+    ...registrationRoots,
+    ...existingRoots(repoRoot, options.anchorRoots ?? DEFAULT_ANCHOR_ROOTS),
+  ];
   if (
     !isWithin(repoRoot, moduleContractsPath) ||
-    !registrationRoots.some((root) => isWithin(root, moduleContractsPath))
+    !anchorRoots.some((root) => isWithin(root, moduleContractsPath))
   ) {
     fail(
       'COVERAGE_PATH_OUTSIDE_ALLOWLIST',
@@ -1483,6 +1531,131 @@ export function summarizeCurrentCoverageGaps(inventory, registrations) {
   });
 }
 
+/**
+ * FC-42-08: one exact delivery slice for every physical row.
+ *
+ * The base comes from the row's module. `overrides` is the reviewed
+ * client-observable carve-out, defaulting to the frozen literal — it is passed
+ * in rather than read here so a test can state an override the committed list
+ * does not contain, and so the committed list can never be quietly widened by
+ * an inference made at this call site.
+ *
+ * The override may only move a row LATER. A row pulled earlier would let a slice
+ * claim work its plan has not delivered, which is the opposite of what the
+ * assignment exists to constrain — and an override that lands on the row's own
+ * base is not a move at all, so it is rejected under the same rule rather than
+ * accepted as a harmless no-op.
+ */
+export function buildDeliverySliceByInventoryKey(
+  inventory,
+  overrides = PLAN_45_CLIENT_OBSERVABLE_DELIVERY_SLICE_OVERRIDES,
+) {
+  const assignment = new Map();
+  for (const row of inventory) {
+    const key = inventoryKey(row);
+    if (assignment.has(key)) fail('DUPLICATE_INVENTORY_KEY', key);
+    const base = BASE_DELIVERY_SLICE_BY_MODULE[row.module];
+    if (base === undefined) {
+      fail(
+        'DELIVERY_SLICE_BASE_UNRESOLVED',
+        `${key} has module ${String(row.module)}`,
+      );
+    }
+    assignment.set(key, base);
+  }
+  const applied = new Set();
+  for (const entry of overrides) {
+    const [key, slice] = entry;
+    if (applied.has(key)) fail('DELIVERY_SLICE_OVERRIDE_DUPLICATE', key);
+    applied.add(key);
+    if (!assignment.has(key)) {
+      fail('DELIVERY_SLICE_OVERRIDE_UNKNOWN_KEY', key);
+    }
+    if (typeof slice !== 'string' || !(slice in SLICE_ORDER)) {
+      fail('DELIVERY_SLICE_OVERRIDE_INVALID', `${key} -> ${String(slice)}`);
+    }
+    const base = assignment.get(key);
+    if (SLICE_ORDER[slice] <= SLICE_ORDER[base]) {
+      fail(
+        'DELIVERY_SLICE_OVERRIDE_NOT_LATER',
+        `${key} cannot move from ${base} to ${slice}`,
+      );
+    }
+    assignment.set(key, slice);
+  }
+  return assignment;
+}
+
+/**
+ * The committed generated artifact: one exhaustive row per inventory key,
+ * carrying its reviewed delivery slice alongside whatever registrations the
+ * join found. Deterministic and free of timestamps so the file is reviewable as
+ * a diff rather than as noise.
+ */
+export function buildCoverageArtifact({
+  inventory,
+  registrations,
+  deliverySliceByInventoryKey,
+  report,
+}) {
+  const joined = validateImplementationCoverage({
+    inventory,
+    registrations,
+    mode: 'INVENTORY_ONLY',
+  });
+  const deliverySliceCounts = {
+    PLAN_42: 0,
+    PLAN_43: 0,
+    PLAN_44: 0,
+    PLAN_45: 0,
+  };
+  const kindCounts = { NODE: 0, EDGE: 0, LOOP: 0, PASSIVE_CONTRACT: 0 };
+  const dispositions = {
+    EXECUTABLE: 0,
+    CONTRACT_ASSERTED: 0,
+    DISABLED_BY_PROFILE: 0,
+  };
+  const rows = joined.rows.map((row) => {
+    const deliverySlice = deliverySliceByInventoryKey.get(row.inventoryKey);
+    if (typeof deliverySlice !== 'string' || !(deliverySlice in SLICE_ORDER)) {
+      fail('DELIVERY_SLICE_ASSIGNMENT_UNRESOLVED', row.inventoryKey);
+    }
+    deliverySliceCounts[deliverySlice] += 1;
+    kindCounts[row.kind] += 1;
+    dispositions[row.disposition] += 1;
+    const projected = {
+      algorithmId: row.algorithmId,
+      kind: row.kind,
+      disposition: row.disposition,
+      module: row.module,
+      inventoryKey: row.inventoryKey,
+      deliverySlice,
+      implementationSymbols: [...row.implementationSymbols],
+      testIds: [...row.testIds],
+    };
+    for (const field of [
+      'sourceNodeId',
+      'targetNodeId',
+      'guard',
+      'profileRule',
+    ]) {
+      if (row[field] !== undefined) projected[field] = row[field];
+    }
+    return projected;
+  });
+  return {
+    generatedBy: 'scripts/design-agent/validate-implementation-coverage.mjs',
+    mode: report.mode,
+    ok: report.ok,
+    rowCount: rows.length,
+    kindCounts,
+    dispositions,
+    deliverySliceCounts,
+    findings: report.findings.map((finding) => ({ ...finding })),
+    rows,
+  };
+}
+
 export function validateImplementationCoverage(input) {
   const inventory = input.inventory ?? [];
   const mode = input.mode ?? 'COMPLETE';
@@ -1620,8 +1793,8 @@ export function runCli(
   const profile = readProfile(repoRoot);
   const inventory = buildPhysicalInventory(profile);
   const mode = modeFromArguments(argv);
+  const evidence = discoverCoverageEvidence({ repoRoot, profile });
   if (mode === 'INVENTORY_ONLY') {
-    const evidence = discoverCoverageEvidence({ repoRoot, profile });
     const report = validateInventoryOnly(profile, evidence);
     process.stdout.write(
       `${JSON.stringify({
@@ -1645,13 +1818,37 @@ export function runCli(
     return report;
   }
 
-  // Plans 42-45 do not freeze the client-observable PLAN_45 carve-out or an
-  // evidence-facet schema. Refuse to emit a partial generated artifact.
-  void discoverCoverageEvidence({ repoRoot, profile });
-  fail(
-    'DELIVERY_SLICE_ASSIGNMENT_UNRESOLVED',
-    `${COVERAGE_OUTPUT_RELATIVE_PATH} was not written`,
+  const deliverySliceByInventoryKey =
+    buildDeliverySliceByInventoryKey(inventory);
+  const report = validateImplementationCoverage({
+    inventory,
+    mode,
+    deliverySliceByInventoryKey,
+    evidence,
+  });
+  const artifact = buildCoverageArtifact({
+    inventory,
+    registrations: evidence.registrations,
+    deliverySliceByInventoryKey,
+    report,
+  });
+  writeFileSync(
+    join(repoRoot, COVERAGE_OUTPUT_RELATIVE_PATH),
+    `${JSON.stringify(artifact, null, 2)}\n`,
   );
+  process.stdout.write(
+    `${JSON.stringify({
+      ok: report.ok,
+      mode,
+      rowCount: report.inventoryCount,
+      counts: FROZEN_COUNTS,
+      dispositions: artifact.dispositions,
+      deliverySlices: artifact.deliverySliceCounts,
+      findingCount: report.findings.length,
+      artifact: COVERAGE_OUTPUT_RELATIVE_PATH,
+    })}\n`,
+  );
+  return report;
 }
 
 const isMain =
@@ -1660,7 +1857,11 @@ const isMain =
     realpathSync(fileURLToPath(import.meta.url));
 if (isMain) {
   try {
-    runCli();
+    // A report with findings is a real, useful result: the assignment resolved
+    // and the artifact was written, and what remains red is the codebase not
+    // yet covering every row. It still exits non-zero — `--complete` never
+    // treats a partial state as completion.
+    if (runCli().ok === false) process.exitCode = 1;
   } catch (error) {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,

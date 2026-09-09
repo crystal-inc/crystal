@@ -8,6 +8,9 @@ const authenticatedSnapshot = Object.freeze({
     email: 'test@crystal.local',
     roles: Object.freeze(['user' as const]),
   }),
+  expiresAt: 1_800_000,
+  refreshAfter: 1_350_000,
+  providers: Object.freeze([]),
 });
 
 export const testProductRuntimeServices: Pick<
@@ -17,6 +20,7 @@ export const testProductRuntimeServices: Pick<
   auth: Object.freeze({
     session: Object.freeze({
       getSnapshot: () => authenticatedSnapshot,
+      getProviders: () => [],
       subscribe: () => () => undefined,
       bootstrap: async () => undefined,
       refresh: async () => undefined,

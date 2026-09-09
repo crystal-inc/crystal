@@ -1,4 +1,11 @@
-import type { RunCommandKindV1, RunStatusV1 } from '@repo/api-contracts';
+import type {
+  RunCommandKindV1,
+  RunDestinationV1,
+  RunRequestV1,
+  RunStartPolicyV1,
+  RunStatusV1,
+} from '@repo/api-contracts';
+import type { DesignRunDestinationOptionV2 } from '../designRunRuntime';
 
 export type DesignRunCanonicalSyncStatusV2 = 'SYNCED' | 'SYNCING' | 'UNKNOWN';
 
@@ -155,9 +162,35 @@ export type DesignRunReviewDataV2 = Readonly<{
   rollbackEligibleEntityIds?: readonly string[];
 }>;
 
+/**
+ * What a START surface asks a HUMAN for.
+ *
+ * Everything else in `RunRequestV1` is derived from current state or published
+ * by the server: identity, the verified head, scope, selection, gestures,
+ * protections, constraints, references, the budget and the policy digest. What
+ * remains here is exactly what only the person can state, and none of it has a
+ * local default — an unstated destination or policy dimension blocks start.
+ */
 export type DesignRunStartInputV2 = Readonly<{
   prompt: string;
   evidenceIds: readonly string[];
+  destination: RunDestinationV1;
+  autonomy: RunRequestV1['autonomy'];
+  latencyPriority: RunRequestV1['latencyPriority'];
+  requestedDiversity: RunRequestV1['requestedDiversity'];
+  explanationDepth: RunRequestV1['explanationDepth'];
+}>;
+
+/**
+ * The legal choices a start surface may offer.
+ *
+ * `policy` is the deployment's, published and hash-bound; `destinations` are
+ * the ones the OPEN document can accept. Absence of either is a stated blocker,
+ * never an invitation to choose a local constant.
+ */
+export type DesignRunStartOptionsV2 = Readonly<{
+  policy: RunStartPolicyV1;
+  destinations: readonly DesignRunDestinationOptionV2[];
 }>;
 
 export type DesignRunSurfaceV2 = Readonly<{

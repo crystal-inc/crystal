@@ -1,4 +1,7 @@
-export type * from './contract';
+// Deliberately no re-export of `./contract`: those types belong to
+// `@repo/api-contracts`, and republishing them through this package's public
+// subpath would give consumers a second name for a symbol another workspace
+// owns. Import them from the owning package at the call site.
 export {
   createDesignRunGateway,
   createRpcDesignRunTransport,
@@ -45,6 +48,72 @@ export {
   type DesignRunSessionV2,
 } from './designRunSession';
 export { useDesignRun } from './useDesignRun';
+export {
+  createEditorDocumentObserver,
+  createNoEvidenceAttachmentSource,
+  createUnobservedCanonicalRenderer,
+} from './editorDocumentObserver';
+export {
+  createGatewayCheckpointResourcePreparer,
+  createLeasedResourceDependencyVerifier,
+} from './checkpointResources';
+export {
+  createDesignRunProductRuntime,
+  createRegistryWorkspaceHeadSource,
+  DesignRunObservationError,
+  DesignRunRuntimeCompositionError,
+  DesignRunStartBlockedError,
+  type DesignRunAuthorityV2,
+  type DesignRunCanonicalHandoffContextV2,
+  type DesignRunCanonicalHandoffSourceV2,
+  type DesignRunCheckpointProjectionSourceV2,
+  type DesignRunDestinationOptionV2,
+  type DesignRunDocumentObservationV2,
+  type DesignRunDocumentObserverV2,
+  type DesignRunEvidenceObservationV2,
+  type DesignRunEvidenceSourceV2,
+  type DesignRunRuntimeInputV2,
+  type DesignRunWorkspaceHeadSourceV2,
+} from './designRunRuntime';
+export {
+  createCheckpointProjection,
+  createCurrentLocalSceneProjectionTarget,
+  CheckpointProjectionError,
+  type CheckpointPublicationV2,
+  type DesignRunCheckpointProjectionV2,
+  type DesignRunProjectionTargetSourceV2,
+  type DesignRunProjectionTargetV2,
+} from './checkpointProjection';
+export {
+  createCheckpointArtifactPreparer,
+  CheckpointArtifactError,
+  checkpointManifestHash,
+  type CheckpointArtifactExpectationsV2,
+  type CheckpointDependencyVerifierV2,
+  type CheckpointRendererCapabilityV2,
+  type CheckpointResourcePreparerV2,
+  type PreparedCheckpointResourcesV2,
+} from './checkpointArtifact';
+export {
+  createCanonicalHandoff,
+  CanonicalHandoffError,
+  type CanonicalHandoffV2,
+  type CanonicalRendererStoreV2,
+  type CanonicalRunFenceStoreV2,
+} from './canonicalHandoff';
+export {
+  designRunApprovalReviewGate,
+  designRunReviewFactStates,
+  unknownDesignRunReviewFacts,
+  DESIGN_RUN_REVIEW_FACTS,
+  DESIGN_RUN_UNKNOWN_REVIEW_FACT_TEXT,
+  type DesignRunReviewFactStateV2,
+  type DesignRunReviewFactV2,
+} from './ui/reviewArtifactState';
+export type {
+  DesignRunStartInputV2,
+  DesignRunStartOptionsV2,
+} from './ui/types';
 export {
   DesignRunApplicationProvider,
   DesignRunWorkspaceProvider,

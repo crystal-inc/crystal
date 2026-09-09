@@ -74,6 +74,8 @@ export {
   type DevTraceStore,
 } from './utils/devTrace';
 export {
+  CANONICAL_JSON_LIMITS,
+  type CanonicalJsonStringBudget,
   type CanonicalJsonValue,
   assertCanonicalJsonValue,
   canonicalJsonByteLength,

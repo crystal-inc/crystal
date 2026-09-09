@@ -1,9 +1,17 @@
 import type { ReactNode } from 'react';
+import type { ReviewArtifactRefsV1 } from '@repo/api-contracts';
 import { DesignRunValidation, UnknownReviewFact } from './DesignRunValidation';
+import { designRunReviewFactStates } from './reviewArtifactState';
 import type { DesignRunReviewDataV2 } from './types';
 
 export interface DesignRunReviewProps {
   review: DesignRunReviewDataV2 | null;
+  /**
+   * The server's own statement of which review bodies exist. It is rendered
+   * whether or not a body was fetched, because a fact the server did not
+   * publish must be visible as UNKNOWN rather than as an empty section.
+   */
+  reviewArtifacts: ReviewArtifactRefsV1 | null;
 }
 
 function ReviewSection({
@@ -22,7 +30,11 @@ function EmptyFact({ label }: Readonly<{ label: string }>) {
   return <p className='text-foreground-secondary'>{label}</p>;
 }
 
-export function DesignRunReview({ review }: DesignRunReviewProps) {
+export function DesignRunReview({
+  review,
+  reviewArtifacts,
+}: DesignRunReviewProps) {
+  const factStates = designRunReviewFactStates(reviewArtifacts);
   return (
     <section
       aria-label='Candidate and decision review'
@@ -31,6 +43,23 @@ export function DesignRunReview({ review }: DesignRunReviewProps) {
       <h3 className='text-title font-medium text-foreground'>
         Candidate and decision review
       </h3>
+
+      <ReviewSection title='Server review artifacts'>
+        <ul aria-label='Server review artifacts' className='space-y-1'>
+          {factStates.map((state) => (
+            <li key={state.fact}>
+              <span className='font-medium'>{state.label}</span>{' '}
+              {state.status === 'UNKNOWN' ? (
+                <UnknownReviewFact />
+              ) : (
+                <span className='break-all text-foreground-secondary'>
+                  {state.ref.artifactId} · {state.ref.artifactHash}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </ReviewSection>
 
       <ReviewSection title='Direction axes'>
         {review?.directionAxes === undefined ? (

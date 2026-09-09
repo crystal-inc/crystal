@@ -1,4 +1,8 @@
-import type { CommandReceiptV1, RunCommandKindV1 } from '@repo/api-contracts';
+import type {
+  CommandReceiptV1,
+  ReviewArtifactRefsV1,
+  RunCommandKindV1,
+} from '@repo/api-contracts';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,7 +13,10 @@ import type {
   DesignRunSessionV2,
 } from '@/features/design-agent/designRunSession';
 import { DesignRunPanel } from '@/features/design-agent/ui/DesignRunPanel';
-import type { DesignRunReviewDataV2 } from '@/features/design-agent/ui/types';
+import type {
+  DesignRunReviewDataV2,
+  DesignRunStartOptionsV2,
+} from '@/features/design-agent/ui/types';
 import { digest, snapshot } from '../_eventFixtures';
 
 function sessionState(
@@ -40,6 +47,7 @@ function acceptedReceipt(kind = 'command-1'): CommandReceiptV1 {
     accepted: true,
     eventId: 'event-1',
     rejection: null,
+    linkedRunId: null,
     fences: snapshot().fences,
   };
 }
@@ -66,6 +74,59 @@ function fakeSession(
   };
 }
 
+function publishedStartOptions(
+  override: Partial<DesignRunStartOptionsV2> = {},
+): DesignRunStartOptionsV2 {
+  return {
+    policy: {
+      schemaVersion: 1,
+      policyVersion: 4,
+      policyHash: digest('b'),
+      policyDefaultsHash: digest('c'),
+      budget: {
+        wallClockMs: 60_000,
+        providerAttempts: 3,
+        generatedCandidates: 2,
+        outputBytes: 1_000_000,
+      },
+      autonomyOptions: ['SUGGEST', 'DRAFT'],
+      latencyOptions: ['BALANCED'],
+      diversityOptions: ['MEDIUM'],
+      explanationOptions: ['EXPANDED'],
+      maxEvidenceCount: 4,
+    },
+    destinations: [
+      {
+        optionId: 'artboard-1',
+        label: 'New artboard',
+        destination: { kind: 'NEW_ARTBOARD', parentId: null },
+      },
+    ],
+    ...override,
+  };
+}
+
+function publishedReviewArtifacts(
+  override: Partial<Omit<ReviewArtifactRefsV1, 'schemaVersion'>> = {},
+): ReviewArtifactRefsV1 {
+  const ref = (artifactId: string) => ({
+    artifactId,
+    artifactHash: digest('b'),
+    schemaId: 'review.v1',
+  });
+  return {
+    schemaVersion: 1,
+    directionsRef: ref('directions'),
+    semanticDiffRef: ref('semantic-diff'),
+    dependencyClosureRef: ref('dependency-closure'),
+    validationVectorRef: ref('validation-vector'),
+    affectedScopeRef: ref('affected-scope'),
+    provenanceRef: ref('provenance'),
+    budgetRef: ref('budget'),
+    ...override,
+  };
+}
+
 const emptyEvidence = {
   selected: [],
   available: [],
@@ -82,6 +143,8 @@ function renderPanel(
     ) => Promise<CommandReceiptV1>;
     commandAvailability?: DesignRunSessionV2['commandAvailability'];
     review?: DesignRunReviewDataV2 | null;
+    reviewArtifacts?: ReviewArtifactRefsV1 | null;
+    startOptions?: DesignRunStartOptionsV2 | null;
     onStart?: (input: {
       prompt: string;
       evidenceIds: readonly string[];
@@ -102,6 +165,12 @@ function renderPanel(
       allowedCommands={options.allowedCommands ?? []}
       evidence={emptyEvidence}
       review={options.review ?? null}
+      reviewArtifacts={options.reviewArtifacts ?? null}
+      startOptions={
+        options.startOptions === undefined
+          ? publishedStartOptions()
+          : options.startOptions
+      }
       canonicalSyncStatus='UNKNOWN'
       onStart={onStart}
     />,
@@ -143,6 +212,8 @@ describe('DesignRunPanel', () => {
           onRemove: vi.fn(),
         }}
         review={null}
+        reviewArtifacts={null}
+        startOptions={publishedStartOptions()}
         canonicalSyncStatus='UNKNOWN'
         onStart={onStart}
       />,
@@ -154,6 +225,27 @@ describe('DesignRunPanel', () => {
     );
     expect(onSelect).toHaveBeenCalledWith('evidence-2');
 
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Destination' }),
+      'artboard-1',
+    );
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Autonomy' }),
+      'DRAFT',
+    );
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Latency priority' }),
+      'BALANCED',
+    );
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Diversity' }),
+      'MEDIUM',
+    );
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Explanation depth' }),
+      'EXPANDED',
+    );
+
     await user.type(
       screen.getByRole('textbox', { name: 'Design request' }),
       'Create a calm pricing page',
@@ -163,10 +255,112 @@ describe('DesignRunPanel', () => {
     expect(onStart).toHaveBeenCalledWith({
       prompt: 'Create a calm pricing page',
       evidenceIds: ['evidence-1'],
+      destination: { kind: 'NEW_ARTBOARD', parentId: null },
+      autonomy: 'DRAFT',
+      latencyPriority: 'BALANCED',
+      requestedDiversity: 'MEDIUM',
+      explanationDepth: 'EXPANDED',
     });
     expect(
       screen.getByRole('status', { name: 'Design run activity' }).textContent,
     ).toContain('Connecting · Understanding request');
+  });
+
+  it('keeps every unstated request value visibly required and refuses to start', async () => {
+    const user = userEvent.setup();
+    const idle = sessionState({
+      phase: 'IDLE',
+      requestId: null,
+      runId: null,
+      viewState: null,
+      connectionStatus: null,
+    });
+    const { onStart } = renderPanel({ state: idle });
+
+    const requirements = screen.getByRole('alert', {
+      name: 'Start requirements',
+    });
+    for (const required of [
+      'Destination',
+      'Autonomy',
+      'Latency priority',
+      'Diversity',
+      'Explanation depth',
+    ]) {
+      expect(requirements.textContent).toContain(required);
+    }
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', {
+        name: 'Design request',
+      }).disabled,
+    ).toBe(true);
+
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Autonomy' }),
+      'DRAFT',
+    );
+    expect(
+      screen.getByRole('alert', { name: 'Start requirements' }).textContent,
+    ).not.toContain('Autonomy');
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('states a missing server start policy instead of assembling a local budget', () => {
+    const idle = sessionState({
+      phase: 'IDLE',
+      requestId: null,
+      runId: null,
+      viewState: null,
+      connectionStatus: null,
+    });
+    renderPanel({ state: idle, startOptions: null });
+
+    expect(
+      screen.getByRole('alert', { name: 'Start policy' }).textContent,
+    ).toContain('UNKNOWN');
+    expect(screen.queryByRole('combobox', { name: 'Autonomy' })).toBeNull();
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', {
+        name: 'Design request',
+      }).disabled,
+    ).toBe(true);
+  });
+
+  it('states that a document publishing no destination cannot start a run', () => {
+    const idle = sessionState({
+      phase: 'IDLE',
+      requestId: null,
+      runId: null,
+      viewState: null,
+      connectionStatus: null,
+    });
+    renderPanel({
+      state: idle,
+      startOptions: { ...publishedStartOptions(), destinations: [] },
+    });
+
+    expect(
+      screen.getByRole('alert', { name: 'Destination' }).textContent,
+    ).toContain('UNKNOWN');
+    expect(
+      screen.getByRole('alert', { name: 'Start requirements' }).textContent,
+    ).toContain('An accepting destination in this document');
+  });
+
+  it('publishes the server budget rather than a locally chosen one', () => {
+    const idle = sessionState({
+      phase: 'IDLE',
+      requestId: null,
+      runId: null,
+      viewState: null,
+      connectionStatus: null,
+    });
+    renderPanel({ state: idle });
+
+    const budget = screen.getByLabelText('Server budget');
+    expect(budget.textContent).toContain('60000 ms');
+    expect(budget.textContent).toContain('Provider attempts');
+    expect(budget.textContent).toContain(digest('c'));
   });
 
   it('renders only server-advertised commands and never infers authority from status', () => {
@@ -197,6 +391,8 @@ describe('DesignRunPanel', () => {
           candidateHash: digest('6'),
           branchId: 'branch-1',
           artifactId: 'artifact-1',
+          placementHash: digest('a'),
+          rendererCapabilityId: 'native-scene-v4',
         },
         lastCheckpointSequence: 2,
         candidateIds: ['candidate-1'],
@@ -285,6 +481,9 @@ describe('DesignRunPanel', () => {
   it('disables an advertised command when its exact local binding is unavailable', () => {
     renderPanel({
       allowedCommands: ['APPROVE'],
+      // Every review fact published, so the only remaining obstacle is the
+      // local binding this case is about.
+      reviewArtifacts: publishedReviewArtifacts(),
       commandAvailability: () => ({
         enabled: false,
         reason: 'APPROVAL_BINDING_UNAVAILABLE',
@@ -343,12 +542,62 @@ describe('DesignRunPanel', () => {
       'Budget and cost',
       'Approval bindings',
     ]) {
-      expect(within(review).getByText(category)).toBeTruthy();
+      expect(
+        within(review).getByRole('heading', { name: category }),
+      ).toBeTruthy();
     }
+    const artifacts = within(review).getByRole('list', {
+      name: 'Server review artifacts',
+    });
+    for (const fact of [
+      'Directions',
+      'Semantic diff',
+      'Dependency closure',
+      'Validation vector',
+      'Affected scope',
+      'Provenance',
+      'Budget and cost',
+    ]) {
+      expect(within(artifacts).getByText(fact)).toBeTruthy();
+    }
+    // The seven server-published facts plus the eight materialized categories.
     expect(
-      within(review).getAllByText('UNKNOWN · Not provided by server').length,
-    ).toBe(8);
+      within(artifacts).getAllByText('UNKNOWN · not provided by server').length,
+    ).toBe(7);
+    expect(
+      within(review).getAllByText('UNKNOWN · not provided by server').length,
+    ).toBe(15);
     expect(review.textContent).not.toMatch(/overall score/i);
+  });
+
+  it('blocks approval by name while any review fact is unknown', () => {
+    renderPanel({
+      allowedCommands: ['APPROVE'],
+      reviewArtifacts: publishedReviewArtifacts({ validationVectorRef: null }),
+    });
+
+    const approve = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Approve exact transaction',
+    });
+    expect(approve.disabled).toBe(true);
+    expect(approve.title).toContain('UNKNOWN · not provided by server');
+    expect(approve.title).toContain('Validation vector');
+    expect(screen.getByRole('alert').textContent).toContain(
+      'Approval blocked',
+    );
+  });
+
+  it('allows approval once every review fact is published', () => {
+    renderPanel({
+      allowedCommands: ['APPROVE'],
+      reviewArtifacts: publishedReviewArtifacts(),
+    });
+
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Approve exact transaction',
+      }).disabled,
+    ).toBe(false);
   });
 
   it('labels aesthetic evidence uncertain and does not render it as a pass badge', () => {
@@ -382,6 +631,8 @@ describe('DesignRunPanel', () => {
           candidateHash: digest('6'),
           branchId: 'branch-1',
           artifactId: 'artifact-1',
+          placementHash: digest('a'),
+          rendererCapabilityId: 'native-scene-v4',
         },
         lastCheckpointSequence: 2,
         candidateIds: ['candidate-1'],
@@ -490,10 +741,17 @@ describe('DesignRunPanel', () => {
         rollback: {
           kind: 'RESULT',
           originalTransactionId: 'transaction-1',
+          rollbackRunId: 'rollback-run-1',
           result: {
             kind: 'PARTIAL_COMPENSATION',
             compensationReceiptIds: ['compensation-1'],
             residualEffectIds: ['residual-1'],
+            revertedEffectIds: ['reverted-1'],
+            preservedHumanEditIds: [],
+            unresolvedConflictIds: [],
+            rollbackTransactionId: 'rollback-1',
+            canonicalDocumentVersion: 9,
+            canonicalDocumentHash: digest('1'),
           },
         },
       }),

@@ -12,8 +12,30 @@ const principal = {
   roles: ['user'] as const,
 };
 
-function sessionResponse(csrfToken: string): Response {
-  return Response.json({ principal, csrfToken });
+const providers = [
+  {
+    provider: 'integration-oidc',
+    displayName: 'Integration OIDC',
+    startUrl: '/auth/oidc/integration-oidc/start',
+  },
+] as const;
+
+function sessionResponse(
+  csrfToken: string,
+  overrides: Partial<{
+    expiresAt: number;
+    refreshAfter: number;
+    providers: unknown;
+  }> = {},
+): Response {
+  return Response.json({
+    principal,
+    csrfToken,
+    expiresAt: 1_800_000,
+    refreshAfter: 1_350_000,
+    providers,
+    ...overrides,
+  });
 }
 
 describe('browser auth session', () => {
@@ -31,12 +53,46 @@ describe('browser auth session', () => {
       'https://api.crystal.test/auth/session',
       expect.objectContaining({ credentials: 'include' }),
     );
-    expect(session.getSnapshot()).toEqual({
+    expect(session.getSnapshot()).toMatchObject({
       status: 'authenticated',
       principal,
     });
     expect(JSON.stringify(session.getSnapshot())).not.toContain('csrf-secret');
     expect(session.requireCsrfToken()).toBe('csrf-secret');
+  });
+
+  it('publishes the server-owned expiry, refresh schedule and provider list', async () => {
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://api.crystal.test',
+      fetch: vi.fn(async () => sessionResponse('csrf-secret')),
+    });
+
+    await session.bootstrap();
+
+    expect(session.getSnapshot()).toEqual({
+      status: 'authenticated',
+      principal,
+      expiresAt: 1_800_000,
+      refreshAfter: 1_350_000,
+      providers,
+    });
+  });
+
+  it('surfaces the configured providers to an unauthenticated surface without inventing one', async () => {
+    const session = createBrowserAuthSession({
+      baseUrl: 'https://api.crystal.test',
+      fetch: vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: 'UNAUTHORIZED' }), {
+            status: 401,
+          }),
+      ),
+    });
+
+    await session.bootstrap();
+
+    expect(session.getSnapshot()).toEqual({ status: 'unauthenticated' });
+    expect(session.getProviders()).toEqual([]);
   });
 
   it('fails closed and publishes an unauthenticated snapshot when no live session exists', async () => {
@@ -109,16 +165,19 @@ describe('browser auth session', () => {
         fc.boolean(),
         async (suffix, value, nested) => {
           const unknownKey = `unexpected_${suffix}`;
+          const complete = {
+            principal,
+            csrfToken: 'csrf-secret',
+            expiresAt: 1_800_000,
+            refreshAfter: 1_350_000,
+            providers,
+          };
           const payload = nested
             ? {
+                ...complete,
                 principal: { ...principal, [unknownKey]: value },
-                csrfToken: 'csrf-secret',
               }
-            : {
-                principal,
-                csrfToken: 'csrf-secret',
-                [unknownKey]: value,
-              };
+            : { ...complete, [unknownKey]: value };
           const session = createBrowserAuthSession({
             baseUrl: 'https://api.crystal.test',
             fetch: async () => Response.json(payload),

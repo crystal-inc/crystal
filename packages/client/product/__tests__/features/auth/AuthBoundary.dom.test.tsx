@@ -11,6 +11,7 @@ function createSession(initial: BrowserAuthSnapshot) {
   const listeners = new Set<() => void>();
   const session: BrowserAuthSession = {
     getSnapshot: () => snapshot,
+    getProviders: () => [],
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -54,6 +55,9 @@ describe('AuthBoundary', () => {
     await act(async () =>
       auth.publish({
         status: 'authenticated',
+        expiresAt: 1_800_000,
+        refreshAfter: 1_350_000,
+        providers: [],
         principal: {
           userId: 'user-1',
           sessionId: 'session-1',

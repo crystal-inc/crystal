@@ -728,6 +728,11 @@ const RollbackResultEventPayloadSchema = z
   .object({
     kind: z.literal('ROLLBACK_RESULT'),
     originalTransactionId: IdSchema,
+    /**
+     * The linked run that produced this result. Rollback never mutates the
+     * terminal run it reverses, so the result names its own run.
+     */
+    rollbackRunId: IdSchema,
     rollbackResultId: IdSchema,
     rollbackResultHash: Sha256Schema,
     result: RollbackResultSchema,

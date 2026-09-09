@@ -42,6 +42,7 @@ describe('request evidence uploader', () => {
         {
           requestId: 'request-1',
           workspaceId: 'workspace-1',
+          documentId: 'document-1',
           bytes,
           mediaType: 'image/png',
           displayName: 'ref.png',
@@ -62,6 +63,7 @@ describe('request evidence uploader', () => {
         grantId: 'grant-1',
         requestId: 'request-1',
         workspaceId: 'workspace-1',
+        documentId: 'document-1',
       },
       signal,
     );
@@ -87,6 +89,7 @@ describe('request evidence uploader', () => {
       {
         requestId: 'request-1',
         workspaceId: 'workspace-1',
+        documentId: 'document-1',
         bytes: new Uint8Array([1]),
         mediaType: 'image/png',
         displayName: 'ref.png',
@@ -128,6 +131,7 @@ describe('request evidence uploader', () => {
     const input = {
       requestId: 'request-1',
       workspaceId: 'workspace-1',
+      documentId: 'document-1',
       bytes: new Uint8Array([1]),
       mediaType: 'image/png',
       displayName: 'ref.png',

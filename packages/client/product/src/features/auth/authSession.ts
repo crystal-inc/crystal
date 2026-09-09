@@ -9,11 +9,26 @@ export interface BrowserAuthPrincipal {
   readonly roles: readonly BrowserAuthRole[];
 }
 
+/**
+ * A provider the SERVER publishes. The product never names one, never assembles a provider URL,
+ * and never assumes one exists — an empty list is a configuration answer, not a bug to paper over.
+ */
+export interface BrowserAuthProvider {
+  readonly provider: string;
+  readonly displayName: string;
+  readonly startUrl: string;
+}
+
 export type BrowserAuthSnapshot =
   | Readonly<{ status: 'bootstrapping' }>
   | Readonly<{
       status: 'authenticated';
       principal: BrowserAuthPrincipal;
+      /** Epoch ms the access credential stops verifying — the server's number, never a guess. */
+      expiresAt: number;
+      /** Epoch ms after which a refresh should be scheduled. Also the server's number. */
+      refreshAfter: number;
+      providers: readonly BrowserAuthProvider[];
     }>
   | Readonly<{ status: 'unauthenticated' }>
   | Readonly<{ status: 'failed'; error: string }>;
@@ -25,6 +40,8 @@ export interface RpcSessionAuthority {
 
 export interface BrowserAuthSession extends RpcSessionAuthority {
   getSnapshot(): BrowserAuthSnapshot;
+  /** The providers the server last published, or an empty list when it published none. */
+  getProviders(): readonly BrowserAuthProvider[];
   subscribe(listener: () => void): () => void;
   bootstrap(): Promise<void>;
   refresh(): Promise<void>;
@@ -67,15 +84,59 @@ function hasExactKeys(
   );
 }
 
+function epochMs(value: unknown): value is number {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+  );
+}
+
+function parseProviders(value: unknown): readonly BrowserAuthProvider[] {
+  if (!Array.isArray(value) || value.length > 16) {
+    throw new Error('AUTH_SESSION_PROVIDERS_INVALID');
+  }
+  return Object.freeze(
+    value.map((entry) => {
+      if (!entry || typeof entry !== 'object') {
+        throw new Error('AUTH_SESSION_PROVIDERS_INVALID');
+      }
+      const fields = entry as Record<string, unknown>;
+      if (
+        !hasExactKeys(fields, ['provider', 'displayName', 'startUrl']) ||
+        !nonEmptyString(fields.provider) ||
+        !nonEmptyString(fields.displayName) ||
+        !nonEmptyString(fields.startUrl)
+      ) {
+        throw new Error('AUTH_SESSION_PROVIDERS_INVALID');
+      }
+      return Object.freeze({
+        provider: fields.provider,
+        displayName: fields.displayName,
+        startUrl: fields.startUrl,
+      });
+    }),
+  );
+}
+
 function parseSessionPayload(value: unknown): Readonly<{
   principal: BrowserAuthPrincipal;
   csrfToken: string;
+  expiresAt: number;
+  refreshAfter: number;
+  providers: readonly BrowserAuthProvider[];
 }> {
   if (!value || typeof value !== 'object') {
     throw new Error('AUTH_SESSION_PAYLOAD_INVALID');
   }
   const record = value as Record<string, unknown>;
-  if (!hasExactKeys(record, ['principal', 'csrfToken'])) {
+  if (
+    !hasExactKeys(record, [
+      'principal',
+      'csrfToken',
+      'expiresAt',
+      'refreshAfter',
+      'providers',
+    ])
+  ) {
     throw new Error('AUTH_SESSION_PAYLOAD_INVALID');
   }
   const principal = record.principal;
@@ -96,7 +157,9 @@ function parseSessionPayload(value: unknown): Readonly<{
       (role): role is BrowserAuthRole =>
         typeof role === 'string' && ROLE.has(role as BrowserAuthRole),
     ) ||
-    !nonEmptyString(record.csrfToken)
+    !nonEmptyString(record.csrfToken) ||
+    !epochMs(record.expiresAt) ||
+    !epochMs(record.refreshAfter)
   ) {
     throw new Error('AUTH_SESSION_PAYLOAD_INVALID');
   }
@@ -108,6 +171,9 @@ function parseSessionPayload(value: unknown): Readonly<{
       roles: Object.freeze([...fields.roles]),
     }),
     csrfToken: record.csrfToken,
+    expiresAt: record.expiresAt,
+    refreshAfter: record.refreshAfter,
+    providers: parseProviders(record.providers),
   });
 }
 
@@ -119,6 +185,7 @@ export function createBrowserAuthSession(input: Readonly<{
   const listeners = new Set<() => void>();
   let snapshot: BrowserAuthSnapshot = BOOTSTRAPPING;
   let csrfToken: string | null = null;
+  let providers: readonly BrowserAuthProvider[] = Object.freeze([]);
   let bootstrapInFlight: Promise<void> | null = null;
 
   const publish = (next: BrowserAuthSnapshot): void => {
@@ -151,10 +218,14 @@ export function createBrowserAuthSession(input: Readonly<{
       }
       const authenticated = parseSessionPayload(await response.json());
       csrfToken = authenticated.csrfToken;
+      providers = authenticated.providers;
       publish(
         Object.freeze({
           status: 'authenticated',
           principal: authenticated.principal,
+          expiresAt: authenticated.expiresAt,
+          refreshAfter: authenticated.refreshAfter,
+          providers: authenticated.providers,
         }),
       );
     } catch (error) {
@@ -176,6 +247,7 @@ export function createBrowserAuthSession(input: Readonly<{
 
   return Object.freeze({
     getSnapshot: () => snapshot,
+    getProviders: () => providers,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);

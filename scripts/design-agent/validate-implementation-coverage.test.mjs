@@ -12,9 +12,16 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 
 import {
+  PLAN_45_CLIENT_OBSERVABLE_DELIVERY_SLICE_OVERRIDES,
+  PLAN_45_CLIENT_OBSERVABLE_INVENTORY_KEYS,
+} from './plan45-client-observable-rows.mjs';
+import {
+  BASE_DELIVERY_SLICE_BY_MODULE,
   CoverageInvariantError,
   DEFAULT_REGISTRATION_ROOTS,
   DEFAULT_TEST_ROOTS,
+  buildCoverageArtifact,
+  buildDeliverySliceByInventoryKey,
   buildPhysicalInventory,
   discoverCoverageEvidence,
   inventoryKey,
@@ -874,3 +881,208 @@ function loopTestSource(
     });
   `;
 }
+
+test('assigns every physical row one base delivery slice derived from its module', () => {
+  const inventory = buildPhysicalInventory(PROFILE);
+  const assignment = buildDeliverySliceByInventoryKey(inventory, []);
+  assert.equal(assignment.size, 4_784);
+  for (const row of inventory) {
+    assert.equal(
+      assignment.get(inventoryKey(row)),
+      BASE_DELIVERY_SLICE_BY_MODULE[row.module],
+    );
+  }
+  const counts = {};
+  for (const slice of assignment.values()) {
+    counts[slice] = (counts[slice] ?? 0) + 1;
+  }
+  assert.deepEqual(counts, {
+    PLAN_42: 2_820,
+    PLAN_43: 905,
+    PLAN_44: 1_059,
+  });
+});
+
+test('a delivery-slice override may only move a row to a later slice', () => {
+  const inventory = buildPhysicalInventory(PROFILE);
+  const profileRow = inventory.find((row) => row.module === 'PROFILE');
+  const rollbackRow = inventory.find((row) => row.module === 'RB');
+  assert.equal(
+    buildDeliverySliceByInventoryKey(inventory, [
+      [inventoryKey(profileRow), 'PLAN_45'],
+    ]).get(inventoryKey(profileRow)),
+    'PLAN_45',
+  );
+  for (const earlierOrEqual of ['PLAN_42', 'PLAN_43', 'PLAN_44']) {
+    assert.throws(
+      () =>
+        buildDeliverySliceByInventoryKey(inventory, [
+          [inventoryKey(rollbackRow), earlierOrEqual],
+        ]),
+      (error) =>
+        error instanceof CoverageInvariantError &&
+        error.code === 'DELIVERY_SLICE_OVERRIDE_NOT_LATER',
+      earlierOrEqual,
+    );
+  }
+});
+
+test('a carve-out id that matches no inventory key is rejected as stale', () => {
+  const inventory = buildPhysicalInventory(PROFILE);
+  assert.throws(
+    () =>
+      buildDeliverySliceByInventoryKey(inventory, [
+        ['NODE:alg2_not_a_physical_row', 'PLAN_45'],
+      ]),
+    (error) =>
+      error instanceof CoverageInvariantError &&
+      error.code === 'DELIVERY_SLICE_OVERRIDE_UNKNOWN_KEY',
+  );
+  assert.throws(
+    () =>
+      buildDeliverySliceByInventoryKey(inventory, [
+        [inventoryKey(inventory[0]), 'PLAN_46'],
+      ]),
+    (error) =>
+      error instanceof CoverageInvariantError &&
+      error.code === 'DELIVERY_SLICE_OVERRIDE_INVALID',
+  );
+  const duplicated = inventoryKey(inventory.find((row) => row.module === 'M'));
+  assert.throws(
+    () =>
+      buildDeliverySliceByInventoryKey(inventory, [
+        [duplicated, 'PLAN_45'],
+        [duplicated, 'PLAN_45'],
+      ]),
+    (error) =>
+      error instanceof CoverageInvariantError &&
+      error.code === 'DELIVERY_SLICE_OVERRIDE_DUPLICATE',
+  );
+});
+
+test('the frozen PLAN_45 carve-out resolves against the physical inventory', () => {
+  const inventory = buildPhysicalInventory(PROFILE);
+  const keys = PLAN_45_CLIENT_OBSERVABLE_INVENTORY_KEYS;
+  assert.ok(Object.isFrozen(keys));
+  assert.deepEqual([...keys], [...keys].slice().sort());
+  assert.equal(new Set(keys).size, keys.length);
+  assert.deepEqual(
+    PLAN_45_CLIENT_OBSERVABLE_DELIVERY_SLICE_OVERRIDES.map(
+      ([, slice]) => slice,
+    ),
+    keys.map(() => 'PLAN_45'),
+  );
+  const assignment = buildDeliverySliceByInventoryKey(inventory);
+  assert.equal(assignment.size, 4_784);
+  for (const key of keys) assert.equal(assignment.get(key), 'PLAN_45');
+  assert.equal(
+    [...assignment.values()].filter((slice) => slice === 'PLAN_45').length,
+    keys.length,
+  );
+});
+
+test('a DISABLED_BY_PROFILE row carries a delivery slice but never a registration', () => {
+  const inventory = buildPhysicalInventory(PROFILE);
+  const disabled = inventory.filter(
+    (row) => row.disposition === 'DISABLED_BY_PROFILE',
+  );
+  assert.ok(disabled.length > 0);
+  const assignment = buildDeliverySliceByInventoryKey(inventory);
+  for (const row of disabled) {
+    assert.ok(
+      ['PLAN_42', 'PLAN_43', 'PLAN_44', 'PLAN_45'].includes(
+        assignment.get(inventoryKey(row)),
+      ),
+    );
+  }
+  assert.throws(
+    () =>
+      validateImplementationCoverage({
+        inventory: [disabled[0]],
+        registrations: [
+          {
+            algorithmIds: [disabled[0].algorithmId],
+            implementationSymbol: 'src/implementation.ts#implementation',
+            testIds: ['disabled:test'],
+          },
+        ],
+        mode: 'INVENTORY_ONLY',
+      }),
+    (error) =>
+      error instanceof CoverageInvariantError &&
+      error.code === 'DISABLED_ROW_HAS_REGISTRATION',
+  );
+});
+
+test('the generated coverage artifact projects one exhaustive row per inventory key', () => {
+  const inventory = [
+    {
+      algorithmId: 'alg2_m_intent',
+      kind: 'NODE',
+      disposition: 'EXECUTABLE',
+      module: 'M',
+      profileRule: 'PHYSICAL',
+    },
+    {
+      algorithmId: 'alg2_rb_paused_delivery',
+      kind: 'NODE',
+      disposition: 'DISABLED_BY_PROFILE',
+      module: 'RB',
+    },
+  ];
+  const registrations = [
+    {
+      algorithmIds: ['alg2_m_intent'],
+      implementationSymbol: 'src/runtime.ts#createAlgorithmRuntime',
+      testIds: ['algorithm-runtime:runtime-ingress:one'],
+    },
+  ];
+  const deliverySliceByInventoryKey = buildDeliverySliceByInventoryKey(
+    inventory,
+    [['NODE:alg2_rb_paused_delivery', 'PLAN_45']],
+  );
+  const artifact = buildCoverageArtifact({
+    inventory,
+    registrations,
+    deliverySliceByInventoryKey,
+    report: {
+      ok: false,
+      mode: 'COMPLETE',
+      inventoryCount: 2,
+      findings: [
+        {
+          code: 'MISSING_IMPLEMENTATION_REGISTRATION',
+          inventoryKey: 'NODE:alg2_rb_paused_delivery',
+          deliverySlice: 'PLAN_45',
+        },
+      ],
+    },
+  });
+  assert.equal(artifact.mode, 'COMPLETE');
+  assert.equal(artifact.ok, false);
+  assert.equal(artifact.rowCount, 2);
+  assert.deepEqual(artifact.deliverySliceCounts, {
+    PLAN_42: 0,
+    PLAN_43: 1,
+    PLAN_44: 0,
+    PLAN_45: 1,
+  });
+  assert.deepEqual(artifact.rows[0], {
+    algorithmId: 'alg2_m_intent',
+    kind: 'NODE',
+    disposition: 'EXECUTABLE',
+    module: 'M',
+    inventoryKey: 'NODE:alg2_m_intent',
+    deliverySlice: 'PLAN_43',
+    implementationSymbols: ['src/runtime.ts#createAlgorithmRuntime'],
+    testIds: ['algorithm-runtime:runtime-ingress:one'],
+    profileRule: 'PHYSICAL',
+  });
+  assert.deepEqual(artifact.rows[1].implementationSymbols, []);
+  assert.equal(artifact.rows[1].deliverySlice, 'PLAN_45');
+  assert.equal(artifact.findings.length, 1);
+  assert.equal(
+    new Set(artifact.rows.map((row) => row.inventoryKey)).size,
+    artifact.rows.length,
+  );
+});

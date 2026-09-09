@@ -9,8 +9,65 @@ import {
 } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { createDesignRunViewState } from '@/features/design-agent/designRunReducer';
 import type { DesignRunSessionV2 } from '@/features/design-agent/designRunSession';
+import type { DesignRunStartOptionsV2 } from '@/features/design-agent/ui/types';
 import { AiChatSpace } from '@/features/editor/ai-chat/AiChatSpace';
 import { snapshot } from '../_eventFixtures';
+const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
+
+function publishedStartOptions(): DesignRunStartOptionsV2 {
+  return {
+    policy: {
+      schemaVersion: 1,
+      policyVersion: 4,
+      policyHash: digest('b'),
+      policyDefaultsHash: digest('c'),
+      budget: {
+        wallClockMs: 60_000,
+        providerAttempts: 3,
+        generatedCandidates: 2,
+        outputBytes: 1_000_000,
+      },
+      autonomyOptions: ['DRAFT'],
+      latencyOptions: ['BALANCED'],
+      diversityOptions: ['MEDIUM'],
+      explanationOptions: ['EXPANDED'],
+      maxEvidenceCount: 4,
+    },
+    destinations: [
+      {
+        optionId: 'artboard-1',
+        label: 'New artboard',
+        destination: { kind: 'NEW_ARTBOARD', parentId: null },
+      },
+    ],
+  };
+}
+
+async function stateEveryRequiredChoice(
+  user: ReturnType<typeof userEvent.setup>,
+): Promise<void> {
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Destination' }),
+    'artboard-1',
+  );
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Autonomy' }),
+    'DRAFT',
+  );
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Latency priority' }),
+    'BALANCED',
+  );
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Diversity' }),
+    'MEDIUM',
+  );
+  await user.selectOptions(
+    screen.getByRole('combobox', { name: 'Explanation depth' }),
+    'EXPANDED',
+  );
+}
+
 
 const task: AiTask = {
   id: 'task-1',
@@ -65,6 +122,8 @@ describe('AiChatSpace design run integration', () => {
         onRemove: vi.fn(),
       },
       review: null,
+      reviewArtifacts: null,
+      startOptions: publishedStartOptions(),
       canonicalSyncStatus: 'UNKNOWN' as const,
     };
     const runtime: DesignRunProductRuntimeV2 = {
@@ -96,6 +155,7 @@ describe('AiChatSpace design run integration', () => {
 
     expect(screen.getByText('Chat model')).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'AI model' })).toBeTruthy();
+    await stateEveryRequiredChoice(user);
     await user.type(
       screen.getByRole('textbox', { name: 'Design request' }),
       'Design a settings screen',
@@ -105,6 +165,11 @@ describe('AiChatSpace design run integration', () => {
     expect(onStart).toHaveBeenCalledWith({
       prompt: 'Design a settings screen',
       evidenceIds: [],
+      destination: { kind: 'NEW_ARTBOARD', parentId: null },
+      autonomy: 'DRAFT',
+      latencyPriority: 'BALANCED',
+      requestedDiversity: 'MEDIUM',
+      explanationDepth: 'EXPANDED',
     });
     expect(onStart.mock.calls[0]).toHaveLength(1);
   });

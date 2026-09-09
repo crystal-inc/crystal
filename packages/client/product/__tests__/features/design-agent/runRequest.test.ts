@@ -1,5 +1,9 @@
 import { fc, it } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
+import type {
+  RequestEvidenceRefV1,
+  RunStartPolicyV1,
+} from '@repo/api-contracts';
 import {
   DesignRunRequestError,
   buildRunRequest,
@@ -7,6 +11,54 @@ import {
 } from '../../../src/features/design-agent/runRequest';
 
 const digest = (hex: string): string => `sha256:${hex.repeat(64)}`;
+
+function startPolicy(
+  override: Partial<RunStartPolicyV1> = {},
+): RunStartPolicyV1 {
+  return {
+    schemaVersion: 1,
+    policyVersion: 4,
+    policyHash: digest('b'),
+    policyDefaultsHash: digest('c'),
+    budget: {
+      wallClockMs: 60_000,
+      providerAttempts: 3,
+      generatedCandidates: 2,
+      outputBytes: 1_000_000,
+    },
+    autonomyOptions: ['SUGGEST', 'DRAFT'],
+    latencyOptions: ['INTERACTIVE', 'BALANCED', 'QUALITY'],
+    diversityOptions: ['NONE', 'LOW', 'MEDIUM', 'HIGH'],
+    explanationOptions: ['BASIC', 'EXPANDED', 'DIAGNOSTIC'],
+    maxEvidenceCount: 4,
+    ...override,
+  };
+}
+
+function evidence(
+  scope: Readonly<{
+    requestId: string;
+    workspaceId: string;
+    documentId: string;
+  }>,
+): RequestEvidenceRefV1 {
+  return {
+    schemaVersion: 1,
+    evidenceId: 'evidence-1',
+    ownerScope: scope,
+    sha256: digest('d'),
+    mediaType: 'image/png',
+    byteLength: 12,
+    displayName: 'reference.png',
+    intendedUse: { kind: 'DIRECTION' },
+    policyBinding: { policyVersion: 4, policyHash: digest('b') },
+    artifact: {
+      artifactId: 'artifact-evidence-1',
+      artifactVersion: 1,
+      contentHash: digest('d'),
+    },
+  };
+}
 
 function snapshot(): DesignRunRequestSnapshotV1 {
   return {
@@ -36,12 +88,7 @@ function snapshot(): DesignRunRequestSnapshotV1 {
     latencyPriority: 'BALANCED',
     requestedDiversity: 'MEDIUM',
     explanationDepth: 'EXPANDED',
-    budget: {
-      wallClockMs: 60_000,
-      providerAttempts: 3,
-      generatedCandidates: 2,
-      outputBytes: 1_000_000,
-    },
+    startPolicy: startPolicy(),
     clientCapabilities: {
       checkpointSchemaVersions: [1],
       maxCheckpointBytes: 10_000_000,
@@ -72,8 +119,9 @@ describe('buildRunRequest', () => {
       latencyPriority: 'BALANCED',
       requestedDiversity: 'MEDIUM',
       explanationDepth: 'EXPANDED',
-      budget: snapshot().budget,
+      budget: startPolicy().budget,
       clientCapabilities: snapshot().clientCapabilities,
+      policyDefaultsHash: digest('c'),
     });
   });
 
@@ -81,6 +129,101 @@ describe('buildRunRequest', () => {
     expect(() =>
       buildRunRequest({ ...snapshot(), authoritativeHead: null }, 'Design it'),
     ).toThrow(DesignRunRequestError);
+  });
+
+  it('refuses to invent a budget or a policy digest when the server published none', () => {
+    expect(() =>
+      buildRunRequest({ ...snapshot(), startPolicy: null }, 'Design it'),
+    ).toThrowError(
+      expect.objectContaining({ code: 'START_POLICY_UNAVAILABLE' }),
+    );
+  });
+
+  it('takes the budget and the bound digest from the server policy alone', () => {
+    const published = startPolicy({
+      budget: {
+        wallClockMs: 1_000,
+        providerAttempts: 1,
+        generatedCandidates: 1,
+        outputBytes: 2_048,
+      },
+      policyDefaultsHash: digest('e'),
+    });
+    const request = buildRunRequest(
+      { ...snapshot(), startPolicy: published },
+      'Design it',
+    );
+
+    expect(request.budget).toEqual(published.budget);
+    expect(request.policyDefaultsHash).toBe(digest('e'));
+  });
+
+  it.each([
+    ['autonomy', { autonomy: 'DELEGATED_SCOPED' as const }],
+    ['latencyPriority', { latencyPriority: 'QUALITY' as const }],
+    ['requestedDiversity', { requestedDiversity: 'HIGH' as const }],
+    ['explanationDepth', { explanationDepth: 'DIAGNOSTIC' as const }],
+  ])('refuses an unpublished %s option', (_field, override) => {
+    expect(() =>
+      buildRunRequest(
+        {
+          ...snapshot(),
+          ...override,
+          startPolicy: startPolicy({
+            autonomyOptions: ['SUGGEST'],
+            latencyOptions: ['INTERACTIVE'],
+            diversityOptions: ['NONE'],
+            explanationOptions: ['BASIC'],
+          }),
+        },
+        'Design it',
+      ),
+    ).toThrowError(
+      expect.objectContaining({ code: 'POLICY_OPTION_NOT_PUBLISHED' }),
+    );
+  });
+
+  it.each([
+    ['another request', { requestId: 'request-2' }],
+    ['another workspace', { workspaceId: 'workspace-2' }],
+    ['another document', { documentId: 'document-2' }],
+  ])('refuses evidence owned by %s', (_name, scopeOverride) => {
+    const owner = {
+      requestId: 'request-1',
+      workspaceId: 'workspace-1',
+      documentId: 'document-1',
+      ...scopeOverride,
+    };
+
+    expect(() =>
+      buildRunRequest(
+        { ...snapshot(), attachments: [evidence(owner)] },
+        'Design it',
+      ),
+    ).toThrowError(
+      expect.objectContaining({ code: 'EVIDENCE_OWNER_SCOPE_MISMATCH' }),
+    );
+  });
+
+  it('refuses more evidence than the server policy permits', () => {
+    const owner = {
+      requestId: 'request-1',
+      workspaceId: 'workspace-1',
+      documentId: 'document-1',
+    };
+
+    expect(() =>
+      buildRunRequest(
+        {
+          ...snapshot(),
+          attachments: [evidence(owner)],
+          startPolicy: startPolicy({ maxEvidenceCount: 0 }),
+        },
+        'Design it',
+      ),
+    ).toThrowError(
+      expect.objectContaining({ code: 'EVIDENCE_COUNT_EXCEEDS_POLICY' }),
+    );
   });
 
   it.prop([fc.string({ minLength: 1, maxLength: 100 })])(

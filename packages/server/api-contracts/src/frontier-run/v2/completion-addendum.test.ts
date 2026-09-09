@@ -12,7 +12,6 @@ import {
   ReviewArtifactRefsSchema,
   RollbackResultSchema,
   RunArtifactBytesSchema,
-  RunRequestSchema,
   RunStartPolicySchema,
   SemanticCheckpointManifestSchema,
   frontierRunContractV2,

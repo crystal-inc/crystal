@@ -103,6 +103,8 @@ describe('designRunReducer', () => {
           candidateHash: digest('6'),
           branchId: 'branch-1',
           artifactId: 'artifact-1',
+          placementHash: digest('a'),
+          rendererCapabilityId: 'native-scene-v4',
         },
       }),
     );

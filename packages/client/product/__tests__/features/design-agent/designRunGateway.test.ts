@@ -24,6 +24,8 @@ describe('DesignRunGatewayV2', () => {
       snapshot: vi.fn(async () => ({ runId: 'run' }) as never),
       acknowledge: vi.fn(async () => ({ acknowledgedSequence: 1 }) as never),
       readCheckpoint: vi.fn(async () => ({ schemaVersion: 1 }) as never),
+      readRunArtifact: vi.fn(async () => ({ schemaVersion: 1 }) as never),
+      readStartPolicy: vi.fn(async () => ({ schemaVersion: 1 }) as never),
       events: vi.fn(async () =>
         (async function* () {
           yield { eventId: 'event-1' } as never;
@@ -40,6 +42,8 @@ describe('DesignRunGatewayV2', () => {
       snapshot: { schemaVersion: 1, runId: 'run' },
       acknowledge: { schemaVersion: 1, runId: 'run' },
       readCheckpoint: { schemaVersion: 1, runId: 'run' },
+      readRunArtifact: { schemaVersion: 1, runId: 'run', artifactId: 'artifact' },
+      readStartPolicy: { schemaVersion: 1, workspaceId: 'workspace' },
       events: { schemaVersion: 1, runId: 'run', afterSequence: 0 },
     } as const;
 
@@ -57,6 +61,8 @@ describe('DesignRunGatewayV2', () => {
     await gateway.snapshot(inputs.snapshot as never, signal);
     await gateway.acknowledge(inputs.acknowledge as never, signal);
     await gateway.readCheckpoint(inputs.readCheckpoint as never, signal);
+    await gateway.readRunArtifact(inputs.readRunArtifact as never, signal);
+    await gateway.readStartPolicy(inputs.readStartPolicy as never, signal);
     await expect(
       collect(gateway.events(inputs.events as never, signal)),
     ).resolves.toEqual([{ eventId: 'event-1' }]);
@@ -94,6 +100,8 @@ describe('DesignRunGatewayV2', () => {
       snapshot: vi.fn(),
       acknowledge: vi.fn(),
       readCheckpoint: vi.fn(),
+      readRunArtifact: vi.fn(),
+      readStartPolicy: vi.fn(),
       events: vi.fn(async () => events),
     } as unknown as DesignRunTransportV2;
 

@@ -5,6 +5,7 @@ export {
   browserAuthSession,
   createBrowserAuthSession,
   type BrowserAuthPrincipal,
+  type BrowserAuthProvider,
   type BrowserAuthSession,
   type BrowserAuthSnapshot,
   type RpcSessionAuthority,

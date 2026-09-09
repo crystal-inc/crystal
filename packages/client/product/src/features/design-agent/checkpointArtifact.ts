@@ -7,12 +7,25 @@ import {
 import { cloneNode, type BaseNode } from '@repo/engine/nodes';
 import {
   decodeNativeSceneSnapshot,
+  hashNativeScenePlacement,
+  NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH,
+  NATIVE_SCENE_SNAPSHOT_LIMITS,
+  NativeScenePlacementError,
   parseNativeSceneSnapshot,
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import { canonicalJsonStringify, hashCanonicalJsonValue } from '@repo/shared';
 
-const MAX_SERIALIZED_DOCUMENT_BYTES = 100_000_000;
+/**
+ * A cheap ceiling checked before `JSON.parse` ever sees the string, so a
+ * hostile artifact cannot buy a large parse with a small schema check. It is
+ * the engine's own budget for a whole snapshot rather than a number chosen
+ * here, and it is stated in BYTES because that is what it bounds — the
+ * code-unit ceiling the contract and the hasher share is a different unit and
+ * lives in `NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH`.
+ */
+const MAX_SERIALIZED_DOCUMENT_BYTES =
+  NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes;
 
 export type CheckpointArtifactErrorCode =
   | 'ABORTED'
@@ -74,6 +87,8 @@ export interface CheckpointDependencyVerifierV2 {
     input: Readonly<{
       snapshot: NativeSceneSnapshotV4;
       rootIds: readonly string[];
+      /** What the immutable manifest declares the closure to be. */
+      declaredDependencyHashes: readonly string[];
       resources: PreparedCheckpointResourcesV2;
       signal: AbortSignal;
     }>,
@@ -92,11 +107,16 @@ export type CheckpointArtifactExpectationsV2 = Readonly<{
   candidateId: string;
   candidateHash: string;
   artifactId?: string;
-  /** Present on durable events; absent from the frozen snapshot/manifest. */
+  /** Published by the durable event and by the recovery snapshot alike. */
   branchId: string;
   fences: RunEventFencesV1;
-  placementHash: string;
-  rendererCapabilityId: string;
+  /**
+   * Published on the recovery snapshot's active checkpoint, absent from the
+   * durable event. Where present it is a second, independent statement of what
+   * the manifest already carries, so both must agree.
+   */
+  placementHash?: string;
+  rendererCapabilityId?: string;
 }>;
 
 export type ProjectedCheckpointGhostV2 = Readonly<{
@@ -177,6 +197,7 @@ function verifyArtifactIdentity(
     manifest.checkpointHash !== expectations.checkpointHash ||
     manifest.candidateId !== expectations.candidateId ||
     manifest.candidateHash !== expectations.candidateHash ||
+    manifest.branchId !== expectations.branchId ||
     (expectations.artifactId !== undefined &&
       manifest.artifactId !== expectations.artifactId)
   ) {
@@ -185,17 +206,22 @@ function verifyArtifactIdentity(
   if (!exactValue(manifest.fences, expectations.fences)) {
     fail('FENCE_MISMATCH');
   }
-  const actualHash = hashCanonicalJsonValue({
-    serializedDocument: artifact.serializedDocument,
-    resources: artifact.resources,
-  });
+  // The document is one string that IS the document, so this side states the
+  // same budget the server stated when it built the digest. A verifier holding
+  // the default per-field ceiling would refuse every real page — and would
+  // refuse it as a THROWN bound rather than as a hash mismatch, which is not
+  // the failure the trust boundary is here to report.
+  const actualHash = hashCanonicalJsonValue(
+    {
+      serializedDocument: artifact.serializedDocument,
+      resources: artifact.resources,
+    },
+    { maxStringLength: NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH },
+  );
   if (manifest.artifactHash !== actualHash) {
     fail('ARTIFACT_HASH_MISMATCH');
   }
-  if (
-    manifest.checkpointHash !==
-    checkpointManifestHash(manifest, expectations.branchId)
-  ) {
+  if (manifest.checkpointHash !== checkpointManifestHash(manifest)) {
     fail('CHECKPOINT_HASH_MISMATCH');
   }
 }
@@ -273,44 +299,41 @@ function projectParentFirst(
   }
 }
 
-/** Hash only the immutable root placement transforms in manifest root order. */
-export function checkpointPlacementHash(
-  input: unknown,
+/**
+ * Where the projected document actually puts the manifest's roots.
+ *
+ * The pre-image is `@repo/engine`'s, not a second copy of it: the server hashes
+ * a checkpoint's placement with exactly this function, and two definitions that
+ * agree today would not agree forever.
+ */
+function projectedPlacementHash(
+  snapshot: NativeSceneSnapshotV4,
   rootIds: readonly string[],
 ): string {
-  let snapshot: NativeSceneSnapshotV4;
   try {
-    snapshot = parseNativeSceneSnapshot(input);
+    return hashNativeScenePlacement(snapshot, rootIds);
   } catch (error) {
+    if (error instanceof NativeScenePlacementError) {
+      fail('ROOT_IDENTITY_MISMATCH', error);
+    }
     fail('DOCUMENT_SCHEMA_INVALID', error);
   }
-  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
-  const roots = rootIds.map((rootId) => {
-    const node = nodes.get(rootId);
-    if (node === undefined || node.parentId !== null) {
-      fail('ROOT_IDENTITY_MISMATCH');
-    }
-    return Object.freeze({
-      rootId,
-      transform: node.components.transform,
-    });
-  });
-  return hashCanonicalJsonValue({ rootIds, roots });
 }
 
 /**
- * Mirror the frozen server checkpoint preimage. `branchId` is deliberately an
- * argument because it is present on durable events but missing from the shared
- * manifest and recovery snapshot contracts.
+ * Mirror the frozen server checkpoint preimage.
+ *
+ * Every value it hashes now lives on the manifest — `branchId`, the placement
+ * digest and the renderer capability included — so a snapshot-only remount can
+ * recompute the server's hash from the manifest alone, and no consumer has to
+ * carry a value the manifest does not publish.
  */
 export function checkpointManifestHash(
   manifest: SemanticCheckpointManifestV1,
-  branchId: string,
 ): string {
-  if (branchId.length === 0) fail('CHECKPOINT_HASH_MISMATCH');
   return hashCanonicalJsonValue({
     runId: manifest.runId,
-    branchId,
+    branchId: manifest.branchId,
     branchVersion: manifest.fences.branchVersion,
     candidateId: manifest.candidateId,
     candidateHash: manifest.candidateHash,
@@ -319,6 +342,8 @@ export function checkpointManifestHash(
     rootIds: manifest.rootIds,
     dependencyHashes: manifest.dependencyHashes,
     validationHash: manifest.validationHash,
+    placementHash: manifest.placementHash,
+    rendererCapabilityId: manifest.rendererCapabilityId,
     fences: {
       ...manifest.fences,
       branchVersion: manifest.fences.branchVersion,
@@ -359,14 +384,26 @@ export async function prepareCheckpointArtifact(
   verifyUniqueManifestIdentity(artifact);
   const snapshot = parseDocument(artifact.serializedDocument);
   const ghosts = projectParentFirst(snapshot, artifact.manifest.rootIds);
-  const placementHash = checkpointPlacementHash(
+  // The expectation comes from the manifest, whose every field is bound into
+  // the independently published checkpoint hash; the comparison target comes
+  // from the document actually being projected. Deriving both from the same
+  // side would make the check self-attesting.
+  const placementHash = projectedPlacementHash(
     snapshot,
     artifact.manifest.rootIds,
   );
-  if (placementHash !== input.expectations.placementHash) {
+  if (
+    placementHash !== artifact.manifest.placementHash ||
+    (input.expectations.placementHash !== undefined &&
+      placementHash !== input.expectations.placementHash)
+  ) {
     fail('PLACEMENT_MISMATCH');
   }
-  if (input.renderer.capabilityId !== input.expectations.rendererCapabilityId) {
+  if (
+    input.renderer.capabilityId !== artifact.manifest.rendererCapabilityId ||
+    (input.expectations.rendererCapabilityId !== undefined &&
+      input.renderer.capabilityId !== input.expectations.rendererCapabilityId)
+  ) {
     fail('RENDERER_CAPABILITY_MISMATCH');
   }
   try {
@@ -399,6 +436,7 @@ export async function prepareCheckpointArtifact(
     const verifiedDependencies = await input.dependencyVerifier.verify({
       snapshot,
       rootIds: artifact.manifest.rootIds,
+      declaredDependencyHashes: manifestDependencies,
       resources,
       signal: input.signal,
     });

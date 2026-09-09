@@ -40,6 +40,25 @@ export const NATIVE_SCENE_SNAPSHOT_LIMITS = Object.freeze({
   maxPathVertices: 100_000,
 });
 
+/**
+ * How long a scene document may be once it is SERIALIZED and carried as one
+ * string — a checkpoint artifact's `serializedDocument`, a draft branch's
+ * stored document.
+ *
+ * It is derived rather than chosen. `maxCanonicalJsonBytes` is already this
+ * package's answer to "how big may a whole snapshot be", in UTF-8 bytes. Every
+ * UTF-16 code unit of a JSON text costs at least one UTF-8 byte, so a snapshot
+ * inside that byte budget can never serialize to more code units than the
+ * budget itself — which makes the same number a sound ceiling on the string,
+ * in the unit `String.length` actually reports.
+ *
+ * The derivation only runs this way. Reading a code-unit count as a byte count
+ * would be a THREEFOLD under-estimate on non-ASCII text and must not be
+ * written.
+ */
+export const NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH =
+  NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes;
+
 /** Recursive readonly projection used by the public wire DTOs. */
 export type NativeSceneReadonly<T> = T extends
   | string

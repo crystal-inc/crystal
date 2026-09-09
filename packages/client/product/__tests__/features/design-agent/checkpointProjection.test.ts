@@ -79,8 +79,11 @@ function prepared(
       checkpointHash: request.checkpointHash,
       candidateId: request.candidateId,
       candidateHash: request.candidateHash,
+      branchId: request.branchId,
       artifactId: request.artifactId ?? `artifact-${request.sequence}`,
       artifactHash: digest('9'),
+      placementHash: digest('a'),
+      rendererCapabilityId: 'native-scene-v4',
       rootIds: [root.id],
       dependencyHashes: [],
       validationHash: digest('0'),
@@ -143,10 +146,6 @@ function setup(
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    resolveExpectations: () => ({
-      placementHash: digest('a'),
-      rendererCapabilityId: 'native-scene-v4',
-    }),
     retry: {
       maxAttempts: options.maxAttempts ?? 1,
       delayMs: () => 1,
@@ -419,6 +418,8 @@ describe('checkpoint LocalScene projection', () => {
           candidateHash: checkpoint.candidateHash,
           branchId: checkpoint.branchId,
           artifactId: checkpoint.artifactId,
+          placementHash: digest('a'),
+          rendererCapabilityId: 'native-scene-v4',
         },
       }),
       new AbortController().signal,
@@ -466,6 +467,8 @@ describe('checkpoint LocalScene projection', () => {
           candidateHash: retained.candidateHash,
           branchId: retained.branchId,
           artifactId: 'artifact-remounted',
+          placementHash: digest('a'),
+          rendererCapabilityId: 'native-scene-v4',
         },
       }),
       new AbortController().signal,
