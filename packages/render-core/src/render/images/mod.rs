@@ -143,77 +143,69 @@ fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
     matches!(fit, ImageFit::Cover) || corner_radius.iter().any(|&r| r > 0.0)
 }
 
-/// Draw an image node's body in LOCAL space.
+/// One image body draw, described independently of WHERE it is being drawn.
 ///
-/// * `image` — `Some((decoded asset, mipmapped))`, or `None` → the gray
-///   placeholder + icon. `None` covers BOTH an unregistered asset AND an asset
-///   not yet decoded/uploaded this frame (8e.1 placeholder-then-upgrade — the
-///   first reference paints this placeholder while the decode runs off the
+/// Every image paint — a node body, a fill on any other kind — answers the same
+/// five questions, and the two entry points below differ only in what they add
+/// AROUND that answer (a silhouette clip and a blend mode). Carrying them as one
+/// value keeps the two call paths from drifting into two slightly different
+/// argument orders for the same thing.
+///
+/// * `eff` — the effective LOCAL box (`0, 0, w, h`) plus its corner radii; the
+///   canvas matrix already carries the node's world placement.
+/// * `image` — `Some((decoded asset, mipmapped, native size))`, or `None` → the
+///   gray placeholder + icon. `None` covers BOTH an unregistered asset AND an
+///   asset not yet decoded/uploaded this frame (8e.1 placeholder-then-upgrade —
+///   the first reference paints this placeholder while the decode runs off the
 ///   critical path, then the upgraded frame paints the real pixels). The
 ///   `mipmapped` bool selects the per-image sampling mode (see `image_sampling`).
-/// * `fit` — fill / contain / cover (TS parity: `fitSprite`).
+/// * `image_ref` — the paint reference: fit (TS parity: `fitSprite`), tone
+///   adjustments, crop transform, tile scale.
 /// * `smoothing` — corner smoothing for the silhouette / mask (squircle).
-/// * `world_opacity` — accumulated ancestor opacity, folded into the image's
-///   and the placeholder's alpha.
+/// * `opacity` — accumulated ancestor opacity, folded into the image's and the
+///   placeholder's alpha.
+pub struct ImageDraw<'a> {
+    pub eff: &'a EffectiveLocal,
+    pub image: Option<(&'a Image, bool, (u32, u32))>,
+    pub image_ref: &'a ImageRef,
+    pub smoothing: f32,
+    pub opacity: f32,
+}
+
+/// Draw an image node's body in LOCAL space.
 ///
 /// MASK (TS parity: `updateMask`): when `needs_mask` (cover OR rounded), the
 /// image is clipped to the rounded silhouette before drawing — the cover
 /// overflow and the corner cut both come from one clip. Fill/contain on a
 /// sharp-cornered node need no clip (contain's letterbox stays empty; fill maps
 /// exactly to the box).
-pub fn draw_image(
-    canvas: &Canvas,
-    eff: &EffectiveLocal,
-    image: Option<(&Image, bool, (u32, u32))>,
-    image_ref: &ImageRef,
-    smoothing: f32,
-    world_opacity: f32,
-) {
-    draw_image_impl(
-        canvas,
-        eff,
-        image,
-        image_ref,
-        smoothing,
-        world_opacity,
-        None,
-    );
+pub fn draw_image(canvas: &Canvas, draw: ImageDraw<'_>) {
+    draw_image_impl(canvas, &draw, None);
 }
 
+/// Draw an image PAINT inside another node's silhouette, under the fill's own
+/// blend mode. Same body as `draw_image`, plus the clip that keeps it inside the
+/// shape the fill belongs to.
 pub(crate) fn draw_image_fill(
     canvas: &Canvas,
-    eff: &EffectiveLocal,
-    image: Option<(&Image, bool, (u32, u32))>,
-    image_ref: &ImageRef,
-    smoothing: f32,
-    opacity: f32,
+    draw: ImageDraw<'_>,
     silhouette: &Path,
     blend_mode: BlendMode,
 ) {
     canvas.save();
     canvas.clip_path(silhouette, skia_safe::ClipOp::Intersect, true);
-    draw_image_impl(
-        canvas,
+    draw_image_impl(canvas, &draw, Some(blend_mode));
+    canvas.restore();
+}
+
+fn draw_image_impl(canvas: &Canvas, draw: &ImageDraw<'_>, blend_mode: Option<BlendMode>) {
+    let &ImageDraw {
         eff,
         image,
         image_ref,
         smoothing,
-        opacity,
-        Some(blend_mode),
-    );
-    canvas.restore();
-}
-
-#[allow(clippy::too_many_arguments)]
-fn draw_image_impl(
-    canvas: &Canvas,
-    eff: &EffectiveLocal,
-    image: Option<(&Image, bool, (u32, u32))>,
-    image_ref: &ImageRef,
-    smoothing: f32,
-    world_opacity: f32,
-    blend_mode: Option<BlendMode>,
-) {
+        opacity: world_opacity,
+    } = draw;
     if eff.w <= 0.0 || eff.h <= 0.0 {
         return;
     }

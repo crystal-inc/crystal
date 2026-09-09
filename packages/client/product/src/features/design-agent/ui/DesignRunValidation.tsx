@@ -1,3 +1,4 @@
+import { DESIGN_RUN_UNKNOWN_REVIEW_FACT_TEXT } from './reviewArtifactState';
 import type { DesignRunValidationItemV2 } from './types';
 
 export interface DesignRunValidationProps {
@@ -27,8 +28,8 @@ export function DesignRunValidation({ items }: DesignRunValidationProps) {
 
 export function UnknownReviewFact() {
   return (
-    <p className='text-foreground-secondary'>
-      UNKNOWN · Not provided by server
-    </p>
+    <span className='text-foreground-secondary'>
+      {DESIGN_RUN_UNKNOWN_REVIEW_FACT_TEXT}
+    </span>
   );
 }

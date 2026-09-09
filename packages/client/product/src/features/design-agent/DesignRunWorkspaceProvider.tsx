@@ -17,7 +17,12 @@ import type { DesignRunStartInputV2 } from './ui/types';
 export type DesignRunWorkspaceUiSnapshotV2 = Readonly<
   Pick<
     DesignRunPanelProps,
-    'allowedCommands' | 'evidence' | 'review' | 'canonicalSyncStatus'
+    | 'allowedCommands'
+    | 'evidence'
+    | 'review'
+    | 'reviewArtifacts'
+    | 'startOptions'
+    | 'canonicalSyncStatus'
   >
 >;
 

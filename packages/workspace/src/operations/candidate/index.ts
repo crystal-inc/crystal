@@ -172,9 +172,15 @@ export {
 } from './designAgentCommitContracts';
 export {
   commitDesignAgentTransaction,
+  prepareDesignAgentTransaction,
   readDesignAgentCommitReceipt,
   type CommitDesignAgentTransactionInputV1,
+  type CommitDesignAgentTransactionRequestV1,
   type CommitDesignAgentTransactionResultV1,
+  type CommitPreparedDesignAgentTransactionInputV1,
+  type DesignAgentCommitRejectionCodeV1,
+  type PrepareDesignAgentTransactionResultV1,
+  type PreparedDesignAgentTransactionV1,
 } from './commitDesignAgentTransaction';
 export {
   CausalInverseContractError,

@@ -65,6 +65,8 @@ function commandSnapshot(): RunSnapshotV1 {
       candidateHash: digest('6'),
       branchId: 'branch-1',
       artifactId: 'artifact-1',
+      placementHash: digest('a'),
+      rendererCapabilityId: 'native-scene-v4',
     },
     candidateIds: ['candidate-1'],
     pendingInteraction: {
@@ -126,6 +128,7 @@ function gateway(
         accepted: true,
         eventId: `event-${input.command.commandId}`,
         rejection: null,
+        linkedRunId: null,
         fences:
           input.command.kind === 'STEER' ? fences() : commandSnapshot().fences,
       }),
@@ -559,6 +562,7 @@ describe('DesignRunSessionV2 command dispatch', () => {
           accepted: false,
           eventId: null,
           rejection: { code: 'STALE_FENCE', message: 'stale' },
+          linkedRunId: null,
           fences: commandSnapshot().fences,
         };
       });

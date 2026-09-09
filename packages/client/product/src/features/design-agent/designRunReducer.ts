@@ -4,7 +4,9 @@ import type {
   PresenceTickV1,
   ReplayableRunEventPayloadV1,
   ReplayableRunEventV1,
+  ReviewArtifactRefsV1,
   RollbackSnapshotV1,
+  RunCommandKindV1,
   RunEventFencesV1,
   RunOutcomeV1,
   RunSnapshotV1,
@@ -73,6 +75,13 @@ export type DesignRunViewStateV2 = Readonly<{
   commitPermit: PayloadOf<'COMMIT_PERMIT_ACQUIRED'> | null;
   authoritativeCommit: AuthoritativeCommitV1 | null;
   rollback: RollbackSnapshotV1 | null;
+  /**
+   * The commands the server currently accepts. Local binding availability may
+   * remove one; it can never add one.
+   */
+  allowedCommands: readonly RunCommandKindV1[];
+  /** Immutable review refs; a null member renders as a named UNKNOWN. */
+  reviewArtifacts: ReviewArtifactRefsV1 | null;
   outcome: RunOutcomeV1 | null;
   activity: DesignRunActivityV2;
 }>;
@@ -158,6 +167,8 @@ export function createDesignRunViewState(
     commitPermit: null,
     authoritativeCommit: snapshot.authoritativeCommit,
     rollback: snapshot.rollback,
+    allowedCommands: Object.freeze([...snapshot.allowedCommands]),
+    reviewArtifacts: snapshot.reviewArtifacts,
     outcome: snapshot.outcome,
     activity: EMPTY_ACTIVITY,
   });
@@ -224,6 +235,8 @@ export function reduceDesignRunEvent(
   let commitPermit = state.commitPermit;
   let authoritativeCommit = state.authoritativeCommit;
   let rollback = state.rollback;
+  let allowedCommands = state.allowedCommands;
+  let reviewArtifacts = state.reviewArtifacts;
   let outcome = state.outcome;
 
   switch (payload.kind) {
@@ -328,8 +341,16 @@ export function reduceDesignRunEvent(
       rollback = Object.freeze({
         kind: 'RESULT',
         originalTransactionId: payload.originalTransactionId,
+        rollbackRunId: payload.rollbackRunId,
         result: payload.result,
       });
+      break;
+    case 'REVIEW_STATE_PUBLISHED':
+      // Server-advertised command legality and the immutable review refs. The
+      // client renders only what this carries; a null ref is a named UNKNOWN
+      // that blocks approval rather than an empty success.
+      allowedCommands = payload.allowedCommands;
+      reviewArtifacts = payload.reviewArtifacts;
       break;
     case 'RUN_TERMINATED':
       outcome = payload.outcome;
@@ -368,6 +389,8 @@ export function reduceDesignRunEvent(
     commitPermit,
     authoritativeCommit,
     rollback,
+    allowedCommands,
+    reviewArtifacts,
     outcome,
   });
 }

@@ -5,6 +5,8 @@ import type {
 } from '@repo/api-contracts';
 import {
   encodeNativeSceneSnapshot,
+  hashNativeScenePlacement,
+  NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH,
   type NativeSceneSnapshotV4,
 } from '@repo/engine/serialization';
 import {
@@ -15,7 +17,6 @@ import { hashCanonicalJsonValue } from '@repo/shared';
 import {
   CheckpointArtifactError,
   checkpointManifestHash,
-  checkpointPlacementHash,
   prepareCheckpointArtifact,
   type CheckpointArtifactExpectationsV2,
   type CheckpointResourcePreparerV2,
@@ -70,6 +71,23 @@ function sceneSnapshot(rootX = 20): NativeSceneSnapshotV4 {
   return encodeNativeSceneSnapshot(graph, [root.id]);
 }
 
+/** One root carrying `childCount` children — the shape and size of a real page. */
+function pageSnapshot(childCount: number): NativeSceneSnapshotV4 {
+  const graph = createStandaloneSceneGraph();
+  const root = createTestNode('frame');
+  root.id = 'root';
+  root.name = 'root';
+  root.components.transform.x = 20;
+  graph.addNode(root);
+  for (let index = 0; index < childCount; index++) {
+    const child = createTestNode(index % 2 === 0 ? 'rect' : 'ellipse');
+    child.id = `child-${index}`;
+    child.name = `Section ${index}`;
+    graph.addNode(child, root.id);
+  }
+  return encodeNativeSceneSnapshot(graph, [root.id]);
+}
+
 function artifact(
   override: Partial<CheckpointArtifactV1> = {},
   snapshot = sceneSnapshot(),
@@ -83,10 +101,13 @@ function artifact(
       byteLength: 12,
     },
   ];
-  const artifactHash = hashCanonicalJsonValue({
-    serializedDocument,
-    resources,
-  });
+  // The server's own pre-image and its own stated budget. Nothing here may be
+  // relaxed independently: if the two sides disagreed about the bound, a large
+  // checkpoint would fail VERIFICATION rather than fail to be built.
+  const artifactHash = hashCanonicalJsonValue(
+    { serializedDocument, resources },
+    { maxStringLength: NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH },
+  );
   const manifest: CheckpointArtifactV1['manifest'] = {
     schemaVersion: 1,
     runId: 'run-1',
@@ -94,15 +115,18 @@ function artifact(
     checkpointHash: digest('5'),
     candidateId: 'candidate-1',
     candidateHash: digest('6'),
+    branchId: 'branch-1',
     artifactId: 'artifact-1',
     artifactHash,
+    placementHash: hashNativeScenePlacement(snapshot, ['root']),
+    rendererCapabilityId: 'native-scene-v4',
     rootIds: ['root'],
     dependencyHashes: [digest('7'), digest('8')],
     validationHash: digest('9'),
     fences: fences(),
     createdAt: '2026-08-31T08:00:00.000Z',
   };
-  const checkpointHash = checkpointManifestHash(manifest, 'branch-1');
+  const checkpointHash = checkpointManifestHash(manifest);
   return {
     schemaVersion: 1,
     manifest: {
@@ -119,9 +143,6 @@ function artifact(
 function expectations(
   checkpoint = artifact(),
 ): CheckpointArtifactExpectationsV2 {
-  const snapshot = JSON.parse(
-    checkpoint.serializedDocument,
-  ) as NativeSceneSnapshotV4;
   return {
     runId: checkpoint.manifest.runId,
     checkpointId: checkpoint.manifest.checkpointId,
@@ -129,13 +150,10 @@ function expectations(
     candidateId: checkpoint.manifest.candidateId,
     candidateHash: checkpoint.manifest.candidateHash,
     artifactId: checkpoint.manifest.artifactId,
-    branchId: 'branch-1',
+    branchId: checkpoint.manifest.branchId,
     fences: checkpoint.manifest.fences,
-    placementHash: checkpointPlacementHash(
-      snapshot,
-      checkpoint.manifest.rootIds,
-    ),
-    rendererCapabilityId: 'native-scene-v4',
+    placementHash: checkpoint.manifest.placementHash,
+    rendererCapabilityId: checkpoint.manifest.rendererCapabilityId,
   };
 }
 
@@ -149,6 +167,26 @@ function resourcePreparer(dispose = vi.fn()): CheckpointResourcePreparerV2 {
 }
 
 describe('checkpoint artifact validation', () => {
+  it('verifies a page-sized document hashed under the published bound', async () => {
+    const snapshot = pageSnapshot(140);
+    const checkpoint = artifact({}, snapshot);
+    expect(checkpoint.serializedDocument.length).toBeGreaterThan(56_000);
+
+    const prepared = await prepareCheckpointArtifact({
+      artifact: checkpoint,
+      expectations: expectations(checkpoint),
+      resourcePreparer: resourcePreparer(),
+      dependencyVerifier: {
+        verify: vi.fn(async () => [digest('7'), digest('8')]),
+      },
+      renderer: { capabilityId: 'native-scene-v4', assertSupported: vi.fn() },
+      signal: new AbortController().signal,
+    });
+
+    expect(prepared.ghosts).toHaveLength(141);
+    expect(prepared.ghosts[0]?.node.id).toBe('root');
+  });
+
   it('verifies the complete immutable artifact and prepares parent-first ghosts off-scene', async () => {
     const checkpoint = artifact();
     const preparer = resourcePreparer();
@@ -178,7 +216,12 @@ describe('checkpoint artifact validation', () => {
     ]);
     expect(prepared.ghosts[0]?.node.components.transform.x).toBe(20);
     expect(prepared.manifest.fences).toEqual(checkpoint.manifest.fences);
-    expect(prepared.placementHash).toBe(expectations(checkpoint).placementHash);
+    expect(prepared.placementHash).toBe(
+      hashNativeScenePlacement(
+        JSON.parse(checkpoint.serializedDocument) as NativeSceneSnapshotV4,
+        checkpoint.manifest.rootIds,
+      ),
+    );
     expect(renderer.assertSupported).toHaveBeenCalledTimes(1);
     expect(preparer.prepare).toHaveBeenCalledWith(checkpoint.resources, {
       signal: expect.any(AbortSignal),
@@ -313,13 +356,9 @@ describe('checkpoint artifact validation', () => {
     ).rejects.toMatchObject({ code: 'RENDERER_CAPABILITY_MISMATCH' });
   });
 
-  it('recomputes the server checkpoint hash when the durable event supplies branch identity', async () => {
+  it('recomputes the server checkpoint hash from the manifest alone', async () => {
     const checkpoint = artifact();
-    const branchId = 'branch-1';
-    const checkpointHash = checkpointManifestHash(
-      checkpoint.manifest,
-      branchId,
-    );
+    const checkpointHash = checkpointManifestHash(checkpoint.manifest);
     const bound: CheckpointArtifactV1 = {
       ...checkpoint,
       manifest: {
@@ -342,10 +381,7 @@ describe('checkpoint artifact validation', () => {
     await expect(
       prepareCheckpointArtifact({
         artifact: tampered,
-        expectations: {
-          ...expectations(bound),
-          branchId,
-        },
+        expectations: expectations(bound),
         resourcePreparer: resourcePreparer(),
         dependencyVerifier: {
           verify: async () => [digest('7'), digest('8')],

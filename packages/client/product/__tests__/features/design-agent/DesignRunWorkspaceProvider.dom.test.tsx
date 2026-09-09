@@ -55,6 +55,8 @@ function createRuntime(session: DesignRunSessionV2): DesignRunProductRuntimeV2 {
       onRemove: vi.fn(),
     },
     review: null,
+    reviewArtifacts: null,
+    startOptions: null,
     canonicalSyncStatus: 'UNKNOWN' as const,
   };
   return {

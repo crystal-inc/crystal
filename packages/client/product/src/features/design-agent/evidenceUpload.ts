@@ -4,6 +4,12 @@ import type { DesignRunGatewayV2 } from './designRunGateway';
 export type EvidenceUploadBytesInputV1 = Readonly<{
   requestId: string;
   workspaceId: string;
+  /**
+   * The document the upload belongs to. Membership authority is keyed by
+   * document, so the server resolves tenant and workspace from this rather than
+   * trusting the claimed workspace on its own.
+   */
+  documentId: string;
   bytes: Uint8Array;
   mediaType: string;
   displayName: string;
@@ -115,6 +121,7 @@ export function createEvidenceUploader(deps: EvidenceUploaderDeps): Readonly<{
             schemaVersion: 1,
             requestId: input.requestId,
             workspaceId: input.workspaceId,
+            documentId: input.documentId,
             claimedSha256: contentHash,
             mediaType: input.mediaType,
             byteLength: input.bytes.byteLength,
@@ -138,6 +145,7 @@ export function createEvidenceUploader(deps: EvidenceUploaderDeps): Readonly<{
             grantId: grant.grantId,
             requestId: input.requestId,
             workspaceId: input.workspaceId,
+            documentId: input.documentId,
           },
           signal,
         );

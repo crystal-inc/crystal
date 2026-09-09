@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import type { RunCommandKindV1 } from '@repo/api-contracts';
+import type { ReviewArtifactRefsV1 } from '@repo/api-contracts';
 import type { DesignRunViewStateV2 } from '../designRunReducer';
 import type {
   DesignRunCommandAvailabilityV2,
   DesignRunCommandIntentV2,
 } from '../designRunSession';
+import { designRunApprovalReviewGate } from './reviewArtifactState';
 import type { DesignRunReviewDataV2 } from './types';
 
 export interface DesignRunControlsProps {
   view: DesignRunViewStateV2;
   allowedCommands: ReadonlySet<RunCommandKindV1>;
   review: DesignRunReviewDataV2 | null;
+  reviewArtifacts: ReviewArtifactRefsV1 | null;
   disabled: boolean;
   dispatch(intent: DesignRunCommandIntentV2): Promise<void>;
   availability(
@@ -47,6 +50,7 @@ export function DesignRunControls({
   view,
   allowedCommands,
   review,
+  reviewArtifacts,
   disabled,
   dispatch,
   availability,
@@ -69,6 +73,14 @@ export function DesignRunControls({
     'REQUEST_ROLLBACK',
   ].some((kind) => allowedCommands.has(kind as RunCommandKindV1));
   if (!showsAny) return null;
+
+  // Approval is a statement about facts the approver was shown. A review fact
+  // the server did not publish blocks it by name; local availability can only
+  // ever remove a command, never add one.
+  const approvalGate = designRunApprovalReviewGate(reviewArtifacts);
+  const approvalBlockedReason = approvalGate.approvable
+    ? undefined
+    : approvalGate.reason;
 
   const bindingReason = (intent: DesignRunCommandIntentV2) => {
     const result = availability(intent);
@@ -178,7 +190,9 @@ export function DesignRunControls({
           <ControlButton
             label='Approve exact transaction'
             disabled={disabled}
-            unavailableReason={bindingReason({ kind: 'APPROVE' })}
+            unavailableReason={
+              approvalBlockedReason ?? bindingReason({ kind: 'APPROVE' })
+            }
             onClick={() => void dispatch({ kind: 'APPROVE' })}
           />
         ) : null}
@@ -204,6 +218,16 @@ export function DesignRunControls({
         ) : null}
       </div>
 
+      {approvalBlockedReason === undefined ||
+      !(
+        allowedCommands.has('APPROVE') ||
+        allowedCommands.has('APPROVE_WITH_LIMITS')
+      ) ? null : (
+        <p role='alert' className='text-label'>
+          Approval blocked · {approvalBlockedReason}
+        </p>
+      )}
+
       {allowedCommands.has('APPROVE_WITH_LIMITS') ? (
         review?.approval === undefined ? (
           <p className='text-label text-foreground-secondary'>
@@ -220,14 +244,17 @@ export function DesignRunControls({
                 key={option.limitedTransactionHash}
                 label={`Approve with limits: ${option.label}`}
                 disabled={disabled}
-                unavailableReason={bindingReason({
-                  kind: 'APPROVE_WITH_LIMITS',
-                  limitedTransactionHash: option.limitedTransactionHash,
-                  limits: {
-                    allowedEntityIds: option.allowedEntityIds,
-                    deniedOperationKinds: option.deniedOperationKinds,
-                  },
-                })}
+                unavailableReason={
+                  approvalBlockedReason ??
+                  bindingReason({
+                    kind: 'APPROVE_WITH_LIMITS',
+                    limitedTransactionHash: option.limitedTransactionHash,
+                    limits: {
+                      allowedEntityIds: option.allowedEntityIds,
+                      deniedOperationKinds: option.deniedOperationKinds,
+                    },
+                  })
+                }
                 onClick={() =>
                   void dispatch({
                     kind: 'APPROVE_WITH_LIMITS',

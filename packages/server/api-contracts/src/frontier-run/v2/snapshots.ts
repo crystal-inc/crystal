@@ -1,3 +1,4 @@
+import { NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH } from '@repo/engine/serialization';
 import { z } from 'zod';
 import { RunCommandKindSchema, RunCommandSchema } from './commands';
 import { ReviewArtifactRefsSchema } from './review';
@@ -384,7 +385,16 @@ export const CheckpointArtifactSchema = z
   .object({
     schemaVersion: z.literal(1),
     manifest: SemanticCheckpointManifestSchema,
-    serializedDocument: z.string().max(100_000_000),
+    /**
+     * The bound is the engine's, not a number chosen here. Both sides of the
+     * trust boundary hash this string with that same bound stated to the
+     * canonical hasher, so a document this schema admits is one the receiver
+     * can re-hash and verify. A wider promise here would be a checkpoint that
+     * builds and then fails verification.
+     */
+    serializedDocument: z
+      .string()
+      .max(NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH),
     resources: z.array(CheckpointResourceSchema).max(100_000),
   })
   .strict();

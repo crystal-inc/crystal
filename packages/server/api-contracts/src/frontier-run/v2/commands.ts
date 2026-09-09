@@ -4,6 +4,7 @@ import {
   Sha256Schema,
   SequenceSchema,
   VersionSchema,
+  MAX_USER_TEXT_LENGTH,
 } from './identity';
 
 export const RUN_COMMAND_KINDS = [
@@ -59,7 +60,7 @@ export const SteerCommandSchema = z
   .object({
     ...CommandFenceFields,
     kind: z.literal('STEER'),
-    userText: z.string().min(1).max(100_000),
+    userText: z.string().min(1).max(MAX_USER_TEXT_LENGTH),
     nextIntentRevisionId: IdSchema,
     nextIntentHash: Sha256Schema,
   })

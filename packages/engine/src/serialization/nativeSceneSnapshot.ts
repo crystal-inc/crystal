@@ -33,6 +33,7 @@ import {
 } from './nativeSceneReferenceValidation';
 
 export {
+  NATIVE_SCENE_SERIALIZED_DOCUMENT_MAX_LENGTH,
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
   type NativeSceneNodeSnapshot,
@@ -689,4 +690,59 @@ export function parseNativeSceneSnapshot(
   input: unknown,
 ): NativeSceneSnapshotV4 {
   return validateAndCloneSnapshot(input);
+}
+
+/**
+ * Thrown when a declared root is absent from the snapshot, or is present but
+ * is not a root. Placement can only be identified against the roots it claims.
+ */
+export class NativeScenePlacementError extends Error {
+  readonly rootId: string;
+
+  constructor(rootId: string) {
+    super(`NATIVE_SCENE_PLACEMENT_ROOT_INVALID: ${rootId}`);
+    this.name = 'NativeScenePlacementError';
+    this.rootId = rootId;
+  }
+}
+
+/**
+ * The projection `hashNativeScenePlacement` is defined in terms of: the
+ * declared roots, in the order declared, each with the transform it is placed
+ * by.
+ *
+ * Exported for the same reason as `nativeSceneSnapshotIdentityValue` — a
+ * checkpoint's placement is hashed by the server and re-checked by the client,
+ * so the pre-image has to be one definition rather than two that agree today.
+ */
+export function nativeScenePlacementIdentityValue(
+  input: unknown,
+  rootIds: readonly string[],
+): unknown {
+  const snapshot = validateAndCloneSnapshot(input);
+  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const roots = rootIds.map((rootId) => {
+    const node = nodes.get(rootId);
+    if (node === undefined || node.parentId !== null) {
+      throw new NativeScenePlacementError(rootId);
+    }
+    return { rootId, transform: node.components.transform };
+  });
+  return { rootIds: [...rootIds], roots };
+}
+
+/**
+ * The digest of where a snapshot's declared roots are placed.
+ *
+ * Deliberately narrower than the snapshot digest: it answers "is this going
+ * where the checkpoint said it would", so it must not move when unrelated
+ * content inside a root changes.
+ */
+export function hashNativeScenePlacement(
+  input: unknown,
+  rootIds: readonly string[],
+): string {
+  return hashCanonicalJsonValue(
+    nativeScenePlacementIdentityValue(input, rootIds) as never,
+  );
 }

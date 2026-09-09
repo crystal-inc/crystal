@@ -3,6 +3,7 @@ import {
   hashNativeSceneSnapshot,
 } from '@repo/engine/serialization';
 import { hashCanonicalJsonValue } from '@repo/shared';
+import * as Y from 'yjs';
 import { describe, expect, it, vi } from 'vitest';
 import type { WorkspacePage } from '../../../src/doc/WorkspacePage';
 import {
@@ -23,6 +24,7 @@ import type { CommitAcceptedCandidateInput } from '../../../src/operations/candi
 import {
   commitDesignAgentTransaction,
   commitDesignAgentTransactionForTesting,
+  prepareDesignAgentTransaction,
   type CommitDesignAgentTransactionInputV1,
 } from '../../../src/operations/candidate/commitDesignAgentTransaction';
 import type { DesignAgentCommitAuthorizationV1 } from '../../../src/operations/candidate/designAgentCommitContracts';
@@ -530,6 +532,202 @@ describe('commitDesignAgentTransaction', () => {
         candidateCommitLedgerFor(fixture.workspace).readReceipt(
           fixture.input.authorization.idempotencyKey,
         ),
+      ).toBeNull();
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+});
+
+describe('prepareDesignAgentTransaction', () => {
+  it('prepares without mutating and applies exactly one encoded transaction the caller can persist', async () => {
+    const fixture = await createFixture();
+    try {
+      let transactions = 0;
+      const observeTransaction = (transaction: {
+        readonly changed: ReadonlyMap<unknown, unknown>;
+      }) => {
+        if (transaction.changed.size > 0) transactions += 1;
+      };
+      fixture.workspace.ydoc.on('afterTransaction', observeTransaction);
+
+      const beforeStateVector = Y.encodeStateVector(fixture.workspace.ydoc);
+      const beforePageHash = pageHash(fixture.page);
+      const prepared = await prepareDesignAgentTransaction(fixture.input);
+
+      expect(prepared.kind).toBe('COMMIT_PREPARED');
+      if (prepared.kind !== 'COMMIT_PREPARED') return;
+      expect(transactions).toBe(0);
+      expect(pageHash(fixture.page)).toBe(beforePageHash);
+      expect(
+        fixture.page.sceneGraph.getNode(fixture.candidateRootId),
+      ).toBeUndefined();
+
+      const result = await commitDesignAgentTransaction({
+        prepared: prepared.prepared,
+      });
+
+      fixture.workspace.ydoc.off('afterTransaction', observeTransaction);
+      expect(result.kind).toBe('COMMIT_PERSISTED');
+      if (result.kind !== 'COMMIT_PERSISTED') return;
+      expect(transactions).toBe(1);
+      expect(result.replayed).toBe(false);
+      expect(result.encodedWorkspaceTransaction.byteLength).toBeGreaterThan(0);
+      expect(
+        fixture.page.sceneGraph.getNode(fixture.candidateRootId),
+      ).toBeDefined();
+
+      // The bytes ARE the transaction: replaying them onto a document that was
+      // only ever at the pre-commit state reproduces the same canonical page
+      // and the same receipt, which is what makes a persist-then-publish path
+      // exact rather than merely convergent.
+      const mirror = await WorkspaceTesting.open({
+        workspaceId: `mirror-${crypto.randomUUID()}`,
+      });
+      try {
+        Y.applyUpdate(
+          mirror.ydoc,
+          Y.encodeStateAsUpdate(fixture.workspace.ydoc, undefined),
+        );
+        Y.applyUpdate(mirror.ydoc, result.encodedWorkspaceTransaction);
+        expect(
+          designAgentCommitLedgerFor(mirror).readReceipt({
+            transactionId: fixture.input.authorization.transactionId,
+          }),
+        ).toEqual(result.receipt);
+      } finally {
+        await mirror.destroy();
+      }
+      expect(beforeStateVector.byteLength).toBeGreaterThan(0);
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+
+  it('encodes only its own transaction, not a concurrent write that landed after preparation', async () => {
+    const fixture = await createFixture();
+    try {
+      const prepared = await prepareDesignAgentTransaction(fixture.input);
+      expect(prepared.kind).toBe('COMMIT_PREPARED');
+      if (prepared.kind !== 'COMMIT_PREPARED') return;
+
+      // The state the bytes will be measured against. Captured BEFORE the
+      // concurrent write, so a diff that swept it up would be visible here.
+      const beforeConcurrentWrite = Y.encodeStateAsUpdate(fixture.workspace.ydoc);
+
+      // A write from ANOTHER client, arriving between preparation and the one
+      // mutation — a collaborator's edit, or a replayed remote update. It is a
+      // foreign client deliberately: its items cannot be a causal prerequisite
+      // of the commit's, so their absence from the diff is observable rather
+      // than merely pending.
+      const collaborator = new Y.Doc({ gc: false });
+      Y.applyUpdate(collaborator, beforeConcurrentWrite);
+      collaborator.getMap('meta').set('concurrentProbe', 'landed-after-prepare');
+      Y.applyUpdate(
+        fixture.workspace.ydoc,
+        Y.encodeStateAsUpdate(
+          collaborator,
+          Y.encodeStateVector(fixture.workspace.ydoc),
+        ),
+      );
+      collaborator.destroy();
+      expect(
+        fixture.workspace.ydoc.getMap<unknown>('meta').get('concurrentProbe'),
+      ).toBe('landed-after-prepare');
+
+      const result = await commitDesignAgentTransaction({
+        prepared: prepared.prepared,
+      });
+      expect(result.kind).toBe('COMMIT_PERSISTED');
+      if (result.kind !== 'COMMIT_PERSISTED') return;
+
+      // A caller persists these bytes into an authoritative op-log and replays
+      // them elsewhere. They must be exactly what THIS transaction wrote: bytes
+      // that also carried an unrelated concurrent write would put changes nobody
+      // authorized into the canonical history under this transaction's identity.
+      const mirror = await WorkspaceTesting.open({
+        workspaceId: `mirror-${crypto.randomUUID()}`,
+      });
+      try {
+        Y.applyUpdate(mirror.ydoc, beforeConcurrentWrite);
+        Y.applyUpdate(mirror.ydoc, result.encodedWorkspaceTransaction);
+        expect(
+          mirror.ydoc.getMap<unknown>('meta').get('concurrentProbe'),
+        ).toBeUndefined();
+        expect(
+          designAgentCommitLedgerFor(mirror).readReceipt({
+            transactionId: fixture.input.authorization.transactionId,
+          }),
+        ).toEqual(result.receipt);
+      } finally {
+        await mirror.destroy();
+      }
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+
+  it('consumes a prepared transaction exactly once', async () => {
+    const fixture = await createFixture();
+    try {
+      const prepared = await prepareDesignAgentTransaction(fixture.input);
+      if (prepared.kind !== 'COMMIT_PREPARED') throw new Error('not prepared');
+
+      const first = await commitDesignAgentTransaction({
+        prepared: prepared.prepared,
+      });
+      expect(first.kind).toBe('COMMIT_PERSISTED');
+
+      expect(
+        await commitDesignAgentTransaction({ prepared: prepared.prepared }),
+      ).toMatchObject({
+        kind: 'COMMIT_REJECTED',
+        reason: { code: 'INVALID_DESIGN_AGENT_COMMIT' },
+      });
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+
+  it('reports an exact replay at preparation without preparing a second mutation', async () => {
+    const fixture = await createFixture();
+    try {
+      const committed = await commitDesignAgentTransaction(fixture.input);
+      expect(committed.kind).toBe('COMMIT_PERSISTED');
+      if (committed.kind !== 'COMMIT_PERSISTED') return;
+
+      const prepared = await prepareDesignAgentTransaction(fixture.input);
+      expect(prepared).toMatchObject({
+        kind: 'COMMIT_PERSISTED',
+        replayed: true,
+      });
+      if (prepared.kind !== 'COMMIT_PERSISTED') return;
+      expect(prepared.receipt).toEqual(committed.receipt);
+      expect(
+        Y.decodeUpdate(prepared.encodedWorkspaceTransaction).structs,
+      ).toEqual([]);
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+
+  it('rejects a stale fence at preparation and leaves the workspace untouched', async () => {
+    const fixture = await createFixture();
+    try {
+      const stale = changeAuthorization(fixture.input, (authorization) => {
+        authorization.baseRevision = digest('e');
+      });
+      expect(await prepareDesignAgentTransaction(stale)).toMatchObject({
+        kind: 'COMMIT_REJECTED',
+        reason: { code: 'DESIGN_AGENT_COMMIT_FENCE_STALE' },
+      });
+      expect(
+        fixture.page.sceneGraph.getNode(fixture.candidateRootId),
+      ).toBeUndefined();
+      expect(
+        designAgentCommitLedgerFor(fixture.workspace).readReceipt({
+          transactionId: fixture.input.authorization.transactionId,
+        }),
       ).toBeNull();
     } finally {
       await fixture.workspace.destroy();

@@ -3,6 +3,7 @@ import {
   hashNativeSceneSnapshot,
 } from '@repo/engine/serialization';
 import { canonicalJsonStringify } from '@repo/shared';
+import * as Y from 'yjs';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import { WorkspaceActionRunner } from '../../mutations/WorkspaceActionRunner';
 import type { CommitAcceptedCandidateInput } from './commitAcceptedCandidate';
@@ -10,6 +11,7 @@ import {
   executePreparedAcceptedCandidateCommit,
   prepareAcceptedCandidateCommit,
   serializeAcceptedCandidateCommit,
+  type PreparedAcceptedCandidateCommit,
 } from './commitAcceptedCandidate';
 import {
   createDesignAgentCommitReceipt,
@@ -28,48 +30,88 @@ export interface CommitDesignAgentTransactionInputV1 {
   readonly authorization: DesignAgentCommitAuthorizationV1;
 }
 
+/**
+ * The opaque handle a caller holds between preparation and the one mutation.
+ *
+ * It carries no plan a caller could edit and no workspace a caller could reach:
+ * the prepared state lives in a module-private `WeakMap`, so the only thing a
+ * holder can do with it is hand it back to {@link commitDesignAgentTransaction}
+ * exactly once. That is what lets an outer transaction — a PostgreSQL one on
+ * the server — own the moment the bytes are written without owning the bytes.
+ */
+export interface PreparedDesignAgentTransactionV1 {
+  readonly kind: 'prepared-design-agent-transaction';
+}
+
+export interface CommitPreparedDesignAgentTransactionInputV1 {
+  readonly prepared: PreparedDesignAgentTransactionV1;
+}
+
+export type CommitDesignAgentTransactionRequestV1 =
+  | CommitDesignAgentTransactionInputV1
+  | CommitPreparedDesignAgentTransactionInputV1;
+
+export type DesignAgentCommitRejectionCodeV1 =
+  | 'INVALID_DESIGN_AGENT_COMMIT'
+  | 'DESIGN_AGENT_COMMIT_IDENTITY_CONFLICT'
+  | 'DESIGN_AGENT_COMMIT_FENCE_STALE'
+  | 'CANDIDATE_COMMIT_REJECTED';
+
 export type CommitDesignAgentTransactionResultV1 =
   | Readonly<{
       kind: 'COMMIT_PERSISTED';
       receipt: DesignAgentCommitReceiptV1;
       replayed: boolean;
+      /**
+       * Exactly one encoded Yjs update: the diff between the state vector
+       * captured immediately before this commit's transaction and the state
+       * that transaction left behind. A caller that must persist bytes before
+       * publishing them never re-encodes and can never publish a second
+       * transaction's bytes by mistake.
+       */
+      encodedWorkspaceTransaction: Uint8Array;
     }>
   | Readonly<{
       kind: 'COMMIT_REJECTED';
       reason: Readonly<{
-        code:
-          | 'INVALID_DESIGN_AGENT_COMMIT'
-          | 'DESIGN_AGENT_COMMIT_IDENTITY_CONFLICT'
-          | 'DESIGN_AGENT_COMMIT_FENCE_STALE'
-          | 'CANDIDATE_COMMIT_REJECTED';
+        code: DesignAgentCommitRejectionCodeV1;
         message: string;
       }>;
     }>;
+
+export type PrepareDesignAgentTransactionResultV1 =
+  | Readonly<{
+      kind: 'COMMIT_PREPARED';
+      prepared: PreparedDesignAgentTransactionV1;
+    }>
+  | CommitDesignAgentTransactionResultV1;
 
 interface DesignAgentCommitTestSeam {
   readonly afterTargetOperationApplied?: (operationIndex: number) => void;
 }
 
-class DesignAgentCommitError extends Error {
-  readonly code: Extract<
-    CommitDesignAgentTransactionResultV1,
-    { kind: 'COMMIT_REJECTED' }
-  >['reason']['code'];
+interface StoredPreparedDesignAgentTransaction {
+  readonly input: CommitDesignAgentTransactionInputV1;
+  readonly authorization: DesignAgentCommitAuthorizationV1;
+  readonly candidate: PreparedAcceptedCandidateCommit;
+}
 
-  constructor(
-    code: Extract<
-      CommitDesignAgentTransactionResultV1,
-      { kind: 'COMMIT_REJECTED' }
-    >['reason']['code'],
-    message: string,
-  ) {
+const PREPARED_TRANSACTIONS = new WeakMap<
+  PreparedDesignAgentTransactionV1,
+  StoredPreparedDesignAgentTransaction
+>();
+
+class DesignAgentCommitError extends Error {
+  readonly code: DesignAgentCommitRejectionCodeV1;
+
+  constructor(code: DesignAgentCommitRejectionCodeV1, message: string) {
     super(message);
     this.name = 'DesignAgentCommitError';
     this.code = code;
   }
 }
 
-function fail(code: DesignAgentCommitError['code'], message: string): never {
+function fail(code: DesignAgentCommitRejectionCodeV1, message: string): never {
   throw new DesignAgentCommitError(code, message);
 }
 
@@ -178,10 +220,7 @@ function validateCrossContractFences(
 }
 
 function rejection(cause: unknown): CommitDesignAgentTransactionResultV1 {
-  let code: Extract<
-    CommitDesignAgentTransactionResultV1,
-    { kind: 'COMMIT_REJECTED' }
-  >['reason']['code'] = 'CANDIDATE_COMMIT_REJECTED';
+  let code: DesignAgentCommitRejectionCodeV1 = 'CANDIDATE_COMMIT_REJECTED';
   let message = 'Design agent commit failed';
   if (cause instanceof DesignAgentCommitError) {
     code = cause.code;
@@ -204,141 +243,266 @@ function rejection(cause: unknown): CommitDesignAgentTransactionResultV1 {
   });
 }
 
-async function commitDesignAgentTransactionInternal(
+function persisted(
+  receipt: DesignAgentCommitReceiptV1,
+  replayed: boolean,
+  encodedWorkspaceTransaction: Uint8Array,
+): CommitDesignAgentTransactionResultV1 {
+  return Object.freeze({
+    kind: 'COMMIT_PERSISTED' as const,
+    receipt,
+    replayed,
+    encodedWorkspaceTransaction,
+  });
+}
+
+/** The empty diff a replay produces: the caller wrote nothing this time. */
+function noWorkspaceTransaction(workspace: WorkspaceDoc): Uint8Array {
+  return Y.encodeStateAsUpdate(
+    workspace.ydoc,
+    Y.encodeStateVector(workspace.ydoc),
+  );
+}
+
+function isPreparedRequest(
+  request: CommitDesignAgentTransactionRequestV1,
+): request is CommitPreparedDesignAgentTransactionInputV1 {
+  return (
+    request !== null &&
+    typeof request === 'object' &&
+    Object.keys(request).length === 1 &&
+    'prepared' in request
+  );
+}
+
+/**
+ * The one field-set gate. It runs before anything reads the workspace, so a
+ * malformed input is reported as a malformed input rather than as whatever
+ * property access failed first.
+ */
+function requireCommitInput(
   input: CommitDesignAgentTransactionInputV1,
+): CommitAcceptedCandidateInput {
+  if (
+    input === null ||
+    typeof input !== 'object' ||
+    Object.keys(input).length !== 2 ||
+    !('candidate' in input) ||
+    !('authorization' in input) ||
+    input.candidate === null ||
+    typeof input.candidate !== 'object'
+  ) {
+    fail('INVALID_DESIGN_AGENT_COMMIT', 'commit input has an invalid field set');
+  }
+  return input.candidate;
+}
+
+async function prepareInternal(
+  input: CommitDesignAgentTransactionInputV1,
+): Promise<PrepareDesignAgentTransactionResultV1> {
+  requireCommitInput(input);
+  const authorization = parseDesignAgentCommitAuthorization(
+    input.authorization,
+  );
+  const replay = readExactReplay(input, authorization);
+  if (replay) {
+    return persisted(
+      replay,
+      true,
+      noWorkspaceTransaction(input.candidate.workspace),
+    );
+  }
+  validateCrossContractFences(input, authorization);
+  const candidate = await prepareAcceptedCandidateCommit(input.candidate);
+  const prepared = Object.freeze({
+    kind: 'prepared-design-agent-transaction' as const,
+  });
+  PREPARED_TRANSACTIONS.set(prepared, { input, authorization, candidate });
+  return Object.freeze({ kind: 'COMMIT_PREPARED' as const, prepared });
+}
+
+async function applyPreparedInternal(
+  handle: PreparedDesignAgentTransactionV1,
   seam?: DesignAgentCommitTestSeam,
 ): Promise<CommitDesignAgentTransactionResultV1> {
+  const stored = PREPARED_TRANSACTIONS.get(handle);
+  if (!stored) {
+    fail(
+      'INVALID_DESIGN_AGENT_COMMIT',
+      'prepared design agent transaction is unknown or already consumed',
+    );
+  }
+  PREPARED_TRANSACTIONS.delete(handle);
+  const { input, authorization } = stored;
+  const queuedReplay = readExactReplay(input, authorization);
+  if (queuedReplay) {
+    return persisted(
+      queuedReplay,
+      true,
+      noWorkspaceTransaction(input.candidate.workspace),
+    );
+  }
+  validateCrossContractFences(input, authorization);
+  const runner =
+    input.candidate.runner ??
+    new WorkspaceActionRunner(input.candidate.workspace, {
+      ownerId: 'design-agent-commit',
+    });
+  const action = await runner.run(
+    'Commit design agent transaction',
+    (_mutation, scope) => {
+      let result: CommitDesignAgentTransactionResultV1 | undefined;
+      // Captured HERE, not at preparation: the encoded update must be exactly
+      // the bytes this transaction writes, not the bytes accumulated since a
+      // preparation that may have been made a moment earlier.
+      const baseStateVector = Y.encodeStateVector(input.candidate.workspace.ydoc);
+      input.candidate.workspace.ydoc.transact(() => {
+        const transactionReplay = readExactReplay(input, authorization);
+        if (transactionReplay) {
+          result = persisted(transactionReplay, true, new Uint8Array());
+          return;
+        }
+        if (pageSnapshotHash(input.candidate) !== authorization.baseRevision) {
+          fail(
+            'DESIGN_AGENT_COMMIT_FENCE_STALE',
+            'canonical base revision changed before the atomic transaction',
+          );
+        }
+        const candidateResult = executePreparedAcceptedCandidateCommit(
+          stored.candidate,
+          scope,
+          seam,
+        );
+        if (candidateResult.replayed) {
+          fail(
+            'DESIGN_AGENT_COMMIT_IDENTITY_CONFLICT',
+            'legacy candidate receipt exists without a design-agent bundle',
+          );
+        }
+        if (
+          candidateResult.receipt.previousSnapshotHash !==
+            authorization.baseRevision ||
+          candidateResult.receipt.operationHash !== authorization.patchHash
+        ) {
+          fail(
+            'DESIGN_AGENT_COMMIT_FENCE_STALE',
+            'candidate commit did not preserve the authorized fences',
+          );
+        }
+        const persistedAt = new Date().toISOString();
+        const receipt = createDesignAgentCommitReceipt({
+          authorization,
+          committedRevision: candidateResult.receipt.committedSnapshotHash,
+          persistedAt,
+          candidateCommitReceipt: candidateResult.receipt,
+        });
+        const ledger = designAgentCommitLedgerFor(input.candidate.workspace);
+        const checkpoint = ledger.checkpoint(receipt);
+        scope.onRollback(() => ledger.restore(checkpoint));
+        ledger.writeSuccess(receipt);
+        result = persisted(receipt, false, new Uint8Array());
+      }, scope.origin);
+      if (!result) {
+        fail(
+          'INVALID_DESIGN_AGENT_COMMIT',
+          'atomic transaction produced no result',
+        );
+      }
+      if (result.kind !== 'COMMIT_PERSISTED') return result;
+      return persisted(
+        result.receipt,
+        result.replayed,
+        Y.encodeStateAsUpdate(input.candidate.workspace.ydoc, baseStateVector),
+      );
+    },
+  );
+  if (!action.ok) {
+    throw action.error.cause ?? new Error(action.error.message);
+  }
+  return action.value;
+}
+
+/**
+ * Prepare a canonical design-agent transaction WITHOUT mutating the workspace.
+ *
+ * Everything that can reject — the closed authorization schema, exact replay
+ * lookup under both identities, the cross-contract fences, and the candidate's
+ * own dry run — happens here, so a caller holding an outer transaction knows
+ * before it opens that the only remaining step is one Yjs write.
+ */
+export function prepareDesignAgentTransaction(
+  input: CommitDesignAgentTransactionInputV1,
+): Promise<PrepareDesignAgentTransactionResultV1> {
+  let workspace: WorkspaceDoc;
   try {
-    if (
-      input === null ||
-      typeof input !== 'object' ||
-      Object.keys(input).length !== 2 ||
-      !('candidate' in input) ||
-      !('authorization' in input)
-    ) {
-      fail(
-        'INVALID_DESIGN_AGENT_COMMIT',
-        'commit input has an invalid field set',
+    workspace = requireCommitInput(input).workspace;
+  } catch (cause) {
+    return Promise.resolve(rejection(cause));
+  }
+  return serializeAcceptedCandidateCommit(workspace, async () => {
+    try {
+      return await prepareInternal(input);
+    } catch (cause) {
+      return rejection(cause);
+    }
+  });
+}
+
+async function commitDesignAgentTransactionInternal(
+  request: CommitDesignAgentTransactionRequestV1,
+  seam?: DesignAgentCommitTestSeam,
+): Promise<CommitDesignAgentTransactionResultV1> {
+  if (isPreparedRequest(request)) {
+    const stored = PREPARED_TRANSACTIONS.get(request.prepared);
+    if (!stored) {
+      return rejection(
+        new DesignAgentCommitError(
+          'INVALID_DESIGN_AGENT_COMMIT',
+          'prepared design agent transaction is unknown or already consumed',
+        ),
       );
     }
-    const authorization = parseDesignAgentCommitAuthorization(
-      input.authorization,
-    );
-    const replay = readExactReplay(input, authorization);
-    if (replay) {
-      return Object.freeze({
-        kind: 'COMMIT_PERSISTED' as const,
-        receipt: replay,
-        replayed: true,
-      });
-    }
-    validateCrossContractFences(input, authorization);
-    return await serializeAcceptedCandidateCommit(
-      input.candidate.workspace,
+    return serializeAcceptedCandidateCommit(
+      stored.input.candidate.workspace,
       async () => {
-        const queuedReplay = readExactReplay(input, authorization);
-        if (queuedReplay) {
-          return Object.freeze({
-            kind: 'COMMIT_PERSISTED' as const,
-            receipt: queuedReplay,
-            replayed: true,
-          });
+        try {
+          return await applyPreparedInternal(request.prepared, seam);
+        } catch (cause) {
+          return rejection(cause);
         }
-        validateCrossContractFences(input, authorization);
-        const prepared = await prepareAcceptedCandidateCommit(input.candidate);
-        const runner =
-          input.candidate.runner ??
-          new WorkspaceActionRunner(input.candidate.workspace, {
-            ownerId: 'design-agent-commit',
-          });
-        const action = await runner.run(
-          'Commit design agent transaction',
-          (_mutation, scope) => {
-            let result: CommitDesignAgentTransactionResultV1 | undefined;
-            input.candidate.workspace.ydoc.transact(() => {
-              const transactionReplay = readExactReplay(input, authorization);
-              if (transactionReplay) {
-                result = Object.freeze({
-                  kind: 'COMMIT_PERSISTED' as const,
-                  receipt: transactionReplay,
-                  replayed: true,
-                });
-                return;
-              }
-              if (
-                pageSnapshotHash(input.candidate) !== authorization.baseRevision
-              ) {
-                fail(
-                  'DESIGN_AGENT_COMMIT_FENCE_STALE',
-                  'canonical base revision changed before the atomic transaction',
-                );
-              }
-              const candidateResult = executePreparedAcceptedCandidateCommit(
-                prepared,
-                scope,
-                seam,
-              );
-              if (candidateResult.replayed) {
-                fail(
-                  'DESIGN_AGENT_COMMIT_IDENTITY_CONFLICT',
-                  'legacy candidate receipt exists without a design-agent bundle',
-                );
-              }
-              if (
-                candidateResult.receipt.previousSnapshotHash !==
-                  authorization.baseRevision ||
-                candidateResult.receipt.operationHash !==
-                  authorization.patchHash
-              ) {
-                fail(
-                  'DESIGN_AGENT_COMMIT_FENCE_STALE',
-                  'candidate commit did not preserve the authorized fences',
-                );
-              }
-              const persistedAt = new Date().toISOString();
-              const receipt = createDesignAgentCommitReceipt({
-                authorization,
-                committedRevision:
-                  candidateResult.receipt.committedSnapshotHash,
-                persistedAt,
-                candidateCommitReceipt: candidateResult.receipt,
-              });
-              const ledger = designAgentCommitLedgerFor(
-                input.candidate.workspace,
-              );
-              const checkpoint = ledger.checkpoint(receipt);
-              scope.onRollback(() => ledger.restore(checkpoint));
-              ledger.writeSuccess(receipt);
-              result = Object.freeze({
-                kind: 'COMMIT_PERSISTED' as const,
-                receipt,
-                replayed: false,
-              });
-            }, scope.origin);
-            if (!result) {
-              fail(
-                'INVALID_DESIGN_AGENT_COMMIT',
-                'atomic transaction produced no result',
-              );
-            }
-            return result;
-          },
-        );
-        if (!action.ok) {
-          throw action.error.cause ?? new Error(action.error.message);
-        }
-        return action.value;
       },
     );
+  }
+  const input = request;
+  let workspace: WorkspaceDoc;
+  try {
+    workspace = requireCommitInput(input).workspace;
   } catch (cause) {
     return rejection(cause);
   }
+  return serializeAcceptedCandidateCommit(workspace, async () => {
+    try {
+      const prepared = await prepareInternal(input);
+      if (prepared.kind !== 'COMMIT_PREPARED') return prepared;
+      return await applyPreparedInternal(prepared.prepared, seam);
+    } catch (cause) {
+      return rejection(cause);
+    }
+  });
 }
 
+/**
+ * THE canonical v0.2 mutation entry.
+ *
+ * It accepts either the complete input — preparing and applying inside one
+ * serialized lane — or a handle from {@link prepareDesignAgentTransaction},
+ * which applies exactly the one prepared transaction. There is no third way to
+ * write a design-agent commit into a workspace.
+ */
 export function commitDesignAgentTransaction(
-  input: CommitDesignAgentTransactionInputV1,
+  request: CommitDesignAgentTransactionRequestV1,
 ): Promise<CommitDesignAgentTransactionResultV1> {
-  return commitDesignAgentTransactionInternal(input);
+  return commitDesignAgentTransactionInternal(request);
 }
 
 export function readDesignAgentCommitReceipt(
@@ -350,8 +514,8 @@ export function readDesignAgentCommitReceipt(
 
 /** @internal Direct-module fault seam; intentionally absent from barrels. */
 export function commitDesignAgentTransactionForTesting(
-  input: CommitDesignAgentTransactionInputV1,
+  request: CommitDesignAgentTransactionRequestV1,
   seam: DesignAgentCommitTestSeam,
 ): Promise<CommitDesignAgentTransactionResultV1> {
-  return commitDesignAgentTransactionInternal(input, seam);
+  return commitDesignAgentTransactionInternal(request, seam);
 }

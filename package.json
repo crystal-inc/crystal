@@ -75,6 +75,8 @@
       "esbuild"
     ],
     "overrides": {
+      "@types/react": "catalog:react-19",
+      "@types/react-dom": "catalog:react-19",
       "@wdio/tauri-service>@wdio/native-utils": "2.5.0",
       "esbuild": "0.27.4"
     }

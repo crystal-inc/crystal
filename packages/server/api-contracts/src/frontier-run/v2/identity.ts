@@ -74,3 +74,18 @@ export type IdV1 = z.infer<typeof IdSchema>;
 export type Sha256V1 = z.infer<typeof Sha256Schema>;
 export type ActorRefV1 = z.infer<typeof ActorRefSchema>;
 export type RunEventFencesV1 = z.infer<typeof RunEventFencesSchema>;
+
+/**
+ * How long a user's brief may be, in characters.
+ *
+ * Not a product preference — it is the longest string every design-run artifact
+ * can actually be persisted with. The backend hashes each artifact through a
+ * canonical JSON encoder that refuses a string past its own ceiling, and this
+ * bound is that ceiling. Promising more here would accept a request the system
+ * cannot store, and the refusal would land mid-acceptance as an unnamed throw
+ * from a hashing utility rather than here, on a named field.
+ *
+ * This package deliberately does not depend on the backend's utility package,
+ * so the agreement is pinned by a test on the server, where both are visible.
+ */
+export const MAX_USER_TEXT_LENGTH = 16_384;

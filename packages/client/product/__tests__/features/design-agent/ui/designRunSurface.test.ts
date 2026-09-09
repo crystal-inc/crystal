@@ -384,6 +384,7 @@ describe('projectDesignRunSurface', () => {
         rollback: {
           kind: 'PENDING',
           originalTransactionId: 'transaction-1',
+          rollbackRunId: 'rollback-run-1',
           rollbackRequestId: 'rollback-request-1',
         },
       }),
@@ -409,6 +410,12 @@ describe('projectDesignRunSurface', () => {
         kind: 'PARTIAL_COMPENSATION',
         compensationReceiptIds: ['compensation-1'],
         residualEffectIds: ['residual-1'],
+        revertedEffectIds: ['reverted-1'],
+        preservedHumanEditIds: [],
+        unresolvedConflictIds: [],
+        rollbackTransactionId: 'rollback-1',
+        canonicalDocumentVersion: 9,
+        canonicalDocumentHash: digest('1'),
       },
       'Rollback partially compensated · residual effects remain',
     ],
@@ -433,6 +440,7 @@ describe('projectDesignRunSurface', () => {
         rollback: {
           kind: 'RESULT',
           originalTransactionId: 'transaction-1',
+          rollbackRunId: 'rollback-run-1',
           result,
         },
       }),

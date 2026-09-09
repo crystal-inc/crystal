@@ -10,12 +10,16 @@ import type {
   LocateResumableRunInputV1,
   PrepareEvidenceUploadInputV1,
   ReadCheckpointInputV1,
+  ReadRunArtifactInputV1,
   ReadRunInputV1,
+  ReadStartPolicyInputV1,
   RequestEvidenceRefV1,
   ResumableRunLocatorResultV1,
   RunAcceptedV1,
+  RunArtifactBytesV1,
   RunEventV1,
   RunSnapshotV1,
+  RunStartPolicyV1,
   StartRunInputV1,
   StreamRunEventsInputV1,
 } from './contract';
@@ -55,6 +59,14 @@ export interface DesignRunTransportV2 {
     input: ReadCheckpointInputV1,
     options: TransportOptionsV2,
   ): Promise<CheckpointArtifactV1>;
+  readRunArtifact(
+    input: ReadRunArtifactInputV1,
+    options: TransportOptionsV2,
+  ): Promise<RunArtifactBytesV1>;
+  readStartPolicy(
+    input: ReadStartPolicyInputV1,
+    options: TransportOptionsV2,
+  ): Promise<RunStartPolicyV1>;
   events(
     input: StreamRunEventsInputV1,
     options: TransportOptionsV2,
@@ -88,6 +100,16 @@ export interface DesignRunGatewayV2 {
     input: ReadCheckpointInputV1,
     signal: AbortSignal,
   ): Promise<CheckpointArtifactV1>;
+  /** Owner-scoped artifact bytes: checkpoint resources and review bodies alike. */
+  readRunArtifact(
+    input: ReadRunArtifactInputV1,
+    signal: AbortSignal,
+  ): Promise<RunArtifactBytesV1>;
+  /** The deployment's budget and legal policy ranges, hash-bound. */
+  readStartPolicy(
+    input: ReadStartPolicyInputV1,
+    signal: AbortSignal,
+  ): Promise<RunStartPolicyV1>;
   events(
     input: StreamRunEventsInputV1,
     signal: AbortSignal,
@@ -113,6 +135,10 @@ export function createRpcDesignRunTransport(
       client.frontierRun.acknowledge(input, options),
     readCheckpoint: (input, options) =>
       client.frontierRun.readCheckpoint(input, options),
+    readRunArtifact: (input, options) =>
+      client.frontierRun.readRunArtifact(input, options),
+    readStartPolicy: (input, options) =>
+      client.frontierRun.readStartPolicy(input, options),
     events: (input, options) => client.frontierRun.events(input, options),
   };
   return Object.freeze(transport);
@@ -152,6 +178,10 @@ export function createDesignRunGateway(
     acknowledge: (input, signal) => transport.acknowledge(input, { signal }),
     readCheckpoint: (input, signal) =>
       transport.readCheckpoint(input, { signal }),
+    readRunArtifact: (input, signal) =>
+      transport.readRunArtifact(input, { signal }),
+    readStartPolicy: (input, signal) =>
+      transport.readStartPolicy(input, { signal }),
     events: (input, signal) => streamEvents(transport, input, signal),
   };
   return Object.freeze(gateway);
