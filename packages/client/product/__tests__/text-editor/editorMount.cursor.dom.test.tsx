@@ -32,6 +32,7 @@ import {
   shouldCaptureTextCreationPropertiesForTransaction,
   shouldClaimTextEditingOwnershipForTransaction,
 } from '@/features/text-editor/EditorMount';
+import { applyListKindAtScope } from '@/features/editor/core/text/applyTextEdit';
 import { TEXT_POINTER_SELECTION_CAPTURE_META } from '@/features/text-editor/selectionDecoration';
 
 function makeEmptyFragment(): Y.XmlFragment {
@@ -693,6 +694,49 @@ describe('EditorMount — cursor + selection propagation', () => {
     expect(selectionStart).not.toBeNull();
     expect(selectionEnd).not.toBeNull();
     expect(Math.abs(selectionEnd! - selectionStart!)).toBe(2);
+  });
+
+  it('keeps a selected paragraph editable while switching list kinds', async () => {
+    const { doc } = await renderWithDoc(<TextEditorOverlay />);
+    const nodeId = await seedTextNode(doc, 'Hello');
+    useEditingStore.getState().enterEditing(nodeId);
+    await findProseMirror();
+
+    const view = useTextEditMode.getState().mountedEditor!.view;
+    view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));
+
+    const apply = async (kind: 'none' | 'bullet' | 'ordered') => {
+      const editing = useEditingStore.getState();
+      const result = await applyListKindAtScope(
+        editing.selectionStart !== null && editing.selectionEnd !== null
+          ? {
+              kind: 'range',
+              nodeId,
+              from: editing.selectionStart,
+              to: editing.selectionEnd,
+            }
+          : { kind: 'cursor', nodeId, pos: editing.cursorPos },
+        [nodeId],
+        kind,
+      );
+      expect(result.ok).toBe(true);
+
+      const expectedNode =
+        kind === 'none'
+          ? 'paragraph'
+          : kind === 'bullet'
+            ? 'bullet_list'
+            : 'ordered_list';
+      await waitFor(() => {
+        expect(view.state.doc.firstChild?.type.name).toBe(expectedNode);
+      });
+      expect(useEditingStore.getState().nodeId).toBe(nodeId);
+      expect(view.isDestroyed).toBe(false);
+    };
+
+    await apply('bullet');
+    await apply('ordered');
+    await apply('none');
   });
 });
 

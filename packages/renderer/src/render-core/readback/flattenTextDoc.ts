@@ -468,6 +468,12 @@ function emptyParagraphSpan(
  *
  * A paragraph with no text runs gets one synthesized zero-length run — see
  * {@link emptyParagraphSpan} and {@link FlatTextEmptyParagraphStyle}.
+ *
+ * TODO(vertical-trim): keep `leadingTrim` out of this boundary until
+ * render-core can apply cap-height-to-alphabetic trimming once in canonical
+ * layout. When that lands, carry the value through `FlatTextDoc` and the TEXT
+ * wire header so paint, metrics, caret, selection, hit-testing and export all
+ * consume the same trimmed geometry.
  */
 export function flattenTextDoc(
   config: Pick<
