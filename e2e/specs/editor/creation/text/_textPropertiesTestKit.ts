@@ -122,18 +122,6 @@ function formattedUnit(value: LineHeight | LetterSpacing): string {
   return value.unit === 'percent' ? `${value.value}%` : String(value.value);
 }
 
-export function resolvedLineHeight(
-  properties: TextPropertiesExpectation,
-): number {
-  if (properties.lineHeight.unit === 'auto') {
-    return properties.fontSize * 1.2;
-  }
-  if (properties.lineHeight.unit === 'percent') {
-    return properties.fontSize * (properties.lineHeight.value / 100);
-  }
-  return properties.lineHeight.value;
-}
-
 async function numericProperty(
   harness: Harness,
   name: 'X' | 'Y' | 'Width' | 'Height',
