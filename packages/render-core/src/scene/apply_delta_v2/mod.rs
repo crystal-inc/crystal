@@ -54,6 +54,11 @@ pub struct AppliedDelta {
     pub bulk: bool,
     /// Ids UPSERTed by this buffer (inserted or updated), in record order.
     pub upserted: Vec<u32>,
+    /// Text ids carried by an accepted UPSERT whose decoded `Shape` was exactly
+    /// equal to the retained one. These advance the writer-visible layout
+    /// revision without changing pixels; render orchestration may reuse and
+    /// retag an existing layout cache instead of scheduling a repaint.
+    pub revision_only_text_upserted: Vec<u32>,
     /// Ids removed by this buffer — each REMOVE record's id PLUS the cascaded
     /// descendants the pool dropped with it.
     pub removed: Vec<u32>,
@@ -158,6 +163,9 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                 if pool.get(shape.id) != Some(&shape) {
                     applied.upserted.push(shape.id);
                     pool.upsert(shape);
+                } else if matches!(shape.kind, crate::scene::shape::Kind::Text) {
+                    applied.revision_only_text_upserted.push(shape.id);
+                    pool.advance_unchanged_text_version(shape.id);
                 }
             }
             OP_REMOVE => {

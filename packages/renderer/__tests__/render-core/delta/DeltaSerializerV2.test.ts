@@ -2557,6 +2557,47 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
     expect(bulkFlag(settled)).toBe(0);
     expect(count(settled)).toBe(0);
   });
+
+  it('does not re-emit an unchanged text override on every active-overlay frame', () => {
+    const g = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 0, y: 0, width: 200, height: 40, rotation: 0 },
+      text: {
+        autoResize: 'fixed',
+        verticalAlign: 'top',
+        textTruncation: 'none',
+        maxLines: null,
+        leadingTrim: 'none',
+        hangingPunctuation: false,
+        hangingList: false,
+        doc: buildTextDocFragment([
+          { runs: [{ text: 'Still editing', marks: [] }] },
+        ]),
+      },
+    });
+    g.addNode(text);
+    const overlay = new LocalScene(g);
+    overlay.forOwner('text-edit').overrideNode(text.id, {
+      transform: { x: 12 },
+    });
+    const serializer = new DeltaSerializerV2(g, overlay);
+
+    serializer.serializeBulk();
+    const firstSteadyFrame = serializer.serializeIncremental();
+    expect(readRecords(new DataView(firstSteadyFrame))).toHaveLength(0);
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
+
+    const secondSteadyFrame = serializer.serializeIncremental();
+    expect(readRecords(new DataView(secondSteadyFrame))).toHaveLength(0);
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(1);
+
+    const liveText = g.getNode(text.id)?.components.text;
+    expect(liveText).toBeDefined();
+    setPlainTextOnYFragment(liveText!.doc, 'Actually changed');
+    const edited = serializer.serializeIncremental();
+    expect(readRecords(new DataView(edited))).toHaveLength(1);
+    expect(serializer.expectedTextLayoutRevision(text.id)).toBe(2);
+  });
 });
 
 describe('DeltaSerializerV2 font-id ↔ register_font alias round-trip (9b.6)', () => {

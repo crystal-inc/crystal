@@ -850,6 +850,7 @@ fn upsert_two_cycle_across_two_buffers_is_rejected_as_parent_cycle() {
     assert_eq!(apply_delta_v2(&mut pool, &first), Ok(AppliedDelta {
         bulk: true,
         upserted: vec![1],
+        revision_only_text_upserted: Vec::new(),
         removed: Vec::new(),
         reordered_moved: Vec::new(),
         dirty_variants: Vec::new(),

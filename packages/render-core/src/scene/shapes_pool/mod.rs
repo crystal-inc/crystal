@@ -226,12 +226,24 @@ impl ShapesPool {
         self.id_to_idx.keys().copied()
     }
 
-    /// The per-node TEXT content version (B.1). Bumped on each upsert of a
-    /// `Kind::Text` node; 0 for a node that has never been upserted as text.
-    /// The render-side text-layout cache compares this against the version it
-    /// last laid out at, re-laying-out only when they diverge.
+    /// The per-node TEXT content version (B.1). Bumped on each accepted text
+    /// UPSERT, including an equivalent wire UPSERT acknowledged without a
+    /// storage rewrite; 0 for a node that has never been upserted as text. The
+    /// render-side text-layout cache compares this against the version it last
+    /// laid out at, re-laying-out only when they diverge.
     pub fn version_of(&self, id: u32) -> u64 {
         self.text_versions.get(&id).copied().unwrap_or(0)
+    }
+
+    /// Acknowledge a wire UPSERT whose decoded text shape is equivalent to the
+    /// retained shape. The logical scene is unchanged, but the writer's
+    /// accepted text-layout revision still advanced.
+    pub(crate) fn advance_unchanged_text_version(&mut self, id: u32) {
+        debug_assert!(matches!(
+            self.get(id).map(|shape| &shape.kind),
+            Some(Kind::Text)
+        ));
+        *self.text_versions.entry(id).or_insert(0) += 1;
     }
 
     /// Ordered child ids of `parent` (0 = root). Empty slice if none.

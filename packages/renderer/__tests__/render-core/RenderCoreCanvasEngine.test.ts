@@ -28,6 +28,7 @@ import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
+import { NavigationHandler } from '../../src/interactions/handlers/NavigationHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type {
   GesturePresence,
@@ -422,6 +423,49 @@ describe('device-pixel-ratio change without a container resize (monitor move)', 
 });
 
 describe('RenderCoreCanvasEngine', () => {
+  it('routes wheel input from a canvas-local DOM overlay through navigation', () => {
+    const { core } = recordingCore();
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const canvas = makeCanvas();
+    const container = document.createElement('div');
+    const textEditorOverlay = document.createElement('div');
+    container.append(canvas, textEditorOverlay);
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      x: 100,
+      y: 50,
+      left: 100,
+      top: 50,
+      right: 900,
+      bottom: 650,
+      width: 800,
+      height: 600,
+      toJSON: () => ({}),
+    });
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.interactions.register(new NavigationHandler());
+    engine.init(container, provider, makePresence());
+
+    const wheel = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      clientX: 110,
+      clientY: 70,
+      deltaY: -25,
+    });
+    textEditorOverlay.dispatchEvent(wheel);
+
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(provider.getViewport()).toEqual({
+      x: expect.closeTo(-4.142_136),
+      y: expect.closeTo(-8.284_271),
+      scale: expect.closeTo(1.414_214),
+    });
+
+    engine.destroy();
+  });
+
   it('registers the shared systems + interaction handlers (no rendering layer)', () => {
     const { core } = recordingCore();
     const graph = seedGraph();

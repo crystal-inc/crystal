@@ -57,6 +57,12 @@ export async function applyMarkAtScope(
   if (scope.kind === 'whole') {
     return applyTextMark({ nodeIds, markName, value, tokenRef });
   }
+  const context = getActiveTextEditingContext();
+  const activeContext =
+    context?.nodeId === scope.nodeId && !context.view.isDestroyed
+      ? context
+      : null;
+  activeContext?.view.focus();
   if (scope.kind === 'range') {
     return applyTextMark({
       nodeIds: [scope.nodeId],
@@ -68,7 +74,9 @@ export async function applyMarkAtScope(
   }
   // cursor mode — push the mark onto the active PM view's storedMarks so the
   // next-typed character inherits it. No fragment mutation; no undo entry.
-  setStoredMark(markName, value, tokenRef ?? null);
+  if (activeContext) {
+    setStoredMarkOnView(activeContext.view, markName, value, tokenRef ?? null);
+  }
   return ok;
 }
 
@@ -152,23 +160,10 @@ export async function applyTextVerticalAlign(
 // ---------------------------------------------------------------------------
 
 /**
- * Push `{ value, tokenRef }` onto the active PM view's storedMarks for
- * `markName`. PM merges the new mark into the current mark set (replacing
- * any same-type mark via `addToSet`'s "one mark per type" semantics), so
- * clicking e.g. `fontSize=18` with a `fontSize=14` already stored cleanly
- * swaps the value.
- *
- * Silently no-ops when no active PM view exists — cursor-mode scope can only
- * be produced when the editing store reports an editor, so the active
- * context should always be present; the guard is defence against a
- * tear-down race rather than a real branch.
+ * Push `{ value, tokenRef }` onto a PM view's storedMarks for `markName`.
+ * PM merges the new mark into the current mark set (replacing any same-type
+ * mark via `addToSet`'s "one mark per type" semantics).
  */
-function setStoredMark(markName: string, value: unknown, tokenRef: string | null): void {
-  const ctx = getActiveTextEditingContext();
-  if (!ctx) return;
-  setStoredMarkOnView(ctx.view, markName, value, tokenRef);
-}
-
 function setStoredMarkOnView(view: EditorView, markName: string, value: unknown, tokenRef: string | null): void {
   const markType = textSchema.marks[markName];
   if (!markType) return;

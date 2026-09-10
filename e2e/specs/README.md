@@ -152,6 +152,14 @@ you selected, the last thing you typed, a variable, a paste, another session.
 | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `TXT-FONT-001 — cold-loads and paints the selected family as real glyphs` | choosing a family the app has never loaded ends with that family's glyphs on the canvas, not a fallback wearing its name |
 
+### Live editing
+
+| test                                                                                  | what it checks                                                                                             |
+| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `captures the caret and selection after entering an existing text node`               | entering text exposes a visible caret and a visible range selection                                       |
+| `keeps editing active after choosing a font family and types with the new family`      | choosing a font does not end editing, and text typed afterwards inherits the chosen family                 |
+| `zooms over selected text while the live editor is active`                            | modifier-wheel zoom works over the text overlay without dropping the active editor or its current selection |
+
 ---
 
 ## editor / components — instance property overrides

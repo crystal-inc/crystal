@@ -11,6 +11,7 @@ export const ORDINARY_CREATION_SPECS = [
   'specs/editor/creation/frame-held-capture.e2e.ts',
   'specs/editor/creation/text/font-family-paint.e2e.ts',
   'specs/editor/creation/text/text-creation.e2e.ts',
+  'specs/editor/creation/text/text-live-editing.e2e.ts',
   'specs/editor/creation/text/text-properties.bindings.e2e.ts',
   'specs/editor/creation/text/text-properties.capture.e2e.ts',
   'specs/editor/creation/text/text-properties.contexts.e2e.ts',
