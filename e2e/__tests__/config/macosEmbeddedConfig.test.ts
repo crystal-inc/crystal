@@ -30,6 +30,7 @@ const EMBEDDED_EDITOR_SPECS = [
   'specs/editor/creation/create-slice.e2e.ts',
   'specs/editor/creation/create-star.e2e.ts',
   'specs/editor/creation/frame-held-capture.e2e.ts',
+  'specs/editor/creation/text/text-live-editing.e2e.ts',
   'specs/editor/tokens/tokens.apply-defaults.e2e.ts',
   'specs/editor/tokens/tokens.apply-targets.e2e.ts',
   'specs/editor/tokens/tokens.authoring.e2e.ts',

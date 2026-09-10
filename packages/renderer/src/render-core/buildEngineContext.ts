@@ -36,6 +36,8 @@ import { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 export interface BuildEngineContextDeps {
   /** The GL canvas render-core's WebGL surface is bound to. */
   canvas: HTMLCanvasElement;
+  /** The common DOM owner of the canvas and its canvas-local overlays. */
+  interactionSurface: HTMLElement;
   /** The host's scene/selection/viewport/theme provider. */
   state: CanvasStateProvider;
   /** The host's ephemeral gesture-overlay presence provider. */
@@ -65,7 +67,7 @@ export interface BuildEngineContextDeps {
  * `textEditing: null` + patch, so the context leaves this function complete.
  */
 export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineContext {
-  const { canvas, state, presence, dirtyTracker, plugins, requestRender } = deps;
+  const { canvas, interactionSurface, state, presence, dirtyTracker, plugins, requestRender } = deps;
 
   const interactionTasks = new InteractionTaskScope();
   const keyboard = new KeyboardEmitter(() => interactionTasks.canStart());
@@ -83,6 +85,7 @@ export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineCo
 
   return {
     canvas,
+    interactionSurface,
     state,
     presence,
     keyboard,

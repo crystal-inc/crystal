@@ -397,6 +397,7 @@ export class RenderCoreCanvasEngine {
     // line — the shell keeps only its frame-loop driver.
     this.context = buildEngineContext({
       canvas,
+      interactionSurface: container,
       state: stateProvider,
       presence,
       dirtyTracker: this.dirtyTracker,
