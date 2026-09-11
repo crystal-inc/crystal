@@ -26,6 +26,11 @@ import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
+import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
+import {
+  CHROME_HEADER_FLAGS,
+  CHROME_HEADER_OFFSETS,
+} from '../../src/render-core/generated/deltaLayoutV2';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type {
@@ -824,6 +829,70 @@ describe('RenderCoreCanvasEngine', () => {
   });
 
   describe('wake-loop in the JS shell (7f.2)', () => {
+    it.each(['pointerup', 'destroy'] as const)(
+      'publishes a cleared marquee after %s without a document/selection change',
+      (ending) => {
+        const { core, calls } = recordingCore();
+        const chromeBuffers: Uint8Array[] = [];
+        vi.spyOn(core, 'setChrome').mockImplementation((bytes) => {
+          chromeBuffers.push(bytes.slice());
+        });
+        const sp = makeStateProvider(seedGraph());
+        const canvas = makeCanvas();
+        const engine = new RenderCoreCanvasEngine(core, canvas);
+        let marquee!: MarqueeInteraction;
+        engine.systems.register(new SpatialIndexSystem());
+        engine.systems.register({
+          name: 'selection',
+          init(context) {
+            marquee = new MarqueeInteraction(context);
+          },
+          get marquee() {
+            return marquee.getState();
+          },
+          update() {},
+          destroy() {
+            marquee.destroy();
+          },
+        });
+        engine.init(document.createElement('div'), sp.provider, makePresence());
+        flushFrames(5);
+        const event = { shiftKey: false } as PointerEvent;
+        const rect = canvas.getBoundingClientRect();
+        marquee.onPointerDown(event, { x: 600, y: 400 }, rect);
+        marquee.onPointerMove(event, { x: 650, y: 450 }, rect);
+        // Reproduce the selection subscription that hid the missing overlay
+        // notification during the actual drag, then let the loop sleep.
+        sp.fire();
+        flushFrames(5);
+        const hasMarquee = () => {
+          const bytes = chromeBuffers.at(-1)!;
+          return (
+            (new DataView(bytes.buffer, bytes.byteOffset).getUint16(
+              CHROME_HEADER_OFFSETS.flags,
+              true,
+            ) &
+              CHROME_HEADER_FLAGS.HAS_MARQUEE) !==
+            0
+          );
+        };
+        expect(hasMarquee()).toBe(true);
+        const before = chromeBuffers.length;
+        calls.length = 0;
+        if (ending === 'pointerup') marquee.onPointerUp(event);
+        else marquee.destroy();
+        flushFrames(5);
+        expect(marquee.getState()).toBeNull();
+        expect(chromeBuffers.length).toBeGreaterThan(before);
+        expect(hasMarquee()).toBe(false);
+        expect(
+          calls.filter((call) => call.kind === 'applyDeltas'),
+        ).toHaveLength(0);
+        expect(rafQueue).toHaveLength(0);
+        engine.destroy();
+      },
+    );
+
     it('sleeps when idle — a frame with no change queues no further rAF', () => {
       const { core } = recordingCore();
       const graph = seedGraph();

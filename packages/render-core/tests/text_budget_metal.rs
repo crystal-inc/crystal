@@ -283,3 +283,263 @@ fn min_progress_is_cost_aware_not_count_blind() {
          not a license to spend unbounded time"
     );
 }
+
+/// Leaving the interest region does not change a paragraph's shaping inputs.
+/// Returning to already-prepared text must not create another deferred-layout
+/// drain (and its textless tile bakes) merely because the camera moved.
+#[test]
+fn returning_to_unchanged_text_reuses_layouts_without_another_drain() {
+    let (ctx, screen) = make_metal().expect("Metal device required for cache regression");
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
+    assert_eq!(state.apply_deltas(&many_text_nodes(200)), 0);
+    let clock = InstantClock {
+        start: Instant::now(),
+    };
+    let mut layouts = 0;
+    for _ in 0..24 {
+        state.render(1000.0, &clock);
+        layouts += frame_metrics().text_nodes_laid_out;
+    }
+    assert_eq!(layouts, 200);
+    let snapshots: Vec<_> = (1..=200).map(|id| state.text_layout_snapshot(id)).collect();
+    assert!(snapshots.iter().all(|snapshot| !snapshot.is_empty()));
+    for _ in 0..2 {
+        state.set_viewport(-100_000.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        for _ in 0..8 {
+            state.render(1000.0, &clock);
+            assert_eq!(frame_metrics().text_nodes_laid_out, 0);
+        }
+        state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+        for frame in 0..24 {
+            state.render(1000.0, &clock);
+            assert_eq!(
+                frame_metrics().text_nodes_laid_out,
+                0,
+                "camera return must reuse the same paragraphs (frame {frame})"
+            );
+        }
+        assert_eq!(
+            (1..=200)
+                .map(|id| state.text_layout_snapshot(id))
+                .collect::<Vec<_>>(),
+            snapshots
+        );
+    }
+}
+
+fn one_text_delta(text: &str, w: f32, h: f32, kind: u8) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&DELTA_MAGIC_BYTES);
+    buf.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    buf.extend_from_slice(&1u32.to_le_bytes());
+    buf.extend_from_slice(&0u16.to_le_bytes());
+    let mut core = core_bytes(1, 0.0, 0.0, w, h);
+    core[OFFSET_KIND] = kind;
+    let sections = if kind == KIND_TEXT {
+        text_section(text)
+    } else {
+        core[OFFSET_SECTIONMASK..OFFSET_SECTIONMASK + 2].copy_from_slice(&0u16.to_le_bytes());
+        Vec::new()
+    };
+    buf.extend_from_slice(&[OP_UPSERT, 0, 0, 0]);
+    buf.extend_from_slice(&((core.len() + sections.len()) as u32).to_le_bytes());
+    buf.extend_from_slice(&core);
+    buf.extend_from_slice(&sections);
+    buf
+}
+
+fn text_state() -> (RenderState, InstantClock) {
+    let (ctx, screen) = make_metal().expect("Metal device required for cache regression");
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
+    assert_eq!(
+        state.apply_deltas(&one_text_delta(
+            "Original paragraph",
+            200.0,
+            100.0,
+            KIND_TEXT
+        )),
+        0
+    );
+    (
+        state,
+        InstantClock {
+            start: Instant::now(),
+        },
+    )
+}
+
+fn settle_at(state: &mut RenderState, clock: &InstantClock, tx: f32) -> u32 {
+    state.set_viewport(tx, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    let mut layouts = 0;
+    for _ in 0..12 {
+        state.render(1000.0, clock);
+        layouts += frame_metrics().text_nodes_laid_out;
+    }
+    layouts
+}
+
+fn assert_no_text_readbacks(state: &RenderState) {
+    assert!(state.text_layout_snapshot(1).is_empty());
+    assert_eq!(state.text_extents(1), [0.0, 0.0]);
+    assert_eq!(state.caret_rect_for(1, 1), [0.0, 0.0, 0.0]);
+    assert_eq!(state.selection_rects_for(1, 0, 4), 0u32.to_le_bytes());
+    assert_eq!(state.pm_pos_at_point(1, 20.0, 10.0), 0);
+}
+
+#[test]
+fn offscreen_text_readbacks_reject_content_box_type_delete_and_font_changes() {
+    use render_core::delta::generated_layout_v2::{KIND_RECT, OP_REMOVE};
+    for change in [
+        "content", "box", "type", "delete", "font", "bulk", "fallback", "emoji",
+    ] {
+        let (mut state, clock) = text_state();
+        assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+        let original = state.text_layout_snapshot(1);
+        assert!(!original.is_empty());
+        let extents = state.text_extents(1);
+        let caret = state.caret_rect_for(1, 1);
+        let selection = state.selection_rects_for(1, 0, 4);
+        let hit = state.pm_pos_at_point(1, 20.0, 10.0);
+        settle_at(&mut state, &clock, -100_000.0);
+        assert_eq!(state.text_layout_snapshot(1), original, "{change}");
+        assert_eq!(state.text_extents(1), extents);
+        assert_eq!(state.caret_rect_for(1, 1), caret);
+        assert_eq!(state.selection_rects_for(1, 0, 4), selection);
+        assert_eq!(state.pm_pos_at_point(1, 20.0, 10.0), hit);
+        match change {
+            "content" => assert_eq!(
+                state.apply_deltas(&one_text_delta(
+                    "Changed content with more wrapping",
+                    200.0,
+                    100.0,
+                    KIND_TEXT
+                )),
+                0
+            ),
+            "box" => assert_eq!(
+                state.apply_deltas(&one_text_delta("Original paragraph", 30.0, 20.0, KIND_TEXT)),
+                0
+            ),
+            "type" => assert_eq!(
+                state.apply_deltas(&one_text_delta("", 200.0, 100.0, KIND_RECT)),
+                0
+            ),
+            "delete" => {
+                let mut delta = Vec::new();
+                delta.extend_from_slice(&DELTA_MAGIC_BYTES);
+                delta.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+                delta.extend_from_slice(&1u32.to_le_bytes());
+                delta.extend_from_slice(&0u16.to_le_bytes());
+                delta.extend_from_slice(&[OP_REMOVE, 0, 0, 0]);
+                delta.extend_from_slice(&4u32.to_le_bytes());
+                delta.extend_from_slice(&1u32.to_le_bytes());
+                assert_eq!(state.apply_deltas(&delta), 0);
+            }
+            "font" => state.register_font(
+                1,
+                1,
+                include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+                400,
+                0,
+                0,
+            ),
+            "bulk" => assert_eq!(state.apply_deltas(&many_text_nodes(0)), 0),
+            "fallback" | "emoji" => state.register_font(
+                999,
+                999,
+                include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+                400,
+                0,
+                if change == "fallback" { 1 } else { 2 },
+            ),
+            _ => unreachable!(),
+        }
+        // No intervening render: do not combine changed source/geometry with
+        // an old paragraph. A reused id must not resurrect its former version.
+        assert_no_text_readbacks(&state);
+        if matches!(change, "delete" | "type" | "bulk") {
+            assert_eq!(
+                state.apply_deltas(&one_text_delta("Replacement", 200.0, 100.0, KIND_TEXT)),
+                0
+            );
+            assert_no_text_readbacks(&state);
+        }
+        assert_eq!(settle_at(&mut state, &clock, 0.0), 1, "{change}");
+        assert!(!state.text_layout_snapshot(1).is_empty());
+        if matches!(change, "fallback" | "emoji") {
+            for tx in [0.0, -100_000.0] {
+                settle_at(&mut state, &clock, tx);
+                state.register_font(
+                    999,
+                    999,
+                    include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+                    400,
+                    0,
+                    0,
+                );
+                assert_no_text_readbacks(&state);
+                assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+            }
+        }
+    }
+}
+
+#[test]
+fn offscreen_resize_modifier_and_cancellation_validate_effective_box() {
+    let (mut state, clock) = text_state();
+    assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+    let original = state.text_layout_snapshot(1);
+    settle_at(&mut state, &clock, -100_000.0);
+    assert!(state.set_modifier_box(1, 0.0, 0.0, 40.0, 100.0, 0.0, 0.0, false));
+    assert_no_text_readbacks(&state);
+    assert!(state.clean_modifiers());
+    // Cancellation before shaping restores the original valid input key.
+    assert_eq!(state.text_layout_snapshot(1), original);
+    assert_eq!(settle_at(&mut state, &clock, 0.0), 0);
+    assert!(state.set_modifier_box(1, 0.0, 0.0, 40.0, 100.0, 0.0, 0.0, false));
+    assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+    assert_ne!(state.text_layout_snapshot(1), original);
+    settle_at(&mut state, &clock, -100_000.0);
+    assert!(state.clean_modifiers());
+    assert_no_text_readbacks(&state);
+    assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+    assert_eq!(state.text_layout_snapshot(1), original);
+}
+
+#[test]
+fn unrelated_regular_and_rejected_font_registrations_keep_text_layouts() {
+    let (mut state, clock) = text_state();
+    assert_eq!(settle_at(&mut state, &clock, 0.0), 1);
+    let original = state.text_layout_snapshot(1);
+    for tx in [0.0, -100_000.0] {
+        settle_at(&mut state, &clock, tx);
+        state.register_font(
+            999,
+            999,
+            include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"),
+            400,
+            0,
+            0,
+        );
+        assert_eq!(state.text_layout_snapshot(1), original);
+        state.register_font(998, 998, b"not a font", 400, 0, 3);
+        assert_eq!(state.text_layout_snapshot(1), original);
+        assert_eq!(settle_at(&mut state, &clock, 0.0), 0);
+    }
+}

@@ -124,6 +124,7 @@ impl RenderState {
         let Some(screen) = build(&mut self.ctx) else {
             return false;
         };
+        self.coverage.clear();
         self.screen = screen;
         self.viewport.surface_w = width;
         self.viewport.surface_h = height;
@@ -312,6 +313,9 @@ impl RenderState {
         };
         if self.chrome == next {
             return false;
+        }
+        if !next.selection.iter().any(|selection| !selection.contour.is_empty()) {
+            self.coverage.clear();
         }
         self.chrome = next;
         true

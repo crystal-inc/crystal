@@ -199,9 +199,9 @@ describe('SceneGraph MVP', () => {
         expect(graph.getAncestors('new-child').map((node) => node.id)).toEqual([
           'new-root',
         ]);
-        expect(graph.getDescendants('new-root').map((node) => node.id)).toEqual([
-          'new-child',
-        ]);
+        expect(graph.getDescendants('new-root').map((node) => node.id)).toEqual(
+          ['new-child'],
+        );
       });
     });
   });
@@ -1370,6 +1370,73 @@ describe('SceneGraph.replaceCollectionItems', () => {
 });
 
 describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () => {
+  it('seeds sibling groups once when a batch adds children under many new parents', () => {
+    const { graph, yNodes } = freshGraph();
+    const scans = vi.spyOn(yNodes, Symbol.iterator);
+    let scansDuringInsert = 0;
+    graph.batchUpdate(() => {
+      for (let index = 0; index < 40; index++) {
+        const parent = `parent-${index}`;
+        graph.addNode(makeFrame(parent));
+        graph.addNode(makeRect(`${parent}-a`), parent);
+        graph.addNode(makeRect(`${parent}-b`), parent);
+      }
+      scansDuringInsert = scans.mock.calls.length;
+    });
+    scans.mockRestore();
+    expect(graph.getChildIds('parent-39')).toEqual([
+      'parent-39-a',
+      'parent-39-b',
+    ]);
+    expect(scansDuringInsert).toBe(1);
+  });
+
+  it('does not rescan the scene for each reordered parent in one batch', () => {
+    const { graph, yNodes } = freshGraph();
+    graph.batchUpdate(() => {
+      for (let index = 0; index < 40; index++) {
+        graph.addNode(makeFrame(`parent-${index}`));
+        graph.addNode(makeRect(`a-${index}`), `parent-${index}`);
+        graph.addNode(makeRect(`b-${index}`), `parent-${index}`);
+      }
+    });
+    const scan = vi.spyOn(yNodes, Symbol.iterator);
+    let scansDuringBatch = 0;
+    graph.batchUpdate(() => {
+      graph.addNode(makeRect('seed'));
+      for (let index = 0; index < 40; index++) {
+        graph.reorderChildren(`parent-${index}`, [`b-${index}`, `a-${index}`]);
+        graph.addNode(makeRect(`c-${index}`), `parent-${index}`, 1);
+      }
+      scansDuringBatch = scan.mock.calls.length;
+    });
+    scan.mockRestore();
+    expect(graph.getChildIds('parent-39')).toEqual(['b-39', 'c-39', 'a-39']);
+    expect(scansDuringBatch).toBe(1);
+  });
+
+  it('keeps newly introduced parents, reorder invalidation and later transactions in sync', () => {
+    const { graph } = freshGraph();
+    graph.addNode(makeFrame('existing'));
+    graph.addNode(makeRect('a'), 'existing');
+    graph.addNode(makeRect('b'), 'existing');
+    graph.batchUpdate(() => {
+      graph.addNode(makeFrame('new'));
+      graph.moveNode('a', 'new');
+      graph.addNode(makeRect('c'), 'existing');
+      graph.reorderChildren('existing', ['c', 'b']);
+      graph.addNode(makeRect('d'), 'existing', 1);
+      graph.addNode(makeRect('e'), 'new');
+    });
+    expect(graph.getChildIds('existing')).toEqual(['c', 'd', 'b']);
+    expect(graph.getChildIds('new')).toEqual(['a', 'e']);
+    graph.batchUpdate(() => {
+      graph.removeNode('d');
+      graph.addNode(makeRect('f'), 'existing', 1);
+    });
+    expect(graph.getChildIds('existing')).toEqual(['c', 'f', 'b']);
+  });
+
   it('bulk append inside batchUpdate stays near-linear (10k roots well under the quadratic wall)', () => {
     // The nested-transaction path used to re-scan ALL of yNodes and re-sort the
     // siblings on EVERY addNode — O(n²·log n) for a batched bulk insert. A 10k

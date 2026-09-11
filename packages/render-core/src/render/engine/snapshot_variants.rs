@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use super::providers::{DecodedAssets, TextLayouts};
-use super::tile_space::visible_interest_rects;
 use super::tiles::update_subtree_tiles;
 use super::{alloc_render_target, RenderState, MAX_SNAPSHOT_BAKES_PER_FRAME, SETTLE_FRAMES};
 use crate::delta::generated_layout_v2::SECTION_BIT_EFFECTS;
@@ -28,14 +27,9 @@ use skia_safe::{Image, Rect};
 type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, Rect)>;
 /// Per-instance `props_hash` map the walk reads back so its lookup key matches
 /// the bake key: `instance_id → props_hash`.
-type InstancePropsHashes = std::collections::HashMap<u32, u64>;
+type InstancePropsHashes = std::sync::Arc<std::collections::HashMap<u32, u64>>;
 /// One instance's component-property override VALUES (B.1a).
-type OverrideValues = Vec<(u32, PropValue)>;
-struct OverridePayload {
-    owner: u32,
-    values: OverrideValues,
-    normalized: Vec<InstanceNodeOverride>,
-}
+
 
 /// What one variant subtree tells the passes that read it. Every fact comes from
 /// a SINGLE walk: the subtree is the expensive part, and asking it three
@@ -374,52 +368,25 @@ pub(super) fn is_mid_zoom_sweep(state: &RenderState) -> bool {
     state.render_settle_frames < SETTLE_FRAMES && state.frame_counter > 1
 }
 
-/// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for
-/// `Kind::Instance` nodes and bake any referenced-but-missing/stale VARIANT subtree
-/// into the unified `SnapshotPool` keyed `SnapshotKey::Variant(id)`, SHARED across
-/// every instance of that variant (TS parity: one texture per variant). Runs ONCE
-/// per `render()` before the tile walk (AFTER the image decode pre-pass, so a
-/// variant containing images snapshots them too). Returns the extracted
-/// `variant_id → (Image, local_w, local_h)` map the paint walk's `RenderedInstances`
-/// provider blits — the local `(w, h)` rides alongside because the bake is now
-/// zoom-stepped, so the snapshot's PIXEL size (`box × step`) differs from the box.
-///
-/// ZOOM-STEPPED (8d.3, supersedes the C.7 flat-1.0 bake). The snapshot bakes at
-/// `snapshot_factor_stepped(box, step)` where `step = stepped_snapshot_step` of the
-/// DEBOUNCED tile band — so an instance zoomed to a higher band is SHARP, the step is
-/// constant within a band (no per-band re-bake), and the cap (`MAX_SNAPSHOT_PX`,
-/// 4096) lowers the step for a large variant rather than exceeding the texture limit.
-///
-/// RE-BAKE TRIGGERS: a zoom-STEP crossing (the `step` is part of the pool key, like
-/// effect leaves) bakes sharper; a CONTENT change is invalidated by `apply_deltas`
-/// (`invalidate_variant_snapshots` drops the variant's key when it OR a descendant is
-/// touched); a pure pan/within-band zoom REUSES the snapshot (blitted stretched).
-///
-/// Mirrors `bake_effect_leaves`: an O(1) instance-count short-circuit, a mid-sweep
-/// skip (blit existing stretched, don't bake during a continuous zoom), a
-/// visible-only gate (off-screen variants aren't baked/LRU-stamped), and the same
-/// debounced step. A variant id with no live pool shape (a stale `_reserved` id
-/// whose variant left the scene) is skipped → its instances paint nothing.
-/// P7 promotion threshold: a variant is snapshot-baked (paint once, blit per
-/// instance) only when at least this many VISIBLE instances reference it.
-/// Below it the instances paint the variant subtree inline (see the walk's
-/// INLINE FALLBACK) — sharper at zoom and cheaper in VRAM for the common
-/// used-once-or-twice component.
-pub(super) const VARIANT_SNAPSHOT_MIN_INSTANCES: u32 = 3;
+#[derive(Default)]
+pub(super) struct InstanceGroups {
+    revision: u64,
+    counts: HashMap<(u32, u64), u32>,
+    members: HashMap<(u32, u64), Vec<u32>>,
+    inline_only: HashSet<(u32, u64)>,
+    hashes: InstancePropsHashes,
+}
 
-pub(super) fn snapshot_referenced_variants(
-    state: &mut RenderState,
-) -> (ResolvedSnapshots, InstancePropsHashes) {
-    let mut out: ResolvedSnapshots = HashMap::new();
-    let mut instance_hashes: InstancePropsHashes = HashMap::new();
-
-    // O(1) SHORT-CIRCUIT: no instance nodes → no variant is referenced. The pool
-    // keeps `instance_count` incrementally on delta apply, so a scene without
-    // instances (flat-100k) pays nothing here.
-    if state.pool.instance_count() == 0 {
-        return (out, instance_hashes);
+fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGroups> {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::InstanceGroups);
+    use crate::scene::shapes_pool::ShapeSource;
+    let revision = state.pool.scene_revision();
+    if let Some(groups) = &state.instance_groups {
+        if groups.revision == revision {
+            return groups.clone();
+        }
     }
-
     // Referenced variant ids (each instance's `instance_variant`).
     let referenced = referenced_variant_ids(&state.pool);
 
@@ -445,6 +412,7 @@ pub(super) fn snapshot_referenced_variants(
     // per-frame rebuild produced.
     ensure_variant_facts(state, referenced.iter().copied());
     let variant_facts = &state.variant_facts;
+    let mut instance_hashes = HashMap::new();
     let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
     // group → total instance count (camera-independent — the P7 promotion gate,
     // generalized per-GROUP; a zero-override variant is exactly one group, so this
@@ -490,6 +458,71 @@ pub(super) fn snapshot_referenced_variants(
         *group_counts.entry((vid, h)).or_insert(0) += 1;
         group_instances.entry((vid, h)).or_default().push(iid);
     }
+
+    let groups = std::sync::Arc::new(InstanceGroups {
+        revision,
+        counts: group_counts,
+        members: group_instances,
+        inline_only: inline_only_groups,
+        hashes: std::sync::Arc::new(instance_hashes),
+    });
+    state.instance_groups = Some(groups.clone());
+    groups
+}
+
+/// VARIANT-SNAPSHOT PRE-PASS (C.7 + ZOOM-STEPPED 8d.3): walk the pool for
+/// `Kind::Instance` nodes and bake any referenced-but-missing/stale VARIANT subtree
+/// into the unified `SnapshotPool` keyed `SnapshotKey::Variant(id)`, SHARED across
+/// every instance of that variant (TS parity: one texture per variant). Runs ONCE
+/// per `render()` before the tile walk (AFTER the image decode pre-pass, so a
+/// variant containing images snapshots them too). Returns the extracted
+/// `variant_id → (Image, local_w, local_h)` map the paint walk's `RenderedInstances`
+/// provider blits — the local `(w, h)` rides alongside because the bake is now
+/// zoom-stepped, so the snapshot's PIXEL size (`box × step`) differs from the box.
+///
+/// ZOOM-STEPPED (8d.3, supersedes the C.7 flat-1.0 bake). The snapshot bakes at
+/// `snapshot_factor_stepped(box, step)` where `step = stepped_snapshot_step` of the
+/// DEBOUNCED tile band — so an instance zoomed to a higher band is SHARP, the step is
+/// constant within a band (no per-band re-bake), and the cap (`MAX_SNAPSHOT_PX`,
+/// 4096) lowers the step for a large variant rather than exceeding the texture limit.
+///
+/// RE-BAKE TRIGGERS: a zoom-STEP crossing (the `step` is part of the pool key, like
+/// effect leaves) bakes sharper; a CONTENT change is invalidated by `apply_deltas`
+/// (`invalidate_variant_snapshots` drops the variant's key when it OR a descendant is
+/// touched); a pure pan/within-band zoom REUSES the snapshot (blitted stretched).
+///
+/// Mirrors `bake_effect_leaves`: an O(1) instance-count short-circuit, a mid-sweep
+/// skip (blit existing stretched, don't bake during a continuous zoom), a
+/// visible-only gate (off-screen variants aren't baked/LRU-stamped), and the same
+/// debounced step. A variant id with no live pool shape (a stale `_reserved` id
+/// whose variant left the scene) is skipped → its instances paint nothing.
+/// P7 promotion threshold: a variant is snapshot-baked (paint once, blit per
+/// instance) only when at least this many VISIBLE instances reference it.
+/// Below it the instances paint the variant subtree inline (see the walk's
+/// INLINE FALLBACK) — sharper at zoom and cheaper in VRAM for the common
+/// used-once-or-twice component.
+pub(super) const VARIANT_SNAPSHOT_MIN_INSTANCES: u32 = 3;
+
+pub(super) fn snapshot_referenced_variants(
+    state: &mut RenderState,
+) -> (ResolvedSnapshots, InstancePropsHashes) {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::InstancePrepare);
+    let mut out: ResolvedSnapshots = HashMap::new();
+
+    // O(1) SHORT-CIRCUIT: no instance nodes → no variant is referenced. The pool
+    // keeps `instance_count` incrementally on delta apply, so a scene without
+    // instances (flat-100k) pays nothing here.
+    if state.pool.instance_count() == 0 {
+        return (out, Default::default());
+    }
+
+    let groups = prepare_instance_groups(state);
+    let group_counts = &groups.counts;
+    let group_instances = &groups.members;
+    let inline_only_groups = &groups.inline_only;
+    let instance_hashes = groups.hashes.clone();
+    let variant_facts = &state.variant_facts;
 
     // DEBOUNCED BAKE STEP (mirrors the tile re-tiling debounce): derived from the
     // settled `bake_scale`, not the live scale — a continuous zoom sweep keeps each
@@ -543,25 +576,22 @@ pub(super) fn snapshot_referenced_variants(
     // instance this frame — an off-screen group's snapshot isn't sampled, so baking
     // it would just be re-evicted. (Promotion above is camera-INDEPENDENT; this only
     // decides WHICH promoted groups bake this frame.)
-    let bake_vp = state.bake_viewport();
-    let (_, interest) = visible_interest_rects(&bake_vp);
-    let scale = bake_vp.scale;
-    let dpr = bake_vp.dpr;
-    let visible_groups: Vec<(u32, u64)> = promoted
-        .iter()
-        .filter(|&&(vid, h)| {
-            group_instances.get(&(vid, h)).is_some_and(|ids| {
-                ids.iter().any(|&iid| {
-                    node_overlaps_range(&state.pool, &state.modifiers, iid, interest, scale, dpr)
-                })
-            })
-        })
-        .copied()
-        .collect();
+    let mut visible_groups: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
+    for &id in &state.resource_needs.candidates {
+        let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
+            continue;
+        };
+        let Some(&hash) = instance_hashes.get(&id) else {
+            continue;
+        };
+        if promoted.contains(&(vid, hash)) {
+            visible_groups.entry((vid, hash)).or_default().push(id);
+        }
+    }
 
     // Groups whose snapshot ACTUALLY (re)baked this frame — their instances repaint.
     let mut baked_now: Vec<(u32, u64)> = Vec::new();
-    for (vid, h) in visible_groups {
+    for ((vid, h), visible_instances) in visible_groups {
         let key = SnapshotKey::ResolvedInstance {
             variant_id: vid,
             props_hash: h,
@@ -578,6 +608,23 @@ pub(super) fn snapshot_referenced_variants(
             if let Some(img) = state.snapshot_pool.peek_any(key, frame) {
                 out.insert((vid, h), (img.clone(), blit));
             }
+            continue;
+        }
+        // Never retain a placeholder in a reusable snapshot. The same resolved
+        // dependencies that drive uploads decide readiness, including overrides.
+        let was_valid = state.snapshot_pool.is_valid(key, step, 0);
+        let resources_ready = state.resource_needs.complete
+            && visible_instances.iter().all(|id| {
+                state.resource_needs.users.get(id).is_none_or(|assets| {
+                    assets.iter().all(|asset| {
+                        state
+                            .assets
+                            .get(asset)
+                            .is_some_and(|entry| entry.gpu_texture.is_some())
+                    })
+                })
+            });
+        if !was_valid && !resources_ready {
             continue;
         }
         // TEXT GATE — a snapshot is CACHED, so baking a variant whose caption has
@@ -609,47 +656,31 @@ pub(super) fn snapshot_referenced_variants(
             }
             continue;
         }
-        let was_valid = state.snapshot_pool.is_valid(key, step, 0);
-        let Some(variant) = state.pool.get(vid).cloned() else {
+        let Some(variant) = state.pool.get(vid) else {
             continue; // stale variant id — the subtree left the scene
         };
         // The surface covers the variant's box GROWN by what its effects paint
         // outside it, and the bake origin moves with it. The blit rect carries
         // the same offset back, so the variant's own box still lands at the
         // instance origin and only the margin extends past it.
-        let bake = snapshot_bake_bounds(&variant);
-        let blit = snapshot_blit_rect(&variant, bake);
+        let bake = snapshot_bake_bounds(variant);
+        let blit = snapshot_blit_rect(variant, bake);
         let (vx, vy) = (bake.left, bake.top);
         let Some((factor, surf_w, surf_h)) =
             snapshot_factor_stepped(bake.width(), bake.height(), step)
         else {
             continue; // degenerate variant box
         };
-        // The group's override values (None for the zero-override key). Any
-        // representative works: all instances in a group share every REFERENCED
-        // value, so the visible-skip is identical regardless of which is chosen.
-        //
-        // Read here rather than collected with the groups, so the only values
-        // copied are the ones a bake is about to apply — a thousand instances
-        // with a thousand distinct overrides copy nothing until one of them is
-        // actually promoted, visible, and due for a bake.
-        let rep_overrides: Option<OverridePayload> = if h == 0 {
-            None
-        } else {
-            group_instances
-                .get(&(vid, h))
-                .and_then(|ids| ids.first())
-                .and_then(|&iid| state.pool.get(iid))
-                .map(|instance| OverridePayload {
-                    owner: instance.id,
-                    values: instance.component_props.clone().unwrap_or_default(),
-                    normalized: instance
-                        .instance_overrides
-                        .as_ref()
-                        .map(|overrides| overrides.records.clone())
-                        .unwrap_or_default(),
-                })
-        };
+        // Borrow the representative only inside the cache's bake closure. A
+        // cache hit must not clone component values or normalized paint payloads.
+        let representative = (h != 0)
+            .then(|| {
+                group_instances
+                    .get(&(vid, h))
+                    .and_then(|ids| ids.first())
+                    .copied()
+            })
+            .flatten();
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
         // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`/`&fonts`.
@@ -674,8 +705,16 @@ pub(super) fn snapshot_referenced_variants(
                 let images = DecodedAssets(assets);
                 // B.1a — apply THIS group's override lens to the bake so the
                 // snapshot honors its hidden children (None = the shared bake).
-                let overrides = rep_overrides.as_ref().map(|payload| {
-                    OverrideContext::from_parts(payload.owner, &payload.values, &payload.normalized)
+                let overrides = representative.and_then(|id| pool.get(id)).map(|instance| {
+                    OverrideContext::from_parts(
+                        instance.id,
+                        instance.component_props.as_deref().unwrap_or(&[]),
+                        instance
+                            .instance_overrides
+                            .as_ref()
+                            .map(|overrides| overrides.records.as_slice())
+                            .unwrap_or(&[]),
+                    )
                 });
                 snapshot_variant(
                     surface.canvas(),

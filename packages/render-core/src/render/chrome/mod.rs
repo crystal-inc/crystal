@@ -38,13 +38,16 @@ use consts::{
 use handles::{draw_corner_handles, draw_path_edit_vertices, draw_pen_guides};
 use labels::{draw_cursors, draw_labels};
 use overlays::{draw_component_set_outlines, draw_layout_grids, draw_measure_lines};
-use project::{contour_device_path, device_corners, stroke_corner_quad, world_to_device};
+use project::{
+    append_contour_device_path, contour_device_path, device_corners, stroke_corner_quad,
+    world_to_device,
+};
 use selection::{draw_handles, draw_remote_selection};
 
 // Re-exported for path stability: consumers reach these at
 // `crate::render::chrome::{paint_chrome, selection_draw_plan,
 // MAX_SECONDARY_SELECTION_BOXES}` exactly as before the folderization.
-pub use selection::{selection_draw_plan, MAX_SECONDARY_SELECTION_BOXES};
+pub use selection::{MAX_SECONDARY_SELECTION_BOXES, selection_draw_plan};
 
 use crate::render::Viewport;
 use crate::render::paints::rgba_color;
@@ -61,11 +64,19 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
 /// below `LOD_MIN_LABEL`) the container-label pass is skipped.
 pub fn paint_chrome(
-    canvas: &Canvas,
-    chrome: &ChromeState,
-    viewport: &Viewport,
-    fonts: &FontStore,
-    show_labels: bool,
+    canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport,
+    fonts: &FontStore, show_labels: bool,
+) {
+    paint_chrome_with_strokes(canvas, chrome, viewport, fonts, show_labels,
+        crate::render::coverage::draw_strokes);
+}
+
+/// Preserve the chrome paint order while the owning renderer chooses how to
+/// rasterize prepared stroke batches. Geometry is projected exactly once.
+pub(crate) fn paint_chrome_with_strokes(
+    canvas: &Canvas, chrome: &ChromeState, viewport: &Viewport,
+    fonts: &FontStore, show_labels: bool,
+    mut draw_strokes: impl FnMut(&Canvas, &[crate::render::coverage::StrokeBatch]),
 ) {
     let dpr = if viewport.dpr.is_finite() && viewport.dpr > 0.0 {
         viewport.dpr
@@ -143,27 +154,45 @@ pub fn paint_chrome(
     // element the hit test has no contour for arrives as the four corners of
     // its box and goes through the very same draw.
     if !chrome.hover.is_empty() {
-        let path = contour_device_path(&chrome.hover, viewport);
-        let mut stroke = Paint::default();
-        stroke.set_anti_alias(true);
-        stroke.set_style(PaintStyle::Stroke);
-        stroke.set_color(if chrome.hover_uses_component_accent {
-            component_selection_color
-        } else {
-            selection_color
-        });
-        stroke.set_stroke_width(HOVER_STROKE_PX * dpr);
-        canvas.draw_path(&path, &stroke);
+        draw_contour(
+            canvas,
+            &chrome.hover,
+            viewport,
+            if chrome.hover_uses_component_accent {
+                component_selection_color
+            } else {
+                selection_color
+            },
+            dpr,
+        );
     }
 
     // ── SELECTION boxes + handles ───────────────────────────────────────
     // BLOK 3.4: the pass is BOUNDED — off-screen boxes are culled and the
-    // secondary per-node outlines cap out (see `selection_draw_plan`), so a
-    // select-all on a huge doc can't turn the per-frame chrome pass into an
-    // unbounded O(selection) stroke storm (the tldraw #8314 failure mode).
-    for &idx in &selection_draw_plan(&chrome.selection, viewport, MAX_SECONDARY_SELECTION_BOXES) {
+    // Legacy rectangle highlights retain their cap. Member contours are culled
+    // to the viewport and batched by accent, without dropping selected shapes.
+    let plan = selection_draw_plan(&chrome.selection, viewport, MAX_SECONDARY_SELECTION_BOXES);
+    // One path per accent: keep every visible member without thousands of draw
+    // calls. Each contour starts its own subpath; shapes never get connected.
+    let mut ordinary = skia_safe::PathBuilder::new();
+    let mut component = skia_safe::PathBuilder::new();
+    for &idx in &plan {
         let sel = &chrome.selection[idx];
-        let corners = device_corners(&sel.bbox, viewport);
+        let path = if sel.uses_component_accent {
+            &mut component
+        } else {
+            &mut ordinary
+        };
+        append_contour_device_path(path, &sel.contour, viewport);
+    }
+    use crate::render::coverage::StrokeBatch;
+    draw_strokes(canvas, &[
+        StrokeBatch::new(ordinary.detach(), selection_color, HOVER_STROKE_PX * dpr),
+        StrokeBatch::new(component.detach(), component_selection_color, HOVER_STROKE_PX * dpr),
+    ]);
+    for &idx in &plan {
+        let sel = &chrome.selection[idx];
+
         // Component-family selections use their transported accent; everything
         // else uses the theme selection color.
         let accent = if sel.uses_component_accent {
@@ -172,6 +201,10 @@ pub fn paint_chrome(
             selection_color
         };
 
+        if !sel.contour.is_empty() {
+            continue;
+        }
+        let corners = device_corners(&sel.bbox, viewport);
         let mut stroke = Paint::default();
         stroke.set_anti_alias(true);
         stroke.set_style(PaintStyle::Stroke);
@@ -212,7 +245,13 @@ pub fn paint_chrome(
     // Shared with PEN-CREATION (9b.12): the in-progress pen's vertex squares +
     // last-vertex handles ride these same records, so this one draw covers both.
     if !chrome.path_vertices.is_empty() {
-        draw_path_edit_vertices(canvas, &chrome.path_vertices, viewport, selection_color, dpr);
+        draw_path_edit_vertices(
+            canvas,
+            &chrome.path_vertices,
+            viewport,
+            selection_color,
+            dpr,
+        );
     }
 
     // ── PEN-CREATION GUIDES (rubber band + vertex hint ring / connect cross) ──
@@ -239,4 +278,22 @@ pub fn paint_chrome(
     if !chrome.cursors.is_empty() {
         draw_cursors(canvas, chrome, viewport, fonts, dpr);
     }
+}
+
+/// Hover and selected members share their path geometry, color and CSS stroke.
+fn draw_contour(
+    canvas: &Canvas,
+    contour: &[crate::scene::chrome_state::ChromeContourVertex],
+    viewport: &Viewport,
+    color: Color,
+    dpr: f32,
+) {
+    let path = contour_device_path(contour, viewport);
+    draw_contour_path(canvas, &path, color, dpr);
+}
+
+fn draw_contour_path(canvas: &Canvas, path: &skia_safe::Path, color: Color, dpr: f32) {
+    crate::render::coverage::draw_strokes(canvas, &[
+        crate::render::coverage::StrokeBatch::new(path.clone(), color, HOVER_STROKE_PX * dpr),
+    ]);
 }

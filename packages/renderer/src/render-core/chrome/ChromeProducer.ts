@@ -1,3 +1,4 @@
+import { HoverContourCache } from './hoverContour';
 // packages/renderer/src/render-core/chrome/ChromeProducer.ts
 import type { SnapLine } from '@repo/engine/snapping';
 import type { NodeComponents } from '@repo/engine/nodes';
@@ -176,6 +177,7 @@ const COMPONENT_SET_OUTLINE_RELEVANT_KEYS: ReadonlySet<keyof NodeComponents> =
  * gathered here — it lands when a measurement gesture drives it.
  */
 export class ChromeProducer {
+  private readonly contourCache = new HoverContourCache();
   private readonly context: SharedEngineContext;
   private readonly measure: (text: string, fontSize: number) => LabelMeasure;
   /**
@@ -316,6 +318,7 @@ export class ChromeProducer {
     const concreteSelection =
       selectedIds.size > 0 || dropTargetFrameId !== null
         ? collectSelectionChrome({
+            contourCache: this.contourCache,
             selectedIds,
             dropTargetFrameId,
             graph,
@@ -397,8 +400,13 @@ export class ChromeProducer {
     const hover = moveActive
       ? null
       : resolvedHoverUsesComponentGeometry && activeTool === 'move'
-        ? resolvedTargetHoverChrome(resolvedHover)
+        ? resolvedTargetHoverChrome(
+            resolvedHover,
+            this.contourCache,
+            graph.getVersion(),
+          )
         : collectHoverChrome({
+            contourCache: this.contourCache,
             hoveredId,
             tool: activeTool,
             graph,

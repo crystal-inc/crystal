@@ -59,6 +59,8 @@ use skia_safe::{
 use tile_space::zoom_step;
 
 mod assets;
+mod resource_walk;
+mod resource_needs;
 mod compose;
 mod delta;
 mod fonts;
@@ -67,6 +69,7 @@ mod providers;
 mod raster;
 mod snapshot_variants;
 mod text_nodes;
+mod retained_text;
 mod text_overrides;
 mod tile_space;
 mod tiles;
@@ -197,6 +200,7 @@ struct RetainedTile {
 }
 
 pub struct RenderState {
+    coverage: crate::render::coverage::CoverageRasterizer,
     ctx: gpu::DirectContext,
     /// The on-screen surface (wraps the default framebuffer on web, an offscreen
     /// render target on a native bench).
@@ -306,6 +310,8 @@ pub struct RenderState {
     /// or layout box width changes; the per-tile paint walk reads it read-only
     /// and never lays out. Holds Skia `Paragraph` handles → render-side only.
     text_layout: TextLayoutCache,
+    /// Bounded reuse outside the active paint working set; see retained_text.
+    retained_text_layout: retained_text::RetainedTextLayouts,
     /// CP-D — PER-(NODE, OVERRIDE-STRING) TEXT-OVERRIDE LAYOUT CACHE. The `render()`
     /// pre-pass `layout_override_text_nodes` walks each instance's variant subtree for
     /// text nodes bound to a `characters` def and lays out the instance's override
@@ -313,6 +319,9 @@ pub struct RenderState {
     /// the per-tile paint walk blits it (inside the instance's override lens) instead
     /// of the node's own base text. Empty for docs with no characters overrides.
     text_override_layout: OverrideTextLayoutCache,
+    /// Completed live override preparation on the shared scene/resource clock.
+    /// Includes empty results; viewport/tile progress does not change its inputs.
+    override_text_prepared_revision: Option<u64>,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
     /// (selection + handles, snap guides, marquee, hover, container labels,
     /// remote cursors), pushed each frame via `set_chrome`. Skia-free — the 7a.3
@@ -378,10 +387,10 @@ pub struct RenderState {
     /// HELD LOD FLAGS (8c.1). Updated once per `render()` from the viewport scale
     /// WITH per-threshold hysteresis (`next_lod_flags`), so the paint walk + the
     /// chrome label pass read STABLE flags — a scale jittering at a threshold
-    /// holds the prior flag instead of flipping every frame (the glyphs↔bar /
-    /// shadow on↔off / label show↔hide thrash). When a flag actually changes,
-    /// `render()` drops the cached tile textures so the next bake reflects the new
-    /// LOD (no stale tiles showing the old detail). Seeded `lod_flags_for` at
+    /// holds the prior flag instead of flipping every frame. Tile textures are
+    /// invalidated only when tile content changes (currently shadow detail);
+    /// label visibility is composed in chrome and text glyphs have no LOD cull.
+    /// Seeded `lod_flags_for` at
     /// construction (no hysteresis on the first read), as `LodSystem` does in TS.
     lod_flags: LodFlags,
     /// INTERACTION FAST-MODE — PRESENCE latch (B1). Set TRUE by `set_modifier*` (a
@@ -467,6 +476,8 @@ pub struct RenderState {
     /// pre-pass recomputes it lazily gated on `variant_refs_dirty`, so a continuous
     /// zoom sweep (no deltas) reuses it and pays ZERO per-variant subtree walks on
     /// the interaction-hot path (was O(Σ variant-subtree) EVERY frame).
+    resource_needs: resource_needs::ResourceNeeds,
+    instance_groups: Option<std::sync::Arc<snapshot_variants::InstanceGroups>>,
     variant_facts: std::collections::HashMap<u32, snapshot_variants::VariantFacts>,
     /// Set TRUE by `apply_deltas` (any scene mutation may change a variant subtree's
     /// referenced defs); cleared after the snapshot pre-pass rebuilds `variant_refs`.
@@ -526,6 +537,7 @@ impl RenderState {
         crate::render::warmup::warm_up_shaders(&mut ctx, &fonts);
 
         RenderState {
+            coverage: crate::render::coverage::CoverageRasterizer::default(),
             ctx,
             screen,
             pool: ShapesPool::with_pin_registry(pin_registry.clone()),
@@ -555,7 +567,9 @@ impl RenderState {
             // The warm-up's bundled store, reused (it warmed the glyph shader).
             fonts,
             text_layout: TextLayoutCache::new(),
+            retained_text_layout: Default::default(),
             text_override_layout: OverrideTextLayoutCache::new(),
+            override_text_prepared_revision: None,
             chrome: ChromeState::default(),
             background: BackgroundSlot::default(),
             budget,
@@ -583,6 +597,8 @@ impl RenderState {
             bleed_scratches: BleedScratches::default(),
             phantom_check: false,
             phantom_temp: None,
+            resource_needs: resource_needs::ResourceNeeds::default(),
+            instance_groups: None,
             variant_facts: std::collections::HashMap::new(),
             variant_refs_dirty: true,
             export_queue: export::queue::ExportQueue::new(),

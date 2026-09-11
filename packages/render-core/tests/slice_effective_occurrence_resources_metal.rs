@@ -10,16 +10,16 @@
 
 use std::sync::Arc;
 
-use hayro::hayro_interpret::hayro_syntax::Pdf;
 use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_interpret::hayro_syntax::Pdf;
 use hayro::vello_cpu::color::{AlphaColor, Srgb};
-use hayro::{render, RenderCache, RenderSettings};
+use hayro::{RenderCache, RenderSettings, render};
 use render_core::delta::generated_layout_v2::{
     AUTO_RESIZE_FIXED, BLEND_NORMAL, CORE_FLAG_VISIBLE, DELTA_MAGIC_BYTES, DELTA_V2_VERSION,
     HEADER_FLAG_BULK, IMAGE_FIT_FILL, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_RECT, KIND_SLICE,
-    KIND_TEXT, LIST_STYLE_NONE, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H, OFFSET_ID, OFFSET_KIND,
-    OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X, OFFSET_Y,
-    OFFSET__RESERVED, OP_UPSERT, PAINT_SOLID, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS,
+    KIND_TEXT, LIST_STYLE_NONE, OFFSET__RESERVED, OFFSET_BLENDMODE, OFFSET_FLAGS, OFFSET_H,
+    OFFSET_ID, OFFSET_KIND, OFFSET_OPACITY, OFFSET_PARENT, OFFSET_SECTIONMASK, OFFSET_W, OFFSET_X,
+    OFFSET_Y, OP_UPSERT, PAINT_SOLID, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_FILLS,
     SECTION_BIT_IMAGE, SECTION_BIT_TEXT, TEXT_ALIGN_LEFT, TEXT_TRUNCATION_NONE, UPSERT_CORE_SIZE,
     VERTICAL_ALIGN_TOP,
 };
@@ -27,8 +27,8 @@ use render_core::render::{
     ExportOutcome, ExportStatus, InstantClock, NodeExportRequest, RenderState, Viewport,
 };
 use skia_safe::{
-    image::CachingHint, surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image,
-    ImageInfo,
+    AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, image::CachingHint,
+    surfaces,
 };
 
 const PNG: u32 = 0;
@@ -623,4 +623,189 @@ fn ordinary_non_slice_export_remains_scoped_to_its_requested_subtree() {
         center[0] > 180 && center[2] < 100,
         "ordinary PDF leaked sibling root: {center:?}"
     );
+}
+
+// Live/export resource selection regressions on the same wire fixtures.
+fn live_resource_scene(master_x: f32, instance: bool) -> Vec<u8> {
+    let mut out = header(if instance { 3 } else { 1 });
+    if instance {
+        push(
+            &mut out,
+            &core(10, 0, KIND_FRAME, master_x, 0.0, 80.0, 80.0, true, 0, 0),
+            &[],
+        );
+        push(
+            &mut out,
+            &core(
+                11,
+                10,
+                KIND_IMAGE,
+                10.0,
+                10.0,
+                40.0,
+                40.0,
+                true,
+                SECTION_BIT_IMAGE,
+                0,
+            ),
+            &image_section(),
+        );
+        push(
+            &mut out,
+            &core(20, 0, KIND_INSTANCE, 0.0, 0.0, 80.0, 80.0, true, 0, 10),
+            &[],
+        );
+    } else {
+        push(
+            &mut out,
+            &core(
+                11,
+                0,
+                KIND_IMAGE,
+                master_x,
+                10.0,
+                40.0,
+                40.0,
+                true,
+                SECTION_BIT_IMAGE,
+                0,
+            ),
+            &image_section(),
+        );
+    }
+    out
+}
+fn live_resource_run(scene: &[u8]) -> (bool, [u8; 4], u32, u32) {
+    let mut s = state(scene).expect("audit requires real Metal");
+    s.register_asset(ASSET_ID, solid_red_png());
+    let mut decodes = 0;
+    let mut uploads = 0;
+    for _ in 0..20 {
+        s.render(16.0, &render_core::render::InstantClock::new());
+        let m = render_core::metrics::frame_metrics();
+        decodes += m.image_decodes;
+        uploads += m.image_uploads;
+    }
+    let p = s.read_screen_rgba_for_test();
+    let i = (30 * 256 + 30) * 4;
+    (
+        s.asset_texture_resident(ASSET_ID),
+        p[i..i + 4].try_into().unwrap(),
+        decodes,
+        uploads,
+    )
+}
+#[test]
+fn live_resource_visible_image_reuses_loading() {
+    let r = live_resource_run(&live_resource_scene(10.0, false));
+    println!("ordinary {r:?}");
+    assert!(r.0);
+    assert_eq!(r.2, 1);
+    assert_eq!(r.3, 1);
+}
+#[test]
+fn live_resource_near_image_prefetches() {
+    let r = live_resource_run(&live_resource_scene(700.0, false));
+    println!("near {r:?}");
+    assert!(r.0);
+}
+#[test]
+fn live_resource_far_image_remains_cold() {
+    let r = live_resource_run(&live_resource_scene(20000.0, false));
+    println!("far {r:?}");
+    assert!(!r.0);
+    assert_eq!(r.2, 0);
+    assert_eq!(r.3, 0);
+}
+#[test]
+fn live_resource_near_master_control() {
+    let r = live_resource_run(&live_resource_scene(0.0, true));
+    println!("near master {r:?}");
+    assert!(r.0 && r.1[0] > 180 && r.1[1] < 100);
+}
+#[test]
+fn live_resource_far_master_visible_instance() {
+    let r = live_resource_run(&live_resource_scene(20000.0, true));
+    println!("far master visible instance {r:?}");
+    assert!(
+        r.0 && r.1[0] > 180 && r.1[1] < 100,
+        "visible instance must prepare the image owned by its offscreen master"
+    );
+}
+
+#[test]
+fn live_resource_export_resolves_far_master_control() {
+    let mut s = state(&live_resource_scene(20000.0, true)).expect("real Metal");
+    s.register_asset(ASSET_ID, solid_red_png());
+    let (w, h, p) = rgba(&completed(drive(&mut s, 20, PNG)));
+    let i = (30 * w as usize + 30) * 4;
+    let pixel = &p[i..i + 4];
+    println!("export far master {w}x{h}: {pixel:?}");
+    assert!(pixel[0] > 180 && pixel[1] < 100);
+}
+
+fn render_live_frames(state: &mut RenderState) {
+    for _ in 0..24 {
+        state.render(16.0, &render_core::render::InstantClock::new());
+    }
+}
+
+fn live_pixel(state: &mut RenderState, x: usize, y: usize) -> [u8; 4] {
+    let pixels = state.read_screen_rgba_for_test();
+    pixels[(y * 256 + x) * 4..(y * 256 + x) * 4 + 4]
+        .try_into()
+        .unwrap()
+}
+
+#[test]
+fn live_resource_visibility_override_and_nested_swap_match_export_image() {
+    for scene in [visibility_revealed_resources(), nested_swapped_resources()] {
+        let mut s = state(&scene).expect("real Metal required");
+        s.register_asset(ASSET_ID, solid_red_png());
+        render_live_frames(&mut s);
+        assert_eq!(live_pixel(&mut s, 30, 30), [224, 32, 32, 255]);
+    }
+}
+
+#[test]
+fn live_resource_promoted_instances_refresh_after_late_rgba_and_replacement() {
+    let mut scene = live_resource_scene(20_000.0, true);
+    let new_header = header(5);
+    scene[..new_header.len()].copy_from_slice(&new_header);
+    for (id, x) in [(21, 80.0), (22, 160.0)] {
+        push(
+            &mut scene,
+            &core(id, 0, KIND_INSTANCE, x, 0.0, 80.0, 80.0, true, 0, 10),
+            &[],
+        );
+    }
+    let mut s = state(&scene).expect("real Metal required");
+    render_live_frames(&mut s);
+    assert_eq!(live_pixel(&mut s, 30, 30), [204, 204, 204, 255]);
+    s.register_asset_rgba(ASSET_ID, vec![224, 32, 32, 255], 1, 1);
+    render_live_frames(&mut s);
+    for x in [30, 110, 190] {
+        assert_eq!(live_pixel(&mut s, x, 30), [224, 32, 32, 255]);
+    }
+    // Replace while users are offscreen; returning must not reuse their old pixels.
+    s.set_viewport(-5_000.0, 0.0, 1.0, 256.0, 128.0, 1.0);
+    render_live_frames(&mut s);
+    s.register_asset_rgba(ASSET_ID, vec![32, 64, 224, 255], 1, 1);
+    render_live_frames(&mut s);
+    s.set_viewport(0.0, 0.0, 1.0, 256.0, 128.0, 1.0);
+    render_live_frames(&mut s);
+    for x in [30, 110, 190] {
+        assert_eq!(live_pixel(&mut s, x, 30), [32, 64, 224, 255]);
+    }
+}
+
+#[test]
+fn live_resource_modifier_moves_cold_image_into_interest() {
+    let mut s = state(&live_resource_scene(20_000.0, false)).expect("real Metal required");
+    s.register_asset(ASSET_ID, solid_red_png());
+    render_live_frames(&mut s);
+    assert!(!s.asset_texture_resident(ASSET_ID));
+    s.set_modifier(11, -19_990.0, 0.0);
+    render_live_frames(&mut s);
+    assert_eq!(live_pixel(&mut s, 30, 30), [224, 32, 32, 255]);
 }

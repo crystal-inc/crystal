@@ -9,7 +9,7 @@ use super::job::{
     ExportJob, ExportJobFailure, ExportPhase, ResourceOccurrenceCursor, ResourceOccurrenceStep,
     EXPORT_PAINT_ROOTS_PER_SLICE, EXPORT_TEXT_LAYOUTS_PER_STEP, EXPORT_WALK_POPS_PER_CHUNK,
 };
-use super::region_resources::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
+use super::super::resource_walk::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
 use super::request::AcceptedExport;
 use super::{
     compute_node_export_geometry, export_encoded_format, parent_world_matrix,

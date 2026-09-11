@@ -138,7 +138,7 @@ export function buildSelectionHitGeometry(
   const handles: HandleHitInfo[] = [];
   const corners: CornerHitInfo[] = [];
 
-  for (const [scopeIndex, { scope, box }] of scopes.entries()) {
+  for (const [scopeIndex, { scope, box }] of scopes.slice(0, 1).entries()) {
     if (single && (box.width === 0 || box.height === 0)) continue;
 
     const screenBox = screenBoxFromWorld(box, viewport);
@@ -159,7 +159,7 @@ export function buildSelectionHitGeometry(
       : undefined;
     const affordances = resolveNodeSelectionAffordances(
       graph,
-      scope.members.map(({ id }) => id),
+      scopes.flatMap(({ scope }) => scope.members.map(({ id }) => id)),
       visibility,
       targetContexts,
     );

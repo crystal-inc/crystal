@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
-import { componentLayerId, nodeSceneTarget } from '@repo/engine/scene';
+import {
+  componentLayerId,
+  nodeSceneTarget,
+  type ResolvedSceneTarget,
+} from '@repo/engine/scene';
 import type { EditTargetContext } from '@repo/engine/nodes';
 import {
+  createPropertyPanelSelection,
   PROPERTY_PANEL_SECTIONS,
   resolvePanelProperty,
   resolvePropertyPanelSections,
@@ -25,6 +30,40 @@ function instanceLayer(node = createTestNode('frame')): EditTargetContext {
 }
 
 describe('propertyPanelRegistry', () => {
+  it('resolves only requested properties and shares their results with section discovery', () => {
+    const node = createTestNode('rect');
+    const components = node.components;
+    let reads = 0;
+    Object.defineProperty(node, 'components', {
+      get() {
+        reads += 1;
+        return components;
+      },
+    });
+    const target: ResolvedSceneTarget = {
+      target: nodeSceneTarget(node.id),
+      node,
+      sourceNode: node,
+      rootInstance: undefined,
+      layerPath: [],
+      parentTarget: null,
+      clipChain: [],
+      worldAffine: { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 },
+    };
+    const selection = createPropertyPanelSelection([target]);
+    expect(reads).toBe(0);
+    const width = selection.property(PROPERTY_TARGET.transform.width);
+    expect(reads).toBeGreaterThan(0);
+    const sections = selection.sections;
+    const afterSections = reads;
+    expect(selection.property(PROPERTY_TARGET.transform.width)).toBe(width);
+    expect(selection.property(PROPERTY_TARGET.transform.height).supported).toBe(
+      true,
+    );
+    expect(selection.sections).toBe(sections);
+    expect(reads).toBe(afterSections);
+  });
+
   it('keeps Product metadata limited to a stable render order', () => {
     expect(PROPERTY_PANEL_SECTIONS.map(({ id }) => id)).toEqual([
       'transform',

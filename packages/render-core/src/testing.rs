@@ -1313,6 +1313,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     let chrome = ChromeState {
         selection: vec![ChromeSelection {
+            contour: Vec::new(),
             // World box → device (×2): (40,60) 64×40 → (80,120) 128×80.
             bbox: ChromeBox {
                 x: 40.0,
@@ -1466,6 +1467,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
     let combined = ChromeBox { x: 10.0, y: 10.0, w: 130.0, h: 86.0, rotation: 0.0, skew: 0.0 };
 
     let secondary = |bbox: ChromeBox, uses_component_accent: bool| ChromeSelection {
+        contour: Vec::new(),
         bbox,
         uses_component_accent,
         is_primary: false,
@@ -1478,6 +1480,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         selection: vec![
             // Drop-target frame (drawn first, behind): big dashed rect.
             ChromeSelection {
+                contour: Vec::new(),
                 bbox: ChromeBox { x: 4.0, y: 4.0, w: 122.0, h: 60.0, rotation: 0.0, skew: 0.0 },
                 uses_component_accent: false,
                 is_primary: false,
@@ -1490,6 +1493,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             secondary(box_b, false),
             // The primary scope box WITH all 8 handles.
             ChromeSelection {
+                contour: Vec::new(),
                 bbox: combined.clone(),
                 uses_component_accent: false,
                 is_primary: true,
@@ -1499,6 +1503,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
             },
             // A rotated COMPONENT node: purple box + purple handles.
             ChromeSelection {
+                contour: Vec::new(),
                 bbox: ChromeBox { x: 60.0, y: 74.0, w: 44.0, h: 28.0, rotation: 0.52, skew: 0.0 },
                 uses_component_accent: true,
                 is_primary: true,
@@ -1970,6 +1975,7 @@ fn draw_chrome_turned_box_labels(canvas: &skia_safe::Canvas, rotation_deg: f32) 
     };
 
     let selection = ChromeSelection {
+        contour: Vec::new(),
         bbox: ChromeBox {
             x: center_x - half_w,
             y: center_y - half_h,
@@ -2067,6 +2073,7 @@ pub fn draw_chrome_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     let chrome = ChromeState {
         selection: vec![crate::scene::chrome_state::ChromeSelection {
+            contour: Vec::new(),
             bbox: dragged.clone(),
             uses_component_accent: false,
             is_primary: true,
@@ -2152,6 +2159,7 @@ pub fn draw_chrome_equal_spacing(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 
     let chrome = ChromeState {
         selection: vec![crate::scene::chrome_state::ChromeSelection {
+            contour: Vec::new(),
             bbox: dragged.clone(),
             uses_component_accent: false,
             is_primary: true,
@@ -2226,6 +2234,7 @@ pub fn draw_chrome_alt_measure(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     let number = |mx: f32, my: f32, text: &str| top_edge_label(mx, my, 0xFF0000FF, text);
 
     let outline = |bbox: ChromeBox, primary: bool| crate::scene::chrome_state::ChromeSelection {
+        contour: Vec::new(),
         bbox,
         uses_component_accent: false,
         is_primary: primary,

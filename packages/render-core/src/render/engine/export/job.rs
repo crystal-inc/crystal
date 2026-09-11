@@ -66,14 +66,13 @@ use skia_safe::{Color, Matrix, Surface};
 use super::super::resources::pinned_assets::AssetStore;
 use super::super::resources::pinned_fonts::FontExportSnapshotCursor;
 use super::super::{OverrideTextLayoutCache, TextLayoutCache};
-use super::region_resources::EffectiveOccurrenceResourceWalk;
+use super::super::resource_walk::EffectiveOccurrenceResourceWalk;
 use crate::render::engine::text_overrides::ExportOverrideTextJob;
 use crate::render::text::{
     OccurrenceTextSource, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep, TextStroke,
     TextStrokeSelectionCursor, TextStrokeSelectionStep,
 };
 use crate::scene::modifiers::Modifiers;
-use crate::scene::paint_data::Paint;
 use crate::scene::shapes_pool::ShapeSource;
 use crate::scene::versioned::ScenePin;
 use crate::text::fonts::FontStore;
@@ -196,27 +195,9 @@ impl ResourceOccurrenceCursor {
     }
 
     pub(super) fn advance(&mut self, source: &dyn ShapeSource) -> ResourceOccurrenceStep {
-        if self.image_slot == 0 {
-            let asset = self.resources.image(source).map(|image| image.asset_id);
-            self.image_slot = 1;
-            return ResourceOccurrenceStep::InspectedImage(asset);
-        }
-        let fill_index = self.image_slot - 1;
-        let fill_asset = self.resources.fills(source).and_then(|fills| {
-            fills.get(fill_index).map(|fill| {
-                if fill.visible {
-                    match &fill.paint {
-                        Paint::Image { image } => Some(image.asset_id),
-                        _ => None,
-                    }
-                } else {
-                    None
-                }
-            })
-        });
-        if let Some(asset) = fill_asset {
+        if let Some(image) = self.resources.image_slot(source, self.image_slot) {
             self.image_slot += 1;
-            return ResourceOccurrenceStep::InspectedImage(asset);
+            return ResourceOccurrenceStep::InspectedImage(image.map(|image| image.asset_id));
         }
         if !self.has_text {
             return ResourceOccurrenceStep::Complete {

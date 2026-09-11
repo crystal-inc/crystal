@@ -1,15 +1,19 @@
+use crate::scene::modifiers::{EffectiveLocal, Modifiers};
+use crate::scene::shapes_pool::{Affine, local_affine};
 use std::collections::HashSet;
 
 use crate::render::paint::{
-    ComponentValuesSource, EffectiveOccurrence, NestedOccurrenceScope, NestedScopeCursor,
-    NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep, OccurrenceResolver,
-    OccurrenceScope, MAX_PAINT_DEPTH,
+    ComponentValuesSource, EffectiveOccurrence, MAX_PAINT_DEPTH, NestedOccurrenceScope,
+    NestedScopeCursor, NestedScopeStep, OccurrenceResolveCursor, OccurrenceResolveStep,
+    OccurrenceResolver, OccurrenceScope,
 };
 use crate::scene::shape::Kind;
 use crate::scene::shapes_pool::{SceneWalkBudget, SceneWalkError, ShapeSource};
 
 struct Frame {
     id: u32,
+    parent_world: Affine,
+    world: Affine,
     scope: Option<OccurrenceScope>,
     resolve: Option<OccurrenceResolveCursor>,
     entered: bool,
@@ -23,6 +27,7 @@ struct Frame {
 }
 
 pub(in crate::render::engine) struct EffectiveOccurrenceResourceWalk {
+    indexed_roots: bool,
     next_root: usize,
     stack: Vec<Frame>,
     active: HashSet<u32>,
@@ -30,25 +35,38 @@ pub(in crate::render::engine) struct EffectiveOccurrenceResourceWalk {
     resolver: OccurrenceResolver,
 }
 
-pub(super) struct EffectiveOccurrenceResourceNode<'a> {
+pub(in crate::render::engine) struct EffectiveOccurrenceResourceNode<'a> {
     pub source_id: u32,
+    pub root_id: u32,
+    pub world: Affine,
+    pub local: EffectiveLocal,
     pub occurrence: EffectiveOccurrence<'a>,
 }
 
-pub(super) enum EffectiveOccurrenceResourceStep<'a> {
+pub(in crate::render::engine) enum EffectiveOccurrenceResourceStep<'a> {
     Inspected,
     Node(Box<EffectiveOccurrenceResourceNode<'a>>),
     Complete,
 }
 
 impl EffectiveOccurrenceResourceWalk {
-    pub(super) fn new() -> Self {
+    pub(in crate::render::engine) fn new() -> Self {
         Self {
+            indexed_roots: false,
             next_root: 0,
             stack: Vec::new(),
             active: HashSet::new(),
             budget: SceneWalkBudget::production(),
             resolver: OccurrenceResolver::new(),
+        }
+    }
+
+    /// Index candidates already include ordinary descendants. Only instance
+    /// expansion traverses a subtree in this mode.
+    pub(super) fn for_indexed_roots() -> Self {
+        Self {
+            indexed_roots: true,
+            ..Self::new()
         }
     }
 
@@ -61,18 +79,18 @@ impl EffectiveOccurrenceResourceWalk {
     }
 
     #[cfg(test)]
-    pub(super) fn resolution_work_units(&self) -> usize {
+    pub(in crate::render::engine) fn resolution_work_units(&self) -> usize {
         self.resolver.work_units()
     }
 
     #[cfg(test)]
     #[allow(dead_code)]
-    pub(super) fn visits(&self) -> usize {
+    pub(in crate::render::engine) fn visits(&self) -> usize {
         self.budget.visits()
     }
 
     #[cfg(test)]
-    pub(super) fn next<'a>(
+    pub(in crate::render::engine) fn next<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
         roots: &[u32],
@@ -86,10 +104,19 @@ impl EffectiveOccurrenceResourceWalk {
         }
     }
 
-    pub(super) fn advance<'a>(
+    pub(in crate::render::engine) fn advance<'a>(
         &mut self,
         source: &'a dyn ShapeSource,
         roots: &[u32],
+    ) -> Result<EffectiveOccurrenceResourceStep<'a>, SceneWalkError> {
+        self.advance_with_modifiers(source, roots, None)
+    }
+
+    pub(super) fn advance_with_modifiers<'a>(
+        &mut self,
+        source: &'a dyn ShapeSource,
+        roots: &[u32],
+        modifiers: Option<&Modifiers>,
     ) -> Result<EffectiveOccurrenceResourceStep<'a>, SceneWalkError> {
         loop {
             if self.stack.is_empty() {
@@ -97,7 +124,10 @@ impl EffectiveOccurrenceResourceWalk {
                     return Ok(EffectiveOccurrenceResourceStep::Complete);
                 };
                 self.next_root += 1;
-                self.push(root, None)?;
+                let parent = modifiers
+                    .and_then(|m| source.parent_world_affine(root, m))
+                    .unwrap_or(Affine::IDENTITY);
+                self.push(root, None, parent)?;
             }
 
             let frame_index = self.stack.len() - 1;
@@ -108,10 +138,10 @@ impl EffectiveOccurrenceResourceWalk {
                     return Ok(EffectiveOccurrenceResourceStep::Inspected);
                 }
                 if self.stack[frame_index].resolve.is_none() {
-                    self.stack[frame_index].resolve = Some(self.resolver.begin_resolve(
-                        id,
-                        self.stack[frame_index].scope.clone(),
-                    ));
+                    self.stack[frame_index].resolve = Some(
+                        self.resolver
+                            .begin_resolve(id, self.stack[frame_index].scope.clone()),
+                    );
                 }
                 let occurrence = match self.resolver.advance_resolve(
                     source,
@@ -126,6 +156,13 @@ impl EffectiveOccurrenceResourceWalk {
                     OccurrenceResolveStep::Complete(occurrence) => *occurrence,
                 };
                 self.stack[frame_index].resolve = None;
+                let local = occurrence
+                    .resources
+                    .local(id, modifiers.unwrap_or(&Modifiers::new()));
+                let world = self.stack[frame_index]
+                    .parent_world
+                    .concat(&local_affine(&local));
+                self.stack[frame_index].world = world;
                 if !occurrence.visible {
                     self.stack.pop();
                     return Ok(EffectiveOccurrenceResourceStep::Inspected);
@@ -148,17 +185,24 @@ impl EffectiveOccurrenceResourceWalk {
                 return Ok(EffectiveOccurrenceResourceStep::Node(Box::new(
                     EffectiveOccurrenceResourceNode {
                         source_id: id,
+                        root_id: roots[self.next_root - 1],
+                        world,
+                        local,
                         occurrence,
                     },
                 )));
             }
 
             let children = source.children_of(id);
-            if self.stack[frame_index].next_child < children.len() {
+            if (!self.indexed_roots
+                || frame_index > 0
+                || matches!(source.get(id).map(|s| &s.kind), Some(Kind::Instance)))
+                && self.stack[frame_index].next_child < children.len()
+            {
                 let child = children[self.stack[frame_index].next_child];
                 self.stack[frame_index].next_child += 1;
                 let scope = self.stack[frame_index].scope.clone();
-                self.push(child, scope)?;
+                self.push(child, scope, self.stack[frame_index].world)?;
                 continue;
             }
 
@@ -205,7 +249,13 @@ impl EffectiveOccurrenceResourceWalk {
                         }
                         self.stack[frame_index].variant_scheduled = true;
                         let scope = self.stack[frame_index].variant_scope.clone();
-                        self.push(variant, scope)?;
+                        let variant_shape = source.get(variant).ok_or(SceneWalkError::Limit)?;
+                        // Same cancellation as the inline paint path: variant storage
+                        // position is not its placement inside this instance.
+                        let parent = self.stack[frame_index]
+                            .world
+                            .concat(&Affine::translate(-variant_shape.x, -variant_shape.y));
+                        self.push(variant, scope, parent)?;
                         continue;
                     }
                 }
@@ -217,12 +267,19 @@ impl EffectiveOccurrenceResourceWalk {
         }
     }
 
-    fn push(&mut self, id: u32, scope: Option<OccurrenceScope>) -> Result<(), SceneWalkError> {
+    fn push(
+        &mut self,
+        id: u32,
+        scope: Option<OccurrenceScope>,
+        parent_world: Affine,
+    ) -> Result<(), SceneWalkError> {
         if self.stack.len() >= MAX_PAINT_DEPTH {
             return Err(SceneWalkError::DepthLimit);
         }
         self.stack.push(Frame {
             id,
+            parent_world,
+            world: Affine::IDENTITY,
             scope,
             resolve: None,
             entered: false,
@@ -243,7 +300,7 @@ mod tests {
     use super::*;
     use crate::delta::generated_layout_v2::INSTANCE_OVERRIDE_CORE_FLAG_VISIBLE;
     use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, PropValue, Shape};
-    use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+    use crate::scene::shapes_pool::{ROOT_PARENT, ShapesPool};
 
     fn shape(id: u32, parent: u32, kind: Kind) -> Shape {
         Shape {
@@ -350,7 +407,10 @@ mod tests {
             );
             previous = work;
         }
-        assert!(inspected >= RECORDS * 2, "records and paths must both resume");
+        assert!(
+            inspected >= RECORDS * 2,
+            "records and paths must both resume"
+        );
     }
 
     #[test]
@@ -406,7 +466,11 @@ mod tests {
             }
         }
         for level in 0..DEPTH {
-            let id = if level == 0 { 1 } else { FIRST_INSTANCE + level - 1 };
+            let id = if level == 0 {
+                1
+            } else {
+                FIRST_INSTANCE + level - 1
+            };
             let parent = if level == 0 {
                 ROOT_PARENT
             } else {
@@ -433,7 +497,10 @@ mod tests {
         let mut previous = 0usize;
         let mut leaf_seen = false;
         loop {
-            match walk.advance(&pool, &[1]).expect("bounded inherited reduction") {
+            match walk
+                .advance(&pool, &[1])
+                .expect("bounded inherited reduction")
+            {
                 EffectiveOccurrenceResourceStep::Inspected => {}
                 EffectiveOccurrenceResourceStep::Node(node) => leaf_seen |= node.source_id == LEAF,
                 EffectiveOccurrenceResourceStep::Complete => break,
@@ -446,7 +513,10 @@ mod tests {
             );
             previous = work;
         }
-        assert!(leaf_seen, "the deeply overridden leaf must remain exportable");
+        assert!(
+            leaf_seen,
+            "the deeply overridden leaf must remain exportable"
+        );
     }
 
     #[test]
@@ -544,13 +614,16 @@ mod tests {
                     fill_rule: crate::scene::paint_data::FillRule::NonZero,
                     sub_paths: (0..2_000)
                         .map(|index| {
-                            SubPath::new(true, vec![PathVertex {
-                                x: index as f32,
-                                y: 0.0,
-                                handle_in: None,
-                                handle_out: None,
-                                vertex_type: VertexType::Straight,
-                            }])
+                            SubPath::new(
+                                true,
+                                vec![PathVertex {
+                                    x: index as f32,
+                                    y: 0.0,
+                                    handle_in: None,
+                                    handle_out: None,
+                                    vertex_type: VertexType::Straight,
+                                }],
+                            )
                         })
                         .collect(),
                 }),
@@ -575,7 +648,10 @@ mod tests {
                 Err(error) => break error,
             }
             let work = walk.resolution_work_units();
-            assert!(work - previous <= 12, "one advance measured too much payload");
+            assert!(
+                work - previous <= 12,
+                "one advance measured too much payload"
+            );
             previous = work;
         };
         assert_eq!(error, SceneWalkError::Limit);

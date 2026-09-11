@@ -1,5 +1,5 @@
 use skia_safe::{gpu};
-use crate::render::eviction::{EvictPool, EvictionReport, WarmSet, compute_warm_set};
+use crate::render::eviction::{EvictPool, EvictionReport, WarmSet};
 use crate::render::snapshot_cache::SnapshotKey;
 use crate::tiles::grid::Tile;
 use super::RenderState;
@@ -50,6 +50,14 @@ fn over_target_action(soft_target: usize, resource_bytes: usize, purgeable: usiz
 
 
 pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> EvictionReport {
+    // Optional raster scratch is cheaper to discard than document content when
+    // the pinned working set crosses the hard ceiling. In-flight snapshots stay
+    // charged until the existing pressure drain below completes.
+    let usage = state.ctx.resource_cache_usage().resource_bytes;
+    let pinned = usage.saturating_sub(state.ctx.resource_cache_purgeable_bytes());
+    if pinned > state.budget.cap_bytes() {
+        state.coverage.clear();
+    }
     let soft_target = state.budget.soft_target_bytes();
     let (_, resource_bytes, purgeable) = crate::metrics::read_vram(&state.ctx);
 
@@ -121,13 +129,11 @@ fn build_warm_set(state: &RenderState) -> WarmSet {
     // (thrash) and the leading edge blanks anyway. Interest is a superset of
     // visible, so on-screen tiles stay protected.
     let (_visible, interest) = visible_interest_rects(&bake_vp);
-    compute_warm_set(
-        &state.pool,
-        &state.modifiers,
-        interest,
-        bake_vp.scale,
-        bake_vp.dpr,
-    )
+    WarmSet {
+        warm_assets: state.resource_needs.images.iter().map(|image| image.asset).collect(),
+        warm_variants: state.resource_needs.variants.clone(),
+        visible: interest,
+    }
 }
 
 

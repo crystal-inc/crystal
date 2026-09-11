@@ -48,11 +48,11 @@
 use std::sync::mpsc::SyncSender;
 
 use crate::export::pdf::PdfExportFailure;
-use crate::trace::generated_schema_v2::CompactFrameContextV2;
-use crate::trace::FrameCommitReply;
 use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
 };
+use crate::trace::generated_schema_v2::CompactFrameContextV2;
+use crate::trace::FrameCommitReply;
 
 /// A one-shot reply channel for a request-reply export. Built with
 /// `mpsc::sync_channel(1)` per call; the handler sends exactly one value.
@@ -296,6 +296,12 @@ impl Msg {
     /// the short acceptance reply behind unrelated canvas work. Direct PDF still
     /// reads synchronous render caches and therefore retains the drain.
     pub(crate) fn is_readback(&self) -> bool {
+        // Development metrics observe the last completed frame. They must never
+        // drain pending drawing just to answer a profiler poll.
+        #[cfg(debug_assertions)]
+        if matches!(self, Msg::ReadFrameMetrics { .. }) {
+            return false;
+        }
         matches!(
             self,
             Msg::SavedLayerCount { .. }

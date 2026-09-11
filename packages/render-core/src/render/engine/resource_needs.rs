@@ -1,0 +1,363 @@
+//! Region selection and effective resource dependencies shared by live consumers.
+//! Payload caches stay with their existing owners. A region plan retains only
+//! geometry and resource identities and is rebuilt on scene/overlay/range changes.
+use std::collections::{HashMap, HashSet};
+
+use super::RenderState;
+use super::resource_walk::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
+use super::snapshot_variants::node_overlaps_range;
+use super::tile_space::visible_interest_rects;
+use crate::render::Clock;
+use crate::render::paint::EffectiveOccurrenceResources;
+use crate::scene::paint_data::ImageFit;
+use crate::scene::shape::Kind;
+use crate::scene::shapes_pool::{ROOT_PARENT, ShapeSource};
+use crate::tiles::grid::{Bounds, TileRange, tile_baked_world_rect};
+
+#[path = "resource_priority.rs"]
+mod priority;
+
+#[derive(PartialEq)]
+struct Key {
+    scene: u64,
+    grid: u64,
+    modifiers: u64,
+    visible: TileRange,
+    interest: TileRange,
+    factor: f32,
+}
+
+pub(super) struct ImageNeed {
+    pub asset: u32,
+    pub fit: ImageFit,
+    pub width: f32,
+    pub height: f32,
+    pub visible: bool,
+}
+
+struct PendingNode {
+    root: u32,
+    resources: EffectiveOccurrenceResources,
+    width: f32,
+    height: f32,
+    visible: bool,
+    slot: usize,
+}
+
+#[derive(Default)]
+pub(super) struct ResourceNeeds {
+    key: Option<Key>,
+    pub candidates: HashSet<u32>,
+    roots: Vec<u32>,
+    visible_roots: HashSet<u32>,
+    walk: Option<EffectiveOccurrenceResourceWalk>,
+    pending: Option<PendingNode>,
+    pub images: Vec<ImageNeed>,
+    pub variants: HashSet<u32>,
+    pub uploads_pending: bool,
+    /// Last observed dependencies per indexed root, including roots that have
+    /// since left the viewport. Their cached tiles/snapshots still need invalidation.
+    pub users: HashMap<u32, HashSet<u32>>,
+    pub complete: bool,
+    pub failed: bool,
+}
+
+fn range_world(range: TileRange, factor: f32) -> Bounds {
+    let tl = tile_baked_world_rect((range.min_col, range.min_row), factor);
+    let br = tile_baked_world_rect((range.max_col, range.max_row), factor);
+    Bounds {
+        x: tl.x,
+        y: tl.y,
+        w: br.x + br.w - tl.x,
+        h: br.y + br.h - tl.y,
+    }
+}
+
+fn ancestors_visible(pool: &impl ShapeSource, id: u32) -> bool {
+    let mut current = id;
+    for _ in 0..crate::render::paint::MAX_PAINT_DEPTH {
+        let Some(shape) = pool.get(current) else {
+            return true;
+        };
+        if !shape.visible {
+            return false;
+        }
+        if shape.parent == ROOT_PARENT {
+            return true;
+        }
+        current = shape.parent;
+    }
+    false
+}
+
+pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock, deadline: f64) {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourcePrepare);
+    let vp = state.bake_viewport();
+    let (visible, interest) = visible_interest_rects(&vp);
+    let key = Key {
+        grid: state.grid.membership_revision(),
+        scene: state.pool.scene_revision(),
+        modifiers: state.modifiers.revision(),
+        visible,
+        interest,
+        factor: vp.factor(),
+    };
+    let mut needs = std::mem::take(&mut state.resource_needs);
+    if needs.key.as_ref() != Some(&key) {
+        #[cfg(debug_assertions)]
+        let _rebuild_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceRebuild);
+        if needs.key.as_ref().is_none_or(|old| old.scene != key.scene) {
+            needs.users.retain(|id, _| state.pool.get(*id).is_some());
+        }
+        needs.candidates = if interest.is_empty() {
+            HashSet::new()
+        } else {
+            super::compose::query_paint_region(
+                &state.grid,
+                &state.pool,
+                range_world(interest, vp.factor()),
+                vp.factor(),
+            )
+            .0
+        };
+        #[cfg(debug_assertions)]
+        let visibility_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceVisibility);
+        needs
+            .candidates
+            .retain(|id| ancestors_visible(&state.pool, *id));
+        needs.roots = needs
+            .candidates
+            .iter()
+            .copied()
+            .filter(|id| {
+                state.pool.get(*id).is_some_and(|s| {
+                    matches!(s.kind, Kind::Instance) || s.visible_image_refs().next().is_some()
+                })
+            })
+            .collect();
+        needs.visible_roots = needs
+            .roots
+            .iter()
+            .copied()
+            .filter(|id| {
+                node_overlaps_range(
+                    &state.pool,
+                    &state.modifiers,
+                    *id,
+                    visible,
+                    vp.scale,
+                    vp.dpr,
+                )
+            })
+            .collect();
+        #[cfg(debug_assertions)]
+        drop(visibility_scope);
+        {
+            #[cfg(debug_assertions)]
+            let _sort_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceSort);
+            priority::prioritize_roots(&mut needs.roots, |id| needs.visible_roots.contains(&id));
+        }
+        for id in &needs.roots {
+            needs.users.remove(id);
+        }
+        needs.images.clear();
+        needs.variants.clear();
+        needs.pending = None;
+        needs.walk = Some(EffectiveOccurrenceResourceWalk::for_indexed_roots());
+        needs.complete = false;
+        needs.failed = false;
+        needs.key = Some(key);
+    }
+    // Both override resolution and fill inspection yield. Make bounded progress
+    // even when earlier frame work has consumed the entire deadline.
+    #[cfg(debug_assertions)]
+    let _walk_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceWalk);
+    for step in 0..8192 {
+        if step > 0 && step % 32 == 0 && clock.now_ms() >= deadline {
+            break;
+        }
+        if let Some(pending) = needs.pending.as_mut() {
+            let Some(image) = pending.resources.image_slot(&state.pool, pending.slot) else {
+                needs.pending = None;
+                continue;
+            };
+            pending.slot += 1;
+            if let Some(image) = image {
+                needs.images.push(ImageNeed {
+                    asset: image.asset_id,
+                    fit: image.fit,
+                    width: pending.width,
+                    height: pending.height,
+                    visible: pending.visible,
+                });
+                needs
+                    .users
+                    .entry(pending.root)
+                    .or_default()
+                    .insert(image.asset_id);
+            }
+            continue;
+        }
+        let Some(walk) = needs.walk.as_mut() else {
+            break;
+        };
+        match walk.advance_with_modifiers(&state.pool, &needs.roots, Some(&state.modifiers)) {
+            Ok(EffectiveOccurrenceResourceStep::Inspected) => {}
+            Ok(EffectiveOccurrenceResourceStep::Node(node)) => {
+                if let Some(variant) = node.occurrence.variant {
+                    needs.variants.insert(variant);
+                }
+                // Instance appearance is applied to its variant root, not drawn
+                // as an additional body on the instance itself.
+                if state
+                    .pool
+                    .get(node.source_id)
+                    .is_some_and(|s| matches!(s.kind, Kind::Instance))
+                {
+                    continue;
+                }
+                // Use transformed axis lengths, not the rotated AABB, for upload
+                // resolution. This includes inherited shear/reflection while
+                // avoiding rotation-dependent texture size changes.
+                let x = node.world.map_vector(node.local.w, 0.0);
+                let y = node.world.map_vector(0.0, node.local.h);
+                needs.pending = Some(PendingNode {
+                    root: node.root_id,
+                    resources: node.occurrence.resources,
+                    width: x.0.hypot(x.1),
+                    height: y.0.hypot(y.1),
+                    visible: needs.visible_roots.contains(&node.root_id),
+                    slot: 0,
+                });
+            }
+            Ok(EffectiveOccurrenceResourceStep::Complete) => {
+                needs.complete = true;
+                needs.walk = None;
+            }
+            Err(_) => {
+                needs.failed = true;
+                needs.walk = None;
+            }
+        }
+    }
+    state.resource_needs = needs;
+}
+
+/// Resource readiness/replacement invalidates every previously observed user,
+/// including cached users outside the current region. Existing variant ownership
+/// propagation remains the authority for nested/shared snapshot invalidation.
+pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
+    let roots: Vec<u32> = state
+        .resource_needs
+        .users
+        .iter()
+        .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id))
+        .collect();
+    let mut variants = HashSet::new();
+    for &id in &roots {
+        if let Some(variant) = state.pool.get(id).and_then(|s| s.instance_variant) {
+            variants.insert(variant);
+        }
+    }
+    let applied = crate::scene::apply_delta_v2::AppliedDelta {
+        upserted: roots.clone(),
+        dirty_variants: variants.into_iter().collect(),
+        ..Default::default()
+    };
+    let variants = super::delta::stale_variants(&state.pool, &applied);
+    super::delta::invalidate_variants_and_repaint_instances(state, variants);
+    for root in roots {
+        super::tiles::update_subtree_tiles(state, root);
+    }
+}
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod tests {
+    use super::*;
+    use crate::delta::generated_layout_v2::{SECTION_BIT_FILLS, SECTION_BIT_IMAGE};
+    use crate::render::{InstantClock, Viewport};
+    use crate::scene::paint_data::{Fill, ImageRef, Paint};
+    use crate::scene::shape::{InstanceNodeOverride, InstanceOverrides, Shape};
+
+    #[test]
+    fn normalized_image_and_fill_dependencies_replace_raw_source_resources() {
+        let (ctx, screen) =
+            crate::platform::metal::offscreen_pair(256, 128).expect("real Metal required");
+        let mut state = RenderState::new(
+            ctx,
+            screen,
+            Viewport {
+                surface_w: 256.0,
+                surface_h: 128.0,
+                ..Default::default()
+            },
+        );
+        crate::testing::configure_test_background(&mut state);
+        let shape = |id, parent, kind, x| Shape {
+            id,
+            parent,
+            kind,
+            x,
+            w: 80.0,
+            h: 80.0,
+            ..Default::default()
+        };
+        state
+            .pool
+            .upsert(shape(10, ROOT_PARENT, Kind::Frame, 20_000.0));
+        let mut image = shape(11, 10, Kind::Image, 0.0);
+        image.image = Some(ImageRef {
+            asset_id: 7,
+            ..Default::default()
+        });
+        state.pool.upsert(image);
+        let mut instance = shape(20, ROOT_PARENT, Kind::Instance, 0.0);
+        instance.instance_variant = Some(10);
+        instance.instance_overrides = Some(InstanceOverrides {
+            hash: 1,
+            records: vec![InstanceNodeOverride {
+                source_id: 11,
+                section_mask: SECTION_BIT_IMAGE | SECTION_BIT_FILLS,
+                image: Some(ImageRef {
+                    asset_id: 8,
+                    ..Default::default()
+                }),
+                fills: vec![Fill {
+                    paint: Paint::Image {
+                        image: ImageRef {
+                            asset_id: 9,
+                            ..Default::default()
+                        },
+                    },
+                    visible: true,
+                    blend_mode: crate::scene::paint_data::BlendMode::Normal,
+                    opacity: 1.0,
+                }],
+                ..Default::default()
+            }],
+        });
+        state.pool.upsert(instance);
+        super::super::tiles::update_subtree_tiles(&mut state, 10);
+        super::super::tiles::update_subtree_tiles(&mut state, 20);
+        for id in [7, 8, 9] {
+            state.register_asset_rgba(id, vec![224, 32, 32, 255], 1, 1);
+        }
+        for _ in 0..24 {
+            state.render(16.0, &InstantClock::new());
+        }
+        assert!(state.resource_needs.complete);
+        assert_eq!(state.resource_needs.users[&20], HashSet::from([8, 9]));
+        assert!(!state.asset_texture_resident(7));
+        assert!(state.asset_texture_resident(8));
+        assert!(state.asset_texture_resident(9));
+        assert!(state.resource_needs.variants.contains(&10));
+        let groups = state.instance_groups.clone().unwrap();
+        state.set_viewport(-100.0, 0.0, 1.0, 256.0, 128.0, 1.0);
+        state.render(16.0, &InstantClock::new());
+        assert!(
+            std::sync::Arc::ptr_eq(&groups, state.instance_groups.as_ref().unwrap()),
+            "camera changes must not rebuild structural groups"
+        );
+    }
+}

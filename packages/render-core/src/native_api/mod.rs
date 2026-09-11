@@ -2,6 +2,8 @@
 
 mod export_replies;
 mod frame_commit;
+#[cfg(debug_assertions)]
+mod frame_diagnostics;
 mod frame_target;
 mod gpu_metrics;
 mod host;
@@ -9,30 +11,30 @@ mod r#loop;
 mod messages;
 mod present_metrics;
 
-pub use frame_target::{FramePresentOutcome, FrameTarget, OffscreenTarget};
+pub use crate::trace::{
+    decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply, PresentedVisualIdentity,
+    FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_MAGIC,
+};
 pub use frame_commit::{
     decode_frame, decode_frame_commit, DecodedFrameCommit, Records, FRAME_ERR_BODY_LEN,
     FRAME_ERR_CONTEXT, FRAME_ERR_MAGIC, FRAME_ERR_TRUNCATED, FRAME_ERR_UNKNOWN_TAG,
     FRAME_ERR_VERSION, FRAME_MAGIC,
 };
+pub use frame_target::{FramePresentOutcome, FrameTarget, OffscreenTarget};
 pub use gpu_metrics::{
     GpuFrameSpan, GpuTimingDrain, NativeGpuMetrics, GPU_TIMING_MEASURED, GPU_TIMING_UNSUPPORTED,
     GPU_TIMING_WARMING_UP, NATIVE_GPU_METRICS_BYTES, NATIVE_GPU_METRICS_MAGIC,
 };
-pub use present_metrics::{
-    NativePresentMetrics, NATIVE_PRESENT_METRICS_BYTES, NATIVE_PRESENT_METRICS_MAGIC,
-};
+#[cfg(feature = "test-seams")]
+pub use host::RegistrationAckGate;
 pub use host::{
     BuiltTarget, ExportTicket, HostConfig, HostDead, RenderDrivePolicy, RenderHost,
     RenderHostCancellation, RenderSettleError, RenderSettleEvidence, RenderSettleStatus, ResizeFn,
     SpawnError,
 };
-#[cfg(feature = "test-seams")]
-pub use host::RegistrationAckGate;
 pub use messages::{PdfExport, PdfExportOutcome};
-pub use crate::trace::{
-    decode_frame_commit_reply, FrameCommitOutcome, FrameCommitReply,
-    PresentedVisualIdentity, FRAME_COMMIT_REPLY_BYTES, FRAME_COMMIT_REPLY_MAGIC,
+pub use present_metrics::{
+    NativePresentMetrics, NATIVE_PRESENT_METRICS_BYTES, NATIVE_PRESENT_METRICS_MAGIC,
 };
 
 #[cfg(test)]
@@ -40,9 +42,9 @@ use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportReques
 #[cfg(test)]
 use crate::render::InstantClock;
 #[cfg(test)]
-use messages::Msg;
-#[cfg(test)]
 use gpu_metrics::GpuRecorder;
+#[cfg(test)]
+use messages::Msg;
 #[cfg(test)]
 use present_metrics::PresentRecorder;
 #[cfg(test)]
@@ -59,6 +61,30 @@ use std::time::Duration;
 mod protocol_tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn dev_metrics_read_does_not_request_render_completion() {
+        let (reply, _) = mpsc::sync_channel(1);
+        let message = Msg::ReadFrameMetrics { reply };
+        if cfg!(debug_assertions) {
+            assert!(
+                !message.is_readback(),
+                "diagnostic reads must not drain the renderer"
+            );
+        }
+        let (reply, _) = mpsc::sync_channel(1);
+        assert!(
+            Msg::SamplePixels {
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+                reply
+            }
+            .is_readback(),
+            "pixel readbacks still require completed surface content"
+        );
+    }
 
     #[test]
     fn render_host_is_shareable_across_native_command_workers() {
@@ -170,6 +196,7 @@ mod protocol_tests {
             matches!(
                 reply_empty_to_unready_readback(Msg::FrameCommit {
                     buf: Vec::new(),
+                    #[cfg(debug_assertions)]
                     context: None,
                     reply,
                 }),
@@ -312,7 +339,9 @@ mod metal_tests {
     impl FrameTarget for BlockingFirstFrameTarget {
         fn begin_frame(&mut self, _ctx: &mut DirectContext, _state: &mut RenderState) -> bool {
             if let Some(release) = self.release.take() {
-                self.started.send(()).expect("test observes the first frame");
+                self.started
+                    .send(())
+                    .expect("test observes the first frame");
                 release.recv().expect("test releases the first frame");
             }
             true
@@ -516,10 +545,11 @@ mod metal_tests {
             );
             return;
         };
-        assert!(host
-            .apply_deltas(crate::testing::tiny_scene_delta_v2().0)
-            .unwrap()
-            >= 0);
+        assert!(
+            host.apply_deltas(crate::testing::tiny_scene_delta_v2().0)
+                .unwrap()
+                >= 0
+        );
         host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
 
         // Each pan dirties the scene; the read-back that follows drains it to
@@ -604,6 +634,7 @@ mod metal_tests {
                 None,
                 rx,
                 control,
+                #[cfg(debug_assertions)]
                 None,
             );
         });
@@ -620,28 +651,26 @@ mod metal_tests {
             reply: initial_reply,
         })
         .expect("queue accepted scene");
-        tx
-            .send(Msg::SetBackground {
-                bg_color: 0x00FA_FAFA,
-                dot_color: 0x00E0_E0E0,
-                pattern: 1,
-            })
-            .expect("queue background");
+        tx.send(Msg::SetBackground {
+            bg_color: 0x00FA_FAFA,
+            dot_color: 0x00E0_E0E0,
+            pattern: 1,
+        })
+        .expect("queue background");
         let (accepted_tx, accepted_rx) = mpsc::sync_channel(1);
         let (outcome_tx, outcome_rx) = mpsc::sync_channel(1);
-        tx
-            .send(Msg::ExportNode {
-                request: NodeExportRequest {
-                    node_id: 1,
-                    scale: 1.0,
-                    format: 0,
-                    quality: 100,
-                    contents_only: true,
-                },
-                accepted: accepted_tx,
-                outcome: outcome_tx,
-            })
-            .expect("queue raster begin");
+        tx.send(Msg::ExportNode {
+            request: NodeExportRequest {
+                node_id: 1,
+                scale: 1.0,
+                format: 0,
+                quality: 100,
+                contents_only: true,
+            },
+            accepted: accepted_tx,
+            outcome: outcome_tx,
+        })
+        .expect("queue raster begin");
         start_tx.send(()).expect("start the preloaded loop");
 
         frame_started_rx
@@ -653,12 +682,11 @@ mod metal_tests {
         empty_scene.truncate(12);
         empty_scene[6..10].copy_from_slice(&0u32.to_le_bytes());
         let (mutation_reply, mutation_result) = mpsc::sync_channel(1);
-        tx
-            .send(Msg::ApplyDeltas {
-                buf: empty_scene,
-                reply: mutation_reply,
-            })
-            .expect("queue the later scene revision");
+        tx.send(Msg::ApplyDeltas {
+            buf: empty_scene,
+            reply: mutation_reply,
+        })
+        .expect("queue the later scene revision");
         release_frame_tx.send(()).expect("release the dirty frame");
 
         let _id = accepted_before_frame.unwrap_or_else(|| {

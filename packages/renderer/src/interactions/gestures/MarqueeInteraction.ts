@@ -69,6 +69,7 @@ export class MarqueeInteraction implements CanvasInteraction {
       currentX: worldPoint.x,
       currentY: worldPoint.y,
     };
+    this.context.requestRender();
 
     return true;
   }
@@ -79,17 +80,31 @@ export class MarqueeInteraction implements CanvasInteraction {
     _canvasRect: DOMRect,
   ): void {
     if (!this.state) return;
+    if (
+      this.state.currentX === worldPoint.x &&
+      this.state.currentY === worldPoint.y
+    )
+      return;
     this.state.currentX = worldPoint.x;
     this.state.currentY = worldPoint.y;
     this.updateSelection();
+    this.context.requestRender();
   }
 
   onPointerUp(_e: PointerEvent): void {
-    this.state = null;
+    this.clear();
   }
 
   destroy(): void {
+    this.clear();
+  }
+
+  private clear(): void {
+    if (this.state === null) return;
     this.state = null;
+    // Gesture-only chrome is not part of document/selection dirty tracking.
+    // Publish its mutation through the same invalidation used by snap guides.
+    this.context.requestRender();
   }
 
   private updateSelection(): void {

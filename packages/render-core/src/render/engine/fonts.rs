@@ -23,7 +23,7 @@ fn evict_text_layouts_for_nodes<T, U, K>(
     override_layout.retain(|(id, _), _| !affected.contains(id));
 }
 
-fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &str) {
+fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global_chain: bool) {
     // Collect world regions of every text node whose doc references this family.
     let mut regions: Vec<Bounds> = Vec::new();
     let mut affected: HashSet<u32> = HashSet::new();
@@ -41,7 +41,7 @@ fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &
             .as_ref()
             .map(|t| t.uses_family(family_alias))
             .unwrap_or(false);
-        if !uses {
+        if !global_chain && !uses {
             continue;
         }
         affected.insert(id);
@@ -56,7 +56,6 @@ fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &
                 h: aabb.h,
             });
         }
-        update_subtree_tiles(state, id); // dirty the grid tiles so they re-schedule
     }
 
     // A cached SkParagraph owns the fallback typeface it shaped with. Dropping only
@@ -67,6 +66,10 @@ fn invalidate_text_rendering_for_family(state: &mut RenderState, family_alias: &
         &mut state.text_override_layout,
         &affected,
     );
+    for &id in &affected {
+        state.retained_text_layout.take(id);
+        update_subtree_tiles(state, id);
+    }
     invalidate_variants_and_repaint_instances(state, dirty_variants);
 
     if regions.is_empty() {
@@ -96,7 +99,7 @@ impl RenderState {
     /// TRAP #1: a render that landed before this call baked fallback
     /// glyphs into the tile cache. After registering, every tile of every text node
     /// using this family is dirtied + its stale texture dropped, so the next frame
-    /// re-bakes with the real font (see `invalidate_text_rendering_for_family`).
+    /// re-bakes with the real font (see `invalidate_text_rendering`).
     pub fn register_font(
         &mut self,
         family_id: u32,
@@ -112,9 +115,16 @@ impl RenderState {
             bytes.to_vec(),
             flags,
         ));
+        // Fallback and emoji aliases are appended to EVERY run's family chain.
+        // Replacing an existing global face also affects every paragraph, even
+        // when this registration does not repeat its original flags.
+        let global_chain = flags & 0b11 != 0
+            || self.fonts.fallback_chain().iter()
+                .any(|alias| alias == registration.alias())
+            || self.fonts.emoji_alias() == Some(registration.alias());
         let registered = self.fonts.register(registration);
         if registered {
-            invalidate_text_rendering_for_family(self, &family_alias);
+            invalidate_text_rendering(self, &family_alias, global_chain);
         }
     }
 }

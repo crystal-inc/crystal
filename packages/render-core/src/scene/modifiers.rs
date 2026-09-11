@@ -148,6 +148,7 @@ fn clamp_skew(v: f32) -> f32 {
 /// mid-export desync the paint from that matrix. Three small maps, empty at rest.
 #[derive(Clone, Default)]
 pub struct Modifiers {
+    revision: u64,
     translations: HashMap<u32, (f32, f32)>,
     boxes: HashMap<u32, BoxOverride>,
     corners: HashMap<u32, [f32; 4]>,
@@ -160,7 +161,9 @@ impl Modifiers {
 
     /// Record a translation overlay for `id`. Last-write-wins.
     pub fn set_modifier(&mut self, id: u32, tx: f32, ty: f32) -> bool {
-        self.translations.insert(id, (tx, ty)) != Some((tx, ty))
+        let changed = self.translations.insert(id, (tx, ty)) != Some((tx, ty));
+        self.revision = self.revision.wrapping_add(u64::from(changed));
+        changed
     }
 
     /// Record a full-box override for `id` (resize / rotate / scale gesture).
@@ -190,13 +193,17 @@ impl Modifiers {
             skew: clamp_skew(skew),
             flip_horizontal,
         };
-        self.boxes.insert(id, next) != Some(next)
+        let changed = self.boxes.insert(id, next) != Some(next);
+        self.revision = self.revision.wrapping_add(u64::from(changed));
+        changed
     }
 
     /// Record a corner-radius override for `id` (`[tl, tr, br, bl]`).
     /// Last-write-wins.
     pub fn set_corner(&mut self, id: u32, radii: [f32; 4]) -> bool {
-        self.corners.insert(id, radii) != Some(radii)
+        let changed = self.corners.insert(id, radii) != Some(radii);
+        self.revision = self.revision.wrapping_add(u64::from(changed));
+        changed
     }
 
     /// The raw translation overlay for `id`, `(0, 0)` when none.
@@ -209,8 +216,15 @@ impl Modifiers {
     /// replacing the radii when set, then the translation added onto x/y (box
     /// first, translation on top — the pinned composition order).
     pub fn effective_local(&self, shape: &Shape) -> EffectiveLocal {
-        let mut eff = EffectiveLocal::from_shape(shape);
-        if let Some(b) = self.boxes.get(&shape.id) {
+        self.apply_local(shape.id, EffectiveLocal::from_shape(shape))
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(crate) fn apply_local(&self, id: u32, mut eff: EffectiveLocal) -> EffectiveLocal {
+        if let Some(b) = self.boxes.get(&id) {
             eff.x = b.x;
             eff.y = b.y;
             eff.w = b.w;
@@ -219,10 +233,10 @@ impl Modifiers {
             eff.skew = b.skew;
             eff.flip_horizontal = b.flip_horizontal;
         }
-        if let Some(&radii) = self.corners.get(&shape.id) {
+        if let Some(&radii) = self.corners.get(&id) {
             eff.corner_radius = radii;
         }
-        let (tx, ty) = self.translation(shape.id);
+        let (tx, ty) = self.translation(id);
         eff.x += tx;
         eff.y += ty;
         eff
@@ -267,6 +281,9 @@ impl Modifiers {
             .chain(self.corners.keys())
             .copied()
             .collect();
+        if !ids.is_empty() {
+            self.revision = self.revision.wrapping_add(1);
+        }
         self.translations.clear();
         self.boxes.clear();
         self.corners.clear();

@@ -31,6 +31,10 @@ pub mod text;
 // render loop bumps at its work sites and the export/bench reads once per frame.
 pub mod metrics;
 
+// Opt-in development diagnostics are absent from production artifacts.
+#[cfg(debug_assertions)]
+pub mod diagnostics;
+
 // VRAM budget (phase 8b.1): the absolute GPU-memory byte ceiling, the Skia-LRU
 // backstop that enforces it, and the tile-pool sub-budget derived from it.
 pub mod budget;

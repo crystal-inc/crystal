@@ -1,10 +1,10 @@
+#[cfg(debug_assertions)]
+use crate::diagnostics::{self, Pass, PassGuard, Phase, PhaseTimer};
 use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
 use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
 use crate::scene::shapes_pool::ShapeSource;
 use crate::text::fonts::{FontStore, measure_label_width};
-use crate::tiles::grid::{Bounds, tile_baked_world_rect};
-use super::tile_space::visible_interest_rects;
 use super::tiles::update_subtree_tiles;
 use super::{RenderState, TextLayoutCache};
 
@@ -89,6 +89,14 @@ pub(super) fn text_layout_job(
     Some((pool.text_version(id), box_w, box_h, stroke))
 }
 
+/// Scene upserts version all text inputs (including stroke); fonts explicitly
+/// evict affected entries. Camera scale/DPR are deliberately absent from this key.
+fn layout_is_current(pool: &dyn ShapeSource, modifiers: &Modifiers, id: u32, cached: &CachedText) -> bool {
+    text_layout_job(pool, modifiers, id).is_some_and(|(version, box_w, box_h, _)| {
+        cached.version == version && cached.box_w == box_w && cached.box_h == box_h
+    })
+}
+
 /// ONE budgeted text-layout batch: the candidate ids, where the layouts land, and
 /// the budget that bounds the work. A params struct because the loop has FIVE stop
 /// conditions — a positional argument list would let a caller silently swap two
@@ -160,6 +168,8 @@ pub(super) fn layout_text_batch(
     batch: TextLayoutBatch<'_>,
     now_ms: impl Fn() -> f64,
 ) -> TextLayoutBatchResult {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TextBatch);
     // CONVERGENCE PRECONDITION. A batch that is allowed to lay out nothing returns
     // `consumed == 0` on a blown deadline (gate 2 fires at `laid_out == 0`), so a
     // caller draining until `consumed == candidates.len()` would spin forever. Both
@@ -177,6 +187,8 @@ pub(super) fn layout_text_batch(
     let mut over_budget = false;
 
     for (i, &nid) in batch.candidates.iter().enumerate() {
+        #[cfg(debug_assertions)]
+        let prepare_timer = PhaseTimer::start(Phase::Prepare);
         // `consumed` advances only while the budget holds. Past it the resume point
         // is frozen at the FIRST deferred id, so a caller slicing `[consumed..]`
         // re-examines the tail (hot / non-text entries there cost one lookup) and
@@ -192,6 +204,8 @@ pub(super) fn layout_text_batch(
         // part of the key so resizing a truncated box re-fits the ellipsis. Checked
         // BEFORE the budget so a hot node is never reported as deferred: it owes no
         // work, and marking it would tell the caller its tiles hold a textless bake.
+        #[cfg(debug_assertions)]
+        diagnostics::cache_lookup(|| hot.get(&nid).map(|c| (c.version, c.box_w, c.box_h)), version, box_w, box_h);
         if let Some(cached) = hot.get(&nid) {
             if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
                 if !over_budget {
@@ -221,6 +235,12 @@ pub(super) fn layout_text_batch(
             consumed = i + 1;
             continue;
         };
+        #[cfg(debug_assertions)]
+        drop(prepare_timer);
+        #[cfg(debug_assertions)]
+        let _layout_timer = PhaseTimer::start(Phase::Layout);
+        #[cfg(debug_assertions)]
+        diagnostics::record(|d| d.layouts = d.layouts.saturating_add(1));
         laid_out += 1;
         let cached = layout_text(fonts, text, box_w, box_h, version, stroke);
         if cached.total_height > box_h {
@@ -230,6 +250,8 @@ pub(super) fn layout_text_batch(
         consumed = i + 1;
     }
 
+    #[cfg(debug_assertions)]
+    diagnostics::record(|d| d.deferred = d.deferred.saturating_add(deferred.len() as u64));
     let result = TextLayoutBatchResult { consumed, deferred, overflowed, laid_out };
     // PROGRESS POSTCONDITION (B#22), the other half of the precondition above. A batch
     // that pushed work out must have laid out at least one node AND advanced its resume
@@ -256,10 +278,14 @@ fn collect_text_in_referenced_variants(
     visible_ids: &[u32],
     out: &mut std::collections::HashSet<u32>,
 ) {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::VariantText);
     let variants: Vec<u32> = visible_ids
         .iter()
         .filter_map(|id| state.pool.get(*id).and_then(|s| s.instance_variant))
         .collect();
+    #[cfg(debug_assertions)]
+    diagnostics::record(|d| d.instances_visited = d.instances_visited.saturating_add(variants.len() as u64));
     if variants.is_empty() {
         return;
     }
@@ -270,65 +296,40 @@ fn collect_text_in_referenced_variants(
 }
 
 pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::TextPrepare);
+    #[cfg(debug_assertions)]
+    let _pass = PassGuard::begin(Pass::Base);
     // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
     // cache (equivalent to the `retain` against an empty live set below) and skip
     // the O(N) pool scan. The pool keeps `text_count` incrementally on delta apply,
     // so a text-free scene (flat-100k) pays nothing here.
     if state.pool.text_count() == 0 {
         if !state.text_layout.is_empty() {
+            #[cfg(debug_assertions)]
+            let _retain_timer = PhaseTimer::start(Phase::Retain);
+            #[cfg(debug_assertions)]
+            diagnostics::record(|d| d.cache_removed = d.cache_removed.saturating_add(state.text_layout.len() as u64));
             state.text_layout.clear();
         }
+        state.retained_text_layout.clear();
         return;
     }
-    // VISIBLE-SET CULL: shape a text node only when a tile containing it paints —
-    // never all text every frame. Ours used to
-    // scan the WHOLE text bucket each frame (O(all text)): the profiler measured
-    // 5000 scanned / 0 laid-out / 6.6 ms during a pure PAN — pure scan for nothing.
-    // Now we lay out ONLY text whose tiles are (re)baked this frame: the ids the
-    // grid placed in the INTEREST tile range (visible ∪ overscan ring — the same
-    // range `bake_effect_leaves` bakes against), filtered to text. An off-screen
-    // text node is not laid out (and its cache entry is dropped below) until it
-    // re-enters the ring — exactly the "shape it when its tile paints" model.
-    // The staleness key (version + effective box) is UNCHANGED; only the candidate
-    // SET shrank from all-text to visible-text, so a re-entering node re-lays-out
-    // (a cache miss), re-shaped on first paint.
-    //
-    // The candidate query goes through WORLD space, not per bake-device tile. The
-    // grid is indexed at `CANONICAL_INDEX_FACTOR` (scale-invariant), so a bake-scale
-    // tile key only coincides with the index at scale 1: `ids_in(tile)` hits at 1×
-    // but MISSES at any zoom (the profiler measured `text_nodes_scanned = 0` → text
-    // blanking out on zoom-in). `ids_in_world` — the same call `staleness` +
-    // `compose` use — converts a world rect to canonical tiles internally, so it
-    // finds the visible text at EVERY zoom. One query over the interest range's
-    // world footprint (candidate SUPERSET, like `bake_effect_leaves`: over-inclusive
-    // by a canonical cell is harmless; never under-inclusive, so no visible text is
-    // missed).
-    let bake_vp = state.bake_viewport();
-    let (_, interest) = visible_interest_rects(&bake_vp);
+    // Visibility selects preparation work, not paragraph validity. Reuse valid
+    // offscreen paragraphs under an explicit CPU retention budget; the active
+    // set remains pinned so budgeted layout always converges.
+    #[cfg(debug_assertions)]
+    let traversal_timer = PhaseTimer::start(Phase::Traversal);
     let mut visible: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    if !interest.is_empty() {
-        let factor = bake_vp.factor();
-        let tl = tile_baked_world_rect((interest.min_col, interest.min_row), factor);
-        let br = tile_baked_world_rect((interest.max_col, interest.max_row), factor);
-        let world = Bounds {
-            x: tl.x,
-            y: tl.y,
-            w: (br.x + br.w) - tl.x,
-            h: (br.y + br.h) - tl.y,
-        };
-        let ids: Vec<u32> = state.grid.ids_in_world(&world).into_iter().collect();
-        for id in &ids {
-            if state.pool.get(*id).is_some_and(|s| s.text.is_some()) {
-                visible.insert(*id);
-            }
+    let ids: Vec<u32> = state.resource_needs.candidates.iter().copied().collect();
+    #[cfg(debug_assertions)]
+    diagnostics::record(|d| d.source_nodes_visited = d.source_nodes_visited.saturating_add(ids.len() as u64));
+    for id in &ids {
+        if state.pool.get(*id).is_some_and(|s| s.text.is_some()) {
+            visible.insert(*id);
         }
-        // A variant's text is painted where its INSTANCES are, not where the
-        // variant is — a component library parked off-canvas still draws its
-        // labels through every instance on screen. Culling by the text node's own
-        // cells therefore misses it, and a variant baked from an unlaid-out label
-        // renders a card with no caption on it.
-        collect_text_in_referenced_variants(state, &ids, &mut visible);
     }
+    collect_text_in_referenced_variants(state, &ids, &mut visible);
 
     // TEXT PRE-PASS INSTRUMENTATION: the scan count (every text node iterated) — the
     // O(N) cost driver, set once here regardless of how many actually re-lay-out.
@@ -337,13 +338,41 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // and the pool is not touched in between — so every visible id maps to a job.
     crate::metrics::set_text_scanned(visible.len() as u32);
 
-    // Drop cache entries for text NOT visible this frame (off-screen or removed) —
-    // the cache now tracks the working set, re-laid-out on re-entry (the cache
-    // never holds shaped text for shapes it isn't painting). The deferred set
-    // follows the same working-set rule (an off-screen deferred node re-enters
-    // as a plain cache miss).
-    state.text_layout.retain(|id, _| visible.contains(id));
+    // Restore arrivals BEFORE admitting departures: pressure must not evict a
+    // paragraph this frame is about to use. Restoration is a cache hit, never a
+    // caught-up layout, and therefore does not dirty/reindex unchanged text.
+    #[cfg(debug_assertions)]
+    drop(traversal_timer);
+    #[cfg(debug_assertions)]
+    let retain_timer = PhaseTimer::start(Phase::Retain);
+    #[cfg(debug_assertions)]
+    let previous_entries = state.text_layout.len() + state.retained_text_layout.len();
+    for &id in &visible {
+        if let Some(cached) = state.retained_text_layout.take(id) {
+            if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
+                state.text_layout.insert(id, cached);
+            }
+        }
+    }
+    let outgoing: Vec<u32> = state.text_layout.keys()
+        .filter(|id| !visible.contains(id)).copied().collect();
+    for id in outgoing {
+        let cached = state.text_layout.remove(&id).expect("outgoing layout");
+        if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
+            if let Some(bytes) = state.pool.get(id).and_then(|shape| shape.text.as_ref())
+                .and_then(|text| crate::render::text::text_layout_working_bytes(
+                    text, cached.stroke_paragraphs.is_some()))
+            {
+                state.retained_text_layout.insert(id, cached, bytes);
+            }
+        }
+    }
     state.deferred_text_ids.retain(|id| visible.contains(id));
+    #[cfg(debug_assertions)]
+    diagnostics::record(|d| d.cache_removed = d.cache_removed.saturating_add(
+        previous_entries.saturating_sub(state.text_layout.len() + state.retained_text_layout.len()) as u64));
+    #[cfg(debug_assertions)]
+    drop(retain_timer);
 
     // Text nodes whose laid-out glyphs OVERFLOW their box (`total_height > box_h`) need
     // their grid tile-range re-derived to cover the overflow — the range built by
@@ -365,8 +394,12 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // the single source of that key, shared with the offscreen export so the two can
     // never drift. The pre-pass therefore hands it bare ids and never computes the key
     // a second time.
+    #[cfg(debug_assertions)]
+    let candidate_timer = PhaseTimer::start(Phase::Prepare);
     let candidates: Vec<u32> = visible.iter().copied().collect();
     let mut fresh = TextLayoutCache::new();
+    #[cfg(debug_assertions)]
+    drop(candidate_timer);
     let result = layout_text_batch(
         &state.pool,
         &state.fonts,
@@ -388,6 +421,8 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // otherwise attribute its layouts to whichever frame ran last (see
     // `TextLayoutBatchResult::laid_out`).
     crate::metrics::bump_text_laid_out(result.laid_out);
+    #[cfg(debug_assertions)]
+    let _reindex_timer = PhaseTimer::start(Phase::Reindex);
     for id in result.deferred {
         state.deferred_text_ids.insert(id);
         state.deferred_bake_ids.push(id); // force Partial → the loop drains
@@ -416,6 +451,8 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
         .flat_map(|&id| state.pool.owning_variants_of(id))
         .collect();
     if !owners.is_empty() {
+        #[cfg(debug_assertions)]
+        diagnostics::record(|d| d.invalidated_owners = d.invalidated_owners.saturating_add(owners.len() as u64));
         super::delta::invalidate_variants_and_repaint_instances(state, owners);
     }
     state.text_layout.extend(fresh);
@@ -423,6 +460,8 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // `update_subtree_tiles` reads the glyph extent via `text_extent_height`), before
     // the schedule is built — so the overflow tiles are scheduled + painted this frame.
     for id in reindex_overflow {
+        #[cfg(debug_assertions)]
+        diagnostics::record(|d| d.reindexed = d.reindexed.saturating_add(1));
         update_subtree_tiles(state, id);
     }
 }
@@ -449,11 +488,19 @@ fn text_v_offset(state: &RenderState, id: u32, cached: &CachedText) -> f32 {
 
 
 impl RenderState {
+    /// Readbacks can arrive between scene/gesture changes and the next render,
+    /// including for offscreen text. Never expose an old paragraph with new
+    /// source text or geometry. An invalid entry follows the existing miss API.
+    pub(super) fn valid_cached_text(&self, id: u32) -> Option<&CachedText> {
+        self.text_layout.get(&id).or_else(|| self.retained_text_layout.get(id))
+            .filter(|cached| layout_is_current(&self.pool, &self.modifiers, id, cached))
+    }
+
     /// Caret rect (packed `[x, y, height]`) for node-level PM `pm_pos` against text
     /// node `id`'s cached layout, node-local with `v_offset` folded in. A cache
     /// miss returns `[0, 0, 0]`.
     pub fn caret_rect_for(&self, id: u32, pm_pos: u32) -> [f32; 3] {
-        if let Some(cached) = self.text_layout.get(&id) {
+        if let Some(cached) = self.valid_cached_text(id) {
             let (x, y, h) = caret_rect_query(cached, pm_pos);
             let v = text_v_offset(self, id, cached);
             [x, y + v, h]
@@ -468,7 +515,7 @@ impl RenderState {
     /// `v_offset` folded in. A cache miss / collapsed range yields a zero count.
     pub fn selection_rects_for(&self, id: u32, from: u32, to: u32) -> Vec<u8> {
         let mut buf = Vec::new();
-        if let Some(cached) = self.text_layout.get(&id) {
+        if let Some(cached) = self.valid_cached_text(id) {
             let rects = selection_rects_query(cached, from, to);
             let v = text_v_offset(self, id, cached);
             buf.extend_from_slice(&(rects.len() as u32).to_le_bytes());
@@ -488,7 +535,7 @@ impl RenderState {
     /// node `id`. The `v_offset` is subtracted before the query so the result
     /// round-trips with `caret_rect_for`. A cache miss returns 0.
     pub fn pm_pos_at_point(&self, id: u32, x: f32, y: f32) -> u32 {
-        if let Some(cached) = self.text_layout.get(&id) {
+        if let Some(cached) = self.valid_cached_text(id) {
             let v = text_v_offset(self, id, cached);
             pm_pos_at_point_query(cached, x, y - v)
         } else {
@@ -500,7 +547,7 @@ impl RenderState {
     /// per-line + per-run binary buffer C.3 decodes into a `LayoutResult`). A cache
     /// miss / no source text yields an empty buffer.
     pub fn text_layout_snapshot(&self, id: u32) -> Vec<u8> {
-        match (self.text_layout.get(&id), self.pool.get(id)) {
+        match (self.valid_cached_text(id), self.pool.get(id)) {
             (Some(cached), Some(shape)) => match shape.text.as_ref() {
                 Some(text) => serialize_layout_snapshot(cached, text),
                 None => Vec::new(),
@@ -512,7 +559,7 @@ impl RenderState {
     /// Laid-out extents (packed `[content_width, total_height]`) for text node
     /// `id`'s cached layout. A cache miss returns `[0, 0]`.
     pub fn text_extents(&self, id: u32) -> [f32; 2] {
-        match self.text_layout.get(&id) {
+        match self.valid_cached_text(id) {
             Some(cached) => {
                 let (w, h) = text_extents_query(cached);
                 [w, h]
@@ -608,6 +655,105 @@ pub(super) mod testing {
 #[cfg(test)]
 mod layout_batch_tests {
     use super::*;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn text_diagnostics_count_hot_tail_hits_and_only_actual_layouts() {
+        use crate::diagnostics::{self, Pass, PassGuard};
+        let (mut pool, fonts) = super::testing::five_text_nodes();
+        let mut modifiers = Modifiers::new();
+        let mut hot = TextLayoutCache::new();
+        layout_text_batch(&pool, &fonts, &modifiers, &TextLayoutCache::new(), TextLayoutBatch {
+            candidates: &[3], destination: &mut hot, deadline_ms: f64::INFINITY,
+            max_layouts: 1, min_progress: 1, hard_extra_ms: f64::INFINITY,
+        }, || 0.0);
+        diagnostics::set_enabled(true);
+        diagnostics::reset();
+        let mut out = TextLayoutCache::new();
+        {
+            let _pass = PassGuard::begin(Pass::Base);
+            layout_text_batch(&pool, &fonts, &modifiers, &hot, TextLayoutBatch {
+                candidates: &[1, 2, 3, 4], destination: &mut out, deadline_ms: f64::INFINITY,
+                max_layouts: 1, min_progress: 1, hard_extra_ms: f64::INFINITY,
+            }, || 0.0);
+        }
+        let sample = diagnostics::snapshot().base;
+        assert_eq!(sample.candidates, 4);
+        assert_eq!(sample.cache_checked, 4);
+        assert_eq!(sample.cache_hits, 1);
+        assert_eq!(sample.cache_miss_absent, 3);
+        assert_eq!(sample.layouts, 1);
+        assert_eq!(sample.deferred, 2);
+        assert!(sample.layout_ms > 0.0);
+        assert!(sample.prepare_ms > 0.0);
+        assert_eq!(out.len(), 1);
+        hot.extend(out.drain());
+        let mut changed = pool.get(3).expect("fixture node").clone();
+        changed.text.as_mut().expect("fixture text").paragraphs[0].spans[0].text = "Edited text".to_string();
+        pool.upsert(changed);
+        modifiers.set_box(1, 0.0, 0.0, 50.0, 100.0, 0.0, 0.0, false);
+        diagnostics::reset();
+        {
+            let _pass = PassGuard::begin(Pass::Base);
+            layout_text_batch(&pool, &fonts, &modifiers, &hot, TextLayoutBatch {
+                candidates: &[1, 3], destination: &mut out, deadline_ms: f64::INFINITY,
+                max_layouts: 2, min_progress: 1, hard_extra_ms: f64::INFINITY,
+            }, || 0.0);
+        }
+        let changed = diagnostics::snapshot().base;
+        assert_eq!(changed.cache_miss_version, 1);
+        assert_eq!(changed.cache_miss_box, 1);
+        assert_eq!(changed.cache_miss_absent, 0);
+        assert_eq!(changed.layouts, 2);
+        diagnostics::set_enabled(false);
+        diagnostics::reset();
+        layout_text_batch(&pool, &fonts, &modifiers, &hot, TextLayoutBatch {
+            candidates: &[1, 2, 3, 4], destination: &mut out, deadline_ms: f64::INFINITY,
+            max_layouts: 1, min_progress: 1, hard_extra_ms: f64::INFINITY,
+        }, || 0.0);
+        assert_eq!(diagnostics::snapshot(), diagnostics::TextDiagnosticsSnapshot::default());
+    }
+
+    /// Opt-in observer-cost probe: real warmed Inter layouts, no timing gate.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[ignore = "manual diagnostics observer-cost probe"]
+    fn text_diagnostics_warm_batch_observer_cost() {
+        use crate::diagnostics::{self, Pass, PassGuard};
+        use std::time::Instant;
+        let (pool, fonts) = super::testing::five_text_nodes();
+        let modifiers = Modifiers::new();
+        let mut hot = TextLayoutCache::new();
+        let mut out = TextLayoutCache::new();
+        let ids = [1, 2, 3, 4, 5];
+        layout_text_batch(&pool, &fonts, &modifiers, &out, TextLayoutBatch {
+            candidates: &ids, destination: &mut hot, deadline_ms: f64::INFINITY,
+            max_layouts: 5, min_progress: 1, hard_extra_ms: f64::INFINITY,
+        }, || 0.0);
+        for round in 0..5 {
+            // Alternate the order to expose drift instead of favoring one mode.
+            for enabled in if round % 2 == 0 { [false, true] } else { [true, false] } {
+                diagnostics::set_enabled(enabled);
+                diagnostics::reset();
+                let start = Instant::now();
+                for _ in 0..2000 {
+                    let _pass = PassGuard::begin(Pass::Base);
+                    let result = layout_text_batch(&pool, &fonts, &modifiers, &hot, TextLayoutBatch {
+                        candidates: &ids, destination: &mut out, deadline_ms: f64::INFINITY,
+                        max_layouts: 5, min_progress: 1, hard_extra_ms: f64::INFINITY,
+                    }, || 0.0);
+                    assert_eq!(result.laid_out, 0);
+                }
+                let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+                println!("warm text probe round={round} enabled={enabled} batches=2000 nodes_per_batch=5 elapsed_ms={elapsed:.3}");
+                let sample = diagnostics::snapshot().base;
+                assert_eq!(sample.cache_hits, if enabled { 10000 } else { 0 });
+                assert!(out.is_empty());
+            }
+        }
+        diagnostics::set_enabled(false);
+        diagnostics::reset();
+    }
 
     /// The cap bounds one batch and the caller resumes by slicing.
     #[test]

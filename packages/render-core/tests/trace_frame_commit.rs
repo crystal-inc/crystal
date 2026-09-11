@@ -96,6 +96,40 @@ fn rust_packed_reply_fixture_covers_every_outcome_and_js_safe_bounds() {
     }
 }
 
+#[test]
+fn presented_reply_preserves_zero_based_scene_and_viewport_revisions() {
+    for (scene_revision, viewport_revision) in [(0, 1), (1, 0), (0, 0)] {
+        let reply = FrameCommitReply {
+            status: 0,
+            outcome: FrameCommitOutcome::Presented,
+            presented: Some(PresentedVisualIdentity {
+                frame_id: 2446,
+                input_seq: 1,
+                scene_revision,
+                viewport_revision,
+                presented_at_ms: 6.0,
+            }),
+        };
+        assert_eq!(decode_frame_commit_reply(&reply.pack()), Some(reply));
+    }
+}
+
+#[test]
+fn present_trace_distinguishes_zero_revisions_from_missing_context() {
+    let mut record = TraceRecord::new(TRACE_RECORD_KIND_CANVAS_EVENT, 1, 1);
+    record.action_id = TRACE_ACTION_PRESENT;
+    record.native_frame_id = 1;
+    record.input_seq = 1;
+    record.context_flags = 0x07;
+    let identity = record.presented_visual_identity().expect("initial revisions are present");
+    assert_eq!(identity.scene_revision, 0);
+    assert_eq!(identity.viewport_revision, 0);
+    for flags in [0, 1, 2, 3, 4, 5, 6] {
+        record.context_flags = flags;
+        assert_eq!(record.presented_visual_identity(), None);
+    }
+}
+
 const HEADER_BYTES: usize = 12;
 const VERSION_V1: u16 = 1;
 const VERSION_V2: u16 = 2;

@@ -223,7 +223,7 @@ pub(super) fn update_subtree_tiles(state: &mut RenderState, root: u32) {
         // to the box height when the layout isn't cached yet (first frame); the text
         // pre-pass re-derives this node's range once it lays out (see `layout_text_nodes`).
         let aabb_h = if matches!(shape.kind, Kind::Text) {
-            text_extent_height(eff.h, state.text_layout.get(&id).map(|c| c.total_height))
+            text_extent_height(eff.h, state.valid_cached_text(id).map(|c| c.total_height))
         } else {
             eff.h
         };

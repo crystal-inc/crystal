@@ -1,3 +1,4 @@
+import { CHROME_SELECTION_OFFSETS } from '../../../../src/render-core/generated/deltaLayoutV2';
 /**
  * An INDEPENDENT reader for the chrome wire's label records.
  *
@@ -96,7 +97,10 @@ export function readChromeLabels(bytes: Uint8Array): DecodedChromeLabels {
 
   // -- walk forward to the label group -----------------------------------
   let off = CHROME_HEADER_SIZE;
-  off += u16('selectionCount') * CHROME_SELECTION_RECORD_SIZE;
+  for (let n = 0; n < u16('selectionCount'); n++) {
+    const vertices = view.getUint16(off + CHROME_SELECTION_OFFSETS.contourVertexCount, true);
+    off += CHROME_SELECTION_RECORD_SIZE + vertices * CHROME_HOVER_VERTEX_RECORD_SIZE;
+  }
   off += u16('snapLineCount') * CHROME_SNAP_LINE_RECORD_SIZE;
   if ((flags & CHROME_HEADER_FLAGS.HAS_MARQUEE) !== 0) {
     off += CHROME_MARQUEE_RECT_SIZE;

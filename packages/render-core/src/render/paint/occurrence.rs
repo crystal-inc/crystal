@@ -8,9 +8,9 @@ use crate::delta::generated_layout_v2::{
 };
 use crate::scene::resource_accounting::{PayloadMeasureCursor, PayloadMeasureStep};
 use crate::scene::shape::{Kind, Shape};
-use crate::scene::shapes_pool::{SceneWalkError, ShapeSource, SCENE_WALK_VISIT_LIMIT};
+use crate::scene::shapes_pool::{SCENE_WALK_VISIT_LIMIT, SceneWalkError, ShapeSource};
 
-use super::{occurrence_text_source, ComponentValuesSource, OrderedOverridePhase};
+use super::{ComponentValuesSource, OrderedOverridePhase, occurrence_text_source};
 
 type ScopeId = u32;
 const ROOT_SCOPE: ScopeId = 0;
@@ -45,8 +45,7 @@ pub(crate) struct EffectiveOccurrenceResources {
     fills: ResourceFieldLocator,
     strokes: ResourceFieldLocator,
     text: ResourceFieldLocator,
-    width: f32,
-    height: f32,
+    local: crate::scene::modifiers::EffectiveLocal,
 }
 
 impl EffectiveOccurrenceResources {
@@ -57,8 +56,7 @@ impl EffectiveOccurrenceResources {
             fills: source,
             strokes: source,
             text: source,
-            width: shape.w,
-            height: shape.h,
+            local: crate::scene::modifiers::EffectiveLocal::from_shape(shape),
         }
     }
 
@@ -74,6 +72,24 @@ impl EffectiveOccurrenceResources {
             .as_ref()?
             .records
             .get(index)
+    }
+
+    /// One bounded image/fill inspection, shared by live and export preparation.
+    /// Outer None means the slots are exhausted; inner None is a non-image slot.
+    pub(crate) fn image_slot<'a>(
+        &self,
+        pool: &'a dyn ShapeSource,
+        slot: usize,
+    ) -> Option<Option<&'a crate::scene::paint_data::ImageRef>> {
+        if slot == 0 {
+            return Some(self.image(pool));
+        }
+        self.fills(pool)?
+            .get(slot - 1)
+            .map(|fill| match &fill.paint {
+                crate::scene::paint_data::Paint::Image { image } if fill.visible => Some(image),
+                _ => None,
+            })
     }
 
     pub(crate) fn image<'a>(
@@ -116,8 +132,16 @@ impl EffectiveOccurrenceResources {
         }
     }
 
+    pub(crate) fn local(
+        &self,
+        id: u32,
+        modifiers: &crate::scene::modifiers::Modifiers,
+    ) -> crate::scene::modifiers::EffectiveLocal {
+        modifiers.apply_local(id, self.local)
+    }
+
     pub(crate) fn text_box(&self) -> (f32, f32) {
-        (self.width, self.height)
+        (self.local.w, self.local.h)
     }
 }
 
@@ -693,10 +717,10 @@ fn apply_resource_layer(
                 cursor.core_variant = record.instance_variant;
             }
             if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_WIDTH != 0 {
-                resources.width = record.width;
+                resources.local.w = record.width;
             }
             if record.core_mask & INSTANCE_OVERRIDE_CORE_FLAG_HEIGHT != 0 {
-                resources.height = record.height;
+                resources.local.h = record.height;
             }
             if record.section_mask & SECTION_BIT_IMAGE != 0 {
                 resources.image = locator;

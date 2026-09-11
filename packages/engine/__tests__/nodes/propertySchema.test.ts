@@ -1,7 +1,14 @@
+import fc from 'fast-check';
+import type {
+  EditDecision,
+  EditTargetContext,
+  PropertyTarget,
+} from '../../src/nodes/propertySchema/types';
 import { describe, expect, it } from 'vitest';
 import {
   getPropertyDefinition,
   resolveEditDecision,
+  resolvePropertyAvailability,
 } from '../../src/nodes/propertySchema/accessors';
 import { NODE_PROPERTY_SCHEMA } from '../../src/nodes/propertySchema/schema';
 import type { BaseNode } from '../../src/nodes/types';
@@ -58,6 +65,105 @@ const fillPaint = {
 } as const;
 
 describe('node property schema', () => {
+  it('resolves a property definition once for a whole selection', () => {
+    let reads = 0;
+    const property = {
+      kind: 'component-field',
+      component: 'transform',
+      get path() {
+        reads += 1;
+        return ['width'] as const;
+      },
+    } as const;
+    const targets = Array.from({ length: 100 }, () => ({
+      target: realTarget,
+      node: node(),
+    }));
+    expect(resolveEditDecision({ property, targets })).toEqual({
+      enabled: true,
+    });
+    expect(reads).toBe(1);
+  });
+
+  it('preserves support and restriction precedence across mixed selections', () => {
+    const properties: readonly PropertyTarget[] = [
+      width,
+      fillPaint,
+      { kind: 'component-field', component: 'fills', path: ['fills'] },
+      { kind: 'component-field', component: 'appearance', path: ['locked'] },
+      { kind: 'text-field', field: 'content' },
+    ];
+    fc.assert(
+      fc.property(
+        fc.constantFrom(...properties),
+        fc.array(
+          fc.record({
+            kind: fc.constantFrom('rect', 'line', 'frame', 'text'),
+            locked: fc.boolean(),
+            readOnly: fc.boolean(),
+            virtual: fc.boolean(),
+            fill: fc.boolean(),
+          }),
+          { maxLength: 30 },
+        ),
+        (property, specs) => {
+          const targets: EditTargetContext[] = specs.map((spec) => {
+            const value = node();
+            value.type = spec.kind;
+            value.components.appearance.locked = spec.locked;
+            if (spec.fill)
+              value.components.fills = {
+                fills: [
+                  {
+                    referenceId: 'fill-1',
+                    paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+                    opacity: 1,
+                    visible: true,
+                  },
+                ],
+              };
+            return {
+              node: value,
+              target: spec.virtual ? instanceLayerTarget : realTarget,
+              readOnly: spec.readOnly,
+            };
+          });
+          // Frozen aggregation contract: independent single-target decisions,
+          // followed by the previous all-enabled / distinct-reasons rule.
+          const singles = targets.map((target) =>
+            resolveEditDecision({ property, targets: [target] }),
+          );
+          const reasons = new Set(
+            singles.map((d) => (d.enabled ? 'enabled' : d.reason)),
+          );
+          const expected: EditDecision =
+            singles.length === 0
+              ? { enabled: false, reason: 'unsupported' }
+              : singles.every((d) => d.enabled)
+                ? { enabled: true }
+                : reasons.size > 1
+                  ? { enabled: false, reason: 'mixed-selection' }
+                  : singles[0]!;
+          const supported =
+            singles.length > 0 &&
+            singles.every((d) => d.enabled || d.reason !== 'unsupported');
+          expect(resolveEditDecision({ property, targets })).toEqual(expected);
+          expect(resolvePropertyAvailability({ property, targets })).toEqual({
+            supported,
+            decision: expected,
+          });
+          expect(
+            resolvePropertyAvailability({
+              property,
+              targets: [...targets].reverse(),
+            }),
+          ).toEqual({ supported, decision: expected });
+        },
+      ),
+      { seed: 20260910, numRuns: 300 },
+    );
+  });
+
   it('classifies resize and content-driven sizing with their full capability requirements', () => {
     expect(
       getPropertyDefinition({

@@ -194,6 +194,8 @@ impl RenderState {
                 (0, changed)
             }
             Err(err) => {
+                self.text_layout.clear();
+                self.retained_text_layout.clear();
                 // A body-level rejection can occur after earlier records mutated
                 // the pool. Keep cache invalidation conservative, but never call
                 // the rejected frame identity-eligible.
@@ -238,6 +240,7 @@ impl RenderState {
         let applied = apply_delta_v2(&mut self.pool, buf)?;
 
         if applied.bulk {
+            self.resource_needs = Default::default();
             // Full reset: new id space, new scene — rebuild the grid wholesale
             // and drop any Partial continuation (it was scheduled against the
             // previous scene's dirty set).
@@ -246,6 +249,7 @@ impl RenderState {
             // these anyway (the pool's text versions reset), but clearing here
             // is the explicit new-scene reset.
             self.text_layout.clear();
+            self.retained_text_layout.clear();
             // A new id space: every cached fact describes a subtree that no
             // longer exists under that id.
             self.variant_facts.clear();
@@ -280,6 +284,14 @@ impl RenderState {
             reindex_grid(self);
             self.baked_step = self.zoom_step;
             return Ok(true);
+        }
+
+        // Reclaim changed/deleted paragraphs immediately, including offscreen
+        // entries. Do this before tile extents read the new scene. Deletion also
+        // resets text versions, so reusing an id must never revive its old text.
+        for &id in applied.upserted.iter().chain(&applied.removed) {
+            self.text_layout.remove(&id);
+            self.retained_text_layout.take(id);
         }
 
         // Incremental: O(touched subtrees), not O(scene). A root-level REORDER

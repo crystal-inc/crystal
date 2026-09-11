@@ -165,6 +165,7 @@ import {
 } from '@repo/renderer/render-core/trace';
 import type { NativeRenderCoreHost } from '@repo/product/platform';
 import { NativeInvokeQueue, type NativeInvoke } from './render-core/NativeInvokeQueue';
+import { nativeInvokeDiagnostics } from './render-core/nativeInvokeDiagnostics';
 import {
   NativeReadCache,
   type NativeFrameMetricsSnapshot,
@@ -324,6 +325,9 @@ export function createTauriRenderCoreHost(
             ],
           });
         }
+      : undefined,
+    import.meta.env.DEV && activeTrace !== null
+      ? nativeInvokeDiagnostics(activeTrace.recorder)
       : undefined,
   );
   const orderedInvoke = invokeQueue.invoke.bind(invokeQueue);

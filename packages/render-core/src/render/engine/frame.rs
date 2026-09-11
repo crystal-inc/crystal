@@ -81,39 +81,19 @@ fn frame_type_byte(frame_type: FrameType) -> u8 {
 const FAST_MODE_VIEWPORT_SUSTAIN_FRAMES: u32 = 2;
 
 
-/// Dirty + drop cached textures of every text node whose run uses `family_alias`,
-/// so the next frame re-bakes with the real font. Mirrors
-/// `invalidate_stale_textures`: gather each affected node's painted world region,
-/// dirty its subtree grid tiles, then evict every cached tile texture (at any
-/// baked factor) whose footprint overlaps a region.
-/// PER-FRAME LOD UPDATE (8c.1). Recompute the held LOD flags from the live
-/// viewport scale WITH hysteresis (`next_lod_flags`), and — when a flag actually
-/// FLIPPED — drop every cached tile texture so the next bake reflects the new
-/// detail level (shadows on/off, gradients↔solid, glyphs↔greek bar). The
-/// container-label flag rides the same flip but is consumed screen-space in
-/// `paint_chrome` (no tile re-bake needed for it; it's re-evaluated every frame).
-///
-/// Mirrors TS `LodSystem.update`: cheap on pan (a pure pan keeps the scale, so
-/// the flags come out identical and this no-ops), and a real threshold crossing
-/// is rare thanks to the hysteresis dead-band, so the full invalidation is
-/// infrequent in practice (and only at far zoom-out, where the scene is small on
-/// screen → few visible tiles to re-bake).
+/// Update every held LOD flag, but invalidate scene tiles only when their
+/// content inputs changed. Labels are composed in screen space; the text flag
+/// is a compatibility mirror and does not affect glyph painting.
 fn update_lod_flags(state: &mut RenderState) {
     let next = next_lod_flags(state.lod_flags, state.viewport.scale);
-    if next == state.lod_flags {
-        return; // no flag changed → nothing to invalidate (the common case)
-    }
+    let previous_content = state.lod_flags.tile_content();
     state.lod_flags = next;
+    if next.tile_content() == previous_content {
+        return;
+    }
 
-    // A content-affecting flag flipped (shadows / gradients / greeking). The cached
-    // tiles now show the WRONG detail level, so they must re-bake — but B2
-    // (no-flicker): a VISIBLE tile is NOT dropped (dropping ALL textures here was the
-    // worst flicker offender — a whole-screen blank on a LOD-flag flip mid-zoom).
-    // Instead a visible cached tile is KEPT (drawn at the old detail) and
-    // `mark_tile_dirty`'d so the schedule re-bakes it IN PLACE this frame; the stale
-    // pixels are overwritten, never blanked. An OFF-SCREEN tile is dropped
-    // immediately (re-bakes uncached when it scrolls back in — the "overwrite
-    // visible, drop off-screen" rule).
+    // Keep visible pixels until their detail is refreshed in place. Offscreen
+    // tiles with obsolete shadow/path detail can be dropped immediately.
     let vp = state.viewport;
     let cached: Vec<(Tile, f32)> = state
         .bake_factors
@@ -839,7 +819,7 @@ impl RenderState {
         // `retile_needed` false → sleep.
         let retile_owed =
             retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
-        let effective_type = if deferred_bakes || upgraded_assets || retile_owed {
+        let effective_type = if deferred_bakes || upgraded_assets || retile_owed || state.resource_needs.uploads_pending || (!state.resource_needs.complete && !state.resource_needs.failed) {
             FrameType::Partial
         } else {
             frame_type
@@ -951,3 +931,7 @@ mod frame_budget_tests {
         assert_eq!(16.0 * DECODE_BUDGET_FRACTION, 8.0);
     }
 }
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+#[path = "frame_lod_tests.rs"]
+mod lod_invalidation_tests;

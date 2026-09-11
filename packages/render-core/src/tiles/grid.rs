@@ -185,6 +185,7 @@ pub fn bounds_overlap(a: &Bounds, b: &Bounds) -> bool {
 ///
 /// Dirty tiles accumulate across ops and are drained via `take_dirty`.
 pub struct TileGrid {
+    membership_revision: u64,
     tile_to_ids: HashMap<Tile, HashSet<u32>>,
     id_to_tiles: HashMap<u32, TileRange>,
     dirty: HashSet<Tile>,
@@ -193,10 +194,15 @@ pub struct TileGrid {
 impl TileGrid {
     pub fn new() -> Self {
         Self {
+            membership_revision: 0,
             tile_to_ids: HashMap::new(),
             id_to_tiles: HashMap::new(),
             dirty: HashSet::new(),
         }
+    }
+
+    pub(crate) fn membership_revision(&self) -> u64 {
+        self.membership_revision
     }
 
     /// Record a shape's tiles in both maps and mark them dirty. If the id already
@@ -206,6 +212,7 @@ impl TileGrid {
             self.update(id, range);
             return;
         }
+        self.membership_revision = self.membership_revision.wrapping_add(1);
         self.add_to_tiles(id, range);
         self.id_to_tiles.insert(id, range);
         self.mark_dirty(range);
@@ -229,6 +236,7 @@ impl TileGrid {
             self.remove_from_tiles(id, old);
             self.mark_dirty(old);
         }
+        self.membership_revision = self.membership_revision.wrapping_add(1);
         self.add_to_tiles(id, range);
         self.id_to_tiles.insert(id, range);
         self.mark_dirty(range);
@@ -237,6 +245,7 @@ impl TileGrid {
     /// Drop a shape; its OLD tiles become dirty. No-op if the id is unknown.
     pub fn remove(&mut self, id: u32) {
         if let Some(old) = self.id_to_tiles.remove(&id) {
+            self.membership_revision = self.membership_revision.wrapping_add(1);
             self.remove_from_tiles(id, old);
             self.mark_dirty(old);
         }
@@ -270,6 +279,8 @@ impl TileGrid {
     /// decouples the index scale from the bake scale: a zoom no longer re-keys the
     /// index, so it no longer triggers an O(scene) reindex (only deltas mutate it).
     pub fn ids_in_world(&self, bounds: &Bounds) -> HashSet<u32> {
+    #[cfg(debug_assertions)]
+    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::GridQuery);
         let range = world_to_tiles(bounds, CANONICAL_INDEX_FACTOR, 1.0);
         let mut out = HashSet::new();
         for tile in range.tiles() {

@@ -124,6 +124,90 @@ function expectMandatoryTraceEnvelope(records: readonly TraceRecordV2[]): void {
 afterEach(() => vi.restoreAllMocks());
 
 describe('createTauriRenderCoreHost causal frame tracing', () => {
+  it('does not attribute an earlier session acknowledgement to a restarted recording', async () => {
+    const { recorder, contexts } = traceHarness();
+    let acknowledge!: (value: number) => void;
+    const first = new Promise<number>((resolve) => {
+      acknowledge = resolve;
+    });
+    const invoke = vi
+      .fn<TauriInvoke>()
+      .mockReturnValueOnce(first)
+      .mockResolvedValue(0);
+    const host = createTauriRenderCoreHost({
+      invoke,
+      traceRecorder: recorder,
+      causalContexts: contexts,
+    });
+    host.resizeSurface(800, 600);
+    host.resizeSurface(850, 650);
+    recorder.stop();
+    recorder.startLight({ sessionId: 'session-b' });
+    acknowledge(0);
+    await flush();
+    host.resizeSurface(900, 700);
+    await flush();
+    const events = recorder
+      .stop()
+      .records.filter((record) => record.siteId === 18);
+    expect(events).toHaveLength(2);
+    expect(events.map((record) => record.payload)).toEqual([
+      expect.objectContaining({
+        facts: expect.arrayContaining([
+          { kind: 'number', metricId: 1, value: 1 },
+        ]),
+      }),
+      expect.objectContaining({
+        facts: expect.arrayContaining([
+          { kind: 'number', metricId: 1, value: 2 },
+        ]),
+      }),
+    ]);
+    host.teardown();
+  });
+
+  it('exports queue dispatch and acknowledgement metrics through the existing trace recorder', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(100);
+    const { recorder, contexts } = traceHarness();
+    const host = createTauriRenderCoreHost({
+      invoke: vi.fn<TauriInvoke>().mockResolvedValue(0),
+      traceRecorder: recorder,
+      causalContexts: contexts,
+    });
+    host.resizeSurface(800, 600);
+    await flush();
+    const events = recorder
+      .stop()
+      .records.filter((record) => record.siteId === 18);
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      action: 'process',
+      subject: 'queue',
+      payload: {
+        kind: 'metrics',
+        facts: expect.arrayContaining([
+          { kind: 'number', metricId: 1, value: 1 },
+          { kind: 'number', metricId: 9, value: 2 },
+        ]),
+      },
+    });
+    expect(events[0]?.payload).toMatchObject({
+      facts: expect.not.arrayContaining([
+        expect.objectContaining({ metricId: 4 }),
+      ]),
+    });
+    expect(events[1]).toMatchObject({
+      payload: {
+        kind: 'metrics',
+        facts: expect.arrayContaining([
+          { kind: 'number', metricId: 1, value: 2 },
+          { kind: 'number', metricId: 4, value: 0 },
+        ]),
+      },
+    });
+    host.teardown();
+  });
+
   it('registers its exact host as async pixel readback until teardown', () => {
     const host = createTauriRenderCoreHost({
       invoke: vi.fn<TauriInvoke>().mockResolvedValue(0),
@@ -132,6 +216,50 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
     expect(getInputLatencyHostPixelReadbackCapability(host)).toBe('async');
     host.teardown();
     expect(getInputLatencyHostPixelReadbackCapability(host)).toBe('sync');
+  });
+
+  it('keeps the canvas alive when recording starts on an unchanged loaded scene', async () => {
+    const { recorder, contexts } = traceHarness();
+    const probe = new InputLatencyProbe();
+    const onHostDead = vi.fn();
+    // Exact native reply captured from the failed 10k scene: scene revision 0
+    // is the loaded graph's initial revision, not an absent identity.
+    const reply = Uint8Array.from([
+      78, 70, 80, 49, 1, 0, 1, 0, 0, 0, 0, 0, 142, 9, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 19, 211,
+      133, 156, 193, 30, 76, 65,
+    ]);
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(reply);
+    const host = createTauriRenderCoreHost({
+      invoke,
+      traceRecorder: recorder,
+      causalContexts: contexts,
+      inputLatencyProbe: probe,
+      onHostDead,
+    });
+    probe.setEnabled(true);
+    probe.markInput(
+      { inputSeq: 1, sceneRevision: 0, viewportRevision: 1 },
+      performance.now(),
+      0,
+      0,
+      ownedCanvas(),
+    );
+    host.setViewport(1, 2, 0.02, 400, 300, 2);
+    host.render(0, 16);
+    await flush();
+    expect(onHostDead).not.toHaveBeenCalled();
+    expect(probe.takeResolvedSamples()).toEqual([
+      expect.objectContaining({
+        kind: 'confirmed',
+        confirmation: 'presented-frame',
+        inputSeq: 1,
+        sceneRevision: 0,
+        viewportRevision: 1,
+        frameId: 2446,
+      }),
+    ]);
+    host.teardown();
   });
 
   it('binds a settled input identity through frame_commit and resolves the exact native present', async () => {
@@ -482,9 +610,11 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
         action: 'schedule',
         siteId: 11,
       },
+      { kind: 'canvas-event', producerSeq: 4, action: 'process', siteId: 18 },
+      { kind: 'canvas-event', producerSeq: 5, action: 'process', siteId: 18 },
       {
         kind: 'session-stop',
-        producerSeq: 4,
+        producerSeq: 6,
         action: 'submit',
         siteId: undefined,
       },
@@ -499,7 +629,7 @@ describe('createTauriRenderCoreHost causal frame tracing', () => {
       expect(capability.reasons).toEqual(Object.keys(TRACE_REASONS));
     }
     expect(records[2]!.causeRef).toEqual(decoded.context.commitRef);
-    const terminal = records[3];
+    const terminal = records[5];
     expect(terminal?.kind).toBe('session-stop');
     if (terminal?.kind === 'session-stop') expect(terminal.losses).toEqual([]);
     host.teardown();
