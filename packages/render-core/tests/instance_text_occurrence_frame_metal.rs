@@ -1,4 +1,4 @@
-//! Public frame-render oracle for occurrence-specific normalized text overrides.
+//! Public frame-render oracles for nested instances and normalized text overrides.
 //!
 //! The render pre-pass and paint walk must derive the same cache identity from
 //! override content, effective box geometry, and effective glyph stroke.
@@ -280,4 +280,337 @@ fn frame_render_uses_one_occurrence_key_for_override_text_box_and_stroke() {
         blue > 20,
         "narrow occurrence must use its blue stroke, got {blue} pixels"
     );
+}
+
+fn delta_records(bulk: bool, records: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&DELTA_MAGIC_BYTES);
+    out.extend_from_slice(&DELTA_V2_VERSION.to_le_bytes());
+    out.extend_from_slice(&(records.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(if bulk { HEADER_FLAG_BULK } else { 0 }).to_le_bytes());
+    for record in records {
+        out.extend_from_slice(record);
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn nested_record(
+    id: u32,
+    parent: u32,
+    kind: u8,
+    x: f32,
+    y: f32,
+    variant: u32,
+    text: Option<&str>,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    push(
+        &mut out,
+        &core(
+            id,
+            parent,
+            kind,
+            x,
+            y,
+            120.0,
+            80.0,
+            if text.is_some() { SECTION_BIT_TEXT } else { 0 },
+            variant,
+        ),
+        &text.map(text_section).unwrap_or_default(),
+    );
+    out
+}
+
+fn nested_scene() -> Vec<u8> {
+    delta_records(
+        true,
+        &[
+            nested_record(10, 0, KIND_FRAME, 6000.0, 6000.0, 0, None),
+            nested_record(20, 0, KIND_FRAME, 7000.0, 7000.0, 0, None),
+            nested_record(12, 10, KIND_INSTANCE, 0.0, 0.0, 20, None),
+            nested_record(21, 20, KIND_TEXT, 0.0, 0.0, 0, Some("I")),
+            nested_record(30, 0, KIND_INSTANCE, 10.0, 10.0, 10, None),
+            nested_record(31, 0, KIND_INSTANCE, 150.0, 10.0, 10, None),
+            nested_record(32, 0, KIND_INSTANCE, 10.0, 120.0, 10, None),
+            nested_record(33, 0, KIND_INSTANCE, 150.0, 120.0, 10, None),
+        ],
+    )
+}
+
+fn nested_state() -> Option<RenderState> {
+    let (ctx, screen) = render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)?;
+    let mut state = RenderState::new(
+        ctx,
+        screen,
+        Viewport {
+            surface_w: SURFACE_W as f32,
+            surface_h: SURFACE_H as f32,
+            ..Viewport::default()
+        },
+    );
+    render_core::testing::configure_test_background(&mut state);
+    assert_eq!(state.apply_deltas(&nested_scene()), 0);
+    settle_nested(&mut state);
+    Some(state)
+}
+
+fn settle_nested(state: &mut RenderState) {
+    let clock = InstantClock::default();
+    for _ in 0..40 {
+        if state.render(1000.0, &clock) == FrameType::Full {
+            return;
+        }
+    }
+    panic!("nested component scene did not finish preparation");
+}
+
+#[test]
+fn adding_text_to_a_nested_variant_updates_visible_outer_instances() {
+    let Some(mut state) = nested_state() else {
+        return;
+    };
+    let before = state.read_screen_rgba_for_test();
+    assert!(
+        count_pixels(&before, 10..120, 10..40, |r, g, b| r.min(g).min(b) < 160) > 5,
+        "the original nested caption must be visible"
+    );
+    assert_eq!(
+        state.apply_deltas(&delta_records(
+            false,
+            &[nested_record(
+                22,
+                20,
+                KIND_TEXT,
+                0.0,
+                35.0,
+                0,
+                Some("NEW CAPTION")
+            )]
+        )),
+        0
+    );
+    settle_nested(&mut state);
+    let after = state.read_screen_rgba_for_test();
+    assert!(
+        count_pixels(&after, 10..130, 45..85, |r, g, b| r.min(g).min(b) < 160) > 30,
+        "a caption added inside the offscreen nested variant must appear in outer instances"
+    );
+}
+
+#[test]
+fn reparenting_nested_text_updates_both_old_and_new_instances() {
+    let Some(mut state) = nested_state() else {
+        return;
+    };
+    assert_eq!(
+        state.apply_deltas(&delta_records(
+            false,
+            &[
+                nested_record(40, 0, KIND_FRAME, 8000.0, 8000.0, 0, None),
+                nested_record(31, 0, KIND_INSTANCE, 150.0, 10.0, 40, None),
+                nested_record(21, 40, KIND_TEXT, 0.0, 0.0, 0, Some("I")),
+            ]
+        )),
+        0
+    );
+    settle_nested(&mut state);
+    let pixels = state.read_screen_rgba_for_test();
+    assert_eq!(
+        count_pixels(&pixels, 10..130, 10..45, |r, g, b| r.min(g).min(b) < 160),
+        0,
+        "the old outer snapshot must no longer draw the reparented caption"
+    );
+    assert!(
+        count_pixels(&pixels, 150..270, 10..45, |r, g, b| r.min(g).min(b) < 160) > 5,
+        "the new owner's instance must draw the moved caption"
+    );
+}
+
+#[test]
+fn replacing_a_nested_caption_font_updates_warm_outer_snapshots() {
+    let Some(mut state) = nested_state() else {
+        return;
+    };
+    let before = state.read_screen_rgba_for_test();
+    state.register_font(
+        1,
+        1,
+        include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        400,
+        0,
+        0,
+    );
+    settle_nested(&mut state);
+    let warm = state.read_screen_rgba_for_test();
+    // The same scene and registered face, with all old snapshots discarded,
+    // provide an independent public-render oracle for font invalidation.
+    assert_eq!(state.apply_deltas(&nested_scene()), 0);
+    settle_nested(&mut state);
+    let fresh = state.read_screen_rgba_for_test();
+    assert!(
+        before != fresh,
+        "the replacement face must change the visible glyph"
+    );
+    assert!(
+        warm == fresh,
+        "nested font replacement must match a fresh render, including outer snapshots"
+    );
+}
+
+#[test]
+fn a_dormant_outer_variant_picks_up_nested_edits_when_instances_return() {
+    let Some(mut state) = nested_state() else {
+        return;
+    };
+    let positions = [
+        (30, 10.0, 10.0),
+        (31, 150.0, 10.0),
+        (32, 10.0, 120.0),
+        (33, 150.0, 120.0),
+    ];
+    let detached: Vec<_> = positions
+        .iter()
+        .map(|&(id, x, y)| nested_record(id, 0, KIND_FRAME, x, y, 0, None))
+        .collect();
+    assert_eq!(state.apply_deltas(&delta_records(false, &detached)), 0);
+    settle_nested(&mut state);
+    assert_eq!(
+        state.apply_deltas(&delta_records(
+            false,
+            &[nested_record(
+                22,
+                20,
+                KIND_TEXT,
+                0.0,
+                35.0,
+                0,
+                Some("RETURNED")
+            ),]
+        )),
+        0
+    );
+    settle_nested(&mut state);
+    let attached: Vec<_> = positions
+        .iter()
+        .map(|&(id, x, y)| nested_record(id, 0, KIND_INSTANCE, x, y, 10, None))
+        .collect();
+    assert_eq!(state.apply_deltas(&delta_records(false, &attached)), 0);
+    settle_nested(&mut state);
+    let pixels = state.read_screen_rgba_for_test();
+    assert!(
+        count_pixels(&pixels, 10..130, 45..85, |r, g, b| r.min(g).min(b) < 160) > 30,
+        "a cached outer summary must follow nested edits while nobody uses the outer variant"
+    );
+}
+
+#[test]
+fn retargeting_a_nested_instance_replaces_its_outer_caption() {
+    let Some(mut state) = nested_state() else {
+        return;
+    };
+    assert_eq!(
+        state.apply_deltas(&delta_records(
+            false,
+            &[
+                nested_record(40, 0, KIND_FRAME, 8000.0, 8000.0, 0, None),
+                nested_record(41, 40, KIND_TEXT, 0.0, 35.0, 0, Some("SWAPPED")),
+                nested_record(12, 10, KIND_INSTANCE, 0.0, 0.0, 40, None),
+            ]
+        )),
+        0
+    );
+    settle_nested(&mut state);
+    let pixels = state.read_screen_rgba_for_test();
+    assert_eq!(
+        count_pixels(&pixels, 10..130, 10..40, |r, g, b| r.min(g).min(b) < 160),
+        0,
+        "the old target caption must disappear"
+    );
+    assert!(
+        count_pixels(&pixels, 10..130, 45..85, |r, g, b| r.min(g).min(b) < 160) > 30,
+        "the new target caption must be prepared and painted"
+    );
+}
+
+#[test]
+fn deleting_then_reusing_nested_text_id_never_restores_the_old_caption() {
+    let Some(mut state) = nested_state() else {
+        return;
+    };
+    let mut remove = vec![render_core::delta::generated_layout_v2::OP_REMOVE, 0, 0, 0];
+    remove.extend_from_slice(&4u32.to_le_bytes());
+    remove.extend_from_slice(&21u32.to_le_bytes());
+    assert_eq!(state.apply_deltas(&delta_records(false, &[remove])), 0);
+    settle_nested(&mut state);
+    assert_eq!(
+        state.apply_deltas(&delta_records(
+            false,
+            &[nested_record(
+                21,
+                20,
+                KIND_TEXT,
+                0.0,
+                35.0,
+                0,
+                Some("REUSED")
+            ),]
+        )),
+        0
+    );
+    settle_nested(&mut state);
+    let pixels = state.read_screen_rgba_for_test();
+    assert_eq!(
+        count_pixels(&pixels, 10..130, 10..40, |r, g, b| r.min(g).min(b) < 160),
+        0
+    );
+    assert!(
+        count_pixels(&pixels, 10..130, 45..85, |r, g, b| r.min(g).min(b) < 160) > 30,
+        "ID reuse must not restore the old paragraph or snapshot"
+    );
+}
+
+#[test]
+fn font_replacement_updates_dormant_snapshots_before_instances_return() {
+    let Some(mut state) = nested_state() else {
+        return;
+    };
+    let before = state.read_screen_rgba_for_test();
+    let positions = [
+        (30, 10.0, 10.0),
+        (31, 150.0, 10.0),
+        (32, 10.0, 120.0),
+        (33, 150.0, 120.0),
+    ];
+    let detached: Vec<_> = positions
+        .iter()
+        .map(|&(id, x, y)| nested_record(id, 0, KIND_FRAME, x, y, 0, None))
+        .collect();
+    assert_eq!(state.apply_deltas(&delta_records(false, &detached)), 0);
+    // No render between detach, font replacement and reattachment: snapshot
+    // pruning must not be required for resource invalidation to be correct.
+    state.register_font(
+        1,
+        1,
+        include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        400,
+        0,
+        0,
+    );
+    let attached: Vec<_> = positions
+        .iter()
+        .map(|&(id, x, y)| nested_record(id, 0, KIND_INSTANCE, x, y, 10, None))
+        .collect();
+    assert_eq!(state.apply_deltas(&delta_records(false, &attached)), 0);
+    settle_nested(&mut state);
+    let warm = state.read_screen_rgba_for_test();
+    assert_eq!(state.apply_deltas(&nested_scene()), 0);
+    settle_nested(&mut state);
+    let fresh = state.read_screen_rgba_for_test();
+    assert!(
+        before != fresh,
+        "the replacement face must change visible glyphs"
+    );
+    assert!(warm == fresh, "font arrival must invalidate dormant outer snapshots without depending on a render between mutations");
 }

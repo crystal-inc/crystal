@@ -357,3 +357,32 @@ fn invalid_geometry_appends_status_without_renumbering_existing_errors() {
     assert_eq!(DeltaError::InvalidGeometry.code(), -10);
     assert_eq!(DeltaError::InvalidGeometry.name(), "InvalidGeometry");
 }
+
+#[test]
+fn reparenting_keeps_the_original_chain_when_an_old_ancestor_also_moves() {
+    let mut pool = ShapesPool::new();
+    let mut initial = Vec::new();
+    write_header(&mut initial, 5, true);
+    for (id, parent) in [(10, 0), (11, 10), (12, 11), (20, 0), (30, 0)] {
+        write_upsert(&mut initial, &CoreSpec::new(id, parent, KIND_FRAME), &[]);
+    }
+    apply_delta_v2(&mut pool, &initial).unwrap();
+    let mut edits = Vec::new();
+    write_header(&mut edits, 2, false);
+    write_upsert(&mut edits, &CoreSpec::new(12, 20, KIND_FRAME), &[]);
+    write_upsert(&mut edits, &CoreSpec::new(11, 30, KIND_FRAME), &[]);
+    let applied = apply_delta_v2(&mut pool, &edits).unwrap();
+    assert_eq!(pool.get(12).unwrap().parent, 20);
+    assert_eq!(pool.get(11).unwrap().parent, 30);
+    assert!(
+        applied.previous_ancestors.contains(&10),
+        "the original owner is no longer reachable through either edited node"
+    );
+    assert!(applied.previous_ancestors.contains(&11));
+
+    let no_change = apply_delta_v2(&mut pool, &edits).unwrap();
+    assert!(
+        no_change.previous_ancestors.is_empty(),
+        "replayed unchanged UPSERTs must not create ownership work"
+    );
+}

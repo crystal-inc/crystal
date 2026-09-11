@@ -1,4 +1,4 @@
-use super::delta::invalidate_variants_and_repaint_instances;
+use super::delta::{dependent_variant_roots, invalidate_variants_and_repaint_instances};
 use super::resources::pinned_fonts::{FontKey, FontRegistration};
 use super::tiles::{drop_tile, update_subtree_tiles};
 use super::RenderState;
@@ -27,7 +27,6 @@ fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global
     // Collect world regions of every text node whose doc references this family.
     let mut regions: Vec<Bounds> = Vec::new();
     let mut affected: HashSet<u32> = HashSet::new();
-    let mut dirty_variants: HashSet<u32> = HashSet::new();
     let ids: Vec<u32> = state.pool.ids().collect();
     for id in ids {
         let Some(shape) = state.pool.get(id) else {
@@ -45,7 +44,6 @@ fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global
             continue;
         }
         affected.insert(id);
-        dirty_variants.extend(state.pool.owning_variants_of(id));
         let reach = state.pool.get(id).map(painted_outset).unwrap_or(0.0);
         if let Some(aabb) = state.pool.world_aabb(id, &state.modifiers) {
             let aabb = aabb.outset(reach);
@@ -70,6 +68,14 @@ fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global
         state.retained_text_layout.take(id);
         update_subtree_tiles(state, id);
     }
+    // A temporary detach can leave an outer snapshot cached until the next
+    // render. Follow retained roots too, without evicting structural facts.
+    let dirty_variants = dependent_variant_roots(
+        &state.pool,
+        affected.iter().copied(),
+        std::iter::empty(),
+        |id| state.variant_facts.contains_key(&id),
+    );
     invalidate_variants_and_repaint_instances(state, dirty_variants);
 
     if regions.is_empty() {
@@ -119,7 +125,10 @@ impl RenderState {
         // Replacing an existing global face also affects every paragraph, even
         // when this registration does not repeat its original flags.
         let global_chain = flags & 0b11 != 0
-            || self.fonts.fallback_chain().iter()
+            || self
+                .fonts
+                .fallback_chain()
+                .iter()
                 .any(|alias| alias == registration.alias())
             || self.fonts.emoji_alias() == Some(registration.alias());
         let registered = self.fonts.register(registration);

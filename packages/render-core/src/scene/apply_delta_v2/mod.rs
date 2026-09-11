@@ -64,12 +64,15 @@ pub struct AppliedDelta {
     /// A full-list root REORDER that bumps one node thus re-tiles O(moved), not
     /// O(roots) (9b.2: the bounded-root-reorder fix).
     pub reordered_moved: Vec<u32>,
-    /// Variant roots made stale by a REMOVE in this buffer (#3). A removed subtree's
-    /// parent links vanish with it, so the engine can't walk up to the owning
-    /// variant AFTER the fact — we capture `owning_variants_of(id)` HERE, BEFORE
-    /// `remove(id)`, while the chain is intact. The engine drops these variants'
+    /// Variant roots captured before REMOVE or a reparenting UPSERT changes
+    /// their descendant's old parent chain. Post-apply ancestor walks cannot
+    /// recover those old owners. The engine drops these variants'
     /// snapshots and repaints their instances (the upserted side walks up live).
     pub dirty_variants: Vec<u32>,
+    /// Ancestor identities captured before reparenting UPSERTs. Render-side
+    /// subtree summaries may survive without any current instance referring to
+    /// their root, so the decoder preserves the old chain without filtering it.
+    pub previous_ancestors: Vec<u32>,
 }
 
 /// Validate the header, then apply every record to `pool`. A BULK header
@@ -136,6 +139,26 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
                     return Err(DeltaError::ParentCycle);
                 }
                 if pool.get(shape.id) != Some(&shape) {
+                    if !applied.bulk {
+                        if let Some(old) =
+                            pool.get(shape.id).filter(|old| old.parent != shape.parent)
+                        {
+                            let mut current = old.parent;
+                            for _ in 0..=10_000 {
+                                if current == ROOT_PARENT {
+                                    break;
+                                }
+                                applied.previous_ancestors.push(current);
+                                if pool.is_variant_key(current) {
+                                    applied.dirty_variants.push(current);
+                                }
+                                let Some(ancestor) = pool.get(current) else {
+                                    break;
+                                };
+                                current = ancestor.parent;
+                            }
+                        }
+                    }
                     applied.upserted.push(shape.id);
                     pool.upsert(shape);
                 }
