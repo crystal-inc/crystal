@@ -598,6 +598,10 @@ impl RenderState {
                 // away but the tile wasn't re-baked → a trail).
                 tile_content_versions
                     .insert(tile, tile_content_hash(grid, pool, modifiers, tile, bake_factor));
+                // Execute deferred Skia preparation before run_frame checks its
+                // deadline. Backend flushes may submit internally; final compose
+                // still performs the existing flush-and-submit.
+                let _ = ctx.flush(None);
             });
             // Stamp the tile-paint cost NOW — `run_frame` (the actual tile
             // rasterization) ONLY. The phantom probe below is real main-thread work

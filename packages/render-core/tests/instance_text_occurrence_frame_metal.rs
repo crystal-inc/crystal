@@ -741,3 +741,93 @@ fn font_arrival_and_resize_finish_caption_preparation_after_viewport_reentry() {
     settle_nested(&mut state);
     assert_eq!(state.text_layout_snapshot(2), after_font);
 }
+
+#[test]
+fn live_tile_repaints_preserve_a_recorded_export_on_the_same_context() {
+    use render_core::render::engine::{ExportOutcome, RegionExportRequest};
+    const WIDTH: i32 = 1024;
+    const HEIGHT: i32 = 512;
+    const REQUEST: RegionExportRequest = RegionExportRequest {
+        viewport_x: 0.0, viewport_y: 0.0, scale: 1.0,
+        width: WIDTH as f32, height: HEIGHT as f32, dpr: 1.0,
+        background_rgb: 0x00f6_f7f8,
+    };
+
+    fn export_scene(changed: bool) -> Vec<u8> {
+        let mut bytes = scene();
+        // Reuse the real normalized text/stroke occurrence fixture, extending
+        // its instances across multiple live tiles without another wire encoder.
+        for col in 0..6u32 {
+            push(&mut bytes, &core(40 + col, 0, KIND_INSTANCE,
+                col as f32 * 180.0 + if changed { 13.0 } else { 0.0 }, 250.0, 130.0, 160.0, 0, 10), &[]);
+        }
+        bytes[6..10].copy_from_slice(&10u32.to_le_bytes());
+        bytes
+    }
+    fn finish_live(state: &mut RenderState) {
+        state.set_fast_mode(false);
+        let clock = InstantClock::default();
+        let mut quiet = 0;
+        for _ in 0..100 {
+            let frame = state.render(1000.0, &clock);
+            let metrics = render_core::metrics::frame_metrics();
+            if frame == FrameType::Full && metrics.tiles_pending_remaining == 0
+                && metrics.text_nodes_laid_out == 0 && metrics.blank_visible_tiles == 0 {
+                quiet += 1;
+            } else { quiet = 0; }
+            if quiet == 24 { return; }
+        }
+        panic!("live multi-tile scene did not settle");
+    }
+    fn state(changed: bool) -> RenderState {
+        let (ctx, screen) = render_core::platform::metal::offscreen_pair(WIDTH, HEIGHT)
+            .expect("Metal device required for shared-context export regression");
+        let mut state = RenderState::new(ctx, screen, Viewport {
+            surface_w: WIDTH as f32, surface_h: HEIGHT as f32, ..Viewport::default()
+        });
+        render_core::testing::configure_test_background(&mut state);
+        state.register_font(1, 1, include_bytes!("../src/text/text_fonts/Inter-Regular.ttf"), 400, 0, 0);
+        assert_eq!(state.apply_deltas(&export_scene(changed)), 0);
+        finish_live(&mut state);
+        state
+    }
+    fn finish_export(state: &mut RenderState, id: u32) -> Vec<u8> {
+        assert_eq!(state.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Full);
+        match state.take_export_outcome(id) {
+            Some(ExportOutcome::Completed(bytes)) => bytes,
+            other => panic!("recorded export did not complete: {other:?}"),
+        }
+    }
+
+    let mut whole = state(false);
+    let whole_id = whole.begin_region_export(REQUEST);
+    // The unbounded first step records all painting and yields before encoding.
+    assert_eq!(whole.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Partial);
+    let expected = render_core::testing::decode_png_rgba(&finish_export(&mut whole, whole_id));
+    assert!(expected.2.chunks_exact(4).any(|p| p[0].min(p[1]).min(p[2]) < 160));
+
+    let mut interleaved = state(false);
+    let live_before = interleaved.sample_pixels(0, 0, WIDTH, HEIGHT);
+    let layout_before = interleaved.text_layout_snapshot(SOURCE_TEXT);
+    assert!(!layout_before.is_empty());
+    let id = interleaved.begin_region_export(REQUEST);
+    assert_eq!(interleaved.export_step(f64::INFINITY, &InstantClock::default()), FrameType::Partial);
+    // Move six live instances across multiple tiles while the pinned export's
+    // original scene and pending surface remain alive on this same context.
+    let mut dirty = export_scene(true);
+    dirty[10..12].copy_from_slice(&0u16.to_le_bytes());
+    assert_eq!(interleaved.apply_deltas(&dirty), 0);
+    interleaved.render(1000.0, &InstantClock::default());
+    let painted = render_core::metrics::frame_metrics();
+    assert!(painted.tiles_painted > 1 && painted.paint_walk_nodes > 0,
+        "the interleave must paint real content in multiple live tiles (painted={}, walk={})",
+        painted.tiles_painted, painted.paint_walk_nodes);
+    finish_live(&mut interleaved);
+    let live_after = interleaved.sample_pixels(0, 0, WIDTH, HEIGHT);
+    assert_ne!(live_after, live_before, "instance moves must change actual live pixels");
+    let mut fresh_changed = state(true);
+    assert_eq!(live_after, fresh_changed.sample_pixels(0, 0, WIDTH, HEIGHT));
+    assert_eq!(interleaved.text_layout_snapshot(SOURCE_TEXT), layout_before);
+    let actual = render_core::testing::decode_png_rgba(&finish_export(&mut interleaved, id));
+    assert_eq!(actual, expected, "live context-wide flushes changed the pinned export");
+}
