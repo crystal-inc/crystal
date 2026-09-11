@@ -44,10 +44,18 @@ struct PendingNode {
     slot: usize,
 }
 
+/// Structural text membership derived lazily from one resource plan. Paragraph
+/// validity and payload retention remain with the text prepass.
+pub(super) struct TextCandidates {
+    pub visible: HashSet<u32>,
+    pub ordered: Vec<u32>,
+}
+
 #[derive(Default)]
 pub(super) struct ResourceNeeds {
     key: Option<Key>,
     pub candidates: HashSet<u32>,
+    pub text_candidates: Option<std::sync::Arc<TextCandidates>>,
     roots: Vec<u32>,
     visible_roots: HashSet<u32>,
     walk: Option<EffectiveOccurrenceResourceWalk>,
@@ -108,6 +116,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     };
     let mut needs = std::mem::take(&mut state.resource_needs);
     if needs.key.as_ref() != Some(&key) {
+        needs.text_candidates = None;
         #[cfg(debug_assertions)]
         let _rebuild_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceRebuild);
         if needs.key.as_ref().is_none_or(|old| old.scene != key.scene) {

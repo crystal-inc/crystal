@@ -695,3 +695,49 @@ fn repeated_nested_variants_prepare_every_caption_across_partial_frames() {
         );
     }
 }
+
+#[test]
+fn font_arrival_and_resize_finish_caption_preparation_after_viewport_reentry() {
+    let mut state = nested_state().expect("Metal device required for text preparation lifecycle");
+    let mut records = vec![nested_record(
+        2, 0, KIND_TEXT, 0.0, 0.0, 0, Some("Direct caption with wrapping words"),
+    )];
+    for id in 100..180 {
+        records.push(nested_record(
+            id, 20, KIND_TEXT, 0.0, 0.0, 0, Some(&format!("Caption {id}")),
+        ));
+    }
+    assert_eq!(state.apply_deltas(&delta_records(false, &records)), 0);
+    settle_nested(&mut state);
+    let before_font = state.text_layout_snapshot(2);
+    assert!(!before_font.is_empty());
+
+    // Leave and re-enter the working set with valid paragraphs still retained.
+    state.set_viewport(-20000.0, -20000.0, 1.0, SURFACE_W as f32, SURFACE_H as f32, 1.0);
+    settle_nested(&mut state);
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE_W as f32, SURFACE_H as f32, 1.0);
+    settle_nested(&mut state);
+    assert_eq!(state.text_layout_snapshot(2), before_font);
+
+    // Font registration invalidates payloads without changing source text IDs.
+    // More than one frame's worth of cold captions must finish on later frames.
+    state.register_font(
+        1, 1,
+        include_bytes!("../../../e2e/fixtures/fonts/lobster-latin-400-normal.ttf"),
+        400, 0, 0,
+    );
+    assert_eq!(state.render(1000.0, &InstantClock::default()), FrameType::Partial);
+    assert!((100..180).any(|id| state.text_layout_snapshot(id).is_empty()));
+    settle_nested(&mut state);
+    assert!((100..180).all(|id| !state.text_layout_snapshot(id).is_empty()));
+    let after_font = state.text_layout_snapshot(2);
+    assert_ne!(after_font, before_font);
+
+    // Effective width remains part of paragraph validity after membership reuse.
+    assert!(state.set_modifier_box(2, 0.0, 0.0, 35.0, 80.0, 0.0, 0.0, false));
+    settle_nested(&mut state);
+    assert_ne!(state.text_layout_snapshot(2), after_font);
+    state.clean_modifiers();
+    settle_nested(&mut state);
+    assert_eq!(state.text_layout_snapshot(2), after_font);
+}

@@ -324,16 +324,31 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // set remains pinned so budgeted layout always converges.
     #[cfg(debug_assertions)]
     let traversal_timer = PhaseTimer::start(Phase::Traversal);
-    let mut visible: std::collections::HashSet<u32> = std::collections::HashSet::new();
-    let ids: Vec<u32> = state.resource_needs.candidates.iter().copied().collect();
-    #[cfg(debug_assertions)]
-    diagnostics::record(|d| d.source_nodes_visited = d.source_nodes_visited.saturating_add(ids.len() as u64));
-    for id in &ids {
-        if state.pool.get(*id).is_some_and(|s| s.text.is_some()) {
-            visible.insert(*id);
+    // Derive at the existing preparation boundary, so a plan rebuild does not
+    // move this work ahead of the frame's text budget. Only membership is reused:
+    // retention and the batch still check every paragraph's real inputs below.
+    let membership = if let Some(cached) = &state.resource_needs.text_candidates {
+        std::sync::Arc::clone(cached)
+    } else {
+        let mut visible: std::collections::HashSet<u32> = std::collections::HashSet::new();
+        let ids: Vec<u32> = state.resource_needs.candidates.iter().copied().collect();
+        #[cfg(debug_assertions)]
+        diagnostics::record(|d| d.source_nodes_visited = d.source_nodes_visited.saturating_add(ids.len() as u64));
+        for id in &ids {
+            if state.pool.get(*id).is_some_and(|s| s.text.is_some()) {
+                visible.insert(*id);
+            }
         }
-    }
-    collect_text_in_referenced_variants(state, &ids, &mut visible);
+        collect_text_in_referenced_variants(state, &ids, &mut visible);
+        let ordered = visible.iter().copied().collect();
+        let membership = std::sync::Arc::new(super::resource_needs::TextCandidates {
+            visible,
+            ordered,
+        });
+        state.resource_needs.text_candidates = Some(std::sync::Arc::clone(&membership));
+        membership
+    };
+    let visible = &membership.visible;
 
     // TEXT PRE-PASS INSTRUMENTATION: the scan count (every text node iterated) — the
     // O(N) cost driver, set once here regardless of how many actually re-lay-out.
@@ -351,7 +366,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     let retain_timer = PhaseTimer::start(Phase::Retain);
     #[cfg(debug_assertions)]
     let previous_entries = state.text_layout.len() + state.retained_text_layout.len();
-    for &id in &visible {
+    for &id in visible {
         if let Some(cached) = state.retained_text_layout.take(id) {
             if layout_is_current(&state.pool, &state.modifiers, id, &cached) {
                 state.text_layout.insert(id, cached);
@@ -400,7 +415,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // a second time.
     #[cfg(debug_assertions)]
     let candidate_timer = PhaseTimer::start(Phase::Prepare);
-    let candidates: Vec<u32> = visible.iter().copied().collect();
+    let candidates = &membership.ordered;
     let mut fresh = TextLayoutCache::new();
     #[cfg(debug_assertions)]
     drop(candidate_timer);
@@ -410,7 +425,7 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
         &state.modifiers,
         &state.text_layout,
         TextLayoutBatch {
-            candidates: &candidates,
+            candidates: candidates.as_slice(),
             destination: &mut fresh,
             deadline_ms,
             max_layouts: MAX_TEXT_LAYOUTS_PER_FRAME,
