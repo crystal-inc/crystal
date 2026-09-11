@@ -19,9 +19,8 @@ use super::tiles::drop_tile;
 enum OverTargetAction {
     /// Under target on pinned bytes AND nothing reclaimable over target → no-op.
     Nothing,
-    /// Pinned working set fits, but the TOTAL is over target because Skia is still
-    /// holding purgeable scratch (our own evicted tiles + bake scratch) → reclaim
-    /// it; never touch a cached tile.
+    /// The estimate suggests reclaimable scratch accounts for the excess.
+    /// Attempt reclamation before touching a cached tile or draining the queue.
     PurgeThenNothing,
     /// The PINNED working set itself exceeds the target → reclaim scratch first,
     /// then evict pools against whatever remains resident.
@@ -29,14 +28,13 @@ enum OverTargetAction {
 }
 
 
-/// Decide the over-target action from the budget soft target and Skia's resource
-/// reading. PINNED = `resource_bytes − purgeable`: our CACHED tiles are LOCKED
-/// (the pool holds their `Surface` refs) so they are not purgeable, whereas the
-/// purgeable bytes are overwhelmingly our OWN just-evicted tile textures + bake
-/// scratch Skia hasn't reclaimed. Judging on the inflated TOTAL evicts still-cached
-/// tiles needlessly and the re-raster churn refills the purgeable pile — a
-/// self-sustaining eviction loop (measured: ~53% tile cache hit-rate, thousands of
-/// evictions, VRAM pinned at the cap). Judging on PINNED breaks the loop.
+/// Select a pressure action using Skia's budgeted total and purgeable bytes.
+/// Their difference estimates locked usage: cached surfaces cannot be purged,
+/// while dropped tiles and bake scratch often can. It is not exact pinned VRAM,
+/// because purgeable bytes also include resources outside the budgeted total.
+/// The caller must re-read actual usage after reclamation before skipping the
+/// pressure drain. This avoids evicting useful tiles merely because scratch
+/// inflated the total, without trusting the estimate as a memory limit.
 fn over_target_action(soft_target: usize, resource_bytes: usize, purgeable: usize) -> OverTargetAction {
     let pinned = resource_bytes.saturating_sub(purgeable);
     if pinned > soft_target {
@@ -64,8 +62,24 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     // THE CHEAP COMMON PATH: at or under the soft target on the RAW read → one
     // resource-cache read, no sync, no eviction work. Every steady-state frame
     // takes this exit.
-    if over_target_action(soft_target, resource_bytes, purgeable) == OverTargetAction::Nothing {
+    let action = over_target_action(soft_target, resource_bytes, purgeable);
+    if action == OverTargetAction::Nothing {
         return EvictionReport::default();
+    }
+
+    // Reclaim already-unlocked resources before waiting for work in flight.
+    // The existing estimate selects a cheap attempt, not permission to skip the
+    // pressure drain: Skia's budgeted total and purgeable bytes need not cover
+    // the same resources. Only a fresh TOTAL at/below the target proves that
+    // reclamation sufficed. Otherwise retain the synchronized fallback below.
+    if action == OverTargetAction::PurgeThenNothing {
+        state
+            .ctx
+            .purge_unlocked_resources(gpu::PurgeResourceOptions::AllResources);
+        let (_, resource_bytes, _) = crate::metrics::read_vram(&state.ctx);
+        if resource_bytes <= soft_target {
+            return EvictionReport::default();
+        }
     }
 
     // GPU-QUEUE DRAIN UNDER PRESSURE (the forced-eviction "line held" fix).
@@ -78,7 +92,7 @@ pub(super) fn run_priority_eviction_if_over_target(state: &mut RenderState) -> E
     // breaks in the exact frame it should hold. Draining the queue (flush +
     // submit(SyncCpu)) releases the completed work's refs, so the re-read below is
     // ground truth and the eviction that follows actually frees memory. The sync
-    // is paid ONLY on an over-target frame (never in steady state), and doubling
+    // is paid ONLY if pressure remains (never in steady state), and doubling
     // as BACKPRESSURE there is desirable: under memory pressure a CPU that
     // outruns the GPU is the pathology, not the goal.
     state.ctx.flush_submit_and_sync_cpu();

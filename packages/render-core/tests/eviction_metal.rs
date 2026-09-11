@@ -49,7 +49,7 @@ use render_core::delta::generated_layout_v2::{
     SECTION_BIT_IMAGE, UPSERT_CORE_SIZE,
 };
 use render_core::metrics::frame_metrics;
-use render_core::render::{Clock, RenderState, Viewport};
+use render_core::render::{Clock, FrameType, RenderState, Viewport};
 
 /// Offscreen surface size (device px). A small window so only the top-left few
 /// images are visible — the rest are cold candidates.
@@ -537,6 +537,82 @@ fn plain_rects_scene() -> Vec<u8> {
         buf.extend_from_slice(&fills);
     }
     buf
+}
+
+/// Purgeable scratch may put the context over its soft target even though the
+/// visible working set fits. Reclaiming it must preserve the cached composition.
+/// This is a safety regression; both sync-first and purge-first can satisfy it.
+#[test]
+fn reclaiming_purgeable_scratch_preserves_visible_pixels_and_cached_tiles() {
+    let (mut ctx, screen) = make_metal().expect("this regression requires a Metal device");
+    let budget = VramBudget::with_cap_bytes(64 * 1024 * 1024);
+    let soft_target = budget.soft_target_bytes();
+    let viewport = Viewport {
+        scale: 1.0,
+        dpr: 1.0,
+        surface_w: SURFACE as f32,
+        surface_h: SURFACE as f32,
+        ..Viewport::default()
+    };
+    let mut state = RenderState::with_budget(ctx.clone(), screen, viewport, budget);
+    render_core::testing::configure_test_background(&mut state);
+    assert!(state.apply_deltas(&plain_rects_scene()) >= 0);
+    let mut warm = FrameType::Partial;
+    for _ in 0..16 {
+        warm = state.render(16.0, &InstantClock { start: Instant::now() });
+        if warm == FrameType::Full {
+            break;
+        }
+    }
+    assert_eq!(warm, FrameType::Full, "the small scene must converge before pressure");
+    let before = state.sample_pixels(0, 0, SURFACE, SURFACE);
+    assert_eq!(before.len(), (SURFACE * SURFACE * 4) as usize);
+    assert!(before.chunks_exact(4).any(|pixel| pixel != &before[..4]));
+    let visible_tiles = state.visible_cached_tile_count();
+    assert!(visible_tiles > 0);
+    assert!(state.vram_report().resource_bytes < soft_target);
+
+    // Hold distinct real budgeted surfaces so Skia cannot reuse the same scratch
+    // texture for every allocation. Stay below its unchanged cache backstop.
+    let scratch_target = soft_target + 3 * 1024 * 1024;
+    let info = ImageInfo::new((SURFACE, SURFACE), ColorType::RGBA8888, AlphaType::Premul, None);
+    let mut scratch = Vec::new();
+    for _ in 0..64 {
+        if ctx.resource_cache_usage().resource_bytes >= scratch_target {
+            break;
+        }
+        let mut surface = gpu::surfaces::render_target(
+            &mut ctx, Budgeted::Yes, &info, None, SurfaceOrigin::TopLeft,
+            None, false, None,
+        ).expect("scratch surface");
+        surface.canvas().clear(Color::MAGENTA);
+        scratch.push(surface);
+        // Ganesh allocates these deferred targets when their work is flushed.
+        // Observe resident bytes, rather than counting uninstantiated proxies.
+        ctx.flush_and_submit();
+    }
+    assert!(ctx.resource_cache_usage().resource_bytes >= scratch_target);
+    // Complete setup work before dropping its handles; this makes the scratch
+    // genuinely purgeable, rather than merely submitted and still GPU-pinned.
+    ctx.flush_submit_and_sync_cpu();
+    drop(scratch);
+    let pressure = state.vram_report();
+    assert!(pressure.resource_bytes > soft_target, "must exercise soft-target pressure");
+    assert!(pressure.resource_bytes < budget.skia_cache_limit_bytes());
+    assert!(pressure.purgeable_bytes > 0, "scratch must actually be reclaimable");
+    assert!(pressure.resource_bytes.saturating_sub(pressure.purgeable_bytes) <= soft_target);
+
+    state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
+    assert_eq!(
+        state.render(16.0, &InstantClock { start: Instant::now() }),
+        FrameType::Full,
+        "reclaiming scratch must not create deferred visible work",
+    );
+    // Read actual total usage BEFORE a pixel readback can synchronize the GPU.
+    assert!(state.vram_report().resource_bytes <= soft_target);
+    assert_eq!(state.last_eviction_report().total(), 0);
+    assert_eq!(state.visible_cached_tile_count(), visible_tiles);
+    assert_eq!(state.sample_pixels(0, 0, SURFACE, SURFACE), before);
 }
 
 /// Surface size for the retained-layer tests: 4Ã4 visible tiles at scale 1, so
