@@ -280,7 +280,7 @@ fn collect_text_in_referenced_variants(
 ) {
     #[cfg(debug_assertions)]
     let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::VariantText);
-    let variants: Vec<u32> = visible_ids
+    let mut variants: Vec<u32> = visible_ids
         .iter()
         .filter_map(|id| state.pool.get(*id).and_then(|s| s.instance_variant))
         .collect();
@@ -289,6 +289,10 @@ fn collect_text_in_referenced_variants(
     if variants.is_empty() {
         return;
     }
+    // Base text membership belongs to a variant, regardless of how many
+    // visible instances reference it. Expand each variant only once.
+    variants.sort_unstable();
+    variants.dedup();
     super::snapshot_variants::ensure_variant_facts(state, variants.iter().copied());
     for vid in variants {
         out.extend(super::snapshot_variants::variant_text_ids(state, vid));

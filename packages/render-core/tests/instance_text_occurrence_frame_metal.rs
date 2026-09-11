@@ -614,3 +614,84 @@ fn font_replacement_updates_dormant_snapshots_before_instances_return() {
     );
     assert!(warm == fresh, "font arrival must invalidate dormant outer snapshots without depending on a render between mutations");
 }
+
+#[test]
+fn repeated_nested_variants_prepare_every_caption_across_partial_frames() {
+    let mut state = nested_state().expect("Metal device required for nested preparation regression");
+    let mut records = vec![
+        nested_record(10, 0, KIND_FRAME, 6000.0, 6000.0, 0, None),
+        nested_record(20, 0, KIND_FRAME, 7000.0, 7000.0, 0, None),
+        nested_record(12, 10, KIND_INSTANCE, 0.0, 0.0, 20, None),
+        nested_record(30, 0, KIND_INSTANCE, 10.0, 10.0, 10, None),
+        nested_record(31, 0, KIND_INSTANCE, 150.0, 10.0, 10, None),
+        nested_record(32, 0, KIND_INSTANCE, 10.0, 120.0, 20, None),
+        nested_record(33, 0, KIND_INSTANCE, 150.0, 120.0, 20, None),
+        nested_record(22, 10, KIND_TEXT, 0.0, 35.0, 0, Some("Outer")),
+        nested_record(2, 0, KIND_TEXT, 0.0, 0.0, 0, Some("Direct")),
+        nested_record(90, 0, KIND_FRAME, 8000.0, 8000.0, 0, None),
+        nested_record(91, 90, KIND_TEXT, 0.0, 0.0, 0, Some("Unreferenced")),
+    ];
+    // More captions than one frame can prepare. Both outer references reach
+    // the same nested captions that the two direct inner references also use.
+    for id in 100..180 {
+        records.push(nested_record(
+            id,
+            20,
+            KIND_TEXT,
+            0.0,
+            0.0,
+            0,
+            Some(&format!("Caption {id}")),
+        ));
+    }
+    assert_eq!(state.apply_deltas(&delta_records(true, &records)), 0);
+    assert_eq!(
+        state.render(1000.0, &InstantClock::default()),
+        FrameType::Partial
+    );
+    assert!(
+        (100..180).any(|id| state.text_layout_snapshot(id).is_empty()),
+        "the fixture must leave actual caption work for a later frame"
+    );
+    settle_nested(&mut state);
+    let ids: Vec<_> = [2, 22].into_iter().chain(100..180).collect();
+    let nested: Vec<_> = ids
+        .iter()
+        .map(|&id| state.text_layout_snapshot(id))
+        .collect();
+    assert!(
+        nested.iter().all(|snapshot| !snapshot.is_empty()),
+        "shared and nested references must eventually prepare every required caption"
+    );
+    assert!(
+        state.text_layout_snapshot(91).is_empty(),
+        "an unrelated offscreen definition must not enter the preparation set"
+    );
+
+    // Directly rendered source captions provide a public layout oracle with
+    // neither repeated references nor nested variant expansion involved.
+    let mut direct = vec![
+        nested_record(2, 0, KIND_TEXT, 0.0, 0.0, 0, Some("Direct")),
+        nested_record(22, 0, KIND_TEXT, 0.0, 35.0, 0, Some("Outer")),
+    ];
+    for id in 100..180 {
+        direct.push(nested_record(
+            id,
+            0,
+            KIND_TEXT,
+            0.0,
+            0.0,
+            0,
+            Some(&format!("Caption {id}")),
+        ));
+    }
+    assert_eq!(state.apply_deltas(&delta_records(true, &direct)), 0);
+    settle_nested(&mut state);
+    for (&id, expected) in ids.iter().zip(nested) {
+        assert_eq!(
+            state.text_layout_snapshot(id),
+            expected,
+            "caption {id} must have the same layout through direct and nested references"
+        );
+    }
+}
