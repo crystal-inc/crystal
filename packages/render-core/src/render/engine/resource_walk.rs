@@ -123,6 +123,13 @@ impl EffectiveOccurrenceResourceWalk {
                 let Some(&root) = roots.get(self.next_root) else {
                     return Ok(EffectiveOccurrenceResourceStep::Complete);
                 };
+                if self.indexed_roots && self.next_root > 0 {
+                    // Independent index roots do not share occurrence scopes.
+                    // Release the completed root's metadata and give the next
+                    // root its own limits; export walks retain global quotas.
+                    self.budget = SceneWalkBudget::production();
+                    self.resolver = OccurrenceResolver::new();
+                }
                 self.next_root += 1;
                 let parent = modifiers
                     .and_then(|m| source.parent_world_affine(root, m))
@@ -294,6 +301,10 @@ impl EffectiveOccurrenceResourceWalk {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "resource_walk_tests.rs"]
+mod indexed_lifetime_tests;
 
 #[cfg(test)]
 mod tests {
