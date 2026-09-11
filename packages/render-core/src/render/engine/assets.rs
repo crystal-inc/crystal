@@ -1,4 +1,4 @@
-use super::raster::ensure_asset_uploaded;
+use super::raster::{ensure_asset_uploaded, UploadOutcome};
 use super::resources::pinned_assets::AssetRegistration;
 use super::{RenderState, MAX_IMAGE_UPLOADS_PER_FRAME};
 use crate::render::images::{fit_device_footprint, AssetFootprint};
@@ -254,15 +254,9 @@ pub(super) fn decode_referenced_assets(
     drop(footprint_scope);
     let frame = state.frame_counter;
     let mut deferred: Vec<DeferredDecode> = Vec::new();
-    // Assets that gained a GPU texture THIS pass (a first upload, or a re-upload
-    // after eviction). The off-thread RGBA decode path (`register_asset_rgba`)
-    // seats `cpu_source` and fires a bare `markDirty()` with NO scene delta — so
-    // nothing dirties the referencing image node's tiles, and its cached tile keeps
-    // showing the gray placeholder until an unrelated viewport change happens to
-    // re-raster it. That is the "images only appear after I scroll, all-or-nothing"
-    // bug. We collect those asset ids and dirty their tiles below (BEFORE the
-    // schedule's `take_dirty()` a few lines down in `render`), so they re-bake with
-    // the real pixels THIS same frame instead of waiting for a scroll.
+    // Every actual upload changes the representation sampled by cached users,
+    // including a resident texture replaced at a new size or mip mode. Invalidate
+    // through the shared resource-user owner before this frame takes dirty tiles.
     let mut newly_uploaded: Vec<u32> = Vec::new();
     // LEVER 3 budget: how many (re)uploads this pre-paint pass may still do. The
     // post-paint upgrade shares the SAME frame budget (read live via the metric),
@@ -303,21 +297,17 @@ pub(super) fn decode_referenced_assets(
             // Already-decoded paths (hot or evicted-with-source) → resolve now: the
             // gate decision is known (native size in hand) and any re-upload is cheap.
             if entry.cpu_source.is_some() || entry.gpu_texture.is_some() {
-                let had_texture = entry.gpu_texture.is_some();
                 let remaining = MAX_IMAGE_UPLOADS_PER_FRAME
                     .saturating_sub(crate::metrics::image_uploads_this_frame());
                 // Over budget → leave this asset's texture as-is for this frame (stale
                 // blit or placeholder); it's still referenced next frame, so it retries
                 // then. The timeslice spreads a big batch across frames (no 2.5s freeze).
-                ensure_asset_uploaded(entry, ctx, footprint, remaining);
-                if remaining == 0 && entry.gpu_texture.is_none() {
-                    state.resource_needs.uploads_pending = true;
-                }
-                // The texture just became available (the off-thread RGBA first upload,
-                // or a post-eviction re-upload) → any cached tile of a referencing node
-                // still shows the placeholder, so it must re-raster.
-                if !had_texture && entry.gpu_texture.is_some() {
-                    newly_uploaded.push(asset_id);
+                match ensure_asset_uploaded(entry, ctx, footprint, remaining) {
+                    UploadOutcome::Uploaded => newly_uploaded.push(asset_id),
+                    // A resident old texture supplies coverage, but its required
+                    // replacement must still keep the render loop awake.
+                    UploadOutcome::Deferred => state.resource_needs.uploads_pending = true,
+                    UploadOutcome::Skipped => {}
                 }
                 continue;
             }
@@ -410,16 +400,14 @@ pub(super) fn upgrade_deferred_assets(
         // frame), spreading a big first-paint batch across frames.
         let remaining =
             MAX_IMAGE_UPLOADS_PER_FRAME.saturating_sub(crate::metrics::image_uploads_this_frame());
-        ensure_asset_uploaded(entry, &mut state.ctx, d.footprint, remaining);
-        // Only dirty tiles if the upload actually produced a texture — a malformed
-        // asset OR a budget-deferred upload stays `None` (placeholder persists) and
-        // is retried next frame.
-        if entry.gpu_texture.is_none() {
-            if remaining == 0 { processed_all = false; }
-            continue;
+        match ensure_asset_uploaded(entry, &mut state.ctx, d.footprint, remaining) {
+            UploadOutcome::Uploaded => {
+                super::resource_needs::invalidate_resource_users(state, d.asset_id);
+                upgraded = true;
+            }
+            UploadOutcome::Deferred => processed_all = false,
+            UploadOutcome::Skipped => {}
         }
-        super::resource_needs::invalidate_resource_users(state, d.asset_id);
-        upgraded = true;
     }
     upgraded || !processed_all
 }

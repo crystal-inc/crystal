@@ -58,6 +58,9 @@ pub(super) struct ResourceNeeds {
     /// Last observed dependencies per indexed root, including roots that have
     /// since left the viewport. Their cached tiles/snapshots still need invalidation.
     pub users: HashMap<u32, HashSet<u32>>,
+    /// Exact dependencies being discovered for this plan. Keep old ownership
+    /// until completion: cached users remain consumers while a rebuild yields.
+    building_users: HashMap<u32, HashSet<u32>>,
     pub complete: bool,
     pub failed: bool,
 }
@@ -158,9 +161,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             let _sort_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceSort);
             priority::prioritize_roots(&mut needs.roots, |id| needs.visible_roots.contains(&id));
         }
-        for id in &needs.roots {
-            needs.users.remove(id);
-        }
+        needs.building_users.clear();
         needs.images.clear();
         needs.variants.clear();
         needs.pending = None;
@@ -173,6 +174,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     // even when earlier frame work has consumed the entire deadline.
     #[cfg(debug_assertions)]
     let _walk_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceWalk);
+    let mut newly_observed_roots = HashSet::new();
     for step in 0..8192 {
         if step > 0 && step % 32 == 0 && clock.now_ms() >= deadline {
             break;
@@ -191,11 +193,17 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     height: pending.height,
                     visible: pending.visible,
                 });
-                needs
+                if needs
                     .users
                     .entry(pending.root)
                     .or_default()
-                    .insert(image.asset_id);
+                    .insert(image.asset_id)
+                {
+                    // This root may already have painted before its dependency
+                    // was discovered, including before an earlier upload.
+                    newly_observed_roots.insert(pending.root);
+                }
+                needs.building_users.entry(pending.root).or_default().insert(image.asset_id);
             }
             continue;
         }
@@ -232,6 +240,15 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 });
             }
             Ok(EffectiveOccurrenceResourceStep::Complete) => {
+                // Publish exact ownership only once the complete root set has
+                // been inspected. Interrupted plans retain every observed edge.
+                for root in &needs.roots {
+                    if let Some(assets) = needs.building_users.remove(root) {
+                        needs.users.insert(*root, assets);
+                    } else {
+                        needs.users.remove(root);
+                    }
+                }
                 needs.complete = true;
                 needs.walk = None;
             }
@@ -242,18 +259,28 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         }
     }
     state.resource_needs = needs;
+    if !newly_observed_roots.is_empty() {
+        invalidate_resource_roots(state, newly_observed_roots.into_iter().collect());
+    }
 }
 
 /// Resource readiness/replacement invalidates every previously observed user,
 /// including cached users outside the current region. Existing variant ownership
 /// propagation remains the authority for nested/shared snapshot invalidation.
 pub(super) fn invalidate_resource_users(state: &mut RenderState, asset: u32) {
-    let roots: Vec<u32> = state
+    let roots = state
         .resource_needs
         .users
         .iter()
         .filter_map(|(id, assets)| assets.contains(&asset).then_some(*id))
         .collect();
+    invalidate_resource_roots(state, roots);
+}
+
+/// Both new dependency publication and texture replacement refresh through the
+/// same root/variant ownership path. Batch roots so discovery does not rescan
+/// every asset user once per newly observed edge.
+fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
     let mut variants = HashSet::new();
     for &id in &roots {
         if let Some(variant) = state.pool.get(id).and_then(|s| s.instance_variant) {
