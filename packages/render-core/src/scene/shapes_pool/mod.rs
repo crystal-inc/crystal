@@ -21,7 +21,7 @@ mod walk;
 pub use affine::{local_affine, Aabb, Affine};
 pub use pinned::PinnedShapes;
 pub(crate) use walk::{
-    SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions, SceneWalkState,
+    SceneWalk, SceneWalkBudget, SceneWalkError, SceneWalkEvent, SceneWalkOptions,
     SCENE_WALK_VISIT_LIMIT,
 };
 

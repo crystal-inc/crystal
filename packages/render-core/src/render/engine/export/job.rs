@@ -68,12 +68,8 @@ use super::super::resources::pinned_assets::AssetStore;
 use super::super::resources::pinned_fonts::FontExportSnapshotCursor;
 use super::super::{OverrideTextLayoutCache, TextLayoutCache};
 use crate::render::engine::text_overrides::ExportOverrideTextJob;
-use crate::render::text::{
-    OccurrenceTextSource, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep, TextStroke,
-    TextStrokeSelectionCursor, TextStrokeSelectionStep,
-};
+
 use crate::scene::modifiers::Modifiers;
-use crate::scene::shapes_pool::ShapeSource;
 use crate::scene::versioned::ScenePin;
 use crate::text::fonts::FontStore;
 
@@ -130,129 +126,9 @@ pub(crate) enum ExportJobFailure {
     SceneCycle,
 }
 
-pub(super) enum ResourceOccurrenceStep {
-    InspectedImage(Option<u32>),
-    InspectedStroke,
-    InspectedText(Option<u32>),
-    Complete { working_bytes: Option<usize> },
-    Overflow,
-}
-
-/// Continuation inside one effective occurrence. Only lightweight field
-/// locators are retained; authored payload remains borrowed from the pinned
-/// scene and is scanned incrementally.
-pub(super) struct ResourceOccurrenceCursor {
-    pub source_id: u32,
-    pub text_source: OccurrenceTextSource,
-    component_text_bytes: usize,
-    resources: crate::render::paint::EffectiveOccurrenceResources,
-    image_slot: usize,
-    has_text: bool,
-    text_stroke_selection: TextStrokeSelectionCursor,
-    text_stroke: Option<TextStroke>,
-    text_working: Option<TextLayoutWorkingBytesCursor>,
-}
-
-impl ResourceOccurrenceCursor {
-    pub(super) fn new(
-        source_id: u32,
-        text_source: OccurrenceTextSource,
-        component_text_bytes: usize,
-        resources: crate::render::paint::EffectiveOccurrenceResources,
-        source: &dyn ShapeSource,
-    ) -> Option<Self> {
-        let has_text = resources.text(source).is_some();
-        Some(Self {
-            source_id,
-            text_source,
-            component_text_bytes,
-            resources,
-            image_slot: 0,
-            has_text,
-            text_stroke_selection: TextStrokeSelectionCursor::new(),
-            text_stroke: None,
-            text_working: None,
-        })
-    }
-
-    pub(super) fn text<'a>(
-        &self,
-        source: &'a dyn ShapeSource,
-    ) -> Option<&'a crate::text::doc::TextData> {
-        self.resources.text(source)
-    }
-
-    pub(super) fn text_box(&self, modifiers: &Modifiers) -> (f32, f32) {
-        self.resources.text_box(self.source_id, modifiers)
-    }
-
-    pub(super) fn uses_base_text_layout(
-        &self,
-        source: &dyn ShapeSource,
-        modifiers: &Modifiers,
-    ) -> bool {
-        self.resources
-            .uses_base_text_layout(source, modifiers, self.source_id, self.text_source)
-    }
-
-    pub(super) fn component_text_bytes(&self) -> usize {
-        self.component_text_bytes
-    }
-
-    pub(super) fn text_stroke(&self) -> Option<TextStroke> {
-        self.text_stroke
-    }
-
-    pub(super) fn advance(&mut self, source: &dyn ShapeSource) -> ResourceOccurrenceStep {
-        if let Some(image) = self.resources.image_slot(source, self.image_slot) {
-            self.image_slot += 1;
-            return ResourceOccurrenceStep::InspectedImage(image.map(|image| image.asset_id));
-        }
-        if !self.has_text {
-            return ResourceOccurrenceStep::Complete {
-                working_bytes: None,
-            };
-        }
-        if self.text_working.is_none() {
-            let strokes = self.resources.strokes(source);
-            let step = strokes.map(|strokes| self.text_stroke_selection.advance(strokes));
-            match step {
-                Some(TextStrokeSelectionStep::Inspected) => {
-                    return ResourceOccurrenceStep::InspectedStroke;
-                }
-                Some(TextStrokeSelectionStep::Complete(stroke)) => {
-                    self.text_stroke = stroke;
-                    let Some(text) = self.resources.text(source) else {
-                        return ResourceOccurrenceStep::Overflow;
-                    };
-                    let Some(cursor) = TextLayoutWorkingBytesCursor::new(text, stroke.is_some())
-                    else {
-                        return ResourceOccurrenceStep::Overflow;
-                    };
-                    self.text_working = Some(cursor);
-                }
-                None => return ResourceOccurrenceStep::Overflow,
-            }
-        }
-        let Some(mut cursor) = self.text_working.take() else {
-            return ResourceOccurrenceStep::Overflow;
-        };
-        let step = self
-            .resources
-            .text(source)
-            .and_then(|text| cursor.advance(text));
-        self.text_working = Some(cursor);
-        match step {
-            Some(TextLayoutWorkingBytesStep::Inspected { font_id }) => {
-                ResourceOccurrenceStep::InspectedText(font_id)
-            }
-            Some(TextLayoutWorkingBytesStep::Complete(bytes)) => ResourceOccurrenceStep::Complete {
-                working_bytes: Some(bytes),
-            },
-            None => ResourceOccurrenceStep::Overflow,
-        }
-    }
-}
+pub(in crate::render::engine) use super::super::resource_occurrence::{
+    ResourceOccurrenceCursor, ResourceOccurrenceStep,
+};
 
 /// One in-flight offscreen export. The top block is captured at start and never
 /// changes for the job's life; the rest is the continuation.

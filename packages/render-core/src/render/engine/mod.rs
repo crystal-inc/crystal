@@ -59,17 +59,19 @@ use skia_safe::{
 use tile_space::zoom_step;
 
 mod assets;
-mod resource_walk;
-mod resource_needs;
 mod compose;
 mod delta;
 mod fonts;
 mod input;
 mod providers;
 mod raster;
+mod resource_needs;
+mod resource_occurrence;
+mod resource_text;
+mod resource_walk;
+mod retained_text;
 mod snapshot_variants;
 mod text_nodes;
-mod retained_text;
 mod text_overrides;
 mod tile_space;
 mod tiles;
@@ -316,16 +318,10 @@ pub struct RenderState {
     text_layout: TextLayoutCache,
     /// Bounded reuse outside the active paint working set; see retained_text.
     retained_text_layout: retained_text::RetainedTextLayouts,
-    /// CP-D — PER-(NODE, OVERRIDE-STRING) TEXT-OVERRIDE LAYOUT CACHE. The `render()`
-    /// pre-pass `layout_override_text_nodes` walks each instance's variant subtree for
-    /// text nodes bound to a `characters` def and lays out the instance's override
-    /// string ONCE (in the node's base style), keyed `(node_id, override_text_hash)`;
-    /// the per-tile paint walk blits it (inside the instance's override lens) instead
-    /// of the node's own base text. Empty for docs with no characters overrides.
+    /// Effective occurrence paragraphs prepared by the current ResourceNeeds
+    /// generation. Exact source/revision/geometry/stroke keys are shared with
+    /// paint and pinned export; live ownership and readiness stay in the plan.
     text_override_layout: OverrideTextLayoutCache,
-    /// Completed live override preparation on the shared scene/resource clock.
-    /// Includes empty results; viewport/tile progress does not change its inputs.
-    override_text_prepared_revision: Option<u64>,
     /// PRODUCTION phase-7 chrome mirror (7a.2): the decoded editor chrome
     /// (selection + handles, snap guides, marquee, hover, container labels,
     /// remote cursors), pushed each frame via `set_chrome`. Skia-free — the 7a.3
@@ -572,7 +568,6 @@ impl RenderState {
             text_layout: TextLayoutCache::new(),
             retained_text_layout: Default::default(),
             text_override_layout: OverrideTextLayoutCache::new(),
-            override_text_prepared_revision: None,
             chrome: ChromeState::default(),
             background: BackgroundSlot::default(),
             budget,
@@ -667,3 +662,7 @@ mod modifier_invalidation_tests;
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 #[path = "image_needs_metal.rs"]
 mod image_needs_metal;
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+#[path = "resource_text_tests/mod.rs"]
+mod resource_text_tests;

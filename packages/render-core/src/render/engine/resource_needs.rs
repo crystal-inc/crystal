@@ -3,16 +3,18 @@
 //! geometry and resource identities and is rebuilt on scene/overlay/range changes.
 use std::collections::{HashMap, HashSet};
 
-use super::RenderState;
+use super::resource_occurrence::{ResourceOccurrenceCursor, ResourceOccurrenceStep};
+use super::resource_text::{EffectiveTextNeeds, TextFailure};
 use super::resource_walk::{EffectiveOccurrenceResourceStep, EffectiveOccurrenceResourceWalk};
 use super::snapshot_variants::node_overlaps_range;
 use super::tile_space::visible_interest_rects;
-use crate::render::Clock;
+use super::RenderState;
 use crate::render::paint::EffectiveOccurrenceResources;
+use crate::render::Clock;
 use crate::scene::paint_data::ImageFit;
 use crate::scene::shape::Kind;
-use crate::scene::shapes_pool::{ROOT_PARENT, ShapeSource};
-use crate::tiles::grid::{Bounds, TileRange, tile_baked_world_rect};
+use crate::scene::shapes_pool::{ShapeSource, ROOT_PARENT};
+use crate::tiles::grid::{tile_baked_world_rect, Bounds, TileRange};
 
 #[path = "resource_priority.rs"]
 mod priority;
@@ -42,6 +44,9 @@ struct PendingNode {
     height: f32,
     visible: bool,
     slot: usize,
+    images_complete: bool,
+    text: Option<ResourceOccurrenceCursor>,
+    text_identity_checked: bool,
 }
 
 /// Structural text membership derived lazily from one resource plan. Paragraph
@@ -55,6 +60,7 @@ pub(super) struct TextCandidates {
 pub(super) struct ResourceNeeds {
     key: Option<Key>,
     pub candidates: HashSet<u32>,
+    pub(super) text: EffectiveTextNeeds,
     pub text_candidates: Option<std::sync::Arc<TextCandidates>>,
     roots: Vec<u32>,
     visible_roots: HashSet<u32>,
@@ -115,7 +121,9 @@ fn ancestors_visible(pool: &impl ShapeSource, id: u32) -> bool {
 
 pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock, deadline: f64) {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourcePrepare);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::ResourcePrepare,
+    );
     let vp = state.bake_viewport();
     let (visible, interest) = visible_interest_rects(&vp);
     let key = Key {
@@ -129,8 +137,19 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     let mut needs = std::mem::take(&mut state.resource_needs);
     if needs.key.as_ref() != Some(&key) {
         needs.text_candidates = None;
+        needs.text.restart(
+            &state.pool,
+            &state.modifiers,
+            &mut state.text_override_layout,
+            needs
+                .key
+                .as_ref()
+                .is_none_or(|old| old.scene != key.scene || old.modifiers != key.modifiers),
+        );
         #[cfg(debug_assertions)]
-        let _rebuild_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceRebuild);
+        let _rebuild_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::ResourceRebuild,
+        );
         if needs.key.as_ref().is_none_or(|old| old.scene != key.scene) {
             needs.users.retain(|id, _| state.pool.get(*id).is_some());
             needs.observed_images.clear();
@@ -147,7 +166,9 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             .0
         };
         #[cfg(debug_assertions)]
-        let visibility_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceVisibility);
+        let visibility_scope = crate::diagnostics::functions::Scope::enter(
+            crate::diagnostics::functions::Function::ResourceVisibility,
+        );
         needs
             .candidates
             .retain(|id| ancestors_visible(&state.pool, *id));
@@ -161,6 +182,17 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 })
             })
             .collect();
+        {
+            let representatives = super::snapshot_variants::selected_resource_representatives(
+                state,
+                &needs.candidates,
+            );
+            for representative in representatives {
+                if !needs.candidates.contains(&representative) {
+                    needs.roots.push(representative);
+                }
+            }
+        }
         needs.visible_roots = needs
             .roots
             .iter()
@@ -180,7 +212,9 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         drop(visibility_scope);
         {
             #[cfg(debug_assertions)]
-            let _sort_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceSort);
+            let _sort_scope = crate::diagnostics::functions::Scope::enter(
+                crate::diagnostics::functions::Function::ResourceSort,
+            );
             priority::prioritize_roots(&mut needs.roots, |id| needs.visible_roots.contains(&id));
         }
         needs.images.clear();
@@ -194,37 +228,87 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
     // Both override resolution and fill inspection yield. Make bounded progress
     // even when earlier frame work has consumed the entire deadline.
     #[cfg(debug_assertions)]
-    let _walk_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceWalk);
+    let _walk_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::ResourceWalk,
+    );
     let mut newly_observed_roots = HashSet::new();
-    for step in 0..8192 {
+    for step in 0..super::resource_text::discovery_limit() {
         if step > 0 && step % 32 == 0 && clock.now_ms() >= deadline {
             break;
         }
-        if let Some(pending) = needs.pending.as_mut() {
-            let Some(image) = pending.resources.image_slot(&state.pool, pending.slot) else {
-                needs.pending = None;
-                continue;
-            };
-            pending.slot += 1;
-            if let Some(image) = image {
-                needs.images.push(ImageNeed {
-                    asset: image.asset_id,
-                    fit: image.fit,
-                    width: pending.width,
-                    height: pending.height,
-                    visible: pending.visible,
-                });
-                if needs
-                    .users
-                    .entry(pending.root)
-                    .or_default()
-                    .insert(image.asset_id)
-                {
-                    // This root may already have painted before its dependency
-                    // was discovered, including before an earlier upload.
-                    newly_observed_roots.insert(pending.root);
+        if let Some(mut pending) = needs.pending.take() {
+            if !pending.images_complete {
+                match pending.resources.image_slot(&state.pool, pending.slot) {
+                    Some(image) => {
+                        pending.slot += 1;
+                        if let Some(image) = image {
+                            needs.images.push(ImageNeed {
+                                asset: image.asset_id,
+                                fit: image.fit,
+                                width: pending.width,
+                                height: pending.height,
+                                visible: pending.visible,
+                            });
+                            if needs
+                                .users
+                                .entry(pending.root)
+                                .or_default()
+                                .insert(image.asset_id)
+                            {
+                                newly_observed_roots.insert(pending.root);
+                            }
+                            needs
+                                .observed_images
+                                .entry(pending.root)
+                                .or_default()
+                                .insert(image.asset_id);
+                        }
+                    }
+                    None => pending.images_complete = true,
                 }
-                needs.observed_images.entry(pending.root).or_default().insert(image.asset_id);
+                needs.pending = Some(pending);
+                continue;
+            }
+            if let Some(mut cursor) = pending.text.take() {
+                let step = cursor.advance(&state.pool);
+                if !pending.text_identity_checked && cursor.text_identity_ready() {
+                    pending.text_identity_checked = true;
+                    if needs.text.reuse_identity(
+                        pending.root,
+                        &cursor,
+                        &state.pool,
+                        &state.modifiers,
+                        &state.text_override_layout,
+                    ) {
+                        continue;
+                    }
+                }
+                match step {
+                    ResourceOccurrenceStep::Complete {
+                        working_bytes: Some(bytes),
+                    } => {
+                        needs.text.admit(
+                            pending.root,
+                            &cursor,
+                            bytes,
+                            &state.pool,
+                            &state.modifiers,
+                            &state.text_override_layout,
+                        );
+                    }
+                    ResourceOccurrenceStep::Complete {
+                        working_bytes: None,
+                    } => {
+                        needs.text.fail(pending.root, TextFailure::MissingInput);
+                    }
+                    ResourceOccurrenceStep::Overflow => {
+                        needs.text.fail(pending.root, TextFailure::PayloadOverflow);
+                    }
+                    _ => {
+                        pending.text = Some(cursor);
+                        needs.pending = Some(pending);
+                    }
+                }
             }
             continue;
         }
@@ -251,6 +335,31 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 // avoiding rotation-dependent texture size changes.
                 let x = node.world.map_vector(node.local.w, 0.0);
                 let y = node.world.map_vector(0.0, node.local.h);
+                let text = if state
+                    .pool
+                    .get(node.source_id)
+                    .is_some_and(|s| matches!(s.kind, Kind::Text))
+                    && node.occurrence.resources.text(&state.pool).is_some()
+                {
+                    if node.occurrence.resources.uses_base_text_layout(
+                        &state.pool,
+                        &state.modifiers,
+                        node.source_id,
+                        node.occurrence.text_source,
+                    ) {
+                        None
+                    } else {
+                        ResourceOccurrenceCursor::for_text(
+                            node.source_id,
+                            node.occurrence.text_source,
+                            node.occurrence.component_text.map(str::len).unwrap_or(0),
+                            node.occurrence.resources.clone(),
+                            &state.pool,
+                        )
+                    }
+                } else {
+                    None
+                };
                 needs.pending = Some(PendingNode {
                     root: node.root_id,
                     resources: node.occurrence.resources,
@@ -258,6 +367,9 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     height: y.0.hypot(y.1),
                     visible: needs.visible_roots.contains(&node.root_id),
                     slot: 0,
+                    images_complete: false,
+                    text,
+                    text_identity_checked: false,
                 });
             }
             Ok(EffectiveOccurrenceResourceStep::Complete) => {
@@ -407,5 +519,55 @@ mod tests {
             std::sync::Arc::ptr_eq(&groups, state.instance_groups.as_ref().unwrap()),
             "camera changes must not rebuild structural groups"
         );
+    }
+}
+
+/// Drain only the current plan's effective text. A single paragraph layout is
+/// atomic; check the shared frame deadline after each job, with one progress
+/// unit guaranteed like the existing base layout batch.
+pub(super) fn layout_resource_text(state: &mut RenderState, clock: &impl Clock, deadline: f64) {
+    #[cfg(debug_assertions)]
+    let _pass = crate::diagnostics::PassGuard::begin(crate::diagnostics::Pass::Overrides);
+    let mut needs = std::mem::take(&mut state.resource_needs);
+    let mut arrived = HashSet::new();
+    let limit = super::resource_text::layout_limit();
+    for index in 0..limit {
+        if index > 0 && clock.now_ms() >= deadline {
+            break;
+        }
+        let Some(job) = needs.text.jobs.pop_front() else {
+            break;
+        };
+        let key = (job.node, job.key);
+        // Rebuild is performed before this call at the existing resource stage;
+        // no queued locator may be interpreted against a different revision.
+        debug_assert_eq!(job.key.revision, state.pool.scene_revision());
+        if state.text_override_layout.contains_key(&key) {
+            continue;
+        }
+        if super::text_overrides::layout_effective_override_text_job(
+            &state.pool,
+            &state.fonts,
+            &job,
+            &mut state.text_override_layout,
+        ) {
+            arrived.insert(key);
+        } else {
+            needs.text.failed_keys.insert(key);
+        }
+    }
+    // One ownership scan per batch, not one full scan per arriving paragraph.
+    let mut dirty_roots = std::mem::take(&mut needs.text.newly_observed_roots);
+    if !arrived.is_empty() {
+        needs.text.add_arrival_roots(&arrived, &mut dirty_roots);
+    }
+    if needs.complete {
+        needs
+            .text
+            .publish(&needs.roots, &state.pool, &mut state.text_override_layout);
+    }
+    state.resource_needs = needs;
+    if !dirty_roots.is_empty() {
+        invalidate_resource_roots(state, dirty_roots.into_iter().collect());
     }
 }

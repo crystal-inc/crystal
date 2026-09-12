@@ -10,7 +10,7 @@ use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::snapshot_referenced_variants;
 use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
-use super::text_overrides::layout_override_text_nodes;
+use super::resource_needs::layout_resource_text;
 use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
 use super::tiles::{drop_tile, start_settle_retile};
 
@@ -338,17 +338,10 @@ impl RenderState {
         crate::metrics::with_metrics(|m| {
             m.text_layout_us = crate::metrics::elapsed_us(text_layout_start)
         });
-        // CP-D — lay out any characters OVERRIDE string (in the node's base style)
-        // referenced by an instance, keyed `(node, override_text_hash)`. Cheap in the
-        // common no-override doc (O(1) instance/text short-circuit); the paint walk
-        // then blits it inside the instance's override lens instead of the base text.
-        //
-        // TIMED SEPARATELY from `layout_text_nodes` above: this pass walks each
-        // instance's variant subtree with no viewport cull and no budget, so its cost
-        // scales with the instance count rather than with layout work actually done.
-        // Folded into `text_layout_us` that was indistinguishable from real layout.
+        // The current ResourceNeeds generation supplies exact effective jobs;
+        // layout drains under the shared frame deadline and invalidates users.
         let override_text_start = crate::metrics::now();
-        layout_override_text_nodes(state);
+        layout_resource_text(state, clock, layout_deadline_ms);
         crate::metrics::with_metrics(|m| {
             m.override_text_us = crate::metrics::elapsed_us(override_text_start)
         });
@@ -834,7 +827,7 @@ impl RenderState {
         // `retile_needed` false → sleep.
         let retile_owed =
             retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
-        let effective_type = if deferred_bakes || upgraded_assets || retile_owed || state.resource_needs.uploads_pending || (!state.resource_needs.complete && !state.resource_needs.failed) {
+        let effective_type = if deferred_bakes || upgraded_assets || retile_owed || state.resource_needs.uploads_pending || state.resource_needs.text.pending() || (!state.resource_needs.complete && !state.resource_needs.failed) {
             FrameType::Partial
         } else {
             frame_type

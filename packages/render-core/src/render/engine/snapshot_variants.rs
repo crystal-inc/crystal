@@ -379,7 +379,9 @@ pub(super) struct InstanceGroups {
 
 fn prepare_instance_groups(state: &mut RenderState) -> std::sync::Arc<InstanceGroups> {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::InstanceGroups);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::InstanceGroups,
+    );
     use crate::scene::shapes_pool::ShapeSource;
     let revision = state.pool.scene_revision();
     if let Some(groups) = &state.instance_groups {
@@ -507,7 +509,9 @@ pub(super) fn snapshot_referenced_variants(
     state: &mut RenderState,
 ) -> (ResolvedSnapshots, InstancePropsHashes) {
     #[cfg(debug_assertions)]
-    let _function_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::InstancePrepare);
+    let _function_scope = crate::diagnostics::functions::Scope::enter(
+        crate::diagnostics::functions::Function::InstancePrepare,
+    );
     let mut out: ResolvedSnapshots = HashMap::new();
 
     // O(1) SHORT-CIRCUIT: no instance nodes → no variant is referenced. The pool
@@ -518,9 +522,7 @@ pub(super) fn snapshot_referenced_variants(
     }
 
     let groups = prepare_instance_groups(state);
-    let group_counts = &groups.counts;
     let group_instances = &groups.members;
-    let inline_only_groups = &groups.inline_only;
     let instance_hashes = groups.hashes.clone();
     let variant_facts = &state.variant_facts;
 
@@ -529,27 +531,12 @@ pub(super) fn snapshot_referenced_variants(
     // snapshot at its current step and the blit stretches it; a mass re-bake fires
     // on settle, landing the snapshot exactly as sharp as the surrounding tiles.
     let step = band_snapshot_step(state);
-    let cap_bytes = state.budget.cap_bytes();
     let frame = state.frame_counter;
 
     // PROMOTED groups: total instance count ≥ the P7 threshold. Below it a group's
     // instances paint the variant subtree INLINE (through their own override lens),
     // sharper at zoom and cheaper in VRAM for the common used-once-or-twice case.
-    let promoted: HashSet<(u32, u64)> = group_counts
-        .iter()
-        .filter(|(&(vid, h), &c)| {
-            let facts = variant_facts.get(&vid);
-            group_is_promotable(
-                c,
-                inline_only_groups.contains(&(vid, h)),
-                // A variant with no cached facts has not been scanned, so nothing
-                // has cleared it for isolation.
-                facts.is_none_or(|f| f.needs_live_backdrop),
-                snapshot_fits_budget(&state.pool, vid, step, cap_bytes),
-            )
-        })
-        .map(|(&g, _)| g)
-        .collect();
+    let promoted = selected_promoted_groups(state, &groups, step);
 
     // MID-ZOOM-SWEEP SKIP (mirrors the C.7 path): never bake mid-sweep — a fast
     // zoom bringing many instances on-screen would be a bake storm. Blit whatever
@@ -576,18 +563,8 @@ pub(super) fn snapshot_referenced_variants(
     // instance this frame — an off-screen group's snapshot isn't sampled, so baking
     // it would just be re-evicted. (Promotion above is camera-INDEPENDENT; this only
     // decides WHICH promoted groups bake this frame.)
-    let mut visible_groups: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
-    for &id in &state.resource_needs.candidates {
-        let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
-            continue;
-        };
-        let Some(&hash) = instance_hashes.get(&id) else {
-            continue;
-        };
-        if promoted.contains(&(vid, hash)) {
-            visible_groups.entry((vid, hash)).or_default().push(id);
-        }
-    }
+    let visible_groups =
+        selected_visible_groups(state, &groups, &promoted, &state.resource_needs.candidates);
 
     // Groups whose snapshot ACTUALLY (re)baked this frame — their instances repaint.
     let mut baked_now: Vec<(u32, u64)> = Vec::new();
@@ -613,7 +590,20 @@ pub(super) fn snapshot_referenced_variants(
         // Never retain a placeholder in a reusable snapshot. The same resolved
         // dependencies that drive uploads decide readiness, including overrides.
         let was_valid = state.snapshot_pool.is_valid(key, step, 0);
-        let resources_ready = state.resource_needs.complete
+        let representative = selected_group_representative(group_instances, vid, h);
+        let text_ready = state.resource_needs.complete
+            && !state.resource_needs.failed
+            && visible_instances
+                .iter()
+                .copied()
+                .chain(representative)
+                .all(|id| {
+                    state
+                        .resource_needs
+                        .text
+                        .root_ready(id, &state.text_override_layout)
+                });
+        let resources_ready = text_ready
             && visible_instances.iter().all(|id| {
                 state.resource_needs.users.get(id).is_none_or(|assets| {
                     assets.iter().all(|asset| {
@@ -673,14 +663,7 @@ pub(super) fn snapshot_referenced_variants(
         };
         // Borrow the representative only inside the cache's bake closure. A
         // cache hit must not clone component values or normalized paint payloads.
-        let representative = (h != 0)
-            .then(|| {
-                group_instances
-                    .get(&(vid, h))
-                    .and_then(|ids| ids.first())
-                    .copied()
-            })
-            .flatten();
+        let representative = selected_group_representative(group_instances, vid, h);
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
         // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`/`&fonts`.
@@ -1128,4 +1111,79 @@ mod tests {
             .referenced_defids
             .is_empty());
     }
+}
+
+// Shared snapshot selection used by both baking and resource-plan preparation.
+fn selected_promoted_groups(
+    state: &RenderState,
+    groups: &InstanceGroups,
+    step: f32,
+) -> HashSet<(u32, u64)> {
+    let group_counts = &groups.counts;
+    let inline_only_groups = &groups.inline_only;
+    let variant_facts = &state.variant_facts;
+    let cap_bytes = state.budget.cap_bytes();
+    let promoted: HashSet<(u32, u64)> = group_counts
+        .iter()
+        .filter(|(&(vid, h), &c)| {
+            let facts = variant_facts.get(&vid);
+            group_is_promotable(
+                c,
+                inline_only_groups.contains(&(vid, h)),
+                // A variant with no cached facts has not been scanned, so nothing
+                // has cleared it for isolation.
+                facts.is_none_or(|f| f.needs_live_backdrop),
+                snapshot_fits_budget(&state.pool, vid, step, cap_bytes),
+            )
+        })
+        .map(|(&g, _)| g)
+        .collect();
+    promoted
+}
+fn selected_visible_groups(
+    state: &RenderState,
+    groups: &InstanceGroups,
+    promoted: &HashSet<(u32, u64)>,
+    candidates: &HashSet<u32>,
+) -> HashMap<(u32, u64), Vec<u32>> {
+    let instance_hashes = &groups.hashes;
+    let mut visible_groups: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
+    for &id in candidates {
+        let Some(vid) = state.pool.get(id).and_then(|shape| shape.instance_variant) else {
+            continue;
+        };
+        let Some(&hash) = instance_hashes.get(&id) else {
+            continue;
+        };
+        if promoted.contains(&(vid, hash)) {
+            visible_groups.entry((vid, hash)).or_default().push(id);
+        }
+    }
+    visible_groups
+}
+fn selected_group_representative(
+    group_instances: &HashMap<(u32, u64), Vec<u32>>,
+    vid: u32,
+    h: u64,
+) -> Option<u32> {
+    let representative = (h != 0)
+        .then(|| {
+            group_instances
+                .get(&(vid, h))
+                .and_then(|ids| ids.first())
+                .copied()
+        })
+        .flatten();
+    representative
+}
+pub(super) fn selected_resource_representatives(
+    state: &mut RenderState,
+    candidates: &HashSet<u32>,
+) -> Vec<u32> {
+    let groups = prepare_instance_groups(state);
+    let promoted = selected_promoted_groups(state, &groups, band_snapshot_step(state));
+    selected_visible_groups(state, &groups, &promoted, candidates)
+        .keys()
+        .filter_map(|&(vid, h)| selected_group_representative(&groups.members, vid, h))
+        .collect()
 }

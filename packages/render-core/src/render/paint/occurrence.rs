@@ -40,6 +40,7 @@ enum ResourceFieldLocator {
     Record { owner: u32, index: usize },
 }
 
+#[derive(Clone)]
 pub(crate) struct EffectiveOccurrenceResources {
     image: ResourceFieldLocator,
     fills: ResourceFieldLocator,
