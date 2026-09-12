@@ -8,9 +8,9 @@ use crate::delta::generated_layout_v2::{
 };
 use crate::scene::resource_accounting::{PayloadMeasureCursor, PayloadMeasureStep};
 use crate::scene::shape::{Kind, Shape};
-use crate::scene::shapes_pool::{SCENE_WALK_VISIT_LIMIT, SceneWalkError, ShapeSource};
+use crate::scene::shapes_pool::{SceneWalkError, ShapeSource, SCENE_WALK_VISIT_LIMIT};
 
-use super::{ComponentValuesSource, OrderedOverridePhase, occurrence_text_source};
+use super::{occurrence_text_source, ComponentValuesSource, OrderedOverridePhase};
 
 type ScopeId = u32;
 const ROOT_SCOPE: ScopeId = 0;
@@ -140,8 +140,52 @@ impl EffectiveOccurrenceResources {
         modifiers.apply_local(id, self.local)
     }
 
-    pub(crate) fn text_box(&self) -> (f32, f32) {
-        (self.local.w, self.local.h)
+    pub(crate) fn text_box(
+        &self,
+        id: u32,
+        modifiers: &crate::scene::modifiers::Modifiers,
+    ) -> (f32, f32) {
+        let local = self.local(id, modifiers);
+        (local.w, local.h)
+    }
+    /// Prove equivalence to this source's base paragraph without inspecting any
+    /// stroke or text payload. A different locator is conservatively distinct.
+    /// This only selects the paragraph owner; base readiness/font validation
+    /// remains with the existing base layout batch.
+    pub(crate) fn uses_base_text_layout(
+        &self,
+        pool: &dyn ShapeSource,
+        modifiers: &crate::scene::modifiers::Modifiers,
+        node: u32,
+        source: crate::render::text::OccurrenceTextSource,
+    ) -> bool {
+        if !matches!(source, crate::render::text::OccurrenceTextSource::Base { node: id } if id == node)
+            || !matches!(self.text, ResourceFieldLocator::Shape(id) if id == node)
+            || !matches!(self.strokes, ResourceFieldLocator::Shape(id) if id == node)
+        {
+            return false;
+        }
+        let Some(base) = pool.get(node) else {
+            return false;
+        };
+        let Some(text) = base.text.as_ref() else {
+            return false;
+        };
+        let effective = self.local(node, modifiers);
+        let effective_box = crate::render::text::effective_layout_box(
+            text.auto_resize,
+            (effective.w, effective.h),
+            None,
+        );
+        let base_box = crate::render::text::effective_layout_box(
+            text.auto_resize,
+            (base.w, base.h),
+            modifiers.box_dims(node),
+        );
+        // Identical text/stroke locators prove the already-selected effective
+        // stroke and base stroke are identical, including first-non-solid rules.
+        effective_box.0.to_bits() == base_box.0.to_bits()
+            && effective_box.1.to_bits() == base_box.1.to_bits()
     }
 }
 
@@ -839,4 +883,188 @@ fn indexed_record<'a>(
         .and_then(|owner| owner.instance_overrides.as_ref())
         .and_then(|overrides| overrides.records.get(binding.index))
         .ok_or(SceneWalkError::Limit)
+}
+
+#[cfg(test)]
+mod bounded_base_equivalence_tests {
+    use super::*;
+    use crate::render::text::{OccurrenceComponentValuesSource, OccurrenceTextSource};
+    use crate::scene::modifiers::Modifiers;
+    use crate::scene::paint_data::AutoResize;
+    use crate::scene::shapes_pool::ShapesPool;
+    fn fixture(mode: AutoResize) -> (ShapesPool, EffectiveOccurrenceResources) {
+        let shape = Shape {
+            id: 1,
+            kind: Kind::Text,
+            w: 120.,
+            h: 30.,
+            text: Some(crate::text::doc::TextData {
+                auto_resize: mode,
+                ..Default::default()
+            }),
+            ..Shape::default()
+        };
+        let resources = EffectiveOccurrenceResources::source(1, &shape);
+        let mut pool = ShapesPool::new();
+        pool.upsert(shape);
+        (pool, resources)
+    }
+    fn base() -> OccurrenceTextSource {
+        OccurrenceTextSource::Base { node: 1 }
+    }
+    #[test]
+    fn same_source_reuses_base_but_distinct_geometry_does_not() {
+        let (pool, mut resources) = fixture(AutoResize::Fixed);
+        let modifiers = Modifiers::new();
+        assert!(resources.uses_base_text_layout(&pool, &modifiers, 1, base()));
+        resources.local.w = 40.;
+        assert!(!resources.uses_base_text_layout(&pool, &modifiers, 1, base()));
+        resources.local.w = 120.;
+        resources.local.h = 40.;
+        assert!(!resources.uses_base_text_layout(&pool, &modifiers, 1, base()));
+    }
+    #[test]
+    fn modifier_and_auto_width_normalize_through_shared_layout_box() {
+        let (pool, mut resources) = fixture(AutoResize::Fixed);
+        resources.local.w = 40.;
+        let mut modifiers = Modifiers::new();
+        modifiers.set_box(1, 0., 0., 80., 50., 0., 0., false);
+        assert!(
+            resources.uses_base_text_layout(&pool, &modifiers, 1, base()),
+            "modifier wins both boxes"
+        );
+        let (pool, mut resources) = fixture(AutoResize::AutoWidth);
+        resources.local.w = 40.;
+        assert!(resources.uses_base_text_layout(&pool, &Modifiers::new(), 1, base()));
+        resources.local.h = 50.;
+        assert!(!resources.uses_base_text_layout(&pool, &Modifiers::new(), 1, base()));
+    }
+    #[test]
+    fn different_stroke_or_text_locator_is_conservatively_distinct() {
+        let (pool, mut resources) = fixture(AutoResize::Fixed);
+        let modifiers = Modifiers::new();
+        resources.strokes = ResourceFieldLocator::Record { owner: 2, index: 0 };
+        assert!(!resources.uses_base_text_layout(&pool, &modifiers, 1, base()));
+        resources.strokes = ResourceFieldLocator::Shape(2);
+        assert!(!resources.uses_base_text_layout(&pool, &modifiers, 1, base()));
+        resources.strokes = ResourceFieldLocator::Shape(1);
+        resources.text = ResourceFieldLocator::Record { owner: 2, index: 0 };
+        assert!(!resources.uses_base_text_layout(&pool, &modifiers, 1, base()));
+    }
+    #[test]
+    fn normalized_component_and_mismatched_base_identity_remain_distinct() {
+        let (pool, resources) = fixture(AutoResize::Fixed);
+        let modifiers = Modifiers::new();
+        for source in [
+            OccurrenceTextSource::Normalized {
+                owner: 2,
+                record: 0,
+            },
+            OccurrenceTextSource::Component {
+                values: OccurrenceComponentValuesSource::Shape { owner: 2 },
+                definition: 7,
+            },
+            OccurrenceTextSource::Base { node: 2 },
+        ] {
+            assert!(!resources.uses_base_text_layout(&pool, &modifiers, 1, source));
+        }
+    }
+    #[test]
+    fn missing_base_input_never_counts_as_reuse() {
+        let (mut pool, resources) = fixture(AutoResize::Fixed);
+        let modifiers = Modifiers::new();
+        let mut shape = pool.get(1).unwrap().clone();
+        shape.text = None;
+        pool.upsert(shape);
+        assert!(!resources.uses_base_text_layout(&pool, &modifiers, 1, base()));
+        pool.remove(1);
+        assert!(!resources.uses_base_text_layout(&pool, &modifiers, 1, base()));
+    }
+    #[test]
+    fn proof_uses_one_shape_lookup_no_hierarchy_or_version_scan() {
+        struct Source {
+            shape: Shape,
+            gets: std::cell::Cell<usize>,
+        }
+        impl ShapeSource for Source {
+            fn get(&self, id: u32) -> Option<&Shape> {
+                self.gets.set(self.gets.get() + 1);
+                (id == 1).then_some(&self.shape)
+            }
+            fn children_of(&self, _: u32) -> &[u32] {
+                panic!("no traversal")
+            }
+            fn text_version(&self, _: u32) -> u64 {
+                panic!("base validity stays with base batch")
+            }
+        }
+        let (pool, _) = fixture(AutoResize::Fixed);
+        let source = Source {
+            shape: pool.get(1).unwrap().clone(),
+            gets: std::cell::Cell::new(0),
+        };
+        let resources = EffectiveOccurrenceResources::source(1, &source.shape);
+        assert!(resources.uses_base_text_layout(&source, &Modifiers::new(), 1, base()));
+        assert_eq!(source.gets.get(), 1);
+    }
+    #[test]
+    fn signed_zero_boxes_remain_distinct_like_layout_keys() {
+        let (mut pool, mut resources) = fixture(AutoResize::Fixed);
+        let mut shape = pool.get(1).unwrap().clone();
+        shape.w = 0.0;
+        pool.upsert(shape);
+        resources.local.w = -0.0;
+        assert!(!resources.uses_base_text_layout(&pool, &Modifiers::new(), 1, base()));
+        resources.local.w = 0.0;
+        assert!(resources.uses_base_text_layout(&pool, &Modifiers::new(), 1, base()));
+    }
+
+    #[test]
+    fn same_source_preserves_first_eligible_non_solid_stroke_selection() {
+        use crate::render::text::{
+            text_stroke, TextStrokeSelectionCursor, TextStrokeSelectionStep,
+        };
+        use crate::scene::paint_data::{BlendMode, Paint, Stroke, StrokeCap, StrokePosition};
+
+        let (mut pool, _) = fixture(AutoResize::Fixed);
+        let mut shape = pool.get(1).unwrap().clone();
+        let first = Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position: StrokePosition::Center,
+            cap: StrokeCap::Butt,
+            opacity: 1.0,
+            width: 2.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
+            paint: Paint::Linear {
+                stops: Vec::new(),
+                angle: 0.0,
+                transform: None,
+            },
+            border_contour: None,
+        };
+        let mut second = first.clone();
+        second.paint = Paint::Solid { rgba: 0xff00ffff };
+        shape.strokes = vec![first, second];
+        let resources = EffectiveOccurrenceResources::source(1, &shape);
+        pool.upsert(shape);
+
+        // The resource cursor and base layout share this existing selector.
+        // An eligible non-solid stroke terminates selection before the solid.
+        let effective_strokes = resources.strokes(&pool).unwrap();
+        let base_strokes = &pool.get(1).unwrap().strokes;
+        assert!(std::ptr::eq(effective_strokes, base_strokes.as_slice()));
+        let mut selection = TextStrokeSelectionCursor::new();
+        assert!(matches!(
+            selection.advance(effective_strokes),
+            TextStrokeSelectionStep::Inspected
+        ));
+        assert!(matches!(
+            selection.advance(effective_strokes),
+            TextStrokeSelectionStep::Complete(None)
+        ));
+        assert!(text_stroke(base_strokes).is_none());
+        assert!(resources.uses_base_text_layout(&pool, &Modifiers::new(), 1, base()));
+    }
 }

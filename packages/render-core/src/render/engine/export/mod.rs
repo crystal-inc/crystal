@@ -353,3 +353,6 @@ mod resource_admission_tests_metal;
 /// measurable from outside the crate.
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 mod tests_metal;
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod base_text_tests_metal;

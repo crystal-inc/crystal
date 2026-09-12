@@ -63,10 +63,10 @@
 
 use skia_safe::{Color, Matrix, Surface};
 
+use super::super::resource_walk::EffectiveOccurrenceResourceWalk;
 use super::super::resources::pinned_assets::AssetStore;
 use super::super::resources::pinned_fonts::FontExportSnapshotCursor;
 use super::super::{OverrideTextLayoutCache, TextLayoutCache};
-use super::super::resource_walk::EffectiveOccurrenceResourceWalk;
 use crate::render::engine::text_overrides::ExportOverrideTextJob;
 use crate::render::text::{
     OccurrenceTextSource, TextLayoutWorkingBytesCursor, TextLayoutWorkingBytesStep, TextStroke,
@@ -182,8 +182,17 @@ impl ResourceOccurrenceCursor {
         self.resources.text(source)
     }
 
-    pub(super) fn text_box(&self) -> (f32, f32) {
-        self.resources.text_box()
+    pub(super) fn text_box(&self, modifiers: &Modifiers) -> (f32, f32) {
+        self.resources.text_box(self.source_id, modifiers)
+    }
+
+    pub(super) fn uses_base_text_layout(
+        &self,
+        source: &dyn ShapeSource,
+        modifiers: &Modifiers,
+    ) -> bool {
+        self.resources
+            .uses_base_text_layout(source, modifiers, self.source_id, self.text_source)
     }
 
     pub(super) fn component_text_bytes(&self) -> usize {
