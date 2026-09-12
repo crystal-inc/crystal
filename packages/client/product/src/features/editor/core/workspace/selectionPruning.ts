@@ -24,7 +24,6 @@ import type { SceneGraph } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';
 import {
-  captureSceneSelection,
   normalizeSceneSelection,
   restoreSceneSelection,
   sceneSelectionTargets,
@@ -71,8 +70,10 @@ function reconcileExactTargets(
       ? normalizeSceneSelection(surviving, scope.sceneGraph)
       : surviving;
     if (nextSelection.targets.size !== targets.length) {
-      // Graph reconciliation preserves history-owned primary and creation state.
-      selection.restoreSelection(captureSceneSelection(nextSelection));
+      selection.setSelection(
+        nextSelection.targets.values(),
+        nextSelection.primaryKey,
+      );
     }
   }
   if (

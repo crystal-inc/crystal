@@ -19,6 +19,7 @@ export interface SceneSelectionSnapshot {
 
 export function createSceneSelection(
   targets: Iterable<SceneTarget> = [],
+  preferredPrimaryKey?: SceneTargetKey | null,
 ): SceneSelection {
   const byKey = new Map<SceneTargetKey, SceneTarget>();
   let primaryKey: SceneTargetKey | null = null;
@@ -26,7 +27,13 @@ export function createSceneSelection(
     primaryKey = sceneTargetKey(target);
     byKey.set(primaryKey, target);
   }
-  return { targets: byKey, primaryKey };
+  return {
+    targets: byKey,
+    primaryKey:
+      preferredPrimaryKey != null && byKey.has(preferredPrimaryKey)
+        ? preferredPrimaryKey
+        : primaryKey,
+  };
 }
 
 /** Normalize once at selection writes, so chrome and commands share the same roots. */
@@ -46,14 +53,7 @@ export function normalizeSceneSelection(
 export function restoreSceneSelection(
   snapshot: SceneSelectionSnapshot,
 ): SceneSelection {
-  const selection = createSceneSelection(snapshot.targets);
-  return {
-    targets: selection.targets,
-    primaryKey:
-      snapshot.primaryKey !== null && selection.targets.has(snapshot.primaryKey)
-        ? snapshot.primaryKey
-        : selection.primaryKey,
-  };
+  return createSceneSelection(snapshot.targets, snapshot.primaryKey);
 }
 
 export function toggleSceneSelectionTarget(
