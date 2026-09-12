@@ -23,6 +23,18 @@ pub struct FontFlags {
     pub is_fallback: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct FontFaceStyle {
+    pub weight: u32,
+    pub italic: bool,
+}
+
+impl FontFaceStyle {
+    pub const fn new(weight: u32, italic: bool) -> Self {
+        Self { weight, italic }
+    }
+}
+
 impl FontFlags {
     /// The registration channel's flag byte: bit 0 fallback, bit 1 emoji. The
     /// same byte on both host wires, decoded HERE so a second decoder cannot
@@ -114,7 +126,14 @@ impl FontStore {
     /// Register a font's bytes under `alias`. Re-registering the same alias
     /// replaces it. Returns true if the typeface decoded.
     pub fn register(&mut self, bytes: &[u8], alias: &str, flags: FontFlags) -> bool {
-        self.register_family_face_with_style(bytes, alias, alias, true, 400, false, flags)
+        self.register_family_face_with_style(
+            bytes,
+            alias,
+            alias,
+            true,
+            FontFaceStyle::new(400, false),
+            flags,
+        )
     }
 
     /// Register one physical face as part of a logical font family. A family may
@@ -133,8 +152,7 @@ impl FontStore {
             family_alias,
             face_alias,
             canonical,
-            400,
-            false,
+            FontFaceStyle::new(400, false),
             flags,
         )
     }
@@ -147,8 +165,7 @@ impl FontStore {
         family_alias: &str,
         face_alias: &str,
         canonical: bool,
-        weight: u32,
-        italic: bool,
+        style: FontFaceStyle,
         flags: FontFlags,
     ) -> bool {
         let Some(typeface) = self.decoder.new_from_data(bytes, None) else {
@@ -189,22 +206,22 @@ impl FontStore {
             let fallback = self.text_fallback.get_or_insert_with(Default::default);
             if fallback
                 .styles
-                .get(&(weight, italic))
+                .get(&(style.weight, style.italic))
                 .is_some_and(|active| active != family_alias)
             {
                 fallback.styles.clear();
             }
             fallback
                 .styles
-                .insert((weight, italic), family_alias.to_string());
+                .insert((style.weight, style.italic), family_alias.to_string());
         } else if canonical {
             if let Some(fallback) = self.text_fallback.as_mut() {
                 if fallback
                     .styles
-                    .get(&(weight, italic))
+                    .get(&(style.weight, style.italic))
                     .is_some_and(|active| active == family_alias)
                 {
-                    fallback.styles.remove(&(weight, italic));
+                    fallback.styles.remove(&(style.weight, style.italic));
                 }
                 if fallback.styles.is_empty() {
                     self.text_fallback = None;
@@ -484,8 +501,7 @@ mod tests {
             "101-400-normal",
             "101-400-normal",
             true,
-            400,
-            false,
+            FontFaceStyle::new(400, false),
             fallback,
         ));
         assert!(store.register_family_face_with_style(
@@ -493,8 +509,7 @@ mod tests {
             "202-700-italic",
             "202-700-italic",
             true,
-            700,
-            true,
+            FontFaceStyle::new(700, true),
             fallback,
         ));
 
@@ -511,8 +526,7 @@ mod tests {
             "7-400-normal",
             "7-400-normal",
             true,
-            400,
-            false,
+            FontFaceStyle::new(400, false),
             FontFlags {
                 is_fallback: true,
                 is_emoji: false,
@@ -524,8 +538,7 @@ mod tests {
             "7-400-normal",
             "7-400-normal",
             true,
-            400,
-            false,
+            FontFaceStyle::new(400, false),
             FontFlags::default(),
         ));
 
@@ -546,8 +559,7 @@ mod tests {
             "7-400-normal",
             "7-400-normal",
             true,
-            400,
-            false,
+            FontFaceStyle::new(400, false),
             fallback,
         ));
         assert!(store.register_family_face_with_style(
@@ -555,8 +567,7 @@ mod tests {
             "8-700-italic",
             "8-700-italic",
             true,
-            700,
-            true,
+            FontFaceStyle::new(700, true),
             fallback,
         ));
         assert!(store.register_family_face_with_style(
@@ -564,8 +575,7 @@ mod tests {
             "9-400-normal",
             "9-400-normal",
             true,
-            400,
-            false,
+            FontFaceStyle::new(400, false),
             fallback,
         ));
         assert!(store.register_family_face_with_style(
@@ -573,8 +583,7 @@ mod tests {
             "10-700-italic",
             "10-700-italic",
             true,
-            700,
-            true,
+            FontFaceStyle::new(700, true),
             fallback,
         ));
 

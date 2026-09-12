@@ -7,7 +7,9 @@ use std::sync::Arc;
 
 use crate::scene::shapes_pool::SCENE_WALK_VISIT_LIMIT;
 use crate::scene::versioned::{PinRegistry, ScenePin, VersionHistory};
-use crate::text::fonts::{font_face_alias, font_family_alias, FontFlags, FontStore};
+use crate::text::fonts::{
+    font_face_alias, font_family_alias, FontFaceStyle, FontFlags, FontStore,
+};
 
 // Candidate indexes are metadata and can outlive the registration revision they
 // accelerated, so byte admission alone cannot bound this scan.
@@ -188,8 +190,7 @@ impl FontResourceStore {
             registration.family_alias(),
             registration.alias(),
             registration.is_canonical(),
-            registration.key.weight,
-            registration.key.style == 1,
+            FontFaceStyle::new(registration.key.weight, registration.key.style == 1),
             registration.font_flags(),
         ) {
             return false;
@@ -325,8 +326,7 @@ impl FontResourceStore {
             registration.family_alias(),
             registration.alias(),
             registration.is_canonical(),
-            registration.key.weight,
-            registration.key.style == 1,
+            FontFaceStyle::new(registration.key.weight, registration.key.style == 1),
             registration.font_flags(),
         ) {
             return FontExportSnapshotStep::ResourceBytes;
