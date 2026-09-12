@@ -31,6 +31,7 @@ import {
   CHROME_HEADER_FLAGS,
   CHROME_HEADER_OFFSETS,
 } from '../../src/render-core/generated/deltaLayoutV2';
+import type { EngineSystem } from '../../src/systems/SystemLayer';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type {
@@ -842,7 +843,7 @@ describe('RenderCoreCanvasEngine', () => {
         const engine = new RenderCoreCanvasEngine(core, canvas);
         let marquee!: MarqueeInteraction;
         engine.systems.register(new SpatialIndexSystem());
-        engine.systems.register({
+        const selectionPlugin: EngineSystem & Pick<SelectionHandler, 'marquee'> = {
           name: 'selection',
           init(context) {
             marquee = new MarqueeInteraction(context);
@@ -854,7 +855,8 @@ describe('RenderCoreCanvasEngine', () => {
           destroy() {
             marquee.destroy();
           },
-        });
+        };
+        engine.systems.register(selectionPlugin);
         engine.init(document.createElement('div'), sp.provider, makePresence());
         flushFrames(5);
         const event = { shiftKey: false } as PointerEvent;

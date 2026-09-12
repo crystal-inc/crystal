@@ -77,7 +77,6 @@ describe('hoverContourVertices', () => {
     const large = pathNode([ring(HOVER_CONTOUR_MAX_VERTICES)], 80, 60);
     expect(hoverContourVertices(large, IDENTITY_AFFINE)).toHaveLength(
       HOVER_CONTOUR_MAX_VERTICES,
-      HoverContourCache,
     );
   });
 

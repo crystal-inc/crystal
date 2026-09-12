@@ -350,6 +350,7 @@ describe('effective instance-root geometry', () => {
       const interaction = new MarqueeInteraction({
         state,
         spatialIndex,
+        requestRender: vi.fn(),
       } as unknown as SharedEngineContext);
       interaction.onPointerDown(
         { shiftKey: false } as PointerEvent,
