@@ -144,7 +144,8 @@ fn build_warm_set(state: &RenderState) -> WarmSet {
     // visible, so on-screen tiles stay protected.
     let (_visible, interest) = visible_interest_rects(&bake_vp);
     WarmSet {
-        warm_assets: state.resource_needs.images.iter().map(|image| image.asset).collect(),
+        warm_assets: state.resource_needs.images.iter().map(|image| image.asset)
+            .chain(state.resource_needs.current_image_assets()).collect(),
         warm_variants: state.resource_needs.variants.clone(),
         visible: interest,
     }

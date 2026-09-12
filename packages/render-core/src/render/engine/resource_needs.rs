@@ -66,11 +66,23 @@ pub(super) struct ResourceNeeds {
     /// Last observed dependencies per indexed root, including roots that have
     /// since left the viewport. Their cached tiles/snapshots still need invalidation.
     pub users: HashMap<u32, HashSet<u32>>,
-    /// Exact dependencies being discovered for this plan. Keep old ownership
-    /// until completion: cached users remain consumers while a rebuild yields.
-    building_users: HashMap<u32, HashSet<u32>>,
+    /// Positive image observations under the current source revision. Retain
+    /// offscreen observations across selection/geometry replans; only current
+    /// selected roots contribute warmth. Historical consumers live in users.
+    observed_images: HashMap<u32, HashSet<u32>>,
     pub complete: bool,
     pub failed: bool,
+}
+
+impl ResourceNeeds {
+    /// Positively observed image identities of current selected roots. Supported
+    /// modifiers change geometry, not image identities; source changes reset
+    /// these observations before discovery. Historical users are not proof.
+    pub(super) fn current_image_assets(&self) -> impl Iterator<Item = u32> + '_ {
+        self.roots.iter()
+            .filter_map(|root| self.observed_images.get(root))
+            .flat_map(|assets| assets.iter().copied())
+    }
 }
 
 fn range_world(range: TileRange, factor: f32) -> Bounds {
@@ -121,6 +133,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
         let _rebuild_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceRebuild);
         if needs.key.as_ref().is_none_or(|old| old.scene != key.scene) {
             needs.users.retain(|id, _| state.pool.get(*id).is_some());
+            needs.observed_images.clear();
         }
         needs.candidates = if interest.is_empty() {
             HashSet::new()
@@ -170,7 +183,6 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
             let _sort_scope = crate::diagnostics::functions::Scope::enter(crate::diagnostics::functions::Function::ResourceSort);
             priority::prioritize_roots(&mut needs.roots, |id| needs.visible_roots.contains(&id));
         }
-        needs.building_users.clear();
         needs.images.clear();
         needs.variants.clear();
         needs.pending = None;
@@ -212,7 +224,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                     // was discovered, including before an earlier upload.
                     newly_observed_roots.insert(pending.root);
                 }
-                needs.building_users.entry(pending.root).or_default().insert(image.asset_id);
+                needs.observed_images.entry(pending.root).or_default().insert(image.asset_id);
             }
             continue;
         }
@@ -252,7 +264,7 @@ pub(super) fn prepare_resource_needs(state: &mut RenderState, clock: &impl Clock
                 // Publish exact ownership only once the complete root set has
                 // been inspected. Interrupted plans retain every observed edge.
                 for root in &needs.roots {
-                    if let Some(assets) = needs.building_users.remove(root) {
+                    if let Some(assets) = needs.observed_images.get(root).cloned() {
                         needs.users.insert(*root, assets);
                     } else {
                         needs.users.remove(root);

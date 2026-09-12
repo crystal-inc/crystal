@@ -653,3 +653,7 @@ pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) 
         None,
     )
 }
+
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+#[path = "image_needs_metal.rs"]
+mod image_needs_metal;
