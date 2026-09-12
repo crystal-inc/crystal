@@ -1,3 +1,10 @@
+import {
+  instanceLayerParentTarget,
+  nodeSceneTargets,
+  sceneTargetKey,
+  type SceneTarget,
+  type SceneTargetKey,
+} from './targets';
 import type { SceneGraphLike } from "./SceneGraphLike";
 import type { BaseNode, NodeId } from '../nodes/types';
 import type { Bounds } from '../geometry/types';
@@ -147,29 +154,55 @@ export function findDropTargetContainer(
   return null;
 }
 
-/**
- * Filter `ids` down to the "top-level" subset — those whose `parentId` is
- * either null (document root) or NOT also in the input set.
- *
- * Used by multi-target operations (auto-layout wrap, createComponent, future
- * group/wrap variants) to drop descendants of selected ancestors so the op
- * acts only on the outermost nodes of the selection. Without this, a
- * selection that spans a parent AND its child would wrap the child twice
- * (once inside its parent, once as a sibling — bug class the helper exists
- * to prevent).
- *
- * Pure graph traversal — no rendering, no selection-store, no UI concept;
- * lives in engine so any package can rely on it. Empty input → empty output.
- */
+/** Keep only selected nodes without any selected ancestor, in input order. */
 export function filterToTopLevel(
   graph: SceneGraphLike,
   ids: Iterable<NodeId>,
 ): NodeId[] {
-  const set = new Set(ids);
-  return [...set].filter((id) => {
-    const node = graph.getNode(id);
-    if (!node || !node.parentId) return true;
-    return !set.has(node.parentId as NodeId);
+  return filterSceneTargetsToTopLevel(graph, nodeSceneTargets(ids)).flatMap(
+    (target) => (target.kind === 'node' ? [target.nodeId] : []),
+  );
+}
+
+/**
+ * A selected ancestor carries its descendants. Exact instance paths stay within
+ * their owning instance, then continue through that instance's concrete parents.
+ */
+export function filterSceneTargetsToTopLevel(
+  graph: SceneGraphLike,
+  targets: Iterable<SceneTarget>,
+): SceneTarget[] {
+  const selected = new Map<SceneTargetKey, SceneTarget>();
+  for (const target of targets) selected.set(sceneTargetKey(target), target);
+  const covered = new Map<SceneTargetKey, boolean>();
+  const parentOf = (target: SceneTarget): SceneTarget | null => {
+    if (target.kind === 'instance-layer') {
+      return instanceLayerParentTarget(target.instanceId, target.layerPath);
+    }
+    const parentId = graph.getNode(target.nodeId)?.parentId;
+    return parentId == null ? null : { kind: 'node', nodeId: parentId };
+  };
+  return [...selected.values()].filter((target) => {
+    let parent = parentOf(target);
+    const path = new Set<SceneTargetKey>();
+    let hasSelectedAncestor = false;
+    while (parent !== null) {
+      const key = sceneTargetKey(parent);
+      if (selected.has(key)) {
+        hasSelectedAncestor = true;
+        break;
+      }
+      const cached = covered.get(key);
+      if (cached !== undefined) {
+        hasSelectedAncestor = cached;
+        break;
+      }
+      if (path.has(key)) break;
+      path.add(key);
+      parent = parentOf(parent);
+    }
+    for (const key of path) covered.set(key, hasSelectedAncestor);
+    return !hasSelectedAncestor;
   });
 }
 

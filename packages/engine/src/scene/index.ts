@@ -85,6 +85,7 @@ export {
   findDropTargetContainer,
   resolveDropPoint,
   filterToTopLevel,
+  filterSceneTargetsToTopLevel,
   resolveStyleTargetIds,
 } from './hierarchy';
 export {

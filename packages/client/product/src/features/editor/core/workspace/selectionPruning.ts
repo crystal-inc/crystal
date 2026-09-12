@@ -23,7 +23,12 @@ import {
 import type { SceneGraph } from '@repo/workspace';
 import { useSelectionStore } from '../stores/selection';
 import { useEditingStore } from '../stores/editing';
-import { sceneSelectionTargets } from '../selection/sceneSelection';
+import {
+  captureSceneSelection,
+  normalizeSceneSelection,
+  restoreSceneSelection,
+  sceneSelectionTargets,
+} from '../selection/sceneSelection';
 
 /**
  * Page-qualified inputs needed to reconcile exact instance-layer paths through
@@ -50,12 +55,25 @@ function targetResolves(
   );
 }
 
-function reconcileExactTargets(scope: SelectionPruningScope): void {
+function reconcileExactTargets(
+  scope: SelectionPruningScope,
+  hierarchyChanged: boolean,
+): void {
   const selection = useSelectionStore.getState();
   const targets = sceneSelectionTargets(selection.selection);
   const nextTargets = targets.filter((target) => targetResolves(scope, target));
-  if (nextTargets.length !== targets.length) {
-    selection.setSelection(nextTargets);
+  if (hierarchyChanged || nextTargets.length !== targets.length) {
+    const surviving = restoreSceneSelection({
+      targets: nextTargets,
+      primaryKey: selection.selection.primaryKey,
+    });
+    const nextSelection = hierarchyChanged
+      ? normalizeSceneSelection(surviving, scope.sceneGraph)
+      : surviving;
+    if (nextSelection.targets.size !== targets.length) {
+      // Graph reconciliation preserves history-owned primary and creation state.
+      selection.restoreSelection(captureSceneSelection(nextSelection));
+    }
   }
   if (
     selection.hoveredTarget &&
@@ -92,9 +110,13 @@ export function attachSelectionPruning(
       }
     },
   );
+  let structuralVersion = scope.sceneGraph.getStructuralVersion();
   const graphUnsubscribe = scope.sceneGraph.subscribeAll(() => {
     if (scope.isSelectionScope?.() === false) return;
-    reconcileExactTargets(scope);
+    const nextVersion = scope.sceneGraph.getStructuralVersion();
+    const hierarchyChanged = nextVersion !== structuralVersion;
+    structuralVersion = nextVersion;
+    reconcileExactTargets(scope, hierarchyChanged);
   });
   return () => {
     graphUnsubscribe();

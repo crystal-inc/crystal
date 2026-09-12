@@ -26,7 +26,11 @@ import type { ResolvedSceneTarget } from './resolveSceneTarget';
 import type { SceneGraphLike } from './SceneGraphLike';
 import { materializeInstancePropertyOverrides } from './instanceOverrideStorage';
 import { materializePropertyOverrideOnNode } from '../nodes/propertySchema/accessors';
-import { nodeSceneTarget, type SceneTarget } from './targets';
+import {
+  instanceLayerParentTarget,
+  nodeSceneTarget,
+  type SceneTarget,
+} from './targets';
 
 type InstanceNode = BaseNode & {
   components: BaseNode['components'] & {
@@ -460,15 +464,6 @@ function layerTarget(
   return { kind: 'instance-layer', instanceId, layerPath };
 }
 
-function parentTarget(
-  instanceId: string,
-  layerPath: ComponentLayerPath,
-): SceneTarget {
-  return layerPath.length === 1
-    ? nodeSceneTarget(instanceId)
-    : layerTarget(instanceId, layerPath.slice(0, -1));
-}
-
 function resolvedLayer(
   rootInstance: InstanceNode,
   source: BaseNode,
@@ -483,7 +478,7 @@ function resolvedLayer(
     sourceNode: source,
     rootInstance,
     layerPath,
-    parentTarget: parentTarget(rootInstance.id, layerPath),
+    parentTarget: instanceLayerParentTarget(rootInstance.id, layerPath),
     worldAffine,
     clipChain,
   };

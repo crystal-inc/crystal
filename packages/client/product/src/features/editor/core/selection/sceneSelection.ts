@@ -1,4 +1,6 @@
 import {
+  filterSceneTargetsToTopLevel,
+  type SceneGraphLike,
   sceneTargetKey,
   type SceneTarget,
   type SceneTargetKey,
@@ -25,6 +27,20 @@ export function createSceneSelection(
     byKey.set(primaryKey, target);
   }
   return { targets: byKey, primaryKey };
+}
+
+/** Normalize once at selection writes, so chrome and commands share the same roots. */
+export function normalizeSceneSelection(
+  selection: SceneSelection,
+  graph: SceneGraphLike,
+): SceneSelection {
+  if (selection.targets.size < 2) return selection;
+  const targets = filterSceneTargetsToTopLevel(
+    graph,
+    selection.targets.values(),
+  );
+  if (targets.length === selection.targets.size) return selection;
+  return restoreSceneSelection({ targets, primaryKey: selection.primaryKey });
 }
 
 export function restoreSceneSelection(

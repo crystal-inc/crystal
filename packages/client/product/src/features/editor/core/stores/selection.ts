@@ -3,6 +3,7 @@ import { sceneTargetKey, type SceneTarget } from '@repo/engine/scene';
 import { captureCurrentCreationProperties } from '@/features/editor/core/creation-property-memory/captureCurrentCreationProperties';
 import {
   createSceneSelection,
+  normalizeSceneSelection,
   removeSceneSelectionTarget,
   restoreSceneSelection,
   sceneSelectionTargets,
@@ -10,6 +11,13 @@ import {
   type SceneSelection,
   type SceneSelectionSnapshot,
 } from '@/features/editor/core/selection/sceneSelection';
+
+import { useSceneStore } from './scene';
+
+function normalizeSelection(selection: SceneSelection): SceneSelection {
+  const graph = useSceneStore.getState().graph;
+  return graph ? normalizeSceneSelection(selection, graph) : selection;
+}
 
 interface SelectionState {
   selection: SceneSelection;
@@ -54,12 +62,12 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
   setSelection: (targets) => {
-    const selection = createSceneSelection(targets);
+    const selection = normalizeSelection(createSceneSelection(targets));
     set({ selection });
     captureCurrentCreationProperties(sceneSelectionTargets(selection));
   },
   restoreSelection: (snapshot) => {
-    set({ selection: restoreSceneSelection(snapshot) });
+    set({ selection: normalizeSelection(restoreSceneSelection(snapshot)) });
   },
 
   deselect: (target) => {
@@ -77,7 +85,9 @@ export const useSelectionStore = create<SelectionState>((set, get) => ({
 
   toggleSelect: (target) => {
     set((state) => ({
-      selection: toggleSceneSelectionTarget(state.selection, target),
+      selection: normalizeSelection(
+        toggleSceneSelectionTarget(state.selection, target),
+      ),
     }));
     captureCurrentCreationProperties(sceneSelectionTargets(get().selection));
   },
