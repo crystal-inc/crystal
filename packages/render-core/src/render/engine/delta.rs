@@ -247,6 +247,7 @@ impl RenderState {
             self.textures.clear();
             self.bake_factors.clear();
             self.tile_content_versions.clear();
+            self.content_hash_cache.clear();
             // Drop any retained previous-generation snapshots too — they belong to the
             // OLD page; keeping them would let the settle under-layer ghost the previous
             // scene until the coverage-drain caught up.

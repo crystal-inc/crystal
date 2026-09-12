@@ -17,6 +17,7 @@ use super::tile_space::{clamped_bake_scale, mark_bake_tile_dirty, tile_on_screen
 pub(super) fn drop_tile(state: &mut RenderState, tile: Tile) -> Option<Surface> {
     state.bake_factors.remove(&tile);
     state.tile_content_versions.remove(&tile);
+    state.content_hash_cache.remove(tile);
     state.textures.remove(tile)
 }
 

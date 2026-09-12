@@ -8,7 +8,7 @@ use super::compose::{paint_one_tile, time_compose_passes};
 use super::evict::run_priority_eviction_if_over_target;
 use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
 use super::snapshot_variants::snapshot_referenced_variants;
-use super::staleness::{count_content_staleness, count_phantom_pixels, tile_content_hash};
+use super::staleness::{count_content_staleness, count_phantom_pixels};
 use super::text_nodes::layout_text_nodes;
 use super::text_overrides::layout_override_text_nodes;
 use super::tile_space::{bake_space_viewport, count_blank_visible, mark_bake_tile_dirty, retile_needed, tile_on_screen, viewport_center_tile, visible_interest_rects};
@@ -540,6 +540,8 @@ impl RenderState {
             let viewport = &bake_vp;
             let bake_factors = &mut state.bake_factors;
             let tile_content_versions = &mut state.tile_content_versions;
+            let content_hash_cache = &mut state.content_hash_cache;
+            let content_epoch = state.content_epoch;
             // A3a: split out the 768² margin-bleed scratch surface as a disjoint
             // &mut field (distinct from `textures`/`ctx`/`pool`), so the closure
             // can hand it to `paint_one_tile`. Inert until A3b routes the bake.
@@ -597,7 +599,7 @@ impl RenderState {
                 // tile so the blit can detect if it later goes stale (a node moved
                 // away but the tile wasn't re-baked → a trail).
                 tile_content_versions
-                    .insert(tile, tile_content_hash(grid, pool, modifiers, tile, bake_factor));
+                    .insert(tile, content_hash_cache.record(tile, content_epoch, grid, pool, modifiers, bake_factor));
                 // Execute deferred Skia preparation before run_frame checks its
                 // deadline. Backend flushes may submit internally; final compose
                 // still performs the existing flush-and-submit.
@@ -699,9 +701,14 @@ impl RenderState {
                 textures,
                 bake_factors,
                 tile_content_versions,
+                content_hash_cache,
                 ..
             } = state;
-            bake_factors.retain(|tile, _| textures.contains(*tile));
+            bake_factors.retain(|tile, _| {
+                let live = textures.contains(*tile);
+                if !live { content_hash_cache.remove(*tile); }
+                live
+            });
             tile_content_versions.retain(|tile, _| textures.contains(*tile));
         }
 
