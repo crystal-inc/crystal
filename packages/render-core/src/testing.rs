@@ -3,6 +3,8 @@
 //! unit tests (crate::testing::…) can use it.
 use skia_safe::{Data, Image};
 
+pub mod export_fixture;
+
 /// Whether the test run asked to (re)generate golden baselines. Only a truthy
 /// value counts — `UPDATE_GOLDEN=0` / empty does NOT regenerate, so an
 /// accidentally-exported-but-disabled variable can't silently rewrite goldens.

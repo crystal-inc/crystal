@@ -303,6 +303,10 @@ pub(crate) struct ExportJob {
     pub(super) resource_occurrence: Option<ResourceOccurrenceCursor>,
     /// Every payload probe consumes work, including duplicate resource ids.
     pub resource_items_inspected: usize,
+    /// Actual work charged at the preparation deadline gates, including resolver
+    /// and occurrence cursor steps; node visits alone are not this unit.
+    #[cfg(test)]
+    pub prepare_work_units: usize,
     /// The ordered root list captured from the request's retained scene revision.
     pub roots: Vec<u32>,
     /// How much of `roots` has been painted.

@@ -422,6 +422,8 @@ impl RenderState {
             resource_walk: EffectiveOccurrenceResourceWalk::new(),
             resource_occurrence: None,
             resource_items_inspected: 0,
+            #[cfg(test)]
+            prepare_work_units: 0,
             roots,
             painted_roots: 0,
             cleared: false,
@@ -590,6 +592,10 @@ impl RenderState {
                 let node = match next {
                     Ok(EffectiveOccurrenceResourceStep::Inspected) => {
                         inspected_this_call += 1;
+                        #[cfg(test)]
+                        {
+                            job.prepare_work_units += 1;
+                        }
                         if inspected_this_call >= EXPORT_WALK_POPS_PER_CHUNK {
                             if clock.now_ms() >= deadline_ms {
                                 return;
@@ -814,6 +820,10 @@ impl RenderState {
             }
 
             inspected_this_call += 1;
+            #[cfg(test)]
+            {
+                job.prepare_work_units += 1;
+            }
             // Checked after a bounded payload item, so every call still makes
             // progress under a zero or already-spent deadline.
             if inspected_this_call >= EXPORT_WALK_POPS_PER_CHUNK {

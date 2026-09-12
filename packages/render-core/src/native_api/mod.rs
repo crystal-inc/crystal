@@ -456,15 +456,10 @@ mod metal_tests {
         background_rgb: 0x00FA_FAFA,
     };
 
-    /// The text-heavy bench fixture (5000 text nodes). Its export is dominated by
-    /// text layout — the one large DIVISIBLE cost — so a stepped export spans
-    /// dozens of turns and what the loop does between them is observable. The
-    /// scene fixtures are generated rather than committed, so a tree without them
-    /// SKIPS, exactly like the sibling `export_resumable_metal` test.
-    fn text_heavy_scene() -> Option<Vec<u8>> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/scenes/text-5k.delta.bin");
-        std::fs::read(path).ok()
+    /// A self-contained bounded scene with 128 fonted text IDs and 896 roots.
+    /// The frame-count assertion below verifies that it actually spans host turns.
+    fn text_heavy_scene() -> Vec<u8> {
+        crate::testing::export_fixture::scene(crate::testing::export_fixture::Flavor::Blue)
     }
 
     /// A live host over an offscreen Metal surface whose frames are counted.
@@ -721,8 +716,10 @@ mod metal_tests {
     /// asleep with nothing owed. Every frame counted afterwards is therefore one
     /// the export did not stop.
     fn parked_host_on_text_scene(frames: Arc<AtomicUsize>) -> Option<(RenderHost, Vec<u8>)> {
-        let scene = text_heavy_scene()?;
+        let scene = text_heavy_scene();
         let host = spawn_counting_host(frames)?;
+        use crate::testing::export_fixture::{FONT_BYTES, FONT_ID};
+        host.register_font(FONT_ID, FONT_ID, FONT_BYTES.to_vec(), 400, 0, 0).unwrap();
         assert_eq!(
             host.apply_deltas(scene.clone()).unwrap(),
             0,
@@ -733,8 +730,7 @@ mod metal_tests {
         Some((host, scene))
     }
 
-    /// Generous: a debug build lays out 5000 text nodes one budgeted slice at a
-    /// time. It bounds a hang, it does not pace the test.
+    /// A generous hang bound; it does not pace the test.
     const EXPORT_DEADLINE: Duration = Duration::from_secs(300);
 
     /// One frame already falsifies "the thread stopped"; a handful proves the loop
@@ -759,8 +755,7 @@ mod metal_tests {
         let frames = Arc::new(AtomicUsize::new(0));
         let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
             eprintln!(
-                "an_export_does_not_stop_the_render_thread: no Metal device or no \
-                 text-5k fixture; skipping"
+                "an_export_does_not_stop_the_render_thread: no Metal device; skipping"
             );
             return;
         };
@@ -808,8 +803,7 @@ mod metal_tests {
         let frames = Arc::new(AtomicUsize::new(0));
         let Some((host, scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
             eprintln!(
-                "a_delta_does_not_change_or_cancel_an_accepted_export: no Metal device or no \
-                 text-5k fixture; skipping"
+                "a_delta_does_not_change_or_cancel_an_accepted_export: no Metal device; skipping"
             );
             return;
         };
@@ -835,8 +829,7 @@ mod metal_tests {
         let frames = Arc::new(AtomicUsize::new(0));
         let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
             eprintln!(
-                "active_and_queued_exports_are_cancellable_by_id: no Metal device or no \
-                 text-5k fixture; skipping"
+                "active_and_queued_exports_are_cancellable_by_id: no Metal device; skipping"
             );
             return;
         };
@@ -937,7 +930,7 @@ mod metal_tests {
         let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
             eprintln!(
                 "shutdown_with_an_export_in_flight_releases_its_caller: no Metal \
-                 device or no text-5k fixture; skipping"
+                 device; skipping"
             );
             return;
         };
