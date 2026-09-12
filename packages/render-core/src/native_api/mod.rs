@@ -227,7 +227,6 @@ mod metal_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::sync::Arc;
-    use std::time::Instant;
 
     /// A `FrameTarget` whose `begin_frame` fails `fail` times (mimicking an
     /// on-screen target with no drawable this instant) then presents normally.
@@ -457,7 +456,7 @@ mod metal_tests {
     };
 
     /// A self-contained bounded scene with 128 fonted text IDs and 896 roots.
-    /// The frame-count assertion below verifies that it actually spans host turns.
+    /// Export unit bounds are tested separately from native host interleaving.
     fn text_heavy_scene() -> Vec<u8> {
         crate::testing::export_fixture::scene(crate::testing::export_fixture::Flavor::Blue)
     }
@@ -730,70 +729,254 @@ mod metal_tests {
         Some((host, scene))
     }
 
-    /// A generous hang bound; it does not pace the test.
-    const EXPORT_DEADLINE: Duration = Duration::from_secs(300);
-
-    /// One frame already falsifies "the thread stopped"; a handful proves the loop
-    /// kept SERVICING the canvas rather than landing a single frame by accident.
-    const MIN_FRAMES_WHILE_EXPORTING: usize = 4;
-
-    /// THE POINT OF THE DEFERRED REPLY: the render thread keeps painting while an
-    /// export is in flight.
-    ///
-    /// An export is a budgeted job the LOOP owns — it starts the job, holds the
-    /// caller's reply, and steps the job between frames. Draining it inside
-    /// `handle` instead parks the thread for the export's whole duration: no
-    /// frame lands, and a canvas being panned freezes.
-    ///
-    /// The pan is what makes that visible. Each `set_viewport` marks the scene
-    /// dirty, so a live loop owes the canvas a frame; a blocked one cannot even
-    /// read the message. Frames are sampled BEFORE the reply is observed, so a
-    /// non-zero count can only have been produced while the export was still in
-    /// flight.
+    /// The second requested frame must submit while the accepted export remains
+    /// Active. Its first step must yield at EncodeBoundary even on a fast host.
     #[test]
     fn an_export_does_not_stop_the_render_thread() {
-        let frames = Arc::new(AtomicUsize::new(0));
-        let Some((host, _scene)) = parked_host_on_text_scene(Arc::clone(&frames)) else {
-            eprintln!(
-                "an_export_does_not_stop_the_render_thread: no Metal device; skipping"
+        use crate::render::engine::{ExportRequestId, ExportStatus};
+        use crate::render::FrameType;
+        use crate::testing::export_fixture::{scene, Flavor, FONT_BYTES, FONT_ID};
+
+        const WAIT: Duration = Duration::from_secs(30);
+
+        fn scene_state(flavor: Flavor) -> (DirectContext, RenderState) {
+            let (ctx, screen) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE)
+                .expect("this scheduling regression requires Metal");
+            let mut state = RenderState::new(
+                ctx.clone(),
+                screen,
+                viewport(HOST_SIZE as f32, HOST_SIZE as f32),
             );
-            return;
-        };
+            state.register_font(FONT_ID, FONT_ID, FONT_BYTES, 400, 0, 0);
+            assert_eq!(state.apply_deltas(&scene(flavor)), 0);
+            state.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1);
+            state.set_fast_mode(false);
+            (ctx, state)
+        }
 
-        let baseline = frames.load(Ordering::SeqCst);
-        let ticket = host
-            .begin_region_export(EXPORT_REQUEST)
-            .expect("live host accepts the export");
-        let waiter = std::thread::spawn(move || ticket.wait());
-
-        let give_up_at = Instant::now() + EXPORT_DEADLINE;
-        let mut pan_x = 0.0f32;
-        let mut frames_while_exporting = 0usize;
-        let bytes = loop {
-            if waiter.is_finished() {
-                break waiter
-                    .join()
-                    .expect("ticket waiter did not panic")
-                    .expect("live host completes the export");
+        fn reference(flavor: Flavor) -> (u32, u32, Vec<u8>) {
+            let (_ctx, mut state) = scene_state(flavor);
+            let id = state.begin_region_export(EXPORT_REQUEST);
+            let clock = InstantClock::new();
+            for _ in 0..1_000 {
+                if state.export_step(f64::INFINITY, &clock) == FrameType::Full {
+                    let Some(ExportOutcome::Completed(bytes)) = state.take_export_outcome(id) else {
+                        panic!("reference export must complete");
+                    };
+                    // The shared decoder accepts any Skia encoded image, including JPEG.
+                    return crate::testing::decode_png_rgba(&bytes);
+                }
             }
-            assert!(Instant::now() < give_up_at, "the export never replied");
-            frames_while_exporting = frames.load(Ordering::SeqCst) - baseline;
-            pan_x += 4.0;
-            host.set_viewport(pan_x, 0.0, 1.0, HOST_SIZE as f32, HOST_SIZE as f32, 1.0)
-                .expect("live host");
-            std::thread::sleep(Duration::from_millis(2));
-        };
+            panic!("reference export did not converge");
+        }
 
-        assert!(
-            matches!(bytes, ExportOutcome::Completed(ref bytes) if !bytes.is_empty()),
-            "the export still produced its bytes",
+        #[derive(Debug, PartialEq, Eq)]
+        enum Event {
+            Begin(usize, ExportStatus),
+            Submitted(usize),
+        }
+
+        struct GatedTarget {
+            id: Option<ExportRequestId>,
+            request: mpsc::Receiver<ExportRequestId>,
+            events: mpsc::Sender<Event>,
+            release: mpsc::Receiver<()>,
+            ordinal: usize,
+        }
+
+        impl FrameTarget for GatedTarget {
+            fn begin_frame(&mut self, _ctx: &mut DirectContext, state: &mut RenderState) -> bool {
+                self.ordinal += 1;
+                if self.ordinal <= 2 {
+                    let id = *self.id.get_or_insert_with(|| {
+                        self.request
+                            .recv_timeout(WAIT)
+                            .expect("accepted request ID")
+                    });
+                    self.events
+                        .send(Event::Begin(self.ordinal, state.export_status(id)))
+                        .expect("observe the frame's real export state");
+                }
+                true
+            }
+
+            fn end_frame(&mut self, ctx: &mut DirectContext) -> FramePresentOutcome {
+                ctx.flush_and_submit();
+                if self.ordinal <= 2 {
+                    // The render thread exclusively owns export advancement: it
+                    // cannot change the observed Active status during this frame.
+                    self.events
+                        .send(Event::Submitted(self.ordinal))
+                        .expect("observe an actual submission");
+                    self.release
+                        .recv_timeout(WAIT)
+                        .expect("release the submitted frame");
+                }
+                FramePresentOutcome::Presented
+            }
+        }
+
+        // A failed assertion must release either gate before joining the worker.
+        struct Cleanup {
+            tx: mpsc::Sender<Msg>,
+            release: mpsc::Sender<()>,
+            thread: Option<std::thread::JoinHandle<()>>,
+        }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = self.release.send(());
+                let _ = self.release.send(());
+                let _ = self.tx.send(Msg::Shutdown);
+                if let Some(thread) = self.thread.take() {
+                    let _ = thread.join();
+                }
+            }
+        }
+
+        let blue = reference(Flavor::Blue);
+        let amber = reference(Flavor::Amber);
+        assert_eq!((blue.0, blue.1), (amber.0, amber.1));
+        assert_ne!(
+            blue.2, amber.2,
+            "the pinned-scene oracle must distinguish the edit"
         );
         assert!(
-            frames_while_exporting >= MIN_FRAMES_WHILE_EXPORTING,
-            "the canvas must keep painting while an export is in flight; \
-             got {frames_while_exporting} frames before the reply",
+            blue.2.chunks_exact(4).any(|pixel| pixel[0] < 100),
+            "reference has real ink"
         );
-        host.shutdown();
+
+        let (tx, rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (start_tx, start_rx) = mpsc::channel();
+        let (request_tx, request_rx) = mpsc::channel();
+        let (events_tx, events_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let (ctx, mut state) = scene_state(Flavor::Blue);
+            let clock = InstantClock::new();
+            let mut warm = false;
+            for _ in 0..600 {
+                if state.render(16.0, &clock) == FrameType::Full {
+                    warm = true;
+                    break;
+                }
+            }
+            assert!(
+                warm,
+                "setup must reach Full before observed scheduling begins"
+            );
+            ready_tx.send(()).expect("ready");
+            start_rx.recv_timeout(WAIT).expect("start preloaded loop");
+            let control = Arc::new(host::RenderHostControl {
+                state: std::sync::Mutex::new(host::RenderHostControlState {
+                    cancel_requested: false,
+                    active_work: 0,
+                    thread_alive: true,
+                }),
+                work_finished: std::sync::Condvar::new(),
+            });
+            run_thread(
+                state,
+                ctx,
+                Box::new(GatedTarget {
+                    id: None,
+                    request: request_rx,
+                    events: events_tx,
+                    release: release_rx,
+                    ordinal: 0,
+                }),
+                Box::new(metal::offscreen_surface),
+                16.0,
+                RenderDrivePolicy::Autonomous,
+                None,
+                rx,
+                control,
+                #[cfg(debug_assertions)]
+                None,
+            );
+        });
+        let mut cleanup = Cleanup {
+            tx: tx.clone(),
+            release: release_tx,
+            thread: Some(thread),
+        };
+        ready_rx.recv_timeout(WAIT).expect("warm host ready");
+
+        let (accepted_tx, accepted_rx) = mpsc::sync_channel(1);
+        let (outcome_tx, outcome_rx) = mpsc::sync_channel(1);
+        tx.send(Msg::ExportRegion {
+            request: EXPORT_REQUEST,
+            accepted: accepted_tx,
+            outcome: outcome_tx,
+        })
+        .expect("queue export before canvas work");
+        let pan = |x| Msg::SetViewport {
+            x,
+            y: 0.0,
+            scale: 1.0,
+            width: HOST_SIZE as f32,
+            height: HOST_SIZE as f32,
+            dpr: 1.0,
+        };
+        tx.send(pan(4.0)).expect("queue first camera change");
+        start_tx.send(()).expect("start");
+        let id = accepted_rx
+            .recv_timeout(WAIT)
+            .expect("acceptance precedes frame");
+        request_tx
+            .send(id)
+            .expect("identify the accepted export at the frame seam");
+        assert_eq!(
+            events_rx.recv_timeout(WAIT),
+            Ok(Event::Begin(1, ExportStatus::Active))
+        );
+        assert_eq!(events_rx.recv_timeout(WAIT), Ok(Event::Submitted(1)));
+        assert_eq!(outcome_rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+
+        // Queue before releasing the first submission, eliminating the race
+        // between an external pan producer and a fast export step.
+        let (mutation_tx, mutation_rx) = mpsc::sync_channel(1);
+        tx.send(Msg::ApplyDeltas {
+            buf: scene(Flavor::Amber),
+            reply: mutation_tx,
+        })
+        .expect("queue a genuinely different live scene");
+        tx.send(pan(8.0)).expect("queue second camera change");
+        cleanup
+            .release
+            .send(())
+            .expect("allow first export advancement");
+        assert_eq!(mutation_rx.recv_timeout(WAIT), Ok(0));
+        assert_eq!(
+            events_rx.recv_timeout(WAIT),
+            Ok(Event::Begin(2, ExportStatus::Active))
+        );
+        assert_eq!(events_rx.recv_timeout(WAIT), Ok(Event::Submitted(2)));
+        assert_eq!(
+            outcome_rx.try_recv(),
+            Err(mpsc::TryRecvError::Empty),
+            "second frame submitted while the same export is still pending"
+        );
+        cleanup.release.send(()).expect("allow export completion");
+
+        let outcome = outcome_rx
+            .recv_timeout(WAIT)
+            .expect("export converges after interleaving");
+        let ExportOutcome::Completed(bytes) = outcome else {
+            panic!("accepted export failed: {outcome:?}");
+        };
+        assert_eq!(
+            crate::testing::decode_png_rgba(&bytes),
+            blue,
+            "live mutation and submitted frames must preserve the accepted Blue pixels"
+        );
+        tx.send(Msg::Shutdown).expect("stop loop");
+        cleanup
+            .thread
+            .take()
+            .expect("worker")
+            .join()
+            .expect("render thread exits cleanly");
     }
 
     /// A delta may land while an export is active; the accepted ticket still
