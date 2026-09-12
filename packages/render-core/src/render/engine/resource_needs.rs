@@ -313,7 +313,7 @@ fn invalidate_resource_roots(state: &mut RenderState, roots: Vec<u32>) {
         dirty_variants: variants.into_iter().collect(),
         ..Default::default()
     };
-    let variants = super::delta::stale_variants(&state.pool, &applied);
+    let variants = super::delta::stale_variants(state, &applied);
     super::delta::invalidate_variants_and_repaint_instances(state, variants);
     for root in roots {
         super::tiles::update_subtree_tiles(state, root);

@@ -208,6 +208,10 @@ pub struct RenderState {
     pool: ShapesPool,
     grid: TileGrid,
     modifiers: Modifiers,
+    /// Overlay changes whose reverse instance consumers need one batched invalidation.
+    pending_modifier_ids: std::collections::HashSet<u32>,
+    #[cfg(test)]
+    variant_invalidation_counts_for_test: (u64, u64),
     /// Per-tile GPU textures (each slot is its own offscreen Surface).
     textures: TexturePool<Surface>,
     /// The device factor (`scale × dpr`) each cached tile was BAKED at. A tile's
@@ -539,6 +543,9 @@ impl RenderState {
             pool: ShapesPool::with_pin_registry(pin_registry.clone()),
             grid: TileGrid::new(),
             modifiers: Modifiers::new(),
+            pending_modifier_ids: std::collections::HashSet::new(),
+            #[cfg(test)]
+            variant_invalidation_counts_for_test: (0, 0),
             // The tile pool's byte sub-budget is DERIVED from the global cap
             // (≤50%, ≤ the tuned 128 MiB, ≤ 64 MiB on mobile) rather than a fixed
             // 128 MiB independent of it. Keeps the existing farthest-from-view
@@ -653,6 +660,9 @@ pub(crate) fn alloc_render_target(ctx: &mut gpu::DirectContext, w: i32, h: i32) 
         None,
     )
 }
+
+#[cfg(all(test, target_os = "macos", feature = "metal"))]
+mod modifier_invalidation_tests;
 
 #[cfg(all(test, feature = "metal", target_os = "macos"))]
 #[path = "image_needs_metal.rs"]

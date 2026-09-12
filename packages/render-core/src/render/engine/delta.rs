@@ -26,8 +26,16 @@ pub(super) fn invalidate_variants_and_repaint_instances(
     dirty_variants: impl IntoIterator<Item = u32>,
 ) {
     for variant_id in dirty_variants {
+        #[cfg(test)]
+        {
+            state.variant_invalidation_counts_for_test.0 += 1;
+        }
         state.snapshot_pool.invalidate_variant(variant_id);
         for instance_id in state.pool.instances_of(variant_id) {
+            #[cfg(test)]
+            {
+                state.variant_invalidation_counts_for_test.1 += 1;
+            }
             update_subtree_tiles(state, instance_id);
         }
     }
@@ -36,7 +44,7 @@ pub(super) fn invalidate_variants_and_repaint_instances(
 /// Close changed subtrees over reverse instance uses. A retained fact root is
 /// still a dependency even after its last external instance has been detached.
 /// Delta and font invalidation share this traversal; only their seeds differ.
-pub(super) fn dependent_variant_roots(
+fn dependent_variant_roots(
     pool: &crate::scene::shapes_pool::ShapesPool,
     changed: impl IntoIterator<Item = u32>,
     known_roots: impl IntoIterator<Item = u32>,
@@ -86,21 +94,24 @@ fn changed_variant_roots(
     )
 }
 
-/// Snapshot/resource consumers need current variant roots, including roots
-/// captured before a removal or reparenting erased their old ancestor chain.
+/// Resolve dependencies against live graph roots and actual retained caches.
+/// Snapshot ownership survives some fact-cache invalidations, so neither cache
+/// alone is an authority for which dormant variant pixels still exist.
 pub(super) fn stale_variants(
-    pool: &crate::scene::shapes_pool::ShapesPool,
+    state: &RenderState,
     applied: &AppliedDelta,
 ) -> std::collections::HashSet<u32> {
-    changed_variant_roots(pool, applied, |_| false)
+    let snapshots: std::collections::HashSet<u32> =
+        state.snapshot_pool.retained_variant_ids().collect();
+    changed_variant_roots(&state.pool, applied, |id| {
+        state.variant_facts.contains_key(&id) || snapshots.contains(&id)
+    })
 }
 
 /// Invalidate one dependency closure for facts, snapshots and instance tiles.
 /// Compute it before eviction so dormant cached roots participate in the walk.
 pub(super) fn invalidate_stale_variants(state: &mut RenderState, applied: &AppliedDelta) {
-    let dirty = changed_variant_roots(&state.pool, applied, |id| {
-        state.variant_facts.contains_key(&id)
-    });
+    let dirty = stale_variants(state, applied);
     if !applied.removed.is_empty() {
         // Removed parent chains are gone. Preserve the conservative fact reset.
         state.variant_facts.clear();
@@ -200,6 +211,9 @@ impl RenderState {
     }
 
     fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<bool, DeltaError> {
+        // Resolve modifier ancestry while the old graph is still intact. A delta
+        // can remove/reparent its seeds, including on partial body failure.
+        self.invalidate_pending_modifiers();
         // A scene mutation may change which component-property def-ids a variant
         // subtree references, whether one reads the backdrop, or what text it
         // draws, so the cached per-variant facts are stale — the passes that read
@@ -366,7 +380,7 @@ mod tests {
         // ancestor of the outer, it is used by it.
         let pool = nested_component_scene();
 
-        let stale = stale_variants(&pool, &upserted(&[21]));
+        let stale = changed_variant_roots(&pool, &upserted(&[21]), |_| false);
 
         assert!(stale.contains(&20), "the edited variant itself");
         assert!(
@@ -382,7 +396,7 @@ mod tests {
         let mut pool = nested_component_scene();
         pool.upsert(node(12, 10)); // more content in the OUTER variant
 
-        let stale = stale_variants(&pool, &upserted(&[12]));
+        let stale = changed_variant_roots(&pool, &upserted(&[12]), |_| false);
 
         assert!(stale.contains(&10));
         assert!(!stale.contains(&20), "the inner component did not change");
@@ -400,7 +414,7 @@ mod tests {
         pool.upsert(instance(30, 0, 10));
         pool.upsert(instance(31, 0, 20));
 
-        let stale = stale_variants(&pool, &upserted(&[11]));
+        let stale = changed_variant_roots(&pool, &upserted(&[11]), |_| false);
 
         assert!(stale.contains(&10) && stale.contains(&20));
     }

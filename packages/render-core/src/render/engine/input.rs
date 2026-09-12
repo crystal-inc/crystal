@@ -332,6 +332,27 @@ impl RenderState {
         self.background.set_from_wire(bg_color, dot_color, pattern)
     }
 
+    /// Keep direct geometry current immediately, and defer shared consumer fanout
+    /// until the render or graph-mutation boundary.
+    fn mark_modifier_changed(&mut self, id: u32) {
+        update_subtree_tiles(self, id);
+        self.pending_modifier_ids.insert(id);
+    }
+
+    pub(super) fn invalidate_pending_modifiers(&mut self) {
+        if self.pending_modifier_ids.is_empty() {
+            return;
+        }
+        let changed = std::mem::take(&mut self.pending_modifier_ids);
+        let applied = crate::scene::apply_delta_v2::AppliedDelta {
+            upserted: changed.into_iter().collect(),
+            ..Default::default()
+        };
+        let variants = super::delta::stale_variants(self, &applied);
+        // Overlay geometry does not change immutable structural variant facts.
+        super::delta::invalidate_variants_and_repaint_instances(self, variants);
+    }
+
     /// Whether the host has supplied the product-owned canvas background.
     pub fn has_background(&self) -> bool {
         self.background.is_ready()
@@ -351,7 +372,7 @@ impl RenderState {
         // magnitude / sustain gate — a transform is unambiguous intent) and the
         // re-rastered tiles paint shadow/blur/AA-free.
         self.fast_presence_this_frame = true;
-        update_subtree_tiles(self, id);
+        self.mark_modifier_changed(id);
         true
     }
 
@@ -382,7 +403,7 @@ impl RenderState {
         // FAST-MODE (B1): a resize/rotate/scale gesture in flight — latch the
         // presence channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
-        update_subtree_tiles(self, id);
+        self.mark_modifier_changed(id);
         true
     }
 
@@ -398,7 +419,7 @@ impl RenderState {
         // FAST-MODE (B1): a corner-radius gesture in flight — latch the presence
         // channel (immediate engage, see `set_modifier`).
         self.fast_presence_this_frame = true;
-        update_subtree_tiles(self, id);
+        self.mark_modifier_changed(id);
         true
     }
 
@@ -443,7 +464,7 @@ impl RenderState {
         }
         self.content_epoch = self.content_epoch.wrapping_add(1);
         for id in dirty_ids {
-            update_subtree_tiles(self, id);
+            self.mark_modifier_changed(id);
         }
         true
     }

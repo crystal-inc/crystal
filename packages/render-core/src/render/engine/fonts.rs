@@ -1,4 +1,4 @@
-use super::delta::{dependent_variant_roots, invalidate_variants_and_repaint_instances};
+use super::delta::{stale_variants, invalidate_variants_and_repaint_instances};
 use super::resources::pinned_fonts::{FontKey, FontRegistration};
 use super::tiles::{drop_tile, update_subtree_tiles};
 use super::RenderState;
@@ -70,12 +70,11 @@ fn invalidate_text_rendering(state: &mut RenderState, family_alias: &str, global
     }
     // A temporary detach can leave an outer snapshot cached until the next
     // render. Follow retained roots too, without evicting structural facts.
-    let dirty_variants = dependent_variant_roots(
-        &state.pool,
-        affected.iter().copied(),
-        std::iter::empty(),
-        |id| state.variant_facts.contains_key(&id),
-    );
+    let applied = crate::scene::apply_delta_v2::AppliedDelta {
+        upserted: affected.iter().copied().collect(),
+        ..Default::default()
+    };
+    let dirty_variants = stale_variants(state, &applied);
     invalidate_variants_and_repaint_instances(state, dirty_variants);
 
     if regions.is_empty() {

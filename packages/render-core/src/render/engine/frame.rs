@@ -170,6 +170,10 @@ impl RenderState {
         // what's new, the order is fixed by data deps.
         let frame_start_ms = clock.now_ms();
 
+        // All modifier setters share one reverse-use closure before providers and
+        // tile scheduling can consume cached variant pixels.
+        state.invalidate_pending_modifiers();
+
         // BUG#5 follow-up: reset the per-frame deferred-bake accumulator. The two
         // snapshot pre-passes below fill it with ids the bake budget pushed past this
         // frame; it is drained AFTER paint (re-dirty + force Partial).
