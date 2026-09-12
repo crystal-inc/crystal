@@ -278,8 +278,8 @@ pub(crate) enum Msg {
 impl Msg {
     /// A read-back reads state that a pending render would change (the screen
     /// surface for `SamplePixels`; the per-node text-layout cache the `render()`
-    /// pre-pass fills for the text queries; the LAST frame's counters for
-    /// `SavedLayerCount` / `ReadFrameMetrics`). The loop renders-until-`Full`
+    /// pre-pass fills for the text queries; saved-layer counters for
+    /// `SavedLayerCount`). The loop renders-until-`Full`
     /// BEFORE answering these when the state is dirty — that is what makes the
     /// integration tests deterministic without a `wait_idle` API.
     ///
@@ -290,22 +290,18 @@ impl Msg {
     /// PREVIOUS frame ahead of every commit — a whole drain per engine frame, for
     /// a status that does not read the surface.
     ///
+    /// `ReadFrameMetrics` observes the last completed frame in every build profile.
+    /// A diagnostic poll must not drain pending drawing to produce its answer.
+    ///
     /// Raster export begins are not surface read-backs. Message ordering already
     /// applies every earlier scene/resource mutation, and acceptance snapshots
     /// that revision directly. Draining the on-screen schedule here would delay
     /// the short acceptance reply behind unrelated canvas work. Direct PDF still
     /// reads synchronous render caches and therefore retains the drain.
     pub(crate) fn is_readback(&self) -> bool {
-        // Development metrics observe the last completed frame. They must never
-        // drain pending drawing just to answer a profiler poll.
-        #[cfg(debug_assertions)]
-        if matches!(self, Msg::ReadFrameMetrics { .. }) {
-            return false;
-        }
         matches!(
             self,
             Msg::SavedLayerCount { .. }
-                | Msg::ReadFrameMetrics { .. }
                 | Msg::CaretRectFor { .. }
                 | Msg::SelectionRectsFor { .. }
                 | Msg::PmPosAtPoint { .. }

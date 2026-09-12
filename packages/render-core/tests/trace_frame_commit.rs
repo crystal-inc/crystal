@@ -327,7 +327,9 @@ fn traced_render_host_links_process_frame_summary_and_present_to_the_ts_commit()
     let bytes = frame_with_record(VERSION_V2, &compact, 4, &background);
 
     assert_eq!(host.frame_commit(bytes).expect("frame commit reply"), 0);
-    let _ = host.read_frame_metrics().expect("render drain readback");
+    let _ = host
+        .sample_pixels(0, 0, 1, 1)
+        .expect("pixel readback completes drawing");
     host.shutdown();
 
     let records: Vec<_> = sink
@@ -515,7 +517,9 @@ fn autonomous_drive_drains_an_accepted_burst_before_presenting() {
         ]),
         Ok(vec![0, 0]),
     );
-    let _ = host.read_frame_metrics().expect("bounded render drain");
+    let _ = host
+        .sample_pixels(0, 0, 1, 1)
+        .expect("pixel readback completes drawing");
     host.shutdown();
 
     let records = drain_records(&sink);
@@ -563,7 +567,9 @@ fn autonomous_drive_preserves_mixed_v2_v1_lineage_before_presenting() {
         ]),
         Ok(vec![0, 0]),
     );
-    let _ = host.read_frame_metrics().expect("bounded render drain");
+    let _ = host
+        .sample_pixels(0, 0, 1, 1)
+        .expect("pixel readback completes drawing");
     host.shutdown();
 
     let records = drain_records(&sink);

@@ -63,15 +63,13 @@ mod protocol_tests {
     use std::sync::mpsc;
 
     #[test]
-    fn dev_metrics_read_does_not_request_render_completion() {
+    fn metrics_read_does_not_request_render_completion() {
         let (reply, _) = mpsc::sync_channel(1);
         let message = Msg::ReadFrameMetrics { reply };
-        if cfg!(debug_assertions) {
-            assert!(
-                !message.is_readback(),
-                "diagnostic reads must not drain the renderer"
-            );
-        }
+        assert!(
+            !message.is_readback(),
+            "diagnostic reads must not drain the renderer in any build profile"
+        );
         let (reply, _) = mpsc::sync_channel(1);
         assert!(
             Msg::SamplePixels {
@@ -518,6 +516,81 @@ mod metal_tests {
         }
     }
 
+    /// A queued metrics request observes the last presentation even with pending
+    /// drawing. Only the subsequent pixel request requires completed content.
+    /// Preloading the queue pins ordering without sleep or timing thresholds.
+    #[test]
+    fn metrics_observe_pending_work_without_draining_the_native_loop() {
+        let Some((ctx, screen)) = metal::offscreen_pair(HOST_SIZE, HOST_SIZE) else {
+            eprintln!("metrics observation test: no Metal device; skipping");
+            return;
+        };
+        let state = RenderState::new(
+            ctx.clone(),
+            screen,
+            viewport(HOST_SIZE as f32, HOST_SIZE as f32),
+        );
+        let (tx, rx) = mpsc::channel();
+        let (before_tx, before_rx) = mpsc::sync_channel(1);
+        let (pixels_tx, pixels_rx) = mpsc::sync_channel(1);
+        let (after_tx, after_rx) = mpsc::sync_channel(1);
+        tx.send(Msg::SetBackground {
+            bg_color: 0x00FA_FAFA,
+            dot_color: 0x00E0_E0E0,
+            pattern: 1,
+        })
+        .unwrap();
+        tx.send(Msg::ReadFrameMetrics { reply: before_tx }).unwrap();
+        tx.send(Msg::SamplePixels {
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            reply: pixels_tx,
+        })
+        .unwrap();
+        tx.send(Msg::ReadFrameMetrics { reply: after_tx }).unwrap();
+        tx.send(Msg::Shutdown).unwrap();
+        let control = Arc::new(host::RenderHostControl {
+            state: std::sync::Mutex::new(host::RenderHostControlState {
+                cancel_requested: false,
+                active_work: 0,
+                thread_alive: true,
+            }),
+            work_finished: std::sync::Condvar::new(),
+        });
+        run_thread(
+            state,
+            ctx,
+            Box::new(CountingTarget {
+                frames: Arc::new(AtomicUsize::new(0)),
+            }),
+            Box::new(metal::offscreen_surface),
+            16.0,
+            RenderDrivePolicy::Autonomous,
+            None,
+            rx,
+            control,
+            #[cfg(debug_assertions)]
+            None,
+        );
+        let before = decode_present_block(&before_rx.recv().unwrap());
+        let after = decode_present_block(&after_rx.recv().unwrap());
+        assert_eq!(
+            before.presented_frames, 0,
+            "metrics must not cause a pending frame to render"
+        );
+        assert_eq!(
+            pixels_rx.recv().unwrap().len(),
+            4,
+            "pixel readback still returns complete content"
+        );
+        assert!(
+            after.presented_frames > 0,
+            "the explicit pixel readback completed drawing"
+        );
+    }
+
     /// THE CANVAS'S OWN FRAME, measured through the real loop.
     ///
     /// The shell's `render()` on this host posts a commit and returns, so nothing
@@ -546,8 +619,9 @@ mod metal_tests {
         );
         host.set_background(0x00FA_FAFA, 0x00E0_E0E0, 1).unwrap();
 
-        // Each pan dirties the scene; the read-back that follows drains it to
-        // Full, so every turn of this loop presents at least one real frame.
+        // Pixel readback completes pending drawing; metrics only observe it.
+        // Each pan therefore presents at least one real frame before observation.
+        host.sample_pixels(0, 0, 1, 1).unwrap();
         let mut present = decode_present_block(&host.read_frame_metrics().unwrap());
         for step in 1..=4 {
             host.set_viewport(
@@ -559,7 +633,7 @@ mod metal_tests {
                 1.0,
             )
             .unwrap();
-            std::thread::sleep(Duration::from_millis(4));
+            host.sample_pixels(0, 0, 1, 1).unwrap();
             present = decode_present_block(&host.read_frame_metrics().unwrap());
         }
         host.shutdown();
