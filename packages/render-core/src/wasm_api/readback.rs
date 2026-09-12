@@ -149,7 +149,7 @@ pub extern "C" fn text_layout_payload_snapshot(
     box_h: f32,
     revision: u32,
 ) -> *const u8 {
-    unsafe { TEXT_LAYOUT_PAYLOAD_SNAPSHOT_BUF.clear() };
+    unsafe { (*(&raw mut TEXT_LAYOUT_PAYLOAD_SNAPSHOT_BUF)).clear() };
     if ptr.is_null() || len == 0 {
         return std::ptr::null();
     }
