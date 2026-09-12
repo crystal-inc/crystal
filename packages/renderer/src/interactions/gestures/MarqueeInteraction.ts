@@ -18,11 +18,17 @@ import {
   type Point,
 } from '@repo/engine/geometry';
 import { getHitTestConfig } from '@repo/engine/nodes';
-import { nodeSceneTargets } from '@repo/engine/scene';
+import {
+  collectTopLevelSceneTargets,
+  nodeSceneTargets,
+  resolveSceneTarget,
+  sceneTargetKey,
+  type SceneTarget,
+  type SceneTargetKey,
+} from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { MIN_DRAG_THRESHOLD } from '../../config';
-import { selectedNodeIds } from '../../selection/projectSceneSelection';
 import { instanceAwareNodeBounds } from '../../selection/projectSceneSelection';
 
 export interface MarqueeState {
@@ -35,7 +41,8 @@ export interface MarqueeState {
 export class MarqueeInteraction implements CanvasInteraction {
   private state: MarqueeState | null = null;
   /** Selection snapshot from before the marquee started (for shift-drag union). */
-  private previousSelection: Set<string> = new Set();
+  private previousSelection: readonly SceneTarget[] = [];
+  private previousPrimaryKey: SceneTargetKey | null = null;
 
   private readonly context: SharedEngineContext;
   constructor(context: SharedEngineContext) {
@@ -54,12 +61,15 @@ export class MarqueeInteraction implements CanvasInteraction {
     const { activeTool } = this.context.state.getActiveTool();
     if (activeTool !== 'move') return false;
 
+    this.previousPrimaryKey = e.shiftKey
+      ? this.context.state.getSelection().primaryKey
+      : null;
     if (e.shiftKey) {
-      this.previousSelection = new Set(
-        selectedNodeIds(this.context.state.getSelection()),
-      );
+      this.previousSelection = [
+        ...this.context.state.getSelection().targets.values(),
+      ];
     } else {
-      this.previousSelection = new Set();
+      this.previousSelection = [];
       this.context.state.clearSelection();
     }
 
@@ -102,6 +112,8 @@ export class MarqueeInteraction implements CanvasInteraction {
   private clear(): void {
     if (this.state === null) return;
     this.state = null;
+    this.previousSelection = [];
+    this.previousPrimaryKey = null;
     // Gesture-only chrome is not part of document/selection dirty tracking.
     // Publish its mutation through the same invalidation used by snap guides.
     this.context.requestRender();
@@ -128,28 +140,58 @@ export class MarqueeInteraction implements CanvasInteraction {
     );
     const marqueeBounds: Bounds = { x: mx, y: my, width: mw, height: mh };
 
-    // Candidate pre-filter via the spatial index: search() returns every node
-    // whose indexed AABB intersects the marquee rect. The index stores the
-    // rotated visual AABB, which is a superset of getNodeVisualBounds(), so the
-    // candidate set is a sound superset of the precise predicate below — a node
-    // the brute-force scan would select can never be excluded. This turns the
-    // per-move cost from O(n) into O(log n + k). (Same pattern as the hit-test
-    // candidate filter in SelectionHandler / NodeDragInteraction.)
+    // The index is broad phase only; ancestor coverage requires a precise hit.
     const candidateIds = this.context.spatialIndex.search(marqueeBounds);
-    const intersecting: string[] = [];
-
-    for (const id of candidateIds) {
-      const node = graph.getNode(id);
-      if (!node) continue;
-      const bounds = nodeBounds(id);
-      const selected = getHitTestConfig(node).outlineOnly
-        ? marqueeOverlapsOutline(bounds, marqueeBounds)
-        : getIntersectionArea(bounds, marqueeBounds) > 0;
-      if (selected) intersecting.push(id);
+    const input = {
+      pageId: this.context.state.getActivePageId(),
+      graph,
+      components: this.context.state.getComponentIndex(),
+    };
+    // A gesture snapshot can outlive document edits. Keep exact target identity
+    // and resolve virtual paths against the live source, just like pruning.
+    this.previousSelection = this.previousSelection.filter((target) =>
+      target.kind === 'node'
+        ? graph.getNode(target.nodeId) !== undefined
+        : resolveSceneTarget({ ...input, target }) !== undefined,
+    );
+    const prior = new Set(this.previousSelection.map(sceneTargetKey));
+    const selected = collectTopLevelSceneTargets(
+      graph,
+      [...this.previousSelection, ...nodeSceneTargets(candidateIds)],
+      (target) => {
+        if (prior.size > 0 && prior.has(sceneTargetKey(target))) return true;
+        if (target.kind !== 'node') return false;
+        const node = graph.getNode(target.nodeId);
+        if (node === undefined) return false;
+        const bounds = nodeBounds(target.nodeId);
+        return getHitTestConfig(node).outlineOnly
+          ? marqueeOverlapsOutline(bounds, marqueeBounds)
+          : getIntersectionArea(bounds, marqueeBounds) > 0;
+      },
+    );
+    const onlyPriorTargets =
+      prior.size > 0 &&
+      selected.every((target) => prior.has(sceneTargetKey(target)));
+    const preferredPrimary = onlyPriorTargets
+      ? this.previousPrimaryKey
+      : undefined;
+    const current = this.context.state.getSelection();
+    if (
+      this.previousSelection.length > 0 &&
+      current.targets.size === selected.length
+    ) {
+      const keys = selected.map(sceneTargetKey);
+      const primary =
+        preferredPrimary != null && keys.includes(preferredPrimary)
+          ? preferredPrimary
+          : (keys.at(-1) ?? null);
+      const currentKeys = current.targets.keys();
+      if (
+        current.primaryKey === primary &&
+        keys.every((key) => currentKeys.next().value === key)
+      )
+        return;
     }
-
-    const merged = new Set(this.previousSelection);
-    for (const id of intersecting) merged.add(id);
-    this.context.state.select(nodeSceneTargets(merged));
+    this.context.state.select(selected, preferredPrimary);
   }
 }

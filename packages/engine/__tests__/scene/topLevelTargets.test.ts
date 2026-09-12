@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { fc } from '@fast-check/vitest';
 import { createStandaloneSceneGraph, createTestNode } from '../../src/testing';
 import {
   componentLayerId,
+  collectTopLevelSceneTargets,
+  filterMappedSceneTargetsToTopLevel,
+  sceneTargetKey,
   filterSceneTargetsToTopLevel,
   filterToTopLevel,
   nodeSceneTargets,
@@ -76,5 +80,92 @@ describe('highest selected targets', () => {
         target,
       ]),
     ).toEqual([...nodeSceneTargets(['outer']), target]);
+  });
+});
+
+describe('ancestor-first candidate acceptance', () => {
+  it('evaluates a candidate ancestor before its child without changing result order', () => {
+    const graph = graphWithAncestors();
+    const accepts = vi.fn(() => true);
+    const targets = nodeSceneTargets(['leaf', 'sibling', 'outer']);
+    expect(collectTopLevelSceneTargets(graph, targets, accepts)).toEqual(
+      targets.slice(1),
+    );
+    expect(accepts.mock.calls.flat()).toEqual(
+      nodeSceneTargets(['outer', 'sibling']),
+    );
+  });
+
+  it('continues to a child after precise rejection of its candidate parent', () => {
+    const graph = graphWithAncestors();
+    const targets = nodeSceneTargets(['leaf', 'outer']);
+    expect(
+      collectTopLevelSceneTargets(
+        graph,
+        targets,
+        (target) => target.kind === 'node' && target.nodeId === 'leaf',
+      ),
+    ).toEqual([targets[0]]);
+  });
+
+  it('matches eager precise acceptance and canonical normalization across generated forests and exact paths', () => {
+    fc.assert(
+      fc.property(
+        fc.array(
+          fc.record({
+            parent: fc.nat(),
+            accepted: fc.boolean(),
+            order: fc.integer(),
+            virtual: fc.boolean(),
+          }),
+          { minLength: 1, maxLength: 70 },
+        ),
+        (rows) => {
+          const graph = createStandaloneSceneGraph();
+          for (let i = 0; i < rows.length; i++) {
+            const parent = rows[i]!.parent % (i + 1);
+            graph.addNode(
+              { ...createTestNode('frame'), id: `n${i}` },
+              parent === i ? undefined : `n${parent}`,
+            );
+          }
+          const candidates: SceneTarget[] = rows.map((row, i) =>
+            row.virtual
+              ? {
+                  kind: 'instance-layer',
+                  instanceId: `n${i % 3}`,
+                  layerPath: [
+                    componentLayerId(`g${i % 2}`),
+                    ...(i % 2 ? [componentLayerId(`l${i}`)] : []),
+                  ],
+                }
+              : { kind: 'node', nodeId: `n${i}` },
+          );
+          const accepted = new Set(
+            candidates.filter((_, i) => rows[i]!.accepted).map(sceneTargetKey),
+          );
+          const ordered = candidates
+            .map((target, i) => ({ target, order: rows[i]!.order }))
+            .sort((a, b) => a.order - b.order)
+            .map((x) => x.target);
+          const eager = ordered.filter((target) =>
+            accepted.has(sceneTargetKey(target)),
+          );
+          const reference = filterSceneTargetsToTopLevel(graph, eager);
+          expect(
+            collectTopLevelSceneTargets(graph, ordered, (target) =>
+              accepted.has(sceneTargetKey(target)),
+            ),
+          ).toEqual(reference);
+          expect(
+            filterMappedSceneTargetsToTopLevel(
+              graph,
+              new Map(eager.map((target) => [sceneTargetKey(target), target])),
+            ),
+          ).toEqual(reference);
+        },
+      ),
+      { seed: 6182026, numRuns: 1000 },
+    );
   });
 });

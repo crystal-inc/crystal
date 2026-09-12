@@ -1,5 +1,5 @@
 import {
-  filterSceneTargetsToTopLevel,
+  filterMappedSceneTargetsToTopLevel,
   type SceneGraphLike,
   sceneTargetKey,
   type SceneTarget,
@@ -42,10 +42,7 @@ export function normalizeSceneSelection(
   graph: SceneGraphLike,
 ): SceneSelection {
   if (selection.targets.size < 2) return selection;
-  const targets = filterSceneTargetsToTopLevel(
-    graph,
-    selection.targets.values(),
-  );
+  const targets = filterMappedSceneTargetsToTopLevel(graph, selection.targets);
   if (targets.length === selection.targets.size) return selection;
   return restoreSceneSelection({ targets, primaryKey: selection.primaryKey });
 }

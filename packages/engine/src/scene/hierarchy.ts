@@ -5,11 +5,15 @@ import {
   type SceneTarget,
   type SceneTargetKey,
 } from './targets';
-import type { SceneGraphLike } from "./SceneGraphLike";
+import type { SceneGraphLike } from './SceneGraphLike';
 import type { BaseNode, NodeId } from '../nodes/types';
 import type { Bounds } from '../geometry/types';
 import { hasComponent } from '../nodes/guards';
-import { canAcceptChildInGraph, getParentingConfig, isInertContainer } from '../nodes/typeConfig';
+import {
+  canAcceptChildInGraph,
+  getParentingConfig,
+  isInertContainer,
+} from '../nodes/typeConfig';
 import { overlapsFrame } from '../geometry/bounds';
 import { getParentWorldOffset } from '../geometry/worldTransform';
 import {
@@ -174,16 +178,17 @@ export function filterSceneTargetsToTopLevel(
 ): SceneTarget[] {
   const selected = new Map<SceneTargetKey, SceneTarget>();
   for (const target of targets) selected.set(sceneTargetKey(target), target);
+  return filterMappedSceneTargetsToTopLevel(graph, selected);
+}
+
+/** Reuse the canonical membership map owned by selection stores. */
+export function filterMappedSceneTargetsToTopLevel(
+  graph: SceneGraphLike,
+  selected: ReadonlyMap<SceneTargetKey, SceneTarget>,
+): SceneTarget[] {
   const covered = new Map<SceneTargetKey, boolean>();
-  const parentOf = (target: SceneTarget): SceneTarget | null => {
-    if (target.kind === 'instance-layer') {
-      return instanceLayerParentTarget(target.instanceId, target.layerPath);
-    }
-    const parentId = graph.getNode(target.nodeId)?.parentId;
-    return parentId == null ? null : { kind: 'node', nodeId: parentId };
-  };
   return [...selected.values()].filter((target) => {
-    let parent = parentOf(target);
+    let parent = sceneTargetParent(graph, target);
     const path = new Set<SceneTargetKey>();
     let hasSelectedAncestor = false;
     while (parent !== null) {
@@ -199,11 +204,92 @@ export function filterSceneTargetsToTopLevel(
       }
       if (path.has(key)) break;
       path.add(key);
-      parent = parentOf(parent);
+      parent = sceneTargetParent(graph, parent);
     }
     for (const key of path) covered.set(key, hasSelectedAncestor);
     return !hasSelectedAncestor;
   });
+}
+
+/** Shared ancestry for concrete nodes and exact paths within an instance. */
+function sceneTargetParent(
+  graph: SceneGraphLike,
+  target: SceneTarget,
+): SceneTarget | null {
+  if (target.kind === 'instance-layer') {
+    return instanceLayerParentTarget(target.instanceId, target.layerPath);
+  }
+  const parentId = graph.getNode(target.nodeId)?.parentId;
+  return parentId == null ? null : { kind: 'node', nodeId: parentId };
+}
+
+/**
+ * Accept candidates ancestor-first, without evaluating descendants of an
+ * accepted target. A broad-phase candidate alone never covers a descendant:
+ * the caller's precise predicate must accept it first. Results retain input
+ * order. Query-local state observes reparenting on the very next query.
+ */
+export function collectTopLevelSceneTargets(
+  graph: SceneGraphLike,
+  candidates: Iterable<SceneTarget>,
+  accepts: (target: SceneTarget) => boolean,
+): SceneTarget[] {
+  interface Entry {
+    target: SceneTarget;
+    candidate: boolean;
+    status: 'unvisited' | 'visiting' | 'done';
+    selected: boolean;
+    covered: boolean;
+  }
+  // Concrete IDs already provide exact identity. Only virtual paths need a
+  // compound key; keeping the address spaces separate avoids serializing every
+  // concrete candidate and ancestor merely to look them up within this query.
+  const nodes = new Map<NodeId, Entry>();
+  const layers = new Map<string, Entry>();
+  const entries: Entry[] = [];
+  const entryFor = (target: SceneTarget): Entry => {
+    const map = target.kind === 'node' ? nodes : layers;
+    const key = target.kind === 'node' ? target.nodeId : sceneTargetKey(target);
+    let entry = map.get(key);
+    if (entry === undefined) {
+      entry = {
+        target,
+        candidate: false,
+        status: 'unvisited',
+        selected: false,
+        covered: false,
+      };
+      map.set(key, entry);
+      entries.push(entry);
+    }
+    return entry;
+  };
+  // Seed first: ancestors discovered by the walk must not reorder candidates.
+  for (const target of candidates) entryFor(target).candidate = true;
+  const path: Entry[] = [];
+  for (const entry of entries) {
+    if (entry.status === 'done') continue;
+    let current: Entry | undefined = entry;
+    while (current !== undefined && current.status === 'unvisited') {
+      current.status = 'visiting';
+      path.push(current);
+      const parent = sceneTargetParent(graph, current.target);
+      current = parent === null ? undefined : entryFor(parent);
+    }
+    let covered = current?.status === 'done' && current.covered;
+    while (path.length > 0) {
+      const item = path.pop()!;
+      item.selected = !covered && item.candidate && accepts(item.target);
+      covered ||= item.selected;
+      item.covered = covered;
+      item.status = 'done';
+    }
+  }
+  const selected: SceneTarget[] = [];
+  for (const entry of entries) {
+    if (entry.selected) selected.push(entry.target);
+  }
+  return selected;
 }
 
 /** Resolve a selection through the compile-time-total per-property policy. */
