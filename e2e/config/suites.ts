@@ -180,9 +180,6 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
     platforms: ["web"],
   },
-  'specs/editor/creation/text/text-live-editing.e2e.ts': {
-    automationProfiles: ['web-chromium', 'macos-embedded'],
-  },
   'specs/editor/transforms/selection-transforms.e2e.ts': {
     platforms: ['web'],
   },

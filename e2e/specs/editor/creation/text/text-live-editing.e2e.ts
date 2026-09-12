@@ -1,4 +1,4 @@
-import { browser, expect } from '@wdio/globals';
+import { expect } from '@wdio/globals';
 
 import {
   TEXT_FIXTURE,
@@ -9,14 +9,6 @@ import {
   runTextCreationCase,
 } from './_textPropertiesTestKit.ts';
 
-async function visibleZoomLabel(): Promise<string> {
-  const label = await browser
-    .$('[aria-controls="zoom-panel"]')
-    .getAttribute('aria-label');
-  if (label === null) throw new Error('Zoom control has no accessible label');
-  return label;
-}
-
 describe('editor text live editing', () => {
   it('captures the caret and selection after entering an existing text node', async () => {
     await runTextCreationCase(async (harness) => {
@@ -25,15 +17,13 @@ describe('editor text live editing', () => {
 
       await harness.editor.text.placeCursor(2);
       await harness.editor.canvas.captureEvidence('text-live-editing-caret');
-      const hasCaret = await browser.$('.crystal-caret').isDisplayed();
+      const hasCaret = await harness.editor.text.caretVisible();
 
       await harness.editor.text.selectAll();
       await harness.editor.canvas.captureEvidence(
         'text-live-editing-selection',
       );
-      const hasSelection = await browser
-        .$('.crystal-text-selection')
-        .isDisplayed();
+      const hasSelection = await harness.editor.text.selectionVisible();
 
       expect(hasCaret).toBe(true);
       expect(hasSelection).toBe(true);
@@ -42,7 +32,6 @@ describe('editor text live editing', () => {
 
   it('keeps editing active after choosing a font family and types with the new family', async () => {
     await runTextCreationCase(async (harness) => {
-      await harness.app.session.reset();
       await harness.app.prepareScenario('empty');
       await harness.editor.setPanels('open');
 
@@ -72,14 +61,12 @@ describe('editor text live editing', () => {
       await enterTextFixture(harness, TEXT_FIXTURE.baseline);
       await harness.editor.text.selectAll();
 
-      const before = await visibleZoomLabel();
+      const before = await harness.editor.zoomLabel();
       const node = await harness.editor.node(TEXT_FIXTURE.baseline);
       await node.wheel({ deltaY: -100, whileHolding: ['Meta'] });
-      const after = await visibleZoomLabel();
+      const after = await harness.editor.zoomLabel();
       await harness.editor.text.waitForActive();
-      const hasSelection = await browser
-        .$('.crystal-text-selection')
-        .isDisplayed();
+      const hasSelection = await harness.editor.text.selectionVisible();
 
       await harness.editor.canvas.captureEvidence(
         'text-live-editing-selection-after-zoom',

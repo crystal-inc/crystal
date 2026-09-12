@@ -161,6 +161,7 @@ type EditorKeys = AssertTrue<
     | 'waitForSelectionChange'
     | 'position'
     | 'waitForPosition'
+    | 'zoomLabel'
     | 'selectTool'
     | 'setPanels'
     | 'clickCanvas'
@@ -211,6 +212,8 @@ type TextKeys = AssertTrue<
     | 'moveCursor'
     | 'selectAll'
     | 'deleteSelection'
+    | 'caretVisible'
+    | 'selectionVisible'
   >
 >;
 type NodeReturn = AssertTrue<

@@ -38,6 +38,8 @@ export interface TextEditorHarness {
   ): Promise<void>;
   selectAll(): Promise<void>;
   deleteSelection(): Promise<void>;
+  caretVisible(): Promise<boolean>;
+  selectionVisible(): Promise<boolean>;
 }
 
 interface TextEditingState {
@@ -200,6 +202,27 @@ export function createTextEditor(
     return readSerializedValue(element, parseTextEditingState);
   }
 
+  async function decorationVisible(
+    selector: '.crystal-caret' | '.crystal-text-selection',
+  ): Promise<boolean> {
+    if (accessibilityAdapterKey(target, automationProfile) === 'web-aria') {
+      return browser.$(selector).isDisplayed();
+    }
+
+    // XCTest cannot address the DOM-only canvas decoration. On native runs,
+    // assert the canonical editing state that drives it; the same spec's web
+    // partition observes the actual painted DOM decoration above.
+    const state = await readEditingState();
+    return selector === '.crystal-caret'
+      ? state.nodeId !== null &&
+          state.selectionStart === null &&
+          state.selectionEnd === null
+      : state.nodeId !== null &&
+          state.selectionStart !== null &&
+          state.selectionEnd !== null &&
+          state.selectionStart !== state.selectionEnd;
+  }
+
   function requireNonNegativeInteger(value: number, label: string): void {
     if (!Number.isInteger(value) || value < 0) {
       throw new Error(`${label} must be a non-negative integer`);
@@ -304,5 +327,7 @@ export function createTextEditor(
       await waitForActive();
       await input.keyboard.press('Backspace');
     },
+    caretVisible: () => decorationVisible('.crystal-caret'),
+    selectionVisible: () => decorationVisible('.crystal-text-selection'),
   };
 }
