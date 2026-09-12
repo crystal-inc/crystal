@@ -129,7 +129,7 @@ pub extern "C" fn measure_text_layout_snapshot(
     box_h: f32,
     revision: u32,
 ) -> *const u8 {
-    unsafe { MEASURE_SNAPSHOT_BUF.clear() };
+    unsafe { (*(&raw mut MEASURE_SNAPSHOT_BUF)).clear() };
     if ptr.is_null() || len == 0 {
         return std::ptr::null();
     }
