@@ -173,19 +173,15 @@ test("overlapping full selection is assigned exactly once", () => {
     "specs/editor/components/instance-property-overrides/instance-descendant-editing.e2e.ts",
     "specs/editor/components/instance-property-overrides/instance-entry-guard.e2e.ts",
   ]);
-  const embeddedTextSpec =
-    'specs/editor/creation/text/text-live-editing.e2e.ts';
   const embedded = candidates.filter(
     (spec) =>
       embeddedComponentSpecs.has(spec) ||
-      spec === embeddedTextSpec ||
       (!spec.startsWith("specs/editor/creation/text/") &&
         !spec.startsWith("specs/editor/components/")),
   );
   const mac2 = candidates.filter(
     (spec) =>
-      (spec.startsWith("specs/editor/creation/text/") &&
-        spec !== embeddedTextSpec) ||
+      spec.startsWith("specs/editor/creation/text/") ||
       (spec.startsWith("specs/editor/components/") &&
         !embeddedComponentSpecs.has(spec)),
   );
