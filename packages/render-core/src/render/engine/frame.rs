@@ -827,7 +827,19 @@ impl RenderState {
         // `retile_needed` false → sleep.
         let retile_owed =
             retile_needed(state.viewport.scale, state.viewport.dpr, state.bake_scale);
-        let effective_type = if deferred_bakes || upgraded_assets || retile_owed || state.resource_needs.uploads_pending || state.resource_needs.text.pending() || (!state.resource_needs.complete && !state.resource_needs.failed) {
+        // The automatic motion detector settles on render ticks. A Full reply
+        // lets both hosts sleep, so keep them awake until the falling edge above
+        // has scheduled full-fidelity tiles. An explicit override is owned by
+        // its caller and must not create an endless render loop.
+        let fidelity_restore_owed = interacting && state.fast_mode_override.is_none();
+        let effective_type = if deferred_bakes
+            || upgraded_assets
+            || retile_owed
+            || fidelity_restore_owed
+            || state.resource_needs.uploads_pending
+            || state.resource_needs.text.pending()
+            || (!state.resource_needs.complete && !state.resource_needs.failed)
+        {
             FrameType::Partial
         } else {
             frame_type
