@@ -282,8 +282,8 @@ export class DirtyTracker {
    * True if any internal flag/node set is non-empty — i.e. a `markAll()`,
    * `markNode()`, or a `poll()` has queued work that has not yet been
    * `flush()`ed. The render-on-demand loop reads this to decide whether to
-   * stay awake one more frame: a `markAll()` fired DURING a frame (LOD step
-   * change in `systems.update`, or the error-recovery catch) lands here
+   * stay awake one more frame: a `markAll()` fired DURING a frame (for example,
+   * from the error-recovery catch) lands here
    * AFTER the frame's `flush()`, so the loop re-arms to render it next frame
    * rather than sleeping on stale-but-marked state.
    */

@@ -340,9 +340,8 @@ export class RenderCoreCanvasEngine {
     // upscaling the whole frame: uniform blur on every node kind).
     this.densityWatcher = installCanvasDensityWatcher(container, applyDensity);
 
-    // The reporter routes every whole-scene resync — including `LodSystem`'s,
-    // which reaches the tracker directly from inside the systems pass and never
-    // touches `markDirty` — into the frame's wake attribution.
+    // Attribute every whole-scene resync, including direct tracker requests
+    // that do not pass through markDirty.
     this.dirtyTracker = new DirtyTracker(stateProvider, presence, (source) =>
       this.frameDriver.noteFullResync(source),
     );

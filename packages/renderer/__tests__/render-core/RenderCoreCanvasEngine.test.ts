@@ -23,6 +23,7 @@ import {
   clearAssetRegistry,
 } from '../../src/render-core/channels/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
+import { LodSystem } from '../../src/systems/LodSystem';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
@@ -33,7 +34,7 @@ import {
 } from '../../src/render-core/generated/deltaLayoutV2';
 import type { EngineSystem } from '../../src/systems/SystemLayer';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
-import type { CanvasStateProvider } from '../../src/types';
+import type { CanvasStateProvider, DirtyFlags } from '../../src/types';
 import type {
   GesturePresence,
   PresenceProvider,
@@ -343,6 +344,54 @@ function makeCanvas(): HTMLCanvasElement {
   c.hasPointerCapture = () => false;
   return c;
 }
+
+describe('viewport LOD transitions', () => {
+  it('updates label visibility without scheduling document work at a zoom threshold', () => {
+    const { core, calls } = recordingCore();
+    const labelCounts: number[] = [];
+    const setChrome = core.setChrome;
+    core.setChrome = (bytes) => {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      labelCounts.push(view.getUint16(CHROME_HEADER_OFFSETS.labelCount, true));
+      setChrome(bytes);
+    };
+    const sp = makeStateProvider(seedGraph());
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    const seen: DirtyFlags[] = [];
+    engine.systems.register(new LodSystem());
+    engine.systems.register(new SpatialIndexSystem());
+    engine.systems.register(new SceneGeometrySystem());
+    const observeDirty: EngineSystem = {
+      name: 'observe-dirty',
+      init() {},
+      destroy() {},
+      update(dirty?: DirtyFlags) {
+        if (dirty) seen.push(dirty);
+      },
+    };
+    engine.systems.register(observeDirty);
+    engine.init(document.createElement('div'), sp.provider, makePresence());
+    flushFrames(4);
+    expect(labelCounts.at(-1)).toBeGreaterThan(0);
+
+    for (const scale of [0.3, 0.22, 0.15, 0.08, 0.15, 0.22, 0.3, 1]) {
+      seen.length = 0;
+      calls.length = 0;
+      sp.provider.setViewport({ scale });
+      sp.fire();
+      flushFrames(4);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(
+        seen.every((dirty) => dirty.nodes.size === 0 && !dirty.tokens && !dirty.editing),
+        `zoom ${scale} must not invalidate document geometry or tokens`,
+      ).toBe(true);
+      expect(calls.some((call) => call.kind === 'applyDeltas')).toBe(false);
+      if (scale < 0.19) expect(labelCounts.at(-1)).toBe(0);
+      else expect(labelCounts.at(-1)).toBeGreaterThan(0);
+    }
+    engine.destroy();
+  });
+});
 
 describe('initial render-surface size', () => {
   it('synchronizes the surface once when the DOM canvas already has the expected size', () => {
