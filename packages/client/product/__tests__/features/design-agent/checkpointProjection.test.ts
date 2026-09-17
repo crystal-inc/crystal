@@ -16,6 +16,7 @@ import type {
 } from '@/features/design-agent/checkpointArtifact';
 import {
   CheckpointProjectionError,
+  createDocumentCheckpointProjectionTarget,
   createCheckpointProjection,
   type CheckpointPublicationV2,
 } from '@/features/design-agent/checkpointProjection';
@@ -104,6 +105,8 @@ function prepared(
 function setup(
   options: Readonly<{
     maxAttempts?: number;
+    currentPage?: () => string;
+    requirePageIdentity?: boolean;
     prepare?: (
       artifact: unknown,
       expectations: CheckpointArtifactExpectationsV2,
@@ -141,7 +144,8 @@ function setup(
   const projection = createCheckpointProjection({
     gateway: { readCheckpoint },
     artifactPreparer: { prepare },
-    getTarget: () => ({ localScene }),
+    getTarget: () => ({ localScene, logicalPageId: options.currentPage?.() }),
+    requirePageIdentity: options.requirePageIdentity,
     subscribeTarget: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -157,6 +161,50 @@ function setup(
 }
 
 describe('checkpoint LocalScene projection', () => {
+  it('exposes only the bound document and requires the checkpoint page for native presentation', () => {
+    const localScene = new LocalScene(createStandaloneSceneGraph());
+    let target = {
+      localScene,
+      documentId: 'document-a',
+      logicalPageId: 'page-a',
+    };
+    const source = createDocumentCheckpointProjectionTarget(
+      { getTarget: () => target, subscribeTarget: () => () => {} },
+      'document-a',
+    );
+    expect(source.getTarget()).toBe(target);
+    target = { ...target, documentId: 'document-b' };
+    expect(source.getTarget()).toBeNull();
+  });
+  it('retains checkpoints off-scene until their exact page is open and never reacquires released views', async () => {
+    let page = 'page-b';
+    const request = publication('checkpoint-1', 1);
+    const value = prepared(request);
+    const { projection, localScene, listeners } = setup({
+      currentPage: () => page,
+      requirePageIdentity: true,
+      prepare: async () => ({
+        ...value,
+        manifest: { ...value.manifest, logicalPageId: 'page-a' },
+      }),
+    });
+    await projection.publishCheckpoint(request, new AbortController().signal);
+    expect(projection.getSnapshot().lastGoodCheckpoint?.checkpointId).toBe(
+      'checkpoint-1',
+    );
+    expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+    page = 'page-a';
+    listeners.forEach((fn) => fn());
+    expect(localScene.getEffectiveNode('root-1')?.name).toBe('checkpoint-1');
+    page = 'page-b';
+    listeners.forEach((fn) => fn());
+    expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+    projection.releaseViews();
+    page = 'page-a';
+    listeners.forEach((fn) => fn());
+    expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+  });
+
   it('publishes one owner batch without changing WorkspaceDoc state', async () => {
     const { projection, localScene } = setup();
     const document = new Y.Doc();
@@ -445,13 +493,43 @@ describe('checkpoint LocalScene projection', () => {
     expect(localScene.getEffectiveNode('root-2')?.name).toBe('checkpoint-2');
   });
 
+  it('reconciles retained delivery after view release without reacquiring the canvas', async () => {
+    const { projection, localScene, readCheckpoint } = setup();
+    const retained = publication('checkpoint-1', 1);
+    const signal = new AbortController().signal;
+    await projection.publishCheckpoint(retained, signal);
+    projection.releaseViews();
+    await projection.reconcileSnapshot(
+      snapshot({
+        snapshotSequence: 1,
+        durableEventHeadSequence: 1,
+        lastCheckpointSequence: 1,
+        fences: retained.fences,
+        activeCheckpoint: {
+          ...retained,
+          placementHash: digest('a'),
+          rendererCapabilityId: 'native-scene-v4',
+        },
+      }),
+      signal,
+    );
+    expect(localScene.getEffectiveNode('root-1')).toBeUndefined();
+    expect(readCheckpoint).toHaveBeenCalledOnce();
+    await projection.reprojectLastGood(
+      {
+        checkpointId: retained.checkpointId,
+        checkpointHash: retained.checkpointHash,
+        sequence: 1,
+      },
+      signal,
+    );
+    expect(localScene.getEffectiveNode('root-1')?.name).toBe('checkpoint-1');
+  });
+
   it('does not reuse retained last-good data for a snapshot with a different exact artifact identity', async () => {
     const { projection, readCheckpoint } = setup();
     const retained = publication('checkpoint-1', 1);
-    await projection.publishCheckpoint(
-      retained,
-      new AbortController().signal,
-    );
+    await projection.publishCheckpoint(retained, new AbortController().signal);
     projection.releaseViews();
 
     await projection.reconcileSnapshot(

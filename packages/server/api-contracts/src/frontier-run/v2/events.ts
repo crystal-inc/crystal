@@ -711,6 +711,7 @@ const CommitPermitAcquiredEventPayloadSchema = z
 const AuthoritativeCommitObservedEventPayloadSchema = z
   .object({
     kind: z.literal('AUTHORITATIVE_COMMIT_OBSERVED'),
+    logicalPageId: IdSchema.optional(),
     transactionId: IdSchema,
     commitId: IdSchema,
     resultVersionId: IdSchema,

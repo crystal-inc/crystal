@@ -59,8 +59,17 @@ pub fn make_context() -> Option<MetalContext> {
 /// RGBA8888 / Premul / TopLeft, `Budgeted::Yes`. Replaces the
 /// `ImageInfo`+`render_target` tail duplicated across `bench.rs:214-230` and the
 /// golden creation sites.
-pub fn offscreen_surface(skia: &mut gpu::DirectContext, width: i32, height: i32) -> Option<Surface> {
-    let image_info = ImageInfo::new((width, height), ColorType::RGBA8888, AlphaType::Premul, None);
+pub fn offscreen_surface(
+    skia: &mut gpu::DirectContext,
+    width: i32,
+    height: i32,
+) -> Option<Surface> {
+    let image_info = ImageInfo::new(
+        (width, height),
+        ColorType::RGBA8888,
+        AlphaType::Premul,
+        None,
+    );
     gpu::surfaces::render_target(
         skia,
         Budgeted::Yes,
@@ -111,6 +120,14 @@ pub fn present_drawable(
     queue: &ProtocolObject<dyn MTLCommandQueue>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
 ) {
+    present_drawable_observed(queue, drawable, None);
+}
+
+fn present_drawable_observed(
+    queue: &ProtocolObject<dyn MTLCommandQueue>,
+    drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
+    presented: Option<crate::native_api::PresentedFrameCallback>,
+) {
     // Under device pressure `commandBuffer()` can return nil. Skip this present
     // (drop the drawable unpresented) rather than `.expect`-panicking — one
     // skipped present beats a dead render thread.
@@ -118,6 +135,23 @@ pub fn present_drawable(
         return;
     };
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
+    if let Some(presented) = presented {
+        let callback = std::sync::Mutex::new(Some(presented));
+        let block = block2::RcBlock::new(
+            move |drawable: std::ptr::NonNull<ProtocolObject<dyn MTLDrawable>>| {
+                // Metal supplies a live drawable for the callback; zero means skipped.
+                if unsafe { drawable.as_ref() }.presentedTime() > 0.0 {
+                    if let Some(callback) =
+                        callback.lock().unwrap_or_else(|e| e.into_inner()).take()
+                    {
+                        callback();
+                    }
+                }
+            },
+        );
+        // Metal copies the valid block before this retained local is released.
+        unsafe { drawable.addPresentedHandler(block2::RcBlock::as_ptr(&block)) };
+    }
     command_buffer.presentDrawable(&drawable);
     command_buffer.commit();
 }
@@ -301,6 +335,17 @@ impl crate::native_api::FrameTarget for LayerTarget {
             self.pending = Some(drawable);
             true
         })
+    }
+
+    fn end_frame_observed(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        presented: crate::native_api::PresentedFrameCallback,
+    ) {
+        ctx.flush_and_submit();
+        if let Some(drawable) = self.pending.take() {
+            autoreleasepool(|_| present_drawable_observed(&self.queue, drawable, Some(presented)));
+        }
     }
 
     fn end_frame(&mut self, ctx: &mut gpu::DirectContext) {

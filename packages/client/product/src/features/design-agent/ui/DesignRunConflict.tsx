@@ -12,7 +12,7 @@ export interface DesignRunConflictProps {
   conflict: DesignRunConflictReviewV2 | undefined;
   commandAllowed: boolean;
   disabled: boolean;
-  dispatch(intent: DesignRunCommandIntentV2): Promise<void>;
+  dispatch(intent: DesignRunCommandIntentV2): Promise<boolean>;
   availability(
     intent: DesignRunCommandIntentV2,
   ): DesignRunCommandAvailabilityV2;

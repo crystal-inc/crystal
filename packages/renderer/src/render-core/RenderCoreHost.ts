@@ -1,7 +1,15 @@
+export type RenderCorePresentedScene = Readonly<{
+  hostInstance: string;
+  sceneGeneration: string;
+}>;
+
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
 import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
-import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
+import type {
+  ExportTransport,
+  RenderCoreExportExports,
+} from './readback/ExportChannel';
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
@@ -23,6 +31,10 @@ import type { ExportTransport, RenderCoreExportExports } from './readback/Export
  * the next frame (see `RenderCoreCanvasEngine.applyDeltaWithRecovery`).
  */
 export interface RenderCoreHost {
+  /** Far-side actual on-screen presentation; absent hosts cannot claim this receipt. */
+  awaitPresentedScene?(
+    signal: AbortSignal,
+  ): Promise<RenderCorePresentedScene | null>;
   /**
    * Apply a scene delta `ArrayBuffer` (bulk or incremental) to the Rust mirror.
    *
@@ -35,7 +47,14 @@ export interface RenderCoreHost {
    */
   applyDeltas(buf: ArrayBuffer): number | Promise<number>;
   /** Push the camera (world x/y + scale, device w/h, dpr) into the core. */
-  setViewport(x: number, y: number, scale: number, w: number, h: number, dpr: number): void;
+  setViewport(
+    x: number,
+    y: number,
+    scale: number,
+    w: number,
+    h: number,
+    dpr: number,
+  ): void;
   /**
    * Recreate the on-screen surface at a new framebuffer size (`width`/`height` in
    * device px), reusing the GL context + every cache. The shell calls this AFTER
@@ -88,7 +107,13 @@ export interface RenderCoreHost {
     flipHorizontal: boolean,
   ): void;
   /** Set a per-node corner-radius override (interned id, [tl, tr, br, bl]). */
-  setModifierCorner(internedId: number, r0: number, r1: number, r2: number, r3: number): void;
+  setModifierCorner(
+    internedId: number,
+    r0: number,
+    r1: number,
+    r2: number,
+    r3: number,
+  ): void;
   /** Drop all gesture overrides. */
   cleanModifiers(): void;
   /**
@@ -100,7 +125,12 @@ export interface RenderCoreHost {
     familyId: number,
     faceId: number,
     bytes: Uint8Array,
-    opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
+    opts: {
+      weight: number;
+      italic: boolean;
+      isFallback?: boolean;
+      isEmoji?: boolean;
+    },
   ): void;
   /**
    * Register an image asset's ENCODED bytes (PNG/JPEG/…) under the serializer's
@@ -118,7 +148,12 @@ export interface RenderCoreHost {
    * origin) here; render-core wraps them with NO decode (`decodeUs` ≈ 0).
    * Optional — a handle that omits it falls back to the encoded `registerAsset`.
    */
-  registerAssetRgba?(assetId: number, rgba: Uint8Array, width: number, height: number): void;
+  registerAssetRgba?(
+    assetId: number,
+    rgba: Uint8Array,
+    width: number,
+    height: number,
+  ): void;
   /**
    * Read the LAST `render` frame's per-frame metrics + VRAM report (8a.3). The
    * dev-tools profiler sink polls this AFTER each `render`. Optional — the host's

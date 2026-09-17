@@ -31,6 +31,7 @@ export type DesignRunRequestSnapshotV1 = Readonly<{
   workspaceId: string;
   projectId?: string;
   documentId: string;
+  logicalPageId?: string;
   destination: RunDestinationV1;
   authoritativeHead: AuthoritativeWorkspaceHeadV1 | null;
   requestedScope: RequestedDesignScopeV1;
@@ -98,9 +99,7 @@ export function buildRunRequest(
   userText: string,
 ): RunRequestV1 {
   if (snapshot.authoritativeHead === null) {
-    throw new DesignRunRequestError(
-      'AUTHORITATIVE_WORKSPACE_HEAD_UNAVAILABLE',
-    );
+    throw new DesignRunRequestError('AUTHORITATIVE_WORKSPACE_HEAD_UNAVAILABLE');
   }
   const policy = snapshot.startPolicy;
   if (policy === null) {
@@ -131,6 +130,9 @@ export function buildRunRequest(
       ? {}
       : { projectId: snapshot.projectId }),
     documentId: snapshot.documentId,
+    ...(snapshot.logicalPageId === undefined
+      ? {}
+      : { logicalPageId: snapshot.logicalPageId }),
     destination: snapshot.destination,
     observedDocumentHead: snapshot.authoritativeHead,
     requestedScope: snapshot.requestedScope,

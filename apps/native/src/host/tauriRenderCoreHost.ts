@@ -143,8 +143,12 @@
 import type { RGBA } from '@repo/paint';
 import { NativeExportTransport } from '@repo/renderer';
 import type { NativeRenderCoreHost } from '@repo/product/platform';
-import { NativeInvokeQueue, type NativeInvoke } from './render-core/NativeInvokeQueue';
+import {
+  NativeInvokeQueue,
+  type NativeInvoke,
+} from './render-core/NativeInvokeQueue';
 import { NativeReadCache } from './render-core/NativeReadCache';
+import { createNativePresentationReader } from './render-core/nativePresentation';
 import {
   decodeNativeBytes,
   encodeFrame,
@@ -238,7 +242,9 @@ export function createTauriRenderCoreHost(
   /** Issue a fire-and-forget void command; the first rejection latches dead. */
   function fireVoid(cmd: string, args?: unknown): void {
     if (dead) return;
-    void orderedInvoke(cmd, args).catch((err) => latchDead(`${cmd}: ${errMessage(err)}`));
+    void orderedInvoke(cmd, args).catch((err) =>
+      latchDead(`${cmd}: ${errMessage(err)}`),
+    );
   }
 
   // ── frame buffer ──────────────────────────────────────────────────────────
@@ -278,7 +284,9 @@ export function createTauriRenderCoreHost(
       if (pendingFrameDeltas.length > 0) abandonFrame(0);
       return;
     }
-    const frameKey = frameRecords.every((record) => record.tag === FRAME_RECORD.SET_VIEWPORT)
+    const frameKey = frameRecords.every(
+      (record) => record.tag === FRAME_RECORD.SET_VIEWPORT,
+    )
       ? 'frame_commit:viewport'
       : null;
     const body = encodeFrame(frameRecords);
@@ -326,6 +334,10 @@ export function createTauriRenderCoreHost(
   }
 
   return {
+    awaitPresentedScene: createNativePresentationReader(
+      orderedInvoke,
+      isHostAlive,
+    ),
     // ── delta channel ───────────────────────────────────────────────────────
     applyDeltas(buf: ArrayBuffer): number | Promise<number> {
       // Dead → resolved 0 (no-op success). Bounded-recovery contract: never
@@ -343,13 +355,19 @@ export function createTauriRenderCoreHost(
 
     // ── per-frame state channel (buffered into the frame) ────────────────────
     setViewport(x, y, scale, w, h, dpr): void {
-      bufferFrameRecord(FRAME_RECORD.SET_VIEWPORT, f32Body([x, y, scale, w, h, dpr]));
+      bufferFrameRecord(
+        FRAME_RECORD.SET_VIEWPORT,
+        f32Body([x, y, scale, w, h, dpr]),
+      );
     },
     setChrome(bytes): void {
       bufferFrameRecord(FRAME_RECORD.SET_CHROME, bytes);
     },
     setBackground(bgColor, dotColor, pattern): void {
-      bufferFrameRecord(FRAME_RECORD.SET_BACKGROUND, u32Body([bgColor, dotColor, pattern]));
+      bufferFrameRecord(
+        FRAME_RECORD.SET_BACKGROUND,
+        u32Body([bgColor, dotColor, pattern]),
+      );
     },
     setModifier(id, tx, ty): void {
       bufferFrameRecord(FRAME_RECORD.SET_MODIFIER, idF32Body(id, [tx, ty]));
@@ -357,11 +375,17 @@ export function createTauriRenderCoreHost(
     setModifierBox(id, x, y, w, h, rotation, skew, flipHorizontal): void {
       bufferFrameRecord(
         FRAME_RECORD.SET_MODIFIER_BOX,
-        withHeader([id, flipHorizontal ? 1 : 0], f32Body([x, y, w, h, rotation, skew])),
+        withHeader(
+          [id, flipHorizontal ? 1 : 0],
+          f32Body([x, y, w, h, rotation, skew]),
+        ),
       );
     },
     setModifierCorner(id, r0, r1, r2, r3): void {
-      bufferFrameRecord(FRAME_RECORD.SET_MODIFIER_CORNER, idF32Body(id, [r0, r1, r2, r3]));
+      bufferFrameRecord(
+        FRAME_RECORD.SET_MODIFIER_CORNER,
+        idF32Body(id, [r0, r1, r2, r3]),
+      );
     },
     cleanModifiers(): void {
       bufferFrameRecord(FRAME_RECORD.CLEAN_MODIFIERS, new Uint8Array(0));
@@ -380,7 +404,8 @@ export function createTauriRenderCoreHost(
       fireVoid('set_phantom_check', { on });
     },
     registerFont(familyId, faceId, bytes, fontOpts): void {
-      const flags = (fontOpts.isFallback ? 0b01 : 0) | (fontOpts.isEmoji ? 0b10 : 0);
+      const flags =
+        (fontOpts.isFallback ? 0b01 : 0) | (fontOpts.isEmoji ? 0b10 : 0);
       fireVoid(
         'register_font',
         withHeader(
@@ -393,7 +418,10 @@ export function createTauriRenderCoreHost(
       fireVoid('register_asset', withHeader([assetId], bytes));
     },
     registerAssetRgba(assetId, rgba, width, height): void {
-      fireVoid('register_asset_rgba', withHeader([assetId, width, height], rgba));
+      fireVoid(
+        'register_asset_rgba',
+        withHeader([assetId, width, height], rgba),
+      );
     },
 
     // ── frame boundary ───────────────────────────────────────────────────────
@@ -426,12 +454,22 @@ export function createTauriRenderCoreHost(
       // Eyedropper read — async, returned directly. A failure is non-fatal (it
       // does NOT latch dead: a bad pixel read shouldn't kill the whole host).
       if (dead) return null;
-      return orderedInvoke('sample_pixels', { x: Math.round(x), y: Math.round(y), w: 1, h: 1 }).then(
+      return orderedInvoke('sample_pixels', {
+        x: Math.round(x),
+        y: Math.round(y),
+        w: 1,
+        h: 1,
+      }).then(
         (r) => {
           if (!isHostAlive()) return null;
           const bytes = decodeNativeBytes(r);
           if (!bytes || bytes.length < 4) return null;
-          return { r: bytes[0]! / 255, g: bytes[1]! / 255, b: bytes[2]! / 255, a: bytes[3]! / 255 };
+          return {
+            r: bytes[0]! / 255,
+            g: bytes[1]! / 255,
+            b: bytes[2]! / 255,
+            a: bytes[3]! / 255,
+          };
         },
         () => null,
       );

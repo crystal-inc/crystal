@@ -15,7 +15,12 @@ function sourceFiles(directory: string): string[] {
 }
 
 const buildScript = read('packages/render-core/scripts/build-wasm.sh');
-const wasmApi = read('packages/render-core/src/wasm_api.rs');
+const wasmApiRoot = 'packages/render-core/src/wasm_api';
+const wasmApi = readdirSync(join(root, wasmApiRoot))
+  .filter((name) => name.endsWith('.rs'))
+  .sort()
+  .map((name) => read(join(wasmApiRoot, name)))
+  .join('\n');
 const encodedExport = read(
   'packages/render-core/src/render/engine/export/encoded.rs',
 );
@@ -75,7 +80,10 @@ describe('detached render-core host architecture', () => {
 
   it('routes encoded export through the shared scale-aware geometry method', () => {
     expect(encodedExport).toContain(
-      'self.node_export_geometry(id, scale, contents_only)',
+      'compute_node_export_geometry(&self.pool, &self.modifiers, id, scale, contents_only)',
+    );
+    expect(encodedExport).toContain(
+      'compute_node_export_geometry(pool, modifiers, id, scale, contents_only)?',
     );
     expect(encodedExport).not.toContain(
       'export_bounds(&self.pool, &self.modifiers, id, contents_only)',
@@ -142,12 +150,22 @@ describe('detached render-core host architecture', () => {
     );
   });
 
-  it('forces Playwright through predev with a fresh server and keeps generated WASM untracked', () => {
-    const config = read('apps/web/playwright.config.ts');
-    expect(config).toContain(
-      "command: 'pnpm --filter web dev -- --port 5173 --strictPort'",
+  it('prepares WASM before Playwright and owns a fresh server with generated WASM untracked', async () => {
+    const { default: config } = await import('../../playwright.config');
+    const server = config.webServer;
+    if (!server || Array.isArray(server)) throw new Error('Expected one owned web server');
+    expect(server.command).toMatch(
+      /^pnpm --filter web exec vite --mode e2e --host 127\.0\.0\.1 --port \d+ --strictPort$/,
     );
-    expect(config).toContain('reuseExistingServer: false');
+    expect(server.reuseExistingServer ?? false).toBe(false);
+    const packageJson = JSON.parse(read('apps/web/package.json')) as {
+      scripts: Record<string, string>;
+    };
+    expect(packageJson.scripts['prepare:web']).toContain('pnpm prepare:wasm');
+    expect(packageJson.scripts['prepare:web']).toContain('scripts/ensure-links.sh');
+    for (const hook of ['pretest:e2e', 'pretest:gates']) {
+      expect(packageJson.scripts[hook]).toBe('pnpm prepare:web');
+    }
     const trackedDist = execFileSync('git', ['ls-files', 'packages/render-core/dist'], {
       cwd: root,
       encoding: 'utf8',

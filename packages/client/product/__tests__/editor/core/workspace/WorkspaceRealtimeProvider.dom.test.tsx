@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -14,6 +14,7 @@ import {
 const docs: WorkspaceDoc[] = [];
 
 afterEach(async () => {
+  cleanup();
   await Promise.all(docs.splice(0).map((doc) => doc.destroy()));
 });
 
@@ -35,6 +36,50 @@ async function createDoc(workspaceId: string): Promise<WorkspaceDoc> {
 }
 
 describe('WorkspaceRealtimeProvider lifecycle', () => {
+  it('connects the hydrated local snapshot before starting realtime, and lets a failed connection retry', async () => {
+    const first = await createDoc('local-document');
+    const second = await createDoc('local-document');
+    const prepareDocument = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Server unavailable'))
+      .mockResolvedValue(undefined);
+    const start = vi.fn(async () => undefined);
+    const createClient = vi.fn(() => ({
+      start,
+      dispose: vi.fn(async () => undefined),
+      retryConnection: vi.fn(async () => undefined),
+    }));
+    const openDocument = vi
+      .fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second);
+    render(
+      <WorkspaceRealtimeProvider
+        documentId='local-document'
+        endpoint='wss://crystal.test/realtime/workspace'
+        webSocketProtocols={['crystal-workspace-v1', 'csrf-proof']}
+        openDocument={openDocument}
+        prepareDocument={prepareDocument}
+        createClient={createClient}
+      >
+        <Probe />
+      </WorkspaceRealtimeProvider>,
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'Server unavailable',
+    );
+    expect(createClient).not.toHaveBeenCalled();
+    expect(prepareDocument).toHaveBeenCalledWith(first.captureSnapshot());
+    await act(async () =>
+      screen.getByRole('button', { name: 'Retry connection' }).click(),
+    );
+    expect((await screen.findByTestId('doc')).textContent).toBe(
+      'local-document',
+    );
+    expect(prepareDocument).toHaveBeenLastCalledWith(second.captureSnapshot());
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it('renders the IndexedDB-backed cache while authoritative reconciliation is pending', async () => {
     const doc = await createDoc('document-1');
     const start = vi.fn(() => new Promise<void>(() => undefined));

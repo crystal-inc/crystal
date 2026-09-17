@@ -15,7 +15,7 @@ use crate::render::Viewport;
 
 use super::frame_target::FrameTarget;
 use super::messages::{Msg, PdfExportOutcome, Reply};
-use super::r#loop::run_thread;
+use super::r#loop::{run_thread, RunThreadOptions};
 
 pub type ResizeFn = Box<dyn FnMut(&mut DirectContext, i32, i32) -> Option<Surface>>;
 
@@ -135,9 +135,7 @@ pub(crate) struct RenderHostControl {
     pub(crate) work_finished: Condvar,
 }
 
-pub(crate) fn control_state(
-    control: &RenderHostControl,
-) -> MutexGuard<'_, RenderHostControlState> {
+pub(crate) fn control_state(control: &RenderHostControl) -> MutexGuard<'_, RenderHostControlState> {
     control
         .state
         .lock()
@@ -229,8 +227,7 @@ impl RenderHost {
     where
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
-        let hook: Arc<dyn Fn() + Send + Sync> =
-            Arc::new(move || gate.block_after_registration());
+        let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || gate.block_after_registration());
         Self::spawn_inner(build, config, Some(hook))
     }
 
@@ -287,9 +284,11 @@ impl RenderHost {
                     ctx,
                     target,
                     resize,
-                    config.frame_budget_ms,
-                    config.render_drive,
-                    registration_ack,
+                    RunThreadOptions {
+                        budget_ms: config.frame_budget_ms,
+                        render_drive: config.render_drive,
+                        registration_ack,
+                    },
                     rx,
                     Arc::clone(&thread_control),
                 );
@@ -370,6 +369,10 @@ impl RenderHost {
 
     pub fn apply_deltas(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
         self.request(|reply| Msg::ApplyDeltas { buf, reply })
+    }
+
+    pub fn read_presentation_state(&self) -> Result<super::PresentationSnapshot, HostDead> {
+        self.request(|reply| Msg::ReadPresentationState { reply })
     }
 
     pub fn frame_commit(&self, buf: Vec<u8>) -> Result<i32, HostDead> {

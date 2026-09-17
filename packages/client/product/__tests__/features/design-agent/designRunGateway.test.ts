@@ -12,6 +12,7 @@ describe('DesignRunGatewayV2', () => {
   it('maps every frozen operation one-for-one and forwards cancellation', async () => {
     const signal = new AbortController().signal;
     const transport = {
+      prepareSteer: vi.fn(async () => ({intentRevisionId: 'steered', intentHash: 'hash'}) as never),
       prepareEvidenceUpload: vi.fn(async () => ({ grantId: 'grant' }) as never),
       completeEvidenceUpload: vi.fn(
         async () => ({ evidenceId: 'evidence' }) as never,
@@ -34,6 +35,7 @@ describe('DesignRunGatewayV2', () => {
     } satisfies DesignRunTransportV2;
     const gateway = createDesignRunGateway(transport);
     const inputs = {
+      prepareSteer: {runId: 'run', userText: 'changed', expectedFences: {}},
       prepareEvidenceUpload: { schemaVersion: 1, requestId: 'request' },
       completeEvidenceUpload: { schemaVersion: 1, grantId: 'grant' },
       locateResumable: { schemaVersion: 1, workspaceId: 'workspace' },
@@ -56,6 +58,7 @@ describe('DesignRunGatewayV2', () => {
       signal,
     );
     await gateway.locateResumable(inputs.locateResumable as never, signal);
+    await gateway.prepareSteer!(inputs.prepareSteer as never, signal);
     await gateway.start(inputs.start as never, signal);
     await gateway.command(inputs.command as never, signal);
     await gateway.snapshot(inputs.snapshot as never, signal);

@@ -20,13 +20,16 @@ describe('design run UI architecture', () => {
   it('contains no canonical or local scene writer and no production DEV gate', () => {
     const source = productionUiSource();
     const chatSource = readFileSync(
-      join(process.cwd(), 'src/features/editor/ai-chat/AiChatSpace.tsx'),
+      join(
+        process.cwd(),
+        'src/features/editor/templates/primary/DesignAgentSpace.tsx',
+      ),
       'utf8',
     );
 
     expect(source).not.toContain('import.meta.env.DEV');
     expect(chatSource).not.toContain('import.meta.env.DEV');
-    expect(chatSource).toContain('<DesignRunPanel {...designRun} />');
+    expect(chatSource).toContain('<DesignRunPanel');
     expect(chatSource).toContain('useDesignRunWorkspacePanel()');
     expect(source).not.toMatch(
       /commitAcceptedCandidate|applyCandidateOperations/,

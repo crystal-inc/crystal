@@ -1,20 +1,13 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AiTask } from '@/features/ai-agent/domain/aiTask';
 import type { DesignRunSessionV2 } from '@/features/design-agent/designRunSession';
 import {
   DesignRunApplicationProvider,
   DesignRunWorkspaceProvider,
   type DesignRunProductRuntimeV2,
 } from '@/features/design-agent/DesignRunWorkspaceProvider';
-import { AiChatSpace } from '@/features/editor/ai-chat/AiChatSpace';
-
-const TASK: AiTask = {
-  id: 'task-1',
-  title: 'Design task',
-  selectedModel: 'chat-model-1',
-  messages: [],
-};
+import { DesignAgentSpace } from '@/features/editor/templates/primary/DesignAgentSpace';
+import { WorkSpaceHarness } from '../../editor/templates/primary/_workSpaceHarness';
 
 function createSession(): DesignRunSessionV2 {
   const state = {
@@ -56,29 +49,23 @@ function createRuntime(session: DesignRunSessionV2): DesignRunProductRuntimeV2 {
     },
     review: null,
     reviewArtifacts: null,
+    startReadiness: {
+      status: 'LOADING' as const,
+      message: 'Connecting to AI…',
+    },
+    onRetryStartPolicy: vi.fn(),
     startOptions: null,
     canonicalSyncStatus: 'UNKNOWN' as const,
   };
   return {
-    registry: { forDocument: vi.fn(() => session) },
+    disposeApplication:vi.fn(async()=>{}),
+    registry: {disposeApplication:vi.fn(async()=>{}), forDocument: vi.fn(() => session) },
     bindDocument: vi.fn(() => ({
       getSnapshot: () => snapshot,
       subscribe: () => () => undefined,
       start: vi.fn(() => true),
     })),
   };
-}
-
-function Chat({ taskId }: Readonly<{ taskId: string }>) {
-  return (
-    <AiChatSpace
-      key={taskId}
-      task={{ ...TASK, id: taskId }}
-      availableModels={[{ id: 'chat-model-1', displayName: 'Chat Model One' }]}
-      onSelectModel={vi.fn()}
-      onRecordPrompt={vi.fn()}
-    />
-  );
 }
 
 function Harness({
@@ -94,7 +81,9 @@ function Harness({
         workspaceId='workspace-1'
         documentId='document-1'
       >
-        <Chat taskId={taskId} />
+        <WorkSpaceHarness>
+          <DesignAgentSpace key={taskId} />
+        </WorkSpaceHarness>
       </DesignRunWorkspaceProvider>
     </DesignRunApplicationProvider>
   );
@@ -103,7 +92,7 @@ function Harness({
 afterEach(cleanup);
 
 describe('DesignRunWorkspaceProvider', () => {
-  it('owns one document session while keyed chat views remount', async () => {
+  it('owns one document session while panel views remount', async () => {
     const session = createSession();
     const runtime = createRuntime(session);
     const view = render(<Harness runtime={runtime} taskId='task-1' />);
@@ -131,6 +120,8 @@ describe('DesignRunWorkspaceProvider', () => {
     render(<Harness runtime={null} taskId='task-1' />);
 
     expect(screen.queryByRole('region', { name: 'Design run' })).toBeNull();
-    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain(
+      'AI is unavailable',
+    );
   });
 });

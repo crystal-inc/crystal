@@ -1,4 +1,5 @@
 import { getParentingConfigByType } from '@repo/engine/nodes';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { sceneSelectionTargets } from '@/features/editor/core/selection/sceneSelection';
@@ -66,7 +67,9 @@ export function createEditorDocumentObserver(): DesignRunDocumentObserverV2 {
       );
     }
 
+    const logicalPageId = useActivePageStore.getState().activePageId;
     return Object.freeze({
+      ...(logicalPageId === null ? {} : { logicalPageId }),
       requestedScope: Object.freeze({
         mode: 'GREENFIELD' as const,
         entityIds: EMPTY_STRINGS as string[],
@@ -83,9 +86,11 @@ export function createEditorDocumentObserver(): DesignRunDocumentObserverV2 {
   return Object.freeze({
     getSnapshot: () => observe(),
     subscribe(_scope: DesignRunDocumentScopeV2, listener: () => void) {
+      const unsubscribePage = useActivePageStore.subscribe(listener);
       const unsubscribeScene = useSceneStore.subscribe(listener);
       const unsubscribeSelection = useSelectionStore.subscribe(listener);
       return () => {
+        unsubscribePage();
         unsubscribeScene();
         unsubscribeSelection();
       };
@@ -118,7 +123,9 @@ export function createNoEvidenceAttachmentSource(
   };
 
   return Object.freeze({
-    getSnapshot: (scope: DesignRunDocumentScopeV2): DesignRunEvidenceObservationV2 =>
+    getSnapshot: (
+      scope: DesignRunDocumentScopeV2,
+    ): DesignRunEvidenceObservationV2 =>
       Object.freeze({
         requestId: requestIdFor(scope),
         selected: Object.freeze([]),

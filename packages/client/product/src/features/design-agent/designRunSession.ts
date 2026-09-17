@@ -3,6 +3,7 @@ import {
   ResumableRunLocatorResultSchema,
   RunAcceptedSchema,
   RunCommandSchema,
+  RunSnapshotSchema,
   type CommandReceiptV1,
   type CommandRunInputV1,
   type RunAcceptedV1,
@@ -46,9 +47,15 @@ export type DesignRunCommandIntentV2 =
       acceptedPatchHash: string;
     }>
   | Readonly<{ kind: 'REJECT'; reason: string }>
-  | Readonly<{ kind: 'APPROVE' }>
+  | Readonly<{
+      kind: 'APPROVE';
+      reviewedRequirementIds?: readonly string[];
+      completeReviewHash?: string;
+    }>
   | Readonly<{
       kind: 'APPROVE_WITH_LIMITS';
+      reviewedRequirementIds?: readonly string[];
+      completeReviewHash?: string;
       limitedTransactionHash: string;
       limits: Readonly<{
         allowedEntityIds: readonly string[];
@@ -164,6 +171,7 @@ export interface DesignRunSessionV2 {
 }
 
 export interface DesignRunSessionRegistryV2 {
+  disposeApplication():Promise<void>;
   forDocument(scope: DesignRunDocumentScopeV2): DesignRunSessionV2;
 }
 
@@ -298,6 +306,7 @@ async function buildCommand(
   stream: DesignRunEventStreamV2,
   dependencies: DesignRunDependenciesV2,
   connectionId: string,
+  signal: AbortSignal,
 ): Promise<RunCommandV1> {
   const common = commandFence(view, commandId);
   const active = view.activeCheckpoint;
@@ -312,6 +321,7 @@ async function buildCommand(
       const identity = await dependencies.createSteeredIntentIdentity(
         intent.userText,
         view,
+        signal,
       );
       candidate = {
         ...common,
@@ -400,6 +410,12 @@ async function buildCommand(
         approvalHash: approval!.approvalHash,
         evaluationId: approval!.evaluationId,
         evaluationHash: approval!.evaluationHash,
+        ...(intent.reviewedRequirementIds !== undefined
+          ? { reviewedRequirementIds: [...intent.reviewedRequirementIds] }
+          : {}),
+        ...(intent.completeReviewHash !== undefined
+          ? { completeReviewHash: intent.completeReviewHash }
+          : {}),
         grantId: dependencies.resolveApprovalGrantId(view),
         transactionHash: approval!.transactionHash,
       };
@@ -413,6 +429,12 @@ async function buildCommand(
         approvalHash: approval!.approvalHash,
         evaluationId: approval!.evaluationId,
         evaluationHash: approval!.evaluationHash,
+        ...(intent.reviewedRequirementIds !== undefined
+          ? { reviewedRequirementIds: [...intent.reviewedRequirementIds] }
+          : {}),
+        ...(intent.completeReviewHash !== undefined
+          ? { completeReviewHash: intent.completeReviewHash }
+          : {}),
         grantId: dependencies.resolveApprovalGrantId(view),
         previousTransactionHash: approval!.transactionHash,
         limitedTransactionHash: intent.limitedTransactionHash,
@@ -483,45 +505,118 @@ function createSession(
   const connectionId = dependencies.createConnectionId();
   const views = new Set<string>();
   const commands = new Map<string, CommandRunInputV1>();
-  let stream: DesignRunEventStreamV2 | null = null;
-  let streamRun: Promise<void> | null = null;
-  let retainedCheckpoint: Readonly<{
-    checkpointId: string;
-    checkpointHash: string;
-    sequence: number;
-  }> | null = null;
+  const dispatches = new Map<string, Promise<CommandReceiptV1>>();
+  const receipts = new Map<string, CommandReceiptV1>();
+  type Attachment = {
+    controller: AbortController;
+    signal: AbortSignal;
+    stream: DesignRunEventStreamV2 | null;
+    deliveryController: AbortController | null;
+    delivery: Promise<void> | null;
+    retainedCheckpoint: Readonly<{
+      checkpointId: string;
+      checkpointHash: string;
+      sequence: number;
+    }> | null;
+  };
+  let attachment: Attachment | null = null;
   let startRequestId: string | null = null;
   let startPromise: Promise<DesignRunSessionStateV2> | null = null;
   let restorePromise: Promise<DesignRunSessionStateV2> | null = null;
 
   const publish = (patch: Partial<DesignRunSessionStateV2>) => {
+    if (applicationController.signal.aborted && patch.phase !== 'DISPOSED')
+      return;
     state = Object.freeze({ ...state, ...patch });
     for (const listener of [...listeners]) listener();
   };
-
   const requireLive = () => {
-    if (applicationController.signal.aborted) {
+    if (applicationController.signal.aborted)
       throw new DesignRunSessionError('SESSION_DISPOSED');
-    }
+  };
+  const current = (owner: Attachment) =>
+    attachment === owner && !owner.signal.aborted;
+  const requireOwner = (owner: Attachment) => {
+    requireLive();
+    if (!current(owner))
+      throw new DesignRunCommandBindingError('RUN_UNAVAILABLE');
+  };
+  const beginAttachment = (): Attachment => {
+    attachment?.controller.abort(
+      new DOMException('run attachment replaced', 'AbortError'),
+    );
+    const controller = new AbortController();
+    const owner: Attachment = {
+      controller,
+      signal: AbortSignal.any([
+        applicationController.signal,
+        controller.signal,
+      ]),
+      stream: null,
+      deliveryController: null,
+      delivery: null,
+      retainedCheckpoint: null,
+    };
+    attachment = owner;
+    commands.clear();
+    dispatches.clear();
+    receipts.clear();
+    publish({
+      runId: null,
+      viewState: null,
+      pendingCommandIds: Object.freeze([]),
+      retryableCommandIds: Object.freeze([]),
+      lastCommandReceipt: null,
+      viewReady: false,
+    });
+    return owner;
   };
 
-  const projectForCurrentViews = async (): Promise<void> => {
-    if (views.size === 0 || stream === null) return;
+  const projectForCurrentViews = async (owner = attachment): Promise<void> => {
+    if (views.size === 0 || owner?.stream == null) return;
     publish({ viewReady: false });
     await dependencies.projection.reprojectLastGood(
-      stream.getCursors().lastAppliedCheckpoint ?? retainedCheckpoint,
-      applicationController.signal,
+      owner.stream.getCursors().lastAppliedCheckpoint ??
+        owner.retainedCheckpoint,
+      owner.signal,
     );
-    publish({ viewReady: true });
+    if (current(owner)) publish({ viewReady: views.size > 0 });
   };
 
-  const attach = async (initialSnapshot: RunAcceptedV1['snapshot']) => {
+  const runDelivery = (owner: Attachment): void => {
+    if (!current(owner) || owner.stream === null || owner.delivery !== null)
+      return;
+    const controller = new AbortController();
+    owner.deliveryController = controller;
+    owner.delivery = owner.stream
+      .run(AbortSignal.any([owner.signal, controller.signal]))
+      .catch((error: unknown) => {
+        if (current(owner))
+          publish({ connectionStatus: 'FATAL', failure: String(error) });
+      })
+      .finally(() => {
+        owner.delivery = null;
+      });
+  };
+
+  const attach = async (
+    owner: Attachment,
+    initialSnapshot: RunAcceptedV1['snapshot'],
+  ) => {
+    requireOwner(owner);
+    if (
+      initialSnapshot.workspaceId !== scope.workspaceId ||
+      initialSnapshot.documentId !== scope.documentId
+    ) {
+      throw new DesignRunSessionError('LOCATOR_SCOPE_MISMATCH');
+    }
     await dependencies.projection.reconcileSnapshot(
       initialSnapshot,
-      applicationController.signal,
+      owner.signal,
     );
+    requireOwner(owner);
     const viewState = createDesignRunViewState(initialSnapshot);
-    retainedCheckpoint =
+    owner.retainedCheckpoint =
       initialSnapshot.activeCheckpoint === null
         ? null
         : Object.freeze({
@@ -531,6 +626,30 @@ function createSession(
               initialSnapshot.lastCheckpointSequence ??
               initialSnapshot.snapshotSequence,
           });
+    owner.stream = dependencies.createEventStream({
+      gateway: dependencies.gateway,
+      initialSnapshot,
+      connectionId,
+      onReplayableEvent: dependencies.projection.applyReplayableEvent,
+      onSnapshot: dependencies.projection.reconcileSnapshot,
+      onViewStateChange: (view) => {
+        if (current(owner))
+          publish({
+            viewState: view,
+            phase: view.outcome === null ? 'ACTIVE' : 'TERMINAL',
+          });
+      },
+      onConnectionStatus: (connectionStatus) => {
+        if (current(owner))
+          publish({
+            connectionStatus,
+            failure:
+              connectionStatus === 'FATAL'
+                ? 'Event delivery disconnected. Reconnect to recover.'
+                : null,
+          });
+      },
+    });
     publish({
       phase: viewState.outcome === null ? 'ACTIVE' : 'TERMINAL',
       requestId: initialSnapshot.requestId,
@@ -539,74 +658,104 @@ function createSession(
       connectionStatus: 'CONNECTING',
       failure: null,
     });
-    stream = dependencies.createEventStream({
-      gateway: dependencies.gateway,
-      initialSnapshot,
-      connectionId,
-      onReplayableEvent: dependencies.projection.applyReplayableEvent,
-      onSnapshot: dependencies.projection.reconcileSnapshot,
-      onViewStateChange: (nextView) => {
-        publish({
-          viewState: nextView,
-          phase: nextView.outcome === null ? 'ACTIVE' : 'TERMINAL',
-        });
-      },
-      onConnectionStatus: (connectionStatus) => publish({ connectionStatus }),
-    });
-    streamRun = stream
-      .run(applicationController.signal)
-      .catch((error: unknown) => {
-        if (applicationController.signal.aborted) return;
-        publish({ phase: 'FAILED', failure: String(error) });
-      });
-    await projectForCurrentViews();
+    runDelivery(owner);
+    await projectForCurrentViews(owner);
+    requireOwner(owner);
   };
 
-  const sendStored = async (
+  const recoverDelivery = async (owner: Attachment) => {
+    requireOwner(owner);
+    owner.deliveryController?.abort(
+      new DOMException('reconnecting delivery', 'AbortError'),
+    );
+    await owner.delivery;
+    requireOwner(owner);
+    runDelivery(owner);
+  };
+
+  const sendStored = (
     input: CommandRunInputV1,
+    owner: Attachment,
   ): Promise<CommandReceiptV1> => {
     const commandId = input.command.commandId;
-    publish({
-      pendingCommandIds: Object.freeze([
-        ...state.pendingCommandIds.filter((id) => id !== commandId),
-        commandId,
-      ]),
-      retryableCommandIds: Object.freeze(
-        state.retryableCommandIds.filter((id) => id !== commandId),
-      ),
-    });
-    try {
-      const rawReceipt = await dependencies.gateway.command(
-        input,
-        applicationController.signal,
-      );
-      const receipt = CommandReceiptSchema.parse(rawReceipt);
-      if (receipt.runId !== input.runId || receipt.commandId !== commandId) {
-        throw new Error('COMMAND_RECEIPT_IDENTITY_MISMATCH');
-      }
+    const pending = dispatches.get(commandId);
+    if (pending !== undefined) return pending;
+    requireOwner(owner);
+    const sending = (async () => {
       publish({
-        pendingCommandIds: Object.freeze(
-          state.pendingCommandIds.filter((id) => id !== commandId),
-        ),
+        pendingCommandIds: Object.freeze([
+          ...state.pendingCommandIds.filter((id) => id !== commandId),
+          commandId,
+        ]),
         retryableCommandIds: Object.freeze(
           state.retryableCommandIds.filter((id) => id !== commandId),
         ),
-        lastCommandReceipt: receipt,
       });
-      dependencies.onCommandReceipt?.(receipt);
-      return receipt;
-    } catch (error) {
-      publish({
-        pendingCommandIds: Object.freeze(
-          state.pendingCommandIds.filter((id) => id !== commandId),
-        ),
-        retryableCommandIds: Object.freeze([
-          ...state.retryableCommandIds.filter((id) => id !== commandId),
-          commandId,
-        ]),
-      });
-      throw new DesignRunCommandDispatchError(commandId, error);
-    }
+      try {
+        let receipt = receipts.get(commandId);
+        if (receipt === undefined) {
+          receipt = CommandReceiptSchema.parse(
+            await dependencies.gateway.command(input, owner.signal),
+          );
+          if (receipt.runId !== input.runId || receipt.commandId !== commandId)
+            throw new Error('COMMAND_RECEIPT_IDENTITY_MISMATCH');
+          if (!current(owner)) return receipt;
+          receipts.set(commandId, receipt);
+          dependencies.onCommandReceipt?.(receipt);
+        }
+        if (!current(owner)) return receipt;
+        publish({ lastCommandReceipt: receipt });
+        if (receipt.accepted && input.command.kind === 'RECONNECT')
+          await recoverDelivery(owner);
+        if (receipt.accepted && receipt.linkedRunId !== null) {
+          const linked = RunSnapshotSchema.parse(
+            await dependencies.gateway.snapshot(
+              { schemaVersion: 1, runId: receipt.linkedRunId },
+              owner.signal,
+            ),
+          );
+          requireOwner(owner);
+          if (
+            linked.runId !== receipt.linkedRunId ||
+            linked.workspaceId !== scope.workspaceId ||
+            linked.documentId !== scope.documentId
+          ) {
+            throw new Error('LINKED_RUN_IDENTITY_MISMATCH');
+          }
+          // Keep the accepted command available for delivery retry until the
+          // linked snapshot has been verified/prepared for this document.
+          await dependencies.projection.reconcileSnapshot(linked, owner.signal);
+          requireOwner(owner);
+          await attach(beginAttachment(), linked);
+        }
+        if (current(owner))
+          publish({
+            pendingCommandIds: Object.freeze(
+              state.pendingCommandIds.filter((id) => id !== commandId),
+            ),
+            retryableCommandIds: Object.freeze(
+              state.retryableCommandIds.filter((id) => id !== commandId),
+            ),
+          });
+        return receipt;
+      } catch (error) {
+        if (current(owner))
+          publish({
+            pendingCommandIds: Object.freeze(
+              state.pendingCommandIds.filter((id) => id !== commandId),
+            ),
+            retryableCommandIds: Object.freeze([
+              ...state.retryableCommandIds.filter((id) => id !== commandId),
+              commandId,
+            ]),
+          });
+        throw new DesignRunCommandDispatchError(commandId, error);
+      }
+    })().finally(() => {
+      if (dispatches.get(commandId) === sending) dispatches.delete(commandId);
+    });
+    dispatches.set(commandId, sending);
+    return sending;
   };
 
   const session: DesignRunSessionV2 = {
@@ -625,67 +774,71 @@ function createSession(
           new DesignRunSessionError('REQUEST_SCOPE_MISMATCH'),
         );
       }
-      if (startPromise !== null) {
+      if (restorePromise !== null)
+        return restorePromise.then(() => session.start(request));
+      if (startPromise !== null)
         return startRequestId === request.requestId
           ? startPromise
           : Promise.reject(new DesignRunSessionError('RUN_ALREADY_ACTIVE'));
-      }
-      if (state.runId !== null) {
+      if (
+        state.runId !== null &&
+        (state.requestId === request.requestId || state.phase !== 'TERMINAL')
+      ) {
         return state.requestId === request.requestId
           ? Promise.resolve(state)
           : Promise.reject(new DesignRunSessionError('RUN_ALREADY_ACTIVE'));
       }
       startRequestId = request.requestId;
+      const owner = beginAttachment();
       publish({
         phase: 'CONNECTING',
         requestId: request.requestId,
-        runId: null,
         connectionStatus: 'CONNECTING',
         failure: null,
       });
       startPromise = (async () => {
         try {
-          const response = RunAcceptedSchema.parse(
-            await dependencies.gateway.start(
-              request,
-              applicationController.signal,
-            ),
-          );
+          const raw = await dependencies.gateway.start(request, owner.signal);
+          requireOwner(owner);
+          const response = RunAcceptedSchema.parse(raw);
           if (
             response.requestId !== request.requestId ||
             response.snapshot.workspaceId !== scope.workspaceId ||
             response.snapshot.documentId !== scope.documentId
-          ) {
+          )
             throw new DesignRunSessionError('REQUEST_SCOPE_MISMATCH');
-          }
-          await attach(response.snapshot);
+          await attach(owner, response.snapshot);
           return state;
         } catch (error) {
+          if (current(owner))
+            publish({ phase: 'FAILED', failure: String(error) });
+          throw error;
+        } finally {
           startPromise = null;
           startRequestId = null;
-          publish({ phase: 'FAILED', failure: String(error) });
-          throw error;
         }
       })();
       return startPromise;
     },
     restore() {
       requireLive();
+      if (startPromise !== null) return startPromise;
       if (restorePromise !== null) return restorePromise;
       if (state.runId !== null) return Promise.resolve(state);
+      const owner = beginAttachment();
       publish({ phase: 'LOCATING', failure: null });
       restorePromise = (async () => {
         try {
-          const result = ResumableRunLocatorResultSchema.parse(
-            await dependencies.gateway.locateResumable(
-              {
-                schemaVersion: 1,
-                workspaceId: scope.workspaceId,
-                documentId: scope.documentId,
-              },
-              applicationController.signal,
-            ),
+          const raw = await dependencies.gateway.locateResumable(
+            {
+              schemaVersion: 1,
+              workspaceId: scope.workspaceId,
+              documentId: scope.documentId,
+            },
+            owner.signal,
           );
+          requireOwner(owner);
+          const result = ResumableRunLocatorResultSchema.parse(raw);
           if (result.kind === 'NONE') {
             publish({ phase: 'IDLE' });
             return state;
@@ -696,98 +849,140 @@ function createSession(
           ) {
             throw new DesignRunSessionError('LOCATOR_SCOPE_MISMATCH');
           }
-          await attach(result.record.snapshot);
+          await attach(owner, result.record.snapshot);
           return state;
         } catch (error) {
-          restorePromise = null;
-          publish({ phase: 'FAILED', failure: String(error) });
+          if (current(owner))
+            publish({ phase: 'FAILED', failure: String(error) });
           throw error;
+        } finally {
+          restorePromise = null;
         }
       })();
       return restorePromise;
     },
     commandAvailability(intent) {
+      if (applicationController.signal.aborted)
+        return disabled('RUN_UNAVAILABLE');
       return availabilityFor(state, intent, dependencies);
     },
     async dispatchCommand(intent) {
       requireLive();
       const availability = availabilityFor(state, intent, dependencies);
-      if (!availability.enabled) {
+      if (!availability.enabled)
         throw new DesignRunCommandBindingError(availability.reason);
-      }
-      if (state.viewState === null || state.runId === null || stream === null) {
+      const owner = attachment;
+      const view = state.viewState;
+      if (view === null || owner?.stream == null)
         throw new DesignRunCommandBindingError('RUN_UNAVAILABLE');
-      }
       const commandId = dependencies.createCommandId();
-      const command = await buildCommand(
-        intent,
-        commandId,
-        state.viewState,
-        stream,
-        dependencies,
-        connectionId,
-      );
-      const input: CommandRunInputV1 = Object.freeze({
-        schemaVersion: 1,
-        runId: state.runId,
-        command,
+      publish({
+        pendingCommandIds: Object.freeze([
+          ...state.pendingCommandIds,
+          commandId,
+        ]),
       });
-      commands.set(commandId, input);
-      return sendStored(input);
+      try {
+        const command = await buildCommand(
+          intent,
+          commandId,
+          view,
+          owner.stream,
+          dependencies,
+          connectionId,
+          owner.controller.signal,
+        );
+        requireOwner(owner);
+        const latest = state.viewState;
+        if (
+          latest === null ||
+          Object.keys(view.fences).some(
+            (key) =>
+              view.fences[key as keyof typeof view.fences] !==
+              latest.fences[key as keyof typeof view.fences],
+          )
+        ) {
+          throw new DesignRunCommandBindingError('RUN_UNAVAILABLE');
+        }
+        const input: CommandRunInputV1 = Object.freeze({
+          schemaVersion: 1,
+          runId: view.runId,
+          command,
+        });
+        commands.set(commandId, input);
+        return await sendStored(input, owner);
+      } finally {
+        if (current(owner))
+          publish({
+            pendingCommandIds: Object.freeze(
+              state.pendingCommandIds.filter((id) => id !== commandId),
+            ),
+          });
+      }
     },
     retryCommand(commandId) {
       requireLive();
       const input = commands.get(commandId);
-      if (input === undefined) {
+      if (input === undefined || attachment === null)
         return Promise.reject(
           new DesignRunCommandDispatchError(commandId, 'COMMAND_NOT_FOUND'),
         );
-      }
-      return sendStored(input);
+      return sendStored(input, attachment);
     },
     async acquireView(viewId) {
       requireLive();
-      if (views.has(viewId)) {
-        if (!state.viewReady) await projectForCurrentViews();
-        return;
-      }
-      const wasEmpty = views.size === 0;
       views.add(viewId);
-      publish({ viewCount: views.size, viewReady: false });
-      if (wasEmpty) await projectForCurrentViews();
-      else publish({ viewReady: true });
+      publish({ viewCount: views.size });
+      if (!state.viewReady) await projectForCurrentViews();
     },
     disposeView(viewId) {
       if (!views.delete(viewId)) return;
       if (views.size === 0) dependencies.projection.releaseViews();
-      publish({ viewCount: views.size, viewReady: views.size > 0 });
+      publish({
+        viewCount: views.size,
+        viewReady: views.size > 0 && state.viewReady,
+      });
     },
     async disposeApplication() {
-      if (!applicationController.signal.aborted) {
-        applicationController.abort(
-          new DOMException('application disposed', 'AbortError'),
-        );
-      }
+      const delivery = attachment?.delivery;
+      applicationController.abort(
+        new DOMException('application disposed', 'AbortError'),
+      );
       if (views.size > 0) dependencies.projection.releaseViews();
       views.clear();
-      await streamRun;
-      publish({ phase: 'DISPOSED', viewCount: 0, viewReady: false });
+      publish({
+        phase: 'DISPOSED',
+        viewCount: 0,
+        viewReady: false,
+        pendingCommandIds: Object.freeze([]),
+        retryableCommandIds: Object.freeze([]),
+      });
       listeners.clear();
+      await delivery;
     },
   };
   return Object.freeze(session);
 }
 
 export function createDesignRunSessionRegistry(
-  dependencies: DesignRunDependenciesV2,
+  dependencies:
+    | DesignRunDependenciesV2
+    | ((scope: DesignRunDocumentScopeV2) => DesignRunDependenciesV2),
 ): DesignRunSessionRegistryV2 {
   const sessions = new Map<string, DesignRunSessionV2>();
   const registry: DesignRunSessionRegistryV2 = {
+    async disposeApplication() {
+      const owned=[...sessions.values()];sessions.clear();
+      await Promise.all(owned.map(session=>session.disposeApplication()));
+    },
     forDocument(scope) {
       const key = JSON.stringify([scope.workspaceId, scope.documentId]);
       const existing = sessions.get(key);
       if (existing !== undefined) return existing;
-      const session = createSession(Object.freeze({ ...scope }), dependencies);
+      const session = createSession(
+        Object.freeze({ ...scope }),
+        typeof dependencies === 'function' ? dependencies(scope) : dependencies,
+      );
       sessions.set(key, session);
       return session;
     },

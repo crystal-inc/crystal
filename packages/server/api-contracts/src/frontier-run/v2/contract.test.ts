@@ -2001,6 +2001,7 @@ describe('frontier run v2 namespace', () => {
       'events',
       'locateResumable',
       'prepareEvidenceUpload',
+        'prepareSteer',
       'readCheckpoint',
       'readRunArtifact',
       'readStartPolicy',

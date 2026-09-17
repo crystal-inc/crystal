@@ -78,6 +78,7 @@ export {
 export {
   createCheckpointProjection,
   createCurrentLocalSceneProjectionTarget,
+  createDocumentCheckpointProjectionTarget,
   CheckpointProjectionError,
   type CheckpointPublicationV2,
   type DesignRunCheckpointProjectionV2,
@@ -122,3 +123,5 @@ export {
   type DesignRunWorkspaceBindingV2,
   type DesignRunWorkspaceUiSnapshotV2,
 } from './DesignRunWorkspaceProvider';
+
+export { createPresentedCanonicalRenderer } from './presentedCanonicalRenderer';

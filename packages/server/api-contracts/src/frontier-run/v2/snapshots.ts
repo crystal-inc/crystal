@@ -18,6 +18,7 @@ import { RunRequestSchema } from './request';
 
 export const AuthoritativeCommitSchema = z
   .object({
+    logicalPageId: IdSchema.optional(),
     transactionId: IdSchema,
     commitId: IdSchema,
     resultVersionId: IdSchema,
@@ -339,6 +340,7 @@ export const RunSnapshotSchema = z
 
 export const SemanticCheckpointManifestSchema = z
   .object({
+    logicalPageId: IdSchema.optional(),
     schemaVersion: z.literal(1),
     runId: IdSchema,
     checkpointId: IdSchema,

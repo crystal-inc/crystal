@@ -7,11 +7,11 @@ const webLoaderPath = join(process.cwd(), 'src/host/loadRenderCore.web.ts');
 const webDeclarationPath = join(process.cwd(), 'src/host/render-core.d.ts');
 const productLoaderPath = join(
   root,
-  'packages/client/product/src/features/editor/core/engine/renderCore/loadRenderCore.ts',
+  'packages/client/product/src/features/editor/core/render-core/loadRenderCore.ts',
 );
 const productDeclarationPath = join(
   root,
-  'packages/client/product/src/features/editor/core/engine/renderCore/render-core.d.ts',
+  'packages/client/product/src/shared/render-core/render-core.d.ts',
 );
 
 interface SourceFile {
@@ -113,9 +113,10 @@ describe('web host render-core loader ownership', () => {
     expect(webPackage.scripts['prepare:wasm']).toContain(
       '@repo/render-core ensure:wasm',
     );
+    expect(webPackage.scripts['prepare:web']).toContain('pnpm prepare:wasm');
+    expect(webPackage.scripts['prepare:web']).toContain('scripts/ensure-links.sh');
     for (const hook of ['predev', 'prebuild', 'prebuild:e2e']) {
-      expect(webPackage.scripts[hook]).toContain('pnpm prepare:wasm');
-      expect(webPackage.scripts[hook]).toContain('scripts/ensure-links.sh');
+      expect(webPackage.scripts[hook]).toBe('pnpm prepare:web');
     }
   });
 

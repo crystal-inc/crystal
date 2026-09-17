@@ -1,21 +1,28 @@
 import { useState } from 'react';
-import type { RunCommandKindV1 } from '@repo/api-contracts';
-import type { ReviewArtifactRefsV1 } from '@repo/api-contracts';
+import type {
+  RunCommandKindV1,
+  ReviewArtifactRefsV1,
+} from '@repo/api-contracts';
+import { Button } from '@repo/ui-kit/buttons/Button';
 import type { DesignRunViewStateV2 } from '../designRunReducer';
 import type {
   DesignRunCommandAvailabilityV2,
   DesignRunCommandIntentV2,
 } from '../designRunSession';
 import { designRunApprovalReviewGate } from './reviewArtifactState';
-import type { DesignRunReviewDataV2 } from './types';
+import type { DesignRunReviewDataV2, DesignRunReviewStateV2 } from './types';
 
 export interface DesignRunControlsProps {
   view: DesignRunViewStateV2;
+  steeringText: string;
+  onSteeringChange(value: string): void;
   allowedCommands: ReadonlySet<RunCommandKindV1>;
   review: DesignRunReviewDataV2 | null;
   reviewArtifacts: ReviewArtifactRefsV1 | null;
+  reviewState?: DesignRunReviewStateV2;
+  previewState?: import('./types').DesignRunPreviewStateV2;
   disabled: boolean;
-  dispatch(intent: DesignRunCommandIntentV2): Promise<void>;
+  dispatch(intent: DesignRunCommandIntentV2): Promise<boolean>;
   availability(
     intent: DesignRunCommandIntentV2,
   ): DesignRunCommandAvailabilityV2;
@@ -26,39 +33,70 @@ function ControlButton({
   disabled,
   unavailableReason,
   onClick,
+  primary = false,
+  text,
 }: Readonly<{
   label: string;
   disabled: boolean;
   unavailableReason?: string;
   onClick(): void;
+  primary?: boolean;
+  text?: string;
 }>) {
   return (
-    <button
+    <Button
       type='button'
+      variant={primary ? 'primary' : 'default'}
       aria-label={label}
       disabled={disabled || unavailableReason !== undefined}
       title={unavailableReason}
       onClick={onClick}
       className='rounded border border-app-line px-2 py-1 text-label focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
     >
-      {label}
-    </button>
+      {text ?? label}
+    </Button>
   );
 }
 
 export function DesignRunControls({
   view,
+  steeringText: steerText,
+  onSteeringChange: setSteerText,
   allowedCommands,
   review,
   reviewArtifacts,
+  reviewState,
+  previewState,
   disabled,
   dispatch,
   availability,
 }: DesignRunControlsProps) {
-  const [steerText, setSteerText] = useState('');
   const [confirmation, setConfirmation] = useState<
     'CANCEL' | 'REJECT' | 'ROLLBACK' | null
   >(null);
+  const [acknowledgements, setAcknowledgements] = useState<{
+    artifactHash: string;
+    ids: readonly string[];
+  }>({ artifactHash: '', ids: [] });
+  const reviewedArtifact = reviewState?.status === 'READY' ? reviewState : null;
+  const requirements =
+    reviewedArtifact?.artifact.review.manualRequirements ?? [];
+  const acknowledgedIds =
+    acknowledgements.artifactHash === reviewedArtifact?.artifactHash
+      ? acknowledgements.ids
+      : [];
+  const requiredReviewComplete = requirements.every((item) =>
+    acknowledgedIds.includes(item.requirementId),
+  );
+  const reviewAcknowledgement =
+    requirements.length > 0 && reviewedArtifact
+      ? {
+          reviewedRequirementIds: requirements
+            .filter((item) => acknowledgedIds.includes(item.requirementId))
+            .map((item) => item.requirementId),
+          completeReviewHash: reviewedArtifact.artifactHash,
+        }
+      : {};
   const showsAny = [
     'STEER',
     'PAUSE',
@@ -77,9 +115,16 @@ export function DesignRunControls({
   // Approval is a statement about facts the approver was shown. A review fact
   // the server did not publish blocks it by name; local availability can only
   // ever remove a command, never add one.
-  const approvalGate = designRunApprovalReviewGate(reviewArtifacts);
+  const approvalGate = designRunApprovalReviewGate(
+    reviewArtifacts,
+    reviewState,
+    view,
+    previewState,
+  );
   const approvalBlockedReason = approvalGate.approvable
-    ? undefined
+    ? requiredReviewComplete
+      ? undefined
+      : 'Review each required item before approving.'
     : approvalGate.reason;
 
   const bindingReason = (intent: DesignRunCommandIntentV2) => {
@@ -90,40 +135,37 @@ export function DesignRunControls({
   return (
     <section
       aria-label='Design run controls'
-      className='space-y-2 rounded-md border border-app-line px-3 py-2'
+      className='max-h-[45%] shrink-0 space-y-3 overflow-y-auto border-t border-app-line bg-app-surface px-4 py-3'
     >
-      <h3 className='text-label font-medium text-foreground'>Run controls</h3>
-
-      {allowedCommands.has('STEER') ? (
-        <div className='flex items-end gap-2'>
-          <label className='grow text-label'>
-            Steer the active run
-            <textarea
-              aria-label='Steering instruction'
-              value={steerText}
-              disabled={disabled}
-              onChange={(event) => setSteerText(event.currentTarget.value)}
-              className='mt-1 block min-h-16 w-full rounded border border-app-line bg-app-surface p-2 focus-visible:outline-2 focus-visible:outline-primary'
-            />
-          </label>
+      <h3 className='sr-only'>Actions</h3>
+      <div className='sticky top-0 z-10 flex flex-wrap gap-2 bg-app-surface pb-2'>
+        {allowedCommands.has('APPROVE') ? (
           <ControlButton
-            label='Send steering instruction'
-            disabled={disabled || steerText.trim().length === 0}
-            unavailableReason={bindingReason({
-              kind: 'STEER',
-              userText: steerText.trim() || 'binding check',
-            })}
-            onClick={() => {
-              const userText = steerText.trim();
-              if (userText.length === 0) return;
-              setSteerText('');
-              void dispatch({ kind: 'STEER', userText });
-            }}
+            label='Approve exact transaction'
+            text='Apply design'
+            primary
+            disabled={disabled}
+            unavailableReason={
+              approvalBlockedReason ??
+              bindingReason({ kind: 'APPROVE', ...reviewAcknowledgement })
+            }
+            onClick={() =>
+              void dispatch({ kind: 'APPROVE', ...reviewAcknowledgement })
+            }
           />
-        </div>
-      ) : null}
-
-      <div className='flex flex-wrap gap-2'>
+        ) : null}
+        {allowedCommands.has('REJECT') ? (
+          <ControlButton
+            label='Reject candidate'
+            text='Reject'
+            disabled={disabled}
+            unavailableReason={bindingReason({
+              kind: 'REJECT',
+              reason: 'Rejected by the user',
+            })}
+            onClick={() => setConfirmation('REJECT')}
+          />
+        ) : null}
         {allowedCommands.has('PAUSE') ? (
           <ControlButton
             label='Pause design run'
@@ -175,32 +217,13 @@ export function DesignRunControls({
             onClick={() => setConfirmation('CANCEL')}
           />
         ) : null}
-        {allowedCommands.has('REJECT') ? (
-          <ControlButton
-            label='Reject candidate'
-            disabled={disabled}
-            unavailableReason={bindingReason({
-              kind: 'REJECT',
-              reason: 'Rejected by the user',
-            })}
-            onClick={() => setConfirmation('REJECT')}
-          />
-        ) : null}
-        {allowedCommands.has('APPROVE') ? (
-          <ControlButton
-            label='Approve exact transaction'
-            disabled={disabled}
-            unavailableReason={
-              approvalBlockedReason ?? bindingReason({ kind: 'APPROVE' })
-            }
-            onClick={() => void dispatch({ kind: 'APPROVE' })}
-          />
-        ) : null}
         {allowedCommands.has('REAUTHORIZE') ? (
           <ControlButton
             label='Reauthorize exact transaction'
             disabled={disabled}
-            unavailableReason={bindingReason({ kind: 'REAUTHORIZE' })}
+            unavailableReason={
+              approvalBlockedReason ?? bindingReason({ kind: 'REAUTHORIZE' })
+            }
             onClick={() => void dispatch({ kind: 'REAUTHORIZE' })}
           />
         ) : null}
@@ -218,6 +241,64 @@ export function DesignRunControls({
         ) : null}
       </div>
 
+      {requirements.length > 0 ? (
+        <fieldset className='space-y-2 text-label' disabled={disabled}>
+          <legend className='mb-2 font-medium'>
+            Confirm the required details
+          </legend>
+          {requirements.map((item) => (
+            <label key={item.requirementId} className='flex items-start gap-2'>
+              <input
+                type='checkbox'
+                checked={acknowledgedIds.includes(item.requirementId)}
+                onChange={(event) =>
+                  setAcknowledgements({
+                    artifactHash: reviewedArtifact!.artifactHash,
+                    ids: event.currentTarget.checked
+                      ? [...acknowledgedIds, item.requirementId]
+                      : acknowledgedIds.filter(
+                          (id) => id !== item.requirementId,
+                        ),
+                  })
+                }
+                className='mt-0.5 accent-primary'
+              />
+              <span>{item.description}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
+
+      {allowedCommands.has('STEER') ? (
+        <div className='flex items-end gap-2'>
+          <label className='grow text-label'>
+            Steer the active run
+            <textarea
+              aria-label='Steering instruction'
+              value={steerText}
+              disabled={disabled}
+              onChange={(event) => setSteerText(event.currentTarget.value)}
+              className='mt-1 block min-h-16 w-full rounded border border-app-line bg-app-surface p-2 focus-visible:outline-2 focus-visible:outline-primary'
+            />
+          </label>
+          <ControlButton
+            label='Send steering instruction'
+            disabled={disabled || steerText.trim().length === 0}
+            unavailableReason={bindingReason({
+              kind: 'STEER',
+              userText: steerText.trim() || 'binding check',
+            })}
+            onClick={() => {
+              const userText = steerText.trim();
+              if (userText.length === 0) return;
+              void dispatch({ kind: 'STEER', userText }).then((accepted) => {
+                if (accepted) setSteerText('');
+              });
+            }}
+          />
+        </div>
+      ) : null}
+
       {approvalBlockedReason === undefined ||
       !(
         allowedCommands.has('APPROVE') ||
@@ -231,7 +312,7 @@ export function DesignRunControls({
       {allowedCommands.has('APPROVE_WITH_LIMITS') ? (
         review?.approval === undefined ? (
           <p className='text-label text-foreground-secondary'>
-            Approval limits UNKNOWN · exact server bindings not provided.
+            Limited approval is not available for this design yet.
           </p>
         ) : review.approval.limitOptions.length === 0 ? (
           <p className='text-label text-foreground-secondary'>
@@ -248,6 +329,7 @@ export function DesignRunControls({
                   approvalBlockedReason ??
                   bindingReason({
                     kind: 'APPROVE_WITH_LIMITS',
+                    ...reviewAcknowledgement,
                     limitedTransactionHash: option.limitedTransactionHash,
                     limits: {
                       allowedEntityIds: option.allowedEntityIds,
@@ -258,6 +340,7 @@ export function DesignRunControls({
                 onClick={() =>
                   void dispatch({
                     kind: 'APPROVE_WITH_LIMITS',
+                    ...reviewAcknowledgement,
                     limitedTransactionHash: option.limitedTransactionHash,
                     limits: {
                       allowedEntityIds: option.allowedEntityIds,
@@ -293,7 +376,7 @@ export function DesignRunControls({
                 : 'Request a causal rollback review. Later human changes must be preserved.'}
           </p>
           <div className='flex gap-2'>
-            <button
+            <Button
               type='button'
               onClick={() => {
                 const action = confirmation;
@@ -322,10 +405,10 @@ export function DesignRunControls({
                 : confirmation === 'REJECT'
                   ? 'Confirm reject candidate'
                   : 'Confirm request rollback review'}
-            </button>
-            <button type='button' onClick={() => setConfirmation(null)}>
+            </Button>
+            <Button type='button' onClick={() => setConfirmation(null)}>
               Keep reviewing
-            </button>
+            </Button>
           </div>
         </div>
       )}

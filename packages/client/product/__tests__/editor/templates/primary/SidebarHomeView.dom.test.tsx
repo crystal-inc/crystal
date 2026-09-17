@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestNode } from '@repo/engine/testing';
 import { sceneTargetKey } from '@repo/engine/scene';
@@ -31,18 +31,11 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
 });
 
-function SidebarHarness({
-  availableModels = [
-    { id: 'claude-sonnet', displayName: 'Claude Sonnet' },
-  ],
-}: Readonly<{
-  availableModels?: readonly { id: string; displayName: string }[];
-}>) {
+function SidebarHarness() {
   const [open, setOpen] = useState(false);
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
-    availableModels,
   });
 
   return (
@@ -53,10 +46,8 @@ function SidebarHarness({
 }
 
 /** Renders the view over a page holding a few layers, so the tree has content. */
-function renderView(
-  availableModels?: readonly { id: string; displayName: string }[],
-) {
-  return renderWithDoc(<SidebarHarness availableModels={availableModels} />, {
+function renderView() {
+  return renderWithDoc(<SidebarHarness />, {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
@@ -100,11 +91,11 @@ describe('SidebarHomeView', () => {
     expect(paths[0]?.getAttribute('d')).toContain('M17.5798 9.71016');
   });
 
-  it('matches the New task label tone to the zoom percentage', async () => {
+  it('matches the AI label tone to the zoom percentage', async () => {
     await renderView();
 
     const label = screen
-      .getByRole('button', { name: 'New task' })
+      .getByRole('button', { name: 'AI' })
       .querySelector('span');
 
     expect(label?.classList.contains('text-foreground-subtle')).toBe(true);
@@ -135,23 +126,17 @@ describe('SidebarHomeView', () => {
     expect(screen.getByRole('region', { name: 'Layers' })).toBeTruthy();
   });
 
-  it('exposes workspace actions, task selection, and section headings semantically', async () => {
+  it('exposes workspace actions, AI selection, and section headings semantically', async () => {
     const { user } = await renderView();
 
     expect(
       screen.getByRole('heading', { level: 2, name: 'Layers' }),
     ).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'AI' }));
 
     expect(
-      screen.getByRole('heading', { level: 2, name: 'Tasks' }),
-    ).toBeTruthy();
-
-    expect(
-      screen
-        .getByRole('button', { name: 'Untitled task' })
-        .getAttribute('aria-pressed'),
+      screen.getByRole('button', { name: 'AI' }).getAttribute('aria-pressed'),
     ).toBe('true');
 
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
@@ -216,84 +201,13 @@ describe('SidebarHomeView', () => {
     expect(useCanvasTokensStore.getState().requested).toBe(true);
   });
 
-  it('offers the empty Tasks section a `+` instead of a placeholder sentence', async () => {
+  it('runs actions and layer rows at one type scale and ink', async () => {
     const { user } = await renderView();
 
-    expect(screen.queryByText('No tasks yet')).toBeNull();
-
-    const add = screen.getByRole('button', { name: 'New task' });
-    await user.click(add);
-
-    expect(screen.getByRole('button', { name: 'Untitled task' })).toBeTruthy();
-    // The `+` stays put once the section has content — it is the section's
-    // create affordance, not an empty state that disappears.
-    expect(screen.getByRole('button', { name: 'New task' })).toBeTruthy();
-  });
-
-  it('disables New task while no model is available', async () => {
-    const { user } = await renderView([]);
-    const add = screen.getByRole<HTMLButtonElement>('button', {
-      name: 'New task',
-    });
-
-    expect(add.disabled).toBe(true);
-    await user.click(add);
-    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
-  });
-
-  it('does not render an empty Tasks section', async () => {
-    const { user } = await renderView();
-
-    expect(
-      screen.queryByRole('heading', { level: 2, name: 'Tasks' }),
-    ).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-
-    const row = screen.getByRole('heading', {
-      level: 2,
-      name: 'Tasks',
-    }).parentElement as HTMLElement;
-    expect(row.classList.contains('py-2')).toBe(true);
-  });
-
-  it('deletes a task through its context menu', async () => {
-    const { user } = await renderView();
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    const task = screen.getByRole('button', { name: 'Untitled task' });
-
-    fireEvent.contextMenu(task);
-    await user.click(await screen.findByText('Delete'));
-
-    expect(screen.queryByRole('button', { name: 'Untitled task' })).toBeNull();
-  });
-
-  it('renames a task through its context menu', async () => {
-    const { user } = await renderView();
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-
-    fireEvent.contextMenu(
-      screen.getByRole('button', { name: 'Untitled task' }),
-    );
-    await user.click(await screen.findByText('Rename'));
-
-    const input = screen.getByRole('textbox', { name: 'Task name' });
-    await user.clear(input);
-    await user.type(input, 'Refine hero{Enter}');
-
-    expect(screen.getByRole('button', { name: 'Refine hero' })).toBeTruthy();
-  });
-
-  it('runs actions, tasks and layer rows at one type scale and ink', async () => {
-    const { user } = await renderView();
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'AI' }));
 
     const rows = [
-      screen.getByRole('button', { name: 'New task' }),
-      screen.getByRole('button', { name: 'Untitled task' }),
+      screen.getByRole('button', { name: 'AI' }),
       screen.getByRole('treeitem', { name: 'Rect A' }),
     ];
 
@@ -301,25 +215,6 @@ describe('SidebarHomeView', () => {
       expect(row.classList.contains('text-section-label')).toBe(true);
       expect(row.classList.contains('text-menu-item')).toBe(false);
       expect(row.classList.contains('text-app-menu')).toBe(false);
-    }
-  });
-
-  it('uses the layer selection surface for selected content rows', async () => {
-    const { user } = await renderView();
-
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-
-    const rows = [screen.getByRole('button', { name: 'Untitled task' })];
-
-    for (const row of rows) {
-      expect(
-        row.classList.contains(
-          'aria-[pressed=true]:bg-[var(--panel-input-bg)]',
-        ),
-      ).toBe(true);
-      expect(
-        row.classList.contains('aria-[pressed=true]:bg-app-menu-selected'),
-      ).toBe(false);
     }
   });
 
@@ -347,17 +242,13 @@ describe('SidebarHomeView', () => {
     expect(firstRoot.querySelector('svg')).not.toBeNull();
   });
 
-  it('scrolls the layer tree only — the actions and tasks stay put', async () => {
+  it('scrolls the layer tree only — the actions stay put', async () => {
     const { user } = await renderView();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'AI' }));
 
     const layersRegion = screen.getByRole('region', { name: 'Layers' });
-    const newChat = screen.getByRole('button', { name: 'New task' });
-    const tasksHeading = screen.getByRole('heading', {
-      level: 2,
-      name: 'Tasks',
-    });
+    const newChat = screen.getByRole('button', { name: 'AI' });
     const layersHeading = screen.getByRole('heading', {
       level: 2,
       name: 'Layers',
@@ -366,7 +257,6 @@ describe('SidebarHomeView', () => {
     // A deep tree must never push the workspace actions or the task list out of
     // reach, so they sit ABOVE the scroll container, not inside it.
     expect(layersRegion.contains(newChat)).toBe(false);
-    expect(layersRegion.contains(tasksHeading)).toBe(false);
 
     // …and the "Layers" heading labels its floating region while staying
     // outside the inner scroll container.

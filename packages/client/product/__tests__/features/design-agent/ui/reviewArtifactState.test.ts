@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { ReviewArtifactRefsV1 } from '@repo/api-contracts';
 import {
   DESIGN_RUN_REVIEW_FACTS,
-  DESIGN_RUN_UNKNOWN_REVIEW_FACT_TEXT,
   designRunApprovalReviewGate,
   designRunReviewFactStates,
   unknownDesignRunReviewFacts,
@@ -44,8 +43,8 @@ describe('design run review artifact state', () => {
     expect(states.every((state) => state.status === 'PUBLISHED')).toBe(true);
     expect(unknownDesignRunReviewFacts(refs())).toEqual([]);
     expect(designRunApprovalReviewGate(refs())).toEqual({
-      approvable: true,
-      reason: null,
+      approvable: false,
+      reason: 'Review the verified changes before approving this design.',
     });
   });
 
@@ -63,8 +62,7 @@ describe('design run review artifact state', () => {
 
     const gate = designRunApprovalReviewGate(published);
     expect(gate.approvable).toBe(false);
-    expect(gate.reason).toContain(DESIGN_RUN_UNKNOWN_REVIEW_FACT_TEXT);
-    expect(gate.reason).toContain('Validation vector');
+    expect(gate.reason).toContain('verified changes');
   });
 
   it('treats an entirely absent review surface as every fact unknown', () => {

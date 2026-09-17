@@ -4,7 +4,7 @@ import {
   createCurrentLocalSceneProjectionTarget,
   createEditorDocumentObserver,
   createNoEvidenceAttachmentSource,
-  createUnobservedCanonicalRenderer,
+  createPresentedCanonicalRenderer,
 } from '@repo/product/design-agent';
 import { nanoid } from 'nanoid';
 import { createNativeDesignAgentRuntime } from './design-agent/createNativeDesignAgentRuntime';
@@ -23,10 +23,7 @@ export const nativeProductComposition = {
       localScene: createCurrentLocalSceneProjectionTarget(),
       documentObserver: createEditorDocumentObserver(),
       evidence: createNoEvidenceAttachmentSource(() => `request:${nanoid()}`),
-      // This shell has no independent witness that the presented frame is the
-      // committed document yet, so it says so rather than reusing the
-      // collaboration head as its own second opinion.
-      renderer: createUnobservedCanonicalRenderer('native'),
+      renderer: createPresentedCanonicalRenderer(),
     }),
   },
 } satisfies ProductComposition;

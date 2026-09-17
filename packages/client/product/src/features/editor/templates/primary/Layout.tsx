@@ -49,10 +49,11 @@ import {
   RequireWorkspacePreviewRuntime,
   WorkspacePreviewLifecycle,
 } from '@/features/workspace-preview';
-import { AiChatHeader, AiChatSpace } from '@/features/editor/ai-chat';
+import { DesignAgentSpace } from './DesignAgentSpace';
 import { DesignRunWorkspaceProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { PrimaryNavProvider } from './PrimaryNavProvider';
 import { WorkSpaceContext, useWorkSpaceValue } from './WorkSpaceContext';
+import { DesignAgentLaunch } from './DesignAgentLaunch';
 import { WorkSpaceTokens } from './WorkSpaceTokens';
 import { TopBarPages } from './TopBarPages';
 import { TopBarPlay } from './TopBarPlay';
@@ -68,7 +69,6 @@ import {
 } from './page-tabs/PageTabWorkSurfaceBridge';
 import { EmptyCanvasIntro } from '@/features/editor/ui/empty-canvas/EmptyCanvasIntro';
 import { RendererFatalOverlay } from '@/features/editor/ui/editor/components/RendererFatalOverlay';
-import { useAvailableAgentModels } from '@/features/ai-agent/queries/useAvailableAgentModels';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -87,8 +87,6 @@ const EDITOR_CHROME_SURFACE_STYLE = {
   backgroundColor: 'transparent',
 } satisfies CSSProperties;
 
-const EMPTY_AGENT_MODELS = [] as const;
-
 interface EditorWorkSurfaceStyle extends CSSProperties {
   '--app-shell-bg': string;
 }
@@ -103,7 +101,10 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
   useZoomKeyboard();
   const realtimeDocument = useOptionalWorkspaceDoc();
-  const boot = useBootstrapWorkspace(workspaceId, realtimeDocument ?? undefined);
+  const boot = useBootstrapWorkspace(
+    workspaceId,
+    realtimeDocument ?? undefined,
+  );
   const { navigate, back, forward } = useNavigation();
 
   if (boot.state === 'error') {
@@ -148,6 +149,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
         <WorkspacePreviewLifecycle workspace={boot.doc} />
       </RequireWorkspacePreviewRuntime>
       <DesignRunWorkspaceProvider
+        key={JSON.stringify([workspaceId, boot.doc.id])}
         workspaceId={workspaceId}
         documentId={boot.doc.id}
       >
@@ -173,8 +175,6 @@ function PrimaryEditor({ back, forward }: NavigationActions) {
 
 /** The editor shell + canvas + chrome. */
 function PrimaryEditorBody({ back, forward }: NavigationActions) {
-  const { data: availableModels = EMPTY_AGENT_MODELS } =
-    useAvailableAgentModels();
   const { background } = useCanvasPreferences();
   const { pages, activePageId } = usePages();
   const rootIds = useSceneRootIds();
@@ -208,18 +208,13 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
   const workSpace = useWorkSpaceValue({
     open: !workSpacePanel.state.collapsed,
     toggle: workSpacePanel.actions.toggle,
-    availableModels,
   });
-  const activeView = workSpace.view;
-  const activeTask =
-    activeView.kind === 'chat'
-      ? (workSpace.tasks.find((task) => task.id === activeView.taskId) ?? null)
-      : null;
+  const designAgentActive = workSpace.view.kind === 'design-agent';
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
     activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
-  const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
+  const closeWorkSpaceLabel = designAgentActive ? 'Close AI' : 'Close Tokens';
 
   return (
     <Editor.Provider>
@@ -237,6 +232,7 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
         meta={{}}
       >
         <WorkSpaceContext value={workSpace}>
+          <DesignAgentLaunch />
           <AppShell.Frame aria-label='Editor shell'>
             {/*
               One full-window renderer layer under the whole shell, never inside
@@ -280,19 +276,10 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                             paddingRight: WORK_SURFACE_GUTTER,
                           }}
                         >
-                          {activeTask ? (
-                            <AiChatHeader
-                              task={activeTask}
-                              onRename={(title) =>
-                                workSpace.renameTask(activeTask.id, title)
-                              }
-                              onDuplicate={() =>
-                                workSpace.duplicateTask(activeTask.id)
-                              }
-                              onDelete={() =>
-                                workSpace.removeTask(activeTask.id)
-                              }
-                            />
+                          {designAgentActive ? (
+                            <h2 className='truncate text-title font-medium text-foreground'>
+                              AI
+                            </h2>
                           ) : (
                             /* The work-space titlebar names whichever surface
                                the space holds. Tokens has no task to rename, so
@@ -381,21 +368,13 @@ function PrimaryEditorBody({ back, forward }: NavigationActions) {
                     <div className='flex min-h-0 min-w-0 flex-1'>
                       <Panel.Provider {...workSpacePanel}>
                         <AppShell.WorkSpace
-                          aria-label={activeTask ? 'AI chat' : 'Tokens'}
+                          aria-label={
+                            designAgentActive ? 'AI workspace' : 'Tokens'
+                          }
                           variant='flush'
                         >
-                          {activeTask ? (
-                            <AiChatSpace
-                              key={activeTask.id}
-                              task={activeTask}
-                              availableModels={availableModels}
-                              onSelectModel={(model) =>
-                                workSpace.selectTaskModel(activeTask.id, model)
-                              }
-                              onRecordPrompt={(content) =>
-                                workSpace.recordPrompt(activeTask.id, content)
-                              }
-                            />
+                          {designAgentActive ? (
+                            <DesignAgentSpace />
                           ) : (
                             <WorkSpaceTokens />
                           )}

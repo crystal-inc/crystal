@@ -226,6 +226,40 @@ describe('authoritative canonical handoff', () => {
     });
   });
 
+  it('requires the canonical target page even when another page presented the same document head', async () => {
+    const { authority, rendererStore, overlay, handoff } = setup();
+    publishBase(authority);
+    const input = expected();
+    input.authoritativeCommit.logicalPageId = 'target-page';
+    let settled = false;
+    const pending = handoff
+      .wait(input, new AbortController().signal)
+      .then((result) => {
+        settled = true;
+        return result;
+      });
+    authority.publishApplied({
+      generation: 1,
+      serverSequence: 8,
+      stateHash: digest('d'),
+      lastDesignAgentReceipt: receipt(),
+    });
+    const displayed = {
+      documentId: 'document-1',
+      generation: 1,
+      serverSequence: 8,
+      stateHash: digest('d'),
+      committedRevision: 'yjs-state:revision-12',
+      logicalPageId: 'other-page',
+    };
+    rendererStore.publish(displayed);
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    expect(overlay.clearAfterCanonicalHandoff).not.toHaveBeenCalled();
+    rendererStore.publish({ ...displayed, logicalPageId: 'target-page' });
+    expect(await pending).toMatchObject({ kind: 'HANDED_OFF' });
+  });
+
   it('keeps committed overlay visible and reconciles on renderer timeout', async () => {
     const { authority, timers, overlay, reconcile, handoff } = setup();
     publishBase(authority);
@@ -358,4 +392,52 @@ describe('authoritative canonical handoff', () => {
     await expect(pending).resolves.toMatchObject({ kind: 'HANDED_OFF' });
     expect(digest('d')).not.toBe('yjs-state:revision-12');
   });
+});
+
+it('keeps observing an immutable commit when the terminal outcome fence arrives', async () => {
+  const context = setup();
+  publishBase(context.authority);
+  const pending = context.handoff.wait(
+    expected(),
+    new AbortController().signal,
+  );
+  context.fenceStore.publish({
+    ...expected().fences,
+    outcomeId: 'outcome-1',
+    outcomeHash: digest('8'),
+  });
+  context.authority.publishApplied({
+    generation: 1,
+    serverSequence: 8,
+    stateHash: digest('d'),
+    lastDesignAgentReceipt: receipt(),
+  });
+  context.rendererStore.publish({
+    documentId: 'document-1',
+    generation: 1,
+    serverSequence: 8,
+    stateHash: digest('d'),
+    committedRevision: 'yjs-state:revision-12',
+  });
+  await expect(pending).resolves.toEqual({
+    kind: 'HANDED_OFF',
+    transactionId: 'transaction-1',
+  });
+  expect(context.overlay.markLastGoodStale).not.toHaveBeenCalled();
+  expect(context.overlay.clearAfterCanonicalHandoff).toHaveBeenCalledOnce();
+});
+
+it('ignores an already queued fence callback after its owner is disposed', async () => {
+  const context = setup();
+  publishBase(context.authority);
+  const controller = new AbortController();
+  context.fenceStore.subscribe(() => controller.abort());
+  const pending = context.handoff
+    .wait(expected(), controller.signal)
+    .catch((error: unknown) => error);
+  context.fenceStore.getSnapshot = () => {
+    throw new Error('run attachment released');
+  };
+  expect(() => context.fenceStore.publish(expected().fences)).not.toThrow();
+  expect(await pending).toMatchObject({ name: 'AbortError' });
 });

@@ -121,10 +121,11 @@ describe('WorkspaceSidebar', () => {
     });
 
     expect(
-      within(history).getByRole('heading', { name: 'Projects' }),
+      within(history).getByText('Open a workspace to view its AI activity.'),
     ).toBeTruthy();
-    expect(within(history).getByText('Refactor button tokens')).toBeTruthy();
-    expect(within(history).queryByRole('heading', { name: 'Chats' })).toBeNull();
+    expect(
+      within(history).queryByRole('heading', { name: 'Chats' }),
+    ).toBeNull();
     expect(within(history).queryByText('Continue canvas testing')).toBeNull();
     expect(within(history).queryByText('Landing page exploration')).toBeNull();
   });

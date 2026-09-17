@@ -41,7 +41,7 @@ test-seams = []
 # is NOT published, so requesting metal alone 404s and falls back to a from-source
 # build needing ninja/gn). Pulling in textlayout makes the build script request a
 # published artifact (`…-gl-…-metal-pdf-textlayout`) → clean prebuilt download.
-metal = ["skia-safe/metal", "skia-safe/textlayout", "dep:objc2", "dep:objc2-core-foundation", "dep:objc2-metal", "dep:objc2-quartz-core"]
+metal = ["skia-safe/metal", "skia-safe/textlayout", "dep:objc2", "dep:objc2-core-foundation", "dep:objc2-metal", "dep:objc2-quartz-core", "dep:block2"]
 
 [[example]]
 name = "metal_window"
@@ -63,7 +63,8 @@ required-features = ["metal"]
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2 = { version = "0.6.3", default-features = false, optional = true }
 objc2-core-foundation = { version = "0.3.2", default-features = false, optional = true }
-objc2-metal = { version = "0.3.2", default-features = false, optional = true, features = ["MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
+block2 = { version = "0.6", optional = true }
+objc2-metal = { version = "0.3.2", default-features = false, optional = true, features = ["block2", "objc2-core-foundation", "MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 # `CALayer` is REQUIRED alongside `CAMetalLayer`: objc2-quartz-core gates the
 # `CAMetalLayer` *struct* re-export behind `all(feature = "CALayer", feature =
 # "CAMetalLayer")` (the layer extends CALayer). Without it the type never

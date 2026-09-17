@@ -1,5 +1,8 @@
 import type { ComponentType, LazyExoticComponent } from 'react';
-import type { WorkspaceCatalog } from '@repo/workspace';
+import type {
+  WorkspaceCatalog,
+  WorkspaceDocumentSnapshot,
+} from '@repo/workspace';
 import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
@@ -57,6 +60,8 @@ export interface ProductAuthService {
 
 export interface ProductServices {
   auth: ProductAuthService;
+  /** Optional host capability that connects a hydrated local draft before realtime joins. */
+  connectLocalDocument?: (snapshot: WorkspaceDocumentSnapshot) => Promise<void>;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
   /**

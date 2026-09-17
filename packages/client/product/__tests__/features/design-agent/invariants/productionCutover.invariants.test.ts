@@ -69,7 +69,10 @@ describe('design-agent production cutover', () => {
 
   it('mounts the design panel without a DEV ancestor and keeps its dependency direction closed', () => {
     const chat = readFileSync(
-      join(sourceRoot, 'features/editor/ai-chat/AiChatSpace.tsx'),
+      join(
+        sourceRoot,
+        'features/editor/templates/primary/DesignAgentSpace.tsx',
+      ),
       'utf8',
     );
     const layout = readFileSync(
@@ -81,7 +84,9 @@ describe('design-agent production cutover', () => {
       source: readFileSync(path, 'utf8'),
     }));
 
-    expect(chat).toContain('<DesignRunPanel {...designRun} />');
+    expect(chat).toContain('<DesignRunPanel');
+    expect(layout).not.toContain('useAvailableAgentModels');
+    expect(layout).not.toContain('AiChatSpace');
     expect(chat).not.toContain('import.meta.env.DEV');
     expect(layout).not.toMatch(/import\.meta\.env\.DEV[\s\S]{0,500}DesignRun/);
     expect(
@@ -115,7 +120,7 @@ describe('design-agent production cutover', () => {
     expect(app).not.toMatch(/designAgent\s*\?\?\s*null/);
     expect(app).toContain('DESIGN_AGENT_RUNTIME_MISSING');
     expect(layout).toMatch(
-      /useBootstrapWorkspace\(workspaceId, realtimeDocument \?\? undefined\)/,
+      /useBootstrapWorkspace\(\s*workspaceId,\s*realtimeDocument \?\? undefined,?\s*\)/,
     );
   });
 });

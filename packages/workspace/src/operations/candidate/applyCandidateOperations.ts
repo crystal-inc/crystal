@@ -254,6 +254,14 @@ export function executePreparedCandidateOperations(
   PREPARED_EXECUTIONS.delete(prepared);
   const plan = validateBatch(input);
   options.beforeExecute?.();
+  if (
+    plan.introducedBinaryResources.fonts.length > 0 ||
+    plan.introducedBinaryResources.images.length > 0
+  ) {
+    // Staged inside the caller's atomic action, so a later failure restores
+    // the registries along with the scene.
+    input.workspace.stageBinaryResourcesForAtomic(plan.introducedBinaryResources);
+  }
   executePlan(input.workspace, input.page, plan, options.afterOperationApplied);
   return successFromPlan(plan);
 }
@@ -307,6 +315,9 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     // the exact placement target. Requiring the entire page to remain equal
     // here would silently widen that CAS and reject unrelated same-page edits.
     requireLiveSnapshotMatch: authority.mode !== "candidate-place",
+    // Only an accepted, placed candidate commit brings resources in; a local
+    // create or patch must find them already frozen in its own document.
+    introduceAbsentBinaryResources: authority.mode === "candidate-place",
   });
   const graph = input.page.sceneGraph;
   const store = input.workspace.tokenStore;
@@ -1278,6 +1289,7 @@ function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
     preparedInstances,
     preparedBindings,
     placement,
+    introducedBinaryResources: resources.introducedBinaryResources,
   };
 }
 

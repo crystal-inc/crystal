@@ -3,7 +3,11 @@ import { resolve } from 'node:path';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
-import { e2eBuildFlagPlugin, viteExtensions } from '@repo/platform-resolution';
+// Keep this source import relative so Vite bundles the TypeScript config dependency.
+import {
+  e2eBuildFlagPlugin,
+  viteExtensions,
+} from '../../packages/tooling/platform-resolution/src/index';
 
 export default defineConfig({
   server: { host: '127.0.0.1' },

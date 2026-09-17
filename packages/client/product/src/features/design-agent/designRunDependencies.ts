@@ -41,6 +41,7 @@ export interface DesignRunDependenciesV2 {
   readonly createSteeredIntentIdentity: (
     userText: string,
     state: DesignRunViewStateV2,
+    signal?: AbortSignal,
   ) => Promise<Readonly<{ intentRevisionId: string; intentHash: string }>>;
   readonly resolveApprovalGrantId: (
     state: DesignRunViewStateV2,

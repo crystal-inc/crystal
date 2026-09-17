@@ -12,7 +12,7 @@ export interface DesignRunCandidatesProps {
   allowedCommands: ReadonlySet<RunCommandKindV1>;
   partialAcceptance: DesignRunPartialAcceptanceV2 | undefined;
   disabled: boolean;
-  dispatch(intent: DesignRunCommandIntentV2): Promise<void>;
+  dispatch(intent: DesignRunCommandIntentV2): Promise<boolean>;
   availability(
     intent: DesignRunCommandIntentV2,
   ): DesignRunCommandAvailabilityV2;
@@ -131,7 +131,7 @@ export function DesignRunCandidates({
           </p>
         ) : (
           <div className='flex flex-wrap gap-2'>
-            {view.candidateIds.map((candidateId) =>
+            {view.candidateIds.map((candidateId, candidateIndex) =>
               (() => {
                 const intent = {
                   kind: 'SELECT_CANDIDATE' as const,
@@ -146,9 +146,9 @@ export function DesignRunCandidates({
                     title={binding.enabled ? undefined : binding.reason}
                     onClick={() => dispatch(intent)}
                     className='rounded border border-app-line px-2 py-1 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50'
-                    aria-label={`Select candidate ${candidateId}`}
+                    aria-label={`Select option ${candidateIndex + 1}`}
                   >
-                    Select {candidateId}
+                    Option {candidateIndex + 1}
                   </button>
                 );
               })(),
@@ -214,9 +214,6 @@ export function DesignRunCandidates({
                 Missing dependencies: {closure?.missingDependencyIds.join(', ')}
               </p>
             )}
-            <p className='break-all text-foreground-secondary'>
-              Exact patch hash: {patch?.acceptedPatchHash ?? 'Not advertised'}
-            </p>
             <button
               type='button'
               title={

@@ -344,6 +344,9 @@ export function checkpointManifestHash(
     validationHash: manifest.validationHash,
     placementHash: manifest.placementHash,
     rendererCapabilityId: manifest.rendererCapabilityId,
+    ...(manifest.logicalPageId === undefined
+      ? {}
+      : { logicalPageId: manifest.logicalPageId }),
     fences: {
       ...manifest.fences,
       branchVersion: manifest.fences.branchVersion,

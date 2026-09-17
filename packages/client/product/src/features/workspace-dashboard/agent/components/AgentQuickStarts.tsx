@@ -1,10 +1,14 @@
-import { AGENT_SUGGESTIONS } from '../agentFixtures';
+import { AGENT_SUGGESTIONS } from '../agentSuggestions';
 
 interface AgentQuickStartsProps {
   onSelect(prompt: string): void;
+  disabled?: boolean;
 }
 
-export function AgentQuickStarts({ onSelect }: AgentQuickStartsProps) {
+export function AgentQuickStarts({
+  onSelect,
+  disabled,
+}: AgentQuickStartsProps) {
   return (
     <div className='w-full'>
       <p
@@ -24,6 +28,7 @@ export function AgentQuickStarts({ onSelect }: AgentQuickStartsProps) {
             <button
               key={suggestion.title}
               type='button'
+              disabled={disabled}
               onClick={() => onSelect(suggestion.prompt)}
               className='min-h-32 rounded-xl bg-app-surface p-4 text-left text-section-label leading-relaxed text-foreground-secondary ring-1 ring-foreground/[0.06] transition-colors hover:bg-app-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30'
             >

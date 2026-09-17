@@ -17,7 +17,7 @@ describe('native platform resolution', () => {
     ) as { build: { devUrl: string } };
 
     expect(nativeDevServer).toEqual({
-      host: '127.0.0.1',
+      host: 'localhost',
       port: 5172,
       strictPort: true,
     });

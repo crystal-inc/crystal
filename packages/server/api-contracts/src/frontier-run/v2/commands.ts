@@ -174,6 +174,8 @@ export const ApproveCommandSchema = z
     ...CommandFenceFields,
     ...ApprovalBindingFields,
     kind: z.literal('APPROVE'),
+    reviewedRequirementIds: z.array(IdSchema).max(1_000).optional(),
+    completeReviewHash: Sha256Schema.optional(),
     transactionHash: Sha256Schema,
   })
   .strict();
@@ -192,6 +194,8 @@ export const ApproveWithLimitsCommandSchema = z
     ...CommandFenceFields,
     ...ApprovalBindingFields,
     kind: z.literal('APPROVE_WITH_LIMITS'),
+    reviewedRequirementIds: z.array(IdSchema).max(1_000).optional(),
+    completeReviewHash: Sha256Schema.optional(),
     previousTransactionHash: Sha256Schema,
     limitedTransactionHash: Sha256Schema,
     limits: ApprovalLimitsSchema,
@@ -289,6 +293,20 @@ export const RunCommandSchema = z
         path: ['limitedTransactionHash'],
         message: 'approval limits must create a new transaction hash',
       });
+    }
+
+    if (command.kind === 'APPROVE' || command.kind === 'APPROVE_WITH_LIMITS') {
+      const ids = command.reviewedRequirementIds;
+      if (
+        (ids !== undefined) !== (command.completeReviewHash !== undefined) ||
+        (ids && new Set(ids).size !== ids.length)
+      )
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['reviewedRequirementIds'],
+          message:
+            'Requirement acknowledgement needs unique identities and the exact verified review hash together',
+        });
     }
 
     if (command.kind === 'RESOLVE_CONFLICT') {

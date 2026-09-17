@@ -32,7 +32,9 @@ export const testProductRuntimeServices: Pick<
     }),
   }),
   designAgent: Object.freeze({
+    disposeApplication:async()=>{},
     registry: Object.freeze({
+      disposeApplication:async()=>{},
       forDocument(): never {
         throw new Error('TEST_DESIGN_SESSION_NOT_MOUNTED');
       },

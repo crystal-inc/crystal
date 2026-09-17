@@ -28,7 +28,6 @@ function SidebarHarness() {
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
-    availableModels: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
   });
 
   return (
@@ -50,7 +49,7 @@ describe('editor sidebar leading alignment', () => {
   it('applies the traffic-light inset to the panel content', async () => {
     await renderSidebar();
 
-    const item = screen.getByRole('button', { name: 'New task' });
+    const item = screen.getByRole('button', { name: 'AI' });
     const content = item.closest('.m-1') as HTMLElement;
 
     expect(content).toBeTruthy();
@@ -61,7 +60,7 @@ describe('editor sidebar leading alignment', () => {
     await renderSidebar();
 
     const content = screen
-      .getByRole('button', { name: 'New task' })
+      .getByRole('button', { name: 'AI' })
       .closest('.m-1') as HTMLElement;
 
     expect(content.style.marginLeft).toBe('');

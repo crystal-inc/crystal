@@ -5,6 +5,7 @@ import {
   type RunCommandKindV1,
   type RunSnapshotV1,
   type StartRunInputV1,
+  type ResumableRunLocatorResultV1,
 } from '@repo/api-contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { DesignRunGatewayV2 } from '../../../src/features/design-agent/designRunGateway';
@@ -17,9 +18,10 @@ import {
   createDesignRunSessionRegistry,
   type DesignRunCommandIntentV2,
 } from '../../../src/features/design-agent/designRunSession';
-import type {
-  DesignRunConnectionStatusV2,
-  DesignRunEventStreamOptionsV2,
+import {
+  createDesignRunEventStream,
+  type DesignRunConnectionStatusV2,
+  type DesignRunEventStreamOptionsV2,
 } from '../../../src/features/design-agent/eventStream';
 import { createDesignRunViewState } from '../../../src/features/design-agent/designRunReducer';
 import { digest, fences, snapshot, terminalEvent } from './_eventFixtures';
@@ -353,6 +355,58 @@ describe('DesignRunSessionV2 lifecycle', () => {
     await session.disposeApplication();
   });
 
+  it('starts a new run once the previous one has terminated, and ignores the old stream', async () => {
+    const terminal = terminalEvent(5);
+    const finished = snapshot({
+      status: 'RECONCILING',
+      fences: terminal.fences,
+      snapshotSequence: 5,
+      durableEventHeadSequence: 5,
+      durableEventHeadHash: terminal.eventHash,
+      acknowledgedSequence: 4,
+      terminalSequence: 5,
+      outcome:
+        terminal.payload.kind === 'RUN_TERMINATED'
+          ? terminal.payload.outcome
+          : null,
+    });
+    const next = snapshot({ runId: 'run-2', requestId: 'request-2' });
+    const transport = gateway({
+      start: vi.fn(async (input: StartRunInputV1) =>
+        accepted(input.requestId === 'request-2' ? next : snapshot()),
+      ),
+    });
+    const streams = fakeStreamFactory();
+    const session = createDesignRunSessionRegistry(
+      dependencies(transport, streams),
+    ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+
+    await session.start(request());
+    const reportFinishedRun = streams.options[0]?.onViewStateChange;
+    expect(reportFinishedRun).toBeTypeOf('function');
+    reportFinishedRun!(createDesignRunViewState(finished));
+    expect(session.getState().phase).toBe('TERMINAL');
+
+    await session.start({ ...request(), requestId: 'request-2' });
+
+    expect(transport.start).toHaveBeenCalledTimes(2);
+    expect(streams.options).toHaveLength(2);
+    expect(session.getState()).toMatchObject({
+      phase: 'ACTIVE',
+      requestId: 'request-2',
+      runId: 'run-2',
+    });
+
+    // The finished run's stream may still report; it no longer speaks for
+    // this session.
+    reportFinishedRun!(createDesignRunViewState(finished));
+    expect(session.getState()).toMatchObject({
+      phase: 'ACTIVE',
+      runId: 'run-2',
+    });
+    await session.disposeApplication();
+  });
+
   it('reprojects last-good on view acquisition and disposing the last view never cancels the run', async () => {
     const transport = gateway({
       start: vi.fn(async () => accepted(commandSnapshot())),
@@ -485,9 +539,15 @@ describe('DesignRunSessionV2 command dispatch', () => {
       acceptedPatchHash: digest('f'),
     },
     { kind: 'REJECT', reason: 'wrong direction' },
-    { kind: 'APPROVE' },
+    {
+      kind: 'APPROVE',
+      reviewedRequirementIds: ['must-contrast'],
+      completeReviewHash: digest('a'),
+    },
     {
       kind: 'APPROVE_WITH_LIMITS',
+      reviewedRequirementIds: ['must-contrast'],
+      completeReviewHash: digest('a'),
       limitedTransactionHash: digest('0'),
       limits: {
         allowedEntityIds: ['node-1'],
@@ -541,6 +601,16 @@ describe('DesignRunSessionV2 command dispatch', () => {
         expectedLeaseGeneration: 3,
       });
     }
+    expect(sent.find((command) => command.kind === 'APPROVE')).toMatchObject({
+      reviewedRequirementIds: ['must-contrast'],
+      completeReviewHash: digest('a'),
+    });
+    expect(
+      sent.find((command) => command.kind === 'APPROVE_WITH_LIMITS'),
+    ).toMatchObject({
+      reviewedRequirementIds: ['must-contrast'],
+      completeReviewHash: digest('a'),
+    });
     expect(session.getState().viewState?.status).toBe(statusBefore);
     await session.disposeApplication();
   });
@@ -614,4 +684,277 @@ describe('DesignRunSessionV2 command dispatch', () => {
     expect(transport.command).not.toHaveBeenCalled();
     await session.disposeApplication();
   });
+});
+
+function finishedSnapshot() {
+  const event = terminalEvent(1);
+  return snapshot({
+    status: 'RECONCILING',
+    fences: event.fences,
+    snapshotSequence: 1,
+    durableEventHeadSequence: 1,
+    durableEventHeadHash: event.eventHash,
+    acknowledgedSequence: 1,
+    terminalSequence: 1,
+    outcome:
+      event.payload.kind === 'RUN_TERMINATED' ? event.payload.outcome : null,
+  });
+}
+
+describe('document attachment ownership', () => {
+  it('keeps disposal final when start returns after application teardown', async () => {
+    const pending = deferred<RunAcceptedV1>();
+    const streams = fakeStreamFactory();
+    const session = createDesignRunSessionRegistry(
+      dependencies(gateway({ start: () => pending.promise }), streams),
+    ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    const starting = session.start(request());
+    const failed = expect(starting).rejects.toMatchObject({
+      code: 'SESSION_DISPOSED',
+    });
+    await session.disposeApplication();
+    pending.resolve(accepted());
+    await failed;
+    expect(session.getState().phase).toBe('DISPOSED');
+    expect(streams.options).toHaveLength(0);
+  });
+
+  it('serializes start after an in-flight locator without a late IDLE overwrite', async () => {
+    const pending = deferred<ResumableRunLocatorResultV1>();
+    const transport = gateway({ locateResumable: () => pending.promise });
+    const streams = fakeStreamFactory();
+    const session = createDesignRunSessionRegistry(
+      dependencies(transport, streams),
+    ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    const restoring = session.restore();
+    const starting = session.start(request());
+    expect(transport.start).not.toHaveBeenCalled();
+    pending.resolve({ schemaVersion: 1, kind: 'NONE' });
+    await Promise.all([restoring, starting]);
+    expect(session.getState()).toMatchObject({
+      phase: 'ACTIVE',
+      runId: 'run-1',
+    });
+    expect(streams.options).toHaveLength(1);
+    await session.disposeApplication();
+  });
+
+  it('does not restore a competing stream while start is pending', async () => {
+    const pending = deferred<RunAcceptedV1>();
+    const transport = gateway({ start: () => pending.promise });
+    const streams = fakeStreamFactory();
+    const session = createDesignRunSessionRegistry(
+      dependencies(transport, streams),
+    ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    const starting = session.start(request());
+    const restoring = session.restore();
+    expect(transport.locateResumable).not.toHaveBeenCalled();
+    pending.resolve(accepted());
+    await Promise.all([starting, restoring]);
+    await session.disposeApplication();
+  });
+
+  it('drops a command prepared for a released run and exposes preparation as pending', async () => {
+    const identity = deferred<{
+      intentRevisionId: string;
+      intentHash: string;
+    }>();
+    const transport = gateway({
+      start: async (input) =>
+        accepted(
+          snapshot({
+            requestId: input.requestId,
+            runId: input.requestId === 'request-1' ? 'run-1' : 'run-2',
+          }),
+        ),
+    });
+    const streams = fakeStreamFactory();
+    const deps = dependencies(transport, streams);
+    const session = createDesignRunSessionRegistry({
+      ...deps,
+      createSteeredIntentIdentity: () => identity.promise,
+    }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    await session.start(request());
+    const sending = session.dispatchCommand({
+      kind: 'STEER',
+      userText: 'Bigger',
+    });
+    const failed = expect(sending).rejects.toMatchObject({
+      code: 'COMMAND_BINDING_UNAVAILABLE',
+    });
+    expect(session.getState().pendingCommandIds).toEqual(['command-1']);
+    streams.options[0]!.onViewStateChange!(
+      createDesignRunViewState(finishedSnapshot()),
+    );
+    await session.start({ ...request(), requestId: 'request-2' });
+    identity.resolve({ intentRevisionId: 'intent-2', intentHash: digest('d') });
+    await failed;
+    expect(transport.command).not.toHaveBeenCalled();
+    expect(session.getState()).toMatchObject({
+      runId: 'run-2',
+      pendingCommandIds: [],
+    });
+    await session.disposeApplication();
+  });
+
+  it('ignores an old run receipt after the next run attaches', async () => {
+    const receipt = deferred<CommandReceiptV1>();
+    const transport = gateway({
+      command: () => receipt.promise,
+      start: async (input) =>
+        accepted(
+          snapshot({
+            requestId: input.requestId,
+            runId: input.requestId === 'request-1' ? 'run-1' : 'run-2',
+          }),
+        ),
+    });
+    const streams = fakeStreamFactory();
+    const session = createDesignRunSessionRegistry(
+      dependencies(transport, streams),
+    ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    await session.start(request());
+    const sending = session.dispatchCommand({ kind: 'CANCEL', reason: 'stop' });
+    await Promise.resolve();
+    streams.options[0]!.onViewStateChange!(
+      createDesignRunViewState(finishedSnapshot()),
+    );
+    await session.start({ ...request(), requestId: 'request-2' });
+    receipt.resolve({
+      schemaVersion: 1,
+      runId: 'run-1',
+      commandId: 'command-1',
+      accepted: true,
+      eventId: 'event-cancel',
+      rejection: null,
+      linkedRunId: null,
+      fences: fences(),
+    });
+    await sending;
+    expect(session.getState()).toMatchObject({
+      runId: 'run-2',
+      lastCommandReceipt: null,
+      retryableCommandIds: [],
+    });
+    await session.disposeApplication();
+  });
+});
+
+describe('session delivery recovery', () => {
+  it('restarts real event delivery after FATAL without starting new provider work', async () => {
+    const transport = gateway({
+      events: vi.fn(() => (async function* () {})()),
+    });
+    const deps = dependencies(transport, fakeStreamFactory());
+    const session = createDesignRunSessionRegistry({
+      ...deps,
+      createEventStream: (options) =>
+        createDesignRunEventStream({
+          ...options,
+          maximumConsecutiveFailures: 0,
+        }),
+    }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    await session.start(request());
+    await vi.waitFor(() =>
+      expect(session.getState().connectionStatus).toBe('FATAL'),
+    );
+    vi.mocked(transport.events).mockImplementation(() =>
+      (async function* () {
+        yield terminalEvent(1);
+      })(),
+    );
+    vi.mocked(transport.acknowledge).mockImplementation(async (input) => ({
+      schemaVersion: 1,
+      runId: input.runId,
+      acknowledgedSequence: input.acknowledgedSequence,
+      durableEventHeadSequence: input.acknowledgedSequence,
+      eventId: input.eventId,
+      eventHash: input.eventHash,
+    }));
+    await session.dispatchCommand({ kind: 'RECONNECT' });
+    await vi.waitFor(() =>
+      expect(session.getState()).toMatchObject({
+        phase: 'TERMINAL',
+        connectionStatus: 'CLOSED',
+      }),
+    );
+    expect(transport.start).toHaveBeenCalledOnce();
+    await session.disposeApplication();
+  });
+
+  it('retries linked rollback attachment from the accepted receipt without resending the command', async () => {
+    const linked = snapshot({
+      runId: 'rollback-run-1',
+      requestId: 'rollback-request-1',
+    });
+    const transport = gateway({
+      start: async () => accepted(commandSnapshot()),
+      snapshot: vi
+        .fn()
+        .mockRejectedValueOnce(new Error('delivery offline'))
+        .mockResolvedValue(linked),
+      command: vi.fn<DesignRunGatewayV2['command']>(async (input) => ({
+        schemaVersion: 1,
+        runId: input.runId,
+        commandId: input.command.commandId,
+        accepted: true,
+        eventId: 'event-rollback',
+        rejection: null,
+        linkedRunId: linked.runId,
+        fences: commandSnapshot().fences,
+      })),
+    });
+    const session = createDesignRunSessionRegistry(
+      dependencies(transport, fakeStreamFactory()),
+    ).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+    await session.start(request());
+    await expect(
+      session.dispatchCommand({
+        kind: 'REQUEST_ROLLBACK',
+        requestedEntityIds: ['node-1'],
+        reason: 'undo',
+      }),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_DISPATCH_FAILED',
+      commandId: 'command-1',
+    });
+    expect(session.getState().retryableCommandIds).toEqual(['command-1']);
+    await session.retryCommand('command-1');
+    expect(session.getState()).toMatchObject({
+      runId: linked.runId,
+      phase: 'ACTIVE',
+      retryableCommandIds: [],
+    });
+    expect(transport.command).toHaveBeenCalledOnce();
+    await session.disposeApplication();
+  });
+});
+
+it('rejects command preparation if its intent fences changed on the same run', async () => {
+  const identity = deferred<{ intentRevisionId: string; intentHash: string }>();
+  const transport = gateway();
+  const streams = fakeStreamFactory();
+  const session = createDesignRunSessionRegistry({
+    ...dependencies(transport, streams),
+    createSteeredIntentIdentity: () => identity.promise,
+  }).forDocument({ workspaceId: 'workspace-1', documentId: 'document-1' });
+  await session.start(request());
+  const sending = session
+    .dispatchCommand({ kind: 'STEER', userText: 'Bigger' })
+    .catch((error: unknown) => error);
+  streams.options[0]!.onViewStateChange!(
+    createDesignRunViewState(
+      snapshot({
+        fences: fences({
+          intentRevision: 2,
+          intentRevisionId: 'intent-2',
+          intentHash: digest('d'),
+        }),
+      }),
+    ),
+  );
+  identity.resolve({ intentRevisionId: 'intent-3', intentHash: digest('e') });
+  expect(await sending).toMatchObject({ code: 'COMMAND_BINDING_UNAVAILABLE' });
+  expect(transport.command).not.toHaveBeenCalled();
+  await session.disposeApplication();
 });

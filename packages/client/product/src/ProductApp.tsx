@@ -71,6 +71,7 @@ import {
   WorkspacePreviewRuntimeProvider,
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
+import { acquireDesignRunApplication } from '@/features/design-agent/designRunApplicationLifecycle';
 import { DesignRunApplicationProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { AuthBoundary } from '@/features/auth';
 import { env } from '@/env';
@@ -79,6 +80,7 @@ import type {
   ProductAuthService,
   ProductComposition,
   ProductScreens,
+  ProductServices,
 } from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
@@ -115,9 +117,11 @@ function workspaceRealtimeEndpoint(apiUrl: string): string {
 function AppRoutes({
   screens,
   auth,
+  connectLocalDocument,
 }: {
   screens: ProductScreens;
   auth: ProductAuthService;
+  connectLocalDocument?: ProductServices['connectLocalDocument'];
 }) {
   const { route } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
@@ -141,6 +145,7 @@ function AppRoutes({
           endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
           webSocketProtocols={auth.session.requireRealtimeProtocols()}
           onAuthenticationRevoked={auth.session.invalidate}
+          prepareDocument={connectLocalDocument}
           fallback={
             <main className='min-h-screen bg-bg flex items-center justify-center'>
               <p className='text-title text-foreground-muted' role='status'>
@@ -245,7 +250,9 @@ export class ProductCompositionError extends Error {
   readonly code = 'DESIGN_AGENT_RUNTIME_MISSING' as const;
 
   constructor() {
-    super('Authenticated design-agent runtime is missing from product composition');
+    super(
+      'Authenticated design-agent runtime is missing from product composition',
+    );
     this.name = 'ProductCompositionError';
   }
 }
@@ -260,6 +267,12 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
+  useMountEffect(() => {
+    const runtime = composition.services.designAgent;
+    return runtime
+      ? acquireDesignRunApplication(runtime, composition.services.auth.session)
+      : undefined;
+  });
   const designAgent = composition.services.designAgent;
   if (designAgent === undefined) throw new ProductCompositionError();
 
@@ -268,6 +281,7 @@ function ProductRuntime({ composition }: ProductAppProps) {
       <AppRoutes
         screens={composition.screens}
         auth={composition.services.auth}
+        connectLocalDocument={composition.services.connectLocalDocument}
       />
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
@@ -285,9 +299,12 @@ function ProductRuntime({ composition }: ProductAppProps) {
       signInHref={composition.services.auth.signInHref}
     >
       <ApiProvider>
-        <WorkspaceCatalogProvider service={composition.services.workspaceCatalog}>
+        <WorkspaceCatalogProvider
+          service={composition.services.workspaceCatalog}
+        >
           <DesignRunApplicationProvider
             runtime={designAgent}
+            authSession={composition.services.auth.session}
           >
             <WorkspacePreviewRuntimeProvider
               service={composition.services.workspacePreview}

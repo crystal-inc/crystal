@@ -48,12 +48,6 @@ vi.mock('@/features/editor/core/workspace/useBootstrapWorkspace', () => ({
   useBootstrapWorkspace: () => bootstrap.current,
 }));
 
-vi.mock('@/features/ai-agent/queries/useAvailableAgentModels', () => ({
-  useAvailableAgentModels: () => ({
-    data: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
-  }),
-}));
-
 vi.mock('@/features/tokens/canvas/components/CanvasTokensModule', () => ({
   // This file is about where the shell puts its chrome. The Tokens module reads
   // the Token store, which these tests deliberately do not stand up.
@@ -183,6 +177,19 @@ afterEach(() => {
 });
 
 describe('editor work space', () => {
+  it('opens the document agent without any legacy models and explains a missing runtime', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryLayout workspaceId='workspace-1' />);
+
+    await user.click(screen.getByRole('button', { name: 'AI' }));
+
+    expect(screen.getByRole('region', { name: 'AI workspace' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain(
+      'AI is unavailable',
+    );
+    expect(screen.queryByRole('combobox', { name: 'AI model' })).toBeNull();
+  });
+
   it('shows only a contextual close control while Tokens or AI is open', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
@@ -200,10 +207,10 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Close Tokens' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'AI' }));
 
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Close AI chat' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'AI workspace' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close AI' })).toBeTruthy();
   });
 
   it('layers the first-use mark over a pristine page and forces its AI input open', () => {
@@ -302,7 +309,7 @@ describe('editor work space', () => {
   });
 
   /** The slot is shared, so the Tokens name must not survive the switch. */
-  it('replaces the Tokens name with the task title when the slot switches to chat', async () => {
+  it('replaces the Tokens name with the AI title when the slot switches to the agent', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
@@ -311,14 +318,12 @@ describe('editor work space', () => {
       screen.getByRole('heading', { level: 2, name: 'Tokens' }),
     ).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'AI' }));
 
     expect(
       screen.queryByRole('heading', { level: 2, name: 'Tokens' }),
     ).toBeNull();
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Untitled task' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'AI' })).toBeTruthy();
   });
 
   it('closes the space again from the same control', async () => {
@@ -331,13 +336,13 @@ describe('editor work space', () => {
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 
-  it('opens a new task as AI chat in the existing work-space slot', async () => {
+  it('opens AI in the existing work-space slot', async () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
+    await user.click(screen.getByRole('button', { name: 'AI' }));
 
-    const chat = screen.getByRole('region', { name: 'AI chat' });
+    const chat = screen.getByRole('region', { name: 'AI workspace' });
     const canvasFrame = document.querySelector<HTMLElement>(
       '[data-work-surface-frame]',
     );
@@ -352,9 +357,9 @@ describe('editor work space', () => {
     );
     const taskHeading = screen.getByRole('heading', {
       level: 2,
-      name: 'Untitled task',
+      name: 'AI',
     });
-    const closeButton = screen.getByRole('button', { name: 'Close AI chat' });
+    const closeButton = screen.getByRole('button', { name: 'Close AI' });
 
     expect(workSpaceTitlebar).toBeTruthy();
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
@@ -377,7 +382,7 @@ describe('editor work space', () => {
     expect(workSpaceTitlebar?.style.width).toBe(chat.style.width);
   });
 
-  it('switches the same slot to Tokens and preserves the task transcript', async () => {
+  it('switches the same slot between AI and Tokens', async () => {
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
       value: vi.fn(),
@@ -385,12 +390,7 @@ describe('editor work space', () => {
     const user = userEvent.setup();
     render(<PrimaryLayout workspaceId='workspace-1' />);
 
-    await user.click(screen.getByRole('button', { name: 'New task' }));
-    await user.type(
-      screen.getByRole('textbox', { name: 'Ask AI' }),
-      'Keep this message{Enter}',
-    );
-
+    await user.click(screen.getByRole('button', { name: 'AI' }));
     await user.click(screen.getByRole('button', { name: 'Tokens' }));
     const tokens = screen.getByRole('region', { name: 'Tokens' });
     // The Tokens surface is flush like the chat: no framing border, no corner
@@ -399,11 +399,10 @@ describe('editor work space', () => {
     expect(
       tokens.querySelector('[data-app-shell-work-space-border]'),
     ).toBeNull();
-    expect(screen.queryByRole('region', { name: 'AI chat' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'AI workspace' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Untitled task' }));
-    expect(screen.getByRole('region', { name: 'AI chat' })).toBeTruthy();
-    expect(screen.getByText('Keep this message')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'AI' }));
+    expect(screen.getByRole('region', { name: 'AI workspace' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Tokens' })).toBeNull();
   });
 });

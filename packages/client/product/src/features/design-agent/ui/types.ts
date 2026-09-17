@@ -1,5 +1,6 @@
 import type {
   RunCommandKindV1,
+  RunReviewArtifactV1,
   RunDestinationV1,
   RunRequestV1,
   RunStartPolicyV1,
@@ -145,6 +146,10 @@ export type DesignRunConflictReviewV2 = Readonly<{
  * UI treats absence as named UNKNOWN state; it never infers a pass or authority.
  */
 export type DesignRunReviewDataV2 = Readonly<{
+  manualRequirements?: readonly Readonly<{
+    requirementId: string;
+    description: string;
+  }>[];
   directionAxes?: readonly DesignRunDirectionAxisV2[];
   candidateDifferences?: readonly DesignRunCandidateDifferenceV2[];
   semanticDiff?: readonly DesignRunSemanticOperationV2[];
@@ -169,7 +174,7 @@ export type DesignRunReviewDataV2 = Readonly<{
  * by the server: identity, the verified head, scope, selection, gestures,
  * protections, constraints, references, the budget and the policy digest. What
  * remains here is exactly what only the person can state, and none of it has a
- * local default — an unstated destination or policy dimension blocks start.
+ * arbitrary local default. Published recommendations and unambiguous lawful choices may prefill these fields.
  */
 export type DesignRunStartInputV2 = Readonly<{
   prompt: string;
@@ -207,3 +212,24 @@ export type DesignRunSurfaceV2 = Readonly<{
 
 /** The server owns this set. U5 never derives legal commands from local state. */
 export type DesignRunAllowedCommandsV2 = readonly RunCommandKindV1[];
+
+export type DesignRunPreviewStateV2 =
+  | Readonly<{ status: 'UNAVAILABLE' }>
+  | Readonly<{ status: 'LOADING' }>
+  | Readonly<{ status: 'FAILED'; message: string }>
+  | Readonly<{
+      status: 'READY' | 'PRESENTED';
+      reviewArtifactHash: string;
+      sceneArtifactHash: string;
+      image: import('../decisionPreview').DesignRunPreviewImageV2;
+    }>;
+
+/** READY means authenticated bytes, content digest, schema, and current proposal binding were verified. */
+export type DesignRunReviewStateV2 =
+  | Readonly<{ status: 'UNAVAILABLE' | 'LOADING'; message?: string }>
+  | Readonly<{ status: 'FAILED'; message: string }>
+  | Readonly<{
+      status: 'READY';
+      artifact: RunReviewArtifactV1;
+      artifactHash: string;
+    }>;

@@ -189,6 +189,11 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
     automationProfiles: ["macos-embedded"],
     explicitOnly: true,
   },
+  "specs/editor/design-agent/live-prompt-to-commit.e2e.ts": {
+    platforms: ["macos"],
+    automationProfiles: ["macos-embedded"],
+    explicitOnly: true,
+  },
   'specs/editor/creation/text/text-properties.session-parallel.e2e.ts': {
     platforms: ["web"],
   },
@@ -198,6 +203,7 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> = {
 };
 
 export const ISOLATED_SPECS: readonly string[] = [
+  "specs/editor/design-agent/live-prompt-to-commit.e2e.ts",
   'specs/editor/creation/text/text-properties.session-fresh.e2e.ts',
 ];
 export const QUARANTINE: readonly string[] = [];

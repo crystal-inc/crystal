@@ -1,207 +1,203 @@
+import { DesignRunPreview } from './DesignRunPreview';
 import type { ReactNode } from 'react';
 import type { ReviewArtifactRefsV1 } from '@repo/api-contracts';
-import { DesignRunValidation, UnknownReviewFact } from './DesignRunValidation';
-import { designRunReviewFactStates } from './reviewArtifactState';
-import type { DesignRunReviewDataV2 } from './types';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import type { DesignRunReviewDataV2, DesignRunReviewStateV2 } from './types';
 
 export interface DesignRunReviewProps {
   review: DesignRunReviewDataV2 | null;
-  /**
-   * The server's own statement of which review bodies exist. It is rendered
-   * whether or not a body was fetched, because a fact the server did not
-   * publish must be visible as UNKNOWN rather than as an empty section.
-   */
   reviewArtifacts: ReviewArtifactRefsV1 | null;
+  reviewState?: DesignRunReviewStateV2;
+  previewState?: import('./types').DesignRunPreviewStateV2;
+  onRetry?(): void;
+  onPreviewPresented?(sceneHash: string): void;
+  onPreviewFailed?(sceneHash: string): void;
 }
-
 function ReviewSection({
   title,
   children,
 }: Readonly<{ title: string; children: ReactNode }>) {
   return (
-    <section className='space-y-1 rounded-md border border-app-line px-3 py-2'>
-      <h4 className='font-medium text-foreground'>{title}</h4>
+    <section className='space-y-2 border-t border-app-line pt-3'>
+      <h4 className='font-medium'>{title}</h4>
       {children}
     </section>
   );
 }
-
-function EmptyFact({ label }: Readonly<{ label: string }>) {
-  return <p className='text-foreground-secondary'>{label}</p>;
-}
+const validationLabels = {
+  PASS: 'Passed',
+  FAIL: 'Needs changes',
+  UNKNOWN: 'Not verified',
+  ERROR: 'Could not check',
+  MANUAL_REVIEW: 'Needs your review',
+};
 
 export function DesignRunReview({
-  review,
-  reviewArtifacts,
+  reviewState,
+  previewState,
+  onPreviewPresented,
+  onPreviewFailed,
+  onRetry,
 }: DesignRunReviewProps) {
-  const factStates = designRunReviewFactStates(reviewArtifacts);
+  const review =
+    reviewState?.status === 'READY' ? reviewState.artifact.review : null;
+  if (reviewState?.status !== 'READY' || review === null)
+    return (
+      <section
+        aria-label='Candidate and decision review'
+        className='space-y-2 text-label'
+      >
+        <h3 className='font-medium'>Review changes</h3>
+        <p
+          role={reviewState?.status === 'FAILED' ? 'alert' : 'status'}
+          className='text-foreground-secondary'
+        >
+          {reviewState?.status === 'FAILED'
+            ? reviewState.message
+            : reviewState?.status === 'LOADING'
+              ? 'Loading the verified review…'
+              : 'The review is not ready yet. Approval will be available after the changes are verified.'}
+        </p>
+        {reviewState?.status === 'FAILED' && onRetry ? (
+          <Button onClick={onRetry}>Retry review</Button>
+        ) : null}
+      </section>
+    );
+  const passedChecks =
+    review.validation?.filter((item) => item.status === 'PASS') ?? [];
+  const unresolvedChecks =
+    review.validation?.filter((item) => item.status !== 'PASS') ?? [];
+  const checks = (items: typeof passedChecks) => (
+    <ul className='space-y-2'>
+      {items.map((item) => (
+        <li key={item.construct}>
+          <div className='flex items-baseline justify-between gap-3'>
+            <span>{item.construct}</span>
+            <span className='text-foreground-secondary'>
+              {validationLabels[item.status]}
+            </span>
+          </div>
+          <p className='text-foreground-secondary'>{item.detail}</p>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <section
       aria-label='Candidate and decision review'
-      className='space-y-2 text-label'
+      className='space-y-3 text-label'
     >
-      <h3 className='text-title font-medium text-foreground'>
-        Candidate and decision review
-      </h3>
-
-      <ReviewSection title='Server review artifacts'>
-        <ul aria-label='Server review artifacts' className='space-y-1'>
-          {factStates.map((state) => (
-            <li key={state.fact}>
-              <span className='font-medium'>{state.label}</span>{' '}
-              {state.status === 'UNKNOWN' ? (
-                <UnknownReviewFact />
-              ) : (
-                <span className='break-all text-foreground-secondary'>
-                  {state.ref.artifactId} · {state.ref.artifactHash}
-                </span>
-              )}
-            </li>
+      <h3 className='text-title font-medium'>Review changes</h3>
+      <DesignRunPreview
+        state={previewState}
+        onPresented={onPreviewPresented}
+        onFailed={onPreviewFailed}
+        onRetry={onRetry}
+      />
+      {review.candidateDifferences?.length ? (
+        <ul className='space-y-1'>
+          {review.candidateDifferences.map((item) => (
+            <li key={item.candidateId}>{item.summary}</li>
           ))}
         </ul>
-      </ReviewSection>
-
-      <ReviewSection title='Direction axes'>
-        {review?.directionAxes === undefined ? (
-          <UnknownReviewFact />
-        ) : review.directionAxes.length === 0 ? (
-          <EmptyFact label='No direction axes reported.' />
-        ) : (
-          <ul className='space-y-1'>
-            {review.directionAxes.map((axis) => (
-              <li key={axis.name}>
-                <span className='font-medium'>{axis.name}</span>
-                <ul className='pl-3 text-foreground-secondary'>
-                  {axis.candidateValues.map((candidate) => (
-                    <li key={`${axis.name}:${candidate.candidateId}`}>
-                      {candidate.candidateId}: {candidate.value}
-                    </li>
-                  ))}
-                </ul>
+      ) : null}
+      {review.semanticDiff ? (
+        <ReviewSection title='What will change'>
+          <ul className='space-y-2'>
+            {review.semanticDiff.map((item) => (
+              <li key={item.operationId}>
+                <p className='font-medium'>{item.target}</p>
+                <p className='text-foreground-secondary'>{item.summary}</p>
               </li>
             ))}
           </ul>
-        )}
-      </ReviewSection>
-
-      <ReviewSection title='Candidate differences'>
-        {review?.candidateDifferences === undefined ? (
-          <UnknownReviewFact />
-        ) : review.candidateDifferences.length === 0 ? (
-          <EmptyFact label='No candidate differences reported.' />
-        ) : (
-          <ul>
-            {review.candidateDifferences.map((candidate) => (
-              <li key={candidate.candidateId}>
-                <span className='font-medium'>{candidate.candidateId}</span>:{' '}
-                {candidate.summary}
-              </li>
-            ))}
-          </ul>
-        )}
-      </ReviewSection>
-
-      <ReviewSection title='Semantic diff'>
-        {review?.semanticDiff === undefined ? (
-          <UnknownReviewFact />
-        ) : review.semanticDiff.length === 0 ? (
-          <EmptyFact label='No semantic operations reported.' />
-        ) : (
-          <ul className='space-y-1'>
-            {review.semanticDiff.map((operation) => (
-              <li key={operation.operationId}>
-                <span className='font-medium'>{operation.operationKind}</span>{' '}
-                {operation.target} · {operation.summary}
-              </li>
-            ))}
-          </ul>
-        )}
-      </ReviewSection>
-
-      <ReviewSection title='Affected and protected scope'>
-        {review?.scope === undefined ? (
-          <UnknownReviewFact />
-        ) : (
-          <dl className='grid grid-cols-[auto_1fr] gap-x-2'>
-            <dt>Affected</dt>
-            <dd>{review.scope.affectedEntityIds.join(', ') || 'None'}</dd>
-            <dt>Protected</dt>
-            <dd>{review.scope.protectedEntityIds.join(', ') || 'None'}</dd>
-          </dl>
-        )}
-      </ReviewSection>
-
-      <ReviewSection title='Validation vector'>
-        <DesignRunValidation items={review?.validation} />
-      </ReviewSection>
-
-      <ReviewSection title='Provenance and reference use'>
-        {review?.provenance === undefined ? (
-          <UnknownReviewFact />
-        ) : review.provenance.length === 0 ? (
-          <EmptyFact label='No references used.' />
-        ) : (
-          <ul>
-            {review.provenance.map((item) => (
-              <li key={item.referenceId}>
-                {item.referenceId} · {item.status} · {item.use}
-              </li>
-            ))}
-          </ul>
-        )}
-      </ReviewSection>
-
-      <ReviewSection title='Budget and cost'>
-        {review?.budget === undefined ? (
-          <UnknownReviewFact />
-        ) : review.budget.status === 'UNKNOWN' ? (
-          <p>UNKNOWN · {review.budget.reason}</p>
-        ) : (
-          <p>
-            {review.budget.spent} / {review.budget.budget}{' '}
-            {review.budget.currency}
-          </p>
-        )}
-      </ReviewSection>
-
-      <ReviewSection title='Approval bindings'>
-        {review?.approval === undefined ? (
-          <UnknownReviewFact />
-        ) : (
-          <dl className='grid grid-cols-[auto_1fr] gap-x-2 break-all'>
-            <dt>Authority</dt>
-            <dd>{review.approval.authority}</dd>
-            <dt>Approval</dt>
-            <dd>{review.approval.approvalId}</dd>
-            <dt>Approval hash</dt>
-            <dd>{review.approval.approvalHash}</dd>
-            <dt>Evaluation</dt>
-            <dd>{review.approval.evaluationId}</dd>
-            <dt>Transaction hash</dt>
-            <dd>{review.approval.transactionHash}</dd>
-            <dt>Expires</dt>
-            <dd>{review.approval.expiresAt}</dd>
-          </dl>
-        )}
-      </ReviewSection>
-
-      {review?.advisoryAestheticEvidence === undefined ? null : (
-        <ReviewSection title='Advisory aesthetic evidence'>
-          {review.advisoryAestheticEvidence.length === 0 ? (
-            <EmptyFact label='No advisory aesthetic evidence reported.' />
-          ) : (
-            <ul className='space-y-1'>
-              {review.advisoryAestheticEvidence.map((item) => (
-                <li key={item.evidenceId}>
-                  <span className='font-medium'>{item.label}</span> ·{' '}
-                  {item.status}
-                  <div className='text-foreground-secondary'>{item.detail}</div>
-                </li>
-              ))}
-            </ul>
-          )}
         </ReviewSection>
-      )}
+      ) : null}
+      {review.scope ? (
+        <ReviewSection title='Scope'>
+          <p className='text-foreground-secondary'>
+            {review.scope.affectedEntityIds.length} affected{' '}
+            {review.scope.affectedEntityIds.length === 1 ? 'layer' : 'layers'} ·{' '}
+            {review.scope.protectedEntityIds.length} protected{' '}
+            {review.scope.protectedEntityIds.length === 1 ? 'layer' : 'layers'}
+          </p>
+          <details>
+            <summary className='cursor-pointer text-foreground-secondary'>
+              Inspect affected layers
+            </summary>
+            <p className='mt-2 break-words'>
+              {review.scope.affectedEntityIds.join(', ') || 'None'}
+            </p>
+            {review.scope.protectedEntityIds.length ? (
+              <p className='mt-1 break-words'>
+                Protected: {review.scope.protectedEntityIds.join(', ')}
+              </p>
+            ) : null}
+          </details>
+        </ReviewSection>
+      ) : null}
+      {passedChecks.length > 0 || unresolvedChecks.length > 0 ? (
+        <ReviewSection title='Checks'>
+          {unresolvedChecks.length > 0 ? checks(unresolvedChecks) : null}
+          {passedChecks.length > 0 ? (
+            <details>
+              <summary className='cursor-pointer text-foreground-secondary focus-visible:outline-primary'>
+                {passedChecks.length}{' '}
+                {passedChecks.length === 1 ? 'check' : 'checks'} passed
+              </summary>
+              <div className='mt-3'>{checks(passedChecks)}</div>
+            </details>
+          ) : null}
+        </ReviewSection>
+      ) : null}
+      {review.provenance?.length ? (
+        <ReviewSection title='References used'>
+          {review.provenance.some((item) => item.status !== 'VERIFIED') ? (
+            <ul className='space-y-1'>
+              {review.provenance
+                .filter((item) => item.status !== 'VERIFIED')
+                .map((item) => (
+                  <li key={item.referenceId}>{item.use} · Requires review</li>
+                ))}
+            </ul>
+          ) : null}
+          {review.provenance.some((item) => item.status === 'VERIFIED') ? (
+            <details>
+              <summary className='cursor-pointer text-foreground-secondary'>
+                Inspect verified references
+              </summary>
+              <ul className='mt-2 space-y-1'>
+                {review.provenance
+                  .filter((item) => item.status === 'VERIFIED')
+                  .map((item) => (
+                    <li key={item.referenceId}>{item.use}</li>
+                  ))}
+              </ul>
+            </details>
+          ) : null}
+        </ReviewSection>
+      ) : null}
+      {review.budget ? (
+        <ReviewSection title='Cost'>
+          <p className='text-foreground-secondary'>
+            {review.budget.status === 'KNOWN'
+              ? `${review.budget.spent} / ${review.budget.budget} ${review.budget.currency}`
+              : review.budget.reason}
+          </p>
+        </ReviewSection>
+      ) : null}
+      {review.advisoryAestheticEvidence?.length ? (
+        <ReviewSection title='Visual considerations'>
+          <ul>
+            {review.advisoryAestheticEvidence.map((item) => (
+              <li key={item.evidenceId}>
+                <p>{item.label} · Advisory</p>
+                <p className='text-foreground-secondary'>{item.detail}</p>
+              </li>
+            ))}
+          </ul>
+        </ReviewSection>
+      ) : null}
     </section>
   );
 }

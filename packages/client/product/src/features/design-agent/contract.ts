@@ -1,4 +1,6 @@
 export type {
+  PrepareSteerInputV1,
+  PreparedSteerIdentityV1,
   AckReceiptV1,
   AckRunEventsInputV1,
   CheckpointArtifactV1,

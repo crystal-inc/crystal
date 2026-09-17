@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceDoc, type WorkspaceDocumentSnapshot } from '@repo/workspace';
 import { useMountEffect } from '@repo/shared/react';
 import {
   WorkspaceDocProvider,
@@ -32,6 +32,9 @@ export interface WorkspaceRealtimeProviderProps {
   readonly children: ReactNode;
   readonly fallback?: ReactNode;
   readonly openDocument?: WorkspaceRealtimeOpenDocument;
+  readonly prepareDocument?: (
+    snapshot: WorkspaceDocumentSnapshot,
+  ) => Promise<void>;
   readonly createClient?: WorkspaceRealtimeProviderClientFactory;
   readonly onError?: (error: unknown) => void;
   readonly onAuthenticationRevoked?: () => void;
@@ -87,12 +90,16 @@ function WorkspaceRealtimeDocumentProvider({
   fallback = null,
   openDocument = WorkspaceDoc.open,
   createClient = createWorkspaceRealtimeClient,
+  prepareDocument,
+  retryOpening,
   onError,
   onAuthenticationRevoked,
 }: WorkspaceRealtimeProviderProps & {
   readonly lifecycle: DocumentLifecycle;
+  readonly retryOpening: () => void;
 }) {
   const [resource, setResource] = useState<OpenResource | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
 
   useMountEffect(() => {
     let cancelled = false;
@@ -100,6 +107,7 @@ function WorkspaceRealtimeDocumentProvider({
       const document = await openDocument({ workspaceId: documentId });
       let unpublishHead: (() => void) | undefined;
       try {
+        await prepareDocument?.(document.captureSnapshot());
         const head = createWorkspaceHeadController(documentId);
         // Publish before the socket starts: anything composed at application
         // lifetime reads the head through the registry, and must observe the
@@ -130,7 +138,14 @@ function WorkspaceRealtimeDocumentProvider({
         });
       })
       .catch((error: unknown) => {
-        if (!cancelled) onError?.(error);
+        if (!cancelled) {
+          setFailure(
+            error instanceof Error
+              ? error.message
+              : 'Could not open this workspace.',
+          );
+          onError?.(error);
+        }
       });
 
     return () => {
@@ -139,6 +154,15 @@ function WorkspaceRealtimeDocumentProvider({
     };
   });
 
+  if (failure)
+    return (
+      <main className='min-h-screen bg-bg flex flex-col gap-4 items-center justify-center'>
+        <p role='alert'>{failure}</p>
+        <button type='button' onClick={retryOpening}>
+          Retry connection
+        </button>
+      </main>
+    );
   if (!resource) return fallback;
   return (
     <WorkspaceDocProvider value={resource.document}>
@@ -159,11 +183,13 @@ export function WorkspaceRealtimeProvider(
   props: WorkspaceRealtimeProviderProps,
 ) {
   const [lifecycle] = useState(createDocumentLifecycle);
+  const [attempt, setAttempt] = useState(0);
   return (
     <WorkspaceRealtimeDocumentProvider
-      key={props.documentId}
+      key={JSON.stringify([props.documentId, attempt])}
       {...props}
       lifecycle={lifecycle}
+      retryOpening={() => setAttempt((value) => value + 1)}
     />
   );
 }

@@ -1,3 +1,4 @@
+import { PrepareSteerInputSchema, PreparedSteerIdentitySchema } from './steer';
 import { eventIterator, oc } from '@orpc/contract';
 import {
   CompleteEvidenceUploadInputSchema,
@@ -69,7 +70,10 @@ const eventsContract = oc
   .input(StreamRunEventsInputSchema)
   .output(eventIterator(RunEventSchema));
 
+const prepareSteerContract = oc.input(PrepareSteerInputSchema).output(PreparedSteerIdentitySchema);
+
 type FrontierRunContractV2 = {
+  prepareSteer: typeof prepareSteerContract;
   prepareEvidenceUpload: typeof prepareEvidenceUploadContract;
   completeEvidenceUpload: typeof completeEvidenceUploadContract;
   locateResumable: typeof locateResumableContract;
@@ -84,6 +88,7 @@ type FrontierRunContractV2 = {
 };
 
 export const frontierRunContractV2: FrontierRunContractV2 = {
+  prepareSteer: prepareSteerContract,
   prepareEvidenceUpload: prepareEvidenceUploadContract,
   completeEvidenceUpload: completeEvidenceUploadContract,
   locateResumable: locateResumableContract,

@@ -6,6 +6,7 @@ mod frame_target;
 mod host;
 mod r#loop;
 mod messages;
+mod presentation;
 
 pub use frame_target::{FrameTarget, OffscreenTarget};
 pub use host::{
@@ -16,6 +17,7 @@ pub use host::{
 #[cfg(feature = "test-seams")]
 pub use host::RegistrationAckGate;
 pub use messages::{PdfExport, PdfExportOutcome};
+pub use presentation::{PresentationSnapshot, PresentedFrameCallback};
 
 #[cfg(test)]
 use crate::render::engine::{ExportOutcome, NodeExportRequest, RegionExportRequest};
@@ -447,9 +449,11 @@ mod metal_tests {
                     release: Some(release_frame_rx),
                 }),
                 Box::new(metal::offscreen_surface),
-                0.1,
-                RenderDrivePolicy::Autonomous,
-                None,
+                r#loop::RunThreadOptions {
+                    budget_ms: 0.1,
+                    render_drive: RenderDrivePolicy::Autonomous,
+                    registration_ack: None,
+                },
                 rx,
                 control,
             );

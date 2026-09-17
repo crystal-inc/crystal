@@ -1,6 +1,18 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  BrowserAuthSession,
+  BrowserAuthSnapshot,
+} from '@/features/auth/authSession';
 import type { Project, ProjectId } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
 import { testProductRuntimeServices } from '../../auth/_testProductRuntime';
@@ -21,7 +33,7 @@ vi.mock('@/features/editor/templates/primary', () => ({
   PrimaryLayout: editorScreen,
 }));
 
-function renderAgent() {
+function renderAgent(authSession?: BrowserAuthSession) {
   window.history.replaceState(null, '', '/');
   const { catalog } = createFakeWorkspaceCatalog();
   const project: Project = {
@@ -45,6 +57,14 @@ function renderAgent() {
           screens: { editor: editorScreen },
           services: {
             ...testProductRuntimeServices,
+            ...(authSession
+              ? {
+                  auth: {
+                    ...testProductRuntimeServices.auth,
+                    session: authSession,
+                  },
+                }
+              : {}),
             workspaceCatalog: {
               ...localServices.workspaceCatalog,
               createWorkspaceCatalog: async () => catalog,
@@ -85,9 +105,7 @@ describe('AgentPage', () => {
     renderAgent();
 
     const page = await screen.findByRole('region', { name: 'Agent' });
-    const examplesLabel = within(page).getByText(
-      'Quick starts',
-    );
+    const examplesLabel = within(page).getByText('Quick starts');
     const examples = within(page).getByRole('group', {
       name: 'Quick starts',
     });
@@ -96,103 +114,141 @@ describe('AgentPage', () => {
     expect(examples.getAttribute('aria-labelledby')).toBe(examplesLabel.id);
   });
 
-  it('offers destination, source, model, and disabled execution controls', async () => {
+  it('offers real generation without invented model, source or approval controls', async () => {
     renderAgent();
-
+    await screen.findByRole('textbox', { name: 'Ask Crystal' });
+    expect(screen.queryByRole('combobox', { name: 'Destination' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Sources' })).toBeNull();
+    expect(screen.queryByText('Opus 5.0')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Auto-approve' })).toBeNull();
     expect(
-      await screen.findByRole('region', { name: 'Start a chat' }),
-    ).toBeTruthy();
-    expect(screen.getByText('Scope')).toBeTruthy();
-    expect(
-      screen.getByRole('textbox', { name: 'Ask Crystal' }),
-    ).toBeTruthy();
-    const destination = screen.getByRole('combobox', {
-      name: 'Destination',
-    });
-    expect(
-      within(destination).getByRole('option', { name: 'Website Redesign' }),
-    ).toBeTruthy();
-    expect((destination as HTMLSelectElement).value).toBe('website-redesign');
-    expect(
-      await within(destination).findByRole('option', {
-        name: 'Website Redesign',
-      }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole('combobox', { name: 'Sources' }),
-    ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Opus 5.0' })).toBeTruthy();
-    expect(
-      (
-        screen.getByRole('button', {
-          name: 'Submit prompt',
-        }) as HTMLButtonElement
-      ).disabled,
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Generate design' })
+        .disabled,
     ).toBe(true);
-    expect(screen.queryByLabelText(/lightning/i)).toBeNull();
   });
-
-  it('copies app-wide suggestions and context selections into local UI only', async () => {
+  it('creates one real draft workspace and opens its canonical editor route', async () => {
     const user = userEvent.setup();
     const { catalog } = renderAgent();
-
-    const prompt = await screen.findByRole('textbox', {
-      name: 'Ask Crystal',
+    const prompt = await screen.findByRole('textbox', { name: 'Ask Crystal' });
+    await user.type(prompt, 'Create a rectangle');
+    const submit = screen.getByRole('button', { name: 'Generate design' });
+    act(() => {
+      fireEvent.click(submit);
+      fireEvent.click(submit);
     });
-    // The composer renders before the team query settles, so the history has to
-    // be awaited on its own rather than inherited from the composer's wait.
-    const history = await screen.findByRole('navigation', {
-      name: 'AI history navigation',
+    await waitFor(() => expect(catalog.createWorkspace).toHaveBeenCalledOnce());
+    const input = vi.mocked(catalog.createWorkspace).mock.calls[0][0];
+    expect(input.location).toEqual({
+      kind: 'draft',
+      teamId: fakeTeamId,
+      ownerId: fakeUserId,
     });
-    const historyItems = await within(history).findAllByRole('listitem');
-    const historyItemCount = historyItems.length;
-    const example = screen.getByRole('button', {
-      name: /Start a workspace/,
+    expect(
+      await screen.findByRole('heading', { name: `Editor ${input.id}` }),
+    ).toBeTruthy();
+    expect(window.location.search).toBe('');
+    expect(window.location.href).not.toContain('rectangle');
+  });
+  it('keeps the exact prompt and shows a recoverable create failure', async () => {
+    const user = userEvent.setup();
+    const { catalog } = renderAgent();
+    vi.mocked(catalog.createWorkspace).mockRejectedValueOnce(
+      new Error('Disk unavailable'),
+    );
+    const prompt = await screen.findByRole('textbox', { name: 'Ask Crystal' });
+    fireEvent.change(prompt, {
+      target: {
+        value: 'Create a billing dashboard\nInclude invoices and usage.',
+      },
     });
-    const storageSetItem = vi.spyOn(localStorage, 'setItem');
-    const fetchRequest = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response());
-
-    await user.click(example);
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Destination' }),
-      'website-redesign',
+    await user.click(screen.getByRole('button', { name: 'Generate design' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      "Couldn't create workspace",
     );
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'Sources' }),
-      'team-library',
+    expect((prompt as HTMLTextAreaElement).value).toBe(
+      'Create a billing dashboard\nInclude invoices and usage.',
     );
-
-    expect((prompt as HTMLTextAreaElement).value).toContain('workspace');
-    expect(
-      (screen.getByRole('combobox', {
-        name: 'Destination',
-      }) as HTMLSelectElement).value,
-    ).toBe('website-redesign');
-    expect(
-      (screen.getByRole('combobox', {
-        name: 'Sources',
-      }) as HTMLSelectElement).value,
-    ).toBe('team-library');
-    expect(
-      (
-        screen.getByRole('button', {
-          name: 'Submit prompt',
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
-    expect(within(history).getAllByRole('listitem')).toHaveLength(
-      historyItemCount,
+    expect(window.location.pathname).toBe('/');
+    expect(catalog.createWorkspace).toHaveBeenCalledOnce();
+  });
+  it('does not navigate when workspace creation finishes after the dashboard unmounts', async () => {
+    const user = userEvent.setup();
+    const view = renderAgent();
+    const original = view.catalog.createWorkspace;
+    let finish!: () => void;
+    vi.mocked(view.catalog.createWorkspace).mockImplementationOnce(
+      async (input) => {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return {
+          ...input,
+          sortKey: 'a',
+          createdBy: fakeUserId,
+          updatedBy: fakeUserId,
+          createdAt: 1,
+          updatedAt: 1,
+          trashedAt: null,
+        };
+      },
     );
-    expect(history.textContent).not.toContain((prompt as HTMLTextAreaElement).value);
-    expect(storageSetItem).not.toHaveBeenCalled();
-    expect(fetchRequest).not.toHaveBeenCalled();
-    expect(catalog.createProject).not.toHaveBeenCalled();
-    expect(catalog.createWorkspace).not.toHaveBeenCalled();
-    expect(catalog.renameWorkspace).not.toHaveBeenCalled();
-    expect(catalog.moveWorkspace).not.toHaveBeenCalled();
-    expect(catalog.trashWorkspace).not.toHaveBeenCalled();
-    expect(catalog.recordVisit).not.toHaveBeenCalled();
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Ask Crystal' }),
+      'Create a rectangle',
+    );
+    await user.click(screen.getByRole('button', { name: 'Generate design' }));
+    await waitFor(() => expect(original).toHaveBeenCalledOnce());
+    view.unmount();
+    await act(async () => finish());
+    expect(window.location.pathname).toBe('/');
+  });
+  it('cannot navigate or transfer a prompt after the authenticated owner changes', async () => {
+    let auth: BrowserAuthSnapshot =
+      testProductRuntimeServices.auth.session.getSnapshot();
+    const listeners = new Set<() => void>();
+    const session: BrowserAuthSession = {
+      ...testProductRuntimeServices.auth.session,
+      getSnapshot: () => auth,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    };
+    const user = userEvent.setup(),
+      view = renderAgent(session);
+    let finish!: () => void;
+    vi.mocked(view.catalog.createWorkspace).mockImplementationOnce(
+      async (input) => {
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        return {
+          ...input,
+          sortKey: 'a',
+          createdBy: fakeUserId,
+          updatedBy: fakeUserId,
+          createdAt: 1,
+          updatedAt: 1,
+          trashedAt: null,
+        };
+      },
+    );
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Ask Crystal' }),
+      'Create a rectangle',
+    );
+    await user.click(screen.getByRole('button', { name: 'Generate design' }));
+    await waitFor(() =>
+      expect(view.catalog.createWorkspace).toHaveBeenCalledOnce(),
+    );
+    act(() => {
+      auth = { status: 'unauthenticated' };
+      for (const listener of listeners) listener();
+    });
+    await act(async () => finish());
+    expect(window.location.pathname).toBe('/');
+    expect(screen.queryByRole('region', { name: 'Agent' })).toBeNull();
   });
 });

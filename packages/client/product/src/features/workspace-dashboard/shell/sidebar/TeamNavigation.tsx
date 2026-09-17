@@ -84,7 +84,7 @@ export function TeamNavigation() {
         ))}
       </AppShell.Menu.Nav>
 
-      <AiHistoryPanel teamId={team.id} />
+      <AiHistoryPanel />
     </>
   );
 }

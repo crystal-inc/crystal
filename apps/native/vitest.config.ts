@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
-import { viteExtensions } from '@repo/platform-resolution';
+// Keep this source import relative so Vite bundles the TypeScript config dependency.
+import { viteExtensions } from '../../packages/tooling/platform-resolution/src/index';
 import { nativePlatformTarget } from './vite.config';
 
 const resolution = {

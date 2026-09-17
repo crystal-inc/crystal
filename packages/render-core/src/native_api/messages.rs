@@ -179,6 +179,11 @@ pub(crate) enum Msg {
         reply: Reply<i32>,
     },
 
+    /// Native-only observation. Does not itself render or treat application as presentation.
+    ReadPresentationState {
+        reply: Reply<super::PresentationSnapshot>,
+    },
+
     // ── read-backs (request-reply) ───────────────────────────────────────────
     SavedLayerCount {
         reply: Reply<u32>,

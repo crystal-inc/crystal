@@ -32,7 +32,24 @@ import { createDesignAgentCommitReceipt } from '../../../src/operations/candidat
 import { designAgentCommitLedgerFor } from '../../../src/operations/candidate/designAgentCommitLedger';
 import { candidateCommitLedgerFor } from '../../../src/operations/candidate/candidateCommitLedger';
 import { WorkspaceTesting } from '../../../src/testing';
+import { createNativeSceneResourceBundle } from '@repo/engine/serialization';
+import { WorkspaceDoc } from '../../../src/doc/WorkspaceDoc';
 import { candidateNode, EMPTY_RESOURCE_BUNDLE } from './_fixtures';
+
+const IMAGE_ID = 'b'.repeat(40);
+const FONT_AND_IMAGE_BUNDLE = createNativeSceneResourceBundle({
+  schemaVersion: 2,
+  fonts: [
+    { id: 'font/inter/400', family: 'Inter', weight: 400, style: 'normal', bytes: [1, 2, 3] },
+  ],
+  images: [
+    { id: IMAGE_ID, mimeType: 'image/png', width: 1, height: 1, bytes: [137, 80, 78, 71] },
+  ],
+  tokenSets: [],
+  themes: [],
+  themeGroups: [],
+  activeThemes: [],
+});
 
 const digest = (hex: string): string => `sha256:${hex.repeat(64)}`;
 const FAR_FUTURE = '2099-01-01T00:00:00.000Z';
@@ -110,7 +127,9 @@ function changeAuthorization(
   };
 }
 
-async function createFixture(): Promise<DesignCommitFixture> {
+async function createFixture(
+  frozenResources: typeof EMPTY_RESOURCE_BUNDLE = EMPTY_RESOURCE_BUNDLE,
+): Promise<DesignCommitFixture> {
   const workspaceId = `design-agent-commit-${crypto.randomUUID()}`;
   const workspace = await WorkspaceTesting.open({ workspaceId });
   const page = workspace.getPages()[0]!;
@@ -161,14 +180,14 @@ async function createFixture(): Promise<DesignCommitFixture> {
       ],
     },
     frozenSnapshot,
-    frozenResources: EMPTY_RESOURCE_BUNDLE,
+    frozenResources,
   });
   if (!bound.ok) throw new Error(bound.diagnostics[0]?.message);
 
   const operations = bound.cumulativeOperationsArtifact.operations;
   const resources = createCandidateImmutableResourceContext({
     snapshot: frozenSnapshot,
-    resources: EMPTY_RESOURCE_BUNDLE,
+    resources: frozenResources,
   });
   const capability: CandidateCommitCapabilityV1 = Object.freeze({
     schemaVersion: 1,
@@ -311,6 +330,72 @@ async function createFixture(): Promise<DesignCommitFixture> {
 }
 
 describe('commitDesignAgentTransaction', () => {
+  it('introduces the fonts and images a greenfield candidate needs in the same canonical transaction', async () => {
+    const fixture = await createFixture(FONT_AND_IMAGE_BUNDLE);
+    try {
+      expect(fixture.workspace.getFont('font/inter/400')).toBeNull();
+      const baseState = Y.encodeStateAsUpdate(fixture.workspace.ydoc);
+
+      const result = await commitDesignAgentTransaction(fixture.input);
+
+      expect(result.kind).toBe('COMMIT_PERSISTED');
+      if (result.kind !== 'COMMIT_PERSISTED') return;
+      expect(fixture.workspace.getFont('font/inter/400')).toMatchObject({
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        bytes: new Uint8Array([1, 2, 3]),
+      });
+      expect(fixture.workspace.getImage(IMAGE_ID)).toEqual(
+        new Uint8Array([137, 80, 78, 71]),
+      );
+      // The resources travel in the one encoded update a collaborator receives.
+      const replica = await WorkspaceDoc.createEphemeral({
+        workspaceId: fixture.workspace.getWorkspaceId(),
+      });
+      try {
+        Y.applyUpdate(replica.ydoc, baseState);
+        expect(replica.getFont('font/inter/400')).toBeNull();
+        Y.applyUpdate(replica.ydoc, result.encodedWorkspaceTransaction);
+        expect(replica.getFont('font/inter/400')?.bytes).toEqual(
+          new Uint8Array([1, 2, 3]),
+        );
+        expect(replica.getImage(IMAGE_ID)).toEqual(
+          new Uint8Array([137, 80, 78, 71]),
+        );
+      } finally {
+        await replica.destroy();
+      }
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+
+  it('still refuses a resource the document holds with different bytes, writing nothing', async () => {
+    const fixture = await createFixture(FONT_AND_IMAGE_BUNDLE);
+    try {
+      fixture.workspace.addFont({
+        id: 'font/inter/400',
+        family: 'Inter',
+        weight: 400,
+        italic: false,
+        bytes: new Uint8Array([9, 9, 9]),
+      });
+      const before = Y.encodeStateAsUpdate(fixture.workspace.ydoc);
+
+      const result = await commitDesignAgentTransaction(fixture.input);
+
+      expect(result).toMatchObject({
+        kind: 'COMMIT_REJECTED',
+        reason: { message: expect.stringContaining('Immutable font "font/inter/400"') },
+      });
+      expect(fixture.workspace.getImage(IMAGE_ID)).toBeNull();
+      expect(Y.encodeStateAsUpdate(fixture.workspace.ydoc)).toEqual(before);
+    } finally {
+      await fixture.workspace.destroy();
+    }
+  });
+
   it('writes canonical nodes, receipt, audit, and enabled outbox in one Yjs transaction', async () => {
     const fixture = await createFixture();
     try {

@@ -1,3 +1,14 @@
+import {
+  loadDesignRunDecisionScene,
+  renderDesignRunDecisionScene,
+  type DesignRunPreviewRendererV2,
+} from './decisionPreview';
+import { createDesignRunComposer } from './designRunComposer';
+import {
+  loadDesignRunReviewArtifact,
+  designRunReviewBindingMatches,
+} from './reviewArtifact';
+import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
 import type { WorkspaceHeadStore } from '@/features/editor/core/workspace/workspaceHead';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
 import type {
@@ -27,12 +38,8 @@ import {
 import {
   createDesignRunDependencies,
   type DesignRunDependenciesV2,
-  type DesignRunProjectionLifecycleV2,
 } from './designRunDependencies';
-import {
-  buildRunRequest,
-  type DesignRunRequestSnapshotV1,
-} from './runRequest';
+import { buildRunRequest, type DesignRunRequestSnapshotV1 } from './runRequest';
 import type {
   DesignRunProductRuntimeV2,
   DesignRunWorkspaceBindingV2,
@@ -40,6 +47,7 @@ import type {
 } from './DesignRunWorkspaceProvider';
 import type {
   DesignRunEvidenceItemV2,
+  DesignRunReviewStateV2,
   DesignRunStartInputV2,
   DesignRunStartOptionsV2,
 } from './ui/types';
@@ -73,6 +81,7 @@ export type DesignRunDestinationOptionV2 = Readonly<{
  */
 export type DesignRunDocumentObservationV2 = Readonly<{
   projectId?: string;
+  logicalPageId?: string;
   requestedScope: RequestedDesignScopeV1;
   selectedEntityIds: readonly string[];
   gestureInputs: readonly GestureInputV1[];
@@ -130,9 +139,7 @@ export function createRegistryWorkspaceHeadSource(): DesignRunWorkspaceHeadSourc
 }
 
 export interface DesignRunCheckpointProjectionSourceV2 {
-  forDocument(
-    scope: DesignRunDocumentScopeV2,
-  ): DesignRunCheckpointProjectionV2;
+  forDocument(scope: DesignRunDocumentScopeV2): DesignRunCheckpointProjectionV2;
 }
 
 /**
@@ -191,6 +198,7 @@ export class DesignRunRuntimeCompositionError extends Error {
 }
 
 export type DesignRunStartErrorCode =
+  | 'DOCUMENT_NOT_SYNCED'
   | 'NOT_AUTHENTICATED'
   | 'START_POLICY_UNAVAILABLE'
   | 'START_POLICY_CHANGED'
@@ -224,6 +232,7 @@ export class DesignRunStartBlockedError extends Error {
 
 export interface DesignRunRuntimeInputV2 {
   readonly gateway: DesignRunGatewayV2;
+  readonly renderPreview?: DesignRunPreviewRendererV2;
   readonly authority: DesignRunAuthorityV2;
   readonly workspaceHead: DesignRunWorkspaceHeadSourceV2;
   readonly checkpointProjection: DesignRunCheckpointProjectionSourceV2;
@@ -280,14 +289,22 @@ const NO_START_OPTIONS: DesignRunStartOptionsV2 | null = null;
 function canonicalSyncStatus(
   head: WorkspaceHeadStore,
   session: DesignRunSessionV2,
+  handedOffTransactionId: string | null,
 ): DesignRunWorkspaceUiSnapshotV2['canonicalSyncStatus'] {
   const commit = session.getState().viewState?.authoritativeCommit ?? null;
   if (commit === null) return 'UNKNOWN';
   const observed = head.getSnapshot();
   // A control-plane copy of the commit is not an observation of it. Only the
   // collaboration head this client actually received can report SYNCED.
-  return observed.serverSequence === commit.canonicalDocumentVersion &&
-    observed.stateHash === commit.canonicalDocumentHash
+  const receipt = observed.lastDesignAgentReceipt;
+  return handedOffTransactionId === commit.transactionId &&
+    observed.serverSequence === commit.canonicalDocumentVersion &&
+    observed.stateHash === commit.canonicalDocumentHash &&
+    receipt?.runId === session.getState().runId &&
+    receipt.transactionId === commit.transactionId &&
+    receipt.patchHash === commit.patchHash &&
+    receipt.receiptHash === commit.receiptHash &&
+    receipt.committedRevision === commit.committedRevision
     ? 'SYNCED'
     : 'SYNCING';
 }
@@ -297,6 +314,10 @@ export function createDesignRunProductRuntime(
 ): DesignRunProductRuntimeV2 {
   validateComposition(input);
 
+  const verifiedApprovalReviews = new Map<
+    string,
+    Extract<DesignRunReviewStateV2, { status: 'READY' }>
+  >();
   const projections = new Map<string, DesignRunCheckpointProjectionV2>();
   const scopeKey = (scope: DesignRunDocumentScopeV2): string =>
     JSON.stringify([scope.workspaceId, scope.documentId]);
@@ -311,40 +332,38 @@ export function createDesignRunProductRuntime(
     return created;
   };
 
-  const lifecycle: DesignRunProjectionLifecycleV2 = Object.freeze({
-    applyReplayableEvent: (event, nextState, signal) =>
-      projectionFor({
-        workspaceId: nextState.workspaceId,
-        documentId: nextState.documentId,
-      }).applyReplayableEvent(event, nextState, signal),
-    reconcileSnapshot: (runSnapshot, signal) =>
-      projectionFor({
-        workspaceId: runSnapshot.workspaceId,
-        documentId: runSnapshot.documentId,
-      }).reconcileSnapshot(runSnapshot, signal),
-    reprojectLastGood: async (checkpoint, signal) => {
-      for (const projection of projections.values()) {
-        await projection.reprojectLastGood(checkpoint, signal);
-      }
-    },
-    releaseViews: () => {
-      for (const projection of projections.values()) {
-        projection.releaseViews();
-      }
-    },
-  } satisfies DesignRunProjectionLifecycleV2);
-
-  const dependencies: DesignRunDependenciesV2 = createDesignRunDependencies({
-    gateway: input.gateway,
-    createConnectionId: input.createConnectionId,
-    createCommandId: input.createCommandId,
-    createSteeredIntentIdentity: input.createSteeredIntentIdentity,
-    resolveApprovalGrantId: input.resolveApprovalGrantId,
-    projection: lifecycle,
-  });
-
-  const registry: DesignRunSessionRegistryV2 =
-    createDesignRunSessionRegistry(dependencies);
+  // A session receives its document's projection capability. View operations
+  // cannot broadcast another document's checkpoint or release its overlay.
+  const registry: DesignRunSessionRegistryV2 = createDesignRunSessionRegistry(
+    (scope) =>
+      createDesignRunDependencies({
+        gateway: input.gateway,
+        createConnectionId: input.createConnectionId,
+        createCommandId: input.createCommandId,
+        createSteeredIntentIdentity: input.createSteeredIntentIdentity,
+        resolveApprovalGrantId: (view) => {
+          const verified = verifiedApprovalReviews.get(scopeKey(scope));
+          if (
+            verified &&
+            verified.artifactHash ===
+              view.reviewArtifacts?.completeReviewRef?.artifactHash &&
+            designRunReviewBindingMatches(verified.artifact.binding, view) &&
+            view.pendingInteraction?.kind === 'APPROVAL' &&
+            verified.artifact.review.approval?.approvalId ===
+              view.pendingInteraction.approvalId &&
+            verified.artifact.review.approval.approvalHash ===
+              view.pendingInteraction.approvalHash
+          ) {
+            return (
+              verified.artifact.review.approval.grantId ??
+              input.resolveApprovalGrantId(view)
+            );
+          }
+          return input.resolveApprovalGrantId(view);
+        },
+        projection: projectionFor(scope),
+      }),
+  );
 
   const bindings = new Map<string, DesignRunWorkspaceBindingV2>();
 
@@ -375,6 +394,16 @@ export function createDesignRunProductRuntime(
           projection.clearAfterCanonicalHandoff(expected),
       },
       sendCanonicalDependencyChanged: async (intent) => {
+        const view = session.getState().viewState;
+        if (
+          view?.runId !== intent.runId ||
+          Object.keys(intent.fences).some(
+            (key) =>
+              view.fences[key as keyof typeof intent.fences] !==
+              intent.fences[key as keyof typeof intent.fences],
+          )
+        )
+          return;
         await session.dispatchCommand({
           kind: 'CANONICAL_DEPENDENCY_CHANGED',
           observedDocumentVersion: intent.observedDocumentVersion,
@@ -385,26 +414,41 @@ export function createDesignRunProductRuntime(
       reconcile: async (expected) => {
         const runSnapshot = await input.gateway.snapshot(
           { schemaVersion: 1, runId: expected.runId },
-          new AbortController().signal,
+          handoffController?.signal ?? AbortSignal.abort(),
         );
         await projection.reconcileSnapshot(
           runSnapshot,
-          new AbortController().signal,
+          handoffController?.signal ?? AbortSignal.abort(),
         );
       },
     });
     const listeners = new Set<() => void>();
     let startPolicy: RunStartPolicyV1 | null = null;
-    let snapshot: DesignRunWorkspaceUiSnapshotV2 = buildSnapshot();
+    let policyLoading = true;
+    let policyFailure: string | null = null;
+    let policyRequest: Promise<RunStartPolicyV1> | null = null;
     let handedOffTransactionId: string | null = null;
+    let handoffIdentity: string | null = null;
+    let handoffPending = false;
+    let handoffFailed = false;
+    let handoffController: AbortController | null = null;
+    let reviewState: DesignRunReviewStateV2 = { status: 'UNAVAILABLE' };
+    let previewState: import('./ui/types').DesignRunPreviewStateV2 = {
+      status: 'UNAVAILABLE',
+    };
+    let reviewIdentity: string | null = null;
+    let reviewController: AbortController | null = null;
+    let snapshot: DesignRunWorkspaceUiSnapshotV2 = buildSnapshot();
 
     function evidenceState(): DesignRunWorkspaceUiSnapshotV2['evidence'] {
       const observed = input.evidence.getSnapshot(scope);
       return Object.freeze({
         selected: observed.selected,
         available: observed.available,
-        onSelect: (evidenceId: string) => input.evidence.select(scope, evidenceId),
-        onRemove: (evidenceId: string) => input.evidence.remove(scope, evidenceId),
+        onSelect: (evidenceId: string) =>
+          input.evidence.select(scope, evidenceId),
+        onRemove: (evidenceId: string) =>
+          input.evidence.remove(scope, evidenceId),
       });
     }
 
@@ -416,17 +460,87 @@ export function createDesignRunProductRuntime(
       });
     }
 
+    function startReadiness(): DesignRunWorkspaceUiSnapshotV2['startReadiness'] {
+      if (policyLoading)
+        return { status: 'LOADING', message: 'Connecting to AI…' };
+      if (policyFailure !== null)
+        return { status: 'POLICY_FAILED', message: policyFailure };
+      const observedHead = head.getSnapshot();
+      if (
+        observedHead.connectivity !== 'online' ||
+        observedHead.generation === null ||
+        observedHead.stateHash === null ||
+        observedHead.serverSequence === null
+      ) {
+        return {
+          status: 'DOCUMENT_UNAVAILABLE',
+          message:
+            observedHead.connectivity === 'revoked'
+              ? 'You no longer have access to this document. Reopen a document you can edit.'
+              : observedHead.connectivity === 'failed'
+                ? 'This document could not connect to the server. Reopen it to retry.'
+                : 'Waiting for this document to sync with the server before AI can start.',
+        };
+      }
+      return { status: 'READY', message: null };
+    }
+
     function buildSnapshot(): DesignRunWorkspaceUiSnapshotV2 {
       const view = session.getState().viewState;
       return Object.freeze({
+        startReadiness: startReadiness(),
+        onRetryStartPolicy: () => {
+          void refreshPolicy().catch(() => undefined);
+        },
         allowedCommands: view?.allowedCommands ?? Object.freeze([]),
         evidence: evidenceState(),
-        // Materialized review bodies are fetched through `readRunArtifact`;
-        // until one is, the surface shows the server's own refs and calls
-        // every unfetched fact UNKNOWN rather than inventing a body.
-        review: null,
+        review:
+          reviewState.status === 'READY' ? reviewState.artifact.review : null,
+        reviewState,
+        previewState,
+        onPreviewPresented: (sceneHash: string) => {
+          const view = session.getState().viewState;
+          if (
+            previewState.status !== 'READY' ||
+            previewState.sceneArtifactHash !== sceneHash ||
+            reviewState.status !== 'READY' ||
+            !view ||
+            !designRunReviewBindingMatches(
+              reviewState.artifact.binding,
+              view,
+            ) ||
+            previewState.reviewArtifactHash !== reviewState.artifactHash
+          )
+            return;
+          previewState = { ...previewState, status: 'PRESENTED' };
+          verifiedApprovalReviews.set(key, reviewState);
+          publish();
+        },
+        onPreviewFailed: (sceneHash: string) => {
+          if (
+            (previewState.status === 'READY' ||
+              previewState.status === 'PRESENTED') &&
+            previewState.sceneArtifactHash === sceneHash
+          ) {
+            previewState = {
+              status: 'FAILED',
+              message:
+                'The preview image could not be displayed. Please retry.',
+            };
+            verifiedApprovalReviews.delete(key);
+            publish();
+          }
+        },
+        onRetryReview: () => {
+          observeReview(true);
+          publish();
+        },
         reviewArtifacts: view?.reviewArtifacts ?? null,
-        canonicalSyncStatus: canonicalSyncStatus(head, session),
+        canonicalSyncStatus: canonicalSyncStatus(
+          head,
+          session,
+          handedOffTransactionId,
+        ),
         startOptions: startOptions(),
       });
     }
@@ -436,24 +550,58 @@ export function createDesignRunProductRuntime(
       for (const listener of [...listeners]) listener();
     };
 
-    const refreshPolicy = async (): Promise<RunStartPolicyV1> => {
-      const published = await input.gateway.readStartPolicy(
-        {
-          schemaVersion: 1,
-          workspaceId: scope.workspaceId,
-          documentId: scope.documentId,
-        },
-        new AbortController().signal,
-      );
-      const changed =
-        startPolicy !== null &&
-        startPolicy.policyDefaultsHash !== published.policyDefaultsHash;
-      startPolicy = published;
+    const refreshPolicy = (): Promise<RunStartPolicyV1> => {
+      if (policyRequest !== null) return policyRequest;
+      policyLoading = true;
+      policyFailure = null;
       publish();
-      if (changed) {
-        throw new DesignRunStartBlockedError('START_POLICY_CHANGED');
-      }
-      return published;
+      policyRequest = input.gateway
+        .readStartPolicy(
+          {
+            schemaVersion: 1,
+            workspaceId: scope.workspaceId,
+            documentId: scope.documentId,
+          },
+          new AbortController().signal,
+        )
+        .then((published) => {
+          const changed =
+            startPolicy !== null &&
+            startPolicy.policyDefaultsHash !== published.policyDefaultsHash;
+          startPolicy = published;
+          if (changed)
+            throw new DesignRunStartBlockedError('START_POLICY_CHANGED');
+          return published;
+        })
+        .catch((error: unknown) => {
+          if (
+            error instanceof DesignRunStartBlockedError &&
+            error.code === 'START_POLICY_CHANGED'
+          )
+            throw error;
+          policyFailure = resolveOrpcErrorMessage(
+            error,
+            {
+              DESIGN_RUN_AUTHENTICATION_REQUIRED:
+                'AI cannot access this document. Sign in again, then check that the document is connected to the server and you have edit access.',
+              FORBIDDEN:
+                'AI cannot access this document on the server. Check your edit access.',
+              NOT_FOUND: 'This document is not available on the server.',
+              UNAUTHORIZED: 'Sign in again to connect to AI.',
+              AUTH_REQUEST_FORBIDDEN:
+                'Your session could not authorize the AI connection. Sign in again and retry.',
+            },
+            'Could not connect to AI. Check your connection and try again.',
+          );
+          startPolicy = null;
+          throw error;
+        })
+        .finally(() => {
+          policyLoading = false;
+          policyRequest = null;
+          publish();
+        });
+      return policyRequest;
     };
 
     /**
@@ -463,44 +611,235 @@ export function createDesignRunProductRuntime(
      */
     const observeCanonicalHandoff = (): void => {
       const view = session.getState().viewState;
-      if (view === null) return;
-      const commit = view.authoritativeCommit;
-      const checkpoint = view.activeCheckpoint;
-      if (commit === null || checkpoint === null) return;
-      if (handedOffTransactionId === commit.transactionId) return;
-      handedOffTransactionId = commit.transactionId;
+      const commit = view?.authoritativeCommit;
+      const checkpoint = view?.activeCheckpoint;
+      const generation = head.getSnapshot().generation;
+      const logicalPageId =
+        commit?.logicalPageId ??
+        (reviewState.status === 'READY' &&
+        reviewState.artifact.binding.runId === view?.runId &&
+        reviewState.artifactHash ===
+          view?.reviewArtifacts?.completeReviewRef?.artifactHash
+          ? reviewState.artifact.review.preview?.logicalPageId
+          : undefined);
+      const identity =
+        view && commit && checkpoint && generation !== null
+          ? JSON.stringify([
+              view.runId,
+              commit.transactionId,
+              commit.receiptHash,
+              logicalPageId,
+              checkpoint.checkpointId,
+              checkpoint.checkpointHash,
+              generation,
+            ])
+          : null;
+      if (identity !== handoffIdentity) {
+        handoffController?.abort(
+          new DOMException('commit observation replaced', 'AbortError'),
+        );
+        handoffController = null;
+        handoffIdentity = identity;
+        handedOffTransactionId = null;
+        handoffPending = false;
+        handoffFailed = false;
+      }
+      if (
+        identity === null ||
+        !view ||
+        !commit ||
+        !checkpoint ||
+        generation === null ||
+        handoffPending ||
+        handoffFailed ||
+        handedOffTransactionId === commit.transactionId
+      )
+        return;
+      const controller = new AbortController();
+      handoffController = controller;
+      handoffPending = true;
       void handoff
         .wait(
           {
             runId: view.runId,
             documentId: scope.documentId,
-            documentGeneration: head.getSnapshot().generation ?? 0,
+            documentGeneration: generation,
+            ...(logicalPageId === undefined ? {} : { logicalPageId }),
             authoritativeCommit: commit,
             checkpointId: checkpoint.checkpointId,
             checkpointHash: checkpoint.checkpointHash,
             dependencyIds: Object.freeze([]),
             fences: view.fences,
           },
-          new AbortController().signal,
+          controller.signal,
         )
-        .catch(() => {
-          // A rejected wait is a typed authority failure — a receipt that does
-          // not match, an overlay that is no longer this checkpoint's. Retrying
-          // it cannot change the answer, so the transaction stays marked and
-          // the surface keeps reporting SYNCING rather than looping.
+        .then((result) => {
+          if (handoffController !== controller || controller.signal.aborted)
+            return;
+          if (result.kind === 'HANDED_OFF')
+            handedOffTransactionId = result.transactionId;
+          if (result.kind === 'STALE_DEPENDENCY') handoffFailed = true;
+          // COMMITTED_SYNCING remains a pending delivery. A later collaboration
+          // or renderer observation retries the same immutable transaction.
         })
-        .finally(publish);
+        .catch((error: unknown) => {
+          if (handoffController !== controller || controller.signal.aborted)
+            return;
+          // An authority mismatch must stay visible; transient I/O can be retried
+          // on the next document/renderer observation.
+          handoffFailed =
+            error instanceof Error && error.name === 'CanonicalHandoffError';
+        })
+        .finally(() => {
+          if (handoffController !== controller || controller.signal.aborted)
+            return;
+          handoffPending = false;
+          publish();
+        });
     };
 
-    const unsubscribe = [
-      session.subscribe(() => {
-        publish();
-        observeCanonicalHandoff();
-      }),
-      head.subscribe(publish),
-      input.evidence.subscribe(scope, publish),
-      input.documentObserver.subscribe(scope, publish),
-    ];
+    function observeReview(force = false): void {
+      const view = session.getState().viewState;
+      const ref = view?.reviewArtifacts?.completeReviewRef;
+      const approval = view?.pendingInteraction;
+      const identity =
+        view && ref && approval?.kind === 'APPROVAL'
+          ? JSON.stringify([
+              view.runId,
+              ref.artifactId,
+              ref.artifactHash,
+              view.fences.candidateId,
+              view.fences.candidateHash,
+              approval.evaluationId,
+              approval.evaluationHash,
+              approval.transactionHash,
+            ])
+          : null;
+      if (!force && identity === reviewIdentity) return;
+      // Retain the actual proposal image while canonical delivery is pending.
+      // It cannot authorize a command once the invitation binding has changed.
+      if (
+        !force &&
+        identity === null &&
+        view &&
+        ref &&
+        reviewState.status === 'READY' &&
+        view.runId === reviewState.artifact.binding.runId &&
+        ref.artifactHash === reviewState.artifactHash
+      ) {
+        reviewIdentity = null;
+        verifiedApprovalReviews.delete(key);
+        return;
+      }
+      reviewController?.abort();
+      previewState = { status: 'UNAVAILABLE' };
+      verifiedApprovalReviews.delete(key);
+      reviewIdentity = identity;
+      if (!identity || !view || !ref) {
+        reviewState = { status: 'UNAVAILABLE' };
+        return;
+      }
+      const controller = new AbortController();
+      reviewController = controller;
+      reviewState = { status: 'LOADING' };
+      void loadDesignRunReviewArtifact(input.gateway, view, controller.signal)
+        .then(async (artifact) => {
+          const current = session.getState().viewState;
+          if (controller.signal.aborted || reviewController !== controller)
+            return;
+          if (
+            !current ||
+            !designRunReviewBindingMatches(artifact.binding, current) ||
+            current.reviewArtifacts?.completeReviewRef?.artifactHash !==
+              ref.artifactHash
+          )
+            return;
+          reviewState = {
+            status: 'READY',
+            artifact,
+            artifactHash: ref.artifactHash,
+          };
+          previewState = { status: 'LOADING' };
+          publish();
+          try {
+            const scene = await loadDesignRunDecisionScene(
+              input.gateway,
+              artifact,
+              current,
+              controller.signal,
+            );
+            const image = await (
+              input.renderPreview ?? renderDesignRunDecisionScene
+            )(scene, controller.signal);
+            if (controller.signal.aborted || reviewController !== controller)
+              return;
+            previewState = {
+              status: 'READY',
+              reviewArtifactHash: ref.artifactHash,
+              sceneArtifactHash:
+                artifact.review.preview!.sceneSnapshotRef.artifactHash,
+              image,
+            };
+          } catch (error) {
+            if (controller.signal.aborted || reviewController !== controller)
+              return;
+            previewState = {
+              status: 'FAILED',
+              message:
+                error instanceof Error
+                  ? error.message
+                  : 'The visual preview could not be rendered. Please retry.',
+            };
+          }
+          publish();
+        })
+        .catch((error: unknown) => {
+          if (controller.signal.aborted || reviewController !== controller)
+            return;
+          reviewState = {
+            status: 'FAILED',
+            message:
+              error instanceof Error
+                ? error.message
+                : 'The review could not be loaded. Please retry.',
+          };
+          publish();
+        });
+    }
+
+    const ownedSubscriptions: Array<() => void> = [];
+    const observeSession = (): void => {
+      if (session.getState().phase === 'DISPOSED') {
+        handoffController?.abort(
+          new DOMException('document session disposed', 'AbortError'),
+        );
+        reviewController?.abort();
+        for (const off of unsubscribe.splice(0)) off();
+        listeners.clear();
+        verifiedApprovalReviews.delete(key);
+        for (const off of ownedSubscriptions.splice(0)) off();
+        return;
+      }
+      observeCanonicalHandoff();
+      observeReview();
+      publish();
+    };
+    ownedSubscriptions.push(
+      session.subscribe(observeSession),
+      head.subscribe(observeSession),
+    );
+    const unsubscribeRenderer = handoff.subscribe?.(observeSession);
+    if (unsubscribeRenderer) ownedSubscriptions.push(unsubscribeRenderer);
+    observeSession();
+
+    let unsubscribe: Array<() => void> = [];
+    const attachSources = (): void => {
+      unsubscribe = [
+        input.evidence.subscribe(scope, publish),
+        input.documentObserver.subscribe(scope, publish),
+      ];
+      snapshot = buildSnapshot();
+    };
 
     // Read the server's start policy once per bound document. A failure leaves
     // `startOptions` null, which is what blocks start with a named reason.
@@ -531,6 +870,22 @@ export function createDesignRunProductRuntime(
       // against a policy the deployment has since replaced is refused here
       // rather than being sent and rejected.
       const policy = await refreshPolicy();
+      const latestObservation = input.documentObserver.getSnapshot(scope);
+      if (
+        latestObservation.logicalPageId !== observation.logicalPageId ||
+        !latestObservation.destinations.some(
+          (option) =>
+            JSON.stringify(option.destination) ===
+            JSON.stringify(startInput.destination),
+        )
+      ) {
+        throw new DesignRunStartBlockedError('DESTINATION_REQUIRED');
+      }
+      // A retained hash does not prove connectivity survived the policy await.
+      const currentHead = head.getSnapshot();
+      if (currentHead.connectivity !== 'online') {
+        throw new DesignRunStartBlockedError('DOCUMENT_NOT_SYNCED');
+      }
 
       const request = buildRunRequest(
         {
@@ -540,10 +895,16 @@ export function createDesignRunProductRuntime(
             ? {}
             : { projectId: observation.projectId }),
           documentId: scope.documentId,
+          ...(observation.logicalPageId === undefined
+            ? {}
+            : { logicalPageId: observation.logicalPageId }),
           destination: startInput.destination,
-          authoritativeHead: head.getSnapshot().stateHash === null
-            ? null
-            : head.requireAuthoritativeHead(),
+          authoritativeHead:
+            currentHead.generation === null ||
+            currentHead.serverSequence === null ||
+            currentHead.stateHash === null
+              ? null
+              : head.requireAuthoritativeHead(),
           requestedScope: observation.requestedScope,
           selectedEntityIds: observation.selectedEntityIds,
           gestureInputs: observation.gestureInputs,
@@ -569,15 +930,23 @@ export function createDesignRunProductRuntime(
       return true;
     };
 
+    const composer = createDesignRunComposer({
+      session,
+      context: () => snapshot,
+      start,
+    });
     const binding: DesignRunWorkspaceBindingV2 = Object.freeze({
+      composer,
       getSnapshot: () => snapshot,
       subscribe(listener: () => void) {
+        if (listeners.size === 0) attachSources();
         listeners.add(listener);
         return () => {
           listeners.delete(listener);
           if (listeners.size === 0) {
-            for (const off of unsubscribe) off();
-            bindings.delete(key);
+            for (const off of unsubscribe.splice(0)) off();
+            // React can subscribe to this SAME binding again after cleanup.
+            // Keep its identity cached and reattach sources on the next view.
           }
         };
       },
@@ -587,5 +956,16 @@ export function createDesignRunProductRuntime(
     return binding;
   };
 
-  return Object.freeze({ registry, bindDocument });
+  return Object.freeze({
+    registry,
+    bindDocument,
+    async disposeApplication() {
+      const closing = registry.disposeApplication();
+      for (const projection of projections.values()) projection.dispose();
+      projections.clear();
+      bindings.clear();
+      verifiedApprovalReviews.clear();
+      await closing;
+    },
+  });
 }

@@ -19,13 +19,15 @@ const ReviewArtifactRefSchema = z
 /**
  * The complete review surface the product may render.
  *
- * Every member is nullable and a null renders as a named `UNKNOWN / not
- * provided by server` state that blocks approval. Absence is never rendered as
- * a pass, a score, or an empty success.
+ * Category references are present only for actual artifacts. Approval requires
+ * the verified complete review and its exact candidate, evaluation and transaction
+ * binding; missing optional categories never become synthetic review facts.
  */
 export const ReviewArtifactRefsSchema = z
   .object({
     schemaVersion: z.literal(1),
+    completeReviewRef: ReviewArtifactRefSchema.optional(),
+    previewSceneRef: ReviewArtifactRefSchema.optional(),
     directionsRef: ReviewArtifactRefSchema.nullable(),
     semanticDiffRef: ReviewArtifactRefSchema.nullable(),
     dependencyClosureRef: ReviewArtifactRefSchema.nullable(),
@@ -38,3 +40,5 @@ export const ReviewArtifactRefsSchema = z
 
 export type ReviewArtifactRefV1 = z.infer<typeof ReviewArtifactRefSchema>;
 export type ReviewArtifactRefsV1 = z.infer<typeof ReviewArtifactRefsSchema>;
+
+export * from './review-artifact';

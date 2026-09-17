@@ -8,6 +8,7 @@ import type { WorkspaceHeadStore } from '@/features/editor/core/workspace/worksp
 
 export type CanonicalRendererSnapshotV2 = Readonly<{
   documentId: string;
+  logicalPageId?: string;
   generation: number | null;
   serverSequence: number | null;
   stateHash: string | null;
@@ -15,6 +16,7 @@ export type CanonicalRendererSnapshotV2 = Readonly<{
 }>;
 
 export interface CanonicalRendererStoreV2 {
+  readonly requiresLogicalPageId?: boolean;
   getSnapshot(): CanonicalRendererSnapshotV2;
   subscribe(listener: () => void): () => void;
 }
@@ -31,6 +33,7 @@ export interface CanonicalHandoffTimerV2 {
 export type CanonicalHandoffExpectedV2 = Readonly<{
   runId: string;
   documentId: string;
+  logicalPageId?: string;
   documentGeneration: number;
   transactionId: string;
   receiptHash: string;
@@ -47,6 +50,7 @@ export type CanonicalHandoffExpectedV2 = Readonly<{
 export type CanonicalHandoffExpectedInputV2 = Readonly<{
   runId: string;
   documentId: string;
+  logicalPageId?: string;
   documentGeneration: number;
   authoritativeCommit: AuthoritativeCommitV1;
   checkpointId: string;
@@ -59,9 +63,11 @@ export function buildCanonicalHandoffExpected(
   input: CanonicalHandoffExpectedInputV2,
 ): CanonicalHandoffExpectedV2 {
   const commit = input.authoritativeCommit;
+  const logicalPageId = commit.logicalPageId ?? input.logicalPageId;
   return Object.freeze({
     runId: input.runId,
     documentId: input.documentId,
+    ...(logicalPageId === undefined ? {} : { logicalPageId }),
     documentGeneration: input.documentGeneration,
     transactionId: commit.transactionId,
     receiptHash: commit.receiptHash,
@@ -109,6 +115,8 @@ export class CanonicalHandoffError extends Error {
 }
 
 export interface CanonicalHandoffV2 {
+  /** Wake a retained syncing handoff when the renderer advances. */
+  subscribe?(listener: () => void): () => void;
   wait(
     expected: CanonicalHandoffExpectedInputV2,
     signal: AbortSignal,
@@ -124,7 +132,19 @@ const defaultTimer: CanonicalHandoffTimerV2 = Object.freeze({
 
 function exactFences(left: RunEventFencesV1, right: RunEventFencesV1): boolean {
   try {
-    return canonicalJsonStringify(left) === canonicalJsonStringify(right);
+    // Terminal and rollback delivery facts do not change the transaction that
+    // collaboration is delivering. Its authoring/authority fences stay exact.
+    const provenance = (fences: RunEventFencesV1) => ({
+      ...fences,
+      outcomeId: null,
+      outcomeHash: null,
+      rollbackResultId: null,
+      rollbackResultHash: null,
+    });
+    return (
+      canonicalJsonStringify(provenance(left)) ===
+      canonicalJsonStringify(provenance(right))
+    );
   } catch {
     return false;
   }
@@ -304,7 +324,10 @@ function rendererMatches(
 ): boolean {
   const snapshot = renderer.getSnapshot();
   return (
+    (!renderer.requiresLogicalPageId || expected.logicalPageId !== undefined) &&
     snapshot.documentId === expected.documentId &&
+    (expected.logicalPageId === undefined ||
+      snapshot.logicalPageId === expected.logicalPageId) &&
     snapshot.generation === expected.documentGeneration &&
     snapshot.serverSequence === expected.serverSequence &&
     snapshot.stateHash === expected.stateHash &&
@@ -347,6 +370,7 @@ function waitForStaleDependency(
 ): Promise<'STALE_HEAD' | 'STALE_FENCE'> {
   return new Promise<'STALE_HEAD' | 'STALE_FENCE'>((resolve, reject) => {
     const inspect = (): void => {
+      if (signal.aborted) return;
       const fencesChanged = !exactFences(
         runFences.getSnapshot(),
         expected.fences,
@@ -432,6 +456,7 @@ export function createCanonicalHandoff(
   };
 
   return Object.freeze({
+    subscribe: (listener: () => void) => input.renderer.subscribe(listener),
     async wait(
       expectedInput: CanonicalHandoffExpectedInputV2,
       signal: AbortSignal,

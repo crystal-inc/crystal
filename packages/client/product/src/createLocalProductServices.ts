@@ -2,10 +2,22 @@ import { createLocalWorkspaceCatalog, WorkspaceDoc } from '@repo/workspace';
 import type { ProductServices } from './composition';
 import { createWorkspacePreviewRenderer } from './features/workspace-preview/generation/previewRenderer';
 import { browserAuthSession } from './features/auth/authSession';
+import { env } from './env';
+import { createLocalDocumentConnection } from './features/editor/core/workspace/connectLocalDocument';
 
 export function createLocalProductServices(): ProductServices {
   return {
-    auth: { session: browserAuthSession },
+    connectLocalDocument:
+      env.VITE_LOCAL_DOCUMENT_CONNECTION === 'true'
+        ? createLocalDocumentConnection({
+            baseUrl: env.VITE_API_URL,
+            session: browserAuthSession,
+          })
+        : undefined,
+    auth: {
+      session: browserAuthSession,
+      signInHref: env.VITE_AUTH_SIGN_IN_URL,
+    },
     workspaceCatalog: {
       createWorkspaceCatalog: createLocalWorkspaceCatalog,
       queryOptions: {

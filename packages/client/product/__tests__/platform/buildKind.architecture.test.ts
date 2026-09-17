@@ -53,11 +53,15 @@ describe('product build-kind gates', () => {
   });
 
   it('keeps the editor chat dispatch free of ACP dependencies', () => {
-    expect(readProductSource('features/editor/ai-chat/AiChatSpace.tsx')).not.toContain(
-      'AcpPermissionModal',
-    );
     expect(
-      readProductSource('features/editor/templates/primary/WorkSpaceContext.ts'),
+      readProductSource(
+        'features/editor/templates/primary/DesignAgentSpace.tsx',
+      ),
+    ).not.toContain('AcpPermissionModal');
+    expect(
+      readProductSource(
+        'features/editor/templates/primary/WorkSpaceContext.ts',
+      ),
     ).not.toContain('useAcpChat');
   });
 });

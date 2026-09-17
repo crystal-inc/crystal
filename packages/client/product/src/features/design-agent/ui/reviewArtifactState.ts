@@ -1,3 +1,6 @@
+import { designRunReviewBindingMatches } from '../reviewArtifact';
+import type { DesignRunViewStateV2 } from '../designRunReducer';
+import type { DesignRunReviewStateV2 } from './types';
 import type {
   ReviewArtifactRefV1,
   ReviewArtifactRefsV1,
@@ -87,16 +90,28 @@ export type DesignRunApprovalReviewGateV2 =
  */
 export function designRunApprovalReviewGate(
   refs: ReviewArtifactRefsV1 | null,
+  reviewState?: DesignRunReviewStateV2,
+  view?: DesignRunViewStateV2,
+  previewState?: import('./types').DesignRunPreviewStateV2,
 ): DesignRunApprovalReviewGateV2 {
-  const missing = unknownDesignRunReviewFacts(refs);
-  if (missing.length === 0) {
-    return Object.freeze({ approvable: true, reason: null });
+  if (
+    reviewState?.status === 'READY' &&
+    previewState?.status === 'PRESENTED' &&
+    previewState.reviewArtifactHash === reviewState.artifactHash &&
+    previewState.sceneArtifactHash ===
+      reviewState.artifact.review.preview?.sceneSnapshotRef.artifactHash &&
+    previewState.sceneArtifactHash === refs?.previewSceneRef?.artifactHash &&
+    view &&
+    refs?.completeReviewRef?.artifactHash === reviewState.artifactHash &&
+    designRunReviewBindingMatches(reviewState.artifact.binding, view)
+  ) {
+    return { approvable: true, reason: null };
   }
-  const named = missing
-    .map((fact) => DESIGN_RUN_REVIEW_FACT_LABELS[fact])
-    .join(', ');
-  return Object.freeze({
+  return {
     approvable: false,
-    reason: `${DESIGN_RUN_UNKNOWN_REVIEW_FACT_TEXT}: ${named}`,
-  });
+    reason:
+      reviewState?.status === 'FAILED'
+        ? reviewState.message
+        : 'Review the verified changes before approving this design.',
+  };
 }

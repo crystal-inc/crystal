@@ -25,6 +25,16 @@ pub trait FrameTarget {
 
     /// Finish the frame — flush the GPU work and (on-screen) present the drawable.
     fn end_frame(&mut self, ctx: &mut DirectContext);
+
+    /// Finish a Full frame and call `presented` ONLY after it is actually shown
+    /// on screen. Offscreen/default targets deliberately cannot issue this proof.
+    fn end_frame_observed(
+        &mut self,
+        ctx: &mut DirectContext,
+        _presented: super::PresentedFrameCallback,
+    ) {
+        self.end_frame(ctx);
+    }
 }
 
 /// Render into the persistent screen surface `RenderState` holds. `begin_frame`

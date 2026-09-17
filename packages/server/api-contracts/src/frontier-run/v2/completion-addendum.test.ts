@@ -254,7 +254,7 @@ describe('completion addendum — rollback publishes causal identities', () => {
 });
 
 describe('completion addendum — the contract publishes eleven operations', () => {
-  it('adds exactly readStartPolicy and readRunArtifact', () => {
+  it('exposes read-only policy, artifact and current intent preparation contracts', () => {
     expect(Object.keys(frontierRunContractV2).sort()).toEqual(
       [
         'acknowledge',
@@ -263,6 +263,7 @@ describe('completion addendum — the contract publishes eleven operations', () 
         'events',
         'locateResumable',
         'prepareEvidenceUpload',
+        'prepareSteer',
         'readCheckpoint',
         'readRunArtifact',
         'readStartPolicy',

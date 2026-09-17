@@ -1,11 +1,19 @@
-import { useState } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import type {
   ReviewArtifactRefsV1,
   RunCommandKindV1,
 } from '@repo/api-contracts';
-import { AiChatInput } from '@/features/editor/ui/ai/AiChatInput';
-import type { DesignRunCommandIntentV2 } from '../designRunSession';
-import type { DesignRunSessionV2 } from '../designRunSession';
+import { Button } from '@repo/ui-kit/buttons/Button';
+import {
+  createDesignRunComposer,
+  designRunDraftRequirements,
+  resolveDesignRunDraft,
+  type DesignRunComposerV2,
+} from '../designRunComposer';
+import type {
+  DesignRunCommandIntentV2,
+  DesignRunSessionV2,
+} from '../designRunSession';
 import { useDesignRun } from '../useDesignRun';
 import { DesignRunCandidates } from './DesignRunCandidates';
 import { DesignRunConflict } from './DesignRunConflict';
@@ -13,42 +21,62 @@ import { DesignRunControls } from './DesignRunControls';
 import { DesignRunDetails } from './DesignRunDetails';
 import { DesignRunReview } from './DesignRunReview';
 import { DesignRunStatus } from './DesignRunStatus';
+import { designRunApprovalReviewGate } from './reviewArtifactState';
+import { DesignRunComposerInput } from './DesignRunComposerInput';
+import type { DesignRunDraftV2 } from './designRunDraft';
 import type {
   DesignRunAllowedCommandsV2,
   DesignRunCanonicalSyncStatusV2,
   DesignRunEvidenceStateV2,
   DesignRunReviewDataV2,
+  DesignRunReviewStateV2,
   DesignRunStartInputV2,
   DesignRunStartOptionsV2,
 } from './types';
 
 export interface DesignRunPanelProps {
+  composer?: DesignRunComposerV2;
+  draft?: Readonly<{
+    value: DesignRunDraftV2;
+    onChange(patch: Partial<DesignRunDraftV2>): void;
+  }>;
+  startReadiness: Readonly<{
+    status: 'LOADING' | 'POLICY_FAILED' | 'DOCUMENT_UNAVAILABLE' | 'READY';
+    message: string | null;
+  }>;
+  onRetryStartPolicy(): void;
   session: DesignRunSessionV2;
-  /** Required server advertisement. An empty list renders no command control. */
   allowedCommands: DesignRunAllowedCommandsV2;
   evidence: DesignRunEvidenceStateV2;
   review: DesignRunReviewDataV2 | null;
-  /** Server-published review-artifact identity; a null member is a named UNKNOWN. */
+  reviewState?: DesignRunReviewStateV2;
+  previewState?: import('./types').DesignRunPreviewStateV2;
+  onRetryReview?(): void;
+  onPreviewPresented?(sceneHash: string): void;
+  onPreviewFailed?(sceneHash: string): void;
   reviewArtifacts: ReviewArtifactRefsV1 | null;
-  /**
-   * The legal start choices: the server's published policy plus the
-   * destinations the OPEN document can accept. `null` blocks start by name —
-   * nothing here is ever replaced by a local constant.
-   */
   startOptions: DesignRunStartOptionsV2 | null;
   canonicalSyncStatus: DesignRunCanonicalSyncStatusV2;
   onStart(input: DesignRunStartInputV2): boolean | Promise<boolean>;
 }
 
-function commandLabel(kind: RunCommandKindV1): string {
-  return kind
-    .toLowerCase()
-    .split('_')
-    .map((part) => `${part.slice(0, 1).toUpperCase()}${part.slice(1)}`)
-    .join(' ');
-}
+const labels: Record<string, string> = {
+  SUGGEST: 'Suggestions only',
+  DRAFT: 'Draft for review',
+  DELEGATED_SCOPED: 'Apply within authorized scope',
+  INTERACTIVE: 'Faster response',
+  BALANCED: 'Balanced',
+  QUALITY: 'More time for quality',
+  NONE: 'One direction',
+  LOW: 'A few variations',
+  MEDIUM: 'Several variations',
+  HIGH: 'Explore more directions',
+  BASIC: 'Concise',
+  EXPANDED: 'Detailed',
+  DIAGNOSTIC: 'Diagnostic details',
+};
 
-function RequiredChoice({
+function Choice({
   label,
   value,
   options,
@@ -56,24 +84,21 @@ function RequiredChoice({
 }: Readonly<{
   label: string;
   value: string;
-  options: readonly Readonly<{ value: string; label: string }>[];
-  onChange(next: string): void;
+  options: readonly { value: string; label: string }[];
+  onChange(value: string): void;
 }>) {
   return (
-    <label className='block text-label'>
-      <span className='font-medium'>{label}</span>
+    <label className='flex items-center justify-between gap-3 text-label'>
+      <span className='text-foreground-secondary'>{label}</span>
       <select
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
-        className='mt-1 block w-full rounded border border-app-line bg-app-surface px-2 py-1'
+        className='min-w-0 max-w-[65%] rounded-md border border-app-line bg-app-control px-2 py-1.5 text-foreground focus-visible:outline-primary'
       >
-        {/*
-          No preselected value: every one of these is a statement only the
-          person starting the run can make, so an unmade choice stays visibly
-          required rather than defaulting to something plausible.
-        */}
-        <option value=''>Required · choose {label.toLowerCase()}</option>
+        {!options.some((option) => option.value === value) ? (
+          <option value={value}>Choose an option</option>
+        ) : null}
         {options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -84,403 +109,441 @@ function RequiredChoice({
   );
 }
 
-function DesignRunStartForm({
-  startOptions,
-  destinationId,
-  onDestinationChange,
-  autonomy,
-  onAutonomyChange,
-  latencyPriority,
-  onLatencyPriorityChange,
-  requestedDiversity,
-  onRequestedDiversityChange,
-  explanationDepth,
-  onExplanationDepthChange,
-}: Readonly<{
-  startOptions: DesignRunStartOptionsV2 | null;
-  destinationId: string;
-  onDestinationChange(next: string): void;
-  autonomy: string;
-  onAutonomyChange(next: string): void;
-  latencyPriority: string;
-  onLatencyPriorityChange(next: string): void;
-  requestedDiversity: string;
-  onRequestedDiversityChange(next: string): void;
-  explanationDepth: string;
-  onExplanationDepthChange(next: string): void;
-}>) {
-  if (startOptions === null) {
-    return (
-      <p role='alert' aria-label='Start policy' className='text-label'>
-        UNKNOWN · the server has not published a start policy for this
-        document. Budget and policy ranges are server-owned, so a run cannot be
-        assembled locally.
-      </p>
-    );
-  }
-  const { policy, destinations } = startOptions;
-  return (
-    <div aria-label='Design run request' className='space-y-2'>
-      {destinations.length === 0 ? (
-        <p role='alert' aria-label='Destination' className='text-label'>
-          UNKNOWN · this document publishes no destination a run can be placed
-          into.
-        </p>
-      ) : (
-        <RequiredChoice
-          label='Destination'
-          value={destinationId}
-          onChange={onDestinationChange}
-          options={destinations.map((option) => ({
-            value: option.optionId,
-            label: option.label,
-          }))}
-        />
-      )}
-      <RequiredChoice
-        label='Autonomy'
-        value={autonomy}
-        onChange={onAutonomyChange}
-        options={policy.autonomyOptions.map((value) => ({
-          value,
-          label: value,
-        }))}
-      />
-      <RequiredChoice
-        label='Latency priority'
-        value={latencyPriority}
-        onChange={onLatencyPriorityChange}
-        options={policy.latencyOptions.map((value) => ({ value, label: value }))}
-      />
-      <RequiredChoice
-        label='Diversity'
-        value={requestedDiversity}
-        onChange={onRequestedDiversityChange}
-        options={policy.diversityOptions.map((value) => ({
-          value,
-          label: value,
-        }))}
-      />
-      <RequiredChoice
-        label='Explanation depth'
-        value={explanationDepth}
-        onChange={onExplanationDepthChange}
-        options={policy.explanationOptions.map((value) => ({
-          value,
-          label: value,
-        }))}
-      />
-      <dl
-        aria-label='Server budget'
-        className='grid grid-cols-[auto_1fr] gap-x-2 text-label text-foreground-secondary'
-      >
-        <dt>Wall clock</dt>
-        <dd>{policy.budget.wallClockMs} ms</dd>
-        <dt>Provider attempts</dt>
-        <dd>{policy.budget.providerAttempts}</dd>
-        <dt>Candidates</dt>
-        <dd>{policy.budget.generatedCandidates}</dd>
-        <dt>Output bytes</dt>
-        <dd>{policy.budget.outputBytes}</dd>
-        <dt>Policy digest</dt>
-        <dd className='break-all'>{policy.policyDefaultsHash}</dd>
-      </dl>
-    </div>
-  );
-}
-
-export function DesignRunPanel({
-  session,
-  allowedCommands,
-  evidence,
-  review,
-  reviewArtifacts,
-  startOptions,
-  canonicalSyncStatus,
-  onStart,
-}: DesignRunPanelProps) {
+export function DesignRunPanel(props: DesignRunPanelProps) {
+  const {
+    session,
+    evidence,
+    startReadiness,
+    startOptions,
+    allowedCommands,
+    review,
+    reviewArtifacts,
+    reviewState,
+    canonicalSyncStatus,
+  } = props;
   const state = useDesignRun(session);
-  const [prompt, setPrompt] = useState('');
-  const [startState, setStartState] = useState<
-    'IDLE' | 'SUBMITTING' | 'CONNECTING' | 'REJECTED'
-  >('IDLE');
-  const [startFailure, setStartFailure] = useState<string | null>(null);
-  const [destinationId, setDestinationId] = useState('');
-  const [autonomy, setAutonomy] = useState('');
-  const [latencyPriority, setLatencyPriority] = useState('');
-  const [requestedDiversity, setRequestedDiversity] = useState('');
-  const [explanationDepth, setExplanationDepth] = useState('');
-  const [pendingCommand, setPendingCommand] = useState<RunCommandKindV1 | null>(
-    null,
+  // The production provider supplies one document owner. The fallback also supports embedded standalone surfaces.
+  const latest = useRef(props);
+  latest.current = props;
+  const [standalone] = useState(() =>
+    createDesignRunComposer({
+      session,
+      context: () => latest.current,
+      start: (input) => latest.current.onStart(input),
+      initialDraft: props.draft?.value,
+      onDraftChange: (patch) => latest.current.draft?.onChange(patch),
+    }),
   );
-  const [commandMessage, setCommandMessage] = useState<Readonly<{
-    kind: 'ACCEPTED' | 'REJECTED' | 'FAILED' | 'UNAVAILABLE';
-    text: string;
-  }> | null>(null);
+  const composer = props.composer ?? standalone;
+  const composition = useSyncExternalStore(
+    composer.subscribe,
+    composer.getSnapshot,
+    composer.getSnapshot,
+  );
+  const draft = resolveDesignRunDraft(composition.draft, startOptions);
+  const requirements = designRunDraftRequirements(draft, startOptions);
+  const [advanced, setAdvanced] = useState(false);
+  const [commandFailure, setCommandFailure] = useState<string | null>(null);
+  const dispatching = useRef(false);
   const allowed = new Set<RunCommandKindV1>(allowedCommands);
+  const commandsPending = state.pendingCommandIds.length > 0;
+  const uncertainCommands = state.retryableCommandIds.length > 0;
+  const commandDisabled = commandsPending || uncertainCommands;
   const hasUnreadyEvidence = evidence.selected.some(
     (item) => item.status !== 'READY',
   );
-  const chosenDestination =
-    startOptions?.destinations.find(
-      (option) => option.optionId === destinationId,
-    ) ?? null;
-  const unstatedRequirements = [
-    startOptions === null ? 'Server start policy' : null,
-    startOptions !== null && startOptions.destinations.length === 0
-      ? 'An accepting destination in this document'
-      : null,
-    chosenDestination === null ? 'Destination' : null,
-    autonomy === '' ? 'Autonomy' : null,
-    latencyPriority === '' ? 'Latency priority' : null,
-    requestedDiversity === '' ? 'Diversity' : null,
-    explanationDepth === '' ? 'Explanation depth' : null,
-  ].filter((value): value is string => value !== null);
-  const startBlocked = unstatedRequirements.length > 0 || hasUnreadyEvidence;
-
-  const start = async (content: string) => {
-    if (startBlocked || chosenDestination === null) return;
-    setStartState('SUBMITTING');
-    setStartFailure(null);
-    try {
-      const accepted = await onStart({
-        prompt: content,
-        evidenceIds: evidence.selected.map((item) => item.evidenceId),
-        destination: chosenDestination.destination,
-        autonomy: autonomy as DesignRunStartInputV2['autonomy'],
-        latencyPriority:
-          latencyPriority as DesignRunStartInputV2['latencyPriority'],
-        requestedDiversity:
-          requestedDiversity as DesignRunStartInputV2['requestedDiversity'],
-        explanationDepth:
-          explanationDepth as DesignRunStartInputV2['explanationDepth'],
-      });
-      if (!accepted) {
-        setStartState('REJECTED');
-        setStartFailure('The local session did not accept a new run.');
-        return;
-      }
-      setPrompt('');
-      setStartState('CONNECTING');
-    } catch (error) {
-      setStartState('REJECTED');
-      setStartFailure(error instanceof Error ? error.message : 'Start failed');
+  const startBlocked =
+    startReadiness.status !== 'READY' ||
+    startOptions === null ||
+    requirements.length > 0 ||
+    hasUnreadyEvidence;
+  const canStart =
+    state.phase === 'IDLE' ||
+    state.phase === 'TERMINAL' ||
+    (state.phase === 'FAILED' && state.runId === null);
+  const view = state.viewState;
+  const dispatch = async (
+    intent: DesignRunCommandIntentV2,
+  ): Promise<boolean> => {
+    if (dispatching.current || commandDisabled) return false;
+    if (
+      !allowed.has(intent.kind) ||
+      !session.commandAvailability(intent).enabled
+    ) {
+      setCommandFailure(
+        'This action is no longer available. Review the latest design before trying again.',
+      );
+      return false;
     }
-  };
-
-  const dispatch = async (intent: DesignRunCommandIntentV2) => {
-    if (!allowed.has(intent.kind)) {
-      setCommandMessage({
-        kind: 'UNAVAILABLE',
-        text: `${commandLabel(intent.kind)} was not advertised by the server.`,
-      });
-      return;
-    }
-    const availability = session.commandAvailability(intent);
-    if (!availability.enabled) {
-      setCommandMessage({
-        kind: 'UNAVAILABLE',
-        text: `${commandLabel(intent.kind)} unavailable · ${availability.reason}`,
-      });
-      return;
-    }
-
-    setPendingCommand(intent.kind);
-    setCommandMessage(null);
+    dispatching.current = true;
+    setCommandFailure(null);
     try {
       const receipt = await session.dispatchCommand(intent);
-      if (receipt.accepted) {
-        setCommandMessage({
-          kind: 'ACCEPTED',
-          text: `${commandLabel(intent.kind)} accepted · awaiting durable event`,
-        });
-      } else {
-        setCommandMessage({
-          kind: 'REJECTED',
-          text: `${receipt.rejection?.code ?? 'INVALID'} · ${receipt.rejection?.message ?? 'Command rejected'}`,
-        });
-      }
-    } catch (error) {
-      setCommandMessage({
-        kind: 'FAILED',
-        text:
-          error instanceof Error ? error.message : 'Command dispatch failed',
-      });
+      return receipt.accepted;
+    } catch {
+      setCommandFailure(
+        session.getState().retryableCommandIds.length > 0
+          ? 'The response was interrupted. Retry the pending request to check its result.'
+          : 'This action could not be sent. Review the latest design and try again.',
+      );
+      return false;
     } finally {
-      setPendingCommand(null);
+      dispatching.current = false;
     }
   };
-
-  const view = state.viewState;
-  const connectingLocally =
-    startState === 'CONNECTING' && state.phase === 'IDLE';
-
+  const retryCommand = async (commandId: string) => {
+    if (dispatching.current || commandsPending) return;
+    dispatching.current = true;
+    setCommandFailure(null);
+    try {
+      await session.retryCommand(commandId);
+    } catch {
+      setCommandFailure(
+        'The request could not be confirmed. You can safely retry.',
+      );
+    } finally {
+      dispatching.current = false;
+    }
+  };
+  const receipt = state.lastCommandReceipt;
+  const acceptedCommandSequence = view?.commands.find(
+    (command) => command.commandId === receipt?.commandId,
+  )?.sequence;
+  const awaitingCommandUpdate =
+    receipt?.accepted === true &&
+    view !== null &&
+    view.outcome === null &&
+    view.authoritativeCommit === null &&
+    acceptedCommandSequence !== undefined &&
+    view.lastDurableSequence <= acceptedCommandSequence;
+  const readyForReview =
+    view !== null &&
+    view.outcome === null &&
+    view.authoritativeCommit === null &&
+    view.pendingInteraction?.kind === 'APPROVAL' &&
+    (allowed.has('APPROVE') || allowed.has('APPROVE_WITH_LIMITS')) &&
+    !commandDisabled &&
+    !awaitingCommandUpdate &&
+    designRunApprovalReviewGate(
+      reviewArtifacts,
+      reviewState,
+      view,
+      props.previewState,
+    ).approvable;
+  const reviewNeeded =
+    view !== null &&
+    ((view.outcome === null && view.authoritativeCommit === null) ||
+      reviewState?.status === 'READY') &&
+    (view.activeCheckpoint !== null ||
+      review !== null ||
+      allowed.has('APPROVE') ||
+      allowed.has('APPROVE_WITH_LIMITS') ||
+      allowed.has('ACCEPT_ALL') ||
+      allowed.has('ACCEPT_PARTIAL'));
   return (
     <section
       aria-label='Design run'
-      className='space-y-3 border-b border-app-line bg-app-surface px-3 py-3'
+      className='flex h-full min-h-0 flex-col text-foreground'
     >
-      <header>
-        <h2 className='text-title font-medium text-foreground'>Design run</h2>
-        <p className='text-label text-foreground-secondary'>
-          Server-run design generation · chat model selection does not apply
-        </p>
-      </header>
-
-      {state.phase === 'IDLE' || state.phase === 'FAILED' ? (
-        <div className='space-y-2'>
-          <div className='space-y-1 text-label'>
-            <label htmlFor='design-run-evidence-picker' className='font-medium'>
-              Request evidence
-            </label>
-            <select
-              id='design-run-evidence-picker'
-              aria-label='Add request evidence'
-              value=''
-              disabled={evidence.available.length === 0}
-              onChange={(event) => {
-                const evidenceId = event.currentTarget.value;
-                if (evidenceId.length > 0) evidence.onSelect(evidenceId);
-              }}
-              className='block w-full rounded border border-app-line bg-app-surface px-2 py-1'
-            >
-              <option value=''>
-                {evidence.available.length === 0
-                  ? 'No additional evidence available'
-                  : 'Choose evidence'}
-              </option>
-              {evidence.available.map((item) => (
-                <option key={item.evidenceId} value={item.evidenceId}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            {evidence.selected.length === 0 ? (
-              <p className='text-foreground-secondary'>No evidence selected.</p>
-            ) : (
-              <ul aria-label='Selected request evidence' className='space-y-1'>
-                {evidence.selected.map((item) => (
-                  <li key={item.evidenceId} className='flex items-center gap-2'>
-                    <span className='grow'>
-                      {item.label} · {item.status}
-                    </span>
-                    <button
-                      type='button'
-                      aria-label={`Remove evidence ${item.label}`}
-                      onClick={() => evidence.onRemove(item.evidenceId)}
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <DesignRunStartForm
-            startOptions={startOptions}
-            destinationId={destinationId}
-            onDestinationChange={setDestinationId}
-            autonomy={autonomy}
-            onAutonomyChange={setAutonomy}
-            latencyPriority={latencyPriority}
-            onLatencyPriorityChange={setLatencyPriority}
-            requestedDiversity={requestedDiversity}
-            onRequestedDiversityChange={setRequestedDiversity}
-            explanationDepth={explanationDepth}
-            onExplanationDepthChange={setExplanationDepth}
-          />
-          <AiChatInput
-            id='design-run-composer'
-            value={prompt}
-            onValueChange={setPrompt}
-            onSubmit={(content) => void start(content)}
-            disabled={startState === 'SUBMITTING' || startBlocked}
-            regionLabel='Design request prompt'
-            inputLabel='Design request'
-            submitLabel='Start design run'
-            placeholder='Describe the design to create'
-          />
-          {hasUnreadyEvidence ? (
-            <p role='alert' className='text-label'>
-              Every selected evidence item must be READY before starting.
-            </p>
-          ) : null}
-          {unstatedRequirements.length === 0 ? null : (
-            <p role='alert' aria-label='Start requirements' className='text-label'>
-              Start is blocked · still required: {unstatedRequirements.join(', ')}
-            </p>
-          )}
-          {startFailure === null ? null : (
-            <p role='alert' className='text-label'>
-              {startFailure}
-            </p>
-          )}
-        </div>
-      ) : null}
-
-      <DesignRunStatus
-        state={state}
-        canonicalSyncStatus={canonicalSyncStatus}
-        connectingLocally={connectingLocally}
-      />
-
-      {pendingCommand === null ? null : (
-        <p role='status' aria-label='Command receipt' className='text-label'>
-          {commandLabel(pendingCommand)} awaiting server receipt
-        </p>
-      )}
-      {commandMessage === null ? null : (
-        <p
-          role={
-            commandMessage.kind === 'REJECTED' ||
-            commandMessage.kind === 'FAILED' ||
-            commandMessage.kind === 'UNAVAILABLE'
-              ? 'alert'
-              : 'status'
-          }
-          aria-label={
-            commandMessage.kind === 'REJECTED'
-              ? 'Command rejected'
-              : 'Command result'
-          }
-          className='text-label'
-        >
-          {commandMessage.text}
-        </p>
-      )}
-
-      {view === null ? null : (
-        <>
-          <DesignRunCandidates
-            view={view}
-            allowedCommands={allowed}
-            partialAcceptance={review?.partialAcceptance}
-            disabled={pendingCommand !== null}
-            dispatch={dispatch}
-            availability={(intent) => session.commandAvailability(intent)}
-          />
-          {view.status === 'CONFLICT' || review?.conflict !== undefined ? (
-            <DesignRunConflict
-              conflict={review?.conflict}
-              commandAllowed={allowed.has('RESOLVE_CONFLICT')}
-              disabled={pendingCommand !== null}
-              dispatch={dispatch}
-              availability={(intent) => session.commandAvailability(intent)}
+      <div className='min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4'>
+        <header className='space-y-1'>
+          <h2 className='text-title font-medium'>Design with AI</h2>
+          <p className='text-label leading-relaxed text-foreground-secondary'>
+            Describe what you need. Review the design before applying it.
+          </p>
+        </header>
+        {composition.submittedPrompt && !canStart ? (
+          <p className='whitespace-pre-wrap rounded-xl bg-app-control px-3 py-2.5 text-label'>
+            {composition.submittedPrompt}
+          </p>
+        ) : null}
+        {canStart ||
+        composition.submitting ||
+        (state.phase === 'LOCATING' && state.runId === null) ? (
+          <div className='space-y-3'>
+            <DesignRunComposerInput
+              value={composition.draft.prompt}
+              onChange={(prompt) => composer.updateDraft({ prompt })}
+              onSubmit={() => void composer.submit()}
+              disabled={startBlocked || !canStart}
+              submitting={composition.submitting}
             />
-          ) : null}
-          <DesignRunReview review={review} reviewArtifacts={reviewArtifacts} />
-          <DesignRunControls
-            view={view}
-            allowedCommands={allowed}
-            review={review}
-            reviewArtifacts={reviewArtifacts}
-            disabled={pendingCommand !== null}
-            dispatch={dispatch}
-            availability={(intent) => session.commandAvailability(intent)}
-          />
-          <DesignRunDetails view={view} />
-        </>
-      )}
+            {startReadiness.status !== 'READY' ? (
+              <div
+                role={startReadiness.status === 'LOADING' ? 'status' : 'alert'}
+                className='space-y-2 text-label text-foreground-secondary'
+              >
+                <p>{startReadiness.message ?? 'Connecting to AI…'}</p>
+                {startReadiness.status === 'POLICY_FAILED' ? (
+                  <Button onClick={props.onRetryStartPolicy}>
+                    Retry AI connection
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            {startOptions === null && startReadiness.status === 'READY' ? (
+              <p role='alert' aria-label='Start policy' className='text-label'>
+                AI settings are unavailable. Retry the AI connection.
+              </p>
+            ) : null}
+            {startOptions !== null && startOptions.destinations.length === 0 ? (
+              <p role='alert' aria-label='Destination' className='text-label'>
+                Open a page that can accept a new design.
+              </p>
+            ) : null}
+            {requirements.length > 0 ? (
+              <p
+                role='alert'
+                aria-label='Start requirements'
+                className='text-label'
+              >
+                Choose available options in Advanced: {requirements.join(', ')}.
+              </p>
+            ) : null}
+            {hasUnreadyEvidence ? (
+              <p role='alert' className='text-label'>
+                Wait for your references to finish uploading, or remove the ones
+                that failed.
+              </p>
+            ) : null}
+            {composition.failure ? (
+              <p role='alert' className='text-label'>
+                {composition.failure}
+              </p>
+            ) : null}
+            {evidence.available.length > 0 || evidence.selected.length > 0 ? (
+              <div className='space-y-2 text-label'>
+                {evidence.available.length > 0 ? (
+                  <label className='block text-foreground-secondary'>
+                    References
+                    <select
+                      aria-label='Add request evidence'
+                      value=''
+                      onChange={(event) =>
+                        evidence.onSelect(event.currentTarget.value)
+                      }
+                      className='mt-1 block w-full rounded-md border border-app-line bg-app-control p-2'
+                    >
+                      <option value=''>Add a reference</option>
+                      {evidence.available.map((item) => (
+                        <option key={item.evidenceId} value={item.evidenceId}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                {evidence.selected.length > 0 ? (
+                  <ul
+                    aria-label='Selected request evidence'
+                    className='space-y-1'
+                  >
+                    {evidence.selected.map((item) => (
+                      <li
+                        key={item.evidenceId}
+                        className='flex items-center gap-2'
+                      >
+                        <span className='grow'>
+                          {item.label}
+                          {item.status === 'UPLOADING'
+                            ? ' · Uploading…'
+                            : item.status === 'REJECTED'
+                              ? ' · Upload failed'
+                              : ''}
+                        </span>
+                        <Button
+                          variant='ghost'
+                          aria-label={`Remove evidence ${item.label}`}
+                          onClick={() => evidence.onRemove(item.evidenceId)}
+                        >
+                          Remove
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+            {startOptions ? (
+              <div className='text-label'>
+                <div className='flex items-center justify-between gap-2'>
+                  <span className='truncate text-foreground-secondary'>
+                    {
+                      startOptions.destinations.find(
+                        (item) => item.optionId === draft.destinationId,
+                      )?.label
+                    }
+                  </span>
+                  <Button
+                    variant='ghost'
+                    aria-expanded={advanced}
+                    onClick={() => setAdvanced(!advanced)}
+                  >
+                    Advanced
+                  </Button>
+                </div>
+                {advanced ? (
+                  <div className='mt-3 space-y-3 border-t border-app-line pt-3'>
+                    <Choice
+                      label='Destination'
+                      value={draft.destinationId}
+                      options={startOptions.destinations.map((item) => ({
+                        value: item.optionId,
+                        label: item.label,
+                      }))}
+                      onChange={(destinationId) =>
+                        composer.updateDraft({ destinationId })
+                      }
+                    />
+                    {(
+                      [
+                        [
+                          'Autonomy',
+                          'autonomy',
+                          startOptions.policy.autonomyOptions,
+                        ],
+                        [
+                          'Latency priority',
+                          'latencyPriority',
+                          startOptions.policy.latencyOptions,
+                        ],
+                        [
+                          'Diversity',
+                          'requestedDiversity',
+                          startOptions.policy.diversityOptions,
+                        ],
+                        [
+                          'Explanation depth',
+                          'explanationDepth',
+                          startOptions.policy.explanationOptions,
+                        ],
+                      ] as const
+                    ).map(([label, key, values]) => (
+                      <Choice
+                        key={key}
+                        label={label}
+                        value={draft[key]}
+                        options={values.map((value) => ({
+                          value,
+                          label: labels[value] ?? value,
+                        }))}
+                        onChange={(value) =>
+                          composer.updateDraft({ [key]: value })
+                        }
+                      />
+                    ))}
+                    <p className='text-foreground-secondary'>
+                      Defaults come from this workspace’s AI policy. Your
+                      choices apply to this request.
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        <DesignRunStatus
+          state={state}
+          canonicalSyncStatus={canonicalSyncStatus}
+          connectingLocally={composition.submitting}
+          readyForReview={readyForReview}
+        />
+        {state.phase === 'FAILED' && state.runId === null ? (
+          <Button onClick={() => void session.restore().catch(() => undefined)}>
+            Retry session connection
+          </Button>
+        ) : null}
+        {commandFailure ? (
+          <p role='alert' className='text-label'>
+            {commandFailure}
+          </p>
+        ) : null}
+        {commandsPending ? (
+          <p
+            role='status'
+            aria-label='Command receipt'
+            className='text-label text-foreground-secondary'
+          >
+            Sending your request…
+          </p>
+        ) : null}
+        {state.lastCommandReceipt &&
+        !commandsPending &&
+        (!state.lastCommandReceipt.accepted || awaitingCommandUpdate) ? (
+          <p
+            role={state.lastCommandReceipt.accepted ? 'status' : 'alert'}
+            aria-label={
+              state.lastCommandReceipt.accepted
+                ? 'Command result'
+                : 'Command rejected'
+            }
+            className='text-label text-foreground-secondary'
+          >
+            {state.lastCommandReceipt.accepted
+              ? 'Request received. Waiting for the updated design.'
+              : (state.lastCommandReceipt.rejection?.message ??
+                'This request was not accepted.')}
+          </p>
+        ) : null}
+        {state.retryableCommandIds.map((commandId, index) => (
+          <Button
+            key={commandId}
+            disabled={commandsPending}
+            onClick={() => void retryCommand(commandId)}
+          >
+            Retry pending request
+            {state.retryableCommandIds.length > 1 ? ` ${index + 1}` : ''}
+          </Button>
+        ))}
+        {view ? (
+          <>
+            <DesignRunCandidates
+              view={view}
+              allowedCommands={allowed}
+              partialAcceptance={review?.partialAcceptance}
+              disabled={commandDisabled}
+              dispatch={dispatch}
+              availability={session.commandAvailability}
+            />
+            {view.status === 'CONFLICT' || review?.conflict !== undefined ? (
+              <DesignRunConflict
+                conflict={review?.conflict}
+                commandAllowed={allowed.has('RESOLVE_CONFLICT')}
+                disabled={commandDisabled}
+                dispatch={dispatch}
+                availability={session.commandAvailability}
+              />
+            ) : null}
+            {reviewNeeded ? (
+              <DesignRunReview
+                review={review}
+                reviewArtifacts={reviewArtifacts}
+                reviewState={reviewState}
+                previewState={props.previewState}
+                onPreviewPresented={props.onPreviewPresented}
+                onPreviewFailed={props.onPreviewFailed}
+                onRetry={props.onRetryReview}
+              />
+            ) : null}
+            <DesignRunDetails view={view} />
+          </>
+        ) : null}
+      </div>
+      {view ? (
+        <DesignRunControls
+          view={view}
+          steeringText={composition.steeringText}
+          onSteeringChange={composer.updateSteeringText}
+          allowedCommands={allowed}
+          review={review}
+          reviewArtifacts={reviewArtifacts}
+          reviewState={reviewState}
+          previewState={props.previewState}
+          disabled={commandDisabled}
+          dispatch={dispatch}
+          availability={session.commandAvailability}
+        />
+      ) : null}
     </section>
   );
 }

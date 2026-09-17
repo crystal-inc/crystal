@@ -98,6 +98,18 @@ function snapshot(): DesignRunRequestSnapshotV1 {
 }
 
 describe('buildRunRequest', () => {
+  it('preserves the observed logical page instead of deriving a first page', () => {
+    expect(
+      buildRunRequest(
+        { ...snapshot(), logicalPageId: 'page-two' },
+        'Add a rectangle',
+      ).logicalPageId,
+    ).toBe('page-two');
+    expect(buildRunRequest(snapshot(), 'Add a rectangle')).not.toHaveProperty(
+      'logicalPageId',
+    );
+  });
+
   it('preserves canonical head, destination, selection, gestures, and user controls', () => {
     expect(buildRunRequest(snapshot(), 'Design a billing screen')).toEqual({
       schemaVersion: 1,

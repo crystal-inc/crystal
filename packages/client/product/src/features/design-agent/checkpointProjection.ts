@@ -1,3 +1,9 @@
+import {
+  getCurrentDoc,
+  subscribeCurrentDoc,
+} from '@/features/editor/core/engine/currentDoc';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 import type {
   ReplayableRunEventV1,
   RunEventFencesV1,
@@ -25,6 +31,8 @@ import type { DesignRunViewStateV2 } from './designRunReducer';
 /** The overlay a checkpoint is projected onto, or nothing when no canvas is live. */
 export type DesignRunProjectionTargetV2 = Readonly<{
   localScene: LocalSceneView;
+  documentId?: string;
+  logicalPageId?: string;
 }>;
 
 export interface DesignRunProjectionTargetSourceV2 {
@@ -43,10 +51,43 @@ export function createCurrentLocalSceneProjectionTarget(): DesignRunProjectionTa
   return Object.freeze({
     getTarget: () => {
       const localScene = getCurrentLocalScene();
-      return localScene === null ? null : Object.freeze({ localScene });
+      const doc = getCurrentDoc(),
+        logicalPageId = useActivePageStore.getState().activePageId,
+        graph = useSceneStore.getState().graph;
+      if (
+        !localScene ||
+        !doc ||
+        !logicalPageId ||
+        !graph ||
+        doc.getPage(logicalPageId)?.sceneGraph !== graph ||
+        !localScene.isBasedOn(graph)
+      )
+        return null;
+      return Object.freeze({ localScene, documentId: doc.id, logicalPageId });
     },
-    subscribeTarget: (listener: () => void) =>
-      subscribeCurrentLocalScene(listener),
+    subscribeTarget: (listener: () => void) => {
+      const off = [
+        subscribeCurrentLocalScene(listener),
+        subscribeCurrentDoc(listener),
+        useActivePageStore.subscribe(listener),
+        useSceneStore.subscribe(listener),
+      ];
+      return () => off.forEach((fn) => fn());
+    },
+  });
+}
+
+/** Scope retained delivery to its document even while another canvas is live. */
+export function createDocumentCheckpointProjectionTarget(
+  source: DesignRunProjectionTargetSourceV2,
+  documentId: string,
+): DesignRunProjectionTargetSourceV2 {
+  return Object.freeze({
+    getTarget: () => {
+      const target = source.getTarget();
+      return target?.documentId === documentId ? target : null;
+    },
+    subscribeTarget: (listener: () => void) => source.subscribeTarget(listener),
   });
 }
 
@@ -231,6 +272,8 @@ export function createCheckpointProjection(
     retry?: CheckpointProjectionRetryV2;
     /** Tests/adapters with an already-acquired canvas may opt in explicitly. */
     initialViewActive?: boolean;
+    /** Native requires the server checkpoint to identify the actual target page. */
+    requirePageIdentity?: boolean;
   }>,
 ): DesignRunCheckpointProjectionV2 {
   const retry = input.retry ?? defaultRetry;
@@ -263,12 +306,6 @@ export function createCheckpointProjection(
     if (current !== null) safeCleanup(() => current.capability.clear());
   };
 
-  const unsubscribeTarget = input.subscribeTarget(() => {
-    if (installed === null) return;
-    clearInstalled();
-    notify();
-  });
-
   const isSuperseded = (requestGeneration: number): boolean =>
     requestGeneration <= invalidatedThroughGeneration ||
     requestGeneration < completedGeneration;
@@ -278,9 +315,14 @@ export function createCheckpointProjection(
     requestGeneration: number,
   ): void => {
     const target = input.getTarget();
-    if (target === null) {
-      throw new CheckpointProjectionError('TARGET_UNAVAILABLE');
-    }
+    // Preparing/retaining delivery is independent of whether its canvas is open.
+    if (target === null) return;
+    if (
+      input.requirePageIdentity &&
+      (!prepared.manifest.logicalPageId ||
+        target.logicalPageId !== prepared.manifest.logicalPageId)
+    )
+      return;
     const owner: OverlayOwner = Symbol(
       `design-agent-checkpoint:${prepared.manifest.checkpointId}`,
     );
@@ -312,6 +354,13 @@ export function createCheckpointProjection(
       safeCleanup(() => previousInstalled.capability.clear());
     }
   };
+
+  const unsubscribeTarget = input.subscribeTarget(() => {
+    clearInstalled();
+    if (viewActive && lastGood !== null)
+      installPrepared(lastGood.prepared, generation);
+    notify();
+  });
 
   const publishCheckpoint = async (
     checkpoint: CheckpointPublicationV2,
@@ -484,7 +533,7 @@ export function createCheckpointProjection(
       lastGood.cursor.branchId === checkpoint.branchId &&
       lastGood.cursor.artifactId === checkpoint.artifactId
     ) {
-      if (installed === null) {
+      if (installed === null && viewActive) {
         await reprojectLastGood(
           {
             checkpointId: checkpoint.checkpointId,

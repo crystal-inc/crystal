@@ -1,5 +1,10 @@
 import {
+  createDesignRunComposer,
+  type DesignRunComposerV2,
+} from './designRunComposer';
+import {
   createContext,
+  useEffect,
   useContext,
   useState,
   useSyncExternalStore,
@@ -13,20 +18,33 @@ import type {
 } from './designRunSession';
 import type { DesignRunPanelProps } from './ui/DesignRunPanel';
 import type { DesignRunStartInputV2 } from './ui/types';
+import {
+  createDesignRunLaunchQueue,
+  type DesignRunLaunchQueueV2,
+} from './designRunLaunchQueue';
+import type { BrowserAuthSession } from '@/features/auth/authSession';
 
 export type DesignRunWorkspaceUiSnapshotV2 = Readonly<
   Pick<
     DesignRunPanelProps,
+    | 'startReadiness'
+    | 'onRetryStartPolicy'
     | 'allowedCommands'
     | 'evidence'
     | 'review'
     | 'reviewArtifacts'
+    | 'reviewState'
+    | 'onRetryReview'
+    | 'previewState'
+    | 'onPreviewPresented'
+    | 'onPreviewFailed'
     | 'startOptions'
     | 'canonicalSyncStatus'
   >
 >;
 
 export interface DesignRunWorkspaceBindingV2 {
+  readonly composer?: DesignRunComposerV2;
   getSnapshot(): DesignRunWorkspaceUiSnapshotV2;
   subscribe(listener: () => void): () => void;
   start(input: DesignRunStartInputV2): boolean | Promise<boolean>;
@@ -35,9 +53,10 @@ export interface DesignRunWorkspaceBindingV2 {
 /**
  * Authenticated application composition supplies this runtime. There is no
  * browser/in-process substitute: a missing runtime leaves design generation
- * unavailable while ordinary chat continues to work.
+ * unavailable with an explicit message in the editor.
  */
 export interface DesignRunProductRuntimeV2 {
+  disposeApplication(): Promise<void>;
   readonly registry: DesignRunSessionRegistryV2;
   bindDocument(
     scope: DesignRunDocumentScopeV2,
@@ -47,20 +66,76 @@ export interface DesignRunProductRuntimeV2 {
 
 const DesignRunApplicationContext =
   createContext<DesignRunProductRuntimeV2 | null>(null);
-const DesignRunWorkspaceContext = createContext<DesignRunPanelProps | null>(
+type WorkspacePanel = DesignRunPanelProps & {
+  composer: DesignRunComposerV2;
+  launchRequested: boolean;
+};
+const DesignRunWorkspaceContext = createContext<WorkspacePanel | null>(null);
+const DesignRunLaunchContext = createContext<DesignRunLaunchQueueV2 | null>(
   null,
 );
+const noSubscription = () => () => undefined;
+const noAuthSnapshot = () => null;
+export function useDesignRunLaunchQueue() {
+  return useContext(DesignRunLaunchContext);
+}
 
 export function DesignRunApplicationProvider({
   runtime,
+  authSession,
   children,
 }: Readonly<{
   runtime: DesignRunProductRuntimeV2 | null;
+  authSession?: BrowserAuthSession;
   children: ReactNode;
 }>) {
+  const auth = useSyncExternalStore(
+    authSession?.subscribe ?? noSubscription,
+    authSession?.getSnapshot ?? noAuthSnapshot,
+    authSession?.getSnapshot ?? noAuthSnapshot,
+  );
+  const identity =
+    auth?.status === 'authenticated'
+      ? JSON.stringify([auth.principal.userId, auth.principal.sessionId])
+      : 'unavailable';
+  return (
+    <DesignRunApplicationBoundary
+      key={identity}
+      runtime={runtime}
+      authSession={authSession}
+      identity={identity}
+    >
+      {children}
+    </DesignRunApplicationBoundary>
+  );
+}
+function DesignRunApplicationBoundary({
+  runtime,
+  authSession,
+  identity,
+  children,
+}: Readonly<{
+  runtime: DesignRunProductRuntimeV2 | null;
+  authSession?: BrowserAuthSession;
+  identity: string;
+  children: ReactNode;
+}>) {
+  const [launches] = useState(() =>
+    createDesignRunLaunchQueue(() => {
+      if (!authSession) return true;
+      const auth = authSession.getSnapshot();
+      return (
+        auth.status === 'authenticated' &&
+        JSON.stringify([auth.principal.userId, auth.principal.sessionId]) ===
+          identity
+      );
+    }),
+  );
   return (
     <DesignRunApplicationContext value={runtime}>
-      {children}
+      <DesignRunLaunchContext value={runtime ? launches : null}>
+        {children}
+      </DesignRunLaunchContext>
     </DesignRunApplicationContext>
   );
 }
@@ -76,12 +151,25 @@ function ActiveDesignRunWorkspaceProvider({
   documentId: string;
   children: ReactNode;
 }>) {
-  const [{ session, binding, viewId }] = useState(() => {
+  const launches = useContext(DesignRunLaunchContext);
+  const [restoreReady, setRestoreReady] = useState(false);
+  const [launchRequested] = useState(
+    () => !!launches?.peek({ workspaceId, documentId }),
+  );
+  const [{ session, binding, composer, viewId }] = useState(() => {
     const scope = Object.freeze({ workspaceId, documentId });
     const documentSession = runtime.registry.forDocument(scope);
+    const binding = runtime.bindDocument(scope, documentSession);
     return Object.freeze({
       session: documentSession,
-      binding: runtime.bindDocument(scope, documentSession),
+      binding,
+      composer:
+        binding.composer ??
+        createDesignRunComposer({
+          session: documentSession,
+          context: binding.getSnapshot,
+          start: binding.start,
+        }),
       viewId: `workspace:${workspaceId}:${documentId}:${crypto.randomUUID()}`,
     });
   });
@@ -101,6 +189,7 @@ function ActiveDesignRunWorkspaceProvider({
           return;
         }
         await session.restore();
+        if (!released) setRestoreReady(true);
       })
       .catch(() => {
         // Session state exposes the typed failure. Mount lifetime never turns a
@@ -112,8 +201,37 @@ function ActiveDesignRunWorkspaceProvider({
     };
   });
 
-  const panel = Object.freeze({
+  useEffect(() => {
+    const scope = { workspaceId, documentId };
+    const launch = launches?.peek(scope);
+    if (!launch) return;
+    if (!launch.transferred) {
+      launch.transferred = true;
+      composer.updateDraft({ prompt: launch.prompt });
+    }
+    if (!restoreReady || snapshot.startReadiness.status !== 'READY') return;
+    // Consume before asking the existing controller: a rejection stays editable,
+    // while remounts and status notifications cannot submit a second request.
+    if (composer.getSnapshot().draft.prompt !== launch.prompt) {
+      launches?.consume(scope);
+      return;
+    }
+    if (session.getState().phase !== 'IDLE') return;
+    if (launches?.consume(scope)) void composer.submit();
+  }, [
+    launches,
+    workspaceId,
+    documentId,
+    composer,
     session,
+    restoreReady,
+    snapshot.startReadiness.status,
+  ]);
+
+  const panel = Object.freeze({
+    launchRequested,
+    session,
+    composer,
     ...snapshot,
     onStart: (input: DesignRunStartInputV2) => binding.start(input),
   });
@@ -152,6 +270,6 @@ export function DesignRunWorkspaceProvider({
   );
 }
 
-export function useDesignRunWorkspacePanel(): DesignRunPanelProps | null {
+export function useDesignRunWorkspacePanel(): WorkspacePanel | null {
   return useContext(DesignRunWorkspaceContext);
 }

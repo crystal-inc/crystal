@@ -134,6 +134,7 @@ export function createDesignRunEventConsumer(
     event: ReplayableRunEventV1,
     signal: AbortSignal,
   ): Promise<void> => {
+    signal.throwIfAborted();
     const rawReceipt = await options.gateway.acknowledge(
       {
         schemaVersion: 1,
@@ -144,6 +145,7 @@ export function createDesignRunEventConsumer(
       },
       signal,
     );
+    signal.throwIfAborted();
     const parsedReceipt = AckReceiptSchema.safeParse(rawReceipt);
     if (
       !parsedReceipt.success ||
@@ -194,6 +196,7 @@ export function createDesignRunEventConsumer(
         );
       }
       await options.onReplayableEvent?.(event, state, signal);
+      signal.throwIfAborted();
       if (event.payload.kind === 'SEMANTIC_CHECKPOINT_READY') {
         cursors = frozenCursors({
           ...cursors,
@@ -226,6 +229,7 @@ export function createDesignRunEventConsumer(
     const duplicate = nextState === state;
     if (!duplicate) {
       await options.onReplayableEvent?.(event, nextState, signal);
+      signal.throwIfAborted();
       state = nextState;
       options.onViewStateChange?.(state);
       cursors = frozenCursors({
@@ -285,6 +289,12 @@ export function createDesignRunEventConsumer(
         );
       }
       if (parsed.data.durable) {
+        if (parsed.data.runId !== runId) {
+          throw new DesignRunEventStreamError(
+            'RUN_ID_MISMATCH',
+            cursors.lastAcknowledgedRunSequence,
+          );
+        }
         await applyReplayable(parsed.data, signal);
       } else {
         applyPresence(parsed.data);
@@ -306,6 +316,7 @@ export function createDesignRunEventConsumer(
         );
       }
       await options.onSnapshot?.(parsed.data, signal);
+      signal.throwIfAborted();
       state = markDesignRunActivityStale(createDesignRunViewState(parsed.data));
       options.onViewStateChange?.(state);
       cursors = frozenCursors({
@@ -363,15 +374,15 @@ const abortableDelay = (
       reject(signal.reason);
       return;
     }
-    const timeout = setTimeout(resolve, milliseconds);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timeout);
-        reject(signal.reason);
-      },
-      { once: true },
-    );
+    const aborted = () => {
+      clearTimeout(timeout);
+      reject(signal.reason);
+    };
+    const timeout = setTimeout(() => {
+      signal.removeEventListener('abort', aborted);
+      resolve();
+    }, milliseconds);
+    signal.addEventListener('abort', aborted, { once: true });
   });
 
 function childAbortController(parent: AbortSignal): Readonly<{
@@ -424,15 +435,29 @@ export function createDesignRunEventStream(
     await consumer.reconcile(nextSnapshot, signal);
   };
 
+  const deliveryComplete = () =>
+    consumer.getViewState().outcome !== null &&
+    consumer.getCursors().lastAcknowledgedRunSequence >=
+      consumer.getViewState().lastDurableSequence;
+
   const stream: DesignRunEventStreamV2 = {
     async run(signal) {
       let failures = 0;
+      setStatus('CONNECTING');
       try {
         while (!signal.aborted) {
+          if (deliveryComplete()) return;
+          const connectedAt = now();
           const linked = childAbortController(signal);
           const streamSignal = linked.controller.signal;
           let iterator: AsyncIterator<RunEventV1> | null = null;
-          let reconnect = false;
+          let onAbort = () => {};
+          const aborted = new Promise<Readonly<{ kind: 'ABORT' }>>(
+            (resolve) => {
+              onAbort = () => resolve({ kind: 'ABORT' });
+              streamSignal.addEventListener('abort', onAbort, { once: true });
+            },
+          );
           try {
             setStatus(failures === 0 ? 'CONNECTING' : 'RECONCILING');
             iterator = options.gateway
@@ -448,66 +473,58 @@ export function createDesignRunEventStream(
               )
               [Symbol.asyncIterator]();
             setStatus('STREAMING');
-
             while (!streamSignal.aborted) {
               const silenceRemaining = Math.max(
                 0,
-                silenceTimeoutMs - (now() - consumer.getLastValidActivityAt()),
+                silenceTimeoutMs -
+                  (now() -
+                    Math.max(connectedAt, consumer.getLastValidActivityAt())),
               );
               let timer: ReturnType<typeof setTimeout> | undefined;
               const silence = new Promise<Readonly<{ kind: 'SILENCE' }>>(
                 (resolve) => {
                   timer = setTimeout(
-                    () => resolve(Object.freeze({ kind: 'SILENCE' })),
+                    () => resolve({ kind: 'SILENCE' }),
                     silenceRemaining,
                   );
                 },
               );
               const next = iterator
                 .next()
-                .then((result) =>
-                  Object.freeze({ kind: 'EVENT' as const, result }),
-                );
-              const raced = await Promise.race([next, silence]);
-              if (timer !== undefined) clearTimeout(timer);
-
+                .then((result) => ({ kind: 'EVENT' as const, result }));
+              const raced = await Promise.race([
+                next,
+                silence,
+                aborted,
+              ]).finally(() => clearTimeout(timer));
+              if (raced.kind === 'ABORT') return;
               if (raced.kind === 'SILENCE') {
                 setStatus('CONNECTION_DEGRADED');
                 consumer.markConnectionDegraded();
-                reconnect = true;
-                linked.controller.abort(
-                  new DOMException(
-                    'runtime silence exceeded 900 ms',
-                    'AbortError',
-                  ),
-                );
-                await iterator.return?.();
                 break;
               }
-              if (raced.result.done === true) {
-                reconnect = true;
-                break;
-              }
+              if (raced.result.done === true) break;
               await consumer.consume(raced.result.value, streamSignal);
               failures = 0;
-              if (consumer.getViewState().outcome !== null) {
-                await iterator.return?.();
-                return;
-              }
+              if (deliveryComplete()) return;
             }
-          } catch (error) {
-            if (isAbort(error, signal)) return;
-            reconnect = true;
+          } catch {
+            if (signal.aborted) return;
+            consumer.markConnectionDegraded();
           } finally {
-            if (reconnect && !streamSignal.aborted) {
-              linked.controller.abort(
-                new DOMException('reconciling event stream', 'AbortError'),
-              );
-              await iterator?.return?.();
-            }
+            linked.controller.abort(
+              new DOMException('event subscription closed', 'AbortError'),
+            );
+            streamSignal.removeEventListener('abort', onAbort);
             linked.unlink();
+            // An async iterator may queue return() behind a stuck next(). Abort
+            // is the network cancellation boundary; cleanup must not hold it open.
+            try {
+              void Promise.resolve(iterator?.return?.()).catch(() => undefined);
+            } catch {
+              /* already closed */
+            }
           }
-
           if (signal.aborted) return;
           failures += 1;
           if (failures > maximumConsecutiveFailures) {
@@ -516,6 +533,7 @@ export function createDesignRunEventStream(
           }
           try {
             await reconcile(signal);
+            if (deliveryComplete()) return;
           } catch (error) {
             if (isAbort(error, signal)) return;
           }

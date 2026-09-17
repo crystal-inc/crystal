@@ -134,6 +134,7 @@ export const RunRequestSchema = z
     workspaceId: IdSchema,
     projectId: IdSchema.optional(),
     documentId: IdSchema,
+    logicalPageId: IdSchema.optional(),
     destination: RunDestinationSchema,
     observedDocumentHead: z
       .object({
@@ -195,6 +196,15 @@ export const ReadStartPolicyInputSchema = z
   })
   .strict();
 
+export const RunRecommendedPreferencesSchema = z
+  .object({
+    autonomy: z.enum(['SUGGEST', 'DRAFT', 'DELEGATED_SCOPED']),
+    latencyPriority: z.enum(['INTERACTIVE', 'BALANCED', 'QUALITY']),
+    requestedDiversity: z.enum(['NONE', 'LOW', 'MEDIUM', 'HIGH']),
+    explanationDepth: z.enum(['BASIC', 'EXPANDED', 'DIAGNOSTIC']),
+  })
+  .strict();
+
 export const RunStartPolicySchema = z
   .object({
     schemaVersion: z.literal(1),
@@ -218,9 +228,26 @@ export const RunStartPolicySchema = z
       .array(z.enum(['BASIC', 'EXPANDED', 'DIAGNOSTIC']))
       .min(1)
       .max(3),
+    recommendedPreferences: RunRecommendedPreferencesSchema.optional(),
     maxEvidenceCount: z.number().int().nonnegative().safe(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (policy) => {
+      const recommended = policy.recommendedPreferences;
+      return (
+        !recommended ||
+        (policy.autonomyOptions.includes(recommended.autonomy) &&
+          policy.latencyOptions.includes(recommended.latencyPriority) &&
+          policy.diversityOptions.includes(recommended.requestedDiversity) &&
+          policy.explanationOptions.includes(recommended.explanationDepth))
+      );
+    },
+    {
+      message:
+        'Recommended preferences must be permitted by the published policy',
+    },
+  );
 
 export type RunDestinationV1 = z.infer<typeof RunDestinationSchema>;
 export type RequestedDesignScopeV1 = z.infer<typeof RequestedDesignScopeSchema>;

@@ -54,12 +54,18 @@ describe('native design agent runtime composition', () => {
     const session = runtime.registry.forDocument(SCOPE);
     const binding = runtime.bindDocument(SCOPE, session);
 
-    expect(Object.keys(runtime).sort()).toEqual(['bindDocument', 'registry']);
+    expect(Object.keys(runtime).sort()).toEqual([
+      'bindDocument',
+      'disposeApplication',
+      'registry',
+    ]);
     expect(binding.getSnapshot()).toMatchObject({
       allowedCommands: [],
       reviewArtifacts: null,
       // No server policy has been published to this test, so the surface
       // states it has none rather than assembling a local budget.
+      startReadiness: { status: 'LOADING', message: 'Connecting to AI…' },
+      onRetryStartPolicy: expect.any(Function),
       startOptions: null,
       canonicalSyncStatus: 'UNKNOWN',
     });

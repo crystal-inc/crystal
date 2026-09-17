@@ -63,7 +63,9 @@ export type DesignRunViewStateV2 = Readonly<{
   lastDurableEventId: string | null;
   lastDurableEventHash: string;
   durableEventsBySequence: Readonly<Record<number, DurableEventIdentityV2>>;
-  latestFacts: Readonly<Partial<Record<PayloadKind, ReplayableRunEventPayloadV1>>>;
+  latestFacts: Readonly<
+    Partial<Record<PayloadKind, ReplayableRunEventPayloadV1>>
+  >;
   activeBranchId: string | null;
   activeCheckpoint: DesignRunCheckpointViewV2 | null;
   checkpoints: readonly DesignRunCheckpointViewV2[];
@@ -158,7 +160,9 @@ export function createDesignRunViewState(
     latestFacts: Object.freeze({}),
     activeBranchId: activeCheckpoint?.branchId ?? null,
     activeCheckpoint,
-    checkpoints: Object.freeze(activeCheckpoint === null ? [] : [activeCheckpoint]),
+    checkpoints: Object.freeze(
+      activeCheckpoint === null ? [] : [activeCheckpoint],
+    ),
     candidateIds: Object.freeze([...snapshot.candidateIds]),
     candidateSetHash: null,
     pendingInteraction: snapshot.pendingInteraction,
@@ -189,7 +193,8 @@ function existingEvent(
   if (
     event.sequence === state.lastDurableSequence &&
     state.lastDurableEventHash === event.eventHash &&
-    (state.lastDurableEventId === null || state.lastDurableEventId === event.eventId)
+    (state.lastDurableEventId === null ||
+      state.lastDurableEventId === event.eventId)
   ) {
     return 'DUPLICATE';
   }
@@ -238,6 +243,41 @@ export function reduceDesignRunEvent(
   let allowedCommands = state.allowedCommands;
   let reviewArtifacts = state.reviewArtifacts;
   let outcome = state.outcome;
+
+  // Every carried view belongs to its published authority. Historical checkpoints
+  // remain available, but an event can revoke which one is current before a new snapshot arrives.
+  const inputChanged = (
+    [
+      'intentRevision',
+      'intentRevisionId',
+      'intentHash',
+      'baseDocumentVersion',
+      'baseDocumentHash',
+      'contextProfileHash',
+      'policyVersion',
+      'policyHash',
+    ] as const
+  ).some((key) => state.fences[key] !== event.fences[key]);
+  if (inputChanged) {
+    candidateIds = Object.freeze([]);
+    candidateSetHash = null;
+  }
+  if (
+    activeCheckpoint !== null &&
+    (inputChanged ||
+      activeCheckpoint.checkpointId !== event.checkpointId ||
+      activeCheckpoint.checkpointHash !== event.fences.checkpointHash ||
+      activeCheckpoint.candidateId !== event.fences.candidateId ||
+      activeCheckpoint.candidateHash !== event.fences.candidateHash)
+  ) {
+    activeCheckpoint = null;
+  }
+  if (!sameFences(state.fences, event.fences)) {
+    pendingInteraction = null;
+    reviewArtifacts = null;
+    commitPermit = null;
+    allowedCommands = Object.freeze([]);
+  }
 
   switch (payload.kind) {
     case 'STATUS_CHANGED':
@@ -288,6 +328,8 @@ export function reduceDesignRunEvent(
       });
       break;
     case 'COMMAND_ACCEPTED':
+      if (payload.commandKind !== 'RECONNECT')
+        allowedCommands = Object.freeze([]);
       commands = Object.freeze([
         ...commands,
         Object.freeze({
@@ -324,6 +366,9 @@ export function reduceDesignRunEvent(
       break;
     case 'AUTHORITATIVE_COMMIT_OBSERVED':
       authoritativeCommit = Object.freeze({
+        ...(payload.logicalPageId === undefined
+          ? {}
+          : { logicalPageId: payload.logicalPageId }),
         transactionId: payload.transactionId,
         commitId: payload.commitId,
         resultVersionId: payload.resultVersionId,
@@ -354,6 +399,7 @@ export function reduceDesignRunEvent(
       break;
     case 'RUN_TERMINATED':
       outcome = payload.outcome;
+      allowedCommands = allowedCommands.filter((kind) => kind === 'RECONNECT');
       pendingInteraction = null;
       break;
     default:
@@ -378,7 +424,7 @@ export function reduceDesignRunEvent(
       ...state.latestFacts,
       [payload.kind]: payload,
     }),
-    activeBranchId: event.branchId,
+    activeBranchId: event.branchId ?? activeCheckpoint?.branchId ?? null,
     activeCheckpoint,
     checkpoints,
     candidateIds,
@@ -407,7 +453,8 @@ export function reduceDesignRunPresence(
   presence: PresenceTickV1,
   lastPresenceOrdinalByConnection: Readonly<Record<string, number>>,
 ): DesignRunViewStateV2 {
-  const previousOrdinal = lastPresenceOrdinalByConnection[presence.connectionId] ?? -1;
+  const previousOrdinal =
+    lastPresenceOrdinalByConnection[presence.connectionId] ?? -1;
   const valid =
     presence.runId === state.runId &&
     presence.sequence === presence.observedRunSequence &&

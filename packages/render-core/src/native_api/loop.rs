@@ -15,6 +15,7 @@ use super::host::{
     RenderSettleEvidence, RenderSettleStatus, ResizeFn,
 };
 use super::messages::{Msg, PdfExportOutcome};
+use super::presentation::PresentationTracker;
 
 const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
 const EXPORT_STEP_BUDGET_MS: f64 = 4.0;
@@ -41,21 +42,27 @@ pub(crate) fn receive_strategy(
     }
 }
 
+pub(crate) struct RunThreadOptions {
+    pub budget_ms: f64,
+    pub render_drive: RenderDrivePolicy,
+    pub registration_ack: RegistrationAckHook,
+}
+
 pub(crate) fn run_thread(
     mut state: RenderState,
     mut ctx: DirectContext,
     mut target: Box<dyn FrameTarget>,
     mut resize: ResizeFn,
-    budget_ms: f64,
-    render_drive: RenderDrivePolicy,
-    registration_ack: RegistrationAckHook,
+    options: RunThreadOptions,
     rx: Receiver<Msg>,
     control: Arc<RenderHostControl>,
 ) {
+    let RunThreadOptions { budget_ms, render_drive, registration_ack } = options;
     let clock = InstantClock::new();
     let mut dirty = false;
     let mut retry_after_missing_drawable = false;
     let mut export_replies = ExportReplies::new();
+    let mut presentation = PresentationTracker::new();
 
     loop {
         let next = match receive_strategy(
@@ -82,6 +89,22 @@ pub(crate) fn run_thread(
 
         match next {
             Some(Msg::Shutdown) => break,
+            Some(Msg::ReadPresentationState { reply }) => {
+                let Some(_work) = RenderWorkGuard::try_start(&control) else {
+                    drop(reply);
+                    continue;
+                };
+                let snapshot = presentation.snapshot();
+                // A drawable/command buffer may have been unavailable at the
+                // previous attempt. Re-arm painting; the read is never itself proof.
+                if state.has_background()
+                    && snapshot.scene_generation > 0
+                    && snapshot.presented_scene_generation != Some(snapshot.scene_generation)
+                {
+                    dirty = true;
+                }
+                let _ = reply.send(snapshot);
+            }
             Some(Msg::WaitUntilFull {
                 max_frames,
                 max_wall_time_ms,
@@ -122,7 +145,14 @@ pub(crate) fn run_thread(
                     && message.is_readback()
                     && dirty
                     && state.has_background()
-                    && render_until_full(&mut *target, &mut ctx, &mut state, budget_ms, &clock)
+                    && render_until_full_observed(
+                        &mut *target,
+                        &mut ctx,
+                        &mut state,
+                        budget_ms,
+                        &clock,
+                        Some(&presentation),
+                    )
                 {
                     dirty = false;
                 }
@@ -133,6 +163,7 @@ pub(crate) fn run_thread(
                     &mut export_replies,
                     registration_ack.as_deref(),
                 ) {
+                    presentation.advance();
                     dirty = true;
                 }
                 export_replies.publish_ready(&mut state);
@@ -144,8 +175,10 @@ pub(crate) fn run_thread(
                         retry_after_missing_drawable = false;
                         if state.render(budget_ms, &clock) == FrameType::Full {
                             dirty = false;
+                            target.end_frame_observed(&mut ctx, presentation.completion());
+                        } else {
+                            target.end_frame(&mut ctx);
                         }
-                        target.end_frame(&mut ctx);
                     } else {
                         retry_after_missing_drawable = true;
                     }
@@ -200,6 +233,7 @@ pub(crate) fn reply_empty_to_unready_readback(message: Msg) -> Option<Msg> {
     None
 }
 
+#[cfg(test)]
 pub(crate) fn render_until_full(
     target: &mut dyn FrameTarget,
     ctx: &mut DirectContext,
@@ -207,15 +241,31 @@ pub(crate) fn render_until_full(
     budget_ms: f64,
     clock: &InstantClock,
 ) -> bool {
+    render_until_full_observed(target, ctx, state, budget_ms, clock, None)
+}
+
+fn render_until_full_observed(
+    target: &mut dyn FrameTarget,
+    ctx: &mut DirectContext,
+    state: &mut RenderState,
+    budget_ms: f64,
+    clock: &InstantClock,
+    presentation: Option<&PresentationTracker>,
+) -> bool {
     loop {
         if !target.begin_frame(ctx, state) {
             return false;
         }
         let frame_type = state.render(budget_ms, clock);
-        target.end_frame(ctx);
         if frame_type == FrameType::Full {
+            if let Some(presentation) = presentation {
+                target.end_frame_observed(ctx, presentation.completion());
+            } else {
+                target.end_frame(ctx);
+            }
             return true;
         }
+        target.end_frame(ctx);
     }
 }
 
@@ -227,6 +277,7 @@ fn handle(
     registration_ack: Option<&(dyn Fn() + Send + Sync)>,
 ) -> bool {
     match message {
+        Msg::ReadPresentationState { .. } => unreachable!("loop-owned presentation observation"),
         Msg::FrameCommit { buf, reply } => {
             let _ = reply.send(frame_commit::apply_frame(state, &buf));
             true

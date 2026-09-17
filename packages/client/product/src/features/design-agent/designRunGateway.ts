@@ -1,5 +1,7 @@
 import { apiClient, type ApiClient } from '@/shared/api/client';
 import type {
+  PrepareSteerInputV1,
+  PreparedSteerIdentityV1,
   AckReceiptV1,
   AckRunEventsInputV1,
   CheckpointArtifactV1,
@@ -27,6 +29,7 @@ import type {
 type TransportOptionsV2 = Readonly<{ signal: AbortSignal }>;
 
 export interface DesignRunTransportV2 {
+  prepareSteer?(input: PrepareSteerInputV1, options: TransportOptionsV2): Promise<PreparedSteerIdentityV1>;
   prepareEvidenceUpload(
     input: PrepareEvidenceUploadInputV1,
     options: TransportOptionsV2,
@@ -74,6 +77,7 @@ export interface DesignRunTransportV2 {
 }
 
 export interface DesignRunGatewayV2 {
+  prepareSteer?(input: PrepareSteerInputV1, signal: AbortSignal): Promise<PreparedSteerIdentityV1>;
   prepareEvidenceUpload(
     input: PrepareEvidenceUploadInputV1,
     signal: AbortSignal,
@@ -122,6 +126,7 @@ export function createRpcDesignRunTransport(
   client: FrontierRunClientV2 = apiClient,
 ): DesignRunTransportV2 {
   const transport: DesignRunTransportV2 = {
+    prepareSteer: (input, options) => client.frontierRun.prepareSteer(input, options),
     prepareEvidenceUpload: (input, options) =>
       client.frontierRun.prepareEvidenceUpload(input, options),
     completeEvidenceUpload: (input, options) =>
@@ -166,6 +171,10 @@ export function createDesignRunGateway(
   transport: DesignRunTransportV2 = createRpcDesignRunTransport(),
 ): DesignRunGatewayV2 {
   const gateway: DesignRunGatewayV2 = {
+    prepareSteer: (input, signal) => {
+      if (!transport.prepareSteer) throw new Error('DESIGN_RUN_STEER_PREPARATION_UNAVAILABLE');
+      return transport.prepareSteer(input, {signal});
+    },
     prepareEvidenceUpload: (input, signal) =>
       transport.prepareEvidenceUpload(input, { signal }),
     completeEvidenceUpload: (input, signal) =>

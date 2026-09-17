@@ -1,10 +1,83 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { useState, type ReactNode } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { WorkSpaceHarness } from './_workSpaceHarness';
+import {
+  DesignRunApplicationProvider,
+  DesignRunWorkspaceProvider,
+  type DesignRunProductRuntimeV2,
+} from '@/features/design-agent/DesignRunWorkspaceProvider';
+import type { DesignRunSessionV2 } from '@/features/design-agent/designRunSession';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
+
+function ToolbarHarness({ children }: { children: ReactNode }) {
+  const [runtime] = useState<DesignRunProductRuntimeV2>(() => {
+    const state = {
+      scope: { workspaceId: 'workspace-1', documentId: 'document-1' },
+      phase: 'IDLE' as const,
+      requestId: null,
+      runId: null,
+      viewState: null,
+      connectionStatus: null,
+      pendingCommandIds: [],
+      retryableCommandIds: [],
+      lastCommandReceipt: null,
+      viewCount: 0,
+      viewReady: false,
+      failure: null,
+    };
+    const session: DesignRunSessionV2 = {
+      getState: () => state,
+      subscribe: () => () => undefined,
+      start: vi.fn(),
+      restore: vi.fn(async () => state),
+      commandAvailability: () => ({ enabled: false, reason: 'RUN_UNAVAILABLE' }),
+      dispatchCommand: vi.fn(),
+      retryCommand: vi.fn(),
+      acquireView: vi.fn(async () => undefined),
+      disposeView: vi.fn(),
+      disposeApplication: vi.fn(),
+    };
+    const snapshot = {
+      allowedCommands: [],
+      evidence: {
+        selected: [],
+        available: [],
+        onSelect: vi.fn(),
+        onRemove: vi.fn(),
+      },
+      review: null,
+      reviewArtifacts: null,
+      startReadiness: { status: 'LOADING' as const, message: 'Connecting to AI…' },
+      onRetryStartPolicy: vi.fn(),
+      startOptions: null,
+      canonicalSyncStatus: 'UNKNOWN' as const,
+    };
+    return {
+      disposeApplication: vi.fn(async () => undefined),
+      registry: {
+        disposeApplication: vi.fn(async () => undefined),
+        forDocument: () => session,
+      },
+      bindDocument: () => ({
+        getSnapshot: () => snapshot,
+        subscribe: () => () => undefined,
+        start: vi.fn(() => false),
+      }),
+    };
+  });
+  return (
+    <DesignRunApplicationProvider runtime={runtime}>
+      <DesignRunWorkspaceProvider workspaceId='workspace-1' documentId='document-1'>
+        <WorkSpaceHarness>{children}</WorkSpaceHarness>
+      </DesignRunWorkspaceProvider>
+    </DesignRunApplicationProvider>
+  );
+}
 
 function selectionBubbles(container: HTMLElement) {
   return container.querySelectorAll('[data-toolbar-selection-bubble]');
@@ -34,7 +107,11 @@ afterEach(() => cleanup());
 
 describe('PrimaryToolbar', () => {
   it('exposes one named toolbar as the scope for tool controls', () => {
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
     expect(
@@ -43,7 +120,11 @@ describe('PrimaryToolbar', () => {
   });
 
   it('keeps the logo action inside the tools toolbar, with a decorative mark', () => {
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
     const logoButton = screen.getByRole('button', { name: 'Crystal' });
@@ -59,7 +140,11 @@ describe('PrimaryToolbar', () => {
 
   it('toggles AI mode and swaps the logo between outline and fill', async () => {
     const user = userEvent.setup();
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     const logoButton = screen.getByRole('button', { name: 'Crystal' });
     const logo = logoButton.querySelector('svg');
@@ -85,7 +170,11 @@ describe('PrimaryToolbar', () => {
 
   it('keeps the AI prompt forced open for the empty-page intro, then leaves it normally open', async () => {
     const user = userEvent.setup();
-    const view = render(<PrimaryToolbar forceAiOpen />);
+    const view = render(
+      <ToolbarHarness>
+        <PrimaryToolbar forceAiOpen />
+      </ToolbarHarness>,
+    );
     const logoButton = screen.getByRole('button', { name: 'Crystal' });
 
     expect(logoButton.getAttribute('aria-pressed')).toBe('true');
@@ -95,16 +184,24 @@ describe('PrimaryToolbar', () => {
     expect(useAiModeStore.getState().aiActive).toBe(false);
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
 
-    view.rerender(<PrimaryToolbar forceAiOpen={false} />);
+    view.rerender(
+      <ToolbarHarness>
+        <PrimaryToolbar forceAiOpen={false} />
+      </ToolbarHarness>,
+    );
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
 
     await user.click(logoButton);
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
-  it('resets the toolbar-local AI draft when AI mode closes', async () => {
+  it('preserves the document AI draft when AI mode closes', async () => {
     const user = userEvent.setup();
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     const logoButton = screen.getByRole('button', { name: 'Crystal' });
     await user.click(logoButton);
@@ -121,12 +218,16 @@ describe('PrimaryToolbar', () => {
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .value,
-    ).toBe('');
+    ).toBe('Keep this local');
   });
 
   it('opens a focused multiline prompt above the toolbar, ready to send', async () => {
     const user = userEvent.setup();
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
 
@@ -145,14 +246,20 @@ describe('PrimaryToolbar', () => {
     );
     expect(document.activeElement).toBe(prompt);
     expect(
-      prompt.closest<HTMLElement>('[data-floating-container]')
+      prompt.closest<HTMLElement>('[aria-label="Design request prompt"]')
         ?.nextElementSibling,
     ).toBe(toolbar);
-    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Send to AI' }),
+    ).toBeTruthy();
   });
 
   it('names every icon-only menu so tools are reachable without sighted queries', () => {
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     for (const label of ['Move', 'Frame', 'Shapes', 'Pen']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy();
@@ -163,7 +270,11 @@ describe('PrimaryToolbar', () => {
   });
 
   it('groups the current tools with exactly two decorative separators', () => {
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
     const separators = toolbar.querySelectorAll('[data-toolbar-separator]');
@@ -191,7 +302,11 @@ describe('PrimaryToolbar', () => {
 
   it('keeps exactly one selection bubble and moves it to the active tool', async () => {
     const user = userEvent.setup();
-    const { container } = render(<PrimaryToolbar />);
+    const { container } = render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     expect(selectionBubbles(container)).toHaveLength(1);
     expect(
@@ -221,7 +336,11 @@ describe('PrimaryToolbar', () => {
 
   it('closes an open menu whenever the active tool changes', async () => {
     const user = userEvent.setup();
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
     expect(screen.getByRole('menu', { name: 'Move options' })).toBeTruthy();
@@ -233,7 +352,11 @@ describe('PrimaryToolbar', () => {
 
   it('keeps at most one toolbar menu open', async () => {
     const user = userEvent.setup();
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
     expect(screen.getByRole('menu', { name: 'Move options' })).toBeTruthy();
@@ -247,7 +370,11 @@ describe('PrimaryToolbar', () => {
 
   it('picks a sub-tool from a menu and keeps the selection on its group', async () => {
     const user = userEvent.setup();
-    const { container } = render(<PrimaryToolbar />);
+    const { container } = render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
     await user.click(screen.getByRole('menuitemradio', { name: /Hand/ }));
@@ -261,7 +388,11 @@ describe('PrimaryToolbar', () => {
 
   it('shows the selected Frame-family tool icon on its menu trigger', async () => {
     const user = userEvent.setup();
-    const { container } = render(<PrimaryToolbar />);
+    const { container } = render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     const frameTrigger = screen.getByRole('button', { name: 'Frame' });
     for (const [label, subTool] of [
@@ -290,7 +421,11 @@ describe('PrimaryToolbar', () => {
 
   it('offers a tool menu as a radio group with the current tool checked', async () => {
     const user = userEvent.setup();
-    render(<PrimaryToolbar />);
+    render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
 
@@ -314,7 +449,11 @@ describe('PrimaryToolbar', () => {
     // The docked-shell toolbar is a plain opaque bar. The AppKit glass seam
     // (`toolbarGlass.ts` + `ToolbarGlassHost`) is still in the tree but no
     // longer wired here — nothing should advertise a role it can't honour.
-    const { container } = render(<PrimaryToolbar />);
+    const { container } = render(
+      <ToolbarHarness>
+        <PrimaryToolbar />
+      </ToolbarHarness>,
+    );
 
     expect(
       container.querySelectorAll('[data-native-toolbar-glass]'),

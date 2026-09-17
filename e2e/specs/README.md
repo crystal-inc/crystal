@@ -12,6 +12,17 @@ Deeper background for a group lives in a README beside its specs — currently
 
 ---
 
+## editor / design-agent — real provider to native canvas (explicit-only)
+
+The [live native gate](editor/design-agent/README.md) uses isolated local services,
+a real test account and the deployed provider. It is excluded from ordinary suites.
+
+| test | what it checks |
+| --- | --- |
+| `LIVE-AI-001 — a simple prompt produces a reviewed and presented native document` | one dashboard submission creates a real document, displays the actual proposal, requires explicit approval and ends with the current native scene presented |
+| `LIVE-AI-002 — a composed design reaches review and canonical native presentation` | a complex real request passes the same review, canonical commit and native presentation boundaries |
+| `LIVE-AI-003 — cancelling a real run leaves the document uncommitted` | normal cancellation stops an actual request before canonical commit and removes approval availability |
+
 ## editor / creation — making a shape
 
 The shared runner defines a 12-case creation matrix for ordinary shapes and
