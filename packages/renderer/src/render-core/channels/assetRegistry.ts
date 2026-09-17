@@ -72,7 +72,9 @@ export function registerAsset(src: string, bytes: Uint8Array): void {
  * with the new entry. Used by the render-core engine's asset push to forward
  * newly-loaded bytes to the core (and re-paint off the placeholder).
  */
-export function onAssetRegistered(listener: (entry: RegisteredAsset) => void): () => void {
+export function onAssetRegistered(
+  listener: (entry: RegisteredAsset) => void,
+): () => void {
   registrationListeners.add(listener);
   return () => {
     registrationListeners.delete(listener);

@@ -8,7 +8,7 @@ import {
   type ParsedLiteral,
   type Token,
 } from '@repo/engine/tokens';
-import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceBinaryResourceBundle, WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { WorkspacePage } from '../../doc/WorkspacePage';
 import type { WorkspaceActionRunner } from '../../mutations';
 import type { CandidateAuthorityV1 } from './candidateAuthority';
@@ -103,6 +103,8 @@ export interface ValidationPlan {
     >;
     readonly operations: readonly PlaceCandidateRootOperation[];
   } | null;
+  /** Frozen fonts and images this plan writes into the document before its operations. */
+  readonly introducedBinaryResources: WorkspaceBinaryResourceBundle;
 }
 
 export type PreparedCandidateBinding =

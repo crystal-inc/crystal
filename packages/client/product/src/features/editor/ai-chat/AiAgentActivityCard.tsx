@@ -1,18 +1,11 @@
-import { FloatingContainer } from '@repo/ui-kit/containers/FloatingContainer';
-import { Square } from '@repo/ui-kit/icons';
 import type { AiChatAgentActivity } from '@/features/ai-agent/domain/aiTask';
-import { RIGHT_PANEL_MODULE_RADIUS } from '@/shared/app-shell';
 
 export function AiAgentActivityCard({
   activity,
   onOpenAgent,
-  canStopAgent,
-  onStopAgent,
 }: Readonly<{
   activity: AiChatAgentActivity;
   onOpenAgent?(agentId: string): void;
-  canStopAgent?(agentId: string): boolean;
-  onStopAgent?(agentId: string): void;
 }>) {
   const workingCount = activity.agents.filter(
     (agent) => agent.status === 'working',
@@ -36,12 +29,11 @@ export function AiAgentActivityCard({
       <ul className='m-0 flex list-none flex-col gap-1.5 p-0'>
         {activity.agents.map((agent) => (
           <li key={agent.id} className='min-w-0'>
-            <FloatingContainer
-              radius={RIGHT_PANEL_MODULE_RADIUS}
-              className={`flex min-w-0 items-center justify-between gap-3 px-3 ${
-                agent.detail ? 'min-h-9 py-1.5' : 'h-9'
-              }`}
-            >
+            <div className='flex min-w-0 items-center gap-2 py-1'>
+              <span
+                aria-hidden='true'
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${agent.status === 'working' ? 'animate-pulse bg-foreground-secondary motion-reduce:animate-none' : 'bg-foreground-secondary/40'}`}
+              />
               {onOpenAgent ? (
                 <button
                   type='button'
@@ -84,18 +76,8 @@ export function AiAgentActivityCard({
                       ? 'Stopped'
                       : 'Done'}
                 </span>
-                {onStopAgent && canStopAgent?.(agent.id) ? (
-                  <button
-                    type='button'
-                    aria-label={`Stop ${agent.label}`}
-                    className='flex h-6 w-6 items-center justify-center rounded-lg text-foreground-secondary transition-colors hover:bg-app-control-hover hover:text-foreground'
-                    onClick={() => onStopAgent(agent.id)}
-                  >
-                    <Square aria-hidden='true' size={10} fill='currentColor' />
-                  </button>
-                ) : null}
               </span>
-            </FloatingContainer>
+            </div>
           </li>
         ))}
       </ul>

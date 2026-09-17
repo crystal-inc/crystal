@@ -28,6 +28,40 @@ function deterministicApplication(
 
 beforeEach(() => vi.stubGlobal('indexedDB', new IDBFactory()));
 
+it('switches idle Codex models while preserving the thread, history and durable selection', async () => {
+  const repository = new InMemoryConversationRepository();
+  const calls: Parameters<ConversationRuntime['completeTurn']>[0][] = [];
+  const app = createConversationApplication(repository, {
+    runtime: {
+      async completeTurn(input) {
+        calls.push(input);
+        expect(
+          (await repository.read(input.conversationId))?.selectedModel,
+        ).toBe(input.selectedModel);
+        return {
+          kind: 'completed',
+          continuationReference: 'codex-thread',
+          parts: [{ kind: 'text', phase: 'final', text: 'Done' }],
+        };
+      },
+    },
+  });
+  await app.sendMessage({ ...FIRST_PROMPT, selectedModel: 'gpt-5.6-luna' });
+  const result = await app.sendMessage({
+    ...FIRST_PROMPT,
+    selectedModel: 'gpt-5.6-sol',
+    text: 'Make it blue',
+  });
+  expect(calls[1]).toMatchObject({
+    selectedModel: 'gpt-5.6-sol',
+    continuationReference: 'codex-thread',
+    text: 'Make it blue',
+  });
+  expect(result.selectedModel).toBe('gpt-5.6-sol');
+  expect(result.turns).toHaveLength(2);
+  expect(result.turns.every((turn) => turn.status === 'completed')).toBe(true);
+});
+
 it('carries the accepted durable turn identity through the API runtime stream', async () => {
   const inputs: unknown[] = [];
   const complete = vi.fn(async (input: CompleteConversationTurnInput) => {

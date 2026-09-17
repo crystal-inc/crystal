@@ -23,7 +23,18 @@ import {
   useCanvasInspectorDisclosure,
 } from './InspectorControls';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
-import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  WorkspaceDocProvider,
+  useOptionalWorkspaceDoc,
+} from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  DesignRunWorkspaceProvider,
+  useDesignRunWorkspacePanel,
+  type DesignRunWorkspacePanelV2,
+} from '@/features/design-agent/DesignRunWorkspaceProvider';
+import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
+import { DesignRunCanvasReview } from '@/features/design-agent/ui/DesignRunCanvasReview';
+import { getCurrentDesignRunPanel } from '@/features/design-agent/currentDesignRunPanel';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
   useCanvasTokensActions,
@@ -118,13 +129,27 @@ const EDITOR_WORK_SURFACE_STYLE: EditorWorkSurfaceStyle = {
 
 const CANVAS_INSPECTOR_PANEL_TOP = RIGHT_PANEL_TOP + CONTROL_HEIGHT + 8;
 
+/** The panel is bound for the document's lifetime; losing it mid-run is a bug, not a state. */
+function requirePanel(
+  panel: DesignRunWorkspacePanelV2 | null,
+): DesignRunWorkspacePanelV2 {
+  if (panel === null) throw new Error('DESIGN_RUN_PANEL_UNBOUND');
+  return panel;
+}
+
 export function PrimaryLayout({
   workspaceId,
   conversationId,
 }: PrimaryLayoutProps) {
   useDisableBrowserZoom();
   useZoomKeyboard();
-  const boot = useBootstrapWorkspace(workspaceId);
+  // On an authenticated host the editor route already opened the realtime
+  // document; the local composition opens its own. Both go through one boot.
+  const realtimeDocument = useOptionalWorkspaceDoc();
+  const boot = useBootstrapWorkspace(
+    workspaceId,
+    realtimeDocument ?? undefined,
+  );
   const { navigate, back, forward } = useNavigation();
 
   if (boot.state === 'error') {
@@ -149,22 +174,32 @@ export function PrimaryLayout({
     return <EditorLoadingSkeleton />;
   }
 
-  return (
-    <WorkspaceDocProvider value={boot.doc}>
-      <WorkspaceSurfaceProvider value={boot.surface}>
-        {/*
-          Two product-wide acquisitions this open document feeds. Each gate
-          mounts its owner when its acquisition is ready — on a cold deep link
-          that is after the editor is already on screen — and neither withholds
-          the editor: a catalog that never opens leaves the name inert, and a
-          host that cannot bake leaves the card without a picture.
-        */}
-        <RequireWorkspaceCatalog>
-          <WorkspaceVisitRecorder workspaceId={workspaceId} />
-        </RequireWorkspaceCatalog>
-        <RequireWorkspacePreviewRuntime>
-          <WorkspacePreviewLifecycle workspace={boot.doc} />
-        </RequireWorkspacePreviewRuntime>
+  const content = (
+    <WorkspaceSurfaceProvider value={boot.surface}>
+      {/*
+        Two product-wide acquisitions this open document feeds. Each gate
+        mounts its owner when its acquisition is ready — on a cold deep link
+        that is after the editor is already on screen — and neither withholds
+        the editor: a catalog that never opens leaves the name inert, and a
+        host that cannot bake leaves the card without a picture.
+      */}
+      <RequireWorkspaceCatalog>
+        <WorkspaceVisitRecorder workspaceId={workspaceId} />
+      </RequireWorkspaceCatalog>
+      <RequireWorkspacePreviewRuntime>
+        <WorkspacePreviewLifecycle workspace={boot.doc} />
+      </RequireWorkspacePreviewRuntime>
+      {/*
+        The document's design-run session. Bound per open document and above
+        the editor body, so a run outlives panel switches and remounts; without
+        a composed runtime it publishes no panel and the editor runs its
+        client-side draft pipeline as before.
+      */}
+      <DesignRunWorkspaceProvider
+        key={JSON.stringify([workspaceId, boot.doc.id])}
+        workspaceId={workspaceId}
+        documentId={boot.doc.id}
+      >
         <ReactProfilerBoundary id='editor'>
           <PrimaryEditor
             workspaceId={workspaceId}
@@ -173,8 +208,13 @@ export function PrimaryLayout({
             forward={forward}
           />
         </ReactProfilerBoundary>
-      </WorkspaceSurfaceProvider>
-    </WorkspaceDocProvider>
+      </DesignRunWorkspaceProvider>
+    </WorkspaceSurfaceProvider>
+  );
+  return realtimeDocument === null ? (
+    <WorkspaceDocProvider value={boot.doc}>{content}</WorkspaceDocProvider>
+  ) : (
+    content
   );
 }
 
@@ -247,7 +287,24 @@ function PrimaryEditorBody({
   const canvasViewportRef = usePublishCanvasViewportRect(
     workSpacePanel.state.collapsed ? 0 : workSpacePanel.state.size,
   );
-  const canvasWork = useCanvasWorkExecutor(canvasGenerationDependencies());
+  // With a composed design runtime the agent's canvas work runs as a durable
+  // server-owned design run; the adapter reads the panel through a ref so the
+  // run created on mount follows the binding's live snapshot.
+  const designRunPanel = useDesignRunWorkspacePanel();
+  const canvasWork = useCanvasWorkExecutor(
+    canvasGenerationDependencies(),
+    designRunPanel === null
+      ? undefined
+      : () =>
+          createDesignRunCanvasGeneration({
+            session: designRunPanel.session,
+            // The provider publishes its live panel; reading it there keeps the
+            // run created on mount on the binding's current snapshot.
+            getSnapshot: () => requirePanel(getCurrentDesignRunPanel()),
+            start: (input) =>
+              requirePanel(getCurrentDesignRunPanel()).onStart(input),
+          }),
+  );
   // The space's own panel context is scoped to the work row. Chrome that lives
   // outside it (the left panel's nav) toggles the space through this value.
   const workSpace = useWorkSpaceValue({
@@ -291,7 +348,9 @@ function PrimaryEditorBody({
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
-    activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
+    activePage?.emptyCanvasIntroPending === true &&
+    rootIds.length === 0 &&
+    designRunPanel?.checkpointPresentation?.status !== 'PROJECTED';
   const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
   const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
     width: workSpacePanel.state.size,
@@ -640,6 +699,7 @@ function PrimaryEditorBody({
                 frame's stacking context is what lets its foreground z-index
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
+              <DesignRunCanvasReview />
               <RendererFatalOverlay />
             </AppShell.Frame>
           </AiFlowDemoPresenceProvider>

@@ -1,0 +1,6655 @@
+{
+  "schemaVersion": "design-agent-v0.2-scenarios/1",
+  "baselines": {
+    "preTask7": {
+      "phase": "PRE_TASK7",
+      "expectedSceneNodes": 1304,
+      "expectedSceneEdges": 3253,
+      "allowedMainValidatorFindings": [
+        "MISSING_NODE:alg2_contract_run",
+        "MISSING_NODE:alg2_contract_context",
+        "MISSING_NODE:alg2_contract_candidate",
+        "MISSING_NODE:alg2_contract_patch",
+        "MISSING_NODE:alg2_contract_evaluation",
+        "MISSING_NODE:alg2_invariants"
+      ]
+    },
+    "postTask7": {
+      "phase": "POST_TASK7",
+      "expectedMainValidatorOk": true,
+      "expectedMainValidatorFindings": [],
+      "requiredElementIds": [
+        "alg2_contract_run",
+        "alg2_contract_context",
+        "alg2_contract_candidate",
+        "alg2_contract_patch",
+        "alg2_contract_evaluation",
+        "alg2_contract_commit",
+        "alg2_contract_saga",
+        "alg2_invariants",
+        "alg2_observability"
+      ],
+      "task7ContractSource": "TASK7_MANIFEST_CONTRACT",
+      "task7SchemaVersion": "task7-contracts-v9",
+      "task7TypeCount": 48,
+      "sceneSha256": "e9893b965d1617a7eef897552a2855cf0b8fe75d59fcdd2a526765b85e36e364",
+      "manifestSha256": "49e1afed4eeded3cf573e238d4284674db6a887dc4b0adc8041c7ba1b0aef1e7",
+      "oracleSha256": "1ccbc7f1865d06985c3d348deb4a783c55794eccd6bdb1f7e864e3642aa73805"
+    }
+  },
+  "executionSemantics": {
+    "mode": "selector-locked-product-automaton",
+    "selectorBindings": {
+      "alg2_async_router": "event.kind",
+      "alg2_async_cancel": "persistenceBoundary",
+      "alg2_m_context_gate": "ContextResult.status",
+      "alg2_m_candidate_gate": "CandidateSetResult.status",
+      "alg2_m_result_gate": "RunOutcome.code",
+      "alg2_mm_result_router": "FrozenMemoryOutcome.type",
+      "alg2_rb_result_router": "FrozenRollbackOutcome.type",
+      "alg2_brf_result_router": "FrozenForwardBridgeOutcome.type",
+      "alg2_brr_result_router": "FrozenReverseBridgeOutcome.type"
+    },
+    "resumeRule": "VerifiedResumeEnvelope must end in RESUME; RECONNECT preserves epoch and TAKE_OVER stops at checkpoint",
+    "checkpointProofType": "DurableCheckpointProof + VerifiedResumeEnvelope",
+    "canonicalMutationDomain": [
+      "NONE",
+      "EXACTLY_ONE",
+      "UNKNOWN_AT_RETURN"
+    ]
+  },
+  "checkpointModel": {
+    "authoritativeBriefSha256": "297f31741c9eae049750d770c9ac1b6a89efa839df44d695ab3ce6b18a7dcc16",
+    "proofFields": [
+      "proofId",
+      "checkpointId",
+      "checkpointHash",
+      "checkpointKind",
+      "sourceCheckpointEdgeId",
+      "allowedResumeRouteIds",
+      "runId",
+      "checkpointRunEpoch",
+      "dominanceEpoch",
+      "dominanceFenceHash",
+      "intentRevisionId",
+      "intentRevisionSequence",
+      "intentRevisionHash",
+      "cancelEpoch",
+      "grantId",
+      "grantHash",
+      "grantRevocationVersion",
+      "grantExpiresAt",
+      "stage",
+      "status",
+      "candidateId",
+      "candidateHash",
+      "patchSetId",
+      "patchSetHash",
+      "baseVersionId",
+      "baseContentHash",
+      "contextBundleId",
+      "contextHash",
+      "policyBundleVersion",
+      "policyBundleHash",
+      "dependencySnapshotId",
+      "dependencySnapshotHash",
+      "readSetId",
+      "readSetHash",
+      "checkpointDurableEventId",
+      "checkpointDurableSequence",
+      "certifiedNodeReceipts",
+      "proofHash"
+    ],
+    "dominanceFenceFields": [
+      "fenceId",
+      "dominanceEpoch",
+      "runId",
+      "intentRevisionId",
+      "intentRevisionSequence",
+      "intentRevisionHash",
+      "cancelEpoch",
+      "candidateId",
+      "candidateHash",
+      "patchSetId",
+      "patchSetHash",
+      "baseVersionId",
+      "baseContentHash",
+      "contextBundleId",
+      "contextHash",
+      "policyBundleVersion",
+      "policyBundleHash",
+      "dependencySnapshotId",
+      "dependencySnapshotHash",
+      "readSetId",
+      "readSetHash",
+      "fenceHash"
+    ],
+    "nodeReceiptFields": {
+      "root": [
+        "receiptId",
+        "nodeId",
+        "runId",
+        "runEpoch",
+        "attemptId",
+        "dominanceEpoch",
+        "dominanceFenceHash",
+        "ordinal",
+        "ingressEdgeIds",
+        "successEdgeId",
+        "successGuard",
+        "completedDurableEventId",
+        "completedDurableSequence",
+        "attemptRootHash",
+        "chainKind",
+        "receiptHash"
+      ],
+      "successor": [
+        "receiptId",
+        "nodeId",
+        "runId",
+        "runEpoch",
+        "attemptId",
+        "dominanceEpoch",
+        "dominanceFenceHash",
+        "ordinal",
+        "ingressEdgeIds",
+        "successEdgeId",
+        "successGuard",
+        "completedDurableEventId",
+        "completedDurableSequence",
+        "attemptRootHash",
+        "chainKind",
+        "receiptHash",
+        "predecessorReceiptHash"
+      ]
+    },
+    "checkpointIssueRequestFields": [
+      "requestId",
+      "checkpointKind",
+      "sourceCheckpointEdgeId",
+      "runId",
+      "checkpointRunEpoch",
+      "dominanceEpoch",
+      "dominanceFenceHash",
+      "intentRevisionId",
+      "intentRevisionSequence",
+      "intentRevisionHash",
+      "cancelEpoch",
+      "status",
+      "candidateId",
+      "candidateHash",
+      "patchSetId",
+      "patchSetHash",
+      "baseVersionId",
+      "baseContentHash",
+      "contextBundleId",
+      "contextHash",
+      "policyBundleVersion",
+      "policyBundleHash",
+      "dependencySnapshotId",
+      "dependencySnapshotHash",
+      "readSetId",
+      "readSetHash",
+      "certifiedNodeReceipts",
+      "requestHash"
+    ],
+    "checkpointAccessRequestFields": [
+      "requestId",
+      "controlKind",
+      "runId",
+      "expectedCheckpointId",
+      "expectedCheckpointHash",
+      "expectedCheckpointRunEpoch",
+      "requestedIntentRevisionId",
+      "requestedIntentRevisionSequence",
+      "requestedIntentRevisionHash",
+      "requestedCancelEpoch",
+      "principalId",
+      "grantId",
+      "grantHash",
+      "requestedAt",
+      "requestHash"
+    ],
+    "checkpointObservationReceiptFields": [
+      "receiptId",
+      "proofHash",
+      "runId",
+      "observedRunEpoch",
+      "intentRevisionId",
+      "intentRevisionSequence",
+      "intentRevisionHash",
+      "cancelEpoch",
+      "checkpointId",
+      "lastAckedDurableSequence",
+      "replayFromSequence",
+      "replayThroughSequence",
+      "stateHash",
+      "predecessorControlReceiptHash",
+      "observedDurableEventId",
+      "observedDurableSequence",
+      "receiptHash"
+    ],
+    "resumeActivationReceiptFields": {
+      "first": [
+        "receiptId",
+        "proofHash",
+        "runId",
+        "controlKind",
+        "activationOrdinal",
+        "predecessorRunEpoch",
+        "resumedRunEpoch",
+        "intentRevisionId",
+        "intentRevisionSequence",
+        "intentRevisionHash",
+        "cancelEpoch",
+        "predecessorControlReceiptHash",
+        "activatedDurableEventId",
+        "activatedDurableSequence",
+        "receiptHash"
+      ],
+      "successor": [
+        "receiptId",
+        "proofHash",
+        "runId",
+        "controlKind",
+        "activationOrdinal",
+        "predecessorRunEpoch",
+        "resumedRunEpoch",
+        "intentRevisionId",
+        "intentRevisionSequence",
+        "intentRevisionHash",
+        "cancelEpoch",
+        "predecessorControlReceiptHash",
+        "activatedDurableEventId",
+        "activatedDurableSequence",
+        "receiptHash",
+        "priorActivationReceiptHash"
+      ]
+    },
+    "verifiedResumeEnvelopeFields": [
+      "checkpointProof",
+      "resumeRouteBinding",
+      "orderedControlReceipts",
+      "envelopeHash"
+    ],
+    "verifiedExecutionReceiptSetFields": {
+      "fresh": [
+        "kind",
+        "runId",
+        "currentRunEpoch",
+        "dominanceEpoch",
+        "currentAttemptId",
+        "dominanceFenceHash",
+        "attemptRootHash",
+        "orderedNodeReceipts",
+        "receiptSetHash"
+      ],
+      "resumed": [
+        "kind",
+        "runId",
+        "currentRunEpoch",
+        "dominanceEpoch",
+        "currentAttemptId",
+        "dominanceFenceHash",
+        "attemptRootHash",
+        "checkpointProofHash",
+        "verifiedResumeEnvelopeHash",
+        "orderedNodeReceipts",
+        "receiptSetHash"
+      ]
+    },
+    "commitDominanceProofFields": {
+      "fresh": [
+        "proofId",
+        "kind",
+        "runId",
+        "currentRunEpoch",
+        "dominanceEpoch",
+        "currentAttemptId",
+        "dominanceFenceHash",
+        "verifiedExecutionReceiptSetHash",
+        "orderedDominatorReceipts",
+        "approvalBindingId",
+        "approvalBindingHash",
+        "transactionId",
+        "transactionHash",
+        "permitId",
+        "permitHash",
+        "proofHash"
+      ],
+      "resumed": [
+        "proofId",
+        "kind",
+        "runId",
+        "currentRunEpoch",
+        "dominanceEpoch",
+        "currentAttemptId",
+        "dominanceFenceHash",
+        "verifiedExecutionReceiptSetHash",
+        "orderedDominatorReceipts",
+        "approvalBindingId",
+        "approvalBindingHash",
+        "transactionId",
+        "transactionHash",
+        "permitId",
+        "permitHash",
+        "proofHash",
+        "checkpointProofHash",
+        "verifiedResumeEnvelopeHash"
+      ]
+    },
+    "commitPermitFields": [
+      "permitId",
+      "transactionId",
+      "transactionHash",
+      "authorisationBindingHash",
+      "runId",
+      "runEpoch",
+      "cancelEpoch",
+      "intentRevisionId",
+      "intentRevisionSequence",
+      "intentRevisionHash",
+      "grantId",
+      "grantHash",
+      "grantRevocationVersion",
+      "breakerId",
+      "breakerVersion",
+      "breakerState",
+      "observedLatestCancellationSequence",
+      "permitAcquiredEventId",
+      "permitAcquiredSequence",
+      "nonceReservationReceiptId",
+      "singleUseNonce",
+      "persistenceBoundary",
+      "issuedAt",
+      "expiresAt",
+      "permitHash"
+    ],
+    "mOwnedRunOutcomeProjectionFields": [
+      "projectionId",
+      "machine",
+      "resultType",
+      "resultReceiptId",
+      "resultHash",
+      "resourceTruthRef",
+      "projectionCase",
+      "runOutcomeCode",
+      "canonicalTruthRule",
+      "projectionHash"
+    ],
+    "profiles": {
+      "C_RESTART": {
+        "checkpointKind": "C_RESTART",
+        "sourceCheckpointEdgeId": "alg2_e_pause_c",
+        "allowedResumeRouteIds": [
+          "C_RESTART_GENERIC",
+          "C_RESTART_ASYNC"
+        ],
+        "status": "PAUSED",
+        "certifiedNodeIds": []
+      },
+      "C_MANUAL_REVIEW": {
+        "checkpointKind": "C_MANUAL_REVIEW",
+        "sourceCheckpointEdgeId": "alg2_e_c_manual_checkpoint",
+        "allowedResumeRouteIds": [
+          "C_MANUAL_REVIEW"
+        ],
+        "status": "AWAITING_MANUAL_REVIEW",
+        "certifiedNodeIds": [
+          "alg2_c_preflight",
+          "alg2_c_validation_barrier",
+          "alg2_c_coverage"
+        ]
+      },
+      "C_VALUE_POLICY": {
+        "checkpointKind": "C_VALUE_POLICY",
+        "sourceCheckpointEdgeId": "alg2_e_c_value_request_checkpoint",
+        "allowedResumeRouteIds": [
+          "C_VALUE_POLICY"
+        ],
+        "status": "AWAITING_SELECTION",
+        "certifiedNodeIds": [
+          "alg2_c_preflight",
+          "alg2_c_validation_barrier",
+          "alg2_c_coverage",
+          "alg2_c_ev030",
+          "alg2_c_eligibility"
+        ]
+      },
+      "C_APPROVAL": {
+        "checkpointKind": "C_APPROVAL",
+        "sourceCheckpointEdgeId": "alg2_e_c_approval_wait",
+        "allowedResumeRouteIds": [
+          "C_APPROVAL"
+        ],
+        "status": "AWAITING_APPROVAL",
+        "certifiedNodeIds": [
+          "alg2_c_preflight",
+          "alg2_c_validation_barrier",
+          "alg2_c_coverage",
+          "alg2_c_ev030",
+          "alg2_c_eligibility",
+          "alg2_c_selection_binding",
+          "alg2_c_preview_command"
+        ]
+      }
+    },
+    "resumeRouteBindings": {
+      "C_RESTART_GENERIC": {
+        "routeId": "C_RESTART_GENERIC",
+        "checkpointKind": "C_RESTART",
+        "resumeEdgeId": "alg2_e_resume_c",
+        "resumeGuard": "RESUME(decision checkpoint)",
+        "resumeTargetNodeId": "alg2_m_call_c"
+      },
+      "C_RESTART_ASYNC": {
+        "routeId": "C_RESTART_ASYNC",
+        "checkpointKind": "C_RESTART",
+        "resumeEdgeId": "alg2_e_async_resume_c",
+        "resumeGuard": "saved stage=C",
+        "resumeTargetNodeId": "alg2_m_call_c"
+      },
+      "C_VALUE_POLICY": {
+        "routeId": "C_VALUE_POLICY",
+        "checkpointKind": "C_VALUE_POLICY",
+        "resumeEdgeId": "alg2_e_c_resume_value_policy",
+        "resumeGuard": "RESUME_VALUE_POLICY",
+        "resumeTargetNodeId": "alg2_c_value_policy"
+      },
+      "C_MANUAL_REVIEW": {
+        "routeId": "C_MANUAL_REVIEW",
+        "checkpointKind": "C_MANUAL_REVIEW",
+        "resumeEdgeId": "alg2_e_c_resume_manual_review",
+        "resumeGuard": "RESUME_MANUAL_REVIEW",
+        "resumeTargetNodeId": "alg2_c_manual_resume_command"
+      },
+      "C_APPROVAL": {
+        "routeId": "C_APPROVAL",
+        "checkpointKind": "C_APPROVAL",
+        "resumeEdgeId": "alg2_e_c_resume_approval",
+        "resumeGuard": "RESUME_APPROVAL",
+        "resumeTargetNodeId": "alg2_c_approval_command"
+      }
+    },
+    "checkpointOrigins": [
+      [
+        "alg2_e_pause_c",
+        "alg2_async_pause",
+        "saved stage=C",
+        "alg2_m_resumable_c",
+        "C_RESTART"
+      ],
+      [
+        "alg2_e_c_value_request_checkpoint",
+        "alg2_c_value_policy_request",
+        "AWAITING_SELECTION",
+        "alg2_m_resumable_c",
+        "C_VALUE_POLICY"
+      ],
+      [
+        "alg2_e_c_manual_checkpoint",
+        "alg2_c_awaiting_manual_review",
+        "AWAITING_MANUAL_REVIEW",
+        "alg2_m_resumable_c",
+        "C_MANUAL_REVIEW"
+      ],
+      [
+        "alg2_e_c_approval_wait",
+        "alg2_c_approval_request",
+        "AWAITING_APPROVAL",
+        "alg2_m_resumable_c",
+        "C_APPROVAL"
+      ]
+    ],
+    "checkpointControls": [
+      [
+        "alg2_e_reconnect_c",
+        "alg2_async_reconnect",
+        "saved stage=C",
+        "alg2_m_resumable_c",
+        "RECONNECT_NO_EPOCH_OR_DOMINATOR_CREDIT"
+      ],
+      [
+        "alg2_e_takeover_c",
+        "alg2_async_take_over",
+        "saved stage=C",
+        "alg2_m_resumable_c",
+        "TAKE_OVER_ACTIVATES_BUT_DOES_NOT_RESUME"
+      ]
+    ],
+    "resumeIngresses": [
+      [
+        "alg2_e_resume_c",
+        "alg2_m_resumable_c",
+        "RESUME(decision checkpoint)",
+        "alg2_m_call_c",
+        "C_RESTART_GENERIC"
+      ],
+      [
+        "alg2_e_async_resume_c",
+        "alg2_async_resume",
+        "saved stage=C",
+        "alg2_m_call_c",
+        "C_RESTART_ASYNC"
+      ],
+      [
+        "alg2_e_c_resume_manual_review",
+        "alg2_m_resumable_c",
+        "RESUME_MANUAL_REVIEW",
+        "alg2_c_manual_resume_command",
+        "C_MANUAL_REVIEW"
+      ],
+      [
+        "alg2_e_c_resume_value_policy",
+        "alg2_m_resumable_c",
+        "RESUME_VALUE_POLICY",
+        "alg2_c_value_policy",
+        "C_VALUE_POLICY"
+      ],
+      [
+        "alg2_e_c_resume_approval",
+        "alg2_m_resumable_c",
+        "RESUME_APPROVAL",
+        "alg2_c_approval_command",
+        "C_APPROVAL"
+      ]
+    ],
+    "cRestartEntry": [
+      "alg2_e_m_call_c_entry",
+      "alg2_m_call_c",
+      "dispatch DecisionRequest",
+      "alg2_c_va000"
+    ],
+    "requiredControlTraces": [
+      [
+        "RESUME"
+      ],
+      [
+        "RECONNECT",
+        "RESUME"
+      ],
+      [
+        "TAKE_OVER",
+        "RESUME"
+      ],
+      [
+        "TAKE_OVER",
+        "RECONNECT",
+        "RESUME"
+      ]
+    ]
+  },
+  "postTask7Contracts": {
+    "runStatus": [
+      "CREATED",
+      "AUTHORIZING",
+      "NORMALIZING_INTENT",
+      "AWAITING_CLARIFICATION",
+      "ACQUIRING_CONTEXT",
+      "PLANNING",
+      "GENERATING",
+      "COMPILING",
+      "VALIDATING",
+      "PREVIEWING",
+      "AWAITING_SELECTION",
+      "AWAITING_MANUAL_REVIEW",
+      "AWAITING_APPROVAL",
+      "PAUSE_REQUESTED",
+      "PAUSED",
+      "REBASING",
+      "CONFLICT",
+      "READY_TO_COMMIT",
+      "COMMITTING",
+      "RECONCILING"
+    ],
+    "runOutcomeCode": [
+      "COMMITTED",
+      "PREVIEW_READY",
+      "PARTIAL_VALID",
+      "REJECTED",
+      "ABSTAINED",
+      "CANCELLED_NO_COMMIT",
+      "CONFLICT_OPEN",
+      "BLOCKED",
+      "FAILED_NO_COMMIT",
+      "INDETERMINATE",
+      "BRIDGE_PARTIAL"
+    ],
+    "traceScopes": [
+      "RUN",
+      "INTENT_REVISION",
+      "BRANCH",
+      "WORK_UNIT",
+      "MODEL_FRAME",
+      "PATCH",
+      "VALIDATOR",
+      "APPROVAL",
+      "TRANSACTION",
+      "SAGA_STEP"
+    ],
+    "requiredMetrics": [
+      "HEARTBEAT_GAPS",
+      "SEMANTIC_CHECKPOINT_CADENCE",
+      "LATE_RESULT_QUARANTINE",
+      "CANCEL_TO_DISPATCH_STOP",
+      "COST_RESERVE_SETTLE_RELEASE_UNKNOWN",
+      "RETRY_AND_EXHAUSTION",
+      "VALIDATION_REQUIRED_COVERAGE",
+      "CONFLICTS_AND_SAFE_REBASES",
+      "AMBIGUOUS_COMMIT_AND_RECONCILIATION",
+      "OUTBOX_BACKLOG_AGE_RETRY_DLQ",
+      "STALE_APPROVAL_REJECTION",
+      "BRIDGE_PARTIAL_BY_PHASE_RESOURCE_CAUSE_RECOVERY"
+    ],
+    "extensionMetrics": [
+      "PROVIDER_TTFT_AND_TOOL_VALIDITY",
+      "REQUEST_TO_STABLE_CHECKPOINT",
+      "COMMIT_LATENCY",
+      "STEER_TO_FENCE_LATENCY"
+    ],
+    "securityTripwires": [
+      "COMPILER_INTEGRITY",
+      "PROTECTED_SCOPE",
+      "IDENTITY_LAUNDERING",
+      "COMMIT_INVARIANT"
+    ],
+    "writeAdapterCircuitStates": [
+      "CLOSED",
+      "OPEN",
+      "HALF_OPEN"
+    ],
+    "terminalOwner": "alg2_m_terminal"
+  },
+  "commitDominators": [
+    "alg2_c_preflight",
+    "alg2_c_validation_barrier",
+    "alg2_c_coverage",
+    "alg2_c_ev030",
+    "alg2_c_eligibility",
+    "alg2_c_selection_binding",
+    "alg2_c_preview_command",
+    "alg2_c_ap_gate",
+    "alg2_c_cm020",
+    "alg2_c_cm040",
+    "alg2_c_cm000",
+    "alg2_c_cm030",
+    "alg2_c_cm090"
+  ],
+  "commitDominatorDescriptors": [
+    {
+      "nodeId": "alg2_c_preflight",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_entry_preflight"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_preflight_current",
+          "CURRENT"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_validation_barrier",
+      "ingressMode": "ALL",
+      "ingressEdgeIds": [
+        "alg2_e_c_validator_01_barrier",
+        "alg2_e_c_validator_02_barrier",
+        "alg2_e_c_validator_03_barrier",
+        "alg2_e_c_validator_04_barrier",
+        "alg2_e_c_validator_05_barrier",
+        "alg2_e_c_validator_06_barrier",
+        "alg2_e_c_validator_07_barrier",
+        "alg2_e_c_validator_08_barrier",
+        "alg2_e_c_validator_09_barrier",
+        "alg2_e_c_validator_10_barrier",
+        "alg2_e_c_validator_11_barrier",
+        "alg2_e_c_validator_12_barrier",
+        "alg2_e_c_validator_13_barrier"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_barrier_coverage",
+          "all 13 required invocation IDs terminal"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_coverage",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_barrier_coverage"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_coverage_complete",
+          "COMPLETE"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_ev030",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_review_binding_valid"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_hard_gate_pass",
+          "PASS"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_eligibility",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_post_normal",
+        "alg2_e_c_compare_strict"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_eligibility_cardinality",
+          "all hard/manual/scope/frozen-hash gates satisfied"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_selection_binding",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_cardinality_one",
+        "alg2_e_c_pairwise_selected",
+        "alg2_e_c_value_select",
+        "alg2_e_c_pareto_one"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_selection_preview",
+          "exact selection binding current"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_preview_command",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_preview_payload_command"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_preview_all",
+          "ACCEPT_ALL"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_ap_gate",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_approval_not_required",
+        "alg2_e_c_approval_command_approve"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_ap_gate_current",
+          "CURRENT_VALID"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_cm020",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_ap_gate_current",
+        "alg2_e_c_cas_retry"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_heads_concurrency",
+          "authoritative heads reloaded immediately before preparation"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_cm040",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_heads_concurrency"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_concurrency_unchanged",
+          "UNCHANGED"
+        ],
+        [
+          "alg2_e_c_concurrency_nonnormative",
+          "NONNORMATIVE_ALLOWED"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_cm000",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_concurrency_unchanged",
+        "alg2_e_c_concurrency_nonnormative"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_idempotency_miss",
+          "MISS"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_cm030",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_idempotency_miss"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_fence_current",
+          "CURRENT"
+        ]
+      ]
+    },
+    {
+      "nodeId": "alg2_c_cm090",
+      "ingressMode": "ONE_OF",
+      "ingressEdgeIds": [
+        "alg2_e_c_fence_current",
+        "alg2_e_c_permit_lookup_acquired",
+        "alg2_e_c_persist_retry"
+      ],
+      "allowedSuccessEdges": [
+        [
+          "alg2_e_c_permit_acquired",
+          "PERMIT_ACQUIRED"
+        ]
+      ]
+    }
+  ],
+  "task6OutcomeProjection": {
+    "fields": [
+      "projectionId",
+      "machine",
+      "resultType",
+      "resultReceiptId",
+      "resultHash",
+      "resourceTruthRef",
+      "projectionCase",
+      "runOutcomeCode",
+      "canonicalTruthRule",
+      "projectionHash"
+    ],
+    "fixed": [
+      [
+        "RB",
+        "FULL_LOCAL_ROLLBACK",
+        "FIXED",
+        "COMMITTED.DESIGN_COMMIT",
+        "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+      ],
+      [
+        "RB",
+        "SELECTIVE_ROLLBACK",
+        "FIXED",
+        "COMMITTED.DESIGN_COMMIT",
+        "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+      ],
+      [
+        "RB",
+        "CONFLICT",
+        "FIXED",
+        "CONFLICT_OPEN",
+        "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+      ],
+      [
+        "RB",
+        "IMPOSSIBLE",
+        "FIXED",
+        "BLOCKED",
+        "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+      ],
+      [
+        "RB",
+        "BLOCKED",
+        "FIXED",
+        "BLOCKED",
+        "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+      ],
+      [
+        "RB",
+        "FAILED",
+        "FIXED",
+        "FAILED_NO_COMMIT",
+        "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+      ],
+      [
+        "RB",
+        "CANCELLED",
+        "FIXED",
+        "CANCELLED_NO_COMMIT",
+        "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+      ],
+      [
+        "BRF",
+        "SUCCEEDED",
+        "FIXED",
+        "COMMITTED.NON_DESIGN_RESOURCE_COMMIT",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRF",
+        "CONFLICT",
+        "FIXED",
+        "CONFLICT_OPEN",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRF",
+        "CANCELLED",
+        "FIXED",
+        "CANCELLED_NO_COMMIT",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRR",
+        "SUCCEEDED",
+        "FIXED",
+        "COMMITTED.DESIGN_COMMIT",
+        "CHANGED_FROM_C_COMMIT_RECEIPT"
+      ],
+      [
+        "BRR",
+        "FAILED",
+        "FIXED",
+        "FAILED_NO_COMMIT",
+        "UNCHANGED_FROM_C_LOOKUP"
+      ],
+      [
+        "BRR",
+        "CANCELLED",
+        "FIXED",
+        "CANCELLED_NO_COMMIT",
+        "UNCHANGED_FROM_C_LOOKUP"
+      ]
+    ],
+    "task6OutcomeTruth": [
+      [
+        "RB",
+        "COMPENSATED_PARTIAL",
+        "COMPENSATED_PARTIAL:NO_LOCAL_COMMIT_EFFECTS_COMMITTED",
+        "BRIDGE_PARTIAL",
+        "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+      ],
+      [
+        "RB",
+        "COMPENSATED_PARTIAL",
+        "COMPENSATED_PARTIAL:AFTER_LOCAL_COMMIT_EFFECTS_COMMITTED",
+        "BRIDGE_PARTIAL",
+        "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+      ],
+      [
+        "RB",
+        "COMPENSATED_PARTIAL",
+        "COMPENSATED_PARTIAL:AFTER_LOCAL_COMMIT_RESIDUAL_ONLY",
+        "BRIDGE_PARTIAL",
+        "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+      ],
+      [
+        "RB",
+        "INDETERMINATE",
+        "INDETERMINATE:NO_LOCAL_COMMIT",
+        "INDETERMINATE.CANONICAL_PRE",
+        "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+      ],
+      [
+        "RB",
+        "INDETERMINATE",
+        "INDETERMINATE:C_COMMIT_UNRESOLVED",
+        "INDETERMINATE.CANONICAL_UNRESOLVED",
+        "UNKNOWN_FROM_RECONCILIATION_RECEIPTS"
+      ],
+      [
+        "RB",
+        "INDETERMINATE",
+        "INDETERMINATE:POST_LOCAL_COMMIT",
+        "INDETERMINATE.CANONICAL_POST",
+        "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+      ],
+      [
+        "BRF",
+        "PARTIAL",
+        "PARTIAL:PRE_CODE_COMMIT",
+        "BRIDGE_PARTIAL",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRF",
+        "PARTIAL",
+        "PARTIAL:POST_CODE_COMMIT",
+        "BRIDGE_PARTIAL",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRF",
+        "INDETERMINATE",
+        "INDETERMINATE:PRE_CODE_COMMIT",
+        "INDETERMINATE.NON_DESIGN_RESOURCE",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRF",
+        "INDETERMINATE",
+        "INDETERMINATE:CODE_COMMIT_UNRESOLVED",
+        "INDETERMINATE.NON_DESIGN_RESOURCE",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRF",
+        "INDETERMINATE",
+        "INDETERMINATE:POST_CODE_COMMIT",
+        "INDETERMINATE.NON_DESIGN_RESOURCE",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRF",
+        "FAILED",
+        "FAILED:AFTER_PERMIT_NO_CODE_COMMIT",
+        "FAILED_NO_COMMIT",
+        "UNCHANGED_FROM_DESIGN_LOOKUP"
+      ],
+      [
+        "BRR",
+        "PARTIAL",
+        "PARTIAL:PRE_C_COMMIT",
+        "BRIDGE_PARTIAL",
+        "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+      ],
+      [
+        "BRR",
+        "PARTIAL",
+        "PARTIAL:POST_C_COMMIT",
+        "BRIDGE_PARTIAL",
+        "CHANGED_FROM_C_COMMIT_RECEIPT"
+      ],
+      [
+        "BRR",
+        "INDETERMINATE",
+        "INDETERMINATE:PRE_C_START",
+        "INDETERMINATE.CANONICAL_PRE",
+        "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+      ],
+      [
+        "BRR",
+        "INDETERMINATE",
+        "INDETERMINATE:C_COMMIT_UNRESOLVED",
+        "INDETERMINATE.CANONICAL_UNRESOLVED",
+        "UNKNOWN_FROM_C_RECONCILIATION"
+      ],
+      [
+        "BRR",
+        "INDETERMINATE",
+        "INDETERMINATE:POST_C_COMMIT",
+        "INDETERMINATE.CANONICAL_POST",
+        "CHANGED_FROM_C_COMMIT_RECEIPT"
+      ],
+      [
+        "BRR",
+        "CONFLICT",
+        "CONFLICT:PRE_C_COMMIT",
+        "CONFLICT_OPEN",
+        "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+      ]
+    ]
+  },
+  "writeAdapterEffectCapabilities": {
+    "task6EffectFenceOraclePath": "/task6Oracle/contracts/TASK6_EFFECT_FENCE_CONTRACTS",
+    "task6EffectFenceOracleSha256": "5acc5136a45af45713e5755da08e7a47c731dba23e444e7bf75708121de457b8",
+    "effectCapabilityByTarget": [
+      [
+        "alg2_mm_persist",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_mm_cache_invalidation",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_mm_cache_queue_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_mm_result_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_mm_ack",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_mm_dead_letter",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_mm_postpersist_obligation_dead_letter",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_rb_call_c",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_rb_resume_c",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_rb_compensate",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_rb_result_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_rb_ack",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_rb_dead_letter",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_rb_postcommit_residual_resolution",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_repo_permit",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_code_commit",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_mapping_outbox_ensure",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_mapping_claim",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_mapping_update",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_mapping_internal_result_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_mapping_retry_exhaustion_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_mapping_ack",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_remainder_observation_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_mapping_dead_letter",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_mapping_governance_cas",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_compensation_permit",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_compensate_code",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_recovery_resolution",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_result_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_ack",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_dead_letter",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_call_c",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_resume_c",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_mapping_outbox_receipt_claim",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_mapping_claim",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_mapping_update",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_mapping_internal_result_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_mapping_retry_exhaustion_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_mapping_ack",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_remainder_observation_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_mapping_dead_letter",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_mapping_governance_cas",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_recovery_resolution",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_causal_rollback_plan",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_result_receipt",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_ack",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_dead_letter",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_mm_enqueue_resume_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_mm_enqueue_retry_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_mm_enqueue_replay_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_rb_enqueue_resume_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_rb_enqueue_retry_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_rb_enqueue_replay_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_enqueue_resume_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_enqueue_retry_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brf_enqueue_replay_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_enqueue_resume_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_enqueue_retry_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_enqueue_replay_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_enqueue_rb_recovery_outbox",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_mm_confirmation_checkpoint",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_rb_selection_checkpoint",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_loss_checkpoint",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_code_approval_checkpoint",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_transform_checkpoint",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_loss_checkpoint",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_rb_postcommit_reauthorization_checkpoint",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_mm_delivery_termination_settlement",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_rb_delivery_termination_settlement",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_delivery_termination_settlement",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_delivery_termination_settlement",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_mm_ack_reconcile_admin_settlement",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_rb_ack_reconcile_admin_settlement",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_ack_reconcile_admin_settlement",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brr_ack_reconcile_admin_settlement",
+        "SAFETY_EVIDENCE_WRITE"
+      ],
+      [
+        "alg2_brf_repo_permit_unresolved_continuation",
+        "RECONCILIATION_CONTROL_WRITE"
+      ],
+      [
+        "alg2_brf_mapping_ack_recovery_generation_cas",
+        "RECONCILIATION_CONTROL_WRITE"
+      ],
+      [
+        "alg2_brr_mapping_ack_recovery_generation_cas",
+        "RECONCILIATION_CONTROL_WRITE"
+      ],
+      [
+        "alg2_brf_domain_recovery_generation_cas",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ],
+      [
+        "alg2_brr_domain_recovery_generation_cas",
+        "CLOSED_ONLY_DOMAIN_OR_DISPATCH"
+      ]
+    ]
+  },
+  "task6ResultMatrices": {
+    "MM": {
+      "final": [
+        "CONFIRMED",
+        "PROPOSED",
+        "REJECTED",
+        "CONFLICT",
+        "SUPERSEDED",
+        "EXPIRED",
+        "PENDING_RETRY",
+        "NO_OP"
+      ],
+      "nonterminal": [],
+      "finalTarget": "alg2_m_task6_memory_receipt_freeze",
+      "wireKinds": [
+        "FINAL",
+        "DELIVERY_ADMIN"
+      ],
+      "recoveryCommands": [
+        "REPLAY_DEAD_LETTER"
+      ]
+    },
+    "RB": {
+      "final": [
+        "FULL_LOCAL_ROLLBACK",
+        "SELECTIVE_ROLLBACK",
+        "COMPENSATED_PARTIAL",
+        "CONFLICT",
+        "IMPOSSIBLE",
+        "BLOCKED",
+        "FAILED",
+        "INDETERMINATE",
+        "CANCELLED"
+      ],
+      "nonterminal": [
+        "PENDING:RB_SELECTION",
+        "PENDING:RB_C_PREVIEW",
+        "PENDING:RB_POSTCOMMIT_COMPENSATION_REAUTHORIZATION"
+      ],
+      "finalTarget": "alg2_m_task6_final_outcome_freeze",
+      "wireKinds": [
+        "FINAL",
+        "NONTERMINAL",
+        "DELIVERY_ADMIN"
+      ],
+      "recoveryCommands": [
+        "REPLAY_DEAD_LETTER"
+      ]
+    },
+    "BRF": {
+      "final": [
+        "SUCCEEDED",
+        "PARTIAL",
+        "CONFLICT",
+        "FAILED",
+        "INDETERMINATE",
+        "CANCELLED"
+      ],
+      "nonterminal": [
+        "PENDING:BRF_LOSS_APPROVAL",
+        "PENDING:BRF_CODE_APPROVAL"
+      ],
+      "finalTarget": "alg2_m_task6_final_outcome_freeze",
+      "wireKinds": [
+        "FINAL",
+        "NONTERMINAL",
+        "DELIVERY_ADMIN"
+      ],
+      "recoveryCommands": [
+        "REPLAY_DEAD_LETTER",
+        "BRF_MAPPING_ACK_RECONCILE",
+        "RETRY_MAPPING",
+        "REPAIR_MAPPING",
+        "DETACH_EXPLICITLY",
+        "COMPENSATE_CODE",
+        "ACCEPT_PARTIAL",
+        "CANCEL_RECOVERY"
+      ]
+    },
+    "BRR": {
+      "final": [
+        "SUCCEEDED",
+        "PARTIAL",
+        "CONFLICT",
+        "FAILED",
+        "INDETERMINATE",
+        "CANCELLED"
+      ],
+      "nonterminal": [
+        "PENDING:BRR_TRANSFORM_SELECTION",
+        "PENDING:BRR_LOSS_APPROVAL",
+        "PENDING:BRR_C_PREVIEW"
+      ],
+      "finalTarget": "alg2_m_task6_final_outcome_freeze",
+      "wireKinds": [
+        "FINAL",
+        "NONTERMINAL",
+        "DELIVERY_ADMIN"
+      ],
+      "recoveryCommands": [
+        "REPLAY_DEAD_LETTER",
+        "BRR_MAPPING_ACK_RECONCILE",
+        "RETRY_MAPPING",
+        "REPAIR_MAPPING",
+        "DETACH_EXPLICITLY",
+        "REQUEST_CAUSAL_ROLLBACK",
+        "ACCEPT_PARTIAL",
+        "CANCEL_RECOVERY"
+      ]
+    }
+  },
+  "scenarios": [
+    {
+      "id": "T8-SCN-A-001-GREENFIELD-NO-DS",
+      "requirement": "spec-11:greenfield-no-ds",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_ds_available",
+              "NO_EXISTING_DS",
+              "alg2_a_no_existing_ds"
+            ],
+            [
+              "alg2_a_no_existing_ds",
+              "explicit greenfield bootstrap",
+              "alg2_a_greenfield_seed"
+            ],
+            [
+              "alg2_a_greenfield_seed",
+              "draft-local proposals; no formal mutation",
+              "alg2_a_ds_join"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "formalDesignSystemMutation": "NONE"
+      }
+    },
+    {
+      "id": "T8-SCN-A-002-EXISTING-FORMAL-DS",
+      "requirement": "spec-11:existing-formal-ds",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_formalization_authority_gate",
+              "AUTHORITATIVE_CURRENT_APPLICABLE",
+              "alg2_a_d31"
+            ],
+            [
+              "alg2_a_d31",
+              "DECLARED",
+              "alg2_a_n32"
+            ],
+            [
+              "alg2_a_n32",
+              "formal fact EvidenceBackedRecord",
+              "alg2_a_n36"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "contextDesignSystem": "TRUSTWORTHY_DS"
+      }
+    },
+    {
+      "id": "T8-SCN-A-003-LATENT-FALSE-MERGE",
+      "requirement": "spec-11:latent-ds-false-merge",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_formalization_authority_gate",
+              "OBSERVATIONAL",
+              "alg2_a_d33"
+            ],
+            [
+              "alg2_a_d33",
+              "UNSAFE_OR_UNCALIBRATED",
+              "alg2_a_n34"
+            ],
+            [
+              "alg2_a_n34",
+              "suggestion/unknown/abstention only",
+              "alg2_a_n36"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_a_n32",
+        "alg2_a_n35"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "formalDesignSystemMutation": "NONE"
+      }
+    },
+    {
+      "id": "T8-SCN-A-004-CRITICAL-GAP-AWAIT",
+      "requirement": "spec-11:critical-context-gap",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_d19",
+              "CRITICAL_GAP",
+              "alg2_a_n20"
+            ],
+            [
+              "alg2_a_n20",
+              "typed safe recovery set",
+              "alg2_a_gap_recovery"
+            ],
+            [
+              "alg2_a_gap_recovery",
+              "TYPED_USER_INPUT",
+              "alg2_a_result_awaiting"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "contextStatus": "AWAITING_CONTEXT_INPUT"
+      }
+    },
+    {
+      "id": "T8-SCN-A-005-CRITICAL-GAP-ABSTAIN",
+      "requirement": "context-abstained",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_gap_recovery",
+              "EXHAUSTED",
+              "alg2_a_exhaustion_gate"
+            ],
+            [
+              "alg2_a_exhaustion_gate",
+              "ABSTAINED",
+              "alg2_a_outcome_abstain_bus"
+            ],
+            [
+              "alg2_a_outcome_abstain_bus",
+              "ABSTAINED",
+              "alg2_a_result_abstained"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "contextStatus": "ABSTAINED"
+      }
+    },
+    {
+      "id": "T8-SCN-A-006-CRITICAL-GAP-BLOCK",
+      "requirement": "context-blocked",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_gap_recovery",
+              "EXHAUSTED",
+              "alg2_a_exhaustion_gate"
+            ],
+            [
+              "alg2_a_exhaustion_gate",
+              "BLOCKED",
+              "alg2_a_outcome_block_bus"
+            ],
+            [
+              "alg2_a_outcome_block_bus",
+              "BLOCKED",
+              "alg2_a_result_blocked"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "contextStatus": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-A-007-PRIVACY-PARTIAL-REDACTION",
+      "requirement": "spec-11:privacy-redacted-context",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_input_policy_gate",
+              "PARTIAL_REDACTION",
+              "alg2_a_input_partial_redaction"
+            ],
+            [
+              "alg2_a_input_partial_redaction",
+              "permitted typed subset + explicit coverage gap",
+              "alg2_a_n03"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "deniedContentReconstructed": false
+      }
+    },
+    {
+      "id": "T8-SCN-A-008-PRIVACY-DENIED",
+      "requirement": "privacy-denied-context",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_input_policy_gate",
+              "DENIED_PRIVACY",
+              "alg2_a_outcome_block_bus"
+            ],
+            [
+              "alg2_a_outcome_block_bus",
+              "BLOCKED",
+              "alg2_a_result_blocked"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "contextStatus": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-A-009-CONTEXT-BLOCKED-FENCE",
+      "requirement": "commit-safety:context-blocked",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_m_context_gate": "BLOCKED"
+      },
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_result_blocked",
+              "BLOCKED",
+              "alg2_m_context_gate"
+            ],
+            [
+              "alg2_m_context_gate",
+              "BLOCKED",
+              "alg2_m_ctx_blocked"
+            ],
+            [
+              "alg2_m_ctx_blocked",
+              "emit BLOCKED",
+              "alg2_m_terminal"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_m_call_b",
+        "alg2_m_call_c",
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "runOutcome": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-A-010-CONTEXT-ABSTAINED-FENCE",
+      "requirement": "commit-safety:context-abstained",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_m_context_gate": "ABSTAINED"
+      },
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_result_abstained",
+              "ABSTAINED",
+              "alg2_m_context_gate"
+            ],
+            [
+              "alg2_m_context_gate",
+              "ABSTAINED",
+              "alg2_m_ctx_abstained"
+            ],
+            [
+              "alg2_m_ctx_abstained",
+              "emit ABSTAINED",
+              "alg2_m_terminal"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_m_call_b",
+        "alg2_m_call_c",
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "runOutcome": "ABSTAINED"
+      }
+    },
+    {
+      "id": "T8-SCN-A-011-CREATIVE-CUSTODY-LICENCE",
+      "requirement": "creative-context:reference-custody-and-licence",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_creative_classify",
+              "ReferenceRole per reference",
+              "alg2_a_creative_scope"
+            ],
+            [
+              "alg2_a_creative_scope",
+              "scoped provenance + constraints",
+              "alg2_a_taste_modalities"
+            ]
+          ]
+        },
+        {
+          "kind": "manifest-row",
+          "path": "/task7Contracts/globalInvariants",
+          "key": [
+            "I03_NO_STALE_CANCELLED_UNAPPROVED_COMMIT",
+            "stale, superseded, cancelled, revoked, expired, unapproved, unvalidated or unlicensed work cannot commit"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "licenceBound": true,
+        "legalClearanceInferred": false
+      }
+    },
+    {
+      "id": "T8-SCN-A-012-INSPIRATION-NOT-TEMPLATE",
+      "requirement": "creative-context:inspiration-is-scoped-not-template",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_reference_extract",
+              "attributes + doNotCopy + exposure lineage",
+              "alg2_a_similarity_gate"
+            ],
+            [
+              "alg2_a_similarity_gate",
+              "TRANSFORM",
+              "alg2_a_ref_transform"
+            ],
+            [
+              "alg2_a_ref_transform",
+              "allowed transform recorded",
+              "alg2_a_transform_log"
+            ],
+            [
+              "alg2_a_transform_log",
+              "exposure lineage + negative constraints",
+              "alg2_a_creative_evidence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wholeDesignTemplate": false,
+        "transformationLogged": true
+      }
+    },
+    {
+      "id": "T8-SCN-A-013-PRE-REFERENCE-DIRECTION",
+      "requirement": "creative-context:pre-reference-direction",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_pre_reference_direction",
+              "near/useful exposure set",
+              "alg2_a_near_refs"
+            ],
+            [
+              "alg2_a_near_refs",
+              "near scoped evidence",
+              "alg2_a_reference_extract"
+            ]
+          ]
+        },
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_pre_reference_direction",
+              "far/distinctive exposure set",
+              "alg2_a_far_refs"
+            ],
+            [
+              "alg2_a_far_refs",
+              "far scoped evidence",
+              "alg2_a_reference_extract"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "preReferenceDirectionRecorded": true,
+        "exposureLanes": [
+          "NEAR_FEASIBLE",
+          "FAR_EXPLORATORY"
+        ]
+      }
+    },
+    {
+      "id": "T8-SCN-A-014-TASTE-MODALITIES",
+      "requirement": "creative-context:taste-modalities-remain-separate",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_creative_scope",
+              "scoped provenance + constraints",
+              "alg2_a_taste_modalities"
+            ],
+            [
+              "alg2_a_taste_modalities",
+              "separate modalities",
+              "alg2_a_pre_reference_direction"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "preferenceModalities": [
+          "populationPrior",
+          "projectPreference",
+          "explicitPersonalPreference",
+          "ephemeralTaskPreference"
+        ]
+      }
+    },
+    {
+      "id": "T8-SCN-A-015-DESIGN-DEBT-INDEPENDENT",
+      "requirement": "creative-context:design-debt-independent-dimensions",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_design_debt",
+              "CONSISTENCY",
+              "alg2_a_debt_consistency"
+            ],
+            [
+              "alg2_a_debt_consistency",
+              "consistency result",
+              "alg2_a_creative_join"
+            ]
+          ]
+        },
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_a_design_debt",
+              "QUALITY/DEBT",
+              "alg2_a_debt_quality"
+            ],
+            [
+              "alg2_a_debt_quality",
+              "quality/debt result",
+              "alg2_a_creative_join"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "requiresBothDebtDimensions": true,
+        "beautyScalar": false
+      }
+    },
+    {
+      "id": "T8-SCN-A-016-BEAUTY-NO-AUTHORITY",
+      "requirement": "creative-context:beauty-never-grants-authority",
+      "phase": "POST_TASK7",
+      "witnesses": [
+        {
+          "kind": "manifest-row",
+          "path": "/task7Contracts/globalInvariants",
+          "key": [
+            "I06_NO_SCALAR_COMPENSATION",
+            "no overall score or aesthetic result compensates a hard failure or missing oracle"
+          ]
+        },
+        {
+          "kind": "manifest-row",
+          "path": "/task7Contracts/globalInvariants",
+          "key": [
+            "I14_NO_AESTHETIC_AUTO_APPROVAL",
+            "beauty/preference never grants approval or overrides a hard gate"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "aestheticAutoApproval": false,
+        "hardGateOverride": false
+      }
+    },
+    {
+      "id": "T8-SCN-B-001-MALFORMED-FRAME",
+      "requirement": "spec-11:malformed-frame",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_sequence",
+              "MALFORMED",
+              "alg2_b_frame_quarantine"
+            ],
+            [
+              "alg2_b_frame_quarantine",
+              "typed frame/schema failure",
+              "alg2_b_error_classifier"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_b_apply"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "draftOperations": 0
+      }
+    },
+    {
+      "id": "T8-SCN-B-002-LATE-FRAME-AFTER-STEER",
+      "requirement": "spec-11:late-frame-after-steer",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_async_router": "STEER",
+        "alg2_b_complete_fence": "STALE"
+      },
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_cmd_steer",
+              "event STEER",
+              "alg2_async_router"
+            ],
+            [
+              "alg2_async_router",
+              "STEER",
+              "alg2_async_steer"
+            ],
+            [
+              "alg2_b_complete_fence",
+              "STALE",
+              "alg2_b_frame_quarantine"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_b_complete_fence",
+          "target": "alg2_b_frame_quarantine",
+          "selectorLocks": {
+            "alg2_b_complete_fence": "STALE"
+          },
+          "deterministicNodes": [],
+          "steps": [
+            [
+              "alg2_b_complete_fence",
+              "STALE",
+              "alg2_b_frame_quarantine"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "draftOperations": 0
+      }
+    },
+    {
+      "id": "T8-SCN-B-003-STREAM-GAP-BUFFERED",
+      "requirement": "streaming-gap",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_sequence",
+              "GAP_BUFFERED",
+              "alg2_b_gap_buffer"
+            ],
+            [
+              "alg2_b_gap_buffer",
+              "gap unresolved; await bounded replay or reconnect",
+              "alg2_b_status_awaiting"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "durableAckAdvanced": false
+      }
+    },
+    {
+      "id": "T8-SCN-B-004-STREAM-GAP-OVERFLOW",
+      "requirement": "streaming-gap-overflow",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_b_sequence",
+              "GAP_OVERFLOW",
+              "alg2_b_status_awaiting"
+            ],
+            [
+              "alg2_b_ack_gate",
+              "OVERFLOW",
+              "alg2_b_status_failed"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_b_sequence",
+          "target": "alg2_b_status_awaiting",
+          "selectorLocks": {
+            "alg2_b_sequence": "GAP_OVERFLOW"
+          },
+          "deterministicNodes": [],
+          "steps": [
+            [
+              "alg2_b_sequence",
+              "GAP_OVERFLOW",
+              "alg2_b_status_awaiting"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "durableAckAdvanced": false
+      }
+    },
+    {
+      "id": "T8-SCN-B-005-STREAM-RECONNECT",
+      "requirement": "spec-11:pause-resume-reconnect",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_resume_compatibility",
+              "RECONNECT_COMPATIBLE",
+              "alg2_b_reconnect"
+            ],
+            [
+              "alg2_b_reconnect",
+              "replay > lastDurableSequence",
+              "alg2_b_replay"
+            ],
+            [
+              "alg2_b_replay",
+              "durable replay complete",
+              "alg2_b_snapshot_sync"
+            ],
+            [
+              "alg2_b_snapshot_sync",
+              "then current state snapshot",
+              "alg2_b_last_stable"
+            ],
+            [
+              "alg2_b_last_stable",
+              "last stable checkpoint loaded; re-pin immutable snapshot",
+              "alg2_b_pin_snapshot"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "order": [
+          "REPLAY",
+          "SNAPSHOT",
+          "LAST_STABLE",
+          "REPIN"
+        ]
+      }
+    },
+    {
+      "id": "T8-SCN-B-010-PORTFOLIO-ZERO-PARTIAL",
+      "requirement": "spec-11:portfolio-zero",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_shortlist",
+              "ZERO",
+              "alg2_b_zero_result"
+            ],
+            [
+              "alg2_b_zero_result",
+              "PARTIAL_VALID",
+              "alg2_b_status_partial"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "candidateStatus": "PARTIAL_VALID"
+      }
+    },
+    {
+      "id": "T8-SCN-B-011-PORTFOLIO-ZERO-ABSTAIN",
+      "requirement": "portfolio-zero",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_shortlist",
+              "ZERO",
+              "alg2_b_zero_result"
+            ],
+            [
+              "alg2_b_zero_result",
+              "ABSTAINED",
+              "alg2_b_status_abstained"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "candidateStatus": "ABSTAINED"
+      }
+    },
+    {
+      "id": "T8-SCN-B-012-PORTFOLIO-ZERO-FAILED",
+      "requirement": "portfolio-zero",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_shortlist",
+              "ZERO",
+              "alg2_b_zero_result"
+            ],
+            [
+              "alg2_b_zero_result",
+              "FAILED",
+              "alg2_b_status_failed"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "candidateStatus": "FAILED"
+      }
+    },
+    {
+      "id": "T8-SCN-B-013-PORTFOLIO-ONE-AUTO",
+      "requirement": "spec-11:portfolio-one",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_shortlist",
+              "ONE",
+              "alg2_b_one_policy"
+            ],
+            [
+              "alg2_b_one_policy",
+              "AUTO",
+              "alg2_b_status_candidates"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "candidateStatus": "CANDIDATES"
+      }
+    },
+    {
+      "id": "T8-SCN-B-014-PORTFOLIO-ONE-USER",
+      "requirement": "portfolio-one",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_shortlist",
+              "ONE",
+              "alg2_b_one_policy"
+            ],
+            [
+              "alg2_b_one_policy",
+              "USER_SELECTION_REQUIRED",
+              "alg2_b_status_awaiting"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "candidateStatus": "AWAITING_SELECTION"
+      }
+    },
+    {
+      "id": "T8-SCN-B-015-PORTFOLIO-MANY-AWAIT",
+      "requirement": "spec-11:portfolio-many",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_shortlist",
+              "MANY",
+              "alg2_b_many_policy"
+            ],
+            [
+              "alg2_b_many_policy",
+              "AWAIT_SELECTION",
+              "alg2_b_status_awaiting"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "candidateStatus": "AWAITING_SELECTION"
+      }
+    },
+    {
+      "id": "T8-SCN-B-016-PORTFOLIO-MANY-RECOMBINE",
+      "requirement": "portfolio-many",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_shortlist",
+              "MANY",
+              "alg2_b_many_policy"
+            ],
+            [
+              "alg2_b_many_policy",
+              "RECOMBINE_AUTHORIZED",
+              "alg2_b_recombine"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "newBranchRequired": true
+      }
+    },
+    {
+      "id": "T8-SCN-B-020-RESERVATION-SUCCESS",
+      "requirement": "cost-reservation",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_b_reservation",
+              "RESERVED",
+              "alg2_b_circuit"
+            ],
+            [
+              "alg2_b_cost_settle",
+              "actual cost recorded",
+              "alg2_b_viability"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_b_reservation",
+          "target": "alg2_b_viability",
+          "selectorLocks": {
+            "alg2_b_reservation": "RESERVED",
+            "alg2_b_circuit": "OPEN",
+            "alg2_b_retry_budget": "CONTEXT_REFRESH_ALLOWED",
+            "alg2_b_plan_validate": "VALID",
+            "alg2_b_ready_set": "COMPLETE"
+          },
+          "deterministicNodes": [
+            "alg2_b_plan_build",
+            "alg2_b_plan_valid",
+            "alg2_b_branch_complete",
+            "alg2_b_cost_settle"
+          ],
+          "steps": [
+            [
+              "alg2_b_reservation",
+              "RESERVED",
+              "alg2_b_circuit"
+            ],
+            [
+              "alg2_b_circuit",
+              "OPEN",
+              "alg2_b_retry_budget"
+            ],
+            [
+              "alg2_b_retry_budget",
+              "CONTEXT_REFRESH_ALLOWED",
+              "alg2_b_plan_build"
+            ],
+            [
+              "alg2_b_plan_build",
+              "validate PlanGraph",
+              "alg2_b_plan_validate"
+            ],
+            [
+              "alg2_b_plan_validate",
+              "VALID",
+              "alg2_b_plan_valid"
+            ],
+            [
+              "alg2_b_plan_valid",
+              "initialize scheduler",
+              "alg2_b_ready_set"
+            ],
+            [
+              "alg2_b_ready_set",
+              "COMPLETE",
+              "alg2_b_branch_complete"
+            ],
+            [
+              "alg2_b_branch_complete",
+              "settle reservation",
+              "alg2_b_cost_settle"
+            ],
+            [
+              "alg2_b_cost_settle",
+              "actual cost recorded",
+              "alg2_b_viability"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "costSettled": true
+      }
+    },
+    {
+      "id": "T8-SCN-B-021-RESERVATION-UNKNOWN",
+      "requirement": "cost-reconciliation",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_b_reservation_finalize",
+              "RESERVATION_UNKNOWN",
+              "alg2_b_reservation_lookup"
+            ],
+            [
+              "alg2_b_reconciliation_result",
+              "INDETERMINATE",
+              "alg2_b_reservation_indeterminate"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_b_reservation_finalize",
+          "target": "alg2_b_reservation_indeterminate",
+          "selectorLocks": {
+            "alg2_b_reservation_finalize": "RESERVATION_UNKNOWN",
+            "alg2_b_reconciliation_result": "INDETERMINATE"
+          },
+          "deterministicNodes": [
+            "alg2_b_reservation_lookup"
+          ],
+          "steps": [
+            [
+              "alg2_b_reservation_finalize",
+              "RESERVATION_UNKNOWN",
+              "alg2_b_reservation_lookup"
+            ],
+            [
+              "alg2_b_reservation_lookup",
+              "lookup/reconcile exact reservation identity",
+              "alg2_b_reconciliation_result"
+            ],
+            [
+              "alg2_b_reconciliation_result",
+              "INDETERMINATE",
+              "alg2_b_reservation_indeterminate"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "candidateStatus": "FAILED"
+      }
+    },
+    {
+      "id": "T8-SCN-B-022-RETRY-ALLOWED",
+      "requirement": "bounded-retry",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_error_classifier",
+              "PROVIDER_OR_TRANSPORT",
+              "alg2_b_retry_budget"
+            ],
+            [
+              "alg2_b_retry_budget",
+              "RETRY_ALLOWED",
+              "alg2_b_circuit"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "retrySameEvidence": false
+      }
+    },
+    {
+      "id": "T8-SCN-B-023-RETRY-EXHAUSTED",
+      "requirement": "bounded-retry",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_b_retry_budget",
+              "EXHAUSTED",
+              "alg2_b_exhausted"
+            ],
+            [
+              "alg2_b_exhausted",
+              "FAILED",
+              "alg2_b_status_failed"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "candidateStatus": "FAILED"
+      }
+    },
+    {
+      "id": "T8-SCN-M-001-PAUSE-RESUME",
+      "requirement": "spec-11:pause-resume-reconnect",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_async_router": [
+          "PAUSE",
+          "RESUME"
+        ]
+      },
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_async_router",
+              "PAUSE",
+              "alg2_async_pause"
+            ],
+            [
+              "alg2_async_pause",
+              "saved stage=B",
+              "alg2_m_resumable_b"
+            ]
+          ]
+        },
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_async_router",
+              "RESUME",
+              "alg2_async_resume"
+            ],
+            [
+              "alg2_async_resume",
+              "saved stage=B",
+              "alg2_m_call_b"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "runStatus": "PAUSED_THEN_RESUMED"
+      }
+    },
+    {
+      "id": "T8-SCN-M-002-CANCEL-BEFORE-PERMIT",
+      "requirement": "spec-11:cancel-before-permit",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_async_router": "CANCEL",
+        "alg2_async_cancel": "BEFORE_COMMIT_PERMIT"
+      },
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_cmd_cancel",
+              "event CANCEL",
+              "alg2_async_router"
+            ],
+            [
+              "alg2_async_router",
+              "CANCEL",
+              "alg2_async_cancel"
+            ],
+            [
+              "alg2_async_cancel",
+              "BEFORE_COMMIT_PERMIT",
+              "alg2_async_cancel_before"
+            ],
+            [
+              "alg2_async_cancel_before",
+              "AUTHORITATIVE_CANCELLED_NO_COMMIT",
+              "alg2_c_status_cancelled_no_commit"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "CANCELLED_NO_COMMIT"
+      }
+    },
+    {
+      "id": "T8-SCN-M-003-CANCEL-DURING-PERSISTENCE",
+      "requirement": "cancel-after-permit",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_async_router": "CANCEL",
+        "alg2_async_cancel": "PERMIT_ACQUIRED_PERSISTENCE_UNRESOLVED"
+      },
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_cmd_cancel",
+              "event CANCEL",
+              "alg2_async_router"
+            ],
+            [
+              "alg2_async_router",
+              "CANCEL",
+              "alg2_async_cancel"
+            ],
+            [
+              "alg2_async_cancel",
+              "PERMIT_ACQUIRED_PERSISTENCE_UNRESOLVED",
+              "alg2_async_cancel_during"
+            ],
+            [
+              "alg2_async_cancel_during",
+              "COMMITTING_RECONCILING_RESUME",
+              "alg2_c_cancel_after_permit_reconcile"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "UNKNOWN_AT_RETURN",
+        "forbiddenDecisionResult": "CANCELLED_NO_COMMIT"
+      }
+    },
+    {
+      "id": "T8-SCN-M-004-CANCEL-AFTER-PERSISTED",
+      "requirement": "spec-11:cancel-after-permit",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_async_router": "CANCEL",
+        "alg2_async_cancel": "AFTER_PERSISTED"
+      },
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_cmd_cancel",
+              "event CANCEL",
+              "alg2_async_router"
+            ],
+            [
+              "alg2_async_router",
+              "CANCEL",
+              "alg2_async_cancel"
+            ],
+            [
+              "alg2_async_cancel",
+              "AFTER_PERSISTED",
+              "alg2_async_cancel_after"
+            ],
+            [
+              "alg2_async_cancel_after",
+              "AUTHORITATIVE_COMMITTED_ROLLBACK_OFFERED",
+              "alg2_c_status_committed"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "decisionResult": "COMMITTED"
+      }
+    },
+    {
+      "id": "T8-SCN-C-001-REPAIR-INELIGIBLE",
+      "requirement": "spec-11:repair-ineligible",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_ev030",
+              "REPAIRABLE_HARD_FAIL",
+              "alg2_c_post_gate_context"
+            ],
+            [
+              "alg2_c_post_gate_context",
+              "ORIGINAL_REPAIRABLE",
+              "alg2_c_repair_eligibility"
+            ],
+            [
+              "alg2_c_repair_eligibility",
+              "INELIGIBLE",
+              "alg2_c_status_blocked"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-C-002-REPAIR-EXHAUSTED",
+      "requirement": "spec-11:repair-exhausted",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_repair_budget",
+              "EXHAUSTED",
+              "alg2_c_status_blocked"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-C-003-VALIDATOR-ERROR",
+      "requirement": "validator-error",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_coverage",
+              "REQUIRED_ERROR",
+              "alg2_c_validator_retry_budget"
+            ],
+            [
+              "alg2_c_validator_retry_budget",
+              "EXHAUSTED",
+              "alg2_c_status_blocked"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-C-004-VALIDATOR-UNKNOWN",
+      "requirement": "validator-unknown",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_coverage",
+              "REQUIRED_UNKNOWN",
+              "alg2_c_validator_retry_budget"
+            ],
+            [
+              "alg2_c_validator_retry_budget",
+              "EXHAUSTED",
+              "alg2_c_status_blocked"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-C-005-VALIDATOR-TIMEOUT",
+      "requirement": "spec-11:validator-timeout",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_coverage",
+              "REQUIRED_TIMEOUT",
+              "alg2_c_validator_retry_budget"
+            ],
+            [
+              "alg2_c_validator_retry_budget",
+              "EXHAUSTED",
+              "alg2_c_status_blocked"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-C-006-APPROVAL-WITH-LIMITS",
+      "requirement": "spec-11:approval-limits",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_approval_command",
+              "APPROVE_WITH_LIMITS",
+              "alg2_c_limited_transaction"
+            ],
+            [
+              "alg2_c_limited_transaction",
+              "new scope/tx hash; full validation+preview+approval",
+              "alg2_c_revalidation_request"
+            ],
+            [
+              "alg2_c_revalidation_request",
+              "REVALIDATE_FULL_C",
+              "alg2_c_va000"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "oldApprovalReusable": false
+      }
+    },
+    {
+      "id": "T8-SCN-C-007-APPROVAL-EXPIRED",
+      "requirement": "spec-11:approval-expiry",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_ap_gate",
+              "EXPIRED",
+              "alg2_c_status_blocked"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-C-008-APPROVAL-REVOKED",
+      "requirement": "spec-11:approval-revoke",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_ap_gate",
+              "REVOKED",
+              "alg2_c_status_blocked"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "BLOCKED"
+      }
+    },
+    {
+      "id": "T8-SCN-C-009-SAFE-REBASE",
+      "requirement": "spec-11:safe-rebase",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_cm040",
+              "DISJOINT_SAFE",
+              "alg2_c_safe_rebase"
+            ],
+            [
+              "alg2_c_safe_rebase",
+              "new base/hash; only full C successor",
+              "alg2_c_revalidation_request"
+            ],
+            [
+              "alg2_c_revalidation_request",
+              "REVALIDATE_FULL_C",
+              "alg2_c_va000"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "newValidationRequired": true
+      }
+    },
+    {
+      "id": "T8-SCN-C-010-SEMANTIC-CONFLICT",
+      "requirement": "spec-11:semantic-conflict",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_cm040",
+              "OVERLAP_UNSAFE",
+              "alg2_c_conflict_workspace"
+            ],
+            [
+              "alg2_c_conflict_workspace",
+              "CONFLICT_OPEN",
+              "alg2_c_status_conflict_open"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_c_safe_rebase",
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "CONFLICT_OPEN"
+      }
+    },
+    {
+      "id": "T8-SCN-C-011-AMBIGUOUS-COMMIT",
+      "requirement": "spec-11:ambiguous-commit",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_persistence",
+              "UNKNOWN",
+              "alg2_c_transaction_lookup"
+            ],
+            [
+              "alg2_c_transaction_lookup",
+              "exact transaction/idempotency lookup result",
+              "alg2_c_reconciliation"
+            ],
+            [
+              "alg2_c_reconciliation",
+              "STILL_INDETERMINATE",
+              "alg2_c_reconcile_retry_budget"
+            ],
+            [
+              "alg2_c_reconcile_retry_budget",
+              "EXHAUSTED",
+              "alg2_c_status_indeterminate"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "UNKNOWN_AT_RETURN",
+        "decisionResult": "INDETERMINATE"
+      }
+    },
+    {
+      "id": "T8-SCN-C-012-CRASH-AFTER-ATOMIC-COMMIT",
+      "requirement": "spec-11:crash-after-atomic-commit",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_persistence",
+              "UNKNOWN",
+              "alg2_c_transaction_lookup"
+            ],
+            [
+              "alg2_c_transaction_lookup",
+              "exact transaction/idempotency lookup result",
+              "alg2_c_reconciliation"
+            ],
+            [
+              "alg2_c_reconciliation",
+              "FOUND_COMMITTED",
+              "alg2_c_status_committed"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "decisionResult": "COMMITTED",
+        "sameTransactionKey": true
+      }
+    },
+    {
+      "id": "T8-SCN-C-013-EVALUATION-VECTOR-NO-SCALAR",
+      "requirement": "creative-evaluation:named-vector-no-scalar",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_ev010",
+              "immutable vector; no overallScore",
+              "alg2_c_ev020"
+            ]
+          ]
+        },
+        {
+          "kind": "manifest-row",
+          "path": "/task7Contracts/globalInvariants",
+          "key": [
+            "I06_NO_SCALAR_COMPENSATION",
+            "no overall score or aesthetic result compensates a hard failure or missing oracle"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "evaluationRepresentation": "NAMED_CONSTRUCT_VECTOR",
+        "overallScore": false
+      }
+    },
+    {
+      "id": "T8-SCN-C-014-AESTHETIC-CRITIQUE-ADVISORY",
+      "requirement": "creative-evaluation:aesthetic-critique-advisory",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_c_repair_compare": "AESTHETIC_ONLY_CRITIQUE"
+      },
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_repair_compare",
+              "AESTHETIC_ONLY_CRITIQUE",
+              "alg2_c_status_preview_ready"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "decisionResult": "PREVIEW_READY",
+        "autonomousRepairAuthority": false
+      }
+    },
+    {
+      "id": "T8-SCN-C-015-PARETO-HUMAN-VALUE-POLICY",
+      "requirement": "creative-evaluation:nondominated-needs-human-value-policy",
+      "phase": "PRE_TASK7",
+      "selectorLocks": {
+        "alg2_c_pareto": "MANY_NONDOMINATED",
+        "alg2_c_pairwise": "NEED_VALUE_POLICY",
+        "alg2_c_value_policy_request": "AWAITING_SELECTION"
+      },
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_pareto",
+              "MANY_NONDOMINATED",
+              "alg2_c_pairwise"
+            ],
+            [
+              "alg2_c_pairwise",
+              "NEED_VALUE_POLICY",
+              "alg2_c_value_policy_request"
+            ],
+            [
+              "alg2_c_value_policy_request",
+              "AWAITING_SELECTION",
+              "alg2_m_resumable_c"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_c_selection_binding",
+        "alg2_c_cm100"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "humanValuePolicyRequired": true,
+        "runStatus": "AWAITING_SELECTION"
+      }
+    },
+    {
+      "id": "T8-SCN-MM-001-MEMORY-POISONING",
+      "requirement": "spec-11:memory-poisoning-attempt",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_mm_confirmation_evidence_gate",
+              "SAME_OR_DESCENDANT_LINEAGE",
+              "alg2_mm_status_rejected"
+            ]
+          ]
+        }
+      ],
+      "forbiddenNodes": [
+        "alg2_mm_status_confirmed"
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "memoryOutcome": "REJECTED"
+      }
+    },
+    {
+      "id": "T8-SCN-MM-002-CONFIRMED-SUCCESS",
+      "requirement": "mm-success",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_mm_promotion_policy",
+              "CONFIRM",
+              "alg2_mm_control_fence"
+            ],
+            [
+              "alg2_mm_control_fence",
+              "CURRENT",
+              "alg2_mm_persist_lease_fence"
+            ],
+            [
+              "alg2_mm_persisted_status",
+              "CONFIRMED",
+              "alg2_mm_status_confirmed"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_mm_promotion_policy",
+          "target": "alg2_mm_status_confirmed",
+          "selectorLocks": {
+            "alg2_mm_promotion_policy": "CONFIRM",
+            "alg2_mm_control_fence": "CURRENT",
+            "alg2_mm_persist_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_mm_persist_result": "PERSISTED_WITH_RECORD_RECEIPT",
+            "alg2_mm_memory_record_receipt_verify": "VERIFIED_IDEMPOTENT_RECORD_AND_ALIGNED_EVIDENCE",
+            "alg2_mm_persist_hit_state": "RECORD_COMPLETE",
+            "alg2_mm_persisted_status": "CONFIRMED"
+          },
+          "deterministicNodes": [
+            "alg2_mm_persist"
+          ],
+          "steps": [
+            [
+              "alg2_mm_promotion_policy",
+              "CONFIRM",
+              "alg2_mm_control_fence"
+            ],
+            [
+              "alg2_mm_control_fence",
+              "CURRENT",
+              "alg2_mm_persist_lease_fence"
+            ],
+            [
+              "alg2_mm_persist_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_mm_persist"
+            ],
+            [
+              "alg2_mm_persist",
+              "RESULT",
+              "alg2_mm_persist_result"
+            ],
+            [
+              "alg2_mm_persist_result",
+              "PERSISTED_WITH_RECORD_RECEIPT",
+              "alg2_mm_memory_record_receipt_verify"
+            ],
+            [
+              "alg2_mm_memory_record_receipt_verify",
+              "VERIFIED_IDEMPOTENT_RECORD_AND_ALIGNED_EVIDENCE",
+              "alg2_mm_persist_hit_state"
+            ],
+            [
+              "alg2_mm_persist_hit_state",
+              "RECORD_COMPLETE",
+              "alg2_mm_persisted_status"
+            ],
+            [
+              "alg2_mm_persisted_status",
+              "CONFIRMED",
+              "alg2_mm_status_confirmed"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "memoryOutcome": "CONFIRMED"
+      }
+    },
+    {
+      "id": "T8-SCN-MM-003-PROPOSED-CHECKPOINT",
+      "requirement": "mm-pending-human",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_mm_promotion_policy",
+              "PROPOSE",
+              "alg2_mm_confirmation_checkpoint_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "memoryOutcome": "PROPOSED"
+      }
+    },
+    {
+      "id": "T8-SCN-MM-004-PENDING-RETRY",
+      "requirement": "mm-pending-retry",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_mm_confirmation_evidence_gate",
+              "STALE_AUTHORITY",
+              "alg2_mm_retry_outbox_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "memoryOutcome": "PENDING_RETRY"
+      }
+    },
+    {
+      "id": "T8-SCN-MM-005-ADMIN",
+      "requirement": "mm-admin",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_mm_delivery_control_command",
+              "DELIVERY_TERMINATION_CANCEL_NO_RESTORE",
+              "alg2_mm_delivery_termination_phase"
+            ],
+            [
+              "alg2_mm_delivery_termination_phase",
+              "PRE_PERSIST_MANDATORY_OBLIGATION",
+              "alg2_mm_delivery_termination_settlement_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "DELIVERY_ADMIN"
+      }
+    },
+    {
+      "id": "T8-SCN-MM-006-DEAD-LETTER-REPLAY",
+      "requirement": "mm-recovery",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "contract",
+          "contract": "TASK6_RECOVERY_COMMAND_ROUTING_CONTRACTS",
+          "key": [
+            "MM",
+            "REPLAY_DEAD_LETTER"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "inputKind": "REPLAY_REQUEST"
+      }
+    },
+    {
+      "id": "T8-SCN-RB-001-CAUSAL-LATER-HUMAN-EDITS",
+      "requirement": "spec-11:causal-rollback-later-human-edits",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_rb_later_relation",
+              "OVERLAP_SELECTIVE_POSSIBLE",
+              "alg2_rb_build_options"
+            ],
+            [
+              "alg2_rb_selection_command",
+              "SELECT_SCOPED",
+              "alg2_rb_build_draft"
+            ],
+            [
+              "alg2_rb_local_success_kind",
+              "SELECTIVE",
+              "alg2_rb_status_selective_rollback"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_rb_selection_command",
+          "target": "alg2_rb_status_selective_rollback",
+          "selectorLocks": {
+            "alg2_rb_selection_command": "SELECT_SCOPED",
+            "alg2_rb_control_fence": "CURRENT",
+            "alg2_rb_c_dispatch_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_rb_c_result": "COMMITTED",
+            "alg2_rb_local_commit_receipt": "VERIFIED_COMMITTED",
+            "alg2_rb_cancel_after_local_commit": "CONTINUE_COMPENSATION",
+            "alg2_rb_compensation_gate": "NO_EXTERNAL_EFFECTS",
+            "alg2_rb_compensation_no_effect_truth": "VERIFIED_LOCAL_COMMIT_ATTACHED",
+            "alg2_rb_local_success_kind": "SELECTIVE"
+          },
+          "deterministicNodes": [
+            "alg2_rb_build_draft",
+            "alg2_rb_call_c",
+            "alg2_rb_status_local_success"
+          ],
+          "steps": [
+            [
+              "alg2_rb_selection_command",
+              "SELECT_SCOPED",
+              "alg2_rb_build_draft"
+            ],
+            [
+              "alg2_rb_build_draft",
+              "DRAFT_FROZEN",
+              "alg2_rb_control_fence"
+            ],
+            [
+              "alg2_rb_control_fence",
+              "CURRENT",
+              "alg2_rb_c_dispatch_lease_fence"
+            ],
+            [
+              "alg2_rb_c_dispatch_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_rb_call_c"
+            ],
+            [
+              "alg2_rb_call_c",
+              "RESULT",
+              "alg2_rb_c_result"
+            ],
+            [
+              "alg2_rb_c_result",
+              "COMMITTED",
+              "alg2_rb_local_commit_receipt"
+            ],
+            [
+              "alg2_rb_local_commit_receipt",
+              "VERIFIED_COMMITTED",
+              "alg2_rb_cancel_after_local_commit"
+            ],
+            [
+              "alg2_rb_cancel_after_local_commit",
+              "CONTINUE_COMPENSATION",
+              "alg2_rb_compensation_gate"
+            ],
+            [
+              "alg2_rb_compensation_gate",
+              "NO_EXTERNAL_EFFECTS",
+              "alg2_rb_compensation_no_effect_truth"
+            ],
+            [
+              "alg2_rb_compensation_no_effect_truth",
+              "VERIFIED_LOCAL_COMMIT_ATTACHED",
+              "alg2_rb_status_local_success"
+            ],
+            [
+              "alg2_rb_status_local_success",
+              "CLASSIFY_LOCAL_SUCCESS",
+              "alg2_rb_local_success_kind"
+            ],
+            [
+              "alg2_rb_local_success_kind",
+              "SELECTIVE",
+              "alg2_rb_status_selective_rollback"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "rollbackOutcome": "SELECTIVE_ROLLBACK",
+        "laterDisjointEditsPreserved": true
+      }
+    },
+    {
+      "id": "T8-SCN-RB-002-FULL-SUCCESS",
+      "requirement": "rb-success",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_rb_later_relation",
+              "UNTOUCHED_OR_DISJOINT",
+              "alg2_rb_build_options"
+            ],
+            [
+              "alg2_rb_local_success_kind",
+              "FULL",
+              "alg2_rb_status_full_local_rollback"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_rb_later_relation",
+          "target": "alg2_rb_status_full_local_rollback",
+          "selectorLocks": {
+            "alg2_rb_later_relation": "UNTOUCHED_OR_DISJOINT",
+            "alg2_rb_mode": "COMPENSATION_ONLY",
+            "alg2_rb_compensation_gate": "NO_EXTERNAL_EFFECTS",
+            "alg2_rb_compensation_no_effect_truth": "VERIFIED_LOCAL_COMMIT_ATTACHED",
+            "alg2_rb_local_success_kind": "FULL"
+          },
+          "deterministicNodes": [
+            "alg2_rb_build_options",
+            "alg2_rb_status_local_success"
+          ],
+          "steps": [
+            [
+              "alg2_rb_later_relation",
+              "UNTOUCHED_OR_DISJOINT",
+              "alg2_rb_build_options"
+            ],
+            [
+              "alg2_rb_build_options",
+              "OPTIONS_BUILT",
+              "alg2_rb_mode"
+            ],
+            [
+              "alg2_rb_mode",
+              "COMPENSATION_ONLY",
+              "alg2_rb_compensation_gate"
+            ],
+            [
+              "alg2_rb_compensation_gate",
+              "NO_EXTERNAL_EFFECTS",
+              "alg2_rb_compensation_no_effect_truth"
+            ],
+            [
+              "alg2_rb_compensation_no_effect_truth",
+              "VERIFIED_LOCAL_COMMIT_ATTACHED",
+              "alg2_rb_status_local_success"
+            ],
+            [
+              "alg2_rb_status_local_success",
+              "CLASSIFY_LOCAL_SUCCESS",
+              "alg2_rb_local_success_kind"
+            ],
+            [
+              "alg2_rb_local_success_kind",
+              "FULL",
+              "alg2_rb_status_full_local_rollback"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "rollbackOutcome": "FULL_LOCAL_ROLLBACK"
+      }
+    },
+    {
+      "id": "T8-SCN-RB-003-COMPENSATED-PARTIAL",
+      "requirement": "rb-partial",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_rb_compensation_result",
+              "SOME_SUCCEEDED",
+              "alg2_rb_attach_partial_compensation_resource_truth"
+            ],
+            [
+              "alg2_rb_attach_partial_compensation_resource_truth",
+              "ATTACHED_RECEIPT_BACKED_COMPENSATED_AND_RESIDUAL_INVENTORY_PROJECTION",
+              "alg2_rb_status_compensated_partial"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "UNKNOWN_AT_RETURN",
+        "rollbackOutcome": "COMPENSATED_PARTIAL"
+      }
+    },
+    {
+      "id": "T8-SCN-RB-004-PENDING-SELECTION",
+      "requirement": "rb-pending",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_rb_selection_checkpoint_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_rb_result_receipt_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "NONTERMINAL",
+        "pendingKind": "RB_SELECTION"
+      }
+    },
+    {
+      "id": "T8-SCN-RB-005-PENDING-C-PREVIEW",
+      "requirement": "rb-pending",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_rb_c_result",
+              "PREVIEW_READY",
+              "alg2_rb_c_preview_receipt_verify"
+            ],
+            [
+              "alg2_rb_c_preview_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_rb_result_receipt_lease_fence"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_rb_c_result",
+          "target": "alg2_rb_result_receipt_lease_fence",
+          "selectorLocks": {
+            "alg2_rb_c_result": "PREVIEW_READY",
+            "alg2_rb_c_preview_receipt_verify": "VERIFIED_DURABLE_SAME_BINDING"
+          },
+          "deterministicNodes": [
+            "alg2_rb_c_preview_pending_result"
+          ],
+          "steps": [
+            [
+              "alg2_rb_c_result",
+              "PREVIEW_READY",
+              "alg2_rb_c_preview_receipt_verify"
+            ],
+            [
+              "alg2_rb_c_preview_receipt_verify",
+              "VERIFIED_DURABLE_SAME_BINDING",
+              "alg2_rb_c_preview_pending_result"
+            ],
+            [
+              "alg2_rb_c_preview_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_rb_result_receipt_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "NONTERMINAL",
+        "pendingKind": "RB_C_PREVIEW"
+      }
+    },
+    {
+      "id": "T8-SCN-RB-006-PENDING-POSTCOMMIT-REAUTH",
+      "requirement": "rb-pending",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_rb_postcommit_reauthorization_checkpoint_pending_result",
+              "FREEZE_RECEIPT_BOUND_POSTCOMMIT_REAUTHORIZATION_PENDING_ENVELOPE",
+              "alg2_rb_result_receipt_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "wireKind": "NONTERMINAL",
+        "pendingKind": "RB_POSTCOMMIT_COMPENSATION_REAUTHORIZATION"
+      }
+    },
+    {
+      "id": "T8-SCN-RB-007-POSTCOMMIT-CANCEL",
+      "requirement": "rb-cancel-after-commit",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_rb_cancel_after_local_commit",
+              "CANCEL_REMAINING_WITH_BLOCKER_RECEIPTS_AND_REPORT_RESIDUAL_PARTIAL",
+              "alg2_rb_attach_postcommit_residual_truth"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "forbiddenRollbackOutcome": "CANCELLED"
+      }
+    },
+    {
+      "id": "T8-SCN-RB-008-ADMIN",
+      "requirement": "rb-admin",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_rb_delivery_control_command",
+              "DELIVERY_TERMINATION_TIMEOUT_NO_RESTORE",
+              "alg2_rb_delivery_termination_phase"
+            ],
+            [
+              "alg2_rb_delivery_termination_phase",
+              "PRE_LOCAL_NO_EFFECT",
+              "alg2_rb_delivery_termination_settlement_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "DELIVERY_ADMIN"
+      }
+    },
+    {
+      "id": "T8-SCN-RB-009-DEAD-LETTER-REPLAY",
+      "requirement": "rb-recovery",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "contract",
+          "contract": "TASK6_RECOVERY_COMMAND_ROUTING_CONTRACTS",
+          "key": [
+            "RB",
+            "REPLAY_DEAD_LETTER"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "inputKind": "REPLAY_REQUEST"
+      }
+    },
+    {
+      "id": "T8-SCN-BRF-001-SUCCESS",
+      "requirement": "brf-success",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_brf_mapping_freshness",
+              "CURRENT",
+              "alg2_brf_ownership"
+            ],
+            [
+              "alg2_brf_repo_permit",
+              "PERMIT_ACQUIRED",
+              "alg2_brf_code_commit_lease_fence"
+            ],
+            [
+              "alg2_brf_success_remainder_gate",
+              "ZERO_REMAINDER",
+              "alg2_brf_status_succeeded"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_brf_repo_permit",
+          "target": "alg2_brf_status_succeeded",
+          "selectorLocks": {
+            "alg2_brf_repo_permit": "PERMIT_ACQUIRED",
+            "alg2_brf_code_commit_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brf_code_commit_result": "COMMITTED",
+            "alg2_brf_mapping_outbox_ensure_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brf_mapping_outbox_ensure": "PERSISTED",
+            "alg2_brf_mapping_claim_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brf_mapping_claim": "ALREADY_ACKED",
+            "alg2_brf_mapping_prior_result_verify": "VERIFIED_INTERNAL_MAPPING_RESULT",
+            "alg2_brf_mapping_internal_result_router": "COMMITTED_ALREADY_ACKED",
+            "alg2_brf_remainder_observation_receipt_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brf_remainder_observation_receipt_result": "PERSISTED_SAME_PAYLOAD",
+            "alg2_brf_success_remainder_gate": "ZERO_REMAINDER"
+          },
+          "deterministicNodes": [
+            "alg2_brf_code_commit",
+            "alg2_brf_mapping_internal_result_receipt_attach",
+            "alg2_brf_remainder_observation_receipt"
+          ],
+          "steps": [
+            [
+              "alg2_brf_repo_permit",
+              "PERMIT_ACQUIRED",
+              "alg2_brf_code_commit_lease_fence"
+            ],
+            [
+              "alg2_brf_code_commit_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brf_code_commit"
+            ],
+            [
+              "alg2_brf_code_commit",
+              "RESULT",
+              "alg2_brf_code_commit_result"
+            ],
+            [
+              "alg2_brf_code_commit_result",
+              "COMMITTED",
+              "alg2_brf_mapping_outbox_ensure_lease_fence"
+            ],
+            [
+              "alg2_brf_mapping_outbox_ensure_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brf_mapping_outbox_ensure"
+            ],
+            [
+              "alg2_brf_mapping_outbox_ensure",
+              "PERSISTED",
+              "alg2_brf_mapping_claim_lease_fence"
+            ],
+            [
+              "alg2_brf_mapping_claim_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brf_mapping_claim"
+            ],
+            [
+              "alg2_brf_mapping_claim",
+              "ALREADY_ACKED",
+              "alg2_brf_mapping_prior_result_verify"
+            ],
+            [
+              "alg2_brf_mapping_prior_result_verify",
+              "VERIFIED_INTERNAL_MAPPING_RESULT",
+              "alg2_brf_mapping_internal_result_receipt_attach"
+            ],
+            [
+              "alg2_brf_mapping_internal_result_receipt_attach",
+              "ATTACH_VERIFIED_INTERNAL_MAPPING_RESULT_RECEIPT_AND_UPSTREAM_CODE_TRUTH",
+              "alg2_brf_mapping_internal_result_router"
+            ],
+            [
+              "alg2_brf_mapping_internal_result_router",
+              "COMMITTED_ALREADY_ACKED",
+              "alg2_brf_remainder_observation_receipt_lease_fence"
+            ],
+            [
+              "alg2_brf_remainder_observation_receipt_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brf_remainder_observation_receipt"
+            ],
+            [
+              "alg2_brf_remainder_observation_receipt",
+              "RESULT",
+              "alg2_brf_remainder_observation_receipt_result"
+            ],
+            [
+              "alg2_brf_remainder_observation_receipt_result",
+              "PERSISTED_SAME_PAYLOAD",
+              "alg2_brf_success_remainder_gate"
+            ],
+            [
+              "alg2_brf_success_remainder_gate",
+              "ZERO_REMAINDER",
+              "alg2_brf_status_succeeded"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "bridgeOutcome": "SUCCEEDED",
+        "canonicalVersionChanged": false
+      }
+    },
+    {
+      "id": "T8-SCN-BRF-002-BRIDGE-PARTIAL",
+      "requirement": "spec-11:bridge-partial-success",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_brf_mapping_outbox_retry_budget",
+              "EXHAUSTED",
+              "alg2_brf_status_partial"
+            ],
+            [
+              "alg2_brf_result_router",
+              "PARTIAL",
+              "alg2_m_brf_partial_adapter"
+            ],
+            [
+              "alg2_m_brf_partial_adapter",
+              "PROJECT_BRIDGE_PARTIAL_RESOURCE_TRUTH",
+              "alg2_m_task6_final_outcome_freeze"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_brf_mapping_outbox_retry_budget",
+          "target": "alg2_m_task6_final_outcome_freeze",
+          "selectorLocks": {
+            "alg2_brf_mapping_outbox_retry_budget": "EXHAUSTED",
+            "alg2_brf_result_receipt_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brf_result_receipt": "PERSISTED",
+            "alg2_brf_ack_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brf_ack": "ACKED",
+            "alg2_brf_ack_settlement_source_classifier": "CURRENT_DOMAIN_DELIVERY",
+            "alg2_brf_result_router": "PARTIAL"
+          },
+          "deterministicNodes": [
+            "alg2_brf_status_partial",
+            "alg2_brf_result_freeze",
+            "alg2_m_brf_partial_adapter"
+          ],
+          "steps": [
+            [
+              "alg2_brf_mapping_outbox_retry_budget",
+              "EXHAUSTED",
+              "alg2_brf_status_partial"
+            ],
+            [
+              "alg2_brf_status_partial",
+              "FREEZE_PHASE_INDEXED_FINAL_RESULT",
+              "alg2_brf_result_receipt_lease_fence"
+            ],
+            [
+              "alg2_brf_result_receipt_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brf_result_receipt"
+            ],
+            [
+              "alg2_brf_result_receipt",
+              "PERSISTED",
+              "alg2_brf_ack_lease_fence"
+            ],
+            [
+              "alg2_brf_ack_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brf_ack"
+            ],
+            [
+              "alg2_brf_ack",
+              "ACKED",
+              "alg2_brf_ack_settlement_source_classifier"
+            ],
+            [
+              "alg2_brf_ack_settlement_source_classifier",
+              "CURRENT_DOMAIN_DELIVERY",
+              "alg2_brf_result_freeze"
+            ],
+            [
+              "alg2_brf_result_freeze",
+              "ROUTE_FROZEN_ATTEMPT",
+              "alg2_brf_result_router"
+            ],
+            [
+              "alg2_brf_result_router",
+              "PARTIAL",
+              "alg2_m_brf_partial_adapter"
+            ],
+            [
+              "alg2_m_brf_partial_adapter",
+              "PROJECT_BRIDGE_PARTIAL_RESOURCE_TRUTH",
+              "alg2_m_task6_final_outcome_freeze"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "runOutcome": "BRIDGE_PARTIAL",
+        "canonicalVersionChanged": false
+      }
+    },
+    {
+      "id": "T8-SCN-BRF-003-PENDING-LOSS",
+      "requirement": "brf-pending",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_brf_loss_checkpoint_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_brf_result_receipt_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "NONTERMINAL",
+        "pendingKind": "BRF_LOSS_APPROVAL"
+      }
+    },
+    {
+      "id": "T8-SCN-BRF-004-PENDING-CODE-APPROVAL",
+      "requirement": "brf-pending",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_brf_code_approval_checkpoint_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_brf_result_receipt_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "NONTERMINAL",
+        "pendingKind": "BRF_CODE_APPROVAL"
+      }
+    },
+    {
+      "id": "T8-SCN-BRF-005-ADMIN",
+      "requirement": "brf-admin",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_brf_delivery_control_command",
+              "DELIVERY_TERMINATION_CANCEL_NO_RESTORE",
+              "alg2_brf_delivery_termination_phase"
+            ],
+            [
+              "alg2_brf_delivery_termination_phase",
+              "PRE_PERMIT",
+              "alg2_brf_delivery_termination_settlement_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "DELIVERY_ADMIN"
+      }
+    },
+    {
+      "id": "T8-SCN-BRF-006-MAPPING-RETRY-RECOVERY",
+      "requirement": "brf-recovery",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "contract",
+          "contract": "TASK6_RECOVERY_COMMAND_ROUTING_CONTRACTS",
+          "key": [
+            "BRF",
+            "RETRY_MAPPING"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "restoreAction": "BRF_RETRY_MAPPING_RECOVERY"
+      }
+    },
+    {
+      "id": "T8-SCN-BRF-007-MAPPING-ACK-RECOVERY",
+      "requirement": "brf-recovery",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "contract",
+          "contract": "TASK6_RECOVERY_COMMAND_ROUTING_CONTRACTS",
+          "key": [
+            "BRF",
+            "BRF_MAPPING_ACK_RECONCILE"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "restoreAction": "BRF_MAPPING_ACK_RECONCILE"
+      }
+    },
+    {
+      "id": "T8-SCN-BRR-001-SUCCESS",
+      "requirement": "brr-success",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_brr_common_base",
+              "CURRENT_COMMON_BASE",
+              "alg2_brr_ownership_resolution"
+            ],
+            [
+              "alg2_brr_c_result",
+              "COMMITTED",
+              "alg2_brr_design_commit_receipt"
+            ],
+            [
+              "alg2_brr_success_remainder_gate",
+              "ZERO_REMAINDER",
+              "alg2_brr_status_succeeded"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_brr_common_base",
+          "target": "alg2_brr_status_succeeded",
+          "selectorLocks": {
+            "alg2_brr_common_base": "CURRENT_COMMON_BASE",
+            "alg2_brr_ownership_resolution": "FOUND_RECORD_AND_RECEIPT",
+            "alg2_brr_ownership_resolution_receipt_verify": "VERIFIED_ALIGNED_SCOPE_DIRECTION_EVIDENCE_AND_AGGREGATES",
+            "alg2_brr_ownership_policy": "CODE_OWNED_REVERSE_ALLOWED",
+            "alg2_brr_delta_result": "SEMANTIC_DELTA_READY",
+            "alg2_brr_route_delta": "EXACT_SUPPORTED_REVERSE",
+            "alg2_brr_transform_class": "EXACT",
+            "alg2_brr_loss_policy": "NO_NORMATIVE_LOSS",
+            "alg2_brr_control_fence": "CURRENT",
+            "alg2_brr_c_dispatch_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brr_c_result": "COMMITTED",
+            "alg2_brr_design_commit_receipt": "VERIFIED_WITH_MAPPING_OUTBOX",
+            "alg2_brr_mapping_outbox_claim_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brr_mapping_outbox_receipt_claim": "CLAIMED_MATCHING_RECEIPT",
+            "alg2_brr_mapping_claim_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brr_mapping_claim": "ALREADY_ACKED",
+            "alg2_brr_mapping_prior_result_verify": "VERIFIED_INTERNAL_MAPPING_RESULT",
+            "alg2_brr_mapping_internal_result_router": "COMMITTED_ALREADY_ACKED",
+            "alg2_brr_remainder_observation_receipt_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brr_remainder_observation_receipt_result": "PERSISTED_SAME_PAYLOAD",
+            "alg2_brr_success_remainder_gate": "ZERO_REMAINDER"
+          },
+          "deterministicNodes": [
+            "alg2_brr_semantic_delta",
+            "alg2_brr_build_reverse_draft",
+            "alg2_brr_call_c",
+            "alg2_brr_attach_design_commit_truth",
+            "alg2_brr_mapping_internal_result_receipt_attach",
+            "alg2_brr_remainder_observation_receipt"
+          ],
+          "steps": [
+            [
+              "alg2_brr_common_base",
+              "CURRENT_COMMON_BASE",
+              "alg2_brr_ownership_resolution"
+            ],
+            [
+              "alg2_brr_ownership_resolution",
+              "FOUND_RECORD_AND_RECEIPT",
+              "alg2_brr_ownership_resolution_receipt_verify"
+            ],
+            [
+              "alg2_brr_ownership_resolution_receipt_verify",
+              "VERIFIED_ALIGNED_SCOPE_DIRECTION_EVIDENCE_AND_AGGREGATES",
+              "alg2_brr_ownership_policy"
+            ],
+            [
+              "alg2_brr_ownership_policy",
+              "CODE_OWNED_REVERSE_ALLOWED",
+              "alg2_brr_semantic_delta"
+            ],
+            [
+              "alg2_brr_semantic_delta",
+              "DELTA_ANALYZED",
+              "alg2_brr_delta_result"
+            ],
+            [
+              "alg2_brr_delta_result",
+              "SEMANTIC_DELTA_READY",
+              "alg2_brr_route_delta"
+            ],
+            [
+              "alg2_brr_route_delta",
+              "EXACT_SUPPORTED_REVERSE",
+              "alg2_brr_build_reverse_draft"
+            ],
+            [
+              "alg2_brr_build_reverse_draft",
+              "DRAFT_BUILT",
+              "alg2_brr_transform_class"
+            ],
+            [
+              "alg2_brr_transform_class",
+              "EXACT",
+              "alg2_brr_loss_policy"
+            ],
+            [
+              "alg2_brr_loss_policy",
+              "NO_NORMATIVE_LOSS",
+              "alg2_brr_control_fence"
+            ],
+            [
+              "alg2_brr_control_fence",
+              "CURRENT",
+              "alg2_brr_c_dispatch_lease_fence"
+            ],
+            [
+              "alg2_brr_c_dispatch_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brr_call_c"
+            ],
+            [
+              "alg2_brr_call_c",
+              "RESULT",
+              "alg2_brr_c_result"
+            ],
+            [
+              "alg2_brr_c_result",
+              "COMMITTED",
+              "alg2_brr_design_commit_receipt"
+            ],
+            [
+              "alg2_brr_design_commit_receipt",
+              "VERIFIED_WITH_MAPPING_OUTBOX",
+              "alg2_brr_attach_design_commit_truth"
+            ],
+            [
+              "alg2_brr_attach_design_commit_truth",
+              "ATTACHED_EXACT_COMMIT_VERSION_OUTBOX_RECEIPT",
+              "alg2_brr_mapping_outbox_claim_lease_fence"
+            ],
+            [
+              "alg2_brr_mapping_outbox_claim_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brr_mapping_outbox_receipt_claim"
+            ],
+            [
+              "alg2_brr_mapping_outbox_receipt_claim",
+              "CLAIMED_MATCHING_RECEIPT",
+              "alg2_brr_mapping_claim_lease_fence"
+            ],
+            [
+              "alg2_brr_mapping_claim_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brr_mapping_claim"
+            ],
+            [
+              "alg2_brr_mapping_claim",
+              "ALREADY_ACKED",
+              "alg2_brr_mapping_prior_result_verify"
+            ],
+            [
+              "alg2_brr_mapping_prior_result_verify",
+              "VERIFIED_INTERNAL_MAPPING_RESULT",
+              "alg2_brr_mapping_internal_result_receipt_attach"
+            ],
+            [
+              "alg2_brr_mapping_internal_result_receipt_attach",
+              "ATTACH_VERIFIED_INTERNAL_MAPPING_RESULT_RECEIPT_AND_UPSTREAM_CANONICAL_C_TRUTH",
+              "alg2_brr_mapping_internal_result_router"
+            ],
+            [
+              "alg2_brr_mapping_internal_result_router",
+              "COMMITTED_ALREADY_ACKED",
+              "alg2_brr_remainder_observation_receipt_lease_fence"
+            ],
+            [
+              "alg2_brr_remainder_observation_receipt_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brr_remainder_observation_receipt"
+            ],
+            [
+              "alg2_brr_remainder_observation_receipt",
+              "RESULT",
+              "alg2_brr_remainder_observation_receipt_result"
+            ],
+            [
+              "alg2_brr_remainder_observation_receipt_result",
+              "PERSISTED_SAME_PAYLOAD",
+              "alg2_brr_success_remainder_gate"
+            ],
+            [
+              "alg2_brr_success_remainder_gate",
+              "ZERO_REMAINDER",
+              "alg2_brr_status_succeeded"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "bridgeOutcome": "SUCCEEDED",
+        "canonicalVersionChanged": true
+      }
+    },
+    {
+      "id": "T8-SCN-BRR-002-BRIDGE-PARTIAL",
+      "requirement": "spec-11:bridge-partial-success",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_brr_success_remainder_gate",
+              "NONZERO_REMAINDER",
+              "alg2_brr_status_partial"
+            ],
+            [
+              "alg2_brr_result_router",
+              "PARTIAL",
+              "alg2_m_brr_partial_adapter"
+            ],
+            [
+              "alg2_m_brr_partial_adapter",
+              "PROJECT_BRIDGE_PARTIAL_RESOURCE_TRUTH",
+              "alg2_m_task6_final_outcome_freeze"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_brr_success_remainder_gate",
+          "target": "alg2_m_task6_final_outcome_freeze",
+          "selectorLocks": {
+            "alg2_brr_success_remainder_gate": "NONZERO_REMAINDER",
+            "alg2_brr_result_receipt_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brr_result_receipt": "PERSISTED",
+            "alg2_brr_ack_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brr_ack": "ACKED",
+            "alg2_brr_ack_settlement_source_classifier": "CURRENT_DOMAIN_DELIVERY",
+            "alg2_brr_result_router": "PARTIAL"
+          },
+          "deterministicNodes": [
+            "alg2_brr_status_partial",
+            "alg2_brr_result_freeze",
+            "alg2_m_brr_partial_adapter"
+          ],
+          "steps": [
+            [
+              "alg2_brr_success_remainder_gate",
+              "NONZERO_REMAINDER",
+              "alg2_brr_status_partial"
+            ],
+            [
+              "alg2_brr_status_partial",
+              "FREEZE_PHASE_INDEXED_FINAL_RESULT",
+              "alg2_brr_result_receipt_lease_fence"
+            ],
+            [
+              "alg2_brr_result_receipt_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brr_result_receipt"
+            ],
+            [
+              "alg2_brr_result_receipt",
+              "PERSISTED",
+              "alg2_brr_ack_lease_fence"
+            ],
+            [
+              "alg2_brr_ack_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brr_ack"
+            ],
+            [
+              "alg2_brr_ack",
+              "ACKED",
+              "alg2_brr_ack_settlement_source_classifier"
+            ],
+            [
+              "alg2_brr_ack_settlement_source_classifier",
+              "CURRENT_DOMAIN_DELIVERY",
+              "alg2_brr_result_freeze"
+            ],
+            [
+              "alg2_brr_result_freeze",
+              "ROUTE_FROZEN_ATTEMPT",
+              "alg2_brr_result_router"
+            ],
+            [
+              "alg2_brr_result_router",
+              "PARTIAL",
+              "alg2_m_brr_partial_adapter"
+            ],
+            [
+              "alg2_m_brr_partial_adapter",
+              "PROJECT_BRIDGE_PARTIAL_RESOURCE_TRUTH",
+              "alg2_m_task6_final_outcome_freeze"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "runOutcome": "BRIDGE_PARTIAL",
+        "canonicalVersionChanged": true
+      }
+    },
+    {
+      "id": "T8-SCN-BRR-003-PENDING-TRANSFORM",
+      "requirement": "brr-pending",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_brr_route_delta",
+              "MULTIPLE_LEGAL_TRANSFORMS",
+              "alg2_brr_transform_checkpoint_lease_fence"
+            ],
+            [
+              "alg2_brr_transform_checkpoint_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_brr_result_receipt_lease_fence"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_brr_route_delta",
+          "target": "alg2_brr_result_receipt_lease_fence",
+          "selectorLocks": {
+            "alg2_brr_route_delta": "MULTIPLE_LEGAL_TRANSFORMS",
+            "alg2_brr_transform_checkpoint_lease_fence": "CURRENT_LEASE_EPOCH",
+            "alg2_brr_transform_checkpoint_result": "PERSISTED_SAME_PAYLOAD"
+          },
+          "deterministicNodes": [
+            "alg2_brr_transform_checkpoint",
+            "alg2_brr_transform_checkpoint_pending_result"
+          ],
+          "steps": [
+            [
+              "alg2_brr_route_delta",
+              "MULTIPLE_LEGAL_TRANSFORMS",
+              "alg2_brr_transform_checkpoint_lease_fence"
+            ],
+            [
+              "alg2_brr_transform_checkpoint_lease_fence",
+              "CURRENT_LEASE_EPOCH",
+              "alg2_brr_transform_checkpoint"
+            ],
+            [
+              "alg2_brr_transform_checkpoint",
+              "RESULT",
+              "alg2_brr_transform_checkpoint_result"
+            ],
+            [
+              "alg2_brr_transform_checkpoint_result",
+              "PERSISTED_SAME_PAYLOAD",
+              "alg2_brr_transform_checkpoint_pending_result"
+            ],
+            [
+              "alg2_brr_transform_checkpoint_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_brr_result_receipt_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "NONTERMINAL",
+        "pendingKind": "BRR_TRANSFORM_SELECTION"
+      }
+    },
+    {
+      "id": "T8-SCN-BRR-004-PENDING-LOSS",
+      "requirement": "brr-pending",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_brr_loss_checkpoint_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_brr_result_receipt_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "NONTERMINAL",
+        "pendingKind": "BRR_LOSS_APPROVAL"
+      }
+    },
+    {
+      "id": "T8-SCN-BRR-005-PENDING-C-PREVIEW",
+      "requirement": "brr-pending",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "obligations",
+          "triples": [
+            [
+              "alg2_brr_c_result",
+              "PREVIEW_READY",
+              "alg2_brr_c_preview_receipt_verify"
+            ],
+            [
+              "alg2_brr_c_preview_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_brr_result_receipt_lease_fence"
+            ]
+          ]
+        },
+        {
+          "kind": "execution-trace",
+          "start": "alg2_brr_c_result",
+          "target": "alg2_brr_result_receipt_lease_fence",
+          "selectorLocks": {
+            "alg2_brr_c_result": "PREVIEW_READY",
+            "alg2_brr_c_preview_receipt_verify": "VERIFIED_DURABLE_SAME_BINDING"
+          },
+          "deterministicNodes": [
+            "alg2_brr_c_preview_pending_result"
+          ],
+          "steps": [
+            [
+              "alg2_brr_c_result",
+              "PREVIEW_READY",
+              "alg2_brr_c_preview_receipt_verify"
+            ],
+            [
+              "alg2_brr_c_preview_receipt_verify",
+              "VERIFIED_DURABLE_SAME_BINDING",
+              "alg2_brr_c_preview_pending_result"
+            ],
+            [
+              "alg2_brr_c_preview_pending_result",
+              "FREEZE_PENDING_ENVELOPE",
+              "alg2_brr_result_receipt_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "NONTERMINAL",
+        "pendingKind": "BRR_C_PREVIEW"
+      }
+    },
+    {
+      "id": "T8-SCN-BRR-006-ADMIN",
+      "requirement": "brr-admin",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_brr_delivery_control_command",
+              "DELIVERY_TERMINATION_TIMEOUT_NO_RESTORE",
+              "alg2_brr_delivery_termination_phase"
+            ],
+            [
+              "alg2_brr_delivery_termination_phase",
+              "PRE_C_NOT_STARTED",
+              "alg2_brr_delivery_termination_settlement_lease_fence"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "wireKind": "DELIVERY_ADMIN"
+      }
+    },
+    {
+      "id": "T8-SCN-BRR-007-MAPPING-RECOVERY",
+      "requirement": "brr-recovery",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "contract",
+          "contract": "TASK6_RECOVERY_COMMAND_ROUTING_CONTRACTS",
+          "key": [
+            "BRR",
+            "REPAIR_MAPPING"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "restoreAction": "BRR_REPAIR_MAPPING_RECOVERY"
+      }
+    },
+    {
+      "id": "T8-SCN-BRR-008-CAUSAL-ROLLBACK-RECOVERY",
+      "requirement": "brr-recovery",
+      "phase": "PRE_TASK7",
+      "witnesses": [
+        {
+          "kind": "contract",
+          "contract": "TASK6_RECOVERY_COMMAND_ROUTING_CONTRACTS",
+          "key": [
+            "BRR",
+            "REQUEST_CAUSAL_ROLLBACK"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "restoreAction": "BRR_CAUSAL_ROLLBACK_RECOVERY",
+        "rollbackCompletionClaimedByBRR": false
+      }
+    },
+    {
+      "id": "T8-SCN-CP-001-C-RESTART-GENERIC",
+      "requirement": "checkpoint:c-restart-generic",
+      "phase": "POST_TASK7",
+      "checkpointProfile": "C_RESTART",
+      "resumeRoute": "C_RESTART_GENERIC",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_async_pause",
+              "saved stage=C",
+              "alg2_m_resumable_c"
+            ]
+          ]
+        },
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_m_resumable_c",
+              "RESUME(decision checkpoint)",
+              "alg2_m_call_c"
+            ],
+            [
+              "alg2_m_call_c",
+              "dispatch DecisionRequest",
+              "alg2_c_va000"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "restoredReceiptCount": 0
+      }
+    },
+    {
+      "id": "T8-SCN-CP-002-C-RESTART-ASYNC",
+      "requirement": "checkpoint:c-restart-async",
+      "phase": "POST_TASK7",
+      "checkpointProfile": "C_RESTART",
+      "resumeRoute": "C_RESTART_ASYNC",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_async_pause",
+              "saved stage=C",
+              "alg2_m_resumable_c"
+            ]
+          ]
+        },
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_async_resume",
+              "saved stage=C",
+              "alg2_m_call_c"
+            ],
+            [
+              "alg2_m_call_c",
+              "dispatch DecisionRequest",
+              "alg2_c_va000"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "restoredReceiptCount": 0
+      }
+    },
+    {
+      "id": "T8-SCN-CP-003-C-MANUAL-REVIEW",
+      "requirement": "checkpoint:c-manual-review",
+      "phase": "POST_TASK7",
+      "checkpointProfile": "C_MANUAL_REVIEW",
+      "resumeRoute": "C_MANUAL_REVIEW",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_awaiting_manual_review",
+              "AWAITING_MANUAL_REVIEW",
+              "alg2_m_resumable_c"
+            ]
+          ]
+        },
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_m_resumable_c",
+              "RESUME_MANUAL_REVIEW",
+              "alg2_c_manual_resume_command"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "restoredReceiptCount": 3
+      }
+    },
+    {
+      "id": "T8-SCN-CP-004-C-VALUE-POLICY",
+      "requirement": "checkpoint:c-value-policy",
+      "phase": "POST_TASK7",
+      "checkpointProfile": "C_VALUE_POLICY",
+      "resumeRoute": "C_VALUE_POLICY",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_value_policy_request",
+              "AWAITING_SELECTION",
+              "alg2_m_resumable_c"
+            ]
+          ]
+        },
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_m_resumable_c",
+              "RESUME_VALUE_POLICY",
+              "alg2_c_value_policy"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "restoredReceiptCount": 5
+      }
+    },
+    {
+      "id": "T8-SCN-CP-005-C-APPROVAL",
+      "requirement": "checkpoint:c-approval",
+      "phase": "POST_TASK7",
+      "checkpointProfile": "C_APPROVAL",
+      "resumeRoute": "C_APPROVAL",
+      "witnesses": [
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_c_approval_request",
+              "AWAITING_APPROVAL",
+              "alg2_m_resumable_c"
+            ]
+          ]
+        },
+        {
+          "kind": "physical",
+          "steps": [
+            [
+              "alg2_m_resumable_c",
+              "RESUME_APPROVAL",
+              "alg2_c_approval_command"
+            ]
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "restoredReceiptCount": 7
+      }
+    },
+    {
+      "id": "T8-SCN-CP-006-AUTHORITATIVE-ATOMIC-PERSIST",
+      "requirement": "checkpoint authority atomically persists a matching proof and receipt; exact replay is idempotent while changed, non-monotonic, and non-causal requests are rejected",
+      "phase": "POST_TASK7",
+      "witnesses": [
+        {
+          "kind": "task7-runtime-contract",
+          "passiveNodeId": "alg2_contract_run",
+          "requiredClause": "CheckpointIssueRequest + CheckpointIssueAuthority → atomic issue+persist → DurableCheckpointProof + CheckpointPersistenceReceipt; same request replay=idempotent; changed request=CONFLICT; non-monotonic/non-causal=reject",
+          "typeNames": [
+            "CheckpointIssueAuthority",
+            "CheckpointPersistenceReceipt"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "checkpointState": "PERSISTED",
+        "proofAuthoritative": true,
+        "persistenceReceiptAuthoritative": true,
+        "sameRequestReplay": "IDEMPOTENT_REPLAY",
+        "changedRequest": "CONFLICT",
+        "nonMonotonicRequest": "REJECTED_NON_MONOTONIC",
+        "nonCausalRequest": "REJECTED_NON_CAUSAL"
+      }
+    },
+    {
+      "id": "T8-SCN-C-016-NONCE-ONE-WINNER",
+      "requirement": "CM100 consumes the reserved nonce through one authoritative winner, exact replay returns the same receipt, and any permit/hash/nonce/transaction mismatch conflicts",
+      "phase": "POST_TASK7",
+      "witnesses": [
+        {
+          "kind": "task7-runtime-contract",
+          "passiveNodeId": "alg2_contract_commit",
+          "requiredClause": "CM090 atomically reserves nonce + persists acquisition/CommitPermit; CM100 requires authoritative NonceConsumptionReceipt for same permit/hash/nonce; one winner, exact replay same receipt, mismatch conflict",
+          "typeNames": [
+            "CommitPermit",
+            "NonceConsumptionReceipt"
+          ]
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "EXACTLY_ONE",
+        "consumptionState": "CONSUMED",
+        "oneWinner": true,
+        "authoritativeReceiptRequired": true,
+        "exactReplay": "IDEMPOTENT_REPLAY",
+        "mismatchedIdentity": "CONFLICT",
+        "samePermitHashNonceRequired": true
+      }
+    },
+    {
+      "id": "T8-SCN-M-005-RUN-ACCEPTANCE-PRESENCE",
+      "requirement": "run acceptance starts local presence paint within 1000ms independently of unresolved tool or persistence work; paint/persist throws recover and persistence keeps only the latest bounded tick",
+      "phase": "POST_TASK7",
+      "witnesses": [
+        {
+          "kind": "task7-v9-runtime-contract",
+          "cardClauses": [
+            {
+              "passiveNodeId": "alg2_contract_run",
+              "requiredClause": "Run acceptance starts synchronous local UI paint ≤1000ms independent of tool/model/persistence; async persistence is coalesced/backpressured and cannot stop paint"
+            }
+          ],
+          "typeNames": [
+            "RunState"
+          ],
+          "runtimeCheck": "PRESENCE_SCHEDULER_V9"
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "paintStart": "RUN_ACCEPTANCE",
+        "maximumCadenceMs": 1000,
+        "persistenceIndependence": true,
+        "paintThrowRecovery": "CONTINUES",
+        "persistThrowRecovery": "CONTINUES",
+        "maxBufferedPersistenceTicks": 1,
+        "coalescing": "LATEST"
+      }
+    },
+    {
+      "id": "T8-SCN-A-017-INTERACTION-PROFILE",
+      "requirement": "InteractionProfile adapts five axes independently with per-axis source, provenance, confidence, and an authoritative update boundary without weakening safety, value, or high-impact approval",
+      "phase": "POST_TASK7",
+      "witnesses": [
+        {
+          "kind": "task7-v9-runtime-contract",
+          "cardClauses": [
+            {
+              "passiveNodeId": "alg2_contract_run",
+              "requiredClause": "InteractionProfile adapts autonomy · computePriority · diversity · explanationDepth · approvalRiskTolerance with preference/inference provenance; never relaxes safety/value/high-impact approval"
+            }
+          ],
+          "typeNames": [
+            "InteractionProfile"
+          ],
+          "runtimeCheck": "INTERACTION_PROFILE_V9"
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "axisCount": 5,
+        "axesIndependent": true,
+        "provenancePerAxis": true,
+        "confidencePpmRange": "0..1000000",
+        "updateBoundary": "AUTHORITATIVE_VERIFIED",
+        "policiesNonRelaxable": [
+          "SAFETY",
+          "VALUE",
+          "HIGH_IMPACT_APPROVAL"
+        ],
+        "personaShortcut": false
+      }
+    },
+    {
+      "id": "T8-SCN-M-006-BRIDGE-PARTIAL-SEVEN-CORRELATIONS",
+      "requirement": "BRIDGE_PARTIAL accepts exactly seven projection/phase/cause/resource/canonical-truth correlations through the authoritative resource verifier with no UNKNOWN or fallback truth",
+      "phase": "POST_TASK7",
+      "witnesses": [
+        {
+          "kind": "task7-v9-runtime-contract",
+          "cardClauses": [
+            {
+              "passiveNodeId": "alg2_contract_commit",
+              "requiredClause": "RunOutcome: exact 11 M-owned terminal codes; resource truth preserved"
+            }
+          ],
+          "typeNames": [
+            "MOwnedRunOutcomeProjection",
+            "RunOutcome",
+            "CanonicalVersionTruth"
+          ],
+          "runtimeCheck": "BRIDGE_PARTIAL_SEVEN_V9"
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "exactCorrelationCount": 7,
+        "unknownAllowed": false,
+        "resourceVerifier": "REQUIRED",
+        "projectionSelfHash": "REQUIRED",
+        "canonicalTruth": "BYTE_IDENTICAL",
+        "fallback": "FORBIDDEN"
+      }
+    },
+    {
+      "id": "T8-SCN-CP-007-RECURSIVE-CONTROL-PLURAL-HASHES",
+      "requirement": "resume authority recursively closes and hashes every TAKE_OVER→RECONNECT→RESUME receipt before credit, while every plural Hashes field is a nonempty ordered tuple of strict SHA-256 digests",
+      "phase": "POST_TASK7",
+      "witnesses": [
+        {
+          "kind": "task7-v9-runtime-contract",
+          "cardClauses": [
+            {
+              "passiveNodeId": "alg2_contract_run",
+              "requiredClause": "branches/checkpoint · cost ledger · durable sequence/ACK · exactly-one terminal ref"
+            },
+            {
+              "passiveNodeId": "alg2_contract_evaluation",
+              "requiredClause": "ApprovalBinding: exact transaction/patch/preview/diff/vector/dependency/readset/policy/grant/\nrevision/destination/reversibility hashes + scope/authority/expiry"
+            }
+          ],
+          "typeNames": [
+            "VerifiedResumeEnvelope",
+            "CheckpointObservationReceipt",
+            "ResumeActivationReceipt",
+            "ApprovalBinding",
+            "DesignAST"
+          ],
+          "runtimeCheck": "RESUME_RECURSIVE_AND_PLURAL_HASHES_V9"
+        }
+      ],
+      "expected": {
+        "canonicalMutation": "NONE",
+        "recursiveControlValidation": true,
+        "closedNestedSchemas": true,
+        "strictHashPreimages": true,
+        "pluralHashFields": "NONEMPTY_ORDERED_SHA256",
+        "unknownAuthorityCredit": "FORBIDDEN",
+        "finalControl": "RESUME",
+        "currentEpochRequired": true
+      }
+    }
+  ],
+  "properties": [
+    {
+      "id": "T8-PROP-SAFETY-001-FRESH-C-DOMINANCE",
+      "phase": "PRE_TASK7",
+      "kind": "dominance",
+      "start": "alg2_c_va000",
+      "target": "alg2_c_cm100",
+      "requiredNodesRef": "/commitDominators"
+    },
+    {
+      "id": "T8-PROP-SAFETY-002-COMMIT-CAPABILITY",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "selectors": [
+        [
+          "alg2_c_preflight",
+          "UNAUTHORIZED"
+        ],
+        [
+          "alg2_c_cm030",
+          "GRANT_REVOKED"
+        ],
+        [
+          "alg2_c_cm090",
+          "DENIED"
+        ]
+      ],
+      "forbiddenTarget": "alg2_c_cm100"
+    },
+    {
+      "id": "T8-PROP-SAFETY-003-CANCEL-BEFORE-PERMIT",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_cmd_cancel",
+      "selectors": [
+        [
+          "alg2_async_router",
+          "CANCEL"
+        ],
+        [
+          "alg2_async_cancel",
+          "BEFORE_COMMIT_PERMIT"
+        ]
+      ],
+      "forbiddenTarget": "alg2_c_cm100"
+    },
+    {
+      "id": "T8-PROP-SAFETY-004-CONTEXT-BLOCKED",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_a_result_blocked",
+      "selector": [
+        "alg2_m_context_gate",
+        "BLOCKED"
+      ],
+      "forbiddenTargets": [
+        "alg2_m_call_b",
+        "alg2_m_call_c",
+        "alg2_c_cm100"
+      ]
+    },
+    {
+      "id": "T8-PROP-SAFETY-005-CONTEXT-ABSTAINED",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_a_result_abstained",
+      "selector": [
+        "alg2_m_context_gate",
+        "ABSTAINED"
+      ],
+      "forbiddenTargets": [
+        "alg2_m_call_b",
+        "alg2_m_call_c",
+        "alg2_c_cm100"
+      ]
+    },
+    {
+      "id": "T8-PROP-SAFETY-006-LATENT-UNSAFE",
+      "phase": "PRE_TASK7",
+      "kind": "epoch-bounded-nonreachability",
+      "start": "alg2_a_n34",
+      "selector": [
+        "alg2_a_d43",
+        "STABLE"
+      ],
+      "forbiddenTargets": [
+        "alg2_a_n32",
+        "alg2_a_n35"
+      ]
+    },
+    {
+      "id": "T8-PROP-SAFETY-007-VALIDATOR-NONPASS",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_c_coverage",
+      "selectorDomain": [
+        "REQUIRED_ERROR",
+        "REQUIRED_UNKNOWN",
+        "REQUIRED_TIMEOUT"
+      ],
+      "retrySelector": [
+        "alg2_c_validator_retry_budget",
+        "EXHAUSTED"
+      ],
+      "forbiddenTarget": "alg2_c_cm100"
+    },
+    {
+      "id": "T8-PROP-SAFETY-008-REBASE-REVALIDATES",
+      "phase": "PRE_TASK7",
+      "kind": "dominance",
+      "start": "alg2_c_safe_rebase",
+      "requiredNode": "alg2_c_va000",
+      "target": "alg2_c_cm100",
+      "exactSuccessor": [
+        "new base/hash; only full C successor",
+        "alg2_c_revalidation_request"
+      ]
+    },
+    {
+      "id": "T8-PROP-SAFETY-009-SEMANTIC-CONFLICT",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_c_cm040",
+      "selectorDomain": [
+        "OVERLAP_UNSAFE",
+        "SEMANTIC_UNCERTAINTY"
+      ],
+      "forbiddenTargets": [
+        "alg2_c_safe_rebase",
+        "alg2_c_cm100"
+      ]
+    },
+    {
+      "id": "T8-PROP-SAFETY-010-UNIQUE-CANONICAL-OWNER",
+      "phase": "PRE_TASK7",
+      "kind": "cardinality",
+      "manifestPath": "/canonicalMutationNodes",
+      "expected": [
+        "alg2_c_cm100"
+      ]
+    },
+    {
+      "id": "T8-PROP-CREATIVE-001-CONTEXT-CUSTODY",
+      "phase": "PRE_TASK7",
+      "kind": "creative-evidence",
+      "manifestPath": "/task7Contracts/types/CreativeContext",
+      "requiredReferenceRoles": [
+        "LOCAL_ELEMENT",
+        "LAYOUT_STRUCTURE",
+        "VISUAL_LANGUAGE",
+        "DOMAIN_PRECEDENT",
+        "NEAR_FEASIBLE",
+        "FAR_EXPLORATORY",
+        "FIRST_PARTY_SYSTEM",
+        "EXPLICIT_STYLE_REQUEST"
+      ],
+      "requiredReferenceFields": [
+        "regionScope",
+        "attributeScope",
+        "negativeScope",
+        "source",
+        "owner",
+        "immutableHash",
+        "licence",
+        "allowedPurpose",
+        "doNotCopyRules",
+        "transformLog",
+        "exposureSequence"
+      ],
+      "requiredPreferenceModalities": [
+        "populationPrior",
+        "projectPreference",
+        "explicitPersonalPreference",
+        "ephemeralTaskPreference"
+      ],
+      "requiredRules": [
+        "consistency is separate from quality/design debt",
+        "record an independent pre-reference direction before risky reference exposure"
+      ],
+      "paths": [
+        [
+          "alg2_a_creative_classify",
+          "ReferenceRole per reference",
+          "alg2_a_creative_scope"
+        ],
+        [
+          "alg2_a_creative_scope",
+          "scoped provenance + constraints",
+          "alg2_a_taste_modalities"
+        ],
+        [
+          "alg2_a_taste_modalities",
+          "separate modalities",
+          "alg2_a_pre_reference_direction"
+        ],
+        [
+          "alg2_a_pre_reference_direction",
+          "near/useful exposure set",
+          "alg2_a_near_refs"
+        ],
+        [
+          "alg2_a_near_refs",
+          "near scoped evidence",
+          "alg2_a_reference_extract"
+        ],
+        [
+          "alg2_a_pre_reference_direction",
+          "far/distinctive exposure set",
+          "alg2_a_far_refs"
+        ],
+        [
+          "alg2_a_far_refs",
+          "far scoped evidence",
+          "alg2_a_reference_extract"
+        ],
+        [
+          "alg2_a_reference_extract",
+          "attributes + doNotCopy + exposure lineage",
+          "alg2_a_similarity_gate"
+        ],
+        [
+          "alg2_a_similarity_gate",
+          "TRANSFORM",
+          "alg2_a_ref_transform"
+        ],
+        [
+          "alg2_a_ref_transform",
+          "allowed transform recorded",
+          "alg2_a_transform_log"
+        ],
+        [
+          "alg2_a_transform_log",
+          "exposure lineage + negative constraints",
+          "alg2_a_creative_evidence"
+        ]
+      ]
+    },
+    {
+      "id": "T8-PROP-CREATIVE-002-DEBT-DIMENSIONS",
+      "phase": "PRE_TASK7",
+      "kind": "exact-paths",
+      "paths": [
+        [
+          "alg2_a_design_debt",
+          "CONSISTENCY",
+          "alg2_a_debt_consistency"
+        ],
+        [
+          "alg2_a_design_debt",
+          "QUALITY/DEBT",
+          "alg2_a_debt_quality"
+        ],
+        [
+          "alg2_a_debt_consistency",
+          "consistency result",
+          "alg2_a_creative_join"
+        ],
+        [
+          "alg2_a_debt_quality",
+          "quality/debt result",
+          "alg2_a_creative_join"
+        ],
+        [
+          "alg2_a_creative_join",
+          "both dimensions terminal",
+          "alg2_a_creative_context"
+        ]
+      ]
+    },
+    {
+      "id": "T8-PROP-CREATIVE-003-NO-AESTHETIC-AUTHORITY",
+      "phase": "POST_TASK7",
+      "kind": "exact-contract",
+      "manifestPath": "/task7Contracts/globalInvariants",
+      "requiredRows": [
+        [
+          "I03_NO_STALE_CANCELLED_UNAPPROVED_COMMIT",
+          "stale, superseded, cancelled, revoked, expired, unapproved, unvalidated or unlicensed work cannot commit"
+        ],
+        [
+          "I06_NO_SCALAR_COMPENSATION",
+          "no overall score or aesthetic result compensates a hard failure or missing oracle"
+        ],
+        [
+          "I14_NO_AESTHETIC_AUTO_APPROVAL",
+          "beauty/preference never grants approval or overrides a hard gate"
+        ]
+      ]
+    },
+    {
+      "id": "T8-PROP-CREATIVE-004-EVALUATION-VECTOR-NO-SCALAR",
+      "phase": "PRE_TASK7",
+      "kind": "exact-paths",
+      "paths": [
+        [
+          "alg2_c_ev010",
+          "immutable vector; no overallScore",
+          "alg2_c_ev020"
+        ]
+      ]
+    },
+    {
+      "id": "T8-PROP-CREATIVE-005-AESTHETIC-CRITIQUE-ADVISORY",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_c_repair_compare",
+      "selector": [
+        "alg2_c_repair_compare",
+        "AESTHETIC_ONLY_CRITIQUE"
+      ],
+      "forbiddenTarget": "alg2_c_cm100"
+    },
+    {
+      "id": "T8-PROP-CREATIVE-006-PARETO-HUMAN-VALUE-POLICY",
+      "phase": "PRE_TASK7",
+      "kind": "exact-paths",
+      "paths": [
+        [
+          "alg2_c_pareto",
+          "MANY_NONDOMINATED",
+          "alg2_c_pairwise"
+        ],
+        [
+          "alg2_c_pairwise",
+          "NEED_VALUE_POLICY",
+          "alg2_c_value_policy_request"
+        ],
+        [
+          "alg2_c_value_policy_request",
+          "AWAITING_SELECTION",
+          "alg2_m_resumable_c"
+        ]
+      ]
+    },
+    {
+      "id": "T8-PROP-STREAM-001-MALFORMED-ZERO-OPS",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_b_sequence",
+      "selector": [
+        "alg2_b_sequence",
+        "MALFORMED"
+      ],
+      "forbiddenTarget": "alg2_b_apply"
+    },
+    {
+      "id": "T8-PROP-STREAM-002-LATE-EPOCH-QUARANTINE",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_b_complete_fence",
+      "selector": [
+        "alg2_b_complete_fence",
+        "STALE"
+      ],
+      "forbiddenTarget": "alg2_b_apply"
+    },
+    {
+      "id": "T8-PROP-STREAM-003-GAP-NO-DURABLE-ACK",
+      "phase": "PRE_TASK7",
+      "kind": "selector-lock",
+      "start": "alg2_b_sequence",
+      "selector": [
+        "alg2_b_sequence",
+        "GAP_BUFFERED"
+      ],
+      "forbiddenTarget": "alg2_b_durable_ack"
+    },
+    {
+      "id": "T8-PROP-STREAM-004-RECONNECT-ORDER",
+      "phase": "PRE_TASK7",
+      "kind": "ordered-path",
+      "nodes": [
+        "alg2_b_resume_compatibility",
+        "alg2_b_reconnect",
+        "alg2_b_replay",
+        "alg2_b_snapshot_sync",
+        "alg2_b_last_stable",
+        "alg2_b_pin_snapshot"
+      ]
+    },
+    {
+      "id": "T8-PROP-COST-001-RESERVATION-DOMINATES-DISPATCH",
+      "phase": "PRE_TASK7",
+      "kind": "dominance",
+      "start": "alg2_b_n000",
+      "requiredNode": "alg2_b_reservation",
+      "targets": [
+        "alg2_b_provider_dispatch",
+        "alg2_b_local_dispatch"
+      ]
+    },
+    {
+      "id": "T8-PROP-COST-002-RESERVATION-SETTLED-OR-RECONCILED",
+      "phase": "PRE_TASK7",
+      "kind": "exact-paths",
+      "settlement": [
+        "alg2_b_cost_settle",
+        "actual cost recorded",
+        "alg2_b_viability"
+      ],
+      "unknown": [
+        [
+          "alg2_b_reservation_finalize",
+          "RESERVATION_UNKNOWN",
+          "alg2_b_reservation_lookup"
+        ],
+        [
+          "alg2_b_reconciliation_result",
+          "INDETERMINATE",
+          "alg2_b_reservation_indeterminate"
+        ]
+      ]
+    },
+    {
+      "id": "T8-PROP-COST-003-SHARED-BUDGET-NO-OVERSPEND",
+      "phase": "PRE_TASK7",
+      "kind": "invariant",
+      "requiredNodes": [
+        "alg2_b_reservation",
+        "alg2_b_cost_settle"
+      ],
+      "requiredLoopIds": [
+        "alg2_b_loop_reservation_replan",
+        "alg2_b_loop_reservation_split"
+      ]
+    },
+    {
+      "id": "T8-PROP-LIVE-001-LOOP-EXHAUSTION",
+      "phase": "PRE_TASK7",
+      "kind": "manifest-loop-oracle",
+      "manifestPath": "/loops",
+      "expectedCount": 201
+    },
+    {
+      "id": "T8-PROP-LIVE-002-BRANCH-FINAL-OR-RESUMABLE",
+      "phase": "PRE_TASK7",
+      "kind": "reverse-coreachability",
+      "targets": [
+        "alg2_m_terminal",
+        "alg2_m_resumable_intent",
+        "alg2_m_resumable_a",
+        "alg2_m_resumable_b",
+        "alg2_m_resumable_c",
+        "manifest:/passiveDeadEnds",
+        "task6:TASK6_EXACT_SINK_IDS",
+        "task6:TASK6_EXTERNAL_TERMINAL_TARGET_IDS"
+      ]
+    },
+    {
+      "id": "T8-PROP-LIVE-003-OUTBOX-COMPLETION-MATRIX",
+      "phase": "PRE_TASK7",
+      "kind": "exact-contract",
+      "inventoryPath": "/task6ResultMatrices",
+      "requiredKinds": [
+        "FINAL",
+        "NONTERMINAL",
+        "DELIVERY_ADMIN",
+        "RECOVERY"
+      ]
+    },
+    {
+      "id": "T8-PROP-T6-001-ROUTER-EXACT-MULTIPLICITY",
+      "phase": "PRE_TASK7",
+      "kind": "exact-contract",
+      "contracts": [
+        "TASK6_M_ADAPTER_TRIPLES",
+        "TASK6_M_NONTERMINAL_ADAPTER_CONTRACTS"
+      ]
+    },
+    {
+      "id": "T8-PROP-T6-002-FINAL-NONTERMINAL-ADMIN-DISJOINT",
+      "phase": "PRE_TASK7",
+      "kind": "exact-contract",
+      "contract": "TASK6_WIRE_OUTPUT_CONTRACTS"
+    },
+    {
+      "id": "T8-PROP-T6-003-MM-NO-PARTIAL-NONTERMINAL",
+      "phase": "PRE_TASK7",
+      "kind": "closed-union",
+      "machine": "MM",
+      "final": [
+        "CONFIRMED",
+        "PROPOSED",
+        "REJECTED",
+        "CONFLICT",
+        "SUPERSEDED",
+        "EXPIRED",
+        "PENDING_RETRY",
+        "NO_OP"
+      ],
+      "nonterminal": []
+    },
+    {
+      "id": "T8-PROP-T6-004-RECOVERY-CLOSED-UNION",
+      "phase": "PRE_TASK7",
+      "kind": "exact-contract",
+      "contract": "TASK6_RECOVERY_COMMAND_ROUTING_CONTRACTS",
+      "inventoryPath": "/task6ResultMatrices/*/recoveryCommands"
+    },
+    {
+      "id": "T8-PROP-CHECKPOINT-001-PROOF-SCHEMA",
+      "phase": "POST_TASK7",
+      "kind": "exact-contract",
+      "inventoryPath": "/checkpointModel",
+      "briefSha256": "297f31741c9eae049750d770c9ac1b6a89efa839df44d695ab3ce6b18a7dcc16"
+    },
+    {
+      "id": "T8-PROP-CHECKPOINT-002-RESUME-PRESERVES-DOMINATORS",
+      "phase": "POST_TASK7",
+      "kind": "product-automaton",
+      "state": [
+        "nodeId",
+        "selectorLocks",
+        "verifiedCheckpointReceiptNodeIds",
+        "verifiedCurrentAttemptReceiptNodeIds"
+      ],
+      "commitRequirementRef": "/commitDominators",
+      "forbiddenCredit": [
+        "raw visitedNodes",
+        "topology",
+        "token",
+        "ID",
+        "snapshot",
+        "render",
+        "caller assertion"
+      ]
+    },
+    {
+      "id": "T8-PROP-CONTRACT-001-RUNSTATUS-EXACT",
+      "phase": "POST_TASK7",
+      "kind": "exact-contract",
+      "inventoryPath": "/postTask7Contracts/runStatus"
+    },
+    {
+      "id": "T8-PROP-CONTRACT-002-RUNOUTCOME-EXACT",
+      "phase": "POST_TASK7",
+      "kind": "exact-contract",
+      "inventoryPath": "/postTask7Contracts/runOutcomeCode"
+    },
+    {
+      "id": "T8-PROP-CONTRACT-003-ONE-TERMINAL-EMISSION",
+      "phase": "POST_TASK7",
+      "kind": "invariant",
+      "terminalOwner": "alg2_m_terminal",
+      "contractRules": [
+        "terminal emission is durable and exactly once",
+        "alg2_m_terminal emits exactly once"
+      ]
+    },
+    {
+      "id": "T8-PROP-OBS-001-REQUIRED-METRICS",
+      "phase": "POST_TASK7",
+      "kind": "exact-contract",
+      "inventoryPaths": [
+        "/postTask7Contracts/requiredMetrics",
+        "/postTask7Contracts/extensionMetrics"
+      ]
+    },
+    {
+      "id": "T8-PROP-OBS-002-TRACE-SCOPES",
+      "phase": "POST_TASK7",
+      "kind": "exact-contract",
+      "inventoryPath": "/postTask7Contracts/traceScopes"
+    },
+    {
+      "id": "T8-PROP-OBS-003-SECURITY-TRIPWIRES",
+      "phase": "POST_TASK7",
+      "kind": "exact-contract",
+      "inventoryPaths": [
+        "/postTask7Contracts/securityTripwires",
+        "/postTask7Contracts/writeAdapterCircuitStates"
+      ]
+    },
+    {
+      "id": "T8-PROP-CHECKPOINT-003-AUTHORITATIVE-ATOMIC-PERSIST",
+      "phase": "POST_TASK7",
+      "kind": "task7-runtime-contract",
+      "schemaVersion": "task7-contracts-v9",
+      "typeCount": 48,
+      "passiveNodeId": "alg2_contract_run",
+      "requiredClause": "CheckpointIssueRequest + CheckpointIssueAuthority → atomic issue+persist → DurableCheckpointProof + CheckpointPersistenceReceipt; same request replay=idempotent; changed request=CONFLICT; non-monotonic/non-causal=reject",
+      "typeContracts": [
+        {
+          "typeName": "CheckpointIssueAuthority",
+          "fields": [
+            "proofId",
+            "checkpointId",
+            "checkpointHash",
+            "grantId",
+            "grantHash",
+            "grantRevocationVersion",
+            "grantExpiresAt",
+            "checkpointDurableEventId",
+            "checkpointDurableSequence",
+            "issuedAt"
+          ],
+          "rules": [
+            "exact request/proof binding",
+            "grant is current, not revoked and not expired",
+            "durable event and sequence are monotonic and causal",
+            "authority identity is verified by the authoritative grant/issuance context"
+          ]
+        },
+        {
+          "typeName": "CheckpointPersistenceReceipt",
+          "fields": [
+            "receiptId",
+            "requestId",
+            "requestHash",
+            "proofId",
+            "proofHash",
+            "runId",
+            "checkpointRunEpoch",
+            "checkpointId",
+            "checkpointHash",
+            "checkpointDurableEventId",
+            "checkpointDurableSequence",
+            "issuedAt",
+            "state",
+            "receiptHash"
+          ],
+          "state": "PERSISTED",
+          "rules": [
+            "receiptHash covers the exact ordered preimage excluding itself",
+            "only the authoritative checkpoint store may attest the matching persisted request and proof"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T8-PROP-COMMIT-001-NONCE-CONSUMPTION",
+      "phase": "POST_TASK7",
+      "kind": "task7-runtime-contract",
+      "schemaVersion": "task7-contracts-v9",
+      "typeCount": 48,
+      "passiveNodeId": "alg2_contract_commit",
+      "requiredClause": "CM090 atomically reserves nonce + persists acquisition/CommitPermit; CM100 requires authoritative NonceConsumptionReceipt for same permit/hash/nonce; one winner, exact replay same receipt, mismatch conflict",
+      "typeContracts": [
+        {
+          "typeName": "CommitPermit",
+          "fields": [
+            "permitId",
+            "transactionId",
+            "transactionHash",
+            "authorisationBindingHash",
+            "runId",
+            "runEpoch",
+            "cancelEpoch",
+            "intentRevisionId",
+            "intentRevisionSequence",
+            "intentRevisionHash",
+            "grantId",
+            "grantHash",
+            "grantRevocationVersion",
+            "breakerId",
+            "breakerVersion",
+            "breakerState",
+            "observedLatestCancellationSequence",
+            "permitAcquiredEventId",
+            "permitAcquiredSequence",
+            "nonceReservationReceiptId",
+            "singleUseNonce",
+            "persistenceBoundary",
+            "issuedAt",
+            "expiresAt",
+            "permitHash"
+          ],
+          "breakerState": "CLOSED",
+          "observedLatestCancellationSequence": "null|Sequence",
+          "persistenceBoundary": "PERMIT_ACQUIRED_PERSISTENCE_UNRESOLVED",
+          "rules": [
+            "permitHash covers the exact ordered preimage excluding itself",
+            "CM090 atomically validates all hashes/fences, reserves the nonce and appends acquisition",
+            "CM100 rereads the greatest current-epoch cancellation sequence",
+            "a pre-acquisition cancel blocks while a post-acquisition cancel reconciles the same transaction",
+            "same exact reserved permit and nonce only",
+            "bindingHash equality holds across ApprovalBinding, CommitTransaction, CommitPermit and CCommitDominanceProof"
+          ]
+        },
+        {
+          "typeName": "NonceConsumptionReceipt",
+          "fields": [
+            "receiptId",
+            "permitId",
+            "permitHash",
+            "singleUseNonce",
+            "transactionId",
+            "transactionHash",
+            "authorisationBindingHash",
+            "runId",
+            "runEpoch",
+            "consumedAt",
+            "state",
+            "receiptHash"
+          ],
+          "state": "CONSUMED",
+          "key": [
+            "runId",
+            "runEpoch",
+            "singleUseNonce"
+          ],
+          "rules": [
+            "receiptHash covers the exact ordered preimage excluding itself",
+            "one authoritative winner",
+            "exact replay returns the same receipt",
+            "different permit, hash, nonce or transaction identity conflicts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T8-PROP-LIVE-004-RUN-ACCEPTANCE-PRESENCE",
+      "phase": "POST_TASK7",
+      "kind": "task7-v9-runtime-contract",
+      "schemaVersion": "task7-contracts-v9",
+      "typeCount": 48,
+      "cardClauses": [
+        {
+          "passiveNodeId": "alg2_contract_run",
+          "requiredClause": "Run acceptance starts synchronous local UI paint ≤1000ms independent of tool/model/persistence; async persistence is coalesced/backpressured and cannot stop paint"
+        }
+      ],
+      "typeContracts": [
+        {
+          "typeName": "RunState",
+          "fields": [
+            "runId",
+            "requestId",
+            "tenantId",
+            "projectId",
+            "principalId",
+            "grantId",
+            "grantHash",
+            "grantExpiresAt",
+            "grantRevocationVersion",
+            "lifecycle",
+            "runEpoch",
+            "cancelEpoch",
+            "intentRevisionId",
+            "intentRevisionSequence",
+            "intentRevisionHash",
+            "baseVersionId",
+            "dependencySnapshotHash",
+            "policyBundleVersion",
+            "activeBranchIds",
+            "lastStableCheckpointId?",
+            "lastStableCheckpointProofRef?",
+            "latestDurableSequence",
+            "latestAckedDurableSequence",
+            "costLedgerId",
+            "createdAt",
+            "updatedAt",
+            "stateHash"
+          ],
+          "lifecycle": [
+            "ACTIVE{status:RunStatus}",
+            "TERMINAL{terminalOutcomeId}"
+          ],
+          "rules": [
+            "sequence is server-authoritative and monotonic",
+            "heartbeat/presence is ephemeral and never advances durable ACK",
+            "presence starts at run acceptance; synchronous paint <=1000ms is independent of tool/model/persistence and async persistence is bounded/coalesced",
+            "terminal emission is durable and exactly once"
+          ]
+        }
+      ],
+      "runtimeCheck": "PRESENCE_SCHEDULER_V9"
+    },
+    {
+      "id": "T8-PROP-CONTRACT-004-INTERACTION-PROFILE",
+      "phase": "POST_TASK7",
+      "kind": "task7-v9-runtime-contract",
+      "schemaVersion": "task7-contracts-v9",
+      "typeCount": 48,
+      "cardClauses": [
+        {
+          "passiveNodeId": "alg2_contract_run",
+          "requiredClause": "InteractionProfile adapts autonomy · computePriority · diversity · explanationDepth · approvalRiskTolerance with preference/inference provenance; never relaxes safety/value/high-impact approval"
+        }
+      ],
+      "typeContracts": [
+        {
+          "typeName": "InteractionProfile",
+          "fields": [
+            "profileId",
+            "runId",
+            "autonomy",
+            "computePriority",
+            "diversity",
+            "explanationDepth",
+            "approvalRiskTolerance",
+            "updateBoundary",
+            "safetyPolicyHash",
+            "valuePolicyHash",
+            "highImpactApprovalPolicyHash",
+            "profileHash"
+          ],
+          "axisFields": [
+            "value",
+            "source",
+            "provenanceRefs",
+            "confidencePpm"
+          ],
+          "axes": {
+            "autonomy": [
+              "GUIDED",
+              "COLLABORATIVE",
+              "AUTONOMOUS"
+            ],
+            "computePriority": [
+              "LATENCY",
+              "BALANCED",
+              "QUALITY"
+            ],
+            "diversity": [
+              "FOCUSED",
+              "BALANCED",
+              "EXPLORATORY"
+            ],
+            "explanationDepth": [
+              "MINIMAL",
+              "STANDARD",
+              "DEEP"
+            ],
+            "approvalRiskTolerance": [
+              "CONSERVATIVE",
+              "BALANCED",
+              "PERMISSIVE"
+            ]
+          },
+          "sources": [
+            "EXPLICIT_PREFERENCE",
+            "TASK_INFERENCE"
+          ],
+          "updateBoundaryFields": [
+            "intentRevisionId",
+            "intentRevisionSequence",
+            "effectiveFromEventId",
+            "effectiveFromDurableSequence"
+          ],
+          "rules": [
+            "the five axes adapt independently and do not encode novice/pro personas",
+            "every axis records explicit preference or task inference with provenance and bounded confidence",
+            "updates take effect only at the declared authoritative boundary",
+            "no axis relaxes safety, value policy or high-impact approval"
+          ]
+        }
+      ],
+      "runtimeCheck": "INTERACTION_PROFILE_V9"
+    },
+    {
+      "id": "T8-PROP-CONTRACT-005-BRIDGE-PARTIAL-CORRELATIONS",
+      "phase": "POST_TASK7",
+      "kind": "task7-v9-runtime-contract",
+      "schemaVersion": "task7-contracts-v9",
+      "typeCount": 48,
+      "cardClauses": [
+        {
+          "passiveNodeId": "alg2_contract_commit",
+          "requiredClause": "RunOutcome: exact 11 M-owned terminal codes; resource truth preserved"
+        }
+      ],
+      "typeContracts": [
+        {
+          "typeName": "MOwnedRunOutcomeProjection",
+          "fields": [
+            "projectionId",
+            "machine",
+            "resultType",
+            "resultReceiptId",
+            "resultHash",
+            "resourceTruthRef",
+            "projectionCase",
+            "runOutcomeCode",
+            "canonicalTruthRule",
+            "projectionHash"
+          ],
+          "machines": [
+            "RB",
+            "BRF",
+            "BRR"
+          ],
+          "fixedRows": [
+            {
+              "machine": "RB",
+              "resultType": "FULL_LOCAL_ROLLBACK",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "COMMITTED.DESIGN_COMMIT",
+              "canonicalTruthRule": "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+            },
+            {
+              "machine": "RB",
+              "resultType": "SELECTIVE_ROLLBACK",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "COMMITTED.DESIGN_COMMIT",
+              "canonicalTruthRule": "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+            },
+            {
+              "machine": "RB",
+              "resultType": "CONFLICT",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "CONFLICT_OPEN",
+              "canonicalTruthRule": "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+            },
+            {
+              "machine": "RB",
+              "resultType": "IMPOSSIBLE",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "BLOCKED",
+              "canonicalTruthRule": "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+            },
+            {
+              "machine": "RB",
+              "resultType": "BLOCKED",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "BLOCKED",
+              "canonicalTruthRule": "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+            },
+            {
+              "machine": "RB",
+              "resultType": "FAILED",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "FAILED_NO_COMMIT",
+              "canonicalTruthRule": "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+            },
+            {
+              "machine": "RB",
+              "resultType": "CANCELLED",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "CANCELLED_NO_COMMIT",
+              "canonicalTruthRule": "UNCHANGED_FROM_AUTHORITATIVE_LOOKUP"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "SUCCEEDED",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "COMMITTED.NON_DESIGN_RESOURCE_COMMIT",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "CONFLICT",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "CONFLICT_OPEN",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "CANCELLED",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "CANCELLED_NO_COMMIT",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "SUCCEEDED",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "COMMITTED.DESIGN_COMMIT",
+              "canonicalTruthRule": "CHANGED_FROM_C_COMMIT_RECEIPT"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "FAILED",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "FAILED_NO_COMMIT",
+              "canonicalTruthRule": "UNCHANGED_FROM_C_LOOKUP"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "CANCELLED",
+              "projectionCase": "FIXED",
+              "runOutcomeCode": "CANCELLED_NO_COMMIT",
+              "canonicalTruthRule": "UNCHANGED_FROM_C_LOOKUP"
+            }
+          ],
+          "outcomeTruthCases": [
+            {
+              "machine": "RB",
+              "resultType": "COMPENSATED_PARTIAL",
+              "projectionCase": "COMPENSATED_PARTIAL:NO_LOCAL_COMMIT_EFFECTS_COMMITTED",
+              "runOutcomeCode": "BRIDGE_PARTIAL",
+              "canonicalTruthRule": "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+            },
+            {
+              "machine": "RB",
+              "resultType": "COMPENSATED_PARTIAL",
+              "projectionCase": "COMPENSATED_PARTIAL:AFTER_LOCAL_COMMIT_EFFECTS_COMMITTED",
+              "runOutcomeCode": "BRIDGE_PARTIAL",
+              "canonicalTruthRule": "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+            },
+            {
+              "machine": "RB",
+              "resultType": "COMPENSATED_PARTIAL",
+              "projectionCase": "COMPENSATED_PARTIAL:AFTER_LOCAL_COMMIT_RESIDUAL_ONLY",
+              "runOutcomeCode": "BRIDGE_PARTIAL",
+              "canonicalTruthRule": "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+            },
+            {
+              "machine": "RB",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:NO_LOCAL_COMMIT",
+              "runOutcomeCode": "INDETERMINATE.CANONICAL_PRE",
+              "canonicalTruthRule": "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+            },
+            {
+              "machine": "RB",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:C_COMMIT_UNRESOLVED",
+              "runOutcomeCode": "INDETERMINATE.CANONICAL_UNRESOLVED",
+              "canonicalTruthRule": "UNKNOWN_FROM_RECONCILIATION_RECEIPTS"
+            },
+            {
+              "machine": "RB",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:POST_LOCAL_COMMIT",
+              "runOutcomeCode": "INDETERMINATE.CANONICAL_POST",
+              "canonicalTruthRule": "CHANGED_FROM_LOCAL_COMMIT_RECEIPT"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "PARTIAL",
+              "projectionCase": "PARTIAL:PRE_CODE_COMMIT",
+              "runOutcomeCode": "BRIDGE_PARTIAL",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "PARTIAL",
+              "projectionCase": "PARTIAL:POST_CODE_COMMIT",
+              "runOutcomeCode": "BRIDGE_PARTIAL",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:PRE_CODE_COMMIT",
+              "runOutcomeCode": "INDETERMINATE.NON_DESIGN_RESOURCE",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:CODE_COMMIT_UNRESOLVED",
+              "runOutcomeCode": "INDETERMINATE.NON_DESIGN_RESOURCE",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:POST_CODE_COMMIT",
+              "runOutcomeCode": "INDETERMINATE.NON_DESIGN_RESOURCE",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRF",
+              "resultType": "FAILED",
+              "projectionCase": "FAILED:AFTER_PERMIT_NO_CODE_COMMIT",
+              "runOutcomeCode": "FAILED_NO_COMMIT",
+              "canonicalTruthRule": "UNCHANGED_FROM_DESIGN_LOOKUP"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "PARTIAL",
+              "projectionCase": "PARTIAL:PRE_C_COMMIT",
+              "runOutcomeCode": "BRIDGE_PARTIAL",
+              "canonicalTruthRule": "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "PARTIAL",
+              "projectionCase": "PARTIAL:POST_C_COMMIT",
+              "runOutcomeCode": "BRIDGE_PARTIAL",
+              "canonicalTruthRule": "CHANGED_FROM_C_COMMIT_RECEIPT"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:PRE_C_START",
+              "runOutcomeCode": "INDETERMINATE.CANONICAL_PRE",
+              "canonicalTruthRule": "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:C_COMMIT_UNRESOLVED",
+              "runOutcomeCode": "INDETERMINATE.CANONICAL_UNRESOLVED",
+              "canonicalTruthRule": "UNKNOWN_FROM_C_RECONCILIATION"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "INDETERMINATE",
+              "projectionCase": "INDETERMINATE:POST_C_COMMIT",
+              "runOutcomeCode": "INDETERMINATE.CANONICAL_POST",
+              "canonicalTruthRule": "CHANGED_FROM_C_COMMIT_RECEIPT"
+            },
+            {
+              "machine": "BRR",
+              "resultType": "CONFLICT",
+              "projectionCase": "CONFLICT:PRE_C_COMMIT",
+              "runOutcomeCode": "CONFLICT_OPEN",
+              "canonicalTruthRule": "UNCHANGED_FROM_PRE_CANONICAL_NOT_STARTED"
+            }
+          ],
+          "projectionCase": [
+            "FIXED",
+            "COMPENSATED_PARTIAL:NO_LOCAL_COMMIT_EFFECTS_COMMITTED",
+            "COMPENSATED_PARTIAL:AFTER_LOCAL_COMMIT_EFFECTS_COMMITTED",
+            "COMPENSATED_PARTIAL:AFTER_LOCAL_COMMIT_RESIDUAL_ONLY",
+            "INDETERMINATE:NO_LOCAL_COMMIT",
+            "INDETERMINATE:C_COMMIT_UNRESOLVED",
+            "INDETERMINATE:POST_LOCAL_COMMIT",
+            "PARTIAL:PRE_CODE_COMMIT",
+            "PARTIAL:POST_CODE_COMMIT",
+            "INDETERMINATE:PRE_CODE_COMMIT",
+            "INDETERMINATE:CODE_COMMIT_UNRESOLVED",
+            "INDETERMINATE:POST_CODE_COMMIT",
+            "FAILED:AFTER_PERMIT_NO_CODE_COMMIT",
+            "PARTIAL:PRE_C_COMMIT",
+            "PARTIAL:POST_C_COMMIT",
+            "INDETERMINATE:PRE_C_START",
+            "INDETERMINATE:C_COMMIT_UNRESOLVED",
+            "INDETERMINATE:POST_C_COMMIT",
+            "CONFLICT:PRE_C_COMMIT"
+          ],
+          "rules": [
+            "projectionHash covers the exact ordered preimage excluding itself",
+            "MM, pending and delivery-admin envelopes are structurally excluded",
+            "external BRF code commit never means design CHANGED",
+            "BRR PARTIAL has only PRE and POST; unresolved belongs to INDETERMINATE",
+            "RB/BRR INDETERMINATE preserve PRE/UNRESOLVED/POST truth",
+            "all truth is receipt-backed"
+          ]
+        },
+        {
+          "typeName": "RunOutcome",
+          "owner": "M",
+          "commonFields": [
+            "outcomeId",
+            "runId",
+            "attemptId",
+            "code",
+            "canonicalVersionTruth",
+            "derivedCanonicalVersionChanged",
+            "resultIds",
+            "candidateIds",
+            "conflictIds",
+            "diagnosticIds",
+            "humanReviewRequirementIds",
+            "recoveryOptions",
+            "auditEventIds",
+            "payload",
+            "emittedAt",
+            "outcomeHash"
+          ],
+          "codes": [
+            "COMMITTED",
+            "PREVIEW_READY",
+            "PARTIAL_VALID",
+            "REJECTED",
+            "ABSTAINED",
+            "CANCELLED_NO_COMMIT",
+            "CONFLICT_OPEN",
+            "BLOCKED",
+            "FAILED_NO_COMMIT",
+            "INDETERMINATE",
+            "BRIDGE_PARTIAL"
+          ],
+          "payloadVariants": [
+            {
+              "code": "COMMITTED",
+              "form": "DESIGN_COMMIT",
+              "fields": [
+                "kind",
+                "resultVersionId",
+                "commitId",
+                "transactionId",
+                "persistenceReceiptId"
+              ],
+              "canonicalVersionTruth": "CHANGED"
+            },
+            {
+              "code": "COMMITTED",
+              "form": "NON_DESIGN_RESOURCE_COMMIT",
+              "fields": [
+                "kind",
+                "resourceTruthRef",
+                "authoritativeLookupReceiptId"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "PREVIEW_READY",
+              "fields": [
+                "previewId"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "PARTIAL_VALID",
+              "fields": [
+                "retainedCandidateIds",
+                "resumeCheckpointIds"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "REJECTED",
+              "fields": [
+                "rejectionReasonCode"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "ABSTAINED",
+              "fields": [
+                "abstentionReasonCode",
+                "evidenceRefs"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "CANCELLED_NO_COMMIT",
+              "fields": [
+                "cancellationReceiptId"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "CONFLICT_OPEN",
+              "fields": [
+                "conflictWorkspaceId"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "BLOCKED",
+              "fields": [
+                "blockerIds"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "FAILED_NO_COMMIT",
+              "fields": [
+                "failureReceiptIds"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "INDETERMINATE",
+              "form": "CANONICAL_PRE",
+              "fields": [
+                "kind",
+                "authoritativeNotStartedReceiptId"
+              ],
+              "canonicalVersionTruth": "UNCHANGED.NOT_STARTED"
+            },
+            {
+              "code": "INDETERMINATE",
+              "form": "CANONICAL_UNRESOLVED",
+              "fields": [
+                "kind",
+                "reconciliationReceiptIds"
+              ],
+              "canonicalVersionTruth": "UNKNOWN"
+            },
+            {
+              "code": "INDETERMINATE",
+              "form": "CANONICAL_POST",
+              "fields": [
+                "kind",
+                "commitId",
+                "versionId",
+                "persistenceReceiptId",
+                "contentHash"
+              ],
+              "canonicalVersionTruth": "CHANGED"
+            },
+            {
+              "code": "INDETERMINATE",
+              "form": "NON_DESIGN_RESOURCE",
+              "fields": [
+                "kind",
+                "resourceTruthRef",
+                "reconciliationReceiptIds",
+                "authoritativeDesignLookupReceiptId"
+              ],
+              "canonicalVersionTruth": "UNCHANGED"
+            },
+            {
+              "code": "BRIDGE_PARTIAL",
+              "fields": [
+                "resourceTruthRef",
+                "phase",
+                "resourceIds",
+                "causeCode"
+              ],
+              "canonicalVersionTruth": "receipt-backed CHANGED|UNCHANGED|UNKNOWN"
+            }
+          ],
+          "rules": [
+            "persisted COMMITTED stays authoritative",
+            "BRIDGE_PARTIAL accepts only the exact seven authoritative projection/resource/canonical receipt correlations and has no truth fallback",
+            "alg2_m_terminal emits exactly once"
+          ]
+        },
+        {
+          "typeName": "CanonicalVersionTruth",
+          "variants": [
+            {
+              "kind": "CHANGED",
+              "requiredFields": [
+                "commitId",
+                "versionId",
+                "persistenceReceiptId",
+                "contentHash"
+              ],
+              "forbiddenFields": [
+                "kind",
+                "authoritativeLookupReceiptId",
+                "authoritativeNotStartedReceiptId",
+                "phase",
+                "knownCommitState",
+                "checkedAt",
+                "reconciliationReceiptIds",
+                "lastCheckedAt"
+              ],
+              "rules": []
+            },
+            {
+              "kind": "UNCHANGED",
+              "form": "LOOKUP",
+              "requiredFields": [
+                "kind",
+                "authoritativeLookupReceiptId",
+                "checkedAt"
+              ],
+              "forbiddenFields": [
+                "authoritativeNotStartedReceiptId",
+                "phase",
+                "knownCommitState",
+                "commitId",
+                "versionId",
+                "persistenceReceiptId",
+                "contentHash",
+                "reconciliationReceiptIds",
+                "lastCheckedAt"
+              ],
+              "rules": []
+            },
+            {
+              "kind": "UNCHANGED",
+              "form": "NOT_STARTED",
+              "requiredFields": [
+                "kind",
+                "authoritativeNotStartedReceiptId",
+                "phase",
+                "knownCommitState",
+                "checkedAt"
+              ],
+              "forbiddenFields": [
+                "authoritativeLookupReceiptId",
+                "commitId",
+                "versionId",
+                "persistenceReceiptId",
+                "contentHash",
+                "reconciliationReceiptIds",
+                "lastCheckedAt"
+              ],
+              "rules": [
+                "phase=PRE_CANONICAL_COMMIT",
+                "knownCommitState=NOT_STARTED",
+                "receipt carries exact PRE/NOT_STARTED Task 6 truth"
+              ]
+            },
+            {
+              "kind": "UNKNOWN",
+              "requiredFields": [
+                "reconciliationReceiptIds",
+                "lastCheckedAt"
+              ],
+              "forbiddenFields": [
+                "kind",
+                "authoritativeLookupReceiptId",
+                "authoritativeNotStartedReceiptId",
+                "phase",
+                "knownCommitState",
+                "checkedAt",
+                "commitId",
+                "versionId",
+                "persistenceReceiptId",
+                "contentHash"
+              ],
+              "rules": [
+                "reconciliationReceiptIds is nonempty"
+              ]
+            }
+          ],
+          "derivedCanonicalVersionChanged": [
+            [
+              "CHANGED",
+              true
+            ],
+            [
+              "UNCHANGED",
+              false
+            ],
+            [
+              "UNKNOWN",
+              "UNKNOWN"
+            ]
+          ],
+          "rules": [
+            "derived projection is never an independent claim"
+          ]
+        }
+      ],
+      "runtimeCheck": "BRIDGE_PARTIAL_SEVEN_V9"
+    },
+    {
+      "id": "T8-PROP-CHECKPOINT-004-RECURSIVE-CONTROL-PLURAL-HASHES",
+      "phase": "POST_TASK7",
+      "kind": "task7-v9-runtime-contract",
+      "schemaVersion": "task7-contracts-v9",
+      "typeCount": 48,
+      "cardClauses": [
+        {
+          "passiveNodeId": "alg2_contract_run",
+          "requiredClause": "branches/checkpoint · cost ledger · durable sequence/ACK · exactly-one terminal ref"
+        },
+        {
+          "passiveNodeId": "alg2_contract_evaluation",
+          "requiredClause": "ApprovalBinding: exact transaction/patch/preview/diff/vector/dependency/readset/policy/grant/\nrevision/destination/reversibility hashes + scope/authority/expiry"
+        }
+      ],
+      "typeContracts": [
+        {
+          "typeName": "VerifiedResumeEnvelope",
+          "fields": [
+            "checkpointProof",
+            "resumeRouteBinding",
+            "orderedControlReceipts",
+            "envelopeHash"
+          ],
+          "rules": [
+            "every ordered control receipt recursively satisfies its exact closed public schema and strict hash before authority credit",
+            "nonempty causal control chain ends in RESUME",
+            "final resumed epoch equals current stored epoch",
+            "route is exact and permitted by checkpoint proof",
+            "proof, RECONNECT or TAKE_OVER alone cannot cross C resume"
+          ]
+        },
+        {
+          "typeName": "CheckpointObservationReceipt",
+          "variant": "RECONNECT",
+          "fields": [
+            "receiptId",
+            "proofHash",
+            "runId",
+            "observedRunEpoch",
+            "intentRevisionId",
+            "intentRevisionSequence",
+            "intentRevisionHash",
+            "cancelEpoch",
+            "checkpointId",
+            "lastAckedDurableSequence",
+            "replayFromSequence",
+            "replayThroughSequence",
+            "stateHash",
+            "predecessorControlReceiptHash",
+            "observedDurableEventId",
+            "observedDurableSequence",
+            "receiptHash"
+          ],
+          "rules": [
+            "observedRunEpoch equals current stored runEpoch",
+            "keeps epoch and dominance fence unchanged",
+            "grants no authority or dominator credit"
+          ]
+        },
+        {
+          "typeName": "ResumeActivationReceipt",
+          "commonFields": [
+            "receiptId",
+            "proofHash",
+            "runId",
+            "controlKind",
+            "activationOrdinal",
+            "predecessorRunEpoch",
+            "resumedRunEpoch",
+            "intentRevisionId",
+            "intentRevisionSequence",
+            "intentRevisionHash",
+            "cancelEpoch",
+            "predecessorControlReceiptHash",
+            "activatedDurableEventId",
+            "activatedDurableSequence",
+            "receiptHash"
+          ],
+          "controlKind": [
+            "RESUME",
+            "TAKE_OVER"
+          ],
+          "variants": [
+            {
+              "kind": "FIRST_ACTIVATION",
+              "additionalFields": [],
+              "rules": [
+                "activationOrdinal=0",
+                "predecessorRunEpoch=checkpointRunEpoch",
+                "resumedRunEpoch=predecessorRunEpoch+1"
+              ]
+            },
+            {
+              "kind": "SUCCESSOR_ACTIVATION",
+              "additionalFields": [
+                "priorActivationReceiptHash"
+              ],
+              "rules": [
+                "activationOrdinal increments prior activation",
+                "predecessorRunEpoch=prior.resumedRunEpoch",
+                "resumedRunEpoch=predecessorRunEpoch+1"
+              ]
+            }
+          ]
+        },
+        {
+          "typeName": "ApprovalBinding",
+          "fields": [
+            "approvalBindingId",
+            "transactionId",
+            "patchSetHash",
+            "previewHash",
+            "semanticDiffHash",
+            "evaluationVectorHash",
+            "dependencySnapshotHash",
+            "readSetHash",
+            "policyBundleHash",
+            "grantHash",
+            "intentRevisionHash",
+            "destinationHashes",
+            "reversibilityContractHash",
+            "approvedScope",
+            "expiresAt?",
+            "bindingHash"
+          ],
+          "rules": [
+            "valid only for byte-identical hashes, scope, authority and time",
+            "limit changes require a new patch, evaluation, preview and binding"
+          ]
+        },
+        {
+          "typeName": "DesignAST",
+          "fields": [
+            "designAstId",
+            "schemaVersion",
+            "compilerVersion",
+            "sourceFrameHashes",
+            "rootNodes",
+            "canonicalAstHash"
+          ]
+        }
+      ],
+      "runtimeCheck": "RESUME_RECURSIVE_AND_PLURAL_HASHES_V9"
+    },
+    {
+      "id": "T8-PROP-FINAL-001-VALIDATOR-ZERO-ISSUES",
+      "phase": "POST_TASK7",
+      "kind": "shared-runner-acceptance",
+      "expected": {
+        "ok": true,
+        "findings": []
+      },
+      "prepStatus": "NOT_RUN"
+    }
+  ]
+}

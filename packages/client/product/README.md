@@ -98,7 +98,9 @@ workspace-preview     — offscreen preview baking (has its own README)
 workspace-surface     — the WorkspaceSurface implementation
 figma-import          — .fig file import
 web-import            — captured web page → design tree conversion
-live-draft            — streamed draft generation surface
+design-agent          — the server-run design agent: durable design runs behind
+                        the AI panel's canvas work, the on-canvas review, and
+                        the full run panel as a devtools tab (see below)
 assisted-draft        — assisted generation
 frontier-dev · frontier-render · frontier-evaluator — generation program surfaces
 e2e-fixtures          — deterministic scenarios the E2E suite prepares
@@ -128,6 +130,31 @@ core/                 — the editor's domain layer (no JSX)
 ├── templates/primary/   — the layout that composes those compounds
 ├── ai-chat/ · devtools/ · bench/ · spike/
 ```
+
+## The design agent under the AI panel
+
+The AI panel is a conversation and stays one. When the agent runtime delegates
+canvas work to the client, an editor composed with a design runtime executes
+it as a durable, server-owned design run (`frontierRun` v2) rather than the
+client-side draft pipeline: `createDesignRunCanvasGeneration` is the
+`CanvasGenerationRun` the canvas-work executor drives, and the client never
+writes a candidate into the document. The run is bound once per open document
+by `DesignRunWorkspaceProvider` in the primary layout, above the editor body.
+
+The decision is taken on the canvas. `DesignRunCanvasReview` sits over the
+work surface and offers the choice, the approval and the discard next to the
+projected checkpoint; an approval is gated on the checkpoint the canvas is
+showing being the candidate the verified review binds
+(`designRunCanvasApprovalGate`). The complete run surface — start options,
+evidence, steering, review facts, conflicts, rollback — is the **Design run**
+tab of the development-only editor devtools, reading the same bound panel
+through `currentDesignRunPanel`.
+
+The runtime itself is composed by `createEditorDesignAgentRuntime` and joins
+the authenticated stack: the local composition supplies it, together with
+`auth`, when the host names an identity provider (`VITE_AUTH_SIGN_IN_URL`).
+Without one the editor runs unauthenticated and keeps the client-side draft
+pipeline.
 
 ## The three layers, and the rule that keeps them apart
 

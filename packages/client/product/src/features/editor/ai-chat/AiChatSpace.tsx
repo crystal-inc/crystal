@@ -1,3 +1,4 @@
+import { DesignRunConversationReview } from '@/features/design-agent/ui/DesignRunConversationReview';
 import { useRef, useState } from 'react';
 import type {
   AgentModelSummary,
@@ -6,7 +7,10 @@ import type {
 import { useMountEffect } from '@repo/shared/react';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { AlertTriangle, ArrowLeft } from '@repo/ui-kit/icons';
-import type { AiTask } from '@/features/ai-agent/domain/aiTask';
+import {
+  availableAiTaskModels,
+  type AiTask,
+} from '@/features/ai-agent/domain/aiTask';
 import type { LiveAgentRunState } from '@/features/ai-agent/agentRunState';
 import { isAgentNodeTerminal } from '@/features/ai-agent/agentRunProjection';
 import type { AiAttachmentRef } from '@/features/editor/core/types/aiAttachment';
@@ -377,6 +381,7 @@ export function AiChatSpace({
                 ? { timing: agentRun.state.timing, status: 'stopped' }
                 : undefined
         }
+        review={!childSelected ? <DesignRunConversationReview /> : null}
         endRef={bottomRef}
       />
       <div className='shrink-0 px-3 pb-3 pt-2'>
@@ -453,18 +458,25 @@ export function AiChatSpace({
           action={stoppableRun ? 'stop' : 'send'}
           onStop={stopRun}
           actionLeading={
-            <Select
-              aria-label='AI model'
-              value={task.selectedModel}
-              onChange={onSelectModel}
-              options={availableModels.map((model) => ({
-                value: model.id,
-                label: model.displayName,
-              }))}
-              disabled={modelSelectionDisabled}
-              appearance='plain'
-              className='max-w-40'
-            />
+            <div className='flex min-w-0 items-center gap-1'>
+              <span className='text-section-label text-foreground-secondary'>
+                Model
+              </span>
+              <Select
+                aria-label='AI model'
+                value={task.selectedModel}
+                onChange={onSelectModel}
+                options={availableAiTaskModels(task, availableModels).map(
+                  (model) => ({
+                    value: model.id,
+                    label: model.displayName,
+                  }),
+                )}
+                disabled={modelSelectionDisabled}
+                appearance='plain'
+                className='max-w-40'
+              />
+            </div>
           }
           cancelOnDoubleEscape={stoppableRun}
           inputDisabled={submissionDisabled || childSelected}

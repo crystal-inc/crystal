@@ -1,8 +1,8 @@
 ---
-name: 'native architecture'
-description: 'Architecture and API docs for native'
-globs: 'apps/native/**'
-applyTo: 'apps/native/**'
+name: "native architecture"
+description: "Architecture and API docs for native"
+globs: "apps/native/**"
+applyTo: "apps/native/**"
 ---
 
 # apps/native

@@ -47,7 +47,11 @@ export EMCC_CFLAGS="-sERROR_ON_UNDEFINED_SYMBOLS=0 -sDISABLE_EXCEPTION_CATCHING=
 
 # Opt rustc's emscripten target OUT of native wasm-EH so the rebuilt std matches skia's prebuilt EH.
 export RUSTC_BOOTSTRAP=1
-export RENDER_CORE_WASM_INPUT_RUSTFLAGS=${RENDER_CORE_WASM_INPUT_RUSTFLAGS:-${RUSTFLAGS:-}}
+if [ "${RENDER_CORE_WASM_INPUT_RUSTFLAGS+x}" = x ]; then
+  export RENDER_CORE_WASM_INPUT_RUSTFLAGS
+else
+  export RENDER_CORE_WASM_INPUT_RUSTFLAGS="${RUSTFLAGS:-}"
+fi
 export RUSTFLAGS="${RUSTFLAGS:-} -Zemscripten-wasm-eh=no"
 # Rebuild std/panic_unwind in the same EH mode (prebuilt libstd is wasm-EH and can't be reused).
 BUILD_STD=(-Z build-std=std,panic_unwind)
@@ -70,6 +74,10 @@ ensure_wasm_archives() {
   done
 }
 
+# Bind the artifact stamp to the exact inputs supplied to this compilation.
+fingerprint=$(bash scripts/wasm-input-fingerprint.sh)
+export RENDER_CORE_BUILD_ID="$fingerprint"
+
 if ! cargo build --release --target "$TARGET" "${BUILD_STD[@]}"; then
   echo "[build-wasm] first pass failed; applying skia-bindings *.wasm.a workaround and retrying" >&2
   ensure_wasm_archives
@@ -79,7 +87,6 @@ fi
 OUT=target/$TARGET/release
 mkdir -p dist
 cp "$OUT"/render_core.js "$OUT"/render_core.wasm dist/
-fingerprint=$(bash scripts/wasm-input-fingerprint.sh)
 stamp=dist/.wasm-build-fingerprint
 stamp_tmp="${stamp}.tmp.$$"
 trap 'rm -f "$stamp_tmp"' EXIT

@@ -424,6 +424,22 @@ fn with_host<T>(
     f(&host).map_err(|_| "host dead".to_string())
 }
 
+/// Actual on-screen Full-frame completion, read without forcing or blocking a render.
+#[tauri::command]
+pub async fn read_presentation_state(
+    state: State<'_, AppState>,
+) -> Result<serde_json::Value, String> {
+    let host = clone_host(&state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let receipt = host.read_presentation_state().map_err(|_| "host dead".to_string())?;
+        Ok(serde_json::json!({
+            "hostInstance": receipt.host_instance.to_string(),
+            "sceneGeneration": receipt.scene_generation.to_string(),
+            "presentedSceneGeneration": receipt.presented_scene_generation.map(|value| value.to_string()),
+        }))
+    }).await.map_err(|error| error.to_string())?
+}
+
 /// `frame_commit` — ONE engine frame's whole command log, applied indivisibly.
 /// Raw body (the frame wire format; see `render_core::native_api::frame_commit`).
 ///
@@ -1469,9 +1485,9 @@ mod tests {
                     0,
                 )
             }),
-            RegistrationCase::EncodedAsset => {
-                with_host(&state, |host| host.register_asset(id, vec![137, 80, 78, 71]))
-            }
+            RegistrationCase::EncodedAsset => with_host(&state, |host| {
+                host.register_asset(id, vec![137, 80, 78, 71])
+            }),
             RegistrationCase::Rgba => with_host(&state, |host| {
                 host.register_asset_rgba(id, vec![255, 0, 0, 255], 1, 1)
             }),

@@ -1,5 +1,8 @@
 import type { ComponentType, LazyExoticComponent } from 'react';
-import type { WorkspaceCatalog } from '@repo/workspace';
+import type {
+  WorkspaceCatalog,
+  WorkspaceDocumentSnapshot,
+} from '@repo/workspace';
 import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
@@ -9,6 +12,8 @@ import type {
   ProductMutationOptions,
   ProductQueryOptions,
 } from './shared/types/productDataOptions';
+import type { DesignRunProductRuntimeV2 } from './features/design-agent/DesignRunWorkspaceProvider';
+import type { BrowserAuthSession } from './features/auth/authSession';
 
 export type { ConversationService } from './features/conversations/service';
 export type {
@@ -46,10 +51,31 @@ export interface WorkspacePreviewService {
   mutationOptions: ProductMutationOptions;
 }
 
+export interface ProductAuthService {
+  readonly session: BrowserAuthSession;
+  /** Exact configured provider start URL; absent fails closed in the sign-in surface. */
+  readonly signInHref?: string;
+}
+
 export interface ProductServices {
+  /**
+   * The authenticated product stack: a browser session the whole product is
+   * gated on, and the realtime document it opens the editor over. Absent on a
+   * host that runs the local, unauthenticated composition — the editor then
+   * opens its documents locally exactly as before.
+   */
+  auth?: ProductAuthService;
+  /** Optional host capability that connects a hydrated local draft before realtime joins. */
+  connectLocalDocument?: (snapshot: WorkspaceDocumentSnapshot) => Promise<void>;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
   conversations: ConversationService;
+  /**
+   * Present only after authenticated v2 composition has supplied every frozen
+   * client dependency. Absence is fail-closed: design generation is
+   * unavailable, and nothing substitutes a local design runtime for it.
+   */
+  designAgent?: DesignRunProductRuntimeV2;
 }
 
 /**

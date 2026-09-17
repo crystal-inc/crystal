@@ -78,6 +78,11 @@ export class LocalScene implements LocalSceneView {
   private mainScene: SceneGraphLike;
   private revision = 0;
 
+  /** Identify the canonical graph behind this overlay during canvas rebinding. */
+  isBasedOn(graph: object): boolean {
+    return this.mainScene === graph;
+  }
+
   constructor(mainScene: SceneGraphLike) {
     this.mainScene = mainScene;
     devTrace('local-scene.created', () => ({

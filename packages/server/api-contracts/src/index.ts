@@ -2,6 +2,7 @@ import { captureContract } from './capture/contract'
 import { frontierDevContract } from './frontier-dev/contract'
 import { aiContract } from './ai/contract'
 import { specializedWorkContract } from './specialized-work/contract'
+import { frontierRunContractV2 } from './frontier-run/v2/contract'
 
 export * from './web-import/layer-tree'
 export * from './capture/diagnostics'
@@ -9,6 +10,7 @@ export * from './capture/contract'
 export * from './frontier-dev/contract'
 export * from './frontier-draft/capabilities'
 export * from './frontier-draft/projection'
+export * from './frontier-run/v2'
 export * from './plugin-network/contract'
 export * from './ai/contract'
 
@@ -18,10 +20,22 @@ export * from './ai/contract'
  * contract). Grows by feature, one entry each:
  *
  *   export const apiContract = { capture: captureContract, ai: aiContract, documents: documentsContract }
+ *
+ * `frontierRun` is the frozen authenticated v2 design-run contract; the legacy draft/accept/commit
+ * surface is deliberately not published here.
  */
-export const apiContract = {
+type ApiContract = {
+  ai: typeof aiContract
+  specializedWork: typeof specializedWorkContract
+  capture: typeof captureContract
+  frontierDev: typeof frontierDevContract
+  frontierRun: typeof frontierRunContractV2
+}
+
+export const apiContract: ApiContract = {
   ai: aiContract,
   specializedWork: specializedWorkContract,
   capture: captureContract,
   frontierDev: frontierDevContract,
+  frontierRun: frontierRunContractV2,
 }
