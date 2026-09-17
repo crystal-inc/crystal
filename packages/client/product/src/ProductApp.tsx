@@ -3,13 +3,9 @@ import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
 import {
-  AgentPage,
-  DraftsPage,
+  DashboardPage,
   ProjectPage,
-  ProjectsPage,
-  RecentPage,
   WorkspaceAppShell,
-  WorkspaceSidebar,
   WorkspaceTopBar,
 } from '@/features/workspace-dashboard';
 
@@ -61,6 +57,8 @@ const E2EWorkspaceLauncher =
     : null;
 import { useMountEffect } from '@repo/shared/react';
 import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
+import { EditorDevtools } from '@/features/editor/devtools/EditorDevtools';
+import { ReactProfilerBoundary } from '@/features/editor/devtools/ReactProfilerBoundary';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import {
   RequireWorkspaceCatalog,
@@ -71,6 +69,7 @@ import {
   WorkspacePreviewRuntimeProvider,
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
+import { ConversationProvider } from '@/features/conversations';
 import { acquireDesignRunApplication } from '@/features/design-agent/designRunApplicationLifecycle';
 import { DesignRunApplicationProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { AuthBoundary } from '@/features/auth';
@@ -120,17 +119,14 @@ function AppRoutes({
   connectLocalDocument,
 }: {
   screens: ProductScreens;
-  auth: ProductAuthService;
+  auth?: ProductAuthService;
   connectLocalDocument?: ProductServices['connectLocalDocument'];
 }) {
   const { route } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
 
   switch (route.screen) {
-    case 'agent':
-    case 'recent':
-    case 'drafts':
-    case 'projects':
+    case 'dashboard':
     case 'project':
       return <WorkspaceDashboard route={route} />;
     case 'editor':
@@ -138,9 +134,21 @@ function AppRoutes({
       // different workspace — `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
       // choreography.
+      //
+      // On an authenticated host the editor opens over the realtime document
+      // the server owns; the local composition opens its documents itself.
+      if (auth === undefined) {
+        return (
+          <EditorScreen
+            key={`${route.workspaceId}:${route.conversationId ?? ''}`}
+            workspaceId={route.workspaceId}
+            conversationId={route.conversationId}
+          />
+        );
+      }
       return (
         <WorkspaceRealtimeProvider
-          key={route.workspaceId}
+          key={`${route.workspaceId}:${route.conversationId ?? ''}`}
           documentId={route.workspaceId}
           endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
           webSocketProtocols={auth.session.requireRealtimeProtocols()}
@@ -154,7 +162,10 @@ function AppRoutes({
             </main>
           }
         >
-          <EditorScreen workspaceId={route.workspaceId} />
+          <EditorScreen
+            workspaceId={route.workspaceId}
+            conversationId={route.conversationId}
+          />
         </WorkspaceRealtimeProvider>
       );
     case 'bench':
@@ -207,19 +218,21 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
       failed={(error) => <p role='alert'>{error.message}</p>}
     >
       <RequireWorkspacePreviewRuntime>
-        <WorkspaceAppShell
-          sidebar={<WorkspaceSidebar />}
-          titlebar={<WorkspaceTopBar route={route} />}
-        >
-          <DashboardRouteContent route={route} />
-        </WorkspaceAppShell>
-        {E2EWorkspaceLauncher ? (
-          <div className='fixed bottom-0 left-0 z-[100]'>
-            <Suspense fallback={null}>
-              <E2EWorkspaceLauncher />
-            </Suspense>
-          </div>
-        ) : null}
+        <ReactProfilerBoundary id='dashboard'>
+          <WorkspaceAppShell
+            route={route}
+            titlebar={<WorkspaceTopBar route={route} />}
+          >
+            <DashboardRouteContent route={route} />
+          </WorkspaceAppShell>
+          {E2EWorkspaceLauncher ? (
+            <div className='fixed bottom-0 left-0 z-[100]'>
+              <Suspense fallback={null}>
+                <E2EWorkspaceLauncher />
+              </Suspense>
+            </div>
+          ) : null}
+        </ReactProfilerBoundary>
       </RequireWorkspacePreviewRuntime>
     </RequireWorkspaceCatalog>
   );
@@ -227,14 +240,8 @@ function WorkspaceDashboard({ route }: { route: DashboardRoute }) {
 
 function DashboardRouteContent({ route }: { route: DashboardRoute }) {
   switch (route.screen) {
-    case 'agent':
-      return <AgentPage />;
-    case 'recent':
-      return <RecentPage />;
-    case 'drafts':
-      return <DraftsPage />;
-    case 'projects':
-      return <ProjectsPage />;
+    case 'dashboard':
+      return <DashboardPage />;
     case 'project':
       return <ProjectPage projectId={route.projectId} />;
   }
@@ -244,17 +251,6 @@ function DashboardRouteContent({ route }: { route: DashboardRoute }) {
 
 interface ProductAppProps {
   composition: ProductComposition;
-}
-
-export class ProductCompositionError extends Error {
-  readonly code = 'DESIGN_AGENT_RUNTIME_MISSING' as const;
-
-  constructor() {
-    super(
-      'Authenticated design-agent runtime is missing from product composition',
-    );
-    this.name = 'ProductCompositionError';
-  }
 }
 
 function ProductRuntime({ composition }: ProductAppProps) {
@@ -267,22 +263,25 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
-  useMountEffect(() => {
-    const runtime = composition.services.designAgent;
-    return runtime
-      ? acquireDesignRunApplication(runtime, composition.services.auth.session)
-      : undefined;
-  });
-  const designAgent = composition.services.designAgent;
-  if (designAgent === undefined) throw new ProductCompositionError();
+  // The design-agent runtime is acquired for the product's lifetime and only
+  // ever alongside the authenticated session it is bound to. A host that
+  // supplies neither runs without design generation — the editor says so.
+  const { auth, designAgent = null } = composition.services;
+  useMountEffect(() =>
+    designAgent && auth
+      ? acquireDesignRunApplication(designAgent, auth.session)
+      : undefined,
+  );
 
   const routes = (
     <RouterProvider>
-      <AppRoutes
-        screens={composition.screens}
-        auth={composition.services.auth}
-        connectLocalDocument={composition.services.connectLocalDocument}
-      />
+      <ReactProfilerBoundary id='route'>
+        <AppRoutes
+          screens={composition.screens}
+          auth={auth}
+          connectLocalDocument={composition.services.connectLocalDocument}
+        />
+      </ReactProfilerBoundary>
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
     </RouterProvider>
@@ -293,28 +292,42 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // workspaces, and the editor names the open one, records its visit and drives
   // its preview bakes. Neither one is allowed to gate a route — the screens that
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
-  return (
-    <AuthBoundary
-      session={composition.services.auth.session}
-      signInHref={composition.services.auth.signInHref}
-    >
+  const product = (
+    <ReactProfilerBoundary id='product'>
       <ApiProvider>
-        <WorkspaceCatalogProvider
-          service={composition.services.workspaceCatalog}
-        >
-          <DesignRunApplicationProvider
-            runtime={designAgent}
-            authSession={composition.services.auth.session}
+        <ConversationProvider service={composition.services.conversations}>
+          <WorkspaceCatalogProvider
+            service={composition.services.workspaceCatalog}
           >
-            <WorkspacePreviewRuntimeProvider
-              service={composition.services.workspacePreview}
+            <DesignRunApplicationProvider
+              runtime={designAgent}
+              authSession={auth?.session}
             >
-              {routes}
-            </WorkspacePreviewRuntimeProvider>
-          </DesignRunApplicationProvider>
-        </WorkspaceCatalogProvider>
+              <WorkspacePreviewRuntimeProvider
+                service={composition.services.workspacePreview}
+              >
+                {routes}
+              </WorkspacePreviewRuntimeProvider>
+            </DesignRunApplicationProvider>
+          </WorkspaceCatalogProvider>
+        </ConversationProvider>
       </ApiProvider>
-    </AuthBoundary>
+    </ReactProfilerBoundary>
+  );
+
+  return (
+    <>
+      {auth ? (
+        <AuthBoundary session={auth.session} signInHref={auth.signInHref}>
+          {product}
+        </AuthBoundary>
+      ) : (
+        product
+      )}
+      {/* One route-independent profiler shell. It sits outside the product
+          boundary so opening the profiler never records the tool itself. */}
+      {import.meta.env.DEV ? <EditorDevtools /> : null}
+    </>
   );
 }
 

@@ -14,6 +14,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as layoutGridsChromeModule from '../../../src/render-core/chrome/collectLayoutGridsChrome';
 import {
+  getNodeWorldCorners,
   WorldTransformCache,
   SpatialIndex,
   type Point,
@@ -30,7 +31,7 @@ import {
   createTestNode,
   createStandaloneSceneGraph,
 } from '@repo/engine/testing';
-import type { NodeComponents } from '@repo/engine/nodes';
+import { getDisplayConfig, type NodeComponents } from '@repo/engine/nodes';
 import type { SnapLine } from '@repo/engine/snapping';
 import type { SharedEngineContext } from '../../../src/core/EnginePlugin';
 import type { DirtyFlags } from '../../../src/types';
@@ -60,9 +61,21 @@ import {
 import { FULL_DETAIL } from '../../../src/core/lod';
 import {
   CONTAINER_LABEL_COLOR_LIGHT,
-  CONTAINER_LABEL_GAP_PX,
+  GRAB_HIT_PADDING,
 } from '../../../src/config';
-import { computeContainerLabelLayout } from '../../../src/rendering/helpers/containerLabelLayout';
+import { CONTAINER_NAME_PLACEMENT } from '../../../src/rendering/helpers/containerLabelLayout';
+import { effectiveWorldBox } from '../../../src/rendering/helpers/effectiveWorldBox';
+import { laidOutContainerLabels } from '../../../src/render-core/chrome/collectContainerLabelsChrome';
+import {
+  getEffectiveLocalSize,
+  getEffectiveWorldTransform,
+} from '../../../src/core/effectiveTransform';
+import {
+  boxLabelBounds,
+  labelQuadContains,
+  projectBoxLabelPlacement,
+  resolveBoxLabelPlacement,
+} from '../../../src/rendering/helpers/boxLabelPlacement';
 import { InteractionTaskScope } from '../../../src/interactions/InteractionTaskScope';
 
 interface Plugins {
@@ -476,9 +489,17 @@ describe('ChromeProducer — hover outline over a selected element', () => {
  * clutter it removed.
  */
 describe('ChromeProducer — chrome a move gets out of the way of', () => {
-  /** The size badges this frame — the labels a selection contributes. */
+  /**
+   * The size badges this frame — the labels a selection contributes.
+   *
+   * Identified by the dimension text rather than by `kind`, which no longer
+   * separates them: a badge is drawn exactly as a selected container name is,
+   * so both ride the wire as `'text'`. Nothing in these fixtures NAMES a frame
+   * `"80 × 40"`, which is the only way this could pick up the wrong record.
+   */
+  const DIMENSION_TEXT = /^\d+(\.\d+)? × \d+(\.\d+)?$/;
   function sizeBadges(chrome: FlatChromeState): readonly FlatChromeLabel[] {
-    return chrome.labels.filter((label) => label.sizeBadge);
+    return chrome.labels.filter((label) => DIMENSION_TEXT.test(label.text));
   }
 
   function selectedRect(): { graph: SceneGraph; id: string } {
@@ -610,6 +631,12 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
         bbox: { x: 10, y: 20, w: 160, h: 80 },
       });
       expect(sizeBadges(chrome)).toHaveLength(1);
+      // The badge is kept in order to READ it, so what it says has to be the
+      // box the gesture is holding this frame — 160 × 80 — and not the 80 × 40
+      // still committed to the document. A badge that survived the gesture
+      // reporting the size the element had before it started would be worse
+      // than no badge at all.
+      expect(sizeBadges(chrome)[0]!.text).toBe('160 × 80');
       expect(chrome.hover).not.toBeNull();
     },
   );
@@ -634,11 +661,14 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
         {
           graph,
           selectedIds: new Set([id]),
+          // Deliberately NOT the committed 80 × 40: a drag-creation box that
+          // matched what is already in the document could not tell a badge
+          // tracking the gesture from one reporting the scene.
           localPresence: creationPresence(id, {
             x: 10,
             y: 20,
-            width: 80,
-            height: 40,
+            width: 140,
+            height: 65,
             rotation: 0,
           }),
         },
@@ -646,8 +676,14 @@ describe('ChromeProducer — chrome a move gets out of the way of', () => {
     ).build();
 
     expect(chrome.selection).toHaveLength(1);
-    expect(chrome.selection[0]).toMatchObject({ showHandles: true });
+    expect(chrome.selection[0]).toMatchObject({
+      showHandles: true,
+      bbox: { x: 10, y: 20, w: 140, h: 65 },
+    });
     expect(sizeBadges(chrome)).toHaveLength(1);
+    // The badge is the only readout of the box being drawn, so it says what the
+    // pointer is sizing right now, not what the node was seeded with.
+    expect(sizeBadges(chrome)[0]!.text).toBe('140 × 65');
     expect(chrome.cornerHandles).toEqual([]);
   });
 
@@ -1090,7 +1126,7 @@ describe('ChromeProducer — persistent Component Set outlines', () => {
 function addFrame(
   graph: SceneGraph,
   name: string,
-  transform: { x: number; y: number; width: number; height: number },
+  transform: { x: number; y: number; width: number; height: number; rotation?: number },
   parentId: string | null = null,
 ): string {
   const node = createTestNode('frame', { transform });
@@ -1159,19 +1195,23 @@ describe('ChromeProducer — container labels (frame names)', () => {
     ]);
   });
 
-  it('emits a label for a top-level frame carrying its world box + name', () => {
+  it("emits a label for a top-level frame carrying its top edge's placement + name", () => {
     const graph = createStandaloneSceneGraph();
     addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
 
     const chrome = new ChromeProducer(makeContext({}, { graph })).build();
 
     expect(chrome.labels).toHaveLength(1);
+    // Upright frame: the visual top edge IS the local top edge, running left to
+    // right from the box's top-left corner, with the outside direction up-screen.
     expect(chrome.labels[0]).toMatchObject({
-      x: 10,
-      y: 20,
-      w: 300,
-      h: 150,
-      rotation: 0,
+      anchorX: 10,
+      anchorY: 20,
+      tangentX: 1,
+      tangentY: 0,
+      normalX: 0,
+      normalY: -1,
+      align: 'start',
       fontSize: 11,
       text: 'Frame 1',
     });
@@ -1179,7 +1219,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
     expect(chrome.labels[0]!.color).toBe(
       ((CONTAINER_LABEL_COLOR_LIGHT << 8) | 0xff) >>> 0,
     );
-    expect(chrome.labels[0]!.selected).toBe(false);
   });
 
   it('HIDES the label of a frame nested inside another frame (nested-hide)', () => {
@@ -1230,9 +1269,6 @@ describe('ChromeProducer — container labels (frame names)', () => {
     const picked = new ChromeProducer(
       makeContext({}, { graph, selectedIds: new Set([id]) }),
     ).build();
-
-    expect(idle.labels[0]!.selected).toBe(false);
-    expect(picked.labels[0]!.selected).toBe(true);
     // Selection flips the color away from the idle gray default.
     expect(picked.labels[0]!.color).not.toBe(idle.labels[0]!.color);
   });
@@ -1242,8 +1278,9 @@ describe('ChromeProducer — container labels (frame names)', () => {
  * Click-to-select on a container's NAME label. `SelectionHandler` resolves the
  * hit test via `getPlugin('containerLabels').hitTestLabel`; under render-core the
  * `ChromeProducer` is that provider (the previous label producer that used
- * to answer it isn't in the fork). The hit area is the PAINTED TEXT extent only —
- * a click past the name but still inside the (wider) frame box must NOT select.
+ * to answer it isn't in the fork). The hit area is the PAINTED TEXT only — a
+ * click past the name but still inside the (wider) frame box must NOT select,
+ * and on a turned frame that painted text is a TURNED rectangle.
  */
 describe('ChromeProducer — container-label hit test (click-to-select)', () => {
   // Deterministic measurer (jsdom has no canvas 2d): 8px/char wide, height = fontSize.
@@ -1251,6 +1288,34 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
     width: text.length * 8,
     height: fontSize,
   });
+
+  /**
+   * The label's own screen footprint for `id`, derived the way the layout pass
+   * derives it: resolve the placement off the node's box, project it at the
+   * identity viewport, measure the text. Asserting against THIS quad is what
+   * makes the tests say "clickable where painted" rather than restating an
+   * arithmetic the producer could have got wrong in the same direction.
+   */
+  function labelBounds(graph: SceneGraph, id: string) {
+    const node = graph.getNode(id)!;
+    const t = node.components.transform;
+    const placement = resolveBoxLabelPlacement(
+      {
+        x: t.x,
+        y: t.y,
+        width: t.width,
+        height: t.height,
+        rotation: t.rotation,
+        skew: t.skew ?? 0,
+      },
+      CONTAINER_NAME_PLACEMENT,
+    )!;
+    const fontSize = getDisplayConfig(node).containerLabelFontSizePx;
+    return boxLabelBounds(
+      projectBoxLabelPlacement(placement, { x: 0, y: 0, scale: 1 }),
+      hitMeasure(node.name, fontSize),
+    );
+  }
 
   function producerWithFrame() {
     const graph = createStandaloneSceneGraph();
@@ -1263,43 +1328,37 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
       height: 150,
     });
     const producer = new ChromeProducer(makeContext({}, { graph }), hitMeasure);
-    // Label anchor (text bottom-left) in screen space at scale 1, no pan.
-    const anchor = computeContainerLabelLayout(
-      10,
-      20,
-      300,
-      150,
-      0,
-      0,
-      { x: 0, y: 0, scale: 1 },
-      CONTAINER_LABEL_GAP_PX,
-    );
-    const textWidth = 'Frame 1'.length * 8; // 56
-    return { producer, id, anchor, textWidth };
+    return { producer, id, aabb: labelBounds(graph, id).aabb };
   }
 
   it('selects the frame when the click lands on its name text', () => {
-    const { producer, id, anchor } = producerWithFrame();
-    // A couple px inside the text rect ([anchorX, anchorX+w] × [anchorY-h, anchorY]).
-    expect(producer.hitTestLabel(anchor.x + 2, anchor.y - 2)).toBe(id);
+    const { producer, id, aabb } = producerWithFrame();
+    expect(producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2)).toBe(id);
   });
 
   it('does NOT select past the text — even though the point is inside the frame width', () => {
-    const { producer, anchor, textWidth } = producerWithFrame();
-    const x = anchor.x + textWidth + 30; // 96: past the text (right edge 66) …
+    const { producer, aabb } = producerWithFrame();
+    const x = aabb.x + aabb.width + 30; // past the name's right edge …
     expect(x).toBeLessThan(10 + 300); // … but well inside the 300px-wide frame box
-    expect(producer.hitTestLabel(x, anchor.y - 2)).toBeNull();
+    expect(producer.hitTestLabel(x, aabb.y + aabb.height / 2)).toBeNull();
   });
 
   it('does NOT select below the label, in the frame body', () => {
-    const { producer, anchor } = producerWithFrame();
-    // anchorY is the rect's bottom; a point below it is the body, not the label.
-    expect(producer.hitTestLabel(anchor.x + 2, anchor.y + 20)).toBeNull();
+    const { producer, aabb } = producerWithFrame();
+    // The name sits above the frame's top edge; below its box is the body.
+    expect(
+      producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height + 20),
+    ).toBeNull();
   });
 
   it('returns null when LOD hides labels', () => {
     const graph = createStandaloneSceneGraph();
-    addFrame(graph, 'Frame 1', { x: 10, y: 20, width: 300, height: 150 });
+    const id = addFrame(graph, 'Frame 1', {
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 150,
+    });
     const producer = new ChromeProducer(
       makeContext(
         {},
@@ -1307,17 +1366,276 @@ describe('ChromeProducer — container-label hit test (click-to-select)', () => 
       ),
       hitMeasure,
     );
-    const anchor = computeContainerLabelLayout(
-      10,
-      20,
-      300,
-      150,
-      0,
-      0,
-      { x: 0, y: 0, scale: 1 },
-      CONTAINER_LABEL_GAP_PX,
+    const { aabb } = labelBounds(graph, id);
+    expect(
+      producer.hitTestLabel(aabb.x + 2, aabb.y + aabb.height / 2),
+    ).toBeNull();
+  });
+
+  /**
+   * A TURNED frame's name is clickable where it is DRAWN — a slanted bar along
+   * the frame's visual top edge — and nowhere else.
+   *
+   * The two kinds of point below are the whole claim. One is inside the
+   * oriented quad; the others are inside the upright box that quad fits into,
+   * which is what the hit rect used to be whatever the frame was doing
+   * (`[anchorX, anchorX + width] × [anchorY - height, anchorY]`). At 40° that
+   * upright box is more than twice the area of the name, so it claimed large
+   * wedges of empty canvas — and, on the other diagonal, lost the far end of
+   * the glyphs it was supposed to cover.
+   *
+   * A long name is deliberate: the wedge between a slanted bar and its own AABB
+   * grows with the bar's length, so this is where the two shapes differ most.
+   */
+  it('hits a rotated name only inside its oriented quad, not the upright box around it', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addFrame(graph, 'A Rather Long Frame Name', {
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 150,
+      rotation: 40,
+    });
+    const producer = new ChromeProducer(makeContext({}, { graph }), hitMeasure);
+    const { quad, aabb } = labelBounds(graph, id);
+
+    const centre = {
+      x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4,
+      y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4,
+    };
+    expect(producer.hitTestLabel(centre.x, centre.y)).toBe(id);
+
+    // The two AABB corners off the bar's diagonal, pulled 2px inside the box so
+    // they are unambiguously points the old upright rect contained. That each
+    // is outside the quad by more than the grab padding is asserted, not
+    // assumed — otherwise a future placement change could quietly leave this
+    // test proving nothing.
+    const strays = [
+      { x: aabb.x + 2, y: aabb.y + aabb.height - 2 },
+      { x: aabb.x + aabb.width - 2, y: aabb.y + 2 },
+    ];
+    for (const stray of strays) {
+      expect(labelQuadContains(quad, stray, GRAB_HIT_PADDING)).toBe(false);
+      expect(producer.hitTestLabel(stray.x, stray.y)).toBeNull();
+    }
+  });
+});
+
+/**
+ * A frame's NAME and its SIZE BADGE are resolved by different collectors — the
+ * name in `layoutContainerLabels`, the badge in `collectSelectionChrome` — and
+ * neither can see the other's answer. This producer runs both in one build,
+ * which is what makes it the place their two answers can be compared as the
+ * product publishes them.
+ *
+ * REGRESSION. They were not measuring the same box. The badge took the complete
+ * effective affine through `effectiveWorldBox`; the name rebuilt one from
+ * `getEffectiveWorldTransform` plus the node's own local size — a projection
+ * that carries position, rotation and shear but NOT the axis scale that nesting
+ * shears composes. MEASURED on the fixture below: the real box is 143 × 216
+ * where the rebuild says 320 × 160, and the name's anchor lands ninety-nine
+ * world units from the corner it is meant to sit on, with an ellipsis budget
+ * taken from an edge the frame does not have.
+ *
+ * What it did NOT do is put the two on non-opposite edges, though it looks at
+ * first as if it must. The edge contest reads only the four edge DIRECTIONS,
+ * and those come from rotation and shear alone: both derivations report the
+ * same pair, so both always pick the same edge. Opposition is asserted here as
+ * the contract it is, not as evidence of this bug — the ANCHOR and the EDGE
+ * LENGTH are the evidence, and the second test shows the fixture can produce it.
+ */
+describe('ChromeProducer — the name and the size badge measure ONE box', () => {
+  const measure = (text: string, fontSize: number) => ({
+    width: text.length * 8,
+    height: fontSize,
+  });
+
+  const NULL_PRESENCE: PresenceProvider = {
+    getLocalPresence: () => null,
+    getRemotePresences: () => new Map(),
+    setLocalPresence: () => {},
+    subscribe: () => () => {},
+  } as unknown as PresenceProvider;
+
+  /**
+   * A frame under two sheared ancestors. Two shears at different angles under
+   * two different rotations compose a linear map whose axes are scaled by
+   * reciprocal amounts — the ancestry the rebuilt box cannot express. The
+   * frame's own turn is chosen so the name lands on a long edge and the two
+   * derivations are at their furthest apart.
+   */
+  function nestedShearScene(): { graph: SceneGraph; frameId: string } {
+    const graph = createStandaloneSceneGraph();
+    const outer = createTestNode('section', {
+      transform: { x: 0, y: 0, width: 1400, height: 1000, rotation: 12, skew: 42 },
+    });
+    outer.name = 'Outer section';
+    graph.addNode(outer, null);
+    const inner = createTestNode('section', {
+      transform: { x: 120, y: 90, width: 900, height: 700, rotation: 27, skew: -38 },
+    });
+    inner.name = 'Inner section';
+    graph.addNode(inner, outer.id);
+    const frame = createTestNode('frame', {
+      transform: { x: 80, y: 60, width: 320, height: 160, rotation: -110, skew: 0 },
+    });
+    frame.name = 'Nested frame';
+    graph.addNode(frame, inner.id);
+    return { graph, frameId: frame.id };
+  }
+
+  /** The complete-affine box — the one projection both collectors now share. */
+  function sharedBox(graph: SceneGraph, id: string) {
+    return effectiveWorldBox(
+      graph,
+      new WorldTransformCache(),
+      NULL_PRESENCE,
+      id,
+    )!;
+  }
+
+  /**
+   * The box the name used to be laid out from: the compatibility world
+   * projection plus the node's own local size. Restated here ONLY so the tests
+   * can show it is a different box and that the name no longer follows it.
+   */
+  function rebuiltBox(graph: SceneGraph, id: string) {
+    const world = getEffectiveWorldTransform(
+      graph,
+      new WorldTransformCache(),
+      NULL_PRESENCE,
+      id,
     );
-    expect(producer.hitTestLabel(anchor.x + 2, anchor.y - 2)).toBeNull();
+    const size = getEffectiveLocalSize(graph, NULL_PRESENCE, id)!;
+    return {
+      x: world.x,
+      y: world.y,
+      width: size.width,
+      height: size.height,
+      rotation: world.rotation,
+      skew: world.skew,
+    };
+  }
+
+  it('lays the name out on the frame’s real edge under a composed axis scale', () => {
+    const { graph, frameId } = nestedShearScene();
+    const labels = laidOutContainerLabels({
+      graph,
+      presence: NULL_PRESENCE,
+      worldTransformCache: new WorldTransformCache(),
+      viewport: { x: 0, y: 0, scale: 1 },
+      selectedIds: new Set<string>(),
+      hoveredId: null,
+      theme: 'light',
+      selectionColor: 0x0d99ffff,
+      lodFlags: { ...FULL_DETAIL },
+      measure,
+    });
+    const name = labels.find((label) => label.nodeId === frameId);
+    expect(name).toBeDefined();
+
+    // The anchor is a CORNER of the frame as it is actually drawn — one of the
+    // four points the complete affine puts on screen — not a corner of a box
+    // the same shape but the wrong size.
+    const corners = getNodeWorldCorners(graph, frameId)!;
+    const toNearestCorner = (point: Point) =>
+      Math.min(
+        ...corners.map((corner) =>
+          Math.hypot(corner.x - point.x, corner.y - point.y),
+        ),
+      );
+    expect(toNearestCorner(name!.placement.anchor)).toBeLessThan(1e-6);
+
+    // And the ellipsis budget is that edge's real length: one of the four
+    // distances between adjacent drawn corners.
+    const edgeLengths = corners.map((corner, index) => {
+      const next = corners[(index + 1) % 4]!;
+      return Math.hypot(next.x - corner.x, next.y - corner.y);
+    });
+    expect(
+      Math.min(
+        ...edgeLengths.map((length) =>
+          Math.abs(length - name!.placement.edgeLength),
+        ),
+      ),
+    ).toBeLessThan(1e-6);
+  });
+
+  it('is a scene where the rebuilt box is a different box, so the test above cannot pass vacuously', () => {
+    const { graph, frameId } = nestedShearScene();
+    const shared = sharedBox(graph, frameId);
+    const rebuilt = rebuiltBox(graph, frameId);
+
+    // Nesting the shears composed an axis scale the rebuild does not carry, so
+    // the two disagree about the size and about where the box sits …
+    expect(shared.width).not.toBeCloseTo(rebuilt.width, 3);
+    expect(shared.height).not.toBeCloseTo(rebuilt.height, 3);
+    expect(Math.hypot(shared.x - rebuilt.x, shared.y - rebuilt.y)).toBeGreaterThan(1);
+
+    // … and the disagreement reaches the answer. A name laid out from the
+    // rebuilt box anchors tens of world units off the frame's real corner —
+    // which is the placement the test above would have found had the layout
+    // kept following it.
+    const corners = getNodeWorldCorners(graph, frameId)!;
+    const fromRebuilt = resolveBoxLabelPlacement(rebuilt, CONTAINER_NAME_PLACEMENT)!;
+    expect(
+      Math.min(
+        ...corners.map((corner) =>
+          Math.hypot(corner.x - fromRebuilt.anchor.x, corner.y - fromRebuilt.anchor.y),
+        ),
+      ),
+    ).toBeGreaterThan(50);
+
+    // The two boxes agree about rotation and shear, which is why the edge
+    // contest — and therefore the name/badge opposition — never noticed. This
+    // is asserted so nobody reads the test above as evidence about the pair.
+    expect(shared.rotation).toBeCloseTo(rebuilt.rotation, 9);
+    expect(shared.skew).toBeCloseTo(rebuilt.skew, 9);
+  });
+
+  it('still puts the name and the badge on opposite edges of that one box', () => {
+    const { graph, frameId } = nestedShearScene();
+    const chrome = new ChromeProducer(
+      makeContext({}, { graph, selectedIds: new Set([frameId]) }),
+      measure,
+    ).build();
+
+    const name = chrome.labels.find((label) => label.text === 'Nested frame');
+    // The badge is no longer a distinct `kind` — it is drawn as a selected name
+    // is — so it is found by the one thing that still separates them, which is
+    // that only a badge reads as a pair of dimensions.
+    const badge = chrome.labels.find((label) => / × /.test(label.text));
+    expect(name).toBeDefined();
+    expect(badge).toBeDefined();
+
+    // The outward normals face away from each other, and both read the same way
+    // up: the badge is across the box from the name, not beside it.
+    expect(
+      name!.normalX * badge!.normalX + name!.normalY * badge!.normalY,
+    ).toBeCloseTo(-1, 6);
+    expect(
+      name!.tangentX * badge!.tangentX + name!.tangentY * badge!.tangentY,
+    ).toBeCloseTo(1, 6);
+
+    // Both anchors are on the frame as drawn: the name on a corner, the badge on
+    // the midpoint of an edge.
+    const corners = getNodeWorldCorners(graph, frameId)!;
+    const midpoints = corners.map((corner, index) => {
+      const next = corners[(index + 1) % 4]!;
+      return { x: (corner.x + next.x) / 2, y: (corner.y + next.y) / 2 };
+    });
+    expect(
+      Math.min(
+        ...corners.map((c) => Math.hypot(c.x - name!.anchorX, c.y - name!.anchorY)),
+      ),
+    ).toBeLessThan(1e-6);
+    expect(
+      Math.min(
+        ...midpoints.map((m) =>
+          Math.hypot(m.x - badge!.anchorX, m.y - badge!.anchorY),
+        ),
+      ),
+    ).toBeLessThan(1e-6);
   });
 });
 

@@ -25,6 +25,11 @@
         "dist/**"
       ]
     },
+    "landing#build": {
+      "dependsOn": ["^build", "//#ensure:links"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"]
+    },
     "build:wasm": {
       "cache": false,
       "dependsOn": [

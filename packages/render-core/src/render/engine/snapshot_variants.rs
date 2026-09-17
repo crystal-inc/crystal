@@ -29,6 +29,13 @@ type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, Rect)>;
 /// Per-instance `props_hash` map the walk reads back so its lookup key matches
 /// the bake key: `instance_id → props_hash`.
 type InstancePropsHashes = std::collections::HashMap<u32, u64>;
+/// One instance's component-property override VALUES (B.1a).
+type OverrideValues = Vec<(u32, PropValue)>;
+struct OverridePayload {
+    owner: u32,
+    values: OverrideValues,
+    normalized: Vec<InstanceNodeOverride>,
+}
 
 /// What one variant subtree tells the passes that read it. Every fact comes from
 /// a SINGLE walk: the subtree is the expensive part, and asking it three
@@ -618,13 +625,31 @@ pub(super) fn snapshot_referenced_variants(
         else {
             continue; // degenerate variant box
         };
-        // Keep the representative's identity, not just its values: occurrence
-        // text layouts are keyed by the owning instance (including normalized
-        // record indexes). The same lens as inline paint must read those keys.
-        // Identical override groups still share one bake; no payload is cloned.
-        let representative = (h != 0)
-            .then(|| group_instances.get(&(vid, h)).and_then(|ids| ids.first()).copied())
-            .flatten();
+        // The group's override values (None for the zero-override key). Any
+        // representative works: all instances in a group share every REFERENCED
+        // value, so the visible-skip is identical regardless of which is chosen.
+        //
+        // Read here rather than collected with the groups, so the only values
+        // copied are the ones a bake is about to apply — a thousand instances
+        // with a thousand distinct overrides copy nothing until one of them is
+        // actually promoted, visible, and due for a bake.
+        let rep_overrides: Option<OverridePayload> = if h == 0 {
+            None
+        } else {
+            group_instances
+                .get(&(vid, h))
+                .and_then(|ids| ids.first())
+                .and_then(|&iid| state.pool.get(iid))
+                .map(|instance| OverridePayload {
+                    owner: instance.id,
+                    values: instance.component_props.clone().unwrap_or_default(),
+                    normalized: instance
+                        .instance_overrides
+                        .as_ref()
+                        .map(|overrides| overrides.records.clone())
+                        .unwrap_or_default(),
+                })
+        };
 
         // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
         // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`/`&fonts`.
@@ -649,9 +674,9 @@ pub(super) fn snapshot_referenced_variants(
                 let images = DecodedAssets(assets);
                 // B.1a — apply THIS group's override lens to the bake so the
                 // snapshot honors its hidden children (None = the shared bake).
-                let overrides = representative
-                    .and_then(|id| pool.get(id))
-                    .and_then(|instance| OverrideContext::for_instance(instance, vid));
+                let overrides = rep_overrides.as_ref().map(|payload| {
+                    OverrideContext::from_parts(payload.owner, &payload.values, &payload.normalized)
+                });
                 snapshot_variant(
                     surface.canvas(),
                     pool,

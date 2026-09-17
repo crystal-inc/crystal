@@ -64,6 +64,13 @@ required-features = ["metal"]
 objc2 = { version = "0.6.3", default-features = false, optional = true }
 objc2-core-foundation = { version = "0.3.2", default-features = false, optional = true }
 block2 = { version = "0.6", optional = true }
+# `objc2-core-foundation` is what gates `MTLCommandBuffer`'s `GPUStartTime` /
+# `GPUEndTime` (they return `CFTimeInterval`), i.e. the only real GPU-side clock
+# Metal exposes without a counter sample buffer. Without the feature the two
+# accessors are `#[cfg]`-ed out of the generated protocol and the native GPU
+# timing in `platform::metal` cannot be written at all. `block2` is what lets a
+# presented-drawable handler be registered, which is the only on-screen proof
+# a frame was actually shown.
 objc2-metal = { version = "0.3.2", default-features = false, optional = true, features = ["block2", "objc2-core-foundation", "MTLCommandBuffer", "MTLCommandQueue", "MTLDrawable", "MTLPixelFormat", "MTLDevice", "MTLResource", "MTLTexture"] }
 # `CALayer` is REQUIRED alongside `CAMetalLayer`: objc2-quartz-core gates the
 # `CAMetalLayer` *struct* re-export behind `all(feature = "CALayer", feature =

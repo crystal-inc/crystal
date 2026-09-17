@@ -78,7 +78,7 @@ sed "s|\${BUNDLE_ID}|$BUNDLE_ID|g" "$CRATE_DIR/macos/Info.plist.tmpl" >"$CONTENT
 cp "$CRATE_DIR/target/release/crystal-plugin-host-macos" "$CONTENTS/MacOS/CrystalPluginHost"
 
 # 3. Ad-hoc sign with the App Sandbox entitlements.
-# Python can install a different xattr CLI; signing needs the macOS utility.
+# Python installations can shadow Apple's xattr with one lacking recursive mode.
 /usr/bin/xattr -cr "$STAGING/CrystalPluginHost.xpc"
 codesign --force --sign - \
   --entitlements "$CRATE_DIR/macos/plugin-host.entitlements" \

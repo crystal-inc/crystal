@@ -74,6 +74,13 @@ export {
   type DevTraceStore,
 } from './utils/devTrace';
 export {
+  accumulateMetricDuration,
+  finiteMetricValue,
+  metricHighWaterMark,
+  metricRatePerSecond,
+  type MetricDurationAggregate,
+} from './utils/metricAggregates';
+export {
   CANONICAL_JSON_LIMITS,
   type CanonicalJsonStringBudget,
   type CanonicalJsonValue,

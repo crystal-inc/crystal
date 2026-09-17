@@ -25,13 +25,12 @@ function Harness({ startOpen = true }: { startOpen?: boolean }) {
   const workSpace = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
+    availableModels: [{ id: 'claude-sonnet', displayName: 'Claude Sonnet' }],
   });
 
   return (
     <WorkSpaceContext value={workSpace}>
-      <output aria-label='Workspace panel open'>
-        {String(workSpace.open)}
-      </output>
+      <output aria-label='Workspace panel open'>{String(workSpace.open)}</output>
       <output aria-label='Workspace view'>{workSpace.view.kind}</output>
       <WorkSpaceTokens />
     </WorkSpaceContext>
@@ -43,13 +42,9 @@ describe('the Tokens work space', () => {
     await renderWithDoc(<Harness />);
 
     // The panel itself is up: a type group's create action is present.
-    expect(
-      screen.getByRole('button', { name: 'Add Color token' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add Color token' })).toBeTruthy();
     // Nothing pops it out, and no advanced surface is mounted beside it.
-    expect(
-      screen.queryByRole('button', { name: 'Open in manager' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open in manager' })).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Tokens manager' })).toBeNull();
     expect(screen.getByLabelText('Workspace view').textContent).toBe('tokens');
   });

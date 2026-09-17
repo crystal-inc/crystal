@@ -1,61 +1,62 @@
-import { runCommand } from "citty";
+import { runCommand } from 'citty';
 
 import {
   SUITE_NAMES,
   type SpecSelection,
   type SuiteName,
-} from "../config/suites.ts";
+} from '../config/suites.ts';
 import {
   createE2ECommand,
   e2eArgumentDefinitions,
   type E2EPublicArgumentDefinition,
   type ParsedE2ECittyOptions,
-} from "./definition.ts";
+} from './definition.ts';
 
 export interface E2ECliOptions {
-  readonly target: "web" | "macos";
+  readonly target: 'web' | 'macos';
   readonly selection: SpecSelection;
   readonly grep?: string;
   readonly build: boolean;
+  readonly updateVisualBaseline?: true;
   readonly profile:
-    | Readonly<{ mode: "auto" }>
+    | Readonly<{ mode: 'auto' }>
     | Readonly<{
-        mode: "forced";
-        id: "macos-embedded" | "macos-mac2";
+        mode: 'forced';
+        id: 'macos-embedded' | 'macos-mac2';
       }>;
 }
 
 export type SuiteSelector = (
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
 ) => Promise<readonly SuiteName[]>;
 
 export interface ParseE2ECliOptionsRuntime {
   readonly selectSuites?: SuiteSelector;
 }
 
-export function e2eCliUsage(target: E2ECliOptions["target"]): string {
-  if (target === "web") {
-    return "pnpm e2e:web [--suite [name] | --spec <path>] [--grep <pattern>] [--no-build]";
+export function e2eCliUsage(target: E2ECliOptions['target']): string {
+  if (target === 'web') {
+    return 'pnpm e2e:web [--suite [name] | --spec <path>] [--grep <pattern>] [--no-build] [--update-visual-baseline]';
   }
-  return "pnpm e2e:macos [--suite [name] | --spec <path>] [--grep <pattern>] [--no-build] [--profile <embedded|mac2>]";
+  return 'pnpm e2e:macos [--suite [name] | --spec <path>] [--grep <pattern>] [--no-build] [--update-visual-baseline] [--profile <embedded|mac2>]';
 }
 
 export class E2ECliError extends Error {
-  readonly target: E2ECliOptions["target"];
+  readonly target: E2ECliOptions['target'];
   readonly usage: string;
   readonly reason: string;
 
-  constructor(target: E2ECliOptions["target"], reason: string) {
+  constructor(target: E2ECliOptions['target'], reason: string) {
     const usage = e2eCliUsage(target);
     super(`${reason}\n\nUsage: ${usage}`);
-    this.name = "E2ECliError";
+    this.name = 'E2ECliError';
     this.target = target;
     this.usage = usage;
     this.reason = reason;
   }
 }
 
-function fail(target: E2ECliOptions["target"], reason: string): never {
+function fail(target: E2ECliOptions['target'], reason: string): never {
   throw new E2ECliError(target, reason);
 }
 
@@ -80,10 +81,10 @@ function optionAliases(
     ),
   ];
   if (
-    definition.type === "boolean" &&
+    definition.type === 'boolean' &&
     (definition.default === true ||
       definition.negativeDescription !== undefined) &&
-    !name.startsWith("no-")
+    !name.startsWith('no-')
   ) {
     options.push(`--no-${name}`);
   }
@@ -96,7 +97,7 @@ interface KnownOption {
 }
 
 function knownOptions(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
 ): ReadonlyMap<string, KnownOption> {
   const options = new Map<string, KnownOption>();
   for (const [name, definition] of Object.entries(
@@ -115,11 +116,11 @@ interface ValidatedArguments {
 }
 
 function validateRawArguments(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
   argv: readonly string[],
 ): ValidatedArguments {
-  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
-  if (args.includes("--")) {
+  const args = argv[0] === '--' ? argv.slice(1) : [...argv];
+  if (args.includes('--')) {
     fail(
       target,
       'The pnpm forwarding separator "--" is allowed only once and only as the leading argument',
@@ -137,17 +138,17 @@ function validateRawArguments(
     const argument = args[index];
     if (argument === undefined) break;
 
-    if (!argument.startsWith("-")) {
+    if (!argument.startsWith('-')) {
       fail(
         target,
         `Unexpected positional argument ${JSON.stringify(argument)}`,
       );
     }
-    if (argument.includes("=")) {
+    if (argument.includes('=')) {
       fail(target, `Unknown option ${JSON.stringify(argument)}`);
     }
-    if (target === "web" && argument === "--profile") {
-      fail(target, "--profile is available only for the macOS E2E command");
+    if (target === 'web' && argument === '--profile') {
+      fail(target, '--profile is available only for the macOS E2E command');
     }
 
     const option = options.get(argument);
@@ -158,19 +159,19 @@ function validateRawArguments(
       fail(target, `${argument} may be provided only once`);
     }
     seen.add(option.name);
-    hasSuite ||= option.name === "suite";
-    hasSpec ||= option.name === "spec";
+    hasSuite ||= option.name === 'suite';
+    hasSpec ||= option.name === 'spec';
 
     const hasValue =
-      option.definition.type === "string" || option.definition.type === "enum";
+      option.definition.type === 'string' || option.definition.type === 'enum';
     if (!hasValue) {
       rawArgs.push(argument);
       continue;
     }
 
     const value = args[index + 1];
-    if (value === undefined || value.startsWith("-")) {
-      if (option.name === "suite") {
+    if (value === undefined || value.startsWith('-')) {
+      if (option.name === 'suite') {
         interactiveSuite = true;
         continue;
       }
@@ -182,7 +183,7 @@ function validateRawArguments(
   }
 
   if (hasSuite && hasSpec) {
-    fail(target, "--suite and --spec cannot be combined");
+    fail(target, '--suite and --spec cannot be combined');
   }
   return { rawArgs, interactiveSuite };
 }
@@ -192,12 +193,12 @@ function isSuiteName(value: string): value is SuiteName {
 }
 
 function nonEmptySuites(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
   values: readonly SuiteName[],
 ): readonly [SuiteName, ...SuiteName[]] {
   const [first, ...rest] = values;
   if (first === undefined) {
-    fail(target, "Interactive selection requires at least one suite");
+    fail(target, 'Interactive selection requires at least one suite');
   }
   for (const value of values) {
     if (!isSuiteName(value)) {
@@ -208,21 +209,21 @@ function nonEmptySuites(
 }
 
 function assertSafeSpecPath(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
   path: string,
 ): void {
-  const segments = path.split("/");
+  const segments = path.split('/');
   if (
     path.trim() !== path ||
-    segments[0] !== "specs" ||
+    segments[0] !== 'specs' ||
     segments.length < 2 ||
     segments.some(
       (segment) =>
         segment.length === 0 ||
-        segment === "." ||
-        segment === ".." ||
-        segment.includes("\\") ||
-        segment.includes("\0"),
+        segment === '.' ||
+        segment === '..' ||
+        segment.includes('\\') ||
+        segment.includes('\0'),
     )
   ) {
     fail(
@@ -233,35 +234,35 @@ function assertSafeSpecPath(
 }
 
 async function resolveSelection(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
   parsed: ParsedE2ECittyOptions,
   interactiveSuite: boolean,
   selectSuites: SuiteSelector | undefined,
 ): Promise<SpecSelection> {
   if (parsed.spec !== undefined) {
     assertSafeSpecPath(target, parsed.spec);
-    return { kind: "spec", path: parsed.spec };
+    return { kind: 'spec', path: parsed.spec };
   }
   if (interactiveSuite) {
     if (selectSuites === undefined) {
       fail(
         target,
-        "Interactive --suite selection requires an interactive terminal",
+        'Interactive --suite selection requires an interactive terminal',
       );
     }
     return {
-      kind: "suites",
+      kind: 'suites',
       names: nonEmptySuites(target, await selectSuites(target)),
     };
   }
   return {
-    kind: "suites",
-    names: [parsed.suite ?? "full"],
+    kind: 'suites',
+    names: [parsed.suite ?? 'full'],
   };
 }
 
 export async function parseE2ECliOptions(
-  target: E2ECliOptions["target"],
+  target: E2ECliOptions['target'],
   argv: readonly string[],
   { selectSuites }: ParseE2ECliOptionsRuntime = {},
 ): Promise<E2ECliOptions> {
@@ -271,12 +272,12 @@ export async function parseE2ECliOptions(
     const receive = (options: ParsedE2ECittyOptions): void => {
       parsed = options;
     };
-    if (target === "web") {
-      await runCommand(createE2ECommand("web", receive), {
+    if (target === 'web') {
+      await runCommand(createE2ECommand('web', receive), {
         rawArgs: [...validated.rawArgs],
       });
     } else {
-      await runCommand(createE2ECommand("macos", receive), {
+      await runCommand(createE2ECommand('macos', receive), {
         rawArgs: [...validated.rawArgs],
       });
     }
@@ -286,13 +287,13 @@ export async function parseE2ECliOptions(
   }
 
   if (parsed === undefined) {
-    fail(target, "Citty did not produce parsed E2E options");
+    fail(target, 'Citty did not produce parsed E2E options');
   }
   if (parsed.grep !== undefined && parsed.grep.trim().length === 0) {
-    fail(target, "--grep pattern cannot be blank");
+    fail(target, '--grep pattern cannot be blank');
   }
-  if (target === "web" && parsed.profile !== undefined) {
-    fail(target, "--profile is available only for the macOS E2E command");
+  if (target === 'web' && parsed.profile !== undefined) {
+    fail(target, '--profile is available only for the macOS E2E command');
   }
 
   const selection = await resolveSelection(
@@ -306,12 +307,15 @@ export async function parseE2ECliOptions(
     selection,
     ...(parsed.grep === undefined ? {} : { grep: parsed.grep }),
     build: parsed.build,
+    ...(parsed.updateVisualBaseline === true
+      ? { updateVisualBaseline: true as const }
+      : {}),
     profile:
       parsed.profile === undefined
-        ? { mode: "auto" }
+        ? { mode: 'auto' }
         : {
-            mode: "forced",
-            id: parsed.profile === "embedded" ? "macos-embedded" : "macos-mac2",
+            mode: 'forced',
+            id: parsed.profile === 'embedded' ? 'macos-embedded' : 'macos-mac2',
           },
   };
 }

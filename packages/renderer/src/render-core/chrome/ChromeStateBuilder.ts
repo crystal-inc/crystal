@@ -138,8 +138,9 @@ export function buildChromeState(inputs: ChromeStateInputs): FlatChromeState {
   // The size badges ride the labels array (one label record each — a selection
   // that spans two parents draws two boxes and therefore two badges); container
   // labels (7b.5) are APPENDED alongside them — both feed the one Rust
-  // label-draw path, but they're separate concerns (different anchor zones), so
-  // no collision check between them.
+  // label-draw path, but they're separate concerns. Where the two describe the
+  // SAME box, `collectSelectionChrome` has already placed them on opposite
+  // edges of it, so there is no collision check between the arrays here.
   const labels: FlatChromeLabel[] = [];
   if (inputs.selection) labels.push(...inputs.selection.sizeBadges);
   if (inputs.containerLabels) labels.push(...inputs.containerLabels);

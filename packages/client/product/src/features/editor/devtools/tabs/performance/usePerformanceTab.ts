@@ -9,6 +9,17 @@ import { useRef, useState, useCallback } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { readInstrumentation } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
 import {
+  EMPTY_INPUT_LATENCY_READOUT,
+  summariseInputLatency,
+  type InputLatencyReadout,
+} from '@repo/renderer';
+import {
+  TRACE_CLOCKS,
+  TRACE_PROBES,
+  type TraceClockId,
+  type TraceProbeId,
+} from '@repo/renderer/render-core/trace';
+import {
   FRAME_BUDGET_MS,
   computeFrameTimeStats,
   computePassBreakdown,
@@ -16,7 +27,23 @@ import {
   computeFrameBudgetSplit,
   computeAvgBudgetSplit,
   computeCurrentFrameSummary,
+  EMPTY_BUDGET_SPLIT,
+  computeGeometryReadout,
+  computeGeometryStageBreakdown,
+  computeSystemBreakdown,
+  computeFrameAttribution,
+  computeGpuReadout,
+  EMPTY_GPU_READOUT,
+  computeWakeRows,
+  computeWakeTotals,
+  computeInteractionCosts,
+  latencySpikeMs,
+  windowLatencySamples,
+  EMPTY_GEOMETRY_READOUT,
+  lastRenderedFrame,
+  renderedFrames,
   laneReadout,
+  partitionLoafForFrame,
   loafStats,
   captureSpike,
   pushBounded,
@@ -27,22 +54,40 @@ import {
   type PassBreakdown,
   type TsStageBreakdown,
   type CurrentFrameSummary,
+  type GeometryReadout,
+  type FrameAttribution,
+  type GpuReadout,
+  type InteractionCostRow,
   type LaneReadout,
-  type LoafEntry,
+  type NamedStageRow,
+  type WakeRow,
   type LoafStats,
+  type TimedLoafEntry,
 } from './profilerReducers';
 import {
   subscribeFrameMetrics,
   subscribeProfilerBackend,
   getProfilerBackend,
+  readProfilerCanvasViewport,
   setDebugTilesOverlay,
   getDebugTilesOverlay,
   setPhantomCheckOverlay,
   getPhantomCheckOverlay,
   type ProfilerBackend,
 } from './frameMetricsBus';
+import { subscribeReactProfiler } from './reactProfilerBus';
+import { ContinuousProfileRecorder } from './ContinuousProfileRecorder';
+import {
+  getClientHost,
+  type ProfileRecordingHost,
+  type ProfileRecordingStart,
+} from '@/platform';
 import { saveFile } from '@/platform/saveFile';
 import { paintSparkline } from './paintSparkline';
+
+type ProfileRecordingQualification = NonNullable<
+  ProfileRecordingStart['qualification']
+>;
 
 /** Rolling sparkline window (frames) — ~2.5s at 60fps. */
 const WINDOW_FRAMES = 150;
@@ -56,6 +101,76 @@ const RECORD_CAP = 10_000;
 const SPIKE_CAP = 20;
 /** Max recent LoAF entries kept in the lane. */
 const LOAF_CAP = 12;
+/**
+ * Input→paint latency (ms) that arms a capture by default. Well past a frame
+ * budget: the point is to catch a gesture that visibly did not track the hand,
+ * not every frame that ran long.
+ */
+const DEFAULT_LATENCY_TRIGGER_MS = 100;
+
+function observedRefreshInterval(
+  frames: readonly ProfilerFrame[],
+): number | 'unknown' {
+  const intervals = frames
+    .map((frame) => frame.deltaMs)
+    .filter((value) => Number.isFinite(value) && value > 0)
+    .sort((left, right) => left - right);
+  if (intervals.length === 0) return 'unknown';
+  return intervals[Math.floor(intervals.length / 2)]!;
+}
+
+function recordingQualification(
+  backend: ProfilerBackend,
+  frames: readonly ProfilerFrame[],
+): ProfileRecordingQualification {
+  const viewport = readProfilerCanvasViewport();
+  const positiveOrUnknown = (value: number | undefined): number | 'unknown' =>
+    value !== undefined && Number.isFinite(value) && value > 0
+      ? value
+      : 'unknown';
+  const buildIdentity = import.meta.env.VITE_COMMIT ?? 'unknown';
+  const tsRouting = TRACE_PROBES['ts-routing'] as TraceProbeId;
+  const inputToPresent = TRACE_PROBES['input-to-present'] as TraceProbeId;
+  const enabledProbes =
+    backend === 'render-core' ? [tsRouting, inputToPresent] : [tsRouting];
+  return Object.freeze({
+    buildMode: import.meta.env.PROD ? 'production' : 'development',
+    buildIdentity,
+    gitIdentity: import.meta.env.VITE_COMMIT ?? 'unknown',
+    viewport: Object.freeze({
+      deviceWidth: positiveOrUnknown(viewport?.deviceWidth),
+      deviceHeight: positiveOrUnknown(viewport?.deviceHeight),
+      devicePixelRatio: positiveOrUnknown(viewport?.devicePixelRatio),
+      observedRefreshIntervalMs: observedRefreshInterval(frames),
+    }),
+    profilerMode: 'light',
+    enabledProbes: Object.freeze(enabledProbes),
+    probes: Object.freeze([
+      Object.freeze({ probeId: tsRouting, state: 'supported', trusted: true }),
+      Object.freeze({
+        probeId: inputToPresent,
+        state: backend === 'render-core' ? 'supported' : 'unknown',
+        trusted: backend === 'render-core',
+      }),
+    ]),
+    clocks: Object.freeze([
+      Object.freeze({
+        clockId: TRACE_CLOCKS['performance-now'] as TraceClockId,
+        state: 'supported',
+        trusted: true,
+        synchronized: false,
+      }),
+    ]),
+  });
+}
+
+/** Why a recording started, when input latency is what started it. */
+export interface LatencyTrigger {
+  /** The confirmed latency that crossed the threshold (ms). */
+  latencyMs: number;
+  /** When it resolved, on the profiler's clock. */
+  atMs: number;
+}
 
 /** A snapshot of the derived views the DOM renders, computed at the refresh tick. */
 export interface OverlayView {
@@ -71,12 +186,35 @@ export interface OverlayView {
   budgetCurrent: FrameBudgetSplit;
   budgetAvg: FrameBudgetSplit;
   summary: CurrentFrameSummary | null;
+  /** What the geometry fixpoint produced this frame, and across the window. */
+  geometry: GeometryReadout;
+  /** Per-system ms over the avg window — the drill-down behind `systems`. */
+  systems: NamedStageRow[];
+  /** Per-fixpoint-stage ms over the avg window — the split of `sceneGeometry`. */
+  geometryStages: NamedStageRow[];
+  /** How much of the newest rendered frame the pass list accounts for. */
+  attribution: FrameAttribution | null;
+  /** The newest GPU timing in the window, and what kind of number it is. */
+  gpu: GpuReadout;
+  /** Input→paint latency over the window, per gesture, pixel-confirmed. */
+  latency: InputLatencyReadout;
+  /** What each routed pointer event cost, and what it triggered. */
+  interactions: InteractionCostRow[];
+  /** Why the frames in the window ran, by source. */
+  wakeRows: WakeRow[];
+  /** Window totals for the wake rows. */
+  wakeTotals: { signalled: number; woke: number; markAll: number };
   lanes: LaneReadout[];
   /** The GPU-submit proxy (ms) — `flushSubmitUs / 1000` of the latest frame. */
   gpuSubmitMs: number;
   loaf: LoafStats;
-  recentLoaf: LoafEntry[];
+  recentLoaf: TimedLoafEntry[];
+  /** The newest sample, rendered or not — the source of `dt` and the counters. */
   last: ProfilerFrame | null;
+  /** Samples in the window — one per tick of the drive loop. */
+  ticks: number;
+  /** Ticks in the window that produced a frame. The rest woke and did nothing. */
+  renderedTicks: number;
   /** Max `blankVisibleTiles` over the window — content seen MISSING (peak). */
   blankPeak: number;
   /** Tile cache hit-rate over the window (hits / (hits+misses)); 1 = all cached. */
@@ -97,14 +235,25 @@ const EMPTY_VIEW: OverlayView = {
   avg: { segments: [], totalMicros: 0 },
   tsCurrent: { segments: [], totalMs: 0 },
   tsAvg: { segments: [], totalMs: 0 },
-  budgetCurrent: { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
-  budgetAvg: { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
+  budgetCurrent: EMPTY_BUDGET_SPLIT,
+  budgetAvg: EMPTY_BUDGET_SPLIT,
   summary: null,
+  geometry: EMPTY_GEOMETRY_READOUT,
+  systems: [],
+  geometryStages: [],
+  attribution: null,
+  gpu: EMPTY_GPU_READOUT,
+  latency: EMPTY_INPUT_LATENCY_READOUT,
+  interactions: [],
+  wakeRows: [],
+  wakeTotals: { signalled: 0, woke: 0, markAll: 0 },
   lanes: [],
   gpuSubmitMs: 0,
   loaf: { count: 0, maxDurationMs: 0, totalBlockingMs: 0 },
   recentLoaf: [],
   last: null,
+  ticks: 0,
+  renderedTicks: 0,
   blankPeak: 0,
   cacheHitRate: 1,
   blitStretch: 1,
@@ -116,13 +265,20 @@ export interface PerformanceTabState {
   backend: ProfilerBackend;
   view: OverlayView;
   spikes: SpikeCapture[];
-  recording: boolean;
+  /** Stable global recorder; its UI snapshot is subscribed only while visible. */
+  profileRecorder: ContinuousProfileRecorder;
+  /** Frames retained for the backward-compatible flat canvas export. */
   recordCount: number;
   debugTiles: boolean;
   phantomCheck: boolean;
   /** Sticky last CHECKED phantom-pixel count; `null` = enabled but not measured yet. */
   lastPhantomPixels: number | null;
   thresholdMs: number;
+  /** Input→paint threshold (ms) that arms a capture. */
+  latencyThresholdMs: number;
+  /** What armed the current recording, when latency did. */
+  latencyTrigger: LatencyTrigger | null;
+  setLatencyThreshold: (ms: number) => void;
   selectedFrame: ProfilerFrame | null;
   /** The sparkline canvas ref — the tick paints into it; the container mounts it. */
   sparkRef: React.RefObject<HTMLCanvasElement | null>;
@@ -130,16 +286,23 @@ export interface PerformanceTabState {
   onSparkClick: (e: React.MouseEvent<HTMLCanvasElement>) => void;
   startRecording: () => void;
   stopRecording: () => void;
+  exportCanvasFrames: () => void;
   setSelectedFrame: (frame: ProfilerFrame | null) => void;
   toggleDebugTiles: (checked: boolean) => void;
   togglePhantomCheck: (checked: boolean) => void;
 }
 
-export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState {
-  const [backend, setBackend] = useState<ProfilerBackend>(getProfilerBackend());
+export function usePerformanceTab(
+  isVisible: () => boolean,
+  profileRecordingHost: ProfileRecordingHost | undefined =
+    getClientHost().profileRecording,
+): PerformanceTabState {
+  const [profileRecorder] = useState(
+    () => new ContinuousProfileRecorder(profileRecordingHost),
+  );
+  const [backend, setBackend] = useState<ProfilerBackend>(getProfilerBackend);
   const [view, setView] = useState<OverlayView>(EMPTY_VIEW);
   const [spikes, setSpikes] = useState<SpikeCapture[]>([]);
-  const [recording, setRecording] = useState(false);
   const [recordCount, setRecordCount] = useState(0);
   const [debugTiles, setDebugTiles] = useState(getDebugTilesOverlay());
   const [phantomCheck, setPhantomCheck] = useState(getPhantomCheckOverlay());
@@ -149,6 +312,14 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   // not measured yet ("measuring…"); reset to null when the toggle goes off.
   const [lastPhantomPixels, setLastPhantomPixels] = useState<number | null>(null);
   const [thresholdMs, setThresholdMs] = useState(FRAME_BUDGET_MS);
+  // Input→paint threshold that ARMS a capture, in ms. Separate from the frame
+  // spike threshold: one is about render cost, the other about what the hand
+  // felt, and a single slider would conflate two different questions.
+  const [latencyThresholdMs, setLatencyThresholdMs] = useState(
+    DEFAULT_LATENCY_TRIGGER_MS,
+  );
+  /** The latency that armed the current recording, if one did. */
+  const [latencyTrigger, setLatencyTrigger] = useState<LatencyTrigger | null>(null);
   // A FROZEN frame the user clicked in the sparkline (or a spike row) — drives the
   // paint-breakdown drill-down panel. Null = nothing selected (panel hidden). The
   // captured `ProfilerFrame` is a stable object, so it keeps showing its breakdown
@@ -159,11 +330,23 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   const windowRef = useRef<ProfilerFrame[]>([]);
   const recordRef = useRef<ProfilerFrame[]>([]);
   const recordDroppedRef = useRef(0);
-  const recordingRef = useRef(false);
   const thresholdRef = useRef(thresholdMs);
+  const latencyThresholdRef = useRef(latencyThresholdMs);
   const originRef = useRef<number | null>(null);
   const sparkRef = useRef<HTMLCanvasElement | null>(null);
-  const loafRef = useRef<LoafEntry[]>([]);
+  const loafRef = useRef<TimedLoafEntry[]>([]);
+  // LoAF uses the same performance-timeline clock as frame timestamps. Keeping
+  // the current canvas activation point prevents dashboard stalls (including
+  // buffered observer delivery) from being attached to the first later canvas
+  // frame.
+  const canvasActivatedAtRef = useRef<number | null>(
+    backend === 'render-core' ? performance.now() : null,
+  );
+  // LoAF entries not yet attributed to a sample. They are joined to the first
+  // sample taken at or after the entry started, so an exported recording says
+  // WHICH frame the browser reported as blocked rather than leaving a separate
+  // list for a reader to line up by eye.
+  const pendingLoafRef = useRef<TimedLoafEntry[]>([]);
 
   // The live threshold for the per-frame spike check + the 10Hz tick. Updated
   // through the slider handler (never during render, per react-hooks/refs).
@@ -171,6 +354,36 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
     thresholdRef.current = ms;
     setThresholdMs(ms);
   }, []);
+
+  const setLatencyThreshold = useCallback((ms: number) => {
+    latencyThresholdRef.current = ms;
+    setLatencyThresholdMs(ms);
+  }, []);
+
+  const beginProfileRecording = useCallback(
+    (trigger: LatencyTrigger | null, retryFailed = false) => {
+      const snapshot = profileRecorder.getSnapshot();
+      if (
+        snapshot.status !== 'idle' &&
+        !(retryFailed && snapshot.status === 'failed')
+      ) {
+        return;
+      }
+
+      recordRef.current = [];
+      recordDroppedRef.current = 0;
+      setRecordCount(0);
+      setLatencyTrigger(trigger);
+      const qualification = recordingQualification(backend, windowRef.current);
+      void profileRecorder.start({
+        startedAtUnixMs: Date.now(),
+        platform: 'webcontent',
+        build: qualification.buildIdentity,
+        qualification,
+      });
+    },
+    [backend, profileRecorder],
+  );
 
   // LoAF observer — captures recent long-animation-frame entries (the browser's
   // own "what blocked main thread"). Graceful no-op where unsupported.
@@ -182,18 +395,31 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       return;
     }
     const observer = new PerformanceObserver((list) => {
+      const canvasActivatedAt = canvasActivatedAtRef.current;
+      if (canvasActivatedAt === null) return;
+
       for (const entry of list.getEntries()) {
         const e = entry as PerformanceEntry & {
           duration: number;
           blockingDuration?: number;
         };
-        loafRef.current.push({
+        if (e.startTime < canvasActivatedAt) continue;
+        const captured: TimedLoafEntry = {
+          startTimeMs: e.startTime,
           durationMs: e.duration,
           blockingDurationMs: e.blockingDuration ?? 0,
-        });
+        };
+        loafRef.current.push(captured);
+        pendingLoafRef.current.push(captured);
       }
+      // Both buffers are bounded: the lane shows the recent few, and the join
+      // queue drains on the next sample — unless the loop is asleep, in which
+      // case nothing will ever claim these and the oldest are dropped.
       if (loafRef.current.length > LOAF_CAP) {
         loafRef.current.splice(0, loafRef.current.length - LOAF_CAP);
+      }
+      if (pendingLoafRef.current.length > LOAF_CAP) {
+        pendingLoafRef.current.splice(0, pendingLoafRef.current.length - LOAF_CAP);
       }
     });
     try {
@@ -210,9 +436,53 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   // Subscribe to the metrics bus + backend, accumulate into refs. Runs once;
   // the heavy DOM work happens on the throttled tick below, not here.
   useMountEffect(() => {
-    const offBackend = subscribeProfilerBackend(setBackend);
-    const offFrames = subscribeFrameMetrics((frame) => {
-      if (originRef.current === null) originRef.current = frame.timestampMs;
+    const reconcileBackend = (next: ProfilerBackend): void => {
+      setBackend(next);
+      if (next === 'render-core') {
+        canvasActivatedAtRef.current = performance.now();
+        loafRef.current = [];
+        pendingLoafRef.current = [];
+        return;
+      }
+
+      canvasActivatedAtRef.current = null;
+
+      // Canvas readouts describe the currently mounted engine. Drop stale live
+      // presentation data on editor teardown, but deliberately retain
+      // `recordRef`: the separate flat export remains available after leaving
+      // the editor and the continuous recorder owns its own session history.
+      windowRef.current = [];
+      originRef.current = null;
+      loafRef.current = [];
+      pendingLoafRef.current = [];
+      setView(EMPTY_VIEW);
+      setSpikes([]);
+      setSelectedFrame(null);
+      setLastPhantomPixels(null);
+      setRecordCount(recordRef.current.length);
+    };
+    const offBackend = subscribeProfilerBackend(reconcileBackend);
+    // The backend can change after render read `getProfilerBackend()` but before
+    // this mount subscription exists. Subscribe first, then reconcile the
+    // current value through the same transition path so no activity edge is
+    // lost and the LoAF activation epoch matches the live canvas.
+    reconcileBackend(getProfilerBackend());
+    const offReact = subscribeReactProfiler((commit) => {
+      profileRecorder.recordReactCommit(commit);
+    });
+    const offFrames = subscribeFrameMetrics((published) => {
+      if (originRef.current === null) originRef.current = published.timestampMs;
+      // Join the browser's long-animation-frame reports to the sample they
+      // landed in. The published sample is shared with every other subscriber,
+      // so the joined copy is a new object rather than a mutation of it.
+      const { attributed, remaining } = partitionLoafForFrame(
+        pendingLoafRef.current,
+        published.timestampMs,
+      );
+      pendingLoafRef.current = remaining;
+      const frame: ProfilerFrame =
+        attributed.length > 0 ? { ...published, loaf: attributed } : published;
+      profileRecorder.recordRenderFrame(frame);
       // STICKY phantom: only refresh the readout on a frame that actually RAN the
       // probe (`phantomChecked === 1`); other frames keep the last value rather
       // than reverting the display to "off".
@@ -223,6 +493,24 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       const w = windowRef.current;
       w.push(frame);
       if (w.length > WINDOW_FRAMES) w.splice(0, w.length - WINDOW_FRAMES);
+      // LATENCY-TRIGGERED CAPTURE. A recording armed on render cost shows the
+      // frames the renderer found expensive; this arms on what the USER felt,
+      // which is the whole reason the metric exists. A confirmed latency over
+      // the threshold starts recording if nothing is recording already, so the
+      // window around a bad gesture is retained rather than reconstructed from
+      // memory afterwards.
+      const latencySpike = latencySpikeMs(frame, latencyThresholdRef.current);
+      const recorderSnapshot = profileRecorder.getSnapshot();
+      if (
+        latencySpike !== null &&
+        recorderSnapshot.available &&
+        recorderSnapshot.status === 'idle'
+      ) {
+        beginProfileRecording({
+          latencyMs: latencySpike,
+          atMs: frame.timestampMs,
+        });
+      }
       // Spike capture (uses the live threshold ref so the slider takes effect now).
       const spike = captureSpike(frame, originRef.current, thresholdRef.current);
       if (spike) {
@@ -232,7 +520,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         });
       }
       // Recording buffer (bounded).
-      if (recordingRef.current) {
+      if (profileRecorder.getSnapshot().status === 'recording') {
         const { buffer, dropped } = pushBounded(recordRef.current, frame, RECORD_CAP);
         recordRef.current = buffer;
         recordDroppedRef.current += dropped;
@@ -240,6 +528,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
     });
     return () => {
       offBackend();
+      offReact();
       offFrames();
     };
   });
@@ -252,10 +541,17 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       if (!isVisible()) return;
       const frames = windowRef.current;
       const ft = computeFrameTimeStats(frames, thresholdRef.current);
-      const avgFrames = frames.slice(-AVG_FRAMES);
+      // Every render-core number below reads a SNAPSHOT, and an idle tick still
+      // carries the last completed frame's snapshot. Summing over ticks would
+      // charge that frame once per tick that followed it, so anything derived
+      // from render-core reads the rendered samples only. `last` stays the
+      // newest sample either way — it is what `dt` and the counters belong to.
+      const rendered = renderedFrames(frames);
+      const avgFrames = rendered.slice(-AVG_FRAMES);
       const last = frames.length ? frames[frames.length - 1]! : null;
+      const lastRendered = lastRenderedFrame(frames);
       const instr = readInstrumentation();
-      const flushSubmitMs = last ? last.snapshot.flushSubmitUs / 1000 : 0;
+      const flushSubmitMs = lastRendered ? lastRendered.snapshot.flushSubmitUs / 1000 : 0;
       // Tile-health signals over the window: peak BLANK visible tiles (content the
       // user saw missing — the "tiles wait for interaction" symptom) and the tile
       // cache HIT-RATE (a low rate = eviction churn / constant re-raster). Both are
@@ -264,7 +560,7 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
       let hits = 0;
       let misses = 0;
       let blitStretchPeak = 1;
-      for (const f of frames) {
+      for (const f of rendered) {
         if (f.snapshot.blankVisibleTiles > blankPeak) blankPeak = f.snapshot.blankVisibleTiles;
         hits += f.snapshot.cacheHits;
         misses += f.snapshot.cacheMisses;
@@ -272,33 +568,44 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
         if (s > blitStretchPeak) blitStretchPeak = s;
       }
       const cacheHitRate = hits + misses > 0 ? hits / (hits + misses) : 1;
-      const blitStretch = last ? last.snapshot.blitStretchMilli / 1000 : 1;
+      const blitStretch = lastRendered ? lastRendered.snapshot.blitStretchMilli / 1000 : 1;
       setView({
         frameMs: ft.frameMs,
         p50: ft.stats.p50,
         p95: ft.stats.p95,
         max: ft.stats.max,
         overBudget: ft.overBudgetCount,
-        current: computePassBreakdown(last ? [last.snapshot] : []),
+        current: computePassBreakdown(lastRendered ? [lastRendered.snapshot] : []),
         avg: computePassBreakdown(avgFrames.map((f) => f.snapshot)),
         tsCurrent: computeTsStageBreakdown(last ? [last] : []),
         tsAvg: computeTsStageBreakdown(avgFrames),
-        budgetCurrent: last
-          ? computeFrameBudgetSplit(last)
-          : { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
+        budgetCurrent: last ? computeFrameBudgetSplit(last) : EMPTY_BUDGET_SPLIT,
         budgetAvg: computeAvgBudgetSplit(avgFrames),
         summary: last ? computeCurrentFrameSummary(last) : null,
+        geometry: computeGeometryReadout(frames),
+        systems: computeSystemBreakdown(avgFrames),
+        geometryStages: computeGeometryStageBreakdown(avgFrames),
+        attribution: lastRendered ? computeFrameAttribution(lastRendered.snapshot) : null,
+        gpu: computeGpuReadout(frames),
+        latency: summariseInputLatency(windowLatencySamples(frames)),
+        interactions: computeInteractionCosts(frames),
+        wakeRows: computeWakeRows(frames),
+        wakeTotals: computeWakeTotals(frames),
         lanes: [laneReadout('image-decode', instr.imageDecode)],
         gpuSubmitMs: flushSubmitMs,
         loaf: loafStats(loafRef.current),
         recentLoaf: [...loafRef.current],
         last,
+        ticks: ft.tickCount,
+        renderedTicks: ft.renderedCount,
         blankPeak,
         cacheHitRate,
         blitStretch,
         blitStretchPeak,
       });
-      if (recordingRef.current) setRecordCount(recordRef.current.length);
+      if (profileRecorder.getSnapshot().status === 'recording') {
+        setRecordCount(recordRef.current.length);
+      }
       paintSparkline(sparkRef.current, ft.frameMs, thresholdRef.current);
     };
     const id = window.setInterval(tick, REFRESH_MS);
@@ -319,16 +626,15 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
   }, []);
 
   const startRecording = useCallback(() => {
-    recordRef.current = [];
-    recordDroppedRef.current = 0;
-    recordingRef.current = true;
-    setRecording(true);
-    setRecordCount(0);
-  }, []);
+    beginProfileRecording(null, true);
+  }, [beginProfileRecording]);
 
   const stopRecording = useCallback(() => {
-    recordingRef.current = false;
-    setRecording(false);
+    setLatencyTrigger(null);
+    void profileRecorder.stop();
+  }, [profileRecorder]);
+
+  const exportCanvasFrames = useCallback(() => {
     const frames = recordRef.current;
     if (frames.length === 0) return;
     const ndjson = serializeNdjson(frames);
@@ -356,18 +662,22 @@ export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState
     backend,
     view,
     spikes,
-    recording,
+    profileRecorder,
     recordCount,
     debugTiles,
     phantomCheck,
     lastPhantomPixels,
     thresholdMs,
+    latencyThresholdMs,
+    latencyTrigger,
+    setLatencyThreshold,
     selectedFrame,
     sparkRef,
     setThreshold,
     onSparkClick,
     startRecording,
     stopRecording,
+    exportCanvasFrames,
     setSelectedFrame,
     toggleDebugTiles,
     togglePhantomCheck,

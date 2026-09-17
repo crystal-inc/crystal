@@ -2,6 +2,7 @@ export interface CanvasEngineResetPort {
   readonly id: string;
   beginReset(): Promise<void>;
   endReset(): void;
+  resync(): void;
   settleApplied(): Promise<boolean>;
   awaitPresentedScene?(signal: AbortSignal): Promise<boolean>;
   subscribePresentationInvalidation?(listener: () => void): () => void;

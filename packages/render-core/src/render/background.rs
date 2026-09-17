@@ -91,12 +91,17 @@ impl BackgroundSlot {
         self.0.as_ref()
     }
 
-    pub(crate) fn set_from_wire(&mut self, bg_color: u32, dot_color: u32, pattern: u8) {
-        self.0 = Some(BackgroundState {
+    pub(crate) fn set_from_wire(&mut self, bg_color: u32, dot_color: u32, pattern: u8) -> bool {
+        let next = BackgroundState {
             bg_color,
             dot_color,
             pattern: BackgroundPattern::from_wire(pattern),
-        });
+        };
+        if self.0 == Some(next) {
+            return false;
+        }
+        self.0 = Some(next);
+        true
     }
 }
 

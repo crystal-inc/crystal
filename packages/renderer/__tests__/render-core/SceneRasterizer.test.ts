@@ -7,11 +7,40 @@ import {
   encodeNativeSceneSnapshot,
   hashNativeSceneResourceEntry,
   hashNativeSceneSnapshot,
+  type NativeSceneSnapshotV4,
   NativeSceneResourceDecodeLimitError,
 } from '@repo/engine/serialization';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { preflightSceneRasterizerRequest } from '../../src';
 import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
+
+const TEN_THOUSAND_NODE_SNAPSHOT: NativeSceneSnapshotV4 = {
+  schemaVersion: 4,
+  nodes: Array.from({ length: 10_000 }, (_unused, index) => {
+    const id =
+      index === 0 ? 'root' : `node-${index.toString().padStart(5, '0')}`;
+    return {
+      id,
+      type: index === 0 ? 'frame' : 'rect',
+      name: id,
+      parentId: index === 0 ? null : 'root',
+      components: {
+        appearance: {
+          opacity: 1,
+          visible: true,
+          locked: false,
+          blendMode: 'normal',
+        },
+        transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      },
+    };
+  }),
+  rootIds: ['root'],
+};
+
+const TEN_THOUSAND_NODE_SNAPSHOT_HASH = hashNativeSceneSnapshot(
+  TEN_THOUSAND_NODE_SNAPSHOT,
+);
 
 function validRequest() {
   const graph = createStandaloneSceneGraph();
@@ -90,12 +119,7 @@ describe('preflightSceneRasterizerRequest', () => {
     if (ordered.ok)
       expect(ordered.value.selection.rootIds).toEqual(['root-b', 'root-a']);
 
-    for (const rootIds of [
-      [],
-      ['root-a', 'root-a'],
-      ['foreign'],
-      [''],
-    ]) {
+    for (const rootIds of [[], ['root-a', 'root-a'], ['foreign'], ['']]) {
       const result = preflightSceneRasterizerRequest({
         ...base,
         selection: { rootIds },
@@ -177,7 +201,8 @@ describe('preflightSceneRasterizerRequest', () => {
     const result = preflightSceneRasterizerRequest(request);
 
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.value.snapshotHash).toBe(hashNativeSceneSnapshot(original));
+    if (result.ok)
+      expect(result.value.snapshotHash).toBe(hashNativeSceneSnapshot(original));
   });
 
   it('rejects missing or malformed hashes with a stable field', () => {
@@ -255,7 +280,10 @@ describe('preflightSceneRasterizerRequest', () => {
     });
     expect(preflightSceneRasterizerRequest(withSymbol).ok).toBe(false);
 
-    const exotic = Object.assign(Object.create({ inherited: true }), validRequest());
+    const exotic = Object.assign(
+      Object.create({ inherited: true }),
+      validRequest(),
+    );
     expect(preflightSceneRasterizerRequest(exotic).ok).toBe(false);
 
     const traps = {
@@ -315,23 +343,27 @@ describe('preflightSceneRasterizerRequest', () => {
     const request = validRequest();
     const validResources = createNativeSceneResourceBundle({
       schemaVersion: 2,
-      fonts: [{
-        id: 'font',
-        family: 'Shape Shift',
-        weight: 400,
-        style: 'normal',
-        bytes: [1, 2, 3],
-      }],
+      fonts: [
+        {
+          id: 'font',
+          family: 'Shape Shift',
+          weight: 400,
+          style: 'normal',
+          bytes: [1, 2, 3],
+        },
+      ],
       images: [],
       tokenSets: [],
       themes: [],
       themeGroups: [],
       activeThemes: [],
     });
-    const shiftedFonts = [{
-      ...validResources.fonts[0]!,
-      contentHash: `sha256:${'0'.repeat(64)}`,
-    }];
+    const shiftedFonts = [
+      {
+        ...validResources.fonts[0]!,
+        contentHash: `sha256:${'0'.repeat(64)}`,
+      },
+    ];
     let fontReads = 0;
     const mutableResources = JSON.parse(JSON.stringify(validResources));
     const resources = new Proxy(mutableResources, {
@@ -379,11 +411,14 @@ describe('preflightSceneRasterizerRequest', () => {
     });
 
     for (const forged of [plausible, malformed]) {
-      const tokens = new Proxy({}, {
-        ownKeys: () => {
-          throw forged;
+      const tokens = new Proxy(
+        {},
+        {
+          ownKeys: () => {
+            throw forged;
+          },
         },
-      });
+      );
       const request = validRequest();
       request.materialization.resources = {
         ...validResources,
@@ -401,13 +436,15 @@ describe('preflightSceneRasterizerRequest', () => {
     const request = validRequest();
     const validResources = createNativeSceneResourceBundle({
       schemaVersion: 2,
-      fonts: [{
-        id: 'font',
-        family: 'Guarded',
-        weight: 400,
-        style: 'normal',
-        bytes: [1],
-      }],
+      fonts: [
+        {
+          id: 'font',
+          family: 'Guarded',
+          weight: 400,
+          style: 'normal',
+          bytes: [1],
+        },
+      ],
       images: [],
       tokenSets: [],
       themes: [],
@@ -524,9 +561,8 @@ describe('preflightSceneRasterizerRequest', () => {
     let decodedResources: unknown = emptyResources;
     vi.resetModules();
     vi.doMock('@repo/engine/serialization', async (importOriginal) => {
-      const actual = await importOriginal<
-        typeof import('@repo/engine/serialization')
-      >();
+      const actual =
+        await importOriginal<typeof import('@repo/engine/serialization')>();
       return {
         ...actual,
         decodeNativeSceneResourceBundle: () => decodedResources,
@@ -570,7 +606,9 @@ describe('preflightSceneRasterizerRequest', () => {
 
   it('returns cancellation after O(1) envelope checks without walking hostile nested scene data', () => {
     const request = validRequest();
-    const snapshot = JSON.parse(JSON.stringify(request.materialization.snapshot));
+    const snapshot = JSON.parse(
+      JSON.stringify(request.materialization.snapshot),
+    );
     const nameGetter = vi.fn(() => {
       throw new Error('nested getter must not run');
     });
@@ -676,20 +714,24 @@ describe('preflightSceneRasterizerRequest', () => {
     const imageByteLength = 263;
     request.materialization.resources = createNativeSceneResourceBundle({
       schemaVersion: 2,
-      fonts: [{
-        id: 'font',
-        family: 'Inter',
-        weight: 400,
-        style: 'normal',
-        bytes: new Array(fontByteLength).fill(7),
-      }],
-      images: [{
-        id: imageId,
-        mimeType: 'image/png',
-        width: 1,
-        height: 1,
-        bytes: new Array(imageByteLength).fill(11),
-      }],
+      fonts: [
+        {
+          id: 'font',
+          family: 'Inter',
+          weight: 400,
+          style: 'normal',
+          bytes: new Array(fontByteLength).fill(7),
+        },
+      ],
+      images: [
+        {
+          id: imageId,
+          mimeType: 'image/png',
+          width: 1,
+          height: 1,
+          bytes: new Array(imageByteLength).fill(11),
+        },
+      ],
       tokenSets: [],
       themes: [],
       themeGroups: [],
@@ -956,26 +998,14 @@ describe('preflightSceneRasterizerRequest', () => {
   });
 
   it('completes preflight for a prebuilt 10,000-node materialization inside the default wall-time contract', () => {
-    const graph = createStandaloneSceneGraph();
-    const root = createNode('frame');
-    root.id = 'root';
-    root.name = 'root';
-    graph.addNode(root);
-    for (let index = 1; index < 10_000; index += 1) {
-      const child = createNode('rect');
-      child.id = `node-${index.toString().padStart(5, '0')}`;
-      child.name = child.id;
-      graph.addNode(child, 'root');
-    }
-    const snapshot = encodeNativeSceneSnapshot(graph, ['root']);
     const request = validRequest();
-    request.materialization.snapshot = snapshot;
-    request.materialization.snapshotHash = hashNativeSceneSnapshot(snapshot);
+    request.materialization.snapshot = TEN_THOUSAND_NODE_SNAPSHOT;
+    request.materialization.snapshotHash = TEN_THOUSAND_NODE_SNAPSHOT_HASH;
 
     const start = performance.now();
     const result = preflightSceneRasterizerRequest(request);
     const elapsedMs = performance.now() - start;
     expect(result.ok).toBe(true);
     expect(elapsedMs).toBeLessThan(CANDIDATE_RENDER_LIMITS.defaultWallTimeMs);
-  }, 60_000);
+  });
 });

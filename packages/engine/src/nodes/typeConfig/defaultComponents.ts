@@ -8,6 +8,7 @@ import {
 } from '../radialShape';
 import { DEFAULT_TEXT_PRESET } from '../presets';
 import { createInitialTextDoc } from '../text/createInitialTextDoc';
+import { createDefaultShapeFill } from '../shapeDefaults';
 import type {
   NodeCreationContentByType,
   NodeCreationContentDefinition,
@@ -69,10 +70,6 @@ function makeFill(color: { r: number; g: number; b: number; a: number }) {
   };
 }
 
-function makeGrayFill() {
-  return makeFill({ r: 0.851, g: 0.851, b: 0.851, a: 1 });
-}
-
 function makeWhiteFill() {
   return makeFill({ r: 1, g: 1, b: 1, a: 1 });
 }
@@ -105,7 +102,7 @@ function makeZeroCornerSmoothing() {
 
 function makeShapeComponents(): OptionalComponents {
   return {
-    fills: { fills: [makeGrayFill()] },
+    fills: { fills: [createDefaultShapeFill()] },
     strokes: makeEmptyStrokes(),
     cornerRadius: makeZeroCornerRadius(),
     cornerSmoothing: makeZeroCornerSmoothing(),
@@ -122,7 +119,7 @@ export const ELLIPSE_DEFAULTS =
   defineNodeDefaultsWithoutCreationContent<'ellipse'>({
     name: 'Ellipse',
     createComponents: () => ({
-      fills: { fills: [makeGrayFill()] },
+      fills: { fills: [createDefaultShapeFill()] },
       strokes: makeEmptyStrokes(),
       effects: makeEmptyEffects(),
     }),

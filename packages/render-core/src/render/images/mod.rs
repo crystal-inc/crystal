@@ -186,6 +186,7 @@ pub fn draw_image(canvas: &Canvas, draw: ImageDraw<'_>) {
 /// Draw an image PAINT inside another node's silhouette, under the fill's own
 /// blend mode. Same body as `draw_image`, plus the clip that keeps it inside the
 /// shape the fill belongs to.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_image_fill(
     canvas: &Canvas,
     draw: ImageDraw<'_>,

@@ -3,11 +3,14 @@ import type { TeamId } from '@repo/workspace';
 import { useWorkspaceCatalog } from '../context/WorkspaceCatalogContext';
 import { workspaceCatalogQueryKeys } from './queryKeys';
 
-export function useProjects(teamId: TeamId) {
+/** `null` disables the query — for callers whose team resolves asynchronously
+ *  (the editor titlebar's breadcrumb), mirroring `useWorkspaceSummary`. */
+export function useProjects(teamId: TeamId | null) {
   const { catalog, queryOptions } = useWorkspaceCatalog();
   return useQuery({
     queryKey: workspaceCatalogQueryKeys.projects(teamId),
-    queryFn: () => catalog.listProjects(teamId),
+    queryFn: () => catalog.listProjects(teamId as TeamId),
     ...queryOptions,
+    enabled: teamId !== null,
   });
 }

@@ -6,7 +6,7 @@ export function WorkspaceGrid({
 }: ComponentPropsWithoutRef<'ul'>) {
   return (
     <ul
-      className={`grid list-none grid-cols-1 gap-x-4 gap-y-6 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 ${className}`}
+      className={`grid list-none grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-x-5 gap-y-7 p-0 ${className}`}
       {...props}
     />
   );

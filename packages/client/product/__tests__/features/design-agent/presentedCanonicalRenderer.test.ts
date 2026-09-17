@@ -26,6 +26,7 @@ async function fixture() {
     id: 'engine-1',
     beginReset: async () => {},
     endReset: () => {},
+    resync: () => {},
     settleApplied: async () => true,
     awaitPresentedScene: vi.fn((signal: AbortSignal) => {
       signals.push(signal);

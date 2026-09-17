@@ -59,7 +59,16 @@ export interface SharedEngineContext {
   state: CanvasStateProvider;
   presence: PresenceProvider;
   keyboard: KeyboardEmitter;
-  dirtyTracker: { flush(): DirtyFlags; markAll(): void; markNode(id: string): void };
+  dirtyTracker: {
+    flush(): DirtyFlags;
+    /**
+     * Whole-scene resync. `source` names the caller for wake attribution — a
+     * `markAll` re-derives every node where a signal re-runs a diff, so the
+     * profiler counts the two apart and needs to know which caller fired.
+     */
+    markAll(source?: string): void;
+    markNode(id: string): void;
+  };
   getPlugin<T>(name: string): T | undefined;
   requestRender: () => void;
   textEditing: TextEditingShim | null;

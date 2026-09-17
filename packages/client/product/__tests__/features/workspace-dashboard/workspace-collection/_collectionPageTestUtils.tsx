@@ -6,9 +6,12 @@ import type {
   WorkspaceSummary,
 } from '@repo/workspace';
 import { ProductApp } from '@/ProductApp';
-import { testProductRuntimeServices } from '../../auth/_testProductRuntime';
 import { createLocalProductServices } from '@/createLocalProductServices';
-import { fakeTeamId, fakeUserId } from '../../workspace-catalog/_fakeCatalog';
+import {
+  fakeProjectId,
+  fakeTeamId,
+  fakeUserId,
+} from '../../workspace-catalog/_fakeCatalog';
 
 const editorScreen = vi.hoisted(() =>
   vi.fn(({ workspaceId }: { workspaceId: string }) => (
@@ -35,9 +38,9 @@ export function workspace(
     id: id as WorkspaceId,
     name,
     location: options.location ?? {
-      kind: 'draft',
+      kind: 'project',
       teamId: fakeTeamId,
-      ownerId: fakeUserId,
+      projectId: fakeProjectId,
     },
     sortKey: id,
     thumbnail: options.thumbnail ?? null,
@@ -64,7 +67,7 @@ export function renderCollection(
       composition={{
         screens: { editor: editorScreen },
         services: {
-          ...testProductRuntimeServices,
+          conversations: localServices.conversations,
           workspaceCatalog: {
             ...localServices.workspaceCatalog,
             createWorkspaceCatalog: async () => catalog,

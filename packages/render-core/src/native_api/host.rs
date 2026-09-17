@@ -12,10 +12,13 @@ use crate::render::engine::{
     ExportOutcome, ExportRequestId, NodeExportRequest, RegionExportRequest,
 };
 use crate::render::Viewport;
+#[cfg(debug_assertions)]
+use crate::trace::NativeTraceRuntime;
 
+use super::frame_commit;
 use super::frame_target::FrameTarget;
 use super::messages::{Msg, PdfExportOutcome, Reply};
-use super::r#loop::{run_thread, RunThreadOptions};
+use super::r#loop::run_thread;
 
 pub type ResizeFn = Box<dyn FnMut(&mut DirectContext, i32, i32) -> Option<Surface>>;
 
@@ -215,7 +218,25 @@ impl RenderHost {
     where
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
-        Self::spawn_inner(build, config, None)
+        Self::spawn_inner(
+            build,
+            config,
+            #[cfg(debug_assertions)]
+            None,
+            None,
+        )
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn spawn_with_trace<F>(
+        build: F,
+        config: HostConfig,
+        trace: NativeTraceRuntime,
+    ) -> Result<RenderHost, SpawnError>
+    where
+        F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
+    {
+        Self::spawn_inner(build, config, Some(trace), None)
     }
 
     #[cfg(feature = "test-seams")]
@@ -227,13 +248,21 @@ impl RenderHost {
     where
         F: FnOnce() -> Option<BuiltTarget> + Send + 'static,
     {
-        let hook: Arc<dyn Fn() + Send + Sync> = Arc::new(move || gate.block_after_registration());
-        Self::spawn_inner(build, config, Some(hook))
+        let hook: Arc<dyn Fn() + Send + Sync> =
+            Arc::new(move || gate.block_after_registration());
+        Self::spawn_inner(
+            build,
+            config,
+            #[cfg(debug_assertions)]
+            None,
+            Some(hook),
+        )
     }
 
     fn spawn_inner<F>(
         build: F,
         config: HostConfig,
+        #[cfg(debug_assertions)] trace: Option<NativeTraceRuntime>,
         registration_ack: RegistrationAckHook,
     ) -> Result<RenderHost, SpawnError>
     where
@@ -284,13 +313,13 @@ impl RenderHost {
                     ctx,
                     target,
                     resize,
-                    RunThreadOptions {
-                        budget_ms: config.frame_budget_ms,
-                        render_drive: config.render_drive,
-                        registration_ack,
-                    },
+                    config.frame_budget_ms,
+                    config.render_drive,
+                    registration_ack,
                     rx,
                     Arc::clone(&thread_control),
+                    #[cfg(debug_assertions)]
+                    trace,
                 );
                 let mut control = control_state(&thread_control);
                 control.thread_alive = false;
@@ -376,7 +405,63 @@ impl RenderHost {
     }
 
     pub fn frame_commit(&self, buf: Vec<u8>) -> Result<i32, HostDead> {
-        self.request(|reply| Msg::FrameCommit { buf, reply })
+        let _decoded = match frame_commit::decode_frame(&buf) {
+            Ok(decoded) => decoded,
+            Err(code) => return Ok(code),
+        };
+        #[cfg(debug_assertions)]
+        let context = _decoded.context;
+        self.request(|reply| Msg::FrameCommit {
+            buf,
+            #[cfg(debug_assertions)]
+            context,
+            reply,
+        })
+    }
+
+    pub fn frame_commit_presented(&self, buf: Vec<u8>) -> Result<Vec<u8>, HostDead> {
+        let _decoded = match frame_commit::decode_frame(&buf) {
+            Ok(decoded) => decoded,
+            Err(code) => {
+                return Ok(crate::trace::FrameCommitReply::terminal(
+                    code,
+                    crate::trace::FrameCommitOutcome::StatusOnly,
+                )
+                .pack()
+                .to_vec())
+            }
+        };
+        #[cfg(debug_assertions)]
+        let context = _decoded.context;
+        #[cfg(not(debug_assertions))]
+        let context = None;
+        let reply = self.request(|reply| Msg::FrameCommitPresented {
+            buf,
+            context,
+            reply,
+        })?;
+        Ok(reply.pack().to_vec())
+    }
+
+    #[cfg(all(debug_assertions, feature = "test-seams"))]
+    pub fn frame_commit_burst_for_test(&self, frames: Vec<Vec<u8>>) -> Result<Vec<i32>, HostDead> {
+        const MAX_BURST: usize = 16;
+        assert!(
+            frames.len() <= MAX_BURST,
+            "test frame burst exceeds bounded seam"
+        );
+        let mut decoded = Vec::with_capacity(frames.len());
+        for buf in frames {
+            let context = match frame_commit::decode_frame(&buf) {
+                Ok(decoded) => decoded.context,
+                Err(code) => return Ok(vec![code]),
+            };
+            decoded.push((buf, context));
+        }
+        self.request(|reply| Msg::FrameCommitBurst {
+            frames: decoded,
+            reply,
+        })
     }
 
     pub fn register_asset(&self, id: u32, bytes: Vec<u8>) -> Result<(), HostDead> {

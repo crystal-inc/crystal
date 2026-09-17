@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { resolve } from 'node:path';
-// Keep this source import relative so Vite bundles the TypeScript config dependency.
+// Bundle this TypeScript helper with the config instead of externalizing it to Node.
 import { viteExtensions } from '../../packages/tooling/platform-resolution/src/index';
 import { nativePlatformTarget } from './vite.config';
 

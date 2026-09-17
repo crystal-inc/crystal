@@ -1,83 +1,44 @@
-import { useState, type ReactNode } from 'react';
+import { useReducer, type ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { WorkSpaceHarness } from './_workSpaceHarness';
-import {
-  DesignRunApplicationProvider,
-  DesignRunWorkspaceProvider,
-  type DesignRunProductRuntimeV2,
-} from '@/features/design-agent/DesignRunWorkspaceProvider';
-import type { DesignRunSessionV2 } from '@/features/design-agent/designRunSession';
 import { PrimaryToolbar } from '@/features/editor/templates/primary/Toolbar';
 import { useAiModeStore } from '@/features/editor/core/stores/aiMode';
 import { useToolStore } from '@/features/editor/core/stores/tools';
 import { Toolbar } from '@/features/editor/ui/toolbar';
+import { usePublishEditorTransientStateResetPort } from '@/features/editor/lifecycle/editorTransientStateResetPort';
+import { resetE2EEditorToolbarTransientState } from '@/features/e2e-fixtures/editorTransientStateReset';
 
-function ToolbarHarness({ children }: { children: ReactNode }) {
-  const [runtime] = useState<DesignRunProductRuntimeV2>(() => {
-    const state = {
-      scope: { workspaceId: 'workspace-1', documentId: 'document-1' },
-      phase: 'IDLE' as const,
-      requestId: null,
-      runId: null,
-      viewState: null,
-      connectionStatus: null,
-      pendingCommandIds: [],
-      retryableCommandIds: [],
-      lastCommandReceipt: null,
-      viewCount: 0,
-      viewReady: false,
-      failure: null,
-    };
-    const session: DesignRunSessionV2 = {
-      getState: () => state,
-      subscribe: () => () => undefined,
-      start: vi.fn(),
-      restore: vi.fn(async () => state),
-      commandAvailability: () => ({ enabled: false, reason: 'RUN_UNAVAILABLE' }),
-      dispatchCommand: vi.fn(),
-      retryCommand: vi.fn(),
-      acquireView: vi.fn(async () => undefined),
-      disposeView: vi.fn(),
-      disposeApplication: vi.fn(),
-    };
-    const snapshot = {
-      allowedCommands: [],
-      evidence: {
-        selected: [],
-        available: [],
-        onSelect: vi.fn(),
-        onRemove: vi.fn(),
-      },
-      review: null,
-      reviewArtifacts: null,
-      startReadiness: { status: 'LOADING' as const, message: 'Connecting to AI…' },
-      onRetryStartPolicy: vi.fn(),
-      startOptions: null,
-      canonicalSyncStatus: 'UNKNOWN' as const,
-    };
-    return {
-      disposeApplication: vi.fn(async () => undefined),
-      registry: {
-        disposeApplication: vi.fn(async () => undefined),
-        forDocument: () => session,
-      },
-      bindDocument: () => ({
-        getSnapshot: () => snapshot,
-        subscribe: () => () => undefined,
-        start: vi.fn(() => false),
-      }),
-    };
+function ResettablePrimaryToolbar({
+  forceAiOpen,
+  onSubmitAiPrompt,
+}: {
+  forceAiOpen: boolean;
+  onSubmitAiPrompt?(content: string): boolean;
+}) {
+  const [resetVersion, resetToolbarTransientState] = useReducer(
+    (version: number) => version + 1,
+    0,
+  );
+  usePublishEditorTransientStateResetPort({
+    resetCanvasWork: async () => undefined,
+    resetWorkspace: () => undefined,
+    resetPanel: () => undefined,
+    resetToolbarTransientState,
   });
   return (
-    <DesignRunApplicationProvider runtime={runtime}>
-      <DesignRunWorkspaceProvider workspaceId='workspace-1' documentId='document-1'>
-        <WorkSpaceHarness>{children}</WorkSpaceHarness>
-      </DesignRunWorkspaceProvider>
-    </DesignRunApplicationProvider>
+    <PrimaryToolbar
+      key={resetVersion}
+      forceAiOpen={forceAiOpen}
+      onSubmitAiPrompt={onSubmitAiPrompt}
+    />
   );
 }
+
+const ToolbarWithCanvasSubmit = PrimaryToolbar as ComponentType<{
+  forceAiOpen?: boolean;
+  onSubmitAiPrompt?(content: string): boolean;
+}>;
 
 function selectionBubbles(container: HTMLElement) {
   return container.querySelectorAll('[data-toolbar-selection-bubble]');
@@ -107,24 +68,23 @@ afterEach(() => cleanup());
 
 describe('PrimaryToolbar', () => {
   it('exposes one named toolbar as the scope for tool controls', () => {
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+    const surfaces = toolbar.querySelectorAll<HTMLElement>(
+      '[data-floating-container]',
+    );
     expect(
       screen.getByRole('button', { name: 'Text' }).closest('[role="toolbar"]'),
     ).toBe(toolbar);
+    expect(surfaces).toHaveLength(2);
+    for (const surface of surfaces) {
+      expect(surface.style.borderRadius).toBe('12px');
+    }
   });
 
   it('keeps the logo action inside the tools toolbar, with a decorative mark', () => {
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
     const logoButton = screen.getByRole('button', { name: 'Crystal' });
@@ -140,11 +100,7 @@ describe('PrimaryToolbar', () => {
 
   it('toggles AI mode and swaps the logo between outline and fill', async () => {
     const user = userEvent.setup();
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     const logoButton = screen.getByRole('button', { name: 'Crystal' });
     const logo = logoButton.querySelector('svg');
@@ -168,40 +124,101 @@ describe('PrimaryToolbar', () => {
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
-  it('keeps the AI prompt forced open for the empty-page intro, then leaves it normally open', async () => {
-    const user = userEvent.setup();
-    const view = render(
-      <ToolbarHarness>
-        <PrimaryToolbar forceAiOpen />
-      </ToolbarHarness>,
-    );
-    const logoButton = screen.getByRole('button', { name: 'Crystal' });
+  it('keeps the AI prompt open only while the empty-page intro is pending', () => {
+    const view = render(<PrimaryToolbar forceAiOpen />);
 
-    expect(logoButton.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
 
-    await user.click(logoButton);
-    expect(useAiModeStore.getState().aiActive).toBe(false);
-    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
-
-    view.rerender(
-      <ToolbarHarness>
-        <PrimaryToolbar forceAiOpen={false} />
-      </ToolbarHarness>,
-    );
-    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
-
-    await user.click(logoButton);
+    view.rerender(<PrimaryToolbar forceAiOpen={false} />);
     expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
   });
 
-  it('preserves the document AI draft when AI mode closes', async () => {
-    const user = userEvent.setup();
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
+  it('shows the empty-page AI prompt without taking focus from the canvas entry surface', () => {
+    const view = render(<button type='button'>Canvas entry surface</button>);
+    const canvasEntrySurface = screen.getByRole('button', {
+      name: 'Canvas entry surface',
+    });
+    canvasEntrySurface.focus();
+
+    view.rerender(
+      <>
+        <button type='button'>Canvas entry surface</button>
+        <PrimaryToolbar forceAiOpen />
+      </>,
     );
+
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+    expect(document.activeElement).toBe(canvasEntrySurface);
+  });
+
+  it('hands an accepted canvas prompt off and closes its local input', async () => {
+    const user = userEvent.setup();
+    const onSubmitAiPrompt = vi.fn(() => true);
+    render(
+      <ToolbarWithCanvasSubmit
+        forceAiOpen
+        onSubmitAiPrompt={onSubmitAiPrompt}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Build a pricing page',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmitAiPrompt).toHaveBeenCalledOnce();
+    expect(onSubmitAiPrompt).toHaveBeenCalledWith('Build a pricing page');
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+  });
+
+  it('keeps the canvas prompt intact when the AI handoff is refused', async () => {
+    const user = userEvent.setup();
+    const onSubmitAiPrompt = vi.fn(() => false);
+    render(
+      <ToolbarWithCanvasSubmit
+        forceAiOpen
+        onSubmitAiPrompt={onSubmitAiPrompt}
+      />,
+    );
+    const prompt = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask AI',
+    });
+
+    await user.type(prompt, 'Do not lose this');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(onSubmitAiPrompt).toHaveBeenCalledOnce();
+    expect(prompt.value).toBe('Do not lose this');
+    expect(document.body.contains(prompt)).toBe(true);
+  });
+
+  it('clears toolbar-local handoff state during the editor transient reset', async () => {
+    const user = userEvent.setup();
+    const onSubmitAiPrompt = vi.fn(() => true);
+    render(
+      <ResettablePrimaryToolbar
+        forceAiOpen
+        onSubmitAiPrompt={onSubmitAiPrompt}
+      />,
+    );
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'Ask AI' }),
+      'Reset this handoff',
+    );
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
+
+    await act(async () => {
+      resetE2EEditorToolbarTransientState();
+    });
+
+    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
+  });
+  it('resets the toolbar-local AI draft when AI mode closes', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
 
     const logoButton = screen.getByRole('button', { name: 'Crystal' });
     await user.click(logoButton);
@@ -218,16 +235,12 @@ describe('PrimaryToolbar', () => {
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask AI' })
         .value,
-    ).toBe('Keep this local');
+    ).toBe('');
   });
 
   it('opens a focused multiline prompt above the toolbar, ready to send', async () => {
     const user = userEvent.setup();
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
 
@@ -246,20 +259,31 @@ describe('PrimaryToolbar', () => {
     );
     expect(document.activeElement).toBe(prompt);
     expect(
-      prompt.closest<HTMLElement>('[aria-label="Design request prompt"]')
+      prompt.closest<HTMLElement>('[data-floating-container]')
         ?.nextElementSibling,
     ).toBe(toolbar);
-    expect(
-      screen.getByRole('button', { name: 'Send to AI' }),
-    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeTruthy();
+  });
+
+  it('keeps the tools above the inspector while the taller AI prompt stays below it', async () => {
+    const user = userEvent.setup();
+    render(<PrimaryToolbar />);
+
+    await user.click(screen.getByRole('button', { name: 'Crystal' }));
+
+    const promptSurface = screen
+      .getByRole('textbox', { name: 'Ask AI' })
+      .closest<HTMLElement>('[data-floating-container]');
+    const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
+
+    expect(promptSurface?.classList.contains('relative')).toBe(true);
+    expect(promptSurface?.classList.contains('z-30')).toBe(true);
+    expect(toolbar.classList.contains('relative')).toBe(true);
+    expect(toolbar.classList.contains('z-50')).toBe(true);
   });
 
   it('names every icon-only menu so tools are reachable without sighted queries', () => {
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     for (const label of ['Move', 'Frame', 'Shapes', 'Pen']) {
       expect(screen.getByRole('button', { name: label })).toBeTruthy();
@@ -270,11 +294,7 @@ describe('PrimaryToolbar', () => {
   });
 
   it('groups the current tools with exactly two decorative separators', () => {
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     const toolbar = screen.getByRole('toolbar', { name: 'Editor tools' });
     const separators = toolbar.querySelectorAll('[data-toolbar-separator]');
@@ -302,11 +322,7 @@ describe('PrimaryToolbar', () => {
 
   it('keeps exactly one selection bubble and moves it to the active tool', async () => {
     const user = userEvent.setup();
-    const { container } = render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    const { container } = render(<PrimaryToolbar />);
 
     expect(selectionBubbles(container)).toHaveLength(1);
     expect(
@@ -336,11 +352,7 @@ describe('PrimaryToolbar', () => {
 
   it('closes an open menu whenever the active tool changes', async () => {
     const user = userEvent.setup();
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
     expect(screen.getByRole('menu', { name: 'Move options' })).toBeTruthy();
@@ -352,11 +364,7 @@ describe('PrimaryToolbar', () => {
 
   it('keeps at most one toolbar menu open', async () => {
     const user = userEvent.setup();
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
     expect(screen.getByRole('menu', { name: 'Move options' })).toBeTruthy();
@@ -370,11 +378,7 @@ describe('PrimaryToolbar', () => {
 
   it('picks a sub-tool from a menu and keeps the selection on its group', async () => {
     const user = userEvent.setup();
-    const { container } = render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    const { container } = render(<PrimaryToolbar />);
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
     await user.click(screen.getByRole('menuitemradio', { name: /Hand/ }));
@@ -388,11 +392,7 @@ describe('PrimaryToolbar', () => {
 
   it('shows the selected Frame-family tool icon on its menu trigger', async () => {
     const user = userEvent.setup();
-    const { container } = render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    const { container } = render(<PrimaryToolbar />);
 
     const frameTrigger = screen.getByRole('button', { name: 'Frame' });
     for (const [label, subTool] of [
@@ -421,21 +421,23 @@ describe('PrimaryToolbar', () => {
 
   it('offers a tool menu as a radio group with the current tool checked', async () => {
     const user = userEvent.setup();
-    render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    render(<PrimaryToolbar />);
 
     await user.click(screen.getByRole('button', { name: 'Move menu' }));
 
     const menu = screen.getByRole('menu', { name: 'Move options' });
+    expect(menu.style.borderRadius).toBe('12px');
+    expect(
+      menu.querySelector<HTMLElement>('[data-floating-container]')?.style
+        .borderRadius,
+    ).toBe('12px');
     const moveOption = menu.querySelector<HTMLButtonElement>(
       '[aria-label="Move"]',
     );
     const handOption = menu.querySelector<HTMLButtonElement>(
       '[aria-label="Hand"]',
     );
+    expect(moveOption?.classList.contains('rounded-[12px]')).toBe(true);
 
     // Picking a sub-tool REPLACES the group's choice rather than adding to it,
     // and that is what `menuitemradio` promises a screen reader. Which one is
@@ -449,11 +451,7 @@ describe('PrimaryToolbar', () => {
     // The docked-shell toolbar is a plain opaque bar. The AppKit glass seam
     // (`toolbarGlass.ts` + `ToolbarGlassHost`) is still in the tree but no
     // longer wired here — nothing should advertise a role it can't honour.
-    const { container } = render(
-      <ToolbarHarness>
-        <PrimaryToolbar />
-      </ToolbarHarness>,
-    );
+    const { container } = render(<PrimaryToolbar />);
 
     expect(
       container.querySelectorAll('[data-native-toolbar-glass]'),

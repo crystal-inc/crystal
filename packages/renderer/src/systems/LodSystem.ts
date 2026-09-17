@@ -51,7 +51,9 @@ export class LodSystem implements EngineSystem {
     this.current = next;
     writeFlags(this.context.lodFlags, next);
     // A flag changed → shapes/renderers must re-run their redraw to pick it up.
-    this.context.dirtyTracker.markAll();
+    // Named, so a profiler can tell an LOD step from the other whole-scene
+    // resyncs: this one fires from INSIDE the systems pass, on a zoom step.
+    this.context.dirtyTracker.markAll('lod-flags');
   }
 
   destroy(): void {}

@@ -7,8 +7,19 @@ import type {
   WorkspacePreviewRenderer,
   WorkspacePreviewSource,
 } from './features/workspace-preview/generation/types';
+import type { ConversationService } from './features/conversations/service';
+import type {
+  ProductMutationOptions,
+  ProductQueryOptions,
+} from './shared/types/productDataOptions';
 import type { DesignRunProductRuntimeV2 } from './features/design-agent/DesignRunWorkspaceProvider';
 import type { BrowserAuthSession } from './features/auth/authSession';
+
+export type { ConversationService } from './features/conversations/service';
+export type {
+  ProductMutationOptions,
+  ProductQueryOptions,
+} from './shared/types/productDataOptions';
 
 export type ProductScreen<Props> =
   | ComponentType<Props>
@@ -16,23 +27,11 @@ export type ProductScreen<Props> =
 
 export interface EditorScreenProps {
   workspaceId: string;
+  conversationId?: string;
 }
 
 export interface ProductScreens {
   editor?: ProductScreen<EditorScreenProps>;
-}
-
-/** Data-layer policy a host injects; identical for every product service. */
-export interface ProductQueryOptions {
-  networkMode: 'online' | 'always' | 'offlineFirst';
-  staleTime: number;
-  refetchOnWindowFocus: boolean;
-  retry: boolean | number;
-}
-
-export interface ProductMutationOptions {
-  networkMode: 'online' | 'always' | 'offlineFirst';
-  retry: boolean | number;
 }
 
 export interface WorkspaceCatalogService {
@@ -59,14 +58,22 @@ export interface ProductAuthService {
 }
 
 export interface ProductServices {
-  auth: ProductAuthService;
+  /**
+   * The authenticated product stack: a browser session the whole product is
+   * gated on, and the realtime document it opens the editor over. Absent on a
+   * host that runs the local, unauthenticated composition — the editor then
+   * opens its documents locally exactly as before.
+   */
+  auth?: ProductAuthService;
   /** Optional host capability that connects a hydrated local draft before realtime joins. */
   connectLocalDocument?: (snapshot: WorkspaceDocumentSnapshot) => Promise<void>;
   workspaceCatalog: WorkspaceCatalogService;
   workspacePreview: WorkspacePreviewService;
+  conversations: ConversationService;
   /**
    * Present only after authenticated v2 composition has supplied every frozen
-   * client dependency. Absence is fail-closed; no local design runtime is used.
+   * client dependency. Absence is fail-closed: design generation is
+   * unavailable, and nothing substitutes a local design runtime for it.
    */
   designAgent?: DesignRunProductRuntimeV2;
 }

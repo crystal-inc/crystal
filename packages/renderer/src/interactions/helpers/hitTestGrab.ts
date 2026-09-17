@@ -11,6 +11,7 @@ import {
   type SceneGraphLike,
 } from '@repo/engine/scene';
 import type { UnindexedNodeSearch } from '../../rendering/helpers/liveGestureCandidates';
+import { noteInteractionOp } from '../interactionCost';
 import { GRAB_HIT_PADDING, SLICE_OUTLINE_HIT_PX } from '../../config';
 
 /**
@@ -67,6 +68,7 @@ export function hitTestGrab(
   effectiveBox?: (id: string) => EffectiveNodeBox | null,
   searchUnindexed?: UnindexedNodeSearch,
 ): string | null {
+  noteInteractionOp('hitTestGrab');
   const pad = screenDistanceToWorld(GRAB_HIT_PADDING, viewport);
   const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
   // Widen the candidate pre-filter by the WIDEST allowance any node can be

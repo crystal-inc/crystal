@@ -981,6 +981,9 @@ describe('post-insert edit capture session', () => {
   it('contains an observer failure without rejecting the workspace edit', async () => {
     const input = await fixture();
     const session = start(input);
+    // Every observer that reads the hostile graph must see the failure. A
+    // one-shot mock is consumed by the engine's contained registry hook before
+    // the capture observer runs and therefore does not exercise this seam.
     vi.spyOn(input.graph, 'getNode').mockImplementation(() => {
       throw new Error('raw-observer-failure-sentinel');
     });

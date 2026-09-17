@@ -1,9 +1,4 @@
 import { expect } from '@wdio/globals';
-import {
-  findUniqueByAccessibleName,
-  waitForAbsentByAccessibleName,
-  waitForUniqueByAccessibleName,
-} from '../../../harness/core/accessibility/element.ts';
 import { waitForSelectedLayerName } from '../../../harness/editor/layers.ts';
 
 import {
@@ -28,25 +23,6 @@ describe('editor tokens — component instance ownership', () => {
   it('TOK-INSTANCE-001 — an instance-descendant binding propagates only to its override', async () => {
     await runTokensCase(async (harness) => {
       await prepareTokensLibrary(harness);
-      const toolbar = await waitForUniqueByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        'Editor tools',
-      );
-      const crystal = await findUniqueByAccessibleName(
-        harness.target,
-        harness.automationProfile,
-        'Crystal',
-        toolbar,
-      );
-      if ((await crystal.getAttribute('aria-expanded')) === 'true') {
-        await harness.input.clickControl(crystal);
-        await waitForAbsentByAccessibleName(
-          harness.target,
-          harness.automationProfile,
-          'AI prompt',
-        );
-      }
       await selectNode(harness, [TOKENS_FIXTURE.instanceA]);
       await (
         await harness.editor.node(TOKENS_FIXTURE.instanceA)

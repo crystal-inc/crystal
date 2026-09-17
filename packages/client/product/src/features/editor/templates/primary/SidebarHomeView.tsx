@@ -7,16 +7,25 @@ import {
   useCanvasTokensRequested,
   useSceneRootIds,
 } from '@/features/editor/core/hooks';
-import { Layers } from '@/features/editor/ui/layers';
 import {
+  EDITOR_STORAGE_KEYS,
+  editorPanelPersistence,
+} from '@/features/editor/core/storage/editorStorage';
+import { Layers } from '@/features/editor/ui/layers';
+import { TaskNameInput } from '@/features/editor/ui/tasks/TaskNameInput';
+import {
+  AppShell,
   CONTROL_HEIGHT,
   CONTROL_ROW_INSET,
   PROPERTIES_PANEL_DEFAULT_WIDTH,
   RIGHT_PANEL_MODULE_RADIUS,
   WORK_SURFACE_GUTTER,
+  useAppShellLeftPanelController,
 } from '@/shared/app-shell';
+import { RenameDuplicateDeleteMenu } from '@/shared/components/RenameDuplicateDeleteMenu';
 import { CanvasTokensModule } from '@/features/tokens/canvas/components/CanvasTokensModule';
 import { useActiveSetApplicableTokens } from '@/features/tokens/shared/hooks';
+import { useAiFlowDemoPresence } from '@/features/editor/ai-chat/AiFlowDemoPresenceContext';
 import { useWorkSpace } from './WorkSpaceContext';
 import { SidebarModuleRegion } from './sidebar-modules/SidebarModuleRegion';
 import {
@@ -25,18 +34,212 @@ import {
 } from './sidebar-modules/useSidebarModuleHeight';
 
 /**
- * The canvas column contains Layers and optional Tokens. Automatic heights fit
- * their content; dragging a shared divider pins both neighboring heights while
- * preserving their combined footprint. The bottom divider sizes only its card.
- * Bounds are frozen during a gesture and refreshed after column layout changes.
+ * How the canvas column divides itself.
+ *
+ * Layers is the subject — it IS the document — so it takes what it needs before
+ * anything else is considered. Tasks and Tokens sit beneath it in that order of
+ * claim: each grows to its content, stops at a ceiling, and scrolls past it.
+ *
+ * Automatically, no module is calculated against another: every one sizes to
+ * what it holds. When the column runs out, the ceilinged modules give way FIRST
+ * — down to a floor that keeps them usable — and only then does Layers shrink
+ * and scroll. So a document with two layers shows a card two layers tall, and
+ * one with two hundred shows everything the column can spare.
+ *
+ * ## And how the reader divides it instead
+ *
+ * All of the above holds until the reader drags a rule. A rule BETWEEN cards
+ * is a shared divider: one side gains exactly what the other gives, their outer
+ * footprint stays put, and both resulting heights are pinned and remembered.
+ * The last rule is different because it is an outside edge; it pins only the
+ * last module.
+ *
+ * That is a deliberate trade rather than a compromise between the two. A rule
+ * that also kept the automatic behaviour would have to decide what a ceiling
+ * means for a card the reader has already put at a height of their own, and
+ * every answer to that is a card that moves when nobody moved it.
+ *
+ * There are three rules, and each names the module whose bottom edge it moves:
+ * between Tasks and Layers, between Layers and Tokens, and on the bottom edge
+ * of Tokens — which has no card under it to divide from, so its rule rides its
+ * own edge instead of floating in the space below.
+ *
+ * A rule moves the edge it sits on and NOTHING ABOVE IT. Between two cards the
+ * inverse deltas make that literal: the lower card changes height rather than
+ * translating, so its bottom edge and every module below remain fixed. The
+ * last rule has nothing below it to take from — a full column would find the
+ * height by shrinking Layers, and Layers' bottom edge is the Tokens card's
+ * TOP, so the reader would drag the bottom edge down and watch the whole card
+ * slide up.
+ * That is what `pinnedClaim` is for: a pinned module claims from the column
+ * exactly what it claimed before it was pinned, and PAINTS the rest past the
+ * column's own bottom, over the canvas the column already floats on.
+ *
+ * ## What a DRAG is calculated against
+ *
+ * A shared divider keeps its pair's total height. Its range is therefore only
+ * that total less each side's hard floor: no viewport ceiling is needed,
+ * because the pair's outer edges do not move. Both ranges are frozen for the
+ * gesture so observer reports cannot make the split chase its own layout.
+ *
+ * The outside edge DOES change the column's footprint. Painting past the
+ * region is why that drag needs the measured bound below. Modules still never
+ * measure each other; the edge is held to what everything under it DECLARES:
+ *
+ *     max = the column's own bottom          (`COLUMN_BOTTOM_INSET`, not the
+ *                                             window's — the column stops short
+ *                                             to clear the toolbar)
+ *         − the dragged module's top edge     the one measurement
+ *         − Σ (claim + gap) below it          declared numbers, `reservedBelow`
+ *         − the rule's own thickness          so all of it stays grabbable
+ *
+ * And that is the WHOLE bound — there is no ceiling of taste over it. A ceiling
+ * says how much of a module anyone would want to SEE; a reader dragging a rule
+ * is saying otherwise, in the one gesture the column offers for saying it, and
+ * a control that stops short of the space beside it cannot explain why. The
+ * ceilings that used to sit here stopped a Tasks drag dead at 480 on a 1400px
+ * window with 668px of column left visibly empty under it. `TASKS_MAX_HEIGHT`
+ * and `TOKENS_MAX_HEIGHT` are still ceilings, and still taste — they govern the
+ * height nobody chose, which is the only height taste is entitled to.
+ *
+ * ## What a module CLAIMS, which is not always its floor
+ *
+ * A module's claim is its floor — until the reader pins it SHORTER than that,
+ * and then it is what they pinned it to. The floor is this column's automatic
+ * opinion about how small a card may usefully be; a reader who has dragged it
+ * below that has already overruled the opinion, and going on booking the floor
+ * reserves room nobody is using when the column validates its outer edges.
+ *
+ * Pinning a module TALLER leaves the claim at the floor, which is not a
+ * symmetry failure but the same sentence: a claim is what the column must find
+ * for a module, and the extra height of a pinned bottom module is PAINTED past
+ * the column rather than found (see `pinnedClaim`). Hence the lesser of the two.
+ *
+ * It stays a DECLARATION. The claim is the floor and the pinned height, both of
+ * which the column already holds; no module measures another, and nothing is
+ * learned from the layout. Nor could measuring add anything: a module sizing
+ * itself carries its own floor as a `min-height`, so its box is never shorter
+ * than the floor already booked for it — the one case where a module claims
+ * less than its floor is the one case the column is told about.
+ *
+ * The bound is computed ONCE, at pointerdown, and frozen for the gesture — see
+ * `useSidebarModuleHeight`. A bound re-derived per pointer move is measured
+ * against the layout the same gesture is producing, and one that chases its own
+ * drag walks the card down to its floor with the reader still holding it.
+ *
+ * Frozen for its own gesture, and RE-CHECKED whenever the layout moves under
+ * it. A pinned height refuses to shrink, so it stands over space the column no
+ * longer has the moment something above it grows — a chat arriving in Tasks,
+ * the rule above being dragged, Tokens appearing. Each module watches its OWN
+ * box and tells the COLUMN when it changes; the column broadcasts that fact so
+ * every module re-checks its own top edge. The broadcast matters where there is
+ * spare room: a sibling can move a module down without resizing its box, so the
+ * moved module has no observer event of its own to wait for. Nothing measures a
+ * sibling; each observer still reads only the box it owns. The trigger, and the
+ * argument that a correction settles, are in `useSidebarModuleHeight`.
+ *
+ * A module with nothing to scale offers no rule at all, and is not the one at
+ * the bottom for the purpose of drawing one. An empty Tokens card is a single
+ * sentence; there is nothing in it to be taller or shorter, so there is nothing
+ * for a rule to say. `ruleFor` is where both halves of that are decided.
  */
 
-/** Three groups of token swatches before the palette scrolls. */
+/**
+ * Tasks: a heading and about four rows — enough to see what is there and know
+ * there is more. It is a list a designer GLANCES at on the way to opening it,
+ * so four rows is the whole job.
+ */
+const TASKS_MAX_HEIGHT = 160;
+
+/**
+ * Tokens: three GROUPS, because it is not the same kind of thing.
+ *
+ * Tasks is a list of titles; Tokens is the palette a designer applies FROM, and
+ * it is grouped — a type header, then a group header, then the swatches, which
+ * wrap. So the unit here is a group rather than a row, and a group is its
+ * header plus TWO rows of swatches: one row is a wrapped line, and two is the
+ * least that reads as a set to pick from.
+ *
+ * Measured the way `MODULE_MIN_HEIGHT` is, from the parts the card draws:
+ *
+ *     16   the card's own padding (`py-2`)
+ *     24   the heading and the foot it keeps (a section label at 1.3, `pb-2`)
+ *      8   the list's own foot (`pb-2` inside the scroll)
+ *     28   the type header standing over the first group (`h-7`)
+ *   3 × 85 a group: its header (`h-7`, 28) and two rows of swatches (a chip is
+ *          24.5 in a band that pads it by 2 either side, so 28.5 a row — 57)
+ *
+ * One group by those parts is 161, i.e. `TOKENS_MIN_HEIGHT` to the pixel, which
+ * is what makes that floor "the least Tokens can be and still be pickable
+ * from": exactly one group. This is three of them.
+ *
+ * The number it replaces was 320 — `TASKS_MAX_HEIGHT` doubled, with a comment
+ * claiming two groups. Two groups is 246, so 320 was two groups plus a third
+ * one's header and most of one row of its swatches: the cropped card that
+ * comment said it was avoiding. Three shown whole is 331.
+ *
+ * It stays CEILINGED rather than filling whatever the column has left: a card
+ * stretched to the bottom of the viewport over three swatches would be a worse
+ * answer than the one it replaced. What the reader may do about that is drag
+ * the rule, which no ceiling here bounds.
+ */
 const TOKENS_MAX_HEIGHT = 331;
 
+/**
+ * And the floor it yields to before Layers gives up anything — the same height
+ * Tasks tops out at, because it is the same claim read from the other end: four
+ * rows is all Tasks ever needs, and it is the least Tokens can be and still be
+ * pickable from.
+ *
+ * Read in the ceiling's own units, those four rows are exactly ONE group — the
+ * type header, the group's header, and two rows of swatches, over the same card
+ * chrome (161 to the pixel; see `TOKENS_MAX_HEIGHT`). The two constants meeting
+ * at the same number from opposite directions is why this one is not simply a
+ * third of that one.
+ *
+ * It is a floor on SHRINKING, not on size. A module holding two swatches draws
+ * a two-swatch card, not a card two thirds empty — see the split in
+ * `CanvasTokensModule` — and one holding nothing gives the space up entirely.
+ */
 const TOKENS_MIN_HEIGHT = 160;
 
+/**
+ * The least any module may be DRAGGED to: its heading, and one row under it.
+ *
+ * Measured rather than felt — 16 for the card's own padding (`py-2`), 24 for
+ * the heading and the foot it keeps (a section label at 1.3, plus `pb-2`), and
+ * 28 for one row (`h-7`, what every menu row in this column draws at). Below
+ * that a card is a heading with a sliver under it, which says less than the
+ * space it costs.
+ *
+ * It sits UNDER every automatic height on purpose, including the shortest
+ * one-row Tasks card. A drag starts from wherever the card already is, so a
+ * floor above that would yank the card up on the first pointer move — a
+ * correction the reader never asked for, on a gesture that had not yet said
+ * anything.
+ */
 const MODULE_MIN_HEIGHT = 68;
+
+/**
+ * How far each module may be dragged is NOT a constant, and there is
+ * deliberately none here to find.
+ *
+ * There were three, one per module, described as "a matter of TASTE" applied
+ * under the reachable height — and taste is the one thing a drag must not be
+ * held to, because dragging the rule IS the reader saying their taste differs.
+ * Measured on a 1400px window, the Tasks ceiling of 480 stopped that rule with
+ * 668px of column empty below it. The card would not move, the space was right
+ * there, and nothing on screen could say which of the two was wrong.
+ *
+ * Layers' was already an admission of the same thing: 2400, a number chosen to
+ * sit past any window precisely so it would never bind, i.e. a ceiling written
+ * to have no effect. What actually bounds every module is the room measured at
+ * the moment of the drag — `useSidebarModuleHeight`'s `dragRange` — and that is
+ * now the only bound there is.
+ *
+ * Taste keeps the height nobody chose: `TASKS_MAX_HEIGHT` and
+ * `TOKENS_MAX_HEIGHT` above.
+ */
 
 /**
  * Where the column itself stops, measured up from the bottom of the window.
@@ -61,15 +264,72 @@ const COLUMN_BOTTOM_INSET = 80;
 const LAYERS_SEED_HEIGHT = TOKENS_MAX_HEIGHT;
 
 const ACTION_CONTROL_CLASS =
-  'flex shrink-0 items-center justify-center rounded-xl bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
+  'flex shrink-0 items-center justify-center rounded-[12px] bg-app-surface text-foreground-secondary [box-shadow:var(--app-surface-shadow)] transition-[color,background-color,transform] hover:text-foreground active:scale-95 motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-primary/30 focus-visible:ring-offset-2';
 
+function AiFlowTaskStatus({
+  running,
+}: Readonly<{
+  running: boolean;
+}>) {
+  if (!running) return null;
+
+  return (
+    <span
+      aria-hidden='true'
+      data-ai-flow-task-status
+      className='ml-auto flex shrink-0 items-center'
+    >
+      <span
+        aria-hidden='true'
+        data-ai-flow-task-loading
+        className='block h-[13px] w-[13px] shrink-0 animate-spin rounded-full border-[1.5px] border-current border-r-transparent text-foreground-subtle motion-reduce:animate-none'
+      />
+    </span>
+  );
+}
+
+/**
+ * Default left-panel view: workspace actions, the task list, and the layer
+ * tree. Tasks belong to the shared workspace model, so this remains in step
+ * with the primary workspace panel.
+ *
+ * Every row here speaks the `content` menu emphasis rather than the shell's
+ * `chrome` one, so the actions and tasks match the layer rows they sit above
+ * instead of introducing a second type scale and a second grey in one column.
+ */
 export function SidebarHomeView() {
   const workSpace = useWorkSpace();
+  const tasksWidth = useAppShellLeftPanelController({
+    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    persistence: editorPanelPersistence({
+      sizeKey: EDITOR_STORAGE_KEYS.sidebarTasksWidth,
+    }),
+  });
+  const layersWidth = useAppShellLeftPanelController({
+    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    persistence: editorPanelPersistence({
+      sizeKey: EDITOR_STORAGE_KEYS.sidebarLayersWidth,
+    }),
+  });
+  const tokensWidth = useAppShellLeftPanelController({
+    defaultSize: PROPERTIES_PANEL_DEFAULT_WIDTH,
+    persistence: editorPanelPersistence({
+      sizeKey: EDITOR_STORAGE_KEYS.sidebarTokensWidth,
+    }),
+  });
+  const { runningTaskIds } = useAiFlowDemoPresence();
+  const aiFlowRunningTaskIds = new Set(runningTaskIds);
+  for (const task of workSpace.tasks) {
+    const run = workSpace.agentRun(task.id).state;
+    if (run.kind === 'running') aiFlowRunningTaskIds.add(task.id);
+  }
   const rootLayerIds = useSceneRootIds();
   const layersScrollContainerRef = useRef<HTMLDivElement>(null);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   // A region resizing is the column saying that every module's top edge may
   // have moved. Broadcast the fact rather than making a module wait for its
-  // OWN box to resize: a growing Layers card can push Tokens down without changing Tokens' height, so Layers' observer is
+  // OWN box to resize: an automatic Tasks card can grow into spare room and
+  // push Layers down without changing Layers' height, so Layers' observer is
   // not guaranteed to fire even though its drag range changed.
   const [columnLayoutVersion, setColumnLayoutVersion] = useState(0);
   const reportColumnLayout = useCallback(
@@ -85,6 +345,7 @@ export function SidebarHomeView() {
   const canvasTokensShown =
     canvasTokensRequested &&
     !(workSpace.open && workSpace.view.kind === 'tokens');
+  const hasTasks = workSpace.tasks.length > 0;
 
   // What the Tokens module has to show, asked here as well as inside the module
   // because it is the COLUMN that has to know: a module with nothing in it
@@ -116,6 +377,15 @@ export function SidebarHomeView() {
     readonly floor: number;
     readonly resizable: boolean;
   }> = [
+    ...(hasTasks
+      ? [
+          {
+            module: 'tasks' as const,
+            floor: MODULE_MIN_HEIGHT,
+            resizable: true,
+          },
+        ]
+      : []),
     ...(hasLayers
       ? [
           {
@@ -248,6 +518,15 @@ export function SidebarHomeView() {
   });
   claims.set('layers', claimOf(MODULE_MIN_HEIGHT, layersHeight.height));
 
+  const tasksHeight = useSidebarModuleHeight({
+    module: 'tasks',
+    seedHeight: TASKS_MAX_HEIGHT,
+    minHeight: MODULE_MIN_HEIGHT,
+    reservedBelow: reservedBelow('tasks'),
+    columnLayoutVersion,
+    reportColumnLayout,
+  });
+
   return (
     <Layers.Provider scrollContainerRef={layersScrollContainerRef}>
       <div
@@ -259,7 +538,6 @@ export function SidebarHomeView() {
           // stops here, so that is where "as far down as it goes" is.
           bottom: COLUMN_BOTTOM_INSET,
           gap: CONTROL_ROW_INSET,
-          width: PROPERTIES_PANEL_DEFAULT_WIDTH,
         }}
       >
         <div
@@ -280,25 +558,134 @@ export function SidebarHomeView() {
 
           <button
             type='button'
-            className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium`}
+            className={`${ACTION_CONTROL_CLASS} gap-2 px-2.5 text-section-label font-medium disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100`}
             style={{ height: CONTROL_HEIGHT }}
-            onClick={workSpace.showDesignAgent}
-            aria-pressed={
-              workSpace.open && workSpace.view.kind === 'design-agent'
-            }
+            onClick={workSpace.createTask}
+            disabled={!workSpace.canCreateTask}
           >
             <ChatAdd aria-hidden='true' size={16} strokeWidth={1.5} />
             <span className='truncate text-foreground-subtle font-medium'>
-              AI
+              New task
             </span>
           </button>
+          {!workSpace.canCreateTask &&
+          workSpace.agentAvailabilityDiagnostics.length > 0 ? (
+            <div
+              role='status'
+              aria-label='Agent availability'
+              className='max-w-44 text-section-label leading-tight text-foreground-secondary'
+            >
+              {workSpace.agentAvailabilityDiagnostics.map(
+                (diagnostic, index) => (
+                  <p key={`${diagnostic.code}:${index}`}>
+                    {diagnostic.message}
+                  </p>
+                ),
+              )}
+            </div>
+          ) : null}
         </div>
+
+        {hasTasks ? (
+          // Never shrinks, so the column's give-way order is unchanged; the
+          // rule under it divides Tasks from whatever comes next — or rides
+          // its own edge on the rare column where Tasks is all there is.
+          <SidebarModuleRegion
+            module={tasksHeight}
+            width={tasksWidth}
+            widthHandleLabel='Resize Tasks width'
+            surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
+            below={
+              hasLayers ? layersHeight : canvasTokensShown ? tokensHeight : null
+            }
+            handle={ruleFor('tasks', 'Resize Tasks')}
+            shrink={0}
+          >
+            <FloatingContainer
+              as='section'
+              aria-label='Tasks'
+              radius={RIGHT_PANEL_MODULE_RADIUS}
+              className='pointer-events-auto flex min-h-0 shrink-0 flex-col px-1 py-2'
+              // A ceiling until the reader sets a height, and then just the
+              // height: a ceiling left in place would win over a taller one they
+              // dragged to, and the card would refuse to follow the rule.
+              style={
+                tasksHeight.height === null
+                  ? { maxHeight: TASKS_MAX_HEIGHT }
+                  : { height: tasksHeight.height }
+              }
+            >
+              <div
+                role='heading'
+                aria-level={2}
+                className='px-2 pb-2 text-section-label font-normal leading-[1.3] text-app-label-muted'
+              >
+                Tasks
+              </div>
+
+              {/* Scrolled rather than truncated: "Show more" made the reader ask
+                for a list they had already asked for, and the module has a cap
+                now, so there is a place for the overflow to go. */}
+              <ScrollArea className='min-h-0 flex-1'>
+                <div className='flex flex-col gap-0.5 px-1 pb-1'>
+                  {/* The menu stays mounted and only its CHILD swaps for the
+                  rename input. Unmounting the menu instead makes its
+                  focus-return land on whatever is left, which blurs the
+                  freshly-focused input and drops straight back out of edit
+                  mode. */}
+                  {workSpace.tasks.map((task) => (
+                    <RenameDuplicateDeleteMenu
+                      key={task.id}
+                      onRename={() => setEditingTaskId(task.id)}
+                      onDuplicate={() => workSpace.duplicateTask(task.id)}
+                      onDelete={() => {
+                        workSpace.removeTask(task.id);
+                        setEditingTaskId((current) =>
+                          current === task.id ? null : current,
+                        );
+                      }}
+                    >
+                      {task.id === editingTaskId ? (
+                        <TaskNameInput
+                          title={task.title}
+                          onRename={(title) =>
+                            workSpace.renameTask(task.id, title)
+                          }
+                          onFinish={() => setEditingTaskId(null)}
+                        />
+                      ) : (
+                        <AppShell.Menu.Button
+                          emphasis='content'
+                          pressed={
+                            workSpace.open &&
+                            workSpace.view.kind === 'chat' &&
+                            workSpace.view.taskId === task.id
+                          }
+                          onClick={() => workSpace.selectTask(task.id)}
+                          onDoubleClick={() => setEditingTaskId(task.id)}
+                        >
+                          <span className='truncate'>{task.title}</span>
+                          <AiFlowTaskStatus
+                            running={aiFlowRunningTaskIds.has(task.id)}
+                          />
+                        </AppShell.Menu.Button>
+                      )}
+                    </RenameDuplicateDeleteMenu>
+                  ))}
+                </div>
+              </ScrollArea>
+            </FloatingContainer>
+          </SidebarModuleRegion>
+        ) : null}
 
         {hasLayers ? (
           // The one module the column may squeeze past its own content, and
           // the last to be asked for height it is not using.
           <SidebarModuleRegion
             module={layersHeight}
+            width={layersWidth}
+            widthHandleLabel='Resize Layers width'
+            surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             below={canvasTokensShown ? tokensHeight : null}
             handle={ruleFor('layers', 'Resize Layers')}
             shrink={1}
@@ -368,6 +755,9 @@ export function SidebarHomeView() {
           // way is what holds the top edge still.
           <SidebarModuleRegion
             module={tokensHeight}
+            width={tokensWidth}
+            widthHandleLabel='Resize Tokens width'
+            surfaceRadius={RIGHT_PANEL_MODULE_RADIUS}
             handle={ruleFor('tokens', 'Resize Tokens')}
             shrink={100}
             // The same number the rule above was bounded by, not a second

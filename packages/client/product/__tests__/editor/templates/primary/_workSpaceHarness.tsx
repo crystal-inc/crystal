@@ -9,6 +9,7 @@ export function WorkSpaceHarness({ children }: { children: ReactNode }) {
   const value = useWorkSpaceValue({
     open,
     toggle: () => setOpen((current) => !current),
+    availableModels: [],
   });
   return <WorkSpaceContext value={value}>{children}</WorkSpaceContext>;
 }

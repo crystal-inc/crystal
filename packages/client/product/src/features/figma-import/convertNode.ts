@@ -48,6 +48,7 @@ import {
   getParentingConfig,
   isPersistableInnerRatio,
   isValidRadialPointCount,
+  parseTransformGeometry,
   type BaseNode,
   type CornerRadius,
   type ImageComponent,
@@ -552,6 +553,17 @@ function processNode(
   }
 
   const transform = convertTransform(nc.transform, nc.size);
+  // Real .fig files can contain empty boolean results with NaN geometry. Keep
+  // the engine's geometry contract, but report the lost layer instead of
+  // aborting the entire document. Children cannot be placed without a valid
+  // parent transform, so the same warning covers the skipped subtree.
+  if (!parseTransformGeometry(transform, 'complete').ok) {
+    push(
+      'Geometry',
+      `"${nc.name ?? treeNode.type}" has invalid position or size; the layer and its children were skipped`,
+    );
+    return null;
+  }
   const node = createNode(nodeType, { transform });
 
   // Override id and set metadata

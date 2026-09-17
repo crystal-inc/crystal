@@ -88,6 +88,16 @@ pnpm e2e:macos --profile embedded
 pnpm e2e:macos --profile mac2
 ```
 
+The native E2E build uses the same persistent application profile as ordinary
+development in its current Git worktree (`com.crystal.design.dev.w<digest>`).
+It is built through the native lifecycle script using the normal optimized
+Tauri/Cargo release profile plus the explicit `e2e-runtime` instrumentation and
+E2E capability overlay. Its WebView is still incognito, so browser storage
+starts clean without a second native application-data override. The signed app
+is stored outside the worktree at
+`$TMPDIR/crystal-e2e-app-bundles/<digest>/Crystal.app`; the harness resolves and
+validates that exact artifact before launch.
+
 `embedded` drives the application's WebView and can use the test-build native
 pointer plugin. `mac2` drives the outer application through Appium Mac2. A spec
 is assigned to one or both profiles by the execution plan; profiles are run
@@ -308,16 +318,19 @@ such as “create node”, “select node”, or “set node bounds”.
 One exception is worth knowing when a spec reads oddly on macOS. On the Mac2
 profile a control that only needs ACTIVATING is clicked by NAME through the
 accessibility bridge rather than by a synthesized point, because the bridge does
-not always report a web control's own geometry. Two kinds of control cannot be
+not always report a web control's own geometry. Four kinds of control cannot be
 reached that way, and the harness step says which it is: one that must hold
-KEYBOARD FOCUS afterwards, because naming activates a web input without focusing
-it; and a MENU ITEM, which the bridge does not activate by name at all — the menu
-stays open and nothing fires.
+KEYBOARD FOCUS afterwards; a MENU ITEM, which the bridge does not activate by
+name; a control that OPENS A MENU and must dispatch the pointer event before its
+portalled options can be found; or a control whose handler REQUIRES A POINTER
+EVENT even though the native accessibility action reports success.
 
 The same rule governs scrolling: only a scroll container the caller NAMES is ever
-scrolled toward, because a wheel event is dispatched at a point, and one aimed
-anywhere else lands on the document and moves the scene the test is about to
-measure.
+scrolled. Web asks the DOM control to scroll into view. Mac2 sends the same
+deterministic request through the native page runtime because XCTest accepts a
+wheel gesture against the WebKit accessibility group without moving the DOM
+scroll region. The pointer click remains real; only its visibility precondition
+is established through the page runtime.
 
 Prefer:
 

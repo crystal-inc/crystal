@@ -29,6 +29,8 @@ interface SelectBaseProps {
   /** Flat options, or nested `{ label, options }` groups for a tree. */
   options: SelectNode[];
   className?: string;
+  /** Visual treatment for the trigger. The menu surface stays unchanged. */
+  appearance?: 'surface' | 'plain';
   /** Inline z-index for the portaled menu when nested inside another overlay. */
   menuZIndex?: number;
   /** Shown on the trigger when nothing is selected. */
@@ -104,6 +106,7 @@ export function Select(props: SelectProps): JSX.Element {
   const {
     options,
     className,
+    appearance = 'surface',
     disabled = false,
     menuZIndex,
     placeholder = '',
@@ -156,43 +159,45 @@ export function Select(props: SelectProps): JSX.Element {
   const labelsRef = useRef<Array<string | null>>(leafLabels);
   labelsRef.current = leafLabels;
 
-  const { getReferenceProps, getFloatingProps, getItemProps } = useInteractions([
-    useClick(context),
-    useDismiss(context),
-    useRole(context, { role: 'listbox' }),
-    useListNavigation(context, {
-      listRef,
-      activeIndex,
-      selectedIndex: selectedIndex < 0 ? null : selectedIndex,
-      onNavigate: setActiveIndex,
-      loop: true,
-      // Always highlight the current value on open, however the list was
-      // opened. The default ('auto') only does this for keyboard opens, so a
-      // mouse open left the highlight unset and the first arrow key was spent
-      // moving onto the FIRST option instead of past the selected one — a
-      // native <select> never behaves that way.
-      focusItemOnOpen: true,
-    }),
-    useTypeahead(context, {
-      listRef: labelsRef,
-      activeIndex,
-      // Open list → move the highlight; closed → pick the match directly, the
-      // way a native <select> selects on type. A CLOSED multiple select has no
-      // single value to replace, and toggling one on a keystroke would be an
-      // edit the user never saw — so it does nothing until the list is open.
-      onMatch: open
-        ? setActiveIndex
-        : props.multiple
-          ? undefined
-          : (index) => {
-              const next = leafValues[index];
-              if (next !== undefined) {
-                props.onChange(next);
-                setOpen(false);
-              }
-            },
-    }),
-  ]);
+  const { getReferenceProps, getFloatingProps, getItemProps } = useInteractions(
+    [
+      useClick(context),
+      useDismiss(context),
+      useRole(context, { role: 'listbox' }),
+      useListNavigation(context, {
+        listRef,
+        activeIndex,
+        selectedIndex: selectedIndex < 0 ? null : selectedIndex,
+        onNavigate: setActiveIndex,
+        loop: true,
+        // Always highlight the current value on open, however the list was
+        // opened. The default ('auto') only does this for keyboard opens, so a
+        // mouse open left the highlight unset and the first arrow key was spent
+        // moving onto the FIRST option instead of past the selected one — a
+        // native <select> never behaves that way.
+        focusItemOnOpen: true,
+      }),
+      useTypeahead(context, {
+        listRef: labelsRef,
+        activeIndex,
+        // Open list → move the highlight; closed → pick the match directly, the
+        // way a native <select> selects on type. A CLOSED multiple select has no
+        // single value to replace, and toggling one on a keystroke would be an
+        // edit the user never saw — so it does nothing until the list is open.
+        onMatch: open
+          ? setActiveIndex
+          : props.multiple
+            ? undefined
+            : (index) => {
+                const next = leafValues[index];
+                if (next !== undefined) {
+                  props.onChange(next);
+                  setOpen(false);
+                }
+              },
+      }),
+    ],
+  );
 
   // Picking in `multiple` mode keeps the menu open — several picks are one
   // visit, and closing after each would defeat the mode.
@@ -211,9 +216,9 @@ export function Select(props: SelectProps): JSX.Element {
         ref={refs.setReference}
         type='button'
         value={props.multiple ? undefined : props.value}
-        role="combobox"
+        role='combobox'
         aria-label={ariaLabel}
-        aria-haspopup="listbox"
+        aria-haspopup='listbox'
         aria-expanded={open}
         aria-disabled={disabled || undefined}
         // `aria-disabled` rather than `disabled`: the trigger keeps its place in
@@ -222,17 +227,27 @@ export function Select(props: SelectProps): JSX.Element {
         // reaches the open state at all.
         {...(disabled ? {} : getReferenceProps())}
         className={cn(
-          'relative flex items-center h-7 rounded-md pl-2 pr-6 text-left text-label text-foreground-secondary',
+          'relative flex h-7 items-center text-left text-label transition-colors',
+          appearance === 'plain'
+            ? 'pl-0 pr-4 text-app-label-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
+            : 'rounded-md pl-2 pr-6 text-foreground-secondary focus:outline-none focus:ring-1 focus:ring-primary',
           disabled ? 'cursor-default' : 'cursor-pointer',
-          'focus:outline-none focus:ring-1 focus:ring-primary transition-colors',
           className,
         )}
-        style={{ background: 'var(--panel-input-bg)' }}
+        style={{
+          background:
+            appearance === 'plain' ? 'transparent' : 'var(--panel-input-bg)',
+        }}
       >
-        <span className="truncate">{selectedLabel ?? placeholder}</span>
+        <span className='truncate'>{selectedLabel ?? placeholder}</span>
         <ChevronDown
           size={10}
-          className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-foreground-muted"
+          className={cn(
+            'pointer-events-none absolute top-1/2 -translate-y-1/2',
+            appearance === 'plain'
+              ? 'right-0 text-app-label-muted'
+              : 'right-2 text-foreground-muted',
+          )}
         />
       </button>
 
@@ -250,15 +265,17 @@ export function Select(props: SelectProps): JSX.Element {
                 boxShadow: 'var(--panel-shadow)',
                 zIndex: menuZIndex,
               }}
-              className="z-50 rounded-md p-1 outline-none"
+              className='z-50 rounded-md p-1 outline-none'
             >
               {items.map((item) => {
                 if (item.kind === 'group') {
                   return (
                     <div
                       key={item.key}
-                      style={{ paddingLeft: INDENT_BASE + item.depth * INDENT_STEP }}
-                      className="pr-3 py-1 text-caption font-semibold uppercase tracking-wide text-[var(--foreground-muted)] select-none"
+                      style={{
+                        paddingLeft: INDENT_BASE + item.depth * INDENT_STEP,
+                      }}
+                      className='pr-3 py-1 text-caption font-semibold uppercase tracking-wide text-[var(--foreground-muted)] select-none'
                     >
                       {item.label}
                     </div>
@@ -269,15 +286,17 @@ export function Select(props: SelectProps): JSX.Element {
                 return (
                   <button
                     key={item.key}
-                    type="button"
-                    role="option"
+                    type='button'
+                    role='option'
                     aria-selected={isSelected}
                     ref={(node) => {
                       listRef.current[item.navIndex] = node;
                     }}
                     tabIndex={active ? 0 : -1}
                     {...getItemProps({ onClick: () => choose(item.value) })}
-                    style={{ paddingLeft: INDENT_BASE + item.depth * INDENT_STEP }}
+                    style={{
+                      paddingLeft: INDENT_BASE + item.depth * INDENT_STEP,
+                    }}
                     className={cn(
                       'flex h-7 w-full items-center gap-1.5 rounded-[5px] pr-2 text-left text-label outline-none transition-colors',
                       isSelected
@@ -287,10 +306,10 @@ export function Select(props: SelectProps): JSX.Element {
                           : 'text-foreground-secondary hover:bg-[var(--panel-bg)] hover:text-foreground hover:ring-1 hover:ring-inset hover:ring-[var(--panel-border)]',
                     )}
                   >
-                    <span className="w-3 shrink-0 flex items-center justify-center">
+                    <span className='w-3 shrink-0 flex items-center justify-center'>
                       {isSelected && <Check size={12} />}
                     </span>
-                    <span className="truncate">{item.label}</span>
+                    <span className='truncate'>{item.label}</span>
                   </button>
                 );
               })}

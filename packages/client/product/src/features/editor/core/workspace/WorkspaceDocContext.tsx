@@ -41,6 +41,8 @@ export function useWorkspaceDoc(): WorkspaceDoc {
   return doc;
 }
 
+/** The doc when one is open, otherwise `null` — for chrome that can mount
+ *  before (or without) a document and must degrade rather than throw. */
 export function useOptionalWorkspaceDoc(): WorkspaceDoc | null {
   return use(WorkspaceDocCtx);
 }

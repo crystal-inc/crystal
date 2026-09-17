@@ -1,4 +1,3 @@
-import { Panel } from '@/shared/panel';
 import { PrimaryPropertiesPanel } from './PropertiesPanel';
 
 /**
@@ -6,10 +5,5 @@ import { PrimaryPropertiesPanel } from './PropertiesPanel';
  * positioning, clipping, radius, background, and elevation.
  */
 export function InspectorContent() {
-  return (
-    <>
-      <PrimaryPropertiesPanel />
-      <Panel.ResizeHandle />
-    </>
-  );
+  return <PrimaryPropertiesPanel />;
 }

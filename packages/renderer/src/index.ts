@@ -170,8 +170,37 @@ export {
   FRAME_METRICS_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
+  type NativeGpuMetrics,
+  type NativePresentMetrics,
   type PaintBreakdown,
 } from './render-core/readback/FrameMetricsSnapshot';
+// GPU timing shapes: the web channel produces them, the native host projects its
+// Metal measurement onto the same type, and the profiler reads one shape.
+export {
+  GPU_TIMING_DESCRIPTORS,
+  type GpuFrameTiming,
+  type GpuTimingDescriptor,
+  type GpuTimingMethod,
+} from './render-core/gpu';
+// Input→paint latency: the interaction layer marks it, the engine resolves it
+// against painted pixels, and the profiler summarises it.
+export {
+  EMPTY_INPUT_LATENCY_READOUT,
+  INPUT_GESTURES,
+  summariseInputLatency,
+  type GestureLatencyReadout,
+  type InputGesture,
+  type InputLatencyReadout,
+  type InputLatencySample,
+} from './render-core/latency';
+// Per-event interaction cost: what a pointer event did, mostly as counts.
+export {
+  INTERACTION_OPS,
+  NO_INTERACTION_COSTS,
+  type InteractionEventCost,
+  type InteractionOp,
+  type InteractionOpCounts,
+} from './interactions/interactionCost';
 export { ChromeProducer } from './render-core/chrome/ChromeProducer';
 export { setAssetByteResolver } from './render-core/channels/assetRegistry';
 export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';

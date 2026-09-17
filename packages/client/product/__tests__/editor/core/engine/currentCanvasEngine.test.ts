@@ -11,6 +11,7 @@ function port(id: string): CanvasEngineResetPort {
     id,
     beginReset: vi.fn(async () => undefined),
     endReset: vi.fn(),
+    resync: vi.fn(),
     settleApplied: vi.fn(async () => true),
   };
 }

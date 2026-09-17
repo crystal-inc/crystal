@@ -227,7 +227,7 @@ pub fn paint_chrome(
         draw_measure_lines(canvas, &chrome.measure_lines, viewport, dpr);
     }
 
-    // ── LABELS (container names above their box) ────────────────────────
+    // ── LABELS (names + size badges, on the edge each was placed against) ──
     // LOD GATE (8c.1): below LOD_MIN_LABEL the held `show_labels` flag is off, so
     // container labels are not drawn below the threshold. The flag is computed with hysteresis upstream
     // so it doesn't flicker at the boundary.

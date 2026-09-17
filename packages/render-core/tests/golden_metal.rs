@@ -144,6 +144,18 @@ mod metal_golden {
             .join("chrome_labels_gated.png")
     }
 
+    fn chrome_size_badge_rotated_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_size_badge_rotated.png")
+    }
+
+    fn chrome_size_badge_diagonal_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_size_badge_diagonal.png")
+    }
+
     fn chrome_measure_golden_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
@@ -884,6 +896,79 @@ mod metal_golden {
             std::fs::write(&path, &png).expect("write golden");
             eprintln!(
                 "golden_chrome_labels_gated: wrote baseline to {}",
+                path.display()
+            );
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// CRY-84: the size badge on a 30°-turned selection — its name on the top
+    /// edge, its "70 × 44" pill centred under the bottom one. Renders via the
+    /// production `paint_chrome` at dpr 2 and compares against the committed
+    /// golden. Proves a label follows the edge it was GIVEN: both are tilted by
+    /// the box's own angle, and both read the same way up, at an angle that is
+    /// neither axis-aligned nor the 45° where the two axes are symmetric.
+    #[test]
+    fn golden_chrome_size_badge_rotated() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_size_badge_rotated)
+        else {
+            eprintln!(
+                "golden_chrome_size_badge_rotated: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_size_badge_rotated_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!(
+                "golden_chrome_size_badge_rotated: wrote baseline to {}",
+                path.display()
+            );
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// CRY-84: the same pair at the QUADRANT BOUNDARY — a 45°-turned selection,
+    /// name and badge on opposite DIAGONAL edges. Renders via the production
+    /// `paint_chrome` at dpr 2 and compares against the committed golden. The
+    /// angle is the one where a producer that resolved "which edge" by quadrant
+    /// would be a degree from changing its mind, so it is the one worth pinning.
+    #[test]
+    fn golden_chrome_size_badge_diagonal() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_size_badge_diagonal)
+        else {
+            eprintln!(
+                "golden_chrome_size_badge_diagonal: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_size_badge_diagonal_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!(
+                "golden_chrome_size_badge_diagonal: wrote baseline to {}",
                 path.display()
             );
             return;

@@ -246,14 +246,18 @@ export async function createContourShadowRasters(
   const rect = rectCanvas.toDataURL('image/png');
 
   const spriteCap = BLUR_REACH + shoulderRadius + topRadius;
-  // The sprite owns the raised tab and its shoulder arcs only. It ends exactly
-  // where those arcs rejoin the frame's top edge; the straight bands own the
-  // shadow below that edge. Letting the sprite extend into the frame repeats
-  // that top-edge shadow in two wide blocks around the tab and exposes the
-  // bitmap as a rectangle.
-  const spriteHeight = tabHeight + BLUR_REACH;
+  // The sprite owns the raised tab, its shoulder arcs and one blur reach of the
+  // straight edge on either side. Its bottom also includes one blur reach inside
+  // the frame, so the shoulder shadow can fade instead of being cut into a
+  // vertical seam. ContourShadowLayers ends the bands at the sprite's cut edges,
+  // ensuring these pixels are painted exactly once.
+  const spriteRise = tabHeight + BLUR_REACH;
+  const spriteHeight = spriteRise + BLUR_REACH;
   const bakeTabWidth = topRadius * 2 + 8;
   const spriteWidth = spriteCap * 2 + 8;
+  // Keep a blur reach outside the visible crop while baking. Without this
+  // context the canvas boundary itself becomes a pair of vertical inner edges.
+  const spriteBakePadding = BLUR_REACH;
   const localLeft = BLUR_REACH + shoulderRadius;
   // The contour is drawn far wider than the crop and shifted back, so the rect's
   // own edges fall outside and the sprite carries only the tab's shadow. The tab
@@ -286,18 +290,20 @@ export async function createContourShadowRasters(
   // a rectangular inner shadow across the bottom of the tab sprite.
   const spriteCanvas = rasterizeContour(
     spritePath,
-    spriteWidth,
+    spriteWidth + spriteBakePadding * 2,
     spriteHeight + BLUR_REACH,
     dpr,
     layers,
-    -overhang,
-    tabHeight + BLUR_REACH,
+    -overhang + spriteBakePadding,
+    spriteRise,
   );
+  const spriteCropPixels = Math.round(spriteBakePadding * dpr);
+  const spriteWidthPixels = Math.round(spriteWidth * dpr);
   const spriteCapPixels = Math.round(spriteCap * dpr);
   const spriteHeightPixels = Math.ceil(spriteHeight * dpr);
   const spriteMiddlePixels = Math.max(
     1,
-    spriteCanvas.width - spriteCapPixels * 2,
+    spriteWidthPixels - spriteCapPixels * 2,
   );
 
   return {
@@ -305,21 +311,21 @@ export async function createContourShadowRasters(
     band,
     spriteLeft: cropCanvas(
       spriteCanvas,
-      0,
+      spriteCropPixels,
       spriteCapPixels,
       0,
       spriteHeightPixels,
     ),
     spriteMiddle: cropCanvas(
       spriteCanvas,
-      spriteCapPixels,
+      spriteCropPixels + spriteCapPixels,
       spriteMiddlePixels,
       0,
       spriteHeightPixels,
     ),
     spriteRight: cropCanvas(
       spriteCanvas,
-      spriteCanvas.width - spriteCapPixels,
+      spriteCropPixels + spriteWidthPixels - spriteCapPixels,
       spriteCapPixels,
       0,
       spriteHeightPixels,
@@ -327,7 +333,7 @@ export async function createContourShadowRasters(
     cap,
     bleed: BAKE_BLEED,
     spriteCap,
-    spriteRise: tabHeight + BLUR_REACH,
+    spriteRise,
     spriteHeight,
     blurReach: BLUR_REACH,
     dpr,

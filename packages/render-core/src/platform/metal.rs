@@ -9,10 +9,13 @@
 //! TopLeft, drawable = BGRA8888 / TopLeft — so pixels are byte-identical to
 //! before this dedup.
 
+use std::collections::VecDeque;
+
 use objc2::rc::{autoreleasepool, Retained};
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
-    MTLCommandBuffer, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLDrawable,
+    MTLCommandBuffer, MTLCommandBufferStatus, MTLCommandQueue, MTLCreateSystemDefaultDevice,
+    MTLDevice, MTLDrawable,
 };
 use objc2_quartz_core::{CAMetalDrawable, CAMetalLayer};
 
@@ -20,6 +23,8 @@ use skia_safe::{
     gpu::{self, backend_render_targets, mtl, Budgeted, SurfaceOrigin},
     AlphaType, ColorType, ImageInfo, Surface,
 };
+
+use crate::native_api::{GpuFrameSpan, GpuTimingDrain};
 
 /// A live Metal GPU context: the system-default device, one command queue, and
 /// the Skia `DirectContext` wrapping them. The device/queue are retained here so
@@ -59,17 +64,8 @@ pub fn make_context() -> Option<MetalContext> {
 /// RGBA8888 / Premul / TopLeft, `Budgeted::Yes`. Replaces the
 /// `ImageInfo`+`render_target` tail duplicated across `bench.rs:214-230` and the
 /// golden creation sites.
-pub fn offscreen_surface(
-    skia: &mut gpu::DirectContext,
-    width: i32,
-    height: i32,
-) -> Option<Surface> {
-    let image_info = ImageInfo::new(
-        (width, height),
-        ColorType::RGBA8888,
-        AlphaType::Premul,
-        None,
-    );
+pub fn offscreen_surface(skia: &mut gpu::DirectContext, width: i32, height: i32) -> Option<Surface> {
+    let image_info = ImageInfo::new((width, height), ColorType::RGBA8888, AlphaType::Premul, None);
     gpu::surfaces::render_target(
         skia,
         Budgeted::Yes,
@@ -119,20 +115,24 @@ pub fn wrap_drawable(
 pub fn present_drawable(
     queue: &ProtocolObject<dyn MTLCommandQueue>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
-) {
-    present_drawable_observed(queue, drawable, None);
+) -> bool {
+    present_drawable_observed(queue, drawable, None)
 }
 
+/// Present, and when `presented` is given, call it ONLY once Metal reports the
+/// drawable on screen. A skipped present (device pressure, a drawable Metal
+/// never showed) drops the callback uncalled, so a caller holding it can never
+/// mistake a submitted frame for a visible one.
 fn present_drawable_observed(
     queue: &ProtocolObject<dyn MTLCommandQueue>,
     drawable: Retained<ProtocolObject<dyn CAMetalDrawable>>,
     presented: Option<crate::native_api::PresentedFrameCallback>,
-) {
+) -> bool {
     // Under device pressure `commandBuffer()` can return nil. Skip this present
     // (drop the drawable unpresented) rather than `.expect`-panicking — one
     // skipped present beats a dead render thread.
     let Some(command_buffer) = queue.commandBuffer() else {
-        return;
+        return false;
     };
     let drawable: Retained<ProtocolObject<dyn MTLDrawable>> = (&drawable).into();
     if let Some(presented) = presented {
@@ -154,6 +154,267 @@ fn present_drawable_observed(
     }
     command_buffer.presentDrawable(&drawable);
     command_buffer.commit();
+    true
+}
+
+// ─────────────────────────── GPU-side frame timing ───────────────────────────
+
+/// Brackets in flight before the oldest is discarded.
+///
+/// A bracket resolves within a frame or two; four is slack for a stalled queue
+/// without letting an unresponsive GPU accumulate command buffers indefinitely.
+/// Overflow is COUNTED (as a drop) rather than silently forgotten — a queue that
+/// never completes is a finding.
+const MAX_PENDING_BRACKETS: usize = 4;
+
+/// One frame's bracket: the two marker command buffers whose timestamps span it.
+struct Bracket {
+    /// The target's own count of ended frames when this bracket closed.
+    ordinal: u64,
+    open: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
+    close: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
+}
+
+/// REAL GPU time for a frame, from the only clock Metal exposes without a counter
+/// sample buffer: `MTLCommandBuffer`'s `GPUStartTime` / `GPUEndTime`.
+///
+/// # Why two markers rather than one command buffer
+///
+/// The obvious reading — time the PRESENTING command buffer — measures the wrong
+/// thing. That buffer carries `presentDrawable` and nothing else; the frame's
+/// actual drawing was recorded by Skia and submitted by `flush_and_submit`, into
+/// command buffers this crate never sees a handle to. Its `GPUEndTime −
+/// GPUStartTime` is therefore the cost of presenting, not of rendering.
+///
+/// So the frame is BRACKETED instead, which is what Apple's own `MTLDrawable`
+/// documentation recommends: "use GPUStartTime in the first command buffer of
+/// your frame rendering and GPUEndTime of your last frame rendering". Two empty
+/// command buffers are committed on the SAME queue Skia was handed at context
+/// creation — one before the frame draws anything, one after its work and its
+/// present have been committed. Command buffers execute in commit order on a
+/// queue, so the open marker's `GPUStartTime` is when the GPU reached this
+/// frame, and the close marker's `GPUEndTime` is when it finished with it.
+///
+/// # What the number contains
+///
+/// Everything the GPU did for the frame, plus the two markers' own scheduling.
+/// It does NOT contain the wait for a drawable — the bracket opens after
+/// `nextDrawable` returns, because that wait is display pacing and
+/// `NativePresentMetrics::next_drawable_us` already reports it. Charging it to
+/// the GPU would send a reader after the rasterizer for a frame that was idle.
+///
+/// # Reading it back
+///
+/// Both timestamps are documented to return zero until the buffer has completed,
+/// so a bracket is POLLED (`status()`) on later frames rather than read where it
+/// was made — which is also why a sample says how many frames back it reaches.
+/// Polling on the render thread is deliberate: a completion handler would deliver
+/// on a Metal-internal thread and buy synchronization we have no other use for.
+pub struct MetalGpuTimer {
+    enabled: bool,
+    /// Frames this target has ENDED, bracketed or not — so a sample's
+    /// `frames_ago` stays in frame units across a spell with the channel off.
+    ended_frames: u64,
+    /// The open marker of the frame currently being rendered.
+    open: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
+    pending: VecDeque<Bracket>,
+    /// Drops since the last drain: overflow, an errored buffer, or a pair of
+    /// timestamps the driver left unusable.
+    dropped: u32,
+}
+
+impl Default for MetalGpuTimer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MetalGpuTimer {
+    pub fn new() -> Self {
+        Self {
+            enabled: false,
+            ended_frames: 0,
+            open: None,
+            pending: VecDeque::new(),
+            dropped: 0,
+        }
+    }
+
+    /// Arm or disarm the instrument. Disarming drops the open marker and every
+    /// bracket in flight: they belong to frames nobody is reading about, and
+    /// holding retained command buffers for them is pure cost.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        if self.enabled == enabled {
+            return;
+        }
+        self.enabled = enabled;
+        if !enabled {
+            self.open = None;
+            self.pending.clear();
+        }
+    }
+
+    /// Open the frame's bracket — immediately after the target has its surface and
+    /// before anything is drawn into it.
+    pub fn open_frame(&mut self, queue: &ProtocolObject<dyn MTLCommandQueue>) {
+        if !self.enabled {
+            return;
+        }
+        // A marker still open here means the previous frame never reached
+        // `close_frame` (a target that bailed after acquiring). It measured
+        // nothing; say so rather than pair it with a later frame's close.
+        if self.open.is_some() {
+            self.dropped = self.dropped.saturating_add(1);
+        }
+        // Under device pressure `commandBuffer()` returns nil. The frame then goes
+        // unmeasured, which is the same outcome as the channel being off — the
+        // present path is untouched either way.
+        self.open = queue.commandBuffer().inspect(|buffer| buffer.commit());
+    }
+
+    /// Close the frame's bracket — after its GPU work and its present have been
+    /// committed. Called on EVERY ended frame so the frame counter stays honest
+    /// while the channel is off.
+    pub fn close_frame(&mut self, queue: &ProtocolObject<dyn MTLCommandQueue>) {
+        self.ended_frames = self.ended_frames.saturating_add(1);
+        let Some(open) = self.open.take() else { return };
+        let Some(close) = queue.commandBuffer() else {
+            self.dropped = self.dropped.saturating_add(1);
+            return;
+        };
+        close.commit();
+        if self.pending.len() >= MAX_PENDING_BRACKETS {
+            self.pending.pop_front();
+            self.dropped = self.dropped.saturating_add(1);
+        }
+        self.pending.push_back(Bracket {
+            ordinal: self.ended_frames,
+            open,
+            close,
+        });
+    }
+
+    /// Abandon a frame whose backend present was not queued. It is not an ended
+    /// presented frame, so neither the timer ordinal nor its published metrics
+    /// advance. The already-committed open marker is harmless once released.
+    pub fn abort_frame(&mut self) {
+        self.open = None;
+    }
+
+    /// Poll the brackets in flight, oldest first, and report the NEWEST that has
+    /// completed. Anything still executing stays queued; anything unusable is
+    /// counted as a drop.
+    pub fn drain(&mut self) -> GpuTimingDrain {
+        let mut newest = None;
+        while let Some(front) = self.pending.front() {
+            let open_status = front.open.status();
+            let close_status = front.close.status();
+            if open_status == MTLCommandBufferStatus::Error
+                || close_status == MTLCommandBufferStatus::Error
+            {
+                self.pending.pop_front();
+                self.dropped = self.dropped.saturating_add(1);
+                continue;
+            }
+            if open_status != MTLCommandBufferStatus::Completed
+                || close_status != MTLCommandBufferStatus::Completed
+            {
+                // Still executing. Everything behind it is younger, so stop.
+                break;
+            }
+            let started = front.open.GPUStartTime();
+            let ended = front.close.GPUEndTime();
+            let ordinal = front.ordinal;
+            self.pending.pop_front();
+            // Both accessors are documented to return zero before the GPU has
+            // reported, and an empty command buffer the driver elided can come
+            // back the same way. A zero or backwards pair is not a fast frame.
+            if started > 0.0 && ended > started && started.is_finite() && ended.is_finite() {
+                newest = Some(GpuFrameSpan {
+                    gpu_seconds: ended - started,
+                    frames_ago: u32::try_from(self.ended_frames.saturating_sub(ordinal))
+                        .unwrap_or(u32::MAX),
+                });
+            } else {
+                self.dropped = self.dropped.saturating_add(1);
+            }
+        }
+        GpuTimingDrain {
+            newest,
+            dropped: std::mem::take(&mut self.dropped),
+        }
+    }
+}
+
+/// The offscreen [`FrameTarget`](crate::native_api::FrameTarget) that KEEPS ITS
+/// QUEUE, so the headless path measures GPU time exactly like the on-screen one.
+///
+/// `native_api::OffscreenTarget` renders into the same persistent surface but was
+/// built from a context whose queue it dropped, and a queue is the only thing a
+/// GPU bracket can be committed on. Sharing one target between the two would mean
+/// either giving the platform-free type a Metal field or leaving the offscreen
+/// path — which is where the bench, the goldens and the host tests live —
+/// permanently unable to answer the question this task exists for.
+pub struct TimedOffscreenTarget {
+    queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
+    timer: MetalGpuTimer,
+}
+
+impl TimedOffscreenTarget {
+    pub fn new(queue: Retained<ProtocolObject<dyn MTLCommandQueue>>) -> Self {
+        Self {
+            queue,
+            timer: MetalGpuTimer::new(),
+        }
+    }
+}
+
+impl crate::native_api::FrameTarget for TimedOffscreenTarget {
+    fn begin_frame(
+        &mut self,
+        _ctx: &mut gpu::DirectContext,
+        _state: &mut crate::render::RenderState,
+    ) -> bool {
+        self.timer.open_frame(&self.queue);
+        true
+    }
+
+    fn end_frame(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+    ) -> crate::native_api::FramePresentOutcome {
+        ctx.flush_and_submit();
+        self.timer.close_frame(&self.queue);
+        crate::native_api::FramePresentOutcome::Presented
+    }
+
+    fn supports_gpu_timing(&self) -> bool {
+        true
+    }
+
+    fn set_gpu_timing_enabled(&mut self, enabled: bool) {
+        self.timer.set_enabled(enabled);
+    }
+
+    fn drain_gpu_timing(&mut self) -> GpuTimingDrain {
+        self.timer.drain()
+    }
+}
+
+/// `make_context()` + `offscreen_surface()` + a queue-keeping target — the
+/// offscreen triple a GPU-timed headless driver needs. `offscreen_pair` stays as
+/// it was for every caller that only wants pixels.
+pub fn offscreen_timed(
+    width: i32,
+    height: i32,
+) -> Option<(gpu::DirectContext, Surface, TimedOffscreenTarget)> {
+    let mut metal = make_context()?;
+    let surface = offscreen_surface(&mut metal.skia, width, height)?;
+    Some((
+        metal.skia,
+        surface,
+        TimedOffscreenTarget::new(metal.queue),
+    ))
 }
 
 // ───────────────────────── on-screen target (Task 8) ─────────────────────────
@@ -246,6 +507,9 @@ pub struct LayerTarget {
     queue: Retained<ProtocolObject<dyn MTLCommandQueue>>,
     /// The drawable acquired in `begin_frame`, presented + released in `end_frame`.
     pending: Option<Retained<ProtocolObject<dyn CAMetalDrawable>>>,
+    /// GPU-side frame timing. Armed only while somebody is reading frame metrics;
+    /// see [`MetalGpuTimer`].
+    timer: MetalGpuTimer,
     /// Debug-only latch: the one-time queue↔layer device-parity check has run.
     #[cfg(debug_assertions)]
     device_checked: bool,
@@ -260,6 +524,7 @@ impl LayerTarget {
             layer,
             queue,
             pending: None,
+            timer: MetalGpuTimer::new(),
             #[cfg(debug_assertions)]
             device_checked: false,
         }
@@ -333,26 +598,65 @@ impl crate::native_api::FrameTarget for LayerTarget {
             };
             state.swap_screen(surface);
             self.pending = Some(drawable);
+            // AFTER the drawable, deliberately. `nextDrawable` blocks on swapchain
+            // backpressure, and that wait is display pacing rather than GPU cost —
+            // `next_drawable_us` already reports it, and charging it to the GPU
+            // would point a reader at the rasterizer for an idle frame.
+            self.timer.open_frame(&self.queue);
             true
         })
+    }
+
+    fn end_frame(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+    ) -> crate::native_api::FramePresentOutcome {
+        self.finish_frame(ctx, None)
     }
 
     fn end_frame_observed(
         &mut self,
         ctx: &mut gpu::DirectContext,
         presented: crate::native_api::PresentedFrameCallback,
-    ) {
-        ctx.flush_and_submit();
-        if let Some(drawable) = self.pending.take() {
-            autoreleasepool(|_| present_drawable_observed(&self.queue, drawable, Some(presented)));
-        }
+    ) -> crate::native_api::FramePresentOutcome {
+        self.finish_frame(ctx, Some(presented))
+    }
+    fn supports_gpu_timing(&self) -> bool {
+        true
     }
 
-    fn end_frame(&mut self, ctx: &mut gpu::DirectContext) {
+    fn set_gpu_timing_enabled(&mut self, enabled: bool) {
+        self.timer.set_enabled(enabled);
+    }
+
+    fn drain_gpu_timing(&mut self) -> GpuTimingDrain {
+        self.timer.drain()
+    }
+}
+
+impl LayerTarget {
+    /// The one frame-finishing path: flush, present (observed or not), and
+    /// close or abort the GPU bracket on the same evidence.
+    fn finish_frame(
+        &mut self,
+        ctx: &mut gpu::DirectContext,
+        observer: Option<crate::native_api::PresentedFrameCallback>,
+    ) -> crate::native_api::FramePresentOutcome {
         ctx.flush_and_submit();
-        if let Some(drawable) = self.pending.take() {
+        let presented = if let Some(drawable) = self.pending.take() {
             // The present's command buffer is autoreleased — drain it here.
-            autoreleasepool(|_| present_drawable(&self.queue, drawable));
+            autoreleasepool(|_| present_drawable_observed(&self.queue, drawable, observer))
+        } else {
+            false
+        };
+        if presented {
+            // After the present, so the bracket's closing marker is committed
+            // behind every command buffer this frame produced.
+            self.timer.close_frame(&self.queue);
+            crate::native_api::FramePresentOutcome::Presented
+        } else {
+            self.timer.abort_frame();
+            crate::native_api::FramePresentOutcome::Failed
         }
     }
 }

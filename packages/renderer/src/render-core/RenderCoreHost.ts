@@ -1,15 +1,15 @@
+// packages/renderer/src/render-core/RenderCoreHost.ts
+import type { RGBA } from '@repo/paint';
+import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
+import type { FrameMetricsCapabilities } from './readback/renderCoreFrameMetrics';
+import type { GpuTimingProbe } from './gpu';
+import type { ExportTransport, RenderCoreExportExports } from './readback/ExportChannel';
+
+/** A far-side receipt that a scene generation was actually shown on screen. */
 export type RenderCorePresentedScene = Readonly<{
   hostInstance: string;
   sceneGeneration: string;
 }>;
-
-// packages/renderer/src/render-core/RenderCoreHost.ts
-import type { RGBA } from '@repo/paint';
-import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
-import type {
-  ExportTransport,
-  RenderCoreExportExports,
-} from './readback/ExportChannel';
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
@@ -36,6 +36,23 @@ export interface RenderCoreHost {
     signal: AbortSignal,
   ): Promise<RenderCorePresentedScene | null>;
   /**
+   * GPU timing, where the host can offer it. Absent on a host that cannot
+   * measure the GPU at all — which is not the same as a GPU that costs nothing,
+   * the distinction this whole metrics surface is built around.
+   *
+   * The PROBE, not the channel: the engine drains ready samples and reports the
+   * start of an animation frame, while beginning and ending the queries stays
+   * with the host, which owns the GL context.
+   */
+  readonly gpuTiming?: GpuTimingProbe;
+  /**
+   * What this host's frame metrics mean (see {@link FrameMetricsCapabilities}).
+   * Optional; absent is read as {@link IN_PROCESS_FRAME_METRICS}, so an existing
+   * in-process host needs no change and only a host that measures something
+   * different has to say so.
+   */
+  readonly frameMetrics?: FrameMetricsCapabilities;
+  /**
    * Apply a scene delta `ArrayBuffer` (bulk or incremental) to the Rust mirror.
    *
    * Returns the render-core-audit P0 #19 status code: `0` on success, a negative
@@ -47,14 +64,7 @@ export interface RenderCoreHost {
    */
   applyDeltas(buf: ArrayBuffer): number | Promise<number>;
   /** Push the camera (world x/y + scale, device w/h, dpr) into the core. */
-  setViewport(
-    x: number,
-    y: number,
-    scale: number,
-    w: number,
-    h: number,
-    dpr: number,
-  ): void;
+  setViewport(x: number, y: number, scale: number, w: number, h: number, dpr: number): void;
   /**
    * Recreate the on-screen surface at a new framebuffer size (`width`/`height` in
    * device px), reusing the GL context + every cache. The shell calls this AFTER
@@ -107,13 +117,7 @@ export interface RenderCoreHost {
     flipHorizontal: boolean,
   ): void;
   /** Set a per-node corner-radius override (interned id, [tl, tr, br, bl]). */
-  setModifierCorner(
-    internedId: number,
-    r0: number,
-    r1: number,
-    r2: number,
-    r3: number,
-  ): void;
+  setModifierCorner(internedId: number, r0: number, r1: number, r2: number, r3: number): void;
   /** Drop all gesture overrides. */
   cleanModifiers(): void;
   /**
@@ -125,12 +129,7 @@ export interface RenderCoreHost {
     familyId: number,
     faceId: number,
     bytes: Uint8Array,
-    opts: {
-      weight: number;
-      italic: boolean;
-      isFallback?: boolean;
-      isEmoji?: boolean;
-    },
+    opts: { weight: number; italic: boolean; isFallback?: boolean; isEmoji?: boolean },
   ): void;
   /**
    * Register an image asset's ENCODED bytes (PNG/JPEG/…) under the serializer's
@@ -148,12 +147,7 @@ export interface RenderCoreHost {
    * origin) here; render-core wraps them with NO decode (`decodeUs` ≈ 0).
    * Optional — a handle that omits it falls back to the encoded `registerAsset`.
    */
-  registerAssetRgba?(
-    assetId: number,
-    rgba: Uint8Array,
-    width: number,
-    height: number,
-  ): void;
+  registerAssetRgba?(assetId: number, rgba: Uint8Array, width: number, height: number): void;
   /**
    * Read the LAST `render` frame's per-frame metrics + VRAM report (8a.3). The
    * dev-tools profiler sink polls this AFTER each `render`. Optional — the host's

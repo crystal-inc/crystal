@@ -10,7 +10,6 @@ describe('product build-kind gates', () => {
     'shared/api/ApiProvider.tsx',
     'features/text-editor/selectionDecoration.ts',
     'features/plugin-host/core/bridge.ts',
-    'features/editor/ui/editor/components/CanvasRoot.tsx',
   ];
 
   it.each(gatedFiles)(
@@ -22,6 +21,15 @@ describe('product build-kind gates', () => {
       expect(source).toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
     },
   );
+
+  it('keeps canvas-only E2E bridges behind the direct E2E build flag', () => {
+    const canvas = readProductSource(
+      'features/editor/ui/editor/components/CanvasRoot.tsx',
+    );
+
+    expect(canvas).not.toMatch(/env\.MODE|import\.meta\.env\.MODE/);
+    expect(canvas).toContain("import.meta.env.VITE_E2E === 'true'");
+  });
 
   it('does not expose MODE through the validated product environment', () => {
     const source = readProductSource('env.ts');
@@ -52,16 +60,43 @@ describe('product build-kind gates', () => {
     );
   });
 
+  it('owns one development-only profiler shell at the product runtime', () => {
+    const app = readProductSource('ProductApp.tsx');
+    const canvas = readProductSource(
+      'features/editor/ui/editor/components/CanvasRoot.tsx',
+    );
+    const devtools = readProductSource(
+      'features/editor/devtools/EditorDevtools.tsx',
+    );
+
+    expect(app).toContain('import { EditorDevtools }');
+    expect(app).toMatch(
+      /import\.meta\.env\.DEV\s*\?\s*<EditorDevtools\s*\/>\s*:\s*null/,
+    );
+    expect(canvas).not.toContain('EditorDevtools');
+    expect(devtools).toContain('className="fixed ');
+    expect(devtools).not.toContain('className="absolute ');
+  });
+
   it('keeps the editor chat dispatch free of ACP dependencies', () => {
     expect(
-      readProductSource(
-        'features/editor/templates/primary/DesignAgentSpace.tsx',
-      ),
+      readProductSource('features/editor/ai-chat/AiChatSpace.tsx'),
     ).not.toContain('AcpPermissionModal');
     expect(
       readProductSource(
         'features/editor/templates/primary/WorkSpaceContext.ts',
       ),
     ).not.toContain('useAcpChat');
+  });
+
+  it('does not select the Conversation or canvas workflow by build kind', () => {
+    const layout = readProductSource(
+      'features/editor/templates/primary/Layout.tsx',
+    );
+    const chat = readProductSource('features/editor/ai-chat/AiChatSpace.tsx');
+
+    expect(layout).not.toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
+    expect(chat).not.toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
+    expect(chat).not.toContain('draft.start');
   });
 });

@@ -16,6 +16,7 @@
     "check-types": "tsc --noEmit",
     "test": "vitest run",
     "test:production-bundles": "tsx scripts/assert-production-dev-boundaries.ts",
+    "test:production-conversation-flow": "NODE_ENV=production vitest run --mode production __tests__/features/canvas-work/canvasWorkDescriptorIntegration.test.ts",
     "test:watch": "vitest --watch"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
     "@repo/api-contracts": "workspace:*",
     "@repo/engine": "workspace:*",
     "@repo/paint": "workspace:*",
+    "@repo/render-core": "workspace:*",
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/ui-kit": "workspace:*",

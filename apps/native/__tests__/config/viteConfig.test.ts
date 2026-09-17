@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadEnv } from 'vite';
 import nativeViteConfig from '../../vite.config';
@@ -8,33 +9,40 @@ describe('native Vite runtime dependency boundary', () => {
   it.each(['vite.config.ts', 'vitest.config.ts'])(
     'loads %s without Node TypeScript support',
     (configFile) => {
-      const output = execFileSync(
+      // The test runner can transpile TS dependencies and newer Node versions
+      // strip types themselves. Neither may hide a config-loader regression.
+      const nodeFlags = process.allowedNodeEnvironmentFlags.has(
+        '--experimental-strip-types',
+      )
+        ? ['--no-experimental-strip-types']
+        : [];
+      const result = spawnSync(
         process.execPath,
         [
-          ...(process.allowedNodeEnvironmentFlags.has(
-            '--no-experimental-strip-types',
-          )
-            ? ['--no-experimental-strip-types']
-            : []),
+          ...nodeFlags,
           '--input-type=module',
           '-e',
-          `import { loadConfigFromFile } from 'vite';
-           const loaded = await loadConfigFromFile(
-             { command: 'serve', mode: 'development' }, process.argv[1]);
-           console.log(JSON.stringify(loaded.config.resolve.extensions));`,
+          `
+            import { loadConfigFromFile } from 'vite';
+            const loaded = await loadConfigFromFile(
+              { command: 'serve', mode: 'development' },
+              process.argv[1],
+            );
+            if (!loaded) throw new Error('Native configuration was not loaded');
+            console.log(JSON.stringify(loaded.config.resolve.extensions));
+          `,
           configFile,
         ],
         {
-          cwd: resolve(__dirname, '../..'),
-          encoding: 'utf8',
+          cwd: fileURLToPath(new URL('../..', import.meta.url)),
           env: { ...process.env, NODE_OPTIONS: '' },
+          encoding: 'utf8',
           timeout: 10_000,
         },
       );
 
-      expect(JSON.parse(output)).toEqual(
-        expect.arrayContaining(['.tauri.tsx', '.tauri.ts', '.tsx', '.ts']),
-      );
+      expect(result.status, result.stderr || result.error?.message).toBe(0);
+      expect(JSON.parse(result.stdout)[0]).toBe('.tauri.tsx');
     },
   );
 

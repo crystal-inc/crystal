@@ -62,12 +62,11 @@
   },
   "dependencies": {
     "@floating-ui/react": "^0.27.19",
-    "@hugeicons/core-free-icons": "catalog:",
-    "@hugeicons/react": "catalog:",
     "@repo/paint": "workspace:*",
     "@repo/shared": "workspace:*",
     "clsx": "^2.1.1",
     "framer-motion": "^12.42.0",
+    "iconoir-react": "catalog:",
     "react": "catalog:react-19",
     "react-dom": "catalog:react-19"
   }

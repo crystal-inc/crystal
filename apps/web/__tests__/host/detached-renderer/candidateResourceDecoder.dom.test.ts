@@ -44,18 +44,42 @@ function png(width: number, height: number): Uint8Array {
 
 function jpeg(width: number, height: number): Uint8Array {
   return new Uint8Array([
-    0xff, 0xd8,
-    0xff, 0xe0, 0x00, 0x04, 0x00, 0x00,
-    0xff, 0xc0, 0x00, 0x11, 0x08,
-    (height >>> 8) & 0xff, height & 0xff,
-    (width >>> 8) & 0xff, width & 0xff,
-    0x03, 0x01, 0x11, 0x00, 0x02, 0x11, 0x00, 0x03, 0x11, 0x00,
-    0xff, 0xd9,
+    0xff,
+    0xd8,
+    0xff,
+    0xe0,
+    0x00,
+    0x04,
+    0x00,
+    0x00,
+    0xff,
+    0xc0,
+    0x00,
+    0x11,
+    0x08,
+    (height >>> 8) & 0xff,
+    height & 0xff,
+    (width >>> 8) & 0xff,
+    width & 0xff,
+    0x03,
+    0x01,
+    0x11,
+    0x00,
+    0x02,
+    0x11,
+    0x00,
+    0x03,
+    0x11,
+    0x00,
+    0xff,
+    0xd9,
   ]);
 }
 
 function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
-  const bytes = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+  const bytes = new Uint8Array(
+    parts.reduce((total, part) => total + part.length, 0),
+  );
   let offset = 0;
   for (const part of parts) {
     bytes.set(part, offset);
@@ -66,18 +90,19 @@ function concatBytes(...parts: readonly Uint8Array[]): Uint8Array {
 
 function jpegOrientation6(width: number, height: number): Uint8Array {
   const app1ExifOrientation6 = new Uint8Array([
-    0xff, 0xe1, 0x00, 0x22,
-    0x45, 0x78, 0x69, 0x66, 0x00, 0x00,
-    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
-    0x01, 0x00,
-    0x12, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00,
+    0xff, 0xe1, 0x00, 0x22, 0x45, 0x78, 0x69, 0x66, 0x00, 0x00, 0x49, 0x49,
+    0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x12, 0x01, 0x03, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
   ]);
   const base = jpeg(width, height);
   return concatBytes(base.slice(0, 2), app1ExifOrientation6, base.slice(2));
 }
 
-function jpegAfterSegments(width: number, height: number, count: number): Uint8Array {
+function jpegAfterSegments(
+  width: number,
+  height: number,
+  count: number,
+): Uint8Array {
   const segment = new Uint8Array([0xff, 0xe0, 0x00, 0x02]);
   return concatBytes(
     new Uint8Array([0xff, 0xd8]),
@@ -137,7 +162,10 @@ function webp(
   return bytes;
 }
 
-function font(id: string, bytes = new Uint8Array([1, 2, 3])): FrozenSceneFontResourceV1 {
+function font(
+  id: string,
+  bytes = new Uint8Array([1, 2, 3]),
+): FrozenSceneFontResourceV1 {
   const contentHash = hashNativeSceneResourceEntry('font', {
     id,
     family: `Family ${id}`,
@@ -207,21 +235,27 @@ function bitmap(width: number, height: number) {
   return { width, height, close: vi.fn() };
 }
 
-function dependencies(overrides: Partial<CandidateResourceDecoderDependencies> = {}) {
+function dependencies(
+  overrides: Partial<CandidateResourceDecoderDependencies> = {},
+) {
   const drawImage = vi.fn();
-  const getImageData = vi.fn((_x: number, _y: number, width: number, height: number) => ({
-    data: new Uint8ClampedArray(width * height * 4).fill(7),
-  }));
+  const getImageData = vi.fn(
+    (_x: number, _y: number, width: number, height: number) => ({
+      data: new Uint8ClampedArray(width * height * 4).fill(7),
+    }),
+  );
   const getContext = vi.fn(() => ({ drawImage, getImageData }));
   const createOffscreenCanvas = vi.fn((width: number, height: number) => ({
     width,
     height,
     getContext,
   }));
-  const createBlob = vi.fn((parts: readonly BlobPart[], options: BlobPropertyBag) => ({
-    parts,
-    type: options.type ?? '',
-  }));
+  const createBlob = vi.fn(
+    (parts: readonly BlobPart[], options: BlobPropertyBag) => ({
+      parts,
+      type: options.type ?? '',
+    }),
+  );
   const createImageBitmap = vi.fn(async () => bitmap(2, 3));
   const createFontFace = vi.fn(() => ({ load: vi.fn(async () => undefined) }));
   const deps: CandidateResourceDecoderDependencies = {
@@ -258,20 +292,24 @@ describe('candidate resource decoder', () => {
     const imageId = 'b'.repeat(40);
     const bundle = createNativeSceneResourceBundle({
       schemaVersion: 2,
-      fonts: [{
-        id: 'canonical-font',
-        family: 'Canonical Font',
-        weight: 500,
-        style: 'normal',
-        bytes: [1, 2, 3],
-      }],
-      images: [{
-        id: imageId,
-        mimeType: 'image/png',
-        width: 2,
-        height: 3,
-        bytes: Array.from(png(2, 3)),
-      }],
+      fonts: [
+        {
+          id: 'canonical-font',
+          family: 'Canonical Font',
+          weight: 500,
+          style: 'normal',
+          bytes: [1, 2, 3],
+        },
+      ],
+      images: [
+        {
+          id: imageId,
+          mimeType: 'image/png',
+          width: 2,
+          height: 3,
+          bytes: Array.from(png(2, 3)),
+        },
+      ],
       tokenSets: [],
       themes: [],
       themeGroups: [],
@@ -280,14 +318,20 @@ describe('candidate resource decoder', () => {
     const frozenSource = createFrozenSceneResourceSource(bundle);
     const fontResource = frozenSource.getFontById('canonical-font')!;
     const imageResource = frozenSource.getImage(imageId)!;
-    const fakes = dependencies({ createImageBitmap: vi.fn(async () => bitmap(2, 3)) });
+    const fakes = dependencies({
+      createImageBitmap: vi.fn(async () => bitmap(2, 3)),
+    });
 
     const result = await createCandidateResourceDecoder(fakes.deps).decode(
       input([fontResource, imageResource], frozenSource),
     );
 
     expect(result.acknowledgements).toEqual([
-      expect.objectContaining({ status: 'ready', kind: 'font', id: 'canonical-font' }),
+      expect.objectContaining({
+        status: 'ready',
+        kind: 'font',
+        id: 'canonical-font',
+      }),
       expect.objectContaining({ status: 'ready', kind: 'image', id: imageId }),
     ]);
     expect(result.fonts).toHaveLength(1);
@@ -298,20 +342,24 @@ describe('candidate resource decoder', () => {
     const imageId = 'c'.repeat(40);
     const bundle = createNativeSceneResourceBundle({
       schemaVersion: 2,
-      fonts: [{
-        id: 'mutation-font',
-        family: 'Mutation Font',
-        weight: 400,
-        style: 'normal',
-        bytes: [1, 2, 3],
-      }],
-      images: [{
-        id: imageId,
-        mimeType: 'image/png',
-        width: 2,
-        height: 3,
-        bytes: Array.from(png(2, 3)),
-      }],
+      fonts: [
+        {
+          id: 'mutation-font',
+          family: 'Mutation Font',
+          weight: 400,
+          style: 'normal',
+          bytes: [1, 2, 3],
+        },
+      ],
+      images: [
+        {
+          id: imageId,
+          mimeType: 'image/png',
+          width: 2,
+          height: 3,
+          bytes: Array.from(png(2, 3)),
+        },
+      ],
       tokenSets: [],
       themes: [],
       themeGroups: [],
@@ -326,7 +374,10 @@ describe('candidate resource decoder', () => {
     });
     const mutatedImageBytes = new Uint8Array(requiredImage.bytes);
     mutatedImageBytes[mutatedImageBytes.length - 1] ^= 1;
-    const mutatedImage = Object.freeze({ ...requiredImage, bytes: mutatedImageBytes });
+    const mutatedImage = Object.freeze({
+      ...requiredImage,
+      bytes: mutatedImageBytes,
+    });
     const fakes = dependencies();
 
     const result = await createCandidateResourceDecoder(fakes.deps).decode(
@@ -337,8 +388,14 @@ describe('candidate resource decoder', () => {
     );
 
     expect(result.acknowledgements).toEqual([
-      expect.objectContaining({ status: 'unsupported', reason: 'content-hash-mismatch' }),
-      expect.objectContaining({ status: 'unsupported', reason: 'content-hash-mismatch' }),
+      expect.objectContaining({
+        status: 'unsupported',
+        reason: 'content-hash-mismatch',
+      }),
+      expect.objectContaining({
+        status: 'unsupported',
+        reason: 'content-hash-mismatch',
+      }),
     ]);
     expect(fakes.createFontFace).not.toHaveBeenCalled();
     expect(fakes.createBlob).not.toHaveBeenCalled();
@@ -351,17 +408,24 @@ describe('candidate resource decoder', () => {
     const secondLoad = deferred<unknown>();
     const calls = [firstLoad, secondLoad];
     const fakes = dependencies({
-      createFontFace: vi.fn(() => ({ load: vi.fn(() => calls.shift()!.promise) })),
+      createFontFace: vi.fn(() => ({
+        load: vi.fn(() => calls.shift()!.promise),
+      })),
     });
     const decoder = createCandidateResourceDecoder(fakes.deps);
-    const pending = decoder.decode(input([first, second], source([first, second])));
+    const pending = decoder.decode(
+      input([first, second], source([first, second])),
+    );
 
     expect(fakes.deps.createFontFace).toHaveBeenCalledTimes(2);
     secondLoad.resolve(undefined);
     firstLoad.resolve(undefined);
     const result = await pending;
 
-    expect(result.acknowledgements.map(({ id }) => id)).toEqual(['first', 'second']);
+    expect(result.acknowledgements.map(({ id }) => id)).toEqual([
+      'first',
+      'second',
+    ]);
     expect(Object.isFrozen(result)).toBe(true);
     expect(Object.isFrozen(result.acknowledgements)).toBe(true);
     expect(result.acknowledgements.every(Object.isFrozen)).toBe(true);
@@ -372,37 +436,53 @@ describe('candidate resource decoder', () => {
     ['resource-identity-mismatch', { family: 'Wrong family' }],
     ['resource-identity-mismatch', { kind: 'image' }],
     ['byte-length-mismatch', { byteLength: 99 }],
-  ] as const)('reports stable %s without allocating', async (reason, mutation) => {
-    const required = font('font');
-    const stored = mutation ? ({ ...required, ...mutation } as FrozenSceneFontResourceV1) : undefined;
-    const fakes = dependencies();
-    const result = await createCandidateResourceDecoder(fakes.deps).decode(
-      input([required], source(stored ? [stored] : [])),
-    );
+  ] as const)(
+    'reports stable %s without allocating',
+    async (reason, mutation) => {
+      const required = font('font');
+      const stored = mutation
+        ? ({ ...required, ...mutation } as FrozenSceneFontResourceV1)
+        : undefined;
+      const fakes = dependencies();
+      const result = await createCandidateResourceDecoder(fakes.deps).decode(
+        input([required], source(stored ? [stored] : [])),
+      );
 
-    expect(result.acknowledgements).toEqual([
-      expect.objectContaining({ status: 'unsupported', id: 'font', reason }),
-    ]);
-    expect((result.acknowledgements[0] as { reason: string }).reason.length).toBeLessThan(128);
-    expect(fakes.createFontFace).not.toHaveBeenCalled();
-  });
+      expect(result.acknowledgements).toEqual([
+        expect.objectContaining({ status: 'unsupported', id: 'font', reason }),
+      ]);
+      expect(
+        (result.acknowledgements[0] as { reason: string }).reason.length,
+      ).toBeLessThan(128);
+      expect(fakes.createFontFace).not.toHaveBeenCalled();
+    },
+  );
 
   it('distinguishes a canonical resource-entry hash mismatch from matching source metadata', async () => {
     const required = font('font');
-    const stored = Object.freeze({ ...required, bytes: new Uint8Array([9, 9, 9]) });
+    const stored = Object.freeze({
+      ...required,
+      bytes: new Uint8Array([9, 9, 9]),
+    });
     const fakes = dependencies();
     const result = await createCandidateResourceDecoder(fakes.deps).decode(
       input([required], source([stored])),
     );
     expect(result.acknowledgements[0]).toEqual(
-      expect.objectContaining({ status: 'unsupported', reason: 'content-hash-mismatch' }),
+      expect.objectContaining({
+        status: 'unsupported',
+        reason: 'content-hash-mismatch',
+      }),
     );
     expect(fakes.createFontFace).not.toHaveBeenCalled();
   });
 
   it('rechecks the deadline after hashing before publishing a mismatch', async () => {
     const required = font('font');
-    const stored = Object.freeze({ ...required, bytes: new Uint8Array([9, 9, 9]) });
+    const stored = Object.freeze({
+      ...required,
+      bytes: new Uint8Array([9, 9, 9]),
+    });
     let calls = 0;
     const fakes = dependencies({ now: () => (calls++ < 3 ? 0 : 2) });
     const freeze = vi.spyOn(Object, 'freeze');
@@ -433,8 +513,13 @@ describe('candidate resource decoder', () => {
     const load = vi.fn(async () => undefined);
     const createFontFace = vi.fn(() => ({ load }));
     const add = vi.fn();
-    Object.defineProperty(document, 'fonts', { configurable: true, value: { add } });
-    const decoder = createCandidateResourceDecoder(dependencies({ createFontFace }).deps);
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { add },
+    });
+    const decoder = createCandidateResourceDecoder(
+      dependencies({ createFontFace }).deps,
+    );
     const result = await decoder.decode(input([required], source([required])));
     bytes.fill(99);
 
@@ -452,13 +537,20 @@ describe('candidate resource decoder', () => {
   it('reports a FontFace load rejection as unsupported without retaining it', async () => {
     const required = font('font');
     const fakes = dependencies({
-      createFontFace: vi.fn(() => ({ load: vi.fn(async () => { throw new Error('bad font'); }) })),
+      createFontFace: vi.fn(() => ({
+        load: vi.fn(async () => {
+          throw new Error('bad font');
+        }),
+      })),
     });
     const result = await createCandidateResourceDecoder(fakes.deps).decode(
       input([required], source([required])),
     );
     expect(result.acknowledgements[0]).toEqual(
-      expect.objectContaining({ status: 'unsupported', reason: 'font-decode-failed' }),
+      expect.objectContaining({
+        status: 'unsupported',
+        reason: 'font-decode-failed',
+      }),
     );
     expect(result.fonts).toEqual([]);
   });
@@ -475,7 +567,10 @@ describe('candidate resource decoder', () => {
       input([required], source([], [required])),
     );
     expect(result.acknowledgements[0]).toEqual(
-      expect.objectContaining({ status: 'unsupported', reason: 'image-decode-failed' }),
+      expect.objectContaining({
+        status: 'unsupported',
+        reason: 'image-decode-failed',
+      }),
     );
   });
 
@@ -485,17 +580,30 @@ describe('candidate resource decoder', () => {
     ['image/webp', webp('VP8 ', 17, 19), { width: 17, height: 19 }],
     ['image/webp', webp('VP8L', 23, 29), { width: 23, height: 29 }],
     ['image/webp', webp('VP8X', 31, 37), { width: 31, height: 37 }],
-  ] as const)('parses bounded %s raw dimensions', (mimeType, bytes, dimensions) => {
-    expect(parseCandidateImageDimensions(bytes, mimeType)).toEqual(dimensions);
-  });
+  ] as const)(
+    'parses bounded %s raw dimensions',
+    (mimeType, bytes, dimensions) => {
+      expect(parseCandidateImageDimensions(bytes, mimeType)).toEqual(
+        dimensions,
+      );
+    },
+  );
 
   it.each([
     ['truncated PNG', png(2, 3).slice(0, 23), 'image/png'],
     ['bad PNG signature', new Uint8Array(33), 'image/png'],
     ['truncated JPEG segment', jpeg(2, 3).slice(0, 14), 'image/jpeg'],
-    ['JPEG without SOF', new Uint8Array([0xff, 0xd8, 0xff, 0xd9]), 'image/jpeg'],
+    [
+      'JPEG without SOF',
+      new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+      'image/jpeg',
+    ],
     ['truncated WebP', webp('VP8X', 2, 3).slice(0, 22), 'image/webp'],
-    ['unknown WebP variant', new TextEncoder().encode('RIFF\u0004\u0000\u0000\u0000WEBPFAIL'), 'image/webp'],
+    [
+      'unknown WebP variant',
+      new TextEncoder().encode('RIFF\u0004\u0000\u0000\u0000WEBPFAIL'),
+      'image/webp',
+    ],
     ['header/mime disagreement', png(2, 3), 'image/jpeg'],
   ] as const)('rejects malformed %s', (_name, bytes, mimeType) => {
     expect(() => parseCandidateImageDimensions(bytes, mimeType)).toThrow();
@@ -512,7 +620,12 @@ describe('candidate resource decoder', () => {
     try {
       await expect(
         createCandidateResourceDecoder(fakes.deps).decode(
-          input([required], source([], [required]), new AbortController().signal, 1),
+          input(
+            [required],
+            source([], [required]),
+            new AbortController().signal,
+            1,
+          ),
         ),
       ).rejects.toBeInstanceOf(CandidateResourceDeadlineError);
       publishedMalformed = freeze.mock.calls.some(
@@ -530,19 +643,30 @@ describe('candidate resource decoder', () => {
   });
 
   it('caps JPEG traversal at 1024 length-delimited segments', () => {
-    expect(parseCandidateImageDimensions(jpegAfterSegments(2, 3, 1_023), 'image/jpeg')).toEqual({
+    expect(
+      parseCandidateImageDimensions(
+        jpegAfterSegments(2, 3, 1_023),
+        'image/jpeg',
+      ),
+    ).toEqual({
       width: 2,
       height: 3,
     });
     expect(() =>
-      parseCandidateImageDimensions(jpegAfterSegments(2, 3, 1_024), 'image/jpeg'),
+      parseCandidateImageDimensions(
+        jpegAfterSegments(2, 3, 1_024),
+        'image/jpeg',
+      ),
     ).toThrow();
   });
 
   it('refuses to search past the first 1 MiB of a JPEG header', () => {
     expect(jpegAfterOneMibOfSegments(2, 3).length).toBeGreaterThan(1024 * 1024);
     expect(() =>
-      parseCandidateImageDimensions(jpegAfterOneMibOfSegments(2, 3), 'image/jpeg'),
+      parseCandidateImageDimensions(
+        jpegAfterOneMibOfSegments(2, 3),
+        'image/jpeg',
+      ),
     ).toThrow();
   });
 
@@ -551,23 +675,28 @@ describe('candidate resource decoder', () => {
     ['dimension max plus one', png(8_193, 1), false],
     ['pixel count at max', png(8_000, 8_000), true],
     ['pixel count max plus one', png(8_000, 8_001), false],
-  ] as const)('gates raw %s before Blob/decode allocation', async (_name, bytes, accepted) => {
-    const required = image('image', bytes, 'image/png', 1, 1);
-    const fakes = dependencies({
-      createImageBitmap: vi.fn(async () => { throw new Error('stop after header gate'); }),
-    });
-    const result = await createCandidateResourceDecoder(fakes.deps).decode(
-      input([required], source([], [required])),
-    );
-    expect(fakes.createBlob).toHaveBeenCalledTimes(accepted ? 1 : 0);
-    expect(fakes.createImageBitmap).toHaveBeenCalledTimes(accepted ? 1 : 0);
-    expect(result.acknowledgements[0]).toEqual(
-      expect.objectContaining({
-        status: 'unsupported',
-        reason: accepted ? 'image-decode-failed' : 'image-limits-exceeded',
-      }),
-    );
-  });
+  ] as const)(
+    'gates raw %s before Blob/decode allocation',
+    async (_name, bytes, accepted) => {
+      const required = image('image', bytes, 'image/png', 1, 1);
+      const fakes = dependencies({
+        createImageBitmap: vi.fn(async () => {
+          throw new Error('stop after header gate');
+        }),
+      });
+      const result = await createCandidateResourceDecoder(fakes.deps).decode(
+        input([required], source([], [required])),
+      );
+      expect(fakes.createBlob).toHaveBeenCalledTimes(accepted ? 1 : 0);
+      expect(fakes.createImageBitmap).toHaveBeenCalledTimes(accepted ? 1 : 0);
+      expect(result.acknowledgements[0]).toEqual(
+        expect.objectContaining({
+          status: 'unsupported',
+          reason: accepted ? 'image-decode-failed' : 'image-limits-exceeded',
+        }),
+      );
+    },
+  );
 
   it('reserves the shared aggregate decoded-pixel budget before browser allocation', async () => {
     const exact = image('exact', png(8_000, 8_000), 'image/png', 8_000, 8_000);
@@ -594,7 +723,9 @@ describe('candidate resource decoder', () => {
     const required = Array.from({ length: 4 }, (_, index) =>
       image(`image-${index}`, png(2, 3), 'image/png', 2, 3),
     );
-    const pendingBitmaps = required.map(() => deferred<ReturnType<typeof bitmap>>());
+    const pendingBitmaps = required.map(() =>
+      deferred<ReturnType<typeof bitmap>>(),
+    );
     let nextBitmap = 0;
     const fakes = dependencies({
       createImageBitmap: vi.fn(() => pendingBitmaps[nextBitmap++]!.promise),
@@ -606,7 +737,9 @@ describe('candidate resource decoder', () => {
     expect(fakes.createImageBitmap).toHaveBeenCalledTimes(3);
 
     pendingBitmaps[0]!.resolve(bitmap(2, 3));
-    await vi.waitFor(() => expect(fakes.createImageBitmap).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() =>
+      expect(fakes.createImageBitmap).toHaveBeenCalledTimes(4),
+    );
     pendingBitmaps.slice(1).forEach((entry) => entry.resolve(bitmap(2, 3)));
     const result = await pending;
 
@@ -622,7 +755,9 @@ describe('candidate resource decoder', () => {
       const required = Array.from({ length: 4 }, (_, index) =>
         image(`image-${index}`, png(2, 3), 'image/png', 2, 3),
       );
-      const pendingBitmaps = required.map(() => deferred<ReturnType<typeof bitmap>>());
+      const pendingBitmaps = required.map(() =>
+        deferred<ReturnType<typeof bitmap>>(),
+      );
       let nextBitmap = 0;
       const abort = new AbortController();
       const removeEventListener = vi.spyOn(abort.signal, 'removeEventListener');
@@ -630,7 +765,9 @@ describe('candidate resource decoder', () => {
         createImageBitmap: vi.fn(() => pendingBitmaps[nextBitmap++]!.promise),
       });
       const decoder = createCandidateResourceDecoder(fakes.deps);
-      const pending = decoder.decode(input(required, source([], required), abort.signal));
+      const pending = decoder.decode(
+        input(required, source([], required), abort.signal),
+      );
       expect(fakes.createImageBitmap).toHaveBeenCalledTimes(3);
 
       if (mode === 'abort') abort.abort();
@@ -642,7 +779,9 @@ describe('candidate resource decoder', () => {
       const late = pendingBitmaps.slice(0, 3).map(() => bitmap(2, 3));
       late.forEach((decoded, index) => pendingBitmaps[index]!.resolve(decoded));
       await Promise.resolve();
-      expect(late.every((decoded) => decoded.close.mock.calls.length === 1)).toBe(true);
+      expect(
+        late.every((decoded) => decoded.close.mock.calls.length === 1),
+      ).toBe(true);
     },
   );
 
@@ -650,7 +789,9 @@ describe('candidate resource decoder', () => {
     const required = Array.from({ length: 4 }, (_, index) =>
       image(`image-${index}`, png(2, 3), 'image/png', 2, 3),
     );
-    const pendingBitmaps = required.map(() => deferred<ReturnType<typeof bitmap>>());
+    const pendingBitmaps = required.map(() =>
+      deferred<ReturnType<typeof bitmap>>(),
+    );
     let nextBitmap = 0;
     let expired = false;
     const fakes = dependencies({
@@ -658,14 +799,21 @@ describe('candidate resource decoder', () => {
       now: () => (expired ? 1_001 : 0),
     });
     const pending = createCandidateResourceDecoder(fakes.deps).decode(
-      input(required, source([], required), new AbortController().signal, 1_000),
+      input(
+        required,
+        source([], required),
+        new AbortController().signal,
+        1_000,
+      ),
     );
     expect(fakes.createImageBitmap).toHaveBeenCalledTimes(3);
 
     expired = true;
     const first = bitmap(2, 3);
     pendingBitmaps[0]!.resolve(first);
-    await expect(pending).rejects.toBeInstanceOf(CandidateResourceDeadlineError);
+    await expect(pending).rejects.toBeInstanceOf(
+      CandidateResourceDeadlineError,
+    );
     expect(fakes.createImageBitmap).toHaveBeenCalledTimes(3);
 
     const late = [bitmap(2, 3), bitmap(2, 3)];
@@ -673,7 +821,9 @@ describe('candidate resource decoder', () => {
     pendingBitmaps[2]!.resolve(late[1]!);
     expect(first.close).toHaveBeenCalledOnce();
     await vi.waitFor(() => {
-      expect(late.every((decoded) => decoded.close.mock.calls.length === 1)).toBe(true);
+      expect(
+        late.every((decoded) => decoded.close.mock.calls.length === 1),
+      ).toBe(true);
     });
   });
 
@@ -681,39 +831,59 @@ describe('candidate resource decoder', () => {
     ['image/png', png(2, 3)],
     ['image/jpeg', jpeg(2, 3)],
     ['image/webp', webp('VP8X', 2, 3)],
-  ] as const)('forwards %s only after the header gate and reads exact RGBA', async (mimeType, bytes) => {
-    const required = image('image', bytes, mimeType, 2, 3);
-    const decoded = bitmap(2, 3);
-    const fakes = dependencies({ createImageBitmap: vi.fn(async () => decoded) });
-    const result = await createCandidateResourceDecoder(fakes.deps).decode(
-      input([required], source([], [required])),
-    );
+  ] as const)(
+    'forwards %s only after the header gate and reads exact RGBA',
+    async (mimeType, bytes) => {
+      const required = image('image', bytes, mimeType, 2, 3);
+      const decoded = bitmap(2, 3);
+      const fakes = dependencies({
+        createImageBitmap: vi.fn(async () => decoded),
+      });
+      const result = await createCandidateResourceDecoder(fakes.deps).decode(
+        input([required], source([], [required])),
+      );
 
-    expect(fakes.createBlob).toHaveBeenCalledWith([expect.any(Uint8Array)], { type: mimeType });
-    expect(fakes.createImageBitmap).toHaveBeenCalledWith(expect.objectContaining({ type: mimeType }), {
-      imageOrientation: 'from-image',
-      premultiplyAlpha: 'none',
-      colorSpaceConversion: 'none',
-    });
-    expect(fakes.createOffscreenCanvas).toHaveBeenCalledWith(2, 3);
-    expect(fakes.drawImage).toHaveBeenCalledWith(decoded, 0, 0);
-    expect(result.images[0]).toEqual(expect.objectContaining({ width: 2, height: 3 }));
-    expect(result.images[0]!.rgba).toHaveLength(24);
-    expect(decoded.close).toHaveBeenCalledOnce();
-  });
+      expect(fakes.createBlob).toHaveBeenCalledWith([expect.any(Uint8Array)], {
+        type: mimeType,
+      });
+      expect(fakes.createImageBitmap).toHaveBeenCalledWith(
+        expect.objectContaining({ type: mimeType }),
+        {
+          imageOrientation: 'from-image',
+          premultiplyAlpha: 'none',
+          colorSpaceConversion: 'none',
+        },
+      );
+      expect(fakes.createOffscreenCanvas).toHaveBeenCalledWith(2, 3);
+      expect(fakes.drawImage).toHaveBeenCalledWith(decoded, 0, 0);
+      expect(result.images[0]).toEqual(
+        expect.objectContaining({ width: 2, height: 3 }),
+      );
+      expect(result.images[0]!.rgba).toHaveLength(24);
+      expect(decoded.close).toHaveBeenCalledOnce();
+    },
+  );
 
   it('accepts orientation-6 JPEG raw W×H only after oriented bitmap matches H×W', async () => {
     const bytes = jpegOrientation6(4, 2);
-    expect([...bytes.slice(22, 28)]).toEqual([0x12, 0x01, 0x03, 0x00, 0x01, 0x00]);
+    expect([...bytes.slice(22, 28)]).toEqual([
+      0x12, 0x01, 0x03, 0x00, 0x01, 0x00,
+    ]);
     expect([...bytes.slice(30, 32)]).toEqual([0x06, 0x00]);
     const required = image('rotated', bytes, 'image/jpeg', 2, 4);
     const decoded = bitmap(2, 4);
-    const fakes = dependencies({ createImageBitmap: vi.fn(async () => decoded) });
+    const fakes = dependencies({
+      createImageBitmap: vi.fn(async () => decoded),
+    });
     const result = await createCandidateResourceDecoder(fakes.deps).decode(
       input([required], source([], [required])),
     );
     expect(result.acknowledgements[0]).toEqual(
-      expect.objectContaining({ status: 'ready', decodedWidth: 2, decodedHeight: 4 }),
+      expect.objectContaining({
+        status: 'ready',
+        decodedWidth: 2,
+        decodedHeight: 4,
+      }),
     );
     expect(fakes.createOffscreenCanvas).toHaveBeenCalledWith(2, 4);
     expect(decoded.close).toHaveBeenCalledOnce();
@@ -722,32 +892,42 @@ describe('candidate resource decoder', () => {
   it.each([
     ['declaration mismatch', 3, 2, 'decoded-dimensions-mismatch'],
     ['oriented limit failure', 8_193, 1, 'image-limits-exceeded'],
-  ] as const)('closes the bitmap and avoids canvas on %s', async (_name, width, height, reason) => {
-    const bytes = png(2, 3);
-    const required = image('image', bytes, 'image/png', 2, 3);
-    const decoded = bitmap(width, height);
-    const fakes = dependencies({ createImageBitmap: vi.fn(async () => decoded) });
-    const result = await createCandidateResourceDecoder(fakes.deps).decode(
-      input([required], source([], [required])),
-    );
-    expect(result.acknowledgements[0]).toEqual(
-      expect.objectContaining({ status: 'unsupported', reason }),
-    );
-    expect(fakes.createOffscreenCanvas).not.toHaveBeenCalled();
-    expect(decoded.close).toHaveBeenCalledOnce();
-  });
+  ] as const)(
+    'closes the bitmap and avoids canvas on %s',
+    async (_name, width, height, reason) => {
+      const bytes = png(2, 3);
+      const required = image('image', bytes, 'image/png', 2, 3);
+      const decoded = bitmap(width, height);
+      const fakes = dependencies({
+        createImageBitmap: vi.fn(async () => decoded),
+      });
+      const result = await createCandidateResourceDecoder(fakes.deps).decode(
+        input([required], source([], [required])),
+      );
+      expect(result.acknowledgements[0]).toEqual(
+        expect.objectContaining({ status: 'unsupported', reason }),
+      );
+      expect(fakes.createOffscreenCanvas).not.toHaveBeenCalled();
+      expect(decoded.close).toHaveBeenCalledOnce();
+    },
+  );
 
   it('rejects a wrong RGBA length and closes the bitmap', async () => {
     const bytes = png(2, 3);
     const required = image('image', bytes, 'image/png', 2, 3);
     const decoded = bitmap(2, 3);
-    const fakes = dependencies({ createImageBitmap: vi.fn(async () => decoded) });
+    const fakes = dependencies({
+      createImageBitmap: vi.fn(async () => decoded),
+    });
     fakes.getImageData.mockReturnValueOnce({ data: new Uint8ClampedArray(23) });
     const result = await createCandidateResourceDecoder(fakes.deps).decode(
       input([required], source([], [required])),
     );
     expect(result.acknowledgements[0]).toEqual(
-      expect.objectContaining({ status: 'unsupported', reason: 'rgba-length-mismatch' }),
+      expect.objectContaining({
+        status: 'unsupported',
+        reason: 'rgba-length-mismatch',
+      }),
     );
     expect(decoded.close).toHaveBeenCalledOnce();
     expect(result.images).toEqual([]);
@@ -769,7 +949,12 @@ describe('candidate resource decoder', () => {
 
     await expect(
       createCandidateResourceDecoder(fakes.deps).decode(
-        input([required], source([], [required]), new AbortController().signal, 1),
+        input(
+          [required],
+          source([], [required]),
+          new AbortController().signal,
+          1,
+        ),
       ),
     ).rejects.toBeInstanceOf(CandidateResourceDeadlineError);
     expect(fakes.drawImage).not.toHaveBeenCalled();
@@ -787,7 +972,10 @@ describe('candidate resource decoder', () => {
         input([required], source([], [required])),
       );
       expect(result.acknowledgements[0]).toEqual(
-        expect.objectContaining({ status: 'unsupported', reason: 'invalid-declared-dimensions' }),
+        expect.objectContaining({
+          status: 'unsupported',
+          reason: 'invalid-declared-dimensions',
+        }),
       );
       expect(fakes.createBlob).not.toHaveBeenCalled();
     },
@@ -849,9 +1037,13 @@ describe('candidate resource decoder', () => {
     const required = image('image', bytes, 'image/png', 2, 3);
     const late = deferred<ReturnType<typeof bitmap>>();
     const abort = new AbortController();
-    const fakes = dependencies({ createImageBitmap: vi.fn(() => late.promise) });
+    const fakes = dependencies({
+      createImageBitmap: vi.fn(() => late.promise),
+    });
     const decoder = createCandidateResourceDecoder(fakes.deps);
-    const pending = decoder.decode(input([required], source([], [required]), abort.signal));
+    const pending = decoder.decode(
+      input([required], source([], [required]), abort.signal),
+    );
     abort.abort();
     await expect(pending).rejects.toHaveProperty('name', 'AbortError');
 
@@ -867,7 +1059,9 @@ describe('candidate resource decoder', () => {
     const required = image('image', bytes, 'image/png', 2, 3);
     const late = deferred<ReturnType<typeof bitmap>>();
     const abort = new AbortController();
-    const fakes = dependencies({ createImageBitmap: vi.fn(() => late.promise) });
+    const fakes = dependencies({
+      createImageBitmap: vi.fn(() => late.promise),
+    });
     const pending = createCandidateResourceDecoder(fakes.deps).decode(
       input([required], source([], [required]), abort.signal),
     );
@@ -885,7 +1079,9 @@ describe('candidate resource decoder', () => {
     const bytes = png(2, 3);
     const required = image('image', bytes, 'image/png', 2, 3);
     const late = deferred<ReturnType<typeof bitmap>>();
-    const fakes = dependencies({ createImageBitmap: vi.fn(() => late.promise) });
+    const fakes = dependencies({
+      createImageBitmap: vi.fn(() => late.promise),
+    });
     const decoder = createCandidateResourceDecoder(fakes.deps);
     const pending = decoder.decode(input([required], source([], [required])));
     decoder.dispose();
