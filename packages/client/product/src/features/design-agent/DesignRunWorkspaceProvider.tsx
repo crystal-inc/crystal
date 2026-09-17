@@ -160,7 +160,7 @@ function ActiveDesignRunWorkspaceProvider({
   const [launchRequested] = useState(
     () => !!launches?.peek({ workspaceId, documentId }),
   );
-  const [{ session, binding, composer, viewId }] = useState(() => {
+  const [{ session, binding, composer }] = useState(() => {
     const scope = Object.freeze({ workspaceId, documentId });
     const documentSession = runtime.registry.forDocument(scope);
     const binding = runtime.bindDocument(scope, documentSession);
@@ -174,7 +174,6 @@ function ActiveDesignRunWorkspaceProvider({
           context: binding.getSnapshot,
           start: binding.start,
         }),
-      viewId: `workspace:${workspaceId}:${documentId}:${crypto.randomUUID()}`,
     });
   });
   const snapshot = useSyncExternalStore(
@@ -184,6 +183,9 @@ function ActiveDesignRunWorkspaceProvider({
   );
 
   useMountEffect(() => {
+    // Each effect lifetime owns a distinct lease. A late acquire from the
+    // previous lifetime must never release a replayed mount's active canvas.
+    const viewId = `workspace:${workspaceId}:${documentId}:${crypto.randomUUID()}`;
     let released = false;
     void session
       .acquireView(viewId)

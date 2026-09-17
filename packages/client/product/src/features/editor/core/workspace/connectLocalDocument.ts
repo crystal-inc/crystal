@@ -20,23 +20,33 @@ export function createLocalDocumentConnection(input: {
         String.fromCharCode(...update.subarray(offset, offset + 32768)),
       );
     }
-    const response = await (input.fetch ?? globalThis.fetch)(
-      new URL('/rpc/localDocuments/connect', input.baseUrl),
-      {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'content-type': 'application/json',
-          'x-crystal-csrf': input.session.requireCsrfToken(),
+    const send = (proof: string) =>
+      (input.fetch ?? globalThis.fetch)(
+        new URL('/rpc/localDocuments/connect', input.baseUrl),
+        {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'content-type': 'application/json',
+            'x-crystal-csrf': proof,
+          },
+          body: JSON.stringify({
+            documentId: workspaceId,
+            snapshot: btoa(chunks.join('')),
+          }),
         },
-        body: JSON.stringify({
-          documentId: workspaceId,
-          snapshot: btoa(chunks.join('')),
-        }),
-      },
-    ).catch(() => {
-      throw new Error(unavailable);
-    });
+      ).catch(() => {
+        throw new Error(unavailable);
+      });
+    let proof = await input.session.getCsrfToken();
+    let response = await send(proof);
+    if (response.status === 401) {
+      const current = await input.session.getCsrfToken().catch(() => null);
+      if (current !== null && current !== proof) {
+        proof = current;
+        response = await send(current);
+      }
+    }
     const body: unknown = response.ok
       ? null
       : await response.json().catch(() => null);
@@ -45,7 +55,8 @@ export function createLocalDocumentConnection(input: {
         ? body.error
         : null;
     if (response.status === 401 || code === 'AUTH_REQUEST_FORBIDDEN') {
-      input.session.invalidate();
+      const current = await input.session.getCsrfToken().catch(() => null);
+      if (current === null || current === proof) input.session.invalidate();
       throw new Error(
         'Your session expired. Sign in to connect this document.',
       );

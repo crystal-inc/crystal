@@ -1,3 +1,4 @@
+import type { Bounds } from '@repo/engine/geometry';
 import type {
   RunCommandKindV1,
   RunReviewArtifactV1,
@@ -234,6 +235,7 @@ export type DesignRunCheckpointPresentationV2 =
   | Readonly<{ status: 'NONE' }>
   | Readonly<{
       status: 'PROJECTED' | 'STALE';
+      bounds?: Bounds | null;
       runId: string;
       checkpointId: string;
       checkpointHash: string;

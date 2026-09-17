@@ -146,6 +146,104 @@ async function startConnected(input: {
 }
 
 describe('authenticated WorkspaceDoc realtime client', () => {
+  it('reconnects a socket rejected for an old credential without revoking the refreshed session', async () => {
+    const doc = await openDoc();
+    let proof = 'initial';
+    const sockets: FakeSocket[] = [];
+    const revoked = vi.fn();
+    const factory = vi.fn(() => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    });
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: async () => ['crystal-workspace-v1', proof],
+      webSocketFactory: factory,
+      head: createWorkspaceHeadController(doc.id),
+      onAuthenticationRevoked: revoked,
+    });
+    const started = client.start();
+    await Promise.resolve();
+    sockets[0]!.open();
+    sockets[0]!.message(accepted(doc));
+    await started;
+    proof = 'rotated';
+    sockets[0]!.serverClose(4401);
+    await vi.waitFor(() => expect(factory).toHaveBeenCalledTimes(2));
+    expect(revoked).not.toHaveBeenCalled();
+    sockets[1]!.open();
+    sockets[1]!.message(accepted(doc));
+    sockets[1]!.serverClose(4401);
+    await vi.waitFor(() => expect(revoked).toHaveBeenCalledOnce());
+    expect(factory).toHaveBeenCalledTimes(2);
+    await client.dispose();
+  });
+
+  it('waits for session readiness and resolves fresh protocols on every reconnect', async () => {
+    const doc = await openDoc();
+    const sockets: FakeSocket[] = [];
+    let release!: (protocols: readonly [string, string]) => void;
+    const protocols = vi.fn(
+      () =>
+        new Promise<readonly [string, string]>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const factory = vi.fn(() => {
+      const socket = new FakeSocket();
+      sockets.push(socket);
+      return socket;
+    });
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: protocols,
+      webSocketFactory: factory,
+      head: createWorkspaceHeadController(doc.id),
+    });
+    for (const proof of ['initial', 'rotated']) {
+      const pending = client.retryConnection();
+      const before = sockets.length;
+      expect(protocols).toHaveBeenCalledTimes(before + 1);
+      release(['crystal-workspace-v1', proof]);
+      await Promise.resolve();
+      expect(factory).toHaveBeenLastCalledWith(
+        'wss://crystal.test/realtime/workspace',
+        ['crystal-workspace-v1', proof],
+      );
+      const socket = sockets[before]!;
+      socket.open();
+      socket.message(accepted(doc));
+      await pending;
+    }
+    await client.dispose();
+  });
+
+  it('does not open a socket if disposed while waiting for session readiness', async () => {
+    const doc = await openDoc();
+    let release!: (protocols: readonly [string, string]) => void;
+    const factory = vi.fn(() => new FakeSocket());
+    const client = createWorkspaceRealtimeClient({
+      document: doc,
+      endpoint: 'wss://crystal.test/realtime/workspace',
+      webSocketProtocols: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      webSocketFactory: factory,
+      head: createWorkspaceHeadController(doc.id),
+    });
+    const pending = expect(client.start()).rejects.toThrow(
+      'REALTIME_CLIENT_DISPOSED',
+    );
+    await client.dispose();
+    release(['crystal-workspace-v1', 'late-proof']);
+    await pending;
+    expect(factory).not.toHaveBeenCalled();
+  });
+
   it('revokes the browser session when an established socket later closes as unauthenticated', async () => {
     const doc = await openDoc();
     const onAuthenticationRevoked = vi.fn();

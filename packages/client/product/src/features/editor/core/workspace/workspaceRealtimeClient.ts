@@ -191,7 +191,9 @@ export interface WorkspaceRealtimeClientOptions {
   readonly roomId?: string;
   readonly endpoint: string;
   /** Session-bound WebSocket subprotocols. Cookies remain opaque and browser-managed. */
-  readonly webSocketProtocols: readonly [string, ...string[]];
+  readonly webSocketProtocols:
+    | readonly [string, ...string[]]
+    | (() => Promise<readonly [string, ...string[]]>);
   readonly head: WorkspaceHeadController;
   readonly webSocketFactory?: (
     endpoint: string,
@@ -317,10 +319,7 @@ function assertBootstrapUpdateCoversServerStateVector(
 ): void {
   const verificationDocument = new Y.Doc();
   try {
-    Y.applyUpdate(
-      verificationDocument,
-      Y.encodeStateAsUpdate(document.ydoc),
-    );
+    Y.applyUpdate(verificationDocument, Y.encodeStateAsUpdate(document.ydoc));
     Y.applyUpdate(verificationDocument, update);
     assertServerStateVectorApplied(
       verificationDocument,
@@ -421,7 +420,10 @@ export function createWorkspaceRealtimeClient(
   if (options.head.store.getSnapshot().documentId !== documentId) {
     throw new WorkspaceRealtimeProtocolError('HEAD_DOCUMENT_IDENTITY_MISMATCH');
   }
-  if (options.webSocketProtocols.length === 0) {
+  if (
+    typeof options.webSocketProtocols !== 'function' &&
+    options.webSocketProtocols.length === 0
+  ) {
     throw new WorkspaceRealtimeProtocolError(
       'SESSION_SUBPROTOCOL_PROOF_REQUIRED',
     );
@@ -549,10 +551,7 @@ export function createWorkspaceRealtimeClient(
     const cachedDocument = new Y.Doc();
     try {
       Y.applyUpdate(cachedDocument, cachedStateAtAttach);
-      const missing = Y.encodeStateAsUpdate(
-        cachedDocument,
-        serverStateVector,
-      );
+      const missing = Y.encodeStateAsUpdate(cachedDocument, serverStateVector);
       if (!hasUpdateContent(missing)) {
         cachedStateAtAttach = null;
         return;
@@ -842,74 +841,130 @@ export function createWorkspaceRealtimeClient(
     clearSocketListeners();
     previous?.close(1000, 'workspace reconnect');
     const epoch = ++socketEpoch;
-    const nextSocket = createSocket(
-      options.endpoint,
-      options.webSocketProtocols,
-    );
-    socket = nextSocket;
     connectionPromise = new Promise<void>((resolve, reject) => {
       resolveConnection = resolve;
       rejectConnection = reject;
     });
-
-    const onOpen = (): void => {
-      if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
-      const head = options.head.store.getSnapshot();
-      nextSocket.send(
-        JSON.stringify({
-          kind: 'hello',
-          documentId,
-          roomId,
-          stateVector: bytesToBase64(
-            Y.encodeStateVector(options.document.ydoc),
-          ),
-          lastSeenServerSeq: head.serverSequence ?? 0,
-        }),
-      );
-    };
-    const onMessage = (event: unknown): void => {
-      if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
-      try {
-        const parsed = serverFrameSchema.parse(
-          JSON.parse(socketMessageData(event)) as unknown,
+    const pending = connectionPromise;
+    const openSocket = (protocols: readonly [string, ...string[]]): void => {
+      if (disposed || epoch !== socketEpoch) return;
+      if (protocols.length === 0) {
+        throw new WorkspaceRealtimeProtocolError(
+          'SESSION_SUBPROTOCOL_PROOF_REQUIRED',
         );
-        handleFrame(parsed);
-      } catch (error) {
-        failProtocol(error);
       }
+      const nextSocket = createSocket(options.endpoint, protocols);
+      socket = nextSocket;
+
+      const onOpen = (): void => {
+        if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        const head = options.head.store.getSnapshot();
+        nextSocket.send(
+          JSON.stringify({
+            kind: 'hello',
+            documentId,
+            roomId,
+            stateVector: bytesToBase64(
+              Y.encodeStateVector(options.document.ydoc),
+            ),
+            lastSeenServerSeq: head.serverSequence ?? 0,
+          }),
+        );
+      };
+      const onMessage = (event: unknown): void => {
+        if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        try {
+          const parsed = serverFrameSchema.parse(
+            JSON.parse(socketMessageData(event)) as unknown,
+          );
+          handleFrame(parsed);
+        } catch (error) {
+          failProtocol(error);
+        }
+      };
+      const onClose = (event: unknown): void => {
+        if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
+        socket = null;
+        clearSocketListeners();
+        inFlightUpdateId = null;
+        const code = socketCloseCode(event);
+        if (code === 4401 || code === 4403) {
+          rejectHandshake(
+            new WorkspaceRealtimeProtocolError('SESSION_REVOKED'),
+          );
+          const revoke = (): void => {
+            if (disposed || epoch !== socketEpoch) return;
+            options.head.setConnectivity('revoked');
+            if (code === 4401) options.onAuthenticationRevoked?.();
+          };
+          if (
+            code === 4401 &&
+            typeof options.webSocketProtocols === 'function'
+          ) {
+            options.head.setConnectivity('reconnecting');
+            // The server rechecks the socket's original credential. A normal
+            // refresh invalidates that credential without revoking the session.
+            void options
+              .webSocketProtocols()
+              .then((current) => {
+                if (disposed || epoch !== socketEpoch) return;
+                if (
+                  current.length !== protocols.length ||
+                  current.some((value, index) => value !== protocols[index])
+                ) {
+                  void connect().catch(() => undefined);
+                } else {
+                  revoke();
+                }
+              })
+              .catch(revoke);
+          } else {
+            revoke();
+          }
+          return;
+        }
+        options.head.setConnectivity(
+          options.head.store.getSnapshot().serverSequence === null
+            ? 'offline'
+            : 'reconnecting',
+        );
+        rejectHandshake(
+          new WorkspaceRealtimeProtocolError('CONNECTION_CLOSED'),
+        );
+        cancelReconnect = scheduleReconnect(() => {
+          cancelReconnect = null;
+          void connect().catch(() => undefined);
+        });
+      };
+      nextSocket.addEventListener('open', onOpen);
+      nextSocket.addEventListener('message', onMessage);
+      nextSocket.addEventListener('close', onClose);
+      detachSocketListeners = () => {
+        nextSocket.removeEventListener('open', onOpen);
+        nextSocket.removeEventListener('message', onMessage);
+        nextSocket.removeEventListener('close', onClose);
+      };
     };
-    const onClose = (event: unknown): void => {
-      if (disposed || socket !== nextSocket || epoch !== socketEpoch) return;
-      socket = null;
-      clearSocketListeners();
-      inFlightUpdateId = null;
-      const code = socketCloseCode(event);
-      if (code === 4401 || code === 4403) {
-        options.head.setConnectivity('revoked');
-        if (code === 4401) options.onAuthenticationRevoked?.();
-        rejectHandshake(new WorkspaceRealtimeProtocolError('SESSION_REVOKED'));
-        return;
-      }
-      options.head.setConnectivity(
-        options.head.store.getSnapshot().serverSequence === null
-          ? 'offline'
-          : 'reconnecting',
+    const failConnection = (error: unknown): void => {
+      if (disposed || epoch !== socketEpoch) return;
+      options.head.setConnectivity('offline');
+      rejectHandshake(
+        error instanceof Error ? error : new Error(String(error)),
       );
-      rejectHandshake(new WorkspaceRealtimeProtocolError('CONNECTION_CLOSED'));
-      cancelReconnect = scheduleReconnect(() => {
-        cancelReconnect = null;
-        void connect().catch(() => undefined);
-      });
     };
-    nextSocket.addEventListener('open', onOpen);
-    nextSocket.addEventListener('message', onMessage);
-    nextSocket.addEventListener('close', onClose);
-    detachSocketListeners = () => {
-      nextSocket.removeEventListener('open', onOpen);
-      nextSocket.removeEventListener('message', onMessage);
-      nextSocket.removeEventListener('close', onClose);
-    };
-    return connectionPromise;
+    try {
+      if (typeof options.webSocketProtocols === 'function') {
+        void options
+          .webSocketProtocols()
+          .then(openSocket)
+          .catch(failConnection);
+      } else {
+        openSocket(options.webSocketProtocols);
+      }
+    } catch (error) {
+      failConnection(error);
+    }
+    return pending;
   }
 
   return Object.freeze({

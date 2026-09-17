@@ -34,11 +34,13 @@ export type BrowserAuthSnapshot =
   | Readonly<{ status: 'failed'; error: string }>;
 
 export interface RpcSessionAuthority {
-  requireCsrfToken(): string;
+  /** Wait for any credential rotation before preparing a request. */
+  getCsrfToken(): Promise<string>;
   invalidate(): void;
 }
 
 export interface BrowserAuthSession extends RpcSessionAuthority {
+  requireCsrfToken(): string;
   getSnapshot(): BrowserAuthSnapshot;
   /** The providers the server last published, or an empty list when it published none. */
   getProviders(): readonly BrowserAuthProvider[];
@@ -46,7 +48,7 @@ export interface BrowserAuthSession extends RpcSessionAuthority {
   bootstrap(): Promise<void>;
   refresh(): Promise<void>;
   signOut(): Promise<void>;
-  requireRealtimeProtocols(): readonly [string, string];
+  requireRealtimeProtocols(): Promise<readonly [string, string]>;
 }
 
 type BrowserFetch = (
@@ -85,9 +87,7 @@ function hasExactKeys(
 }
 
 function epochMs(value: unknown): value is number {
-  return (
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
-  );
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 function parseProviders(value: unknown): readonly BrowserAuthProvider[] {
@@ -177,16 +177,26 @@ function parseSessionPayload(value: unknown): Readonly<{
   });
 }
 
-export function createBrowserAuthSession(input: Readonly<{
-  baseUrl: string;
-  fetch?: BrowserFetch;
-}>): BrowserAuthSession {
+export function createBrowserAuthSession(
+  input: Readonly<{
+    baseUrl: string;
+    fetch?: BrowserFetch;
+  }>,
+): BrowserAuthSession {
   const fetchRequest = input.fetch ?? globalThis.fetch;
   const listeners = new Set<() => void>();
   let snapshot: BrowserAuthSnapshot = BOOTSTRAPPING;
   let csrfToken: string | null = null;
   let providers: readonly BrowserAuthProvider[] = Object.freeze([]);
   let bootstrapInFlight: Promise<void> | null = null;
+  let refreshInFlight: Promise<void> | null = null;
+  let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let authorityGeneration = 0;
+
+  const cancelRefreshTimer = (): void => {
+    if (refreshTimer !== null) clearTimeout(refreshTimer);
+    refreshTimer = null;
+  };
 
   const publish = (next: BrowserAuthSnapshot): void => {
     snapshot = next;
@@ -194,15 +204,20 @@ export function createBrowserAuthSession(input: Readonly<{
   };
 
   const clearAuthority = (next: BrowserAuthSnapshot): void => {
+    authorityGeneration += 1;
+    cancelRefreshTimer();
+    refreshInFlight = null;
     csrfToken = null;
     publish(next);
   };
 
   const loadSession = async (): Promise<void> => {
+    const generation = authorityGeneration;
     try {
       const response = await fetchRequest(`${input.baseUrl}/auth/session`, {
         credentials: 'include',
       });
+      if (generation !== authorityGeneration) return;
       if (response.status === 401) {
         clearAuthority(UNAUTHENTICATED);
         return;
@@ -217,8 +232,17 @@ export function createBrowserAuthSession(input: Readonly<{
         return;
       }
       const authenticated = parseSessionPayload(await response.json());
+      if (generation !== authorityGeneration) return;
       csrfToken = authenticated.csrfToken;
       providers = authenticated.providers;
+      cancelRefreshTimer();
+      refreshTimer = setTimeout(
+        () => {
+          refreshTimer = null;
+          void refresh().catch(() => undefined);
+        },
+        Math.max(0, authenticated.refreshAfter - Date.now()),
+      );
       publish(
         Object.freeze({
           status: 'authenticated',
@@ -229,6 +253,7 @@ export function createBrowserAuthSession(input: Readonly<{
         }),
       );
     } catch (error) {
+      if (generation !== authorityGeneration) return;
       clearAuthority(
         Object.freeze({
           status: 'failed',
@@ -243,6 +268,41 @@ export function createBrowserAuthSession(input: Readonly<{
       throw new AuthSessionUnavailableError();
     }
     return csrfToken;
+  };
+
+  const refresh = async (): Promise<void> => {
+    if (refreshInFlight) return refreshInFlight;
+    const proof = requireCsrfToken();
+    const generation = authorityGeneration;
+    cancelRefreshTimer();
+    const pending = (async () => {
+      try {
+        const response = await fetchRequest(
+          `${input.baseUrl}/auth/session/refresh`,
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'x-crystal-csrf': proof },
+          },
+        );
+        if (generation !== authorityGeneration) return;
+        if (!response.ok) throw new AuthSessionUnavailableError();
+        // Keep the editor mounted while rotating this same session's proof.
+        await loadSession();
+      } catch (error) {
+        if (generation === authorityGeneration) clearAuthority(UNAUTHENTICATED);
+        throw error;
+      }
+    })().finally(() => {
+      if (refreshInFlight === pending) refreshInFlight = null;
+    });
+    refreshInFlight = pending;
+    return pending;
+  };
+
+  const getCsrfToken = async (): Promise<string> => {
+    while (refreshInFlight) await refreshInFlight;
+    return requireCsrfToken();
   };
 
   return Object.freeze({
@@ -261,40 +321,22 @@ export function createBrowserAuthSession(input: Readonly<{
       });
       return bootstrapInFlight;
     },
-    async refresh() {
-      const proof = requireCsrfToken();
-      const response = await fetchRequest(
-        `${input.baseUrl}/auth/session/refresh`,
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'x-crystal-csrf': proof },
-        },
-      );
-      if (!response.ok) {
-        clearAuthority(UNAUTHENTICATED);
-        throw new AuthSessionUnavailableError();
-      }
-      clearAuthority(BOOTSTRAPPING);
-      await loadSession();
-    },
+    refresh,
     async signOut() {
-      const proof = requireCsrfToken();
-      try {
-        await fetchRequest(`${input.baseUrl}/auth/sign-out`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'x-crystal-csrf': proof },
-        });
-      } finally {
-        clearAuthority(UNAUTHENTICATED);
-      }
+      const proof = await getCsrfToken();
+      clearAuthority(UNAUTHENTICATED);
+      await fetchRequest(`${input.baseUrl}/auth/sign-out`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'x-crystal-csrf': proof },
+      });
     },
     requireCsrfToken,
-    requireRealtimeProtocols() {
+    getCsrfToken,
+    async requireRealtimeProtocols() {
       return Object.freeze([
         'crystal-workspace-v1',
-        requireCsrfToken(),
+        await getCsrfToken(),
       ]) as readonly [string, string];
     },
     invalidate() {

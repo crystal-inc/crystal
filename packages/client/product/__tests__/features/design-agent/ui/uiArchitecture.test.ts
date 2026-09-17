@@ -19,8 +19,8 @@ describe('design run UI architecture', () => {
 
   it('contains no canonical or local scene writer and no production DEV gate', () => {
     const source = productionUiSource();
-    const canvasReview = readFileSync(
-      join(uiRoot, 'canvas/DesignRunCanvasReview.tsx'),
+    const conversationReview = readFileSync(
+      join(uiRoot, 'DesignRunConversationReview.tsx'),
       'utf8',
     );
     const devtoolsTab = readFileSync(
@@ -32,10 +32,10 @@ describe('design run UI architecture', () => {
     );
 
     expect(source).not.toContain('import.meta.env.DEV');
-    expect(canvasReview).not.toContain('import.meta.env.DEV');
+    expect(conversationReview).not.toContain('import.meta.env.DEV');
     // The decision reads the bound document's run; the complete panel is the
     // development tool's, hosted from the same published binding.
-    expect(canvasReview).toContain('useDesignRunWorkspacePanel()');
+    expect(conversationReview).toContain('useDesignRunWorkspacePanel()');
     expect(devtoolsTab).toContain('<DesignRunPanel');
     expect(source).not.toMatch(
       /commitAcceptedCandidate|applyCandidateOperations/,

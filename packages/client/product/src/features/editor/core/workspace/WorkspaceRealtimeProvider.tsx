@@ -28,7 +28,7 @@ export interface WorkspaceRealtimeProviderProps {
   readonly documentId: string;
   readonly roomId?: string;
   readonly endpoint: string;
-  readonly webSocketProtocols: readonly [string, ...string[]];
+  readonly webSocketProtocols: WorkspaceRealtimeClientOptions['webSocketProtocols'];
   readonly children: ReactNode;
   readonly fallback?: ReactNode;
   readonly openDocument?: WorkspaceRealtimeOpenDocument;

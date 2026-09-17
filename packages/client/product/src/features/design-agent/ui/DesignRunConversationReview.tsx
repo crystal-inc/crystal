@@ -3,41 +3,33 @@ import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   useDesignRunWorkspacePanel,
   type DesignRunWorkspacePanelV2,
-} from '../../DesignRunWorkspaceProvider';
-import { useDesignRun } from '../../useDesignRun';
-import { projectDesignRunSurface } from '../designRunSurface';
-import { designRunCanvasApprovalGate } from '../reviewArtifactState';
-import { useDesignRunCommands } from '../useDesignRunCommands';
-import { useCanvasCheckpointPresentation } from './useCanvasCheckpointPresentation';
+} from '../DesignRunWorkspaceProvider';
+import { useDesignRun } from '../useDesignRun';
+import { projectDesignRunSurface } from './designRunSurface';
+import { useDesignRunCommands } from './useDesignRunCommands';
+import { revealDesignProposal } from './DesignRunCanvasReview';
 
-/**
- * The design agent's ON-CANVAS review: what the run is doing, and — when the
- * server asks the person for a decision — the decision itself, next to the
- * projected checkpoint it is about. The AI panel stays a conversation; this is
- * where a design is chosen, applied or discarded.
- *
- * It renders nothing without a bound run, so an editor without the design
- * runtime (or with an idle one) shows no chrome at all.
- */
-export function DesignRunCanvasReview() {
+/** The document's pending design, reviewed inside the AI conversation. */
+export function DesignRunConversationReview() {
   const panel = useDesignRunWorkspacePanel();
   if (panel === null) return null;
-  return <BoundDesignRunCanvasReview panel={panel} />;
+  return <BoundDesignRunConversationReview panel={panel} />;
 }
 
-const REJECT_REASON = 'Discarded on the canvas';
-const CANCEL_REASON = 'Stopped from the canvas';
+const REJECT_REASON = 'Rejected in the conversation';
 
-function BoundDesignRunCanvasReview({
+function BoundDesignRunConversationReview({
   panel,
 }: Readonly<{ panel: DesignRunWorkspacePanelV2 }>) {
+  'use no memo';
+  // Authority changes when the preview is presented, without replacing the
+  // session. React Compiler must not cache its imperative availability reads.
   const state = useDesignRun(panel.session);
   const commands = useDesignRunCommands(
     panel.session,
     state,
     panel.allowedCommands,
   );
-  useCanvasCheckpointPresentation(panel);
   const [dismissedRunId, setDismissedRunId] = useState<string | null>(null);
   const view = state.viewState;
 
@@ -63,8 +55,16 @@ function BoundDesignRunCanvasReview({
   if (settled) {
     // A commit leaves the document as the result; every other ending is said
     // once and can be put away.
-    if (view.authoritativeCommit !== null || dismissedRunId === view.runId)
-      return null;
+    if (view.authoritativeCommit !== null) {
+      return panel.canonicalSyncStatus === 'SYNCED' ? null : (
+        <Frame label='Design synchronization'>
+          <p role='status' className='text-label text-foreground-secondary'>
+            Accepted — syncing the canvas…
+          </p>
+        </Frame>
+      );
+    }
+    if (dismissedRunId === view.runId) return null;
     return (
       <Frame label='Design run result'>
         <p className='text-label text-foreground'>
@@ -121,48 +121,34 @@ function BoundDesignRunCanvasReview({
   }
 
   if (interaction?.kind === 'APPROVAL') {
-    const gate = designRunCanvasApprovalGate(
-      panel.reviewArtifacts,
-      panel.reviewState,
-      view,
-      panel.checkpointPresentation,
-    );
-    const requirements =
-      panel.reviewState?.status === 'READY'
-        ? (panel.reviewState.artifact.review.manualRequirements ?? [])
-        : [];
-    const approveIntent = { kind: 'APPROVE' as const };
-    const approveBinding = panel.session.commandAvailability(approveIntent);
-    const canApprove =
-      commands.allowed.has('APPROVE') &&
-      approveBinding.enabled &&
-      gate.approvable &&
-      requirements.length === 0 &&
-      !commands.commandDisabled;
-    const blockedReason = !gate.approvable
-      ? gate.reason
-      : requirements.length > 0
-        ? 'This design needs a manual review before it can be applied.'
-        : approveBinding.enabled
-          ? undefined
-          : approveBinding.reason;
+    const presentation = panel.checkpointPresentation;
+    const projected =
+      presentation?.status === 'PROJECTED' && presentation.bounds;
     return (
-      <Frame label='Apply this design' failure={failure}>
-        <p className='text-label text-foreground'>Apply this design?</p>
-        {blockedReason ? (
-          <p role='status' className='text-label text-foreground-secondary'>
-            {blockedReason}
-          </p>
+      <Frame label='Review proposed design' failure={failure}>
+        <p role='status' className='text-label text-app-label-muted'>
+          {projected
+            ? 'Ready to review on the canvas'
+            : presentation?.status === 'BLOCKED'
+              ? 'The design could not be shown on the canvas.'
+              : 'Preparing the design on the canvas…'}
+        </p>
+        {projected ? (
+          <button
+            type='button'
+            className='text-caption text-app-label-muted underline underline-offset-2 hover:text-foreground'
+            onClick={() => revealDesignProposal(projected)}
+          >
+            Show design
+          </button>
+        ) : (
+          <DiscardButton commands={commands} />
+        )}
+        {panel.reviewState?.status === 'FAILED' && panel.onRetryReview ? (
+          <Button variant='ghost' onClick={panel.onRetryReview}>
+            Retry review
+          </Button>
         ) : null}
-        <Button
-          variant='primary'
-          disabled={!canApprove}
-          aria-label='Apply design'
-          onClick={() => void commands.dispatch(approveIntent)}
-        >
-          Apply
-        </Button>
-        <DiscardButton commands={commands} />
         {retry}
       </Frame>
     );
@@ -198,18 +184,6 @@ function BoundDesignRunCanvasReview({
           ? 'This design needs a manual review.'
           : `${surface.stage}…`}
       </p>
-      {commands.allowed.has('CANCEL') ? (
-        <Button
-          variant='ghost'
-          disabled={commands.commandDisabled}
-          aria-label='Stop design run'
-          onClick={() =>
-            void commands.dispatch({ kind: 'CANCEL', reason: CANCEL_REASON })
-          }
-        >
-          Stop
-        </Button>
-      ) : null}
       {retry}
     </Frame>
   );
@@ -218,25 +192,25 @@ function BoundDesignRunCanvasReview({
 function DiscardButton({
   commands,
 }: Readonly<{ commands: ReturnType<typeof useDesignRunCommands> }>) {
-  if (!commands.allowed.has('REJECT')) return null;
+  const intent = commands.allowed.has('REJECT')
+    ? { kind: 'REJECT' as const, reason: REJECT_REASON }
+    : commands.allowed.has('CANCEL')
+      ? { kind: 'CANCEL' as const, reason: REJECT_REASON }
+      : null;
+  if (intent === null) return null;
   return (
     <Button
       variant='ghost'
       disabled={commands.commandDisabled}
-      aria-label='Discard design'
-      onClick={() =>
-        void commands.dispatch({ kind: 'REJECT', reason: REJECT_REASON })
-      }
+      aria-label='Reject design'
+      onClick={() => void commands.dispatch(intent)}
     >
-      Discard
+      Reject
     </Button>
   );
 }
 
-/**
- * The bar itself: pointer-transparent across the surface so the canvas under
- * it stays live, taking the pointer back only over its own box.
- */
+/** Inline conversation content; never an overlay over the document. */
 function Frame({
   label,
   failure,
@@ -247,10 +221,10 @@ function Frame({
   children: ReactNode;
 }>) {
   return (
-    <div className='pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-3'>
+    <div className='w-full min-w-0'>
       <section
         aria-label={label}
-        className='pointer-events-auto flex max-w-[min(90vw,640px)] flex-wrap items-center gap-2 rounded-xl border border-app-line bg-app-surface px-3 py-2 shadow-lg'
+        className='flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 py-1'
       >
         {children}
         {failure ? (

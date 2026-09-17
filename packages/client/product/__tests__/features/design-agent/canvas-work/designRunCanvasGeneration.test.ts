@@ -127,12 +127,42 @@ function source(
 }
 
 describe('design-run canvas generation', () => {
+  it.each(['signal', 'terminate'] as const)(
+    'keeps a completed proposal available for human review after the agent connection ends (%s)',
+    async (ending) => {
+      const fake = fakeSession();
+      const { source: run, start } = source(fake);
+      const generation = createDesignRunCanvasGeneration(run);
+      const controller = new AbortController();
+      const outcome = generation.execute({
+        prompt: 'A rectangle',
+        model: 'luna',
+        signal: controller.signal,
+      });
+      await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
+      fake.set({
+        phase: 'ACTIVE',
+        runId: 'run-1',
+        viewState: activeView({ pendingInteraction: { kind: 'APPROVAL' } }),
+      });
+      if (ending === 'signal') controller.abort('disconnected');
+      else generation.terminate('disconnected');
+      await outcome;
+      expect(fake.dispatchCommand).not.toHaveBeenCalled();
+      expect(fake.session.getState().viewState?.pendingInteraction?.kind).toBe(
+        'APPROVAL',
+      );
+    },
+  );
   it('starts a design run for the agent prompt with the published defaults and settles on the server commit', async () => {
     const fake = fakeSession();
     const { source: run, start } = source(fake);
     const generation = createDesignRunCanvasGeneration(run);
 
-    const outcome = generation.execute({ prompt: 'A pricing page', model: 'ignored' });
+    const outcome = generation.execute({
+      prompt: 'A pricing page',
+      model: 'ignored',
+    });
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(start.mock.calls[0]![0]).toMatchObject({
       prompt: 'A pricing page',
@@ -166,9 +196,7 @@ describe('design-run canvas generation', () => {
     const generation = createDesignRunCanvasGeneration(source(fake).source);
 
     const rejected = generation.execute({ prompt: 'One', model: 'm' });
-    await vi.waitFor(() =>
-      expect(fake.session.getState().phase).toBe('IDLE'),
-    );
+    await vi.waitFor(() => expect(fake.session.getState().phase).toBe('IDLE'));
     fake.set({ phase: 'ACTIVE', viewState: activeView() });
     fake.set({
       phase: 'TERMINAL',

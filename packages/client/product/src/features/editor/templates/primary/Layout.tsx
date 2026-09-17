@@ -33,8 +33,8 @@ import {
   type DesignRunWorkspacePanelV2,
 } from '@/features/design-agent/DesignRunWorkspaceProvider';
 import { createDesignRunCanvasGeneration } from '@/features/design-agent/canvas-work/designRunCanvasGeneration';
+import { DesignRunCanvasReview } from '@/features/design-agent/ui/DesignRunCanvasReview';
 import { getCurrentDesignRunPanel } from '@/features/design-agent/currentDesignRunPanel';
-import { DesignRunCanvasReview } from '@/features/design-agent/ui/canvas/DesignRunCanvasReview';
 import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import {
   useCanvasTokensActions,
@@ -348,7 +348,9 @@ function PrimaryEditorBody({
   const { reveal: revealCanvasTokens } = useCanvasTokensActions();
   const activePage = pages.find((page) => page.id === activePageId);
   const showEmptyCanvasIntro =
-    activePage?.emptyCanvasIntroPending === true && rootIds.length === 0;
+    activePage?.emptyCanvasIntroPending === true &&
+    rootIds.length === 0 &&
+    designRunPanel?.checkpointPresentation?.status !== 'PROJECTED';
   const closeWorkSpaceLabel = activeTask ? 'Close AI chat' : 'Close Tokens';
   const workSpaceTitlebarEnterStyle: AppShellPanelEnterStyle = {
     width: workSpacePanel.state.size,
@@ -595,7 +597,6 @@ function PrimaryEditorBody({
                           surfaceRef={canvasViewportRef}
                         >
                           {showEmptyCanvasIntro ? <EmptyCanvasIntro /> : null}
-                          <DesignRunCanvasReview />
                           <SidebarHomeView />
                           {/* A rail spanning the whole surface, ignoring the
                             pointer so the canvas under it stays live; the
@@ -698,6 +699,7 @@ function PrimaryEditorBody({
                 frame's stacking context is what lets its foreground z-index
                 outrank the empty-canvas mark (z-10) — from inside the canvas's
                 own `z-0` layer no z-index could. */}
+              <DesignRunCanvasReview />
               <RendererFatalOverlay />
             </AppShell.Frame>
           </AiFlowDemoPresenceProvider>

@@ -21,6 +21,8 @@ import {
   type CheckpointArtifactExpectationsV2,
   type CheckpointResourcePreparerV2,
 } from '@/features/design-agent/checkpointArtifact';
+import { createCheckpointProjection } from '@/features/design-agent/checkpointProjection';
+import { snapshot as runSnapshot } from './_eventFixtures';
 
 const digest = (fill: string) => `sha256:${fill.repeat(64)}`;
 
@@ -167,6 +169,116 @@ function resourcePreparer(dispose = vi.fn()): CheckpointResourcePreparerV2 {
 }
 
 describe('checkpoint artifact validation', () => {
+  it('requires exact event fences even when the artifact and checkpoint hashes are valid', async () => {
+    const checkpoint = artifact();
+    await expect(
+      prepareCheckpointArtifact({
+        artifact: checkpoint,
+        expectations: {
+          ...expectations(checkpoint),
+          fences: {
+            ...checkpoint.manifest.fences,
+            evaluationId: 'new-evaluation',
+            evaluationHash: digest('e'),
+          },
+        },
+        resourcePreparer: resourcePreparer(),
+        dependencyVerifier: { verify: async () => [digest('7'), digest('8')] },
+        renderer: {
+          capabilityId: 'native-scene-v4',
+          assertSupported: () => undefined,
+        },
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'FENCE_MISMATCH' });
+  });
+
+  it.each([false, true])(
+    'restores an approval-stage checkpoint using its published hash (tampered fences: %s)',
+    async (tampered) => {
+      const checkpoint = artifact();
+      const manifest = checkpoint.manifest;
+      const projection = createCheckpointProjection({
+        gateway: {
+          readCheckpoint: async () =>
+            tampered
+              ? {
+                  ...checkpoint,
+                  manifest: {
+                    ...manifest,
+                    fences: { ...manifest.fences, policyVersion: 99 },
+                  },
+                }
+              : checkpoint,
+        },
+        artifactPreparer: {
+          prepare: (value, expected, signal) =>
+            prepareCheckpointArtifact({
+              artifact: value,
+              expectations: expected,
+              signal,
+              resourcePreparer: resourcePreparer(),
+              dependencyVerifier: {
+                verify: async () => [digest('7'), digest('8')],
+              },
+              renderer: {
+                capabilityId: 'native-scene-v4',
+                assertSupported: () => undefined,
+              },
+            }),
+        },
+        getTarget: () => null,
+        subscribeTarget: () => () => undefined,
+        initialViewActive: false,
+        retry: {
+          maxAttempts: 1,
+          delayMs: () => 0,
+          sleep: async () => undefined,
+        },
+      });
+      const restoring = projection.reconcileSnapshot(
+        runSnapshot({
+          status: 'AWAITING_APPROVAL',
+          snapshotSequence: 9,
+          lastCheckpointSequence: 5,
+          fences: {
+            ...manifest.fences,
+            evaluationId: 'evaluation-1',
+            evaluationHash: digest('e'),
+            approvalId: 'approval-1',
+            approvalHash: digest('a'),
+          },
+          activeCheckpoint: {
+            checkpointId: manifest.checkpointId,
+            checkpointHash: manifest.checkpointHash,
+            candidateId: manifest.candidateId,
+            candidateHash: manifest.candidateHash,
+            artifactId: manifest.artifactId,
+            branchId: manifest.branchId,
+            placementHash: manifest.placementHash,
+            rendererCapabilityId: manifest.rendererCapabilityId,
+          },
+        }),
+        new AbortController().signal,
+      );
+      try {
+        if (tampered) {
+          await expect(restoring).rejects.toMatchObject({
+            cause: { code: 'CHECKPOINT_HASH_MISMATCH' },
+          });
+          expect(projection.getSnapshot().lastGoodCheckpoint).toBeNull();
+        } else {
+          await expect(restoring).resolves.toBeUndefined();
+          expect(
+            projection.getSnapshot().lastGoodCheckpoint?.checkpointHash,
+          ).toBe(manifest.checkpointHash);
+        }
+      } finally {
+        projection.dispose();
+      }
+    },
+  );
+
   it('verifies a page-sized document hashed under the published bound', async () => {
     const snapshot = pageSnapshot(140);
     const checkpoint = artifact({}, snapshot);
@@ -186,6 +298,68 @@ describe('checkpoint artifact validation', () => {
     expect(prepared.ghosts).toHaveLength(141);
     expect(prepared.ghosts[0]?.node.id).toBe('root');
   });
+
+  it.each([true, false])(
+    'anchors review to artwork instead of a transparent layout wrapper (transparent=%s)',
+    async (transparent) => {
+      const graph = createStandaloneSceneGraph();
+      const root = createTestNode('frame');
+      root.id = 'root';
+      root.components.transform = {
+        x: 20,
+        y: 30,
+        width: 1440,
+        height: 900,
+        rotation: 0,
+      };
+      root.components.children = { clipContent: false };
+      root.components.fills = {
+        fills: [
+          {
+            visible: true,
+            opacity: 1,
+            paint: {
+              type: 'solid',
+              color: { r: 1, g: 1, b: 1, a: transparent ? 0 : 1 },
+            },
+          },
+        ],
+      };
+      const child = createTestNode('rect');
+      child.id = 'child';
+      child.components.transform = {
+        x: 40,
+        y: 50,
+        width: 240,
+        height: 160,
+        rotation: 0,
+      };
+      graph.addNode(root);
+      graph.addNode(child, root.id);
+      const checkpoint = artifact(
+        {},
+        encodeNativeSceneSnapshot(graph, [root.id]),
+      );
+      graph.destroy();
+      const prepared = await prepareCheckpointArtifact({
+        artifact: checkpoint,
+        expectations: expectations(checkpoint),
+        resourcePreparer: resourcePreparer(),
+        dependencyVerifier: {
+          verify: vi.fn(async () => [digest('7'), digest('8')]),
+        },
+        renderer: { capabilityId: 'native-scene-v4', assertSupported: vi.fn() },
+        signal: new AbortController().signal,
+      });
+      expect(prepared.bounds).toEqual(
+        transparent
+          ? { x: 60, y: 80, width: 240, height: 160 }
+          : { x: 20, y: 30, width: 1440, height: 900 },
+      );
+      expect(prepared.ghosts).toHaveLength(2);
+      prepared.dispose();
+    },
+  );
 
   it('verifies the complete immutable artifact and prepares parent-first ghosts off-scene', async () => {
     const checkpoint = artifact();
@@ -215,6 +389,7 @@ describe('checkpoint artifact validation', () => {
       'root',
     ]);
     expect(prepared.ghosts[0]?.node.components.transform.x).toBe(20);
+    expect(prepared.bounds).toEqual({ x: 20, y: 0, width: 100, height: 100 });
     expect(prepared.manifest.fences).toEqual(checkpoint.manifest.fences);
     expect(prepared.placementHash).toBe(
       hashNativeScenePlacement(

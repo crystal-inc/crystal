@@ -46,7 +46,9 @@ function startable(phase: DesignRunSessionStateV2['phase']): boolean {
  * still work the agent completed — the person decided against applying it, or
  * asked only for suggestions. Anything the run could not finish is `failed`.
  */
-function outcomeOf(state: DesignRunSessionStateV2): CanvasGenerationOutcome | null {
+function outcomeOf(
+  state: DesignRunSessionStateV2,
+): CanvasGenerationOutcome | null {
   const view = state.viewState;
   if (view === null) {
     return state.phase === 'FAILED' ? { kind: 'failed' } : null;
@@ -137,6 +139,9 @@ export function createDesignRunCanvasGeneration(
       signal?.addEventListener('abort', onAbort, { once: true });
     });
 
+  const awaitingApproval = () =>
+    source.session.getState().viewState?.pendingInteraction?.kind ===
+    'APPROVAL';
   const cancelActiveRun = async (reason: string): Promise<void> => {
     const state = source.session.getState();
     if (state.phase !== 'ACTIVE' || state.viewState === null) return;
@@ -197,7 +202,10 @@ export function createDesignRunCanvasGeneration(
       };
       const unsubscribe = source.session.subscribe(observe);
       const onAbort = () => {
-        void cancelActiveRun('The agent stopped this canvas work.');
+        // The proposal belongs to the document once it awaits a human decision.
+        // Closing the agent's transport must not reject it on the person's behalf.
+        if (signal?.reason !== 'disconnected' || !awaitingApproval())
+          void cancelActiveRun('The agent stopped this canvas work.');
         settle({ kind: 'cancelled' });
       };
       signal?.addEventListener('abort', onAbort, { once: true });
@@ -226,11 +234,12 @@ export function createDesignRunCanvasGeneration(
     terminate: (reason) => {
       if (active === null) return false;
       const run = active;
-      void cancelActiveRun(
-        reason === 'cancelled'
-          ? 'The agent stopped this canvas work.'
-          : `The agent's canvas work ended: ${reason}.`,
-      );
+      if (reason !== 'disconnected' || !awaitingApproval())
+        void cancelActiveRun(
+          reason === 'cancelled'
+            ? 'The agent stopped this canvas work.'
+            : `The agent's canvas work ended: ${reason}.`,
+        );
       run.settle({ kind: reason });
       return true;
     },

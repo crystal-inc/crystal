@@ -24,31 +24,50 @@ type RpcFetch = (
  * A call made before the session is ready fails closed rather than going out
  * unauthenticated.
  */
-export function createAuthenticatedRpcLink(input: Readonly<{
-  url: string;
-  session: RpcSessionAuthority;
-  fetch?: RpcFetch;
-}>) {
+export function createAuthenticatedRpcLink(
+  input: Readonly<{
+    url: string;
+    session: RpcSessionAuthority;
+    fetch?: RpcFetch;
+  }>,
+) {
   const fetchRequest = input.fetch ?? globalThis.fetch;
   return new RPCLink({
     url: input.url,
-    headers: (_options, path) => {
+    headers: (_options, path) => rpcRequestHeaders(path),
+    fetch: async (request, init) => {
       let csrfToken: string;
       try {
-        csrfToken = input.session.requireCsrfToken();
-      } catch (error) {
-        throw error instanceof RpcAuthenticationUnavailableError
-          ? error
-          : new RpcAuthenticationUnavailableError();
+        csrfToken = await input.session.getCsrfToken();
+      } catch {
+        throw new RpcAuthenticationUnavailableError();
       }
-      return { ...rpcRequestHeaders(path), 'x-crystal-csrf': csrfToken };
-    },
-    fetch: async (request, init) => {
-      const authenticatedRequest = new Request(request, {
-        credentials: 'include',
-      });
-      const response = await fetchRequest(authenticatedRequest, init);
-      if (response.status === 401) input.session.invalidate();
+      const send = (proof: string): Promise<Response> => {
+        const headers = new Headers(request.headers);
+        headers.set('x-crystal-csrf', proof);
+        return fetchRequest(
+          new Request(request.clone(), {
+            credentials: 'include',
+            headers,
+          }),
+          init,
+        );
+      };
+      let response = await send(csrfToken);
+      if (response.status === 401) {
+        const current = await input.session.getCsrfToken().catch(() => null);
+        if (current !== null && current !== csrfToken) {
+          // A request already in flight can be rejected after token rotation.
+          // Retry only an unauthenticated request, once, with the new proof.
+          csrfToken = current;
+          response = await send(current);
+        }
+        if (response.status === 401) {
+          const latest = await input.session.getCsrfToken().catch(() => null);
+          if (latest === null || latest === csrfToken)
+            input.session.invalidate();
+        }
+      }
       return response;
     },
   });

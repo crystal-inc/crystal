@@ -25,16 +25,17 @@ export const testProductRuntimeServices: Pick<
       bootstrap: async () => undefined,
       refresh: async () => undefined,
       signOut: async () => undefined,
+      getCsrfToken: async () => 'test-csrf-proof',
       requireCsrfToken: () => 'test-csrf-proof',
-      requireRealtimeProtocols: () =>
+      requireRealtimeProtocols: async () =>
         ['crystal-workspace-v1', 'test-csrf-proof'] as const,
       invalidate: () => undefined,
     }),
   }),
   designAgent: Object.freeze({
-    disposeApplication:async()=>{},
+    disposeApplication: async () => {},
     registry: Object.freeze({
-      disposeApplication:async()=>{},
+      disposeApplication: async () => {},
       forDocument(): never {
         throw new Error('TEST_DESIGN_SESSION_NOT_MOUNTED');
       },

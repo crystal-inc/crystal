@@ -182,6 +182,7 @@ function runtimeInput(
             lastGoodCheckpoint: null,
             blockedCheckpoint: null,
             viewProjected: false,
+            bounds: null,
           }),
           subscribe: () => () => undefined,
           clearAfterCanonicalHandoff: () => false,
@@ -308,7 +309,11 @@ describe('design run product runtime composition', () => {
   it('exposes only a registry and a document binding, with no canonical mutation capability', () => {
     const runtime = createDesignRunProductRuntime(runtimeInput());
 
-    expect(Object.keys(runtime).sort()).toEqual(['bindDocument', 'disposeApplication', 'registry']);
+    expect(Object.keys(runtime).sort()).toEqual([
+      'bindDocument',
+      'disposeApplication',
+      'registry',
+    ]);
     expect(runtime).not.toHaveProperty('doc');
     expect(runtime).not.toHaveProperty('commit');
     expect(
@@ -600,21 +605,28 @@ describe('document-owned projections and canonical delivery', () => {
       await vi.waitFor(() =>
         expect(binding.getSnapshot().canonicalSyncStatus).toBe('SYNCED'),
       );
+      controller.publishApplied({
+        generation: 1,
+        serverSequence: 9,
+        stateHash: digest('e'),
+        lastDesignAgentReceipt: null,
+      });
+      expect(binding.getSnapshot().canonicalSyncStatus).toBe('SYNCED');
+      expect(wait).toHaveBeenCalledTimes(2);
     } finally {
       await session.disposeApplication();
     }
   });
 });
 
-
 it('disposes cached document sessions and creates a fresh owner for a later signed-in application', async () => {
-  const {runtime,session,binding}=bind(runtimeInput());
-  binding.composer?.updateDraft({prompt:'private draft'});
+  const { runtime, session, binding } = bind(runtimeInput());
+  binding.composer?.updateDraft({ prompt: 'private draft' });
   await runtime.disposeApplication();
   expect(session.getState().phase).toBe('DISPOSED');
-  const nextSession=runtime.registry.forDocument(SCOPE);
+  const nextSession = runtime.registry.forDocument(SCOPE);
   expect(nextSession).not.toBe(session);
-  const nextBinding=runtime.bindDocument(SCOPE,nextSession);
+  const nextBinding = runtime.bindDocument(SCOPE, nextSession);
   expect(nextBinding).not.toBe(binding);
   expect(nextBinding.composer?.getSnapshot().draft.prompt).toBe('');
 });

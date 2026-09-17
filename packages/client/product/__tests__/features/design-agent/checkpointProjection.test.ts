@@ -1,4 +1,9 @@
 import * as Y from 'yjs';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   CheckpointArtifactV1,
@@ -17,6 +22,7 @@ import type {
 import {
   CheckpointProjectionError,
   createDocumentCheckpointProjectionTarget,
+  createCurrentLocalSceneProjectionTarget,
   createCheckpointProjection,
   type CheckpointPublicationV2,
 } from '@/features/design-agent/checkpointProjection';
@@ -91,6 +97,7 @@ function prepared(
       fences: request.fences,
       createdAt: '2026-08-31T08:00:00.000Z',
     },
+    bounds: { x: 0, y: 0, width: 100, height: 100 },
     ghosts: Object.freeze([
       Object.freeze({ node: root, parentId: null, index: 'a0' }),
       Object.freeze({ node: child, parentId: root.id, index: 'a0' }),
@@ -137,7 +144,7 @@ function setup(
           candidateHash: expectations.candidateHash,
           artifactId: expectations.artifactId,
           branchId: expectations.branchId,
-          fences: expectations.fences,
+          fences: expectations.fences ?? snapshot().fences,
         })),
   );
   const sleep = vi.fn(async () => {});
@@ -161,6 +168,54 @@ function setup(
 }
 
 describe('checkpoint LocalScene projection', () => {
+  it('projects the retained review when the renderer binds the active page after the page store changes', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'delayed-renderer-review',
+    });
+    const page = doc.getPage(doc.addPage('Design'))!;
+    const localScene = new LocalScene(createStandaloneSceneGraph());
+    setCurrentDoc(doc);
+    setCurrentLocalScene(localScene);
+    useSceneStore.setState({ graph: page.sceneGraph });
+    useActivePageStore.setState({ activePageId: page.id });
+    const target = createCurrentLocalSceneProjectionTarget();
+    const request = publication('checkpoint-delayed-renderer', 1);
+    const value = prepared(request);
+    const projection = createCheckpointProjection({
+      gateway: {
+        readCheckpoint: async () => fakeArtifact(request.checkpointId),
+      },
+      artifactPreparer: {
+        prepare: async () => ({
+          ...value,
+          manifest: { ...value.manifest, logicalPageId: page.id },
+        }),
+      },
+      getTarget: target.getTarget,
+      subscribeTarget: target.subscribeTarget,
+      initialViewActive: true,
+      requirePageIdentity: true,
+    });
+    try {
+      await projection.publishCheckpoint(request, new AbortController().signal);
+      expect(projection.getSnapshot().viewProjected).toBe(false);
+      // RenderCoreGraphBinding catches up on its next frame, without another
+      // store update or another checkpoint event from the server.
+      localScene.rebind(page.sceneGraph);
+      expect(projection.getSnapshot().viewProjected).toBe(true);
+      expect(localScene.getEffectiveNode('root-1')?.name).toBe(
+        'checkpoint-delayed-renderer',
+      );
+    } finally {
+      projection.dispose();
+      setCurrentLocalScene(null);
+      setCurrentDoc(null);
+      useSceneStore.setState({ graph: null });
+      useActivePageStore.setState({ activePageId: null });
+      await doc.destroy();
+    }
+  });
+
   it('exposes only the bound document and requires the checkpoint page for native presentation', () => {
     const localScene = new LocalScene(createStandaloneSceneGraph());
     let target = {

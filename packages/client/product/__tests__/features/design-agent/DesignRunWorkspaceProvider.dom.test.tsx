@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DesignRunSessionV2 } from '@/features/design-agent/designRunSession';
 import {
@@ -68,8 +69,11 @@ function createRuntime(session: DesignRunSessionV2): DesignRunProductRuntimeV2 {
     canonicalSyncStatus: 'UNKNOWN' as const,
   };
   return {
-    disposeApplication:vi.fn(async()=>{}),
-    registry: {disposeApplication:vi.fn(async()=>{}), forDocument: vi.fn(() => session) },
+    disposeApplication: vi.fn(async () => {}),
+    registry: {
+      disposeApplication: vi.fn(async () => {}),
+      forDocument: vi.fn(() => session),
+    },
     bindDocument: vi.fn(() => ({
       getSnapshot: () => snapshot,
       subscribe: () => () => undefined,
@@ -100,6 +104,26 @@ function Harness({
 afterEach(cleanup);
 
 describe('DesignRunWorkspaceProvider', () => {
+  it('keeps the current canvas lease when an earlier mount finishes late', async () => {
+    const activeViews = new Set<string>();
+    const session = createSession();
+    session.acquireView = vi.fn(async (id) => {
+      activeViews.add(id);
+    });
+    session.disposeView = vi.fn((id) => {
+      activeViews.delete(id);
+    });
+    const runtime = createRuntime(session);
+    const mounted = render(
+      <StrictMode>
+        <Harness runtime={runtime} taskId='task-1' />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(session.restore).toHaveBeenCalledOnce());
+    expect(activeViews.size).toBe(1);
+    mounted.unmount();
+    expect(activeViews.size).toBe(0);
+  });
   it('owns one document session while panel views remount', async () => {
     const session = createSession();
     const runtime = createRuntime(session);

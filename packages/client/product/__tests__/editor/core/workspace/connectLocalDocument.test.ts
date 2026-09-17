@@ -8,10 +8,29 @@ const snapshot = {
   update: new Uint8Array([1, 2, 3]),
 };
 const session = () => ({
-  requireCsrfToken: () => 'test-csrf',
+  getCsrfToken: async () => 'test-csrf',
   invalidate: vi.fn(),
 });
 describe('authenticated local document connection', () => {
+  it('retries after credential rotation without revoking the replacement session', async () => {
+    let proof = 'old';
+    const invalidate = vi.fn();
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      if (new Headers(init?.headers).get('x-crystal-csrf') === 'old') {
+        proof = 'new';
+        return new Response(null, { status: 401 });
+      }
+      return Response.json({ connected: true });
+    });
+    await createLocalDocumentConnection({
+      baseUrl: 'http://localhost:5172',
+      session: { getCsrfToken: async () => proof, invalidate },
+      fetch,
+    })(snapshot);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it('preserves arbitrary snapshot bytes and sends credentials plus CSRF', async () => {
     await fc.assert(
       fc.asyncProperty(

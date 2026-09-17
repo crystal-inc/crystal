@@ -1,4 +1,9 @@
 import {
+  getNodeRotatedVisualBounds,
+  unionBounds,
+  type Bounds,
+} from '@repo/engine/geometry';
+import {
   CheckpointArtifactSchema,
   type CheckpointArtifactV1,
   type RunEventFencesV1,
@@ -109,7 +114,13 @@ export type CheckpointArtifactExpectationsV2 = Readonly<{
   artifactId?: string;
   /** Published by the durable event and by the recovery snapshot alike. */
   branchId: string;
-  fences: RunEventFencesV1;
+  /**
+   * Exact fences from the checkpoint publication event, when available.
+   * Recovery snapshots carry the run's newer fences, not the publication's.
+   * In that case the independently published checkpointHash authenticates the
+   * original manifest (including all its fences) instead.
+   */
+  fences: RunEventFencesV1 | null;
   /**
    * Published on the recovery snapshot's active checkpoint, absent from the
    * durable event. Where present it is a second, independent statement of what
@@ -128,6 +139,7 @@ export type ProjectedCheckpointGhostV2 = Readonly<{
 export interface PreparedCheckpointArtifactV2 {
   readonly manifest: SemanticCheckpointManifestV1;
   readonly ghosts: readonly ProjectedCheckpointGhostV2[];
+  readonly bounds: Bounds | null;
   readonly resources: PreparedCheckpointResourcesV2;
   readonly placementHash: string;
   readonly rendererCapabilityId: string;
@@ -203,7 +215,10 @@ function verifyArtifactIdentity(
   ) {
     fail('ARTIFACT_IDENTITY_MISMATCH');
   }
-  if (!exactValue(manifest.fences, expectations.fences)) {
+  if (
+    expectations.fences !== null &&
+    !exactValue(manifest.fences, expectations.fences)
+  ) {
     fail('FENCE_MISMATCH');
   }
   // The document is one string that IS the document, so this side states the
@@ -259,7 +274,10 @@ function exactResourceMetadata(
 function projectParentFirst(
   snapshot: NativeSceneSnapshotV4,
   expectedRootIds: readonly string[],
-): readonly ProjectedCheckpointGhostV2[] {
+): Readonly<{
+  ghosts: readonly ProjectedCheckpointGhostV2[];
+  bounds: Bounds | null;
+}> {
   if (!exactStrings(snapshot.rootIds, expectedRootIds)) {
     fail('ROOT_IDENTITY_MISMATCH');
   }
@@ -293,7 +311,40 @@ function projectParentFirst(
     if (visited.size !== graph.getAllNodes().size) {
       fail('PARENT_FIRST_IDENTITY_INVALID');
     }
-    return Object.freeze(ghosts);
+    // A transparent layout wrapper is part of the proposal, but its empty
+    // extent is not the artwork the user reviews. Anchor actions to its
+    // contents while retaining every node in the verified projection.
+    const reviewBounds = (id: string): Bounds | null => {
+      const node = graph.getNode(id)!;
+      const children = graph.getChildIds(id);
+      const transparentWrapper =
+        node.type === 'frame' &&
+        children.length > 0 &&
+        node.components.children?.clipContent === false &&
+        !node.components.strokes?.strokes.length &&
+        !node.components.effects?.effects.length &&
+        (node.components.fills?.fills ?? []).every(
+          (fill) =>
+            !fill.visible ||
+            fill.opacity === 0 ||
+            (fill.paint.type === 'solid' && fill.paint.color.a === 0),
+        );
+      return transparentWrapper
+        ? unionBounds(
+            children
+              .map(reviewBounds)
+              .filter((bounds): bounds is Bounds => bounds !== null),
+          )
+        : getNodeRotatedVisualBounds(graph, id);
+    };
+    return Object.freeze({
+      ghosts: Object.freeze(ghosts),
+      bounds: unionBounds(
+        expectedRootIds
+          .map(reviewBounds)
+          .filter((bounds): bounds is Bounds => bounds !== null),
+      ),
+    });
   } finally {
     graph.destroy();
   }
@@ -386,7 +437,10 @@ export async function prepareCheckpointArtifact(
   verifyArtifactIdentity(artifact, input.expectations);
   verifyUniqueManifestIdentity(artifact);
   const snapshot = parseDocument(artifact.serializedDocument);
-  const ghosts = projectParentFirst(snapshot, artifact.manifest.rootIds);
+  const { ghosts, bounds } = projectParentFirst(
+    snapshot,
+    artifact.manifest.rootIds,
+  );
   // The expectation comes from the manifest, whose every field is bound into
   // the independently published checkpoint hash; the comparison target comes
   // from the document actually being projected. Deriving both from the same
@@ -455,6 +509,7 @@ export async function prepareCheckpointArtifact(
     const prepared: PreparedCheckpointArtifactV2 = Object.freeze({
       manifest: Object.freeze(artifact.manifest),
       ghosts,
+      bounds,
       resources,
       placementHash,
       rendererCapabilityId: input.renderer.capabilityId,

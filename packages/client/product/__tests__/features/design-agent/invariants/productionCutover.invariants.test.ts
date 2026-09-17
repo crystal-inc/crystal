@@ -84,19 +84,26 @@ describe('design-agent production cutover', () => {
     );
   });
 
-  it('binds the run above the editor body, decides on the canvas, and keeps the full panel a dev tool', () => {
+  it('binds the run above the editor body, reviews on the canvas with status in the conversation, and keeps diagnostics in devtools', () => {
     const layout = read('features/editor/templates/primary/Layout.tsx');
-    const review = read('features/design-agent/ui/canvas/DesignRunCanvasReview.tsx');
+    const review = read(
+      'features/design-agent/ui/DesignRunConversationReview.tsx',
+    );
+    const chat = read('features/editor/ai-chat/AiChatSpace.tsx');
 
-    // The AI panel is main's conversation; the run is a document-lifetime
-    // binding above it and the decision sits on the canvas.
+    const canvasReview = read(
+      'features/design-agent/ui/DesignRunCanvasReview.tsx',
+    );
+
+    // The proposal belongs on the canvas, with progress in the conversation.
     expect(layout).toContain('<DesignRunWorkspaceProvider');
-    expect(layout).toContain('<DesignRunCanvasReview />');
+    expect(layout).toContain('<DesignRunCanvasReview');
+    expect(chat).toContain('<DesignRunConversationReview');
     expect(layout).toContain('createDesignRunCanvasGeneration(');
     expect(layout).not.toContain('import.meta.env.DEV');
     expect(review).not.toContain('import.meta.env.DEV');
-    expect(review).toContain("kind: 'APPROVE'");
-    expect(review).toContain("kind: 'REJECT'");
+    expect(canvasReview).toContain("kind: 'APPROVE'");
+    expect(canvasReview).toContain("kind: 'REJECT'");
 
     // The complete run surface renders only under the devtools shell.
     const panelConsumers = productionFiles().filter((path) =>
@@ -140,7 +147,9 @@ describe('design-agent production cutover', () => {
     expect(app).toContain('<DesignRunApplicationProvider');
     expect(app).toContain('authSession={auth?.session}');
     // The runtime is acquired only together with the session it is bound to.
-    expect(app).toMatch(/designAgent && auth\s*\?\s*acquireDesignRunApplication\(/);
+    expect(app).toMatch(
+      /designAgent && auth\s*\?\s*acquireDesignRunApplication\(/,
+    );
     const layout = read('features/editor/templates/primary/Layout.tsx');
     expect(layout).toMatch(
       /useBootstrapWorkspace\(\s*workspaceId,\s*realtimeDocument \?\? undefined,?\s*\)/,

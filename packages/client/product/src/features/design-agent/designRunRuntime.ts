@@ -292,26 +292,15 @@ const NO_CHECKPOINT_PRESENTATION: DesignRunCheckpointPresentationV2 =
   Object.freeze({ status: 'NONE' as const });
 
 function canonicalSyncStatus(
-  head: WorkspaceHeadStore,
   session: DesignRunSessionV2,
   handedOffTransactionId: string | null,
 ): DesignRunWorkspaceUiSnapshotV2['canonicalSyncStatus'] {
   const commit = session.getState().viewState?.authoritativeCommit ?? null;
   if (commit === null) return 'UNKNOWN';
-  const observed = head.getSnapshot();
-  // A control-plane copy of the commit is not an observation of it. Only the
-  // collaboration head this client actually received can report SYNCED.
-  const receipt = observed.lastDesignAgentReceipt;
-  return handedOffTransactionId === commit.transactionId &&
-    observed.serverSequence === commit.canonicalDocumentVersion &&
-    observed.stateHash === commit.canonicalDocumentHash &&
-    receipt?.runId === session.getState().runId &&
-    receipt.transactionId === commit.transactionId &&
-    receipt.patchHash === commit.patchHash &&
-    receipt.receiptHash === commit.receiptHash &&
-    receipt.committedRevision === commit.committedRevision
-    ? 'SYNCED'
-    : 'SYNCING';
+  // HANDED_OFF already verified the collaboration receipt and rendered revision.
+  // Later edits advance the document; they cannot undo that observed delivery.
+  // A replacement run, commit or document generation resets this marker.
+  return handedOffTransactionId === commit.transactionId ? 'SYNCED' : 'SYNCING';
 }
 
 export function createDesignRunProductRuntime(
@@ -509,6 +498,7 @@ export function createDesignRunProductRuntime(
       ) {
         return Object.freeze({
           status: good.stale ? ('STALE' as const) : ('PROJECTED' as const),
+          bounds: projected.bounds,
           runId: good.runId,
           checkpointId: good.checkpointId,
           checkpointHash: good.checkpointHash,
@@ -603,7 +593,6 @@ export function createDesignRunProductRuntime(
         },
         reviewArtifacts: view?.reviewArtifacts ?? null,
         canonicalSyncStatus: canonicalSyncStatus(
-          head,
           session,
           handedOffTransactionId,
         ),

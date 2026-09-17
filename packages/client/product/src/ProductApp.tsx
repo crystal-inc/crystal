@@ -151,7 +151,7 @@ function AppRoutes({
           key={`${route.workspaceId}:${route.conversationId ?? ''}`}
           documentId={route.workspaceId}
           endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
-          webSocketProtocols={auth.session.requireRealtimeProtocols()}
+          webSocketProtocols={auth.session.requireRealtimeProtocols}
           onAuthenticationRevoked={auth.session.invalidate}
           prepareDocument={connectLocalDocument}
           fallback={

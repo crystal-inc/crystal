@@ -54,6 +54,11 @@ export function useDesignRunCommands(
     setCommandFailure(null);
     try {
       const receipt = await session.dispatchCommand(intent);
+      if (!receipt.accepted) {
+        setCommandFailure(
+          'This action was rejected. Review the latest design and try again.',
+        );
+      }
       return receipt.accepted;
     } catch {
       setCommandFailure(
@@ -72,7 +77,11 @@ export function useDesignRunCommands(
     dispatching.current = true;
     setCommandFailure(null);
     try {
-      await session.retryCommand(commandId);
+      const receipt = await session.retryCommand(commandId);
+      if (!receipt.accepted)
+        setCommandFailure(
+          'This action was rejected. Review the latest design and try again.',
+        );
     } catch {
       setCommandFailure(
         'The request could not be confirmed. You can safely retry.',

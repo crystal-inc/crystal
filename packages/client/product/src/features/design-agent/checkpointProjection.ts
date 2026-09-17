@@ -1,3 +1,4 @@
+import type { Bounds } from '@repo/engine/geometry';
 import {
   getCurrentDoc,
   subscribeCurrentDoc,
@@ -66,13 +67,30 @@ export function createCurrentLocalSceneProjectionTarget(): DesignRunProjectionTa
       return Object.freeze({ localScene, documentId: doc.id, logicalPageId });
     },
     subscribeTarget: (listener: () => void) => {
+      let offScene: (() => void) | undefined;
+      const observeScene = (): void => {
+        offScene?.();
+        offScene = getCurrentLocalScene()?.subscribe((change) => {
+          // The renderer binds the new graph on a later frame than the page
+          // stores. That rebind is when a previously unavailable target is ready.
+          // Ghost changes must not trigger projection again recursively.
+          if (change.kind === 'rebind') listener();
+        });
+      };
+      observeScene();
       const off = [
-        subscribeCurrentLocalScene(listener),
+        subscribeCurrentLocalScene(() => {
+          observeScene();
+          listener();
+        }),
         subscribeCurrentDoc(listener),
         useActivePageStore.subscribe(listener),
         useSceneStore.subscribe(listener),
       ];
-      return () => off.forEach((fn) => fn());
+      return () => {
+        offScene?.();
+        off.forEach((fn) => fn());
+      };
     },
   });
 }
@@ -127,6 +145,7 @@ export type CheckpointProjectionSnapshotV2 = Readonly<{
   lastGoodCheckpoint: LastGoodCheckpointV2 | null;
   blockedCheckpoint: BlockedCheckpointV2 | null;
   viewProjected: boolean;
+  bounds: Bounds | null;
 }>;
 
 export type CheckpointProjectionErrorCode =
@@ -294,6 +313,7 @@ export function createCheckpointProjection(
       lastGoodCheckpoint: lastGood?.cursor ?? null,
       blockedCheckpoint: blocked,
       viewProjected: installed !== null,
+      bounds: installed !== null ? (lastGood?.prepared.bounds ?? null) : null,
     });
 
   const notify = (): void => {
@@ -365,6 +385,7 @@ export function createCheckpointProjection(
   const publishCheckpoint = async (
     checkpoint: CheckpointPublicationV2,
     signal: AbortSignal,
+    source: 'event' | 'snapshot' = 'event',
   ): Promise<CheckpointProjectionResultV2> => {
     if (disposed) throw new CheckpointProjectionError('PROJECTION_FAILED');
     if (signal.aborted) throw new CheckpointProjectionError('ABORTED');
@@ -378,7 +399,7 @@ export function createCheckpointProjection(
       candidateHash: immutable.candidateHash,
       artifactId: immutable.artifactId,
       branchId: immutable.branchId,
-      fences: immutable.fences,
+      fences: source === 'event' ? immutable.fences : null,
       ...(immutable.placementHash === undefined
         ? {}
         : { placementHash: immutable.placementHash }),
@@ -560,6 +581,7 @@ export function createCheckpointProjection(
         rendererCapabilityId: checkpoint.rendererCapabilityId,
       },
       signal,
+      'snapshot',
     );
   };
 

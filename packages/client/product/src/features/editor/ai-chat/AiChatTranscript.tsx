@@ -1,4 +1,4 @@
-import { Fragment, type Ref } from 'react';
+import { Fragment, type Ref, type ReactNode } from 'react';
 import type { AgentTranscriptItem } from '@repo/api-contracts';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import type {
@@ -9,7 +9,6 @@ import type {
   AgentRunProjection,
   AgentRunTiming,
 } from '@/features/ai-agent/agentRunState';
-import { isAgentNodeTerminal } from '@/features/ai-agent/agentRunProjection';
 import { AiAttachmentPreview } from '@/features/editor/ui/ai/AiAttachmentPreview';
 import { AgentRunTimingRow } from './AgentRunTimingRow';
 import { AiAgentActivityCard } from './AiAgentActivityCard';
@@ -83,6 +82,7 @@ export interface AiChatTranscriptProps {
   notices?: readonly AiConversationNotice[];
   localMessages?: readonly AiChatMessage[];
   endRef?: Ref<HTMLDivElement>;
+  review?: ReactNode;
 }
 
 export function AiChatTranscript({
@@ -90,11 +90,11 @@ export function AiChatTranscript({
   nodeLabel,
   onOpenNode,
   nodes = {},
-  onStopNode,
   runTiming,
   notices = [],
   localMessages = [],
   endRef,
+  review,
 }: AiChatTranscriptProps) {
   const localMessagesById = new Map(
     localMessages.map((message) => [message.id, message]),
@@ -189,9 +189,9 @@ export function AiChatTranscript({
                       node?.status === 'interrupted' ||
                       (node === undefined && item.status === 'failed')
                     ? ('stopped' as const)
-                      : node === undefined && item.status === 'completed'
-                        ? ('done' as const)
-                        : ('working' as const);
+                    : node === undefined && item.status === 'completed'
+                      ? ('done' as const)
+                      : ('working' as const);
               const detail =
                 status === 'working' ? runningChildProgress(node) : undefined;
               return {
@@ -218,16 +218,6 @@ export function AiChatTranscript({
                 <AiAgentActivityCard
                   activity={{ kind: 'agent-progress', agents }}
                   onOpenAgent={onOpenNode}
-                  canStopAgent={(nodeId) => {
-                    const node = nodes[nodeId];
-                    return (
-                      onStopNode !== undefined &&
-                      node !== undefined &&
-                      !isAgentNodeTerminal(node.status) &&
-                      node.capabilities.targetedStop
-                    );
-                  }}
-                  onStopAgent={onStopNode}
                 />
               </div>
             );
@@ -251,6 +241,7 @@ export function AiChatTranscript({
             </div>
           );
         })}
+        {review}
         <div ref={endRef} aria-hidden='true' />
       </div>
     </ScrollArea>

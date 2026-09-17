@@ -71,6 +71,9 @@ export function DesignRunControls({
   dispatch,
   availability,
 }: DesignRunControlsProps) {
+  'use no memo';
+  // The stable availability callback reads authority updated by preview events.
+  // Recompute it on every published review snapshot, including image load.
   const [confirmation, setConfirmation] = useState<
     'CANCEL' | 'REJECT' | 'ROLLBACK' | null
   >(null);
