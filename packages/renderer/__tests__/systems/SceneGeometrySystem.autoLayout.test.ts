@@ -432,10 +432,7 @@ describe("SceneGeometrySystem — baseline cross-align", () => {
     });
     g.addNode(rect, frame.id);
 
-    // A read-back snapshot IS available. Before CRY-165 the baseline oracle
-    // would have taken it (and, failing that, measured with Canvas 2D or an
-    // estimate). Now there is no authority, so there is no baseline — the row
-    // bottom-aligns visibly rather than aligning to a number no font produced.
+    // A read-back snapshot is not a current-payload baseline authority.
     setActiveTextLayoutSource({
       getLayoutSnapshot: (id) =>
         id === text.id

@@ -529,7 +529,7 @@ impl RenderState {
             .unwrap_or(0.0)
     }
 
-    /// CANONICAL TEXT-LAYOUT METRICS (CRY-165) for the payload the caller is
+    /// Canonical text-layout metrics for the payload the caller is
     /// holding, encoded for the cross-host wire. `None` when the payload cannot
     /// be decoded — never an estimate.
     ///

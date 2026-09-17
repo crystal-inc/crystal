@@ -1,13 +1,12 @@
-//! CRY-165 — cross-checks the CANONICAL text-layout metrics against things a
-//! unit test inside the crate cannot reach: an actual raster, a second font
-//! binary, and the measurement-only store.
+//! Cross-checks canonical text-layout metrics against an actual raster, a
+//! second font binary, and the measurement-only store.
 //!
 //! Three questions, one file:
 //!
 //!   1. **Are the raster-free ink bounds actually the ink?** `metrics.rs` unions
 //!      positioned glyph bounds instead of rasterising and scanning dark pixels
-//!      (the Task-1 spike's method, and the method the Figma reference corpus
-//!      was measured with). The two must agree, or the cheap one is not the same
+//!      (the method used for the Figma reference corpus). The two must agree,
+//!      or the cheap one is not the same
 //!      measurement — so here the payload IS rastered and the two are compared.
 //!   2. **Does Auto line height come from the font?** Answering that needs two
 //!      font binaries, and only one is bundled in the crate. Lobster is the
@@ -43,7 +42,7 @@ const SIZE: f32 = 100.0;
 /// exactly as the reference readings do.
 const INK_PAD: i32 = 220;
 
-/// Dark-pixel threshold for the raster scan — the Task-1 spike's value.
+/// Dark-pixel threshold used by the raster reference scan.
 const INK_THRESHOLD: u8 = 240;
 
 /// How far the raster-free bounds may sit OUTSIDE the dark-pixel scan on any
@@ -122,8 +121,7 @@ fn measure(fonts: &FontStore, text: &TextData) -> TextLayoutMetrics {
 // ────────────────────────────────────────────────────────────────────────────
 
 /// Raster the laid-out payload and read the dark-pixel bounding box relative to
-/// the layout origin — the Task-1 spike's `ink_bounds`, verbatim in method, kept
-/// HERE (in a test) and out of `metrics.rs` (production), where per-node
+/// the layout origin. Kept here, out of `metrics.rs`, because per-node
 /// per-frame rasterisation on the geometry path would be catastrophic and would
 /// make ink resolution-dependent.
 fn rastered_ink(fonts: &FontStore, text: &TextData) -> Option<InkBounds> {

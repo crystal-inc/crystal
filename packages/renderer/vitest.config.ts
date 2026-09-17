@@ -16,7 +16,7 @@ export default defineConfig({
     environment: 'jsdom',
     // jsdom ships no canvas, so the in-thread text pipeline would have nothing
     // to measure with. The deterministic stand-in lives in test setup rather
-    // than in production source — see the file's own doc (CRY-165).
+    // than in production source.
     setupFiles: ['./__tests__/_setup/canvasTextMeasurement.ts'],
     // Match engine / workspace / product: a green `test` run also means the
     // package typechecks. Without this a test file can assert against a type it

@@ -243,13 +243,13 @@ describe('fontPushChannel', () => {
   });
 });
 
-describe('fontPushChannel — invalidates the text-intrinsic-size cache on font arrival (CRY-165 fix round 2)', () => {
+describe('fontPushChannel — invalidates the text-intrinsic-size cache on font arrival', () => {
   /**
    * The exact production bug: `loadDocumentFonts` is fire-and-forget, so the
    * FIRST geometry projection measures against render-core's fallback face
    * and caches that answer. `constraintWidth` is `Infinity` for auto-* modes,
    * so nothing about the box itself ever forces a re-measurement — only a
-   * text edit did, before this fix. The font then arrives on this channel;
+   * text edit would. The font then arrives on this channel;
    * without `onFontPushed` wired to clear the cache, the box would stay wrong
    * forever even though paint has already corrected itself.
    */

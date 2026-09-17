@@ -151,7 +151,7 @@ pub(super) fn build_paragraph(
             pstyle.set_strut_style(strut);
         }
     }
-    // EMPTY-PARAGRAPH LINE BOX (CRY-165). SkParagraph sizes a paragraph with no
+    // Empty-paragraph line box. SkParagraph sizes a paragraph with no
     // TEXT from the ParagraphStyle's DEFAULT text style, never from a pushed run
     // style — a zero-length run is dropped before it can reach line
     // construction. Left unset, that default is Skia's own (≈14 px), so a blank

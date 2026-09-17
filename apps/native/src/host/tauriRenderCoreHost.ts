@@ -34,13 +34,9 @@
  *     delta, so its last completed cache value SURVIVES invalidation and it
  *     self-refreshes on every call at the HUD's poll cadence. Scene edits do not
  *     invalidate a current-host metrics reply; teardown does.
- *   - `textLayoutMetrics` is NOT one of those reads and must never become one.
- *     It is answered synchronously, in the calling frame, by a SECOND
- *     render-core — the same Rust compiled to wasm, running in the webview for
- *     MEASUREMENT ONLY while Metal keeps painting. See
- *     `render-core/textMeasurementCore.ts` for why a warmed cache, a synchronous
- *     XHR and a SharedArrayBuffer bridge are all unavailable here. Font bytes
- *     reach both cores from the single `registerFont` below.
+ *   - `textLayoutMetrics` is synchronous and bypasses these caches. A
+ *     measurement-only WASM instance answers it while Metal paints; both receive
+ *     font bytes through the single `registerFont` method below.
  *   - `samplePixel` returns the invoke promise directly (async eyedropper read).
  *   - `setCanvasActive` is EXEMPT from the dead-latch no-op: it touches only the
  *     injected `CAMetalLayer` on the main thread (never the RenderHost), so it
@@ -210,16 +206,7 @@ export interface TauriHostOptions {
   causalContexts?: CausalContextStore;
   /** Exact input lifecycle resolved by native post-present acknowledgements. */
   inputLatencyProbe?: InputLatencyProbe;
-  /**
-   * The in-webview render-core this host MEASURES text with, while Metal paints
-   * (see `textMeasurementCore.ts`).
-   *
-   * Required, and supplied by the composition root, because a native host that
-   * cannot measure text cannot size a single text node — it is not an optional
-   * embellishment on the paint transport but the other half of what this host
-   * is. Defaulting it here would also mean every test double of this host
-   * silently instantiating an 11 MB wasm module it has no use for.
-   */
+  /** Required synchronous text-measurement companion to the Metal renderer. */
   textMeasurement: NativeTextMeasurementCore;
 }
 
@@ -647,23 +634,7 @@ export function createTauriRenderCoreHost(
     setPhantomCheck(on): void {
       fireVoid('set_phantom_check', { on });
     },
-    /**
-     * THE font seam of the native host, feeding BOTH render-cores from one call.
-     *
-     * Native runs two instances of render-core: the Metal one that paints, and
-     * the in-webview wasm one that measures (see `textMeasurementCore.ts`). They
-     * must hold the same faces — a face resident in one and absent from the
-     * other means text is MEASURED against a fallback and PAINTED with the real
-     * thing, or the reverse, and the box would be wrong by exactly the
-     * difference between two typefaces while everything looked healthy.
-     *
-     * Keeping them in step is structural rather than disciplined. The renderer's
-     * `fontPushChannel` is the only caller of `core.registerFont` in the whole
-     * package, and this is the only implementation of it on native — so this one
-     * method is the single point at which font bytes enter the native host, and
-     * both cores are fed from inside it. A future font-registration path cannot
-     * feed one and starve the other without coming through here.
-     */
+    /** Feed the measuring and painting render-core instances from one font push. */
     registerFont(familyId, faceId, bytes, fontOpts): void {
       textMeasurement.registerFont(familyId, faceId, bytes, fontOpts);
       const flags =
@@ -706,18 +677,7 @@ export function createTauriRenderCoreHost(
     layoutSnapshot(nodeId): Uint8Array | null {
       return readCache.layoutSnapshot(nodeId);
     },
-    /**
-     * CANONICAL TEXT SIZING — answered IN THIS CALL by the in-webview
-     * measurement core, never by `readCache`.
-     *
-     * That distinction is the whole of it. The two reads above are warmed
-     * asynchronously and answer about a PREVIOUS frame, which is fine for caret
-     * geometry that re-polls, and fatal for sizing: a box measured one frame
-     * late is the defect this channel replaced. The payload here travels IN with
-     * the call, so nothing needs to have been painted and no round trip is
-     * involved — which is also why it can be synchronous on a host whose paint
-     * transport is not.
-     */
+    /** Current-payload sizing, answered synchronously without the read cache. */
     textLayoutMetrics: textMeasurement.textLayoutMetrics,
     textLayoutSnapshot: textMeasurement.textLayoutSnapshot,
     /**

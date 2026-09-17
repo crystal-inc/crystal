@@ -463,9 +463,7 @@ describe('SceneGeometrySystem', () => {
     });
 
     it('a blank line between two paragraphs is a line like any other', () => {
-      // R16: a paragraph with no run used to reach render-core empty-handed and
-      // collapse. Both halves of that fix are load-bearing here — the encoded
-      // document must contain three paragraphs, each carrying a run.
+      // The encoded document must contain three paragraphs, each carrying a run.
       const g = createStandaloneSceneGraph();
       const node = createNode('text', {
         transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },

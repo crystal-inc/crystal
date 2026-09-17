@@ -64,8 +64,8 @@ function caretParagraphStyle(
 }
 
 /**
- * Size every non-fixed text node from the canonical measurement — the same
- * SkParagraph layout that paints the glyphs — in the frame the change lands.
+ * Size every non-fixed text node from the canonical render-core SkParagraph
+ * implementation in the frame the change lands.
  *
  * The stage owns the resize-mode policy and nothing else; the measurement and
  * its gating live in `textIntrinsicSize.ts`. Three properties are load-bearing:

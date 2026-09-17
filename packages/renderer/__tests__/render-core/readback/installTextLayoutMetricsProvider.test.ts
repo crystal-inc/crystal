@@ -1,5 +1,5 @@
 /**
- * The one install site for Scene Geometry's text authority (CRY-165, R10).
+ * The install site for Scene Geometry's text metrics provider.
  *
  * Two things are being pinned, and both are about ownership rather than about
  * measurement: the provider is bound to the SERIALIZER's font-id space (so the

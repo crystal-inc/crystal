@@ -301,10 +301,7 @@ describe('useCanvasEngine — one render-core backend', () => {
     });
 
     const { result } = mountWithContainer();
-    // The native engine starts only after `host.whenReady` — the host holds an
-    // in-webview render-core for text measurement, and geometry must not run a
-    // frame without it. A host double that declares none still settles a tick
-    // later, which is why this now awaits where it used to read synchronously.
+    // Native engine startup waits for the host's text-measurement capability.
     await waitFor(() => expect(readEditorExportChannel()).toBe(channel));
 
     result.unmount();

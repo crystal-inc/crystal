@@ -1,53 +1,11 @@
 /**
- * The CANONICAL text-layout metrics channel (CRY-165) — the production
- * {@link TextLayoutMetricsProvider}, backed by render-core's own SkParagraph
- * layout, the one that also paints the glyphs.
+ * Current-payload text metrics backed by render-core's SkParagraph
+ * implementation. Web and native share the Rust entrypoint and decoder; native
+ * uses a separate surfaceless instance with the same registered fonts.
  *
- * The retired extents read-back used the per-node layout cache render-core's
- * pre-pass fills, so it answers `{0, 0}` for a payload that has just arrived and
- * answers with the PREVIOUSLY PAINTED layout after an edit — one frame late,
- * which is the defect this channel exists to remove. Here the payload travels
- * IN with the request, nothing is looked up by node id, and no frame has to have
- * been rendered.
- *
- * ## Two seams, one decoder
- *
- * The wire is a fixed 28-byte little-endian record produced by render-core's
- * `render::text::metrics::encode_text_layout_metrics`. Both hosts produce it
- * from the SAME Rust entrypoint (`measure_text_layout_payload`), so the browser
- * and the native shell cannot answer differently — and both are decoded by the
- * one {@link decodeTextLayoutMetrics} below. The host difference is confined to
- * a {@link TextLayoutMetricsTransport}: bytes in, bytes out.
- *
- * ## Failure is never a guess
- *
- * An unknown wire version, a short buffer, a non-finite field, or a revision the
- * renderer did not echo back all throw {@link TextLayoutMetricsError}. None of
- * them fall back to an estimate: a wrong box that looks plausible is worse than
- * no box, because Scene Geometry can skip a commit but cannot un-commit a lie.
- *
- * ## `emptyDocumentStyle` needs no wire of its own
- *
- * A click-created node's first frame IS the empty-document case, so it has to be
- * sizeable — but the style it needs is already expressible in the document the
- * request carries. `emptyDocumentStyle` is therefore NOT a separate wire field,
- * and the record below has no slot for one.
- *
- * **The caller synthesizes the probe payload.** A completely empty ProseMirror
- * document flattens to a paragraph with ZERO runs, which carries no font tuple
- * and no size; render-core answers that with no line at all — correctly, since
- * inventing one would be the estimate this seam exists to remove. The caller
- * (Scene Geometry, Task 4) instead emits one **zero-length run** carrying the
- * caret's resolved style — `internFont(family, weight, italic)` for the font,
- * plus its size and line height — into the document it encodes. That is an
- * ordinary run record with an empty text slice; nothing about the wire changes.
- *
- * render-core measures such a payload as exactly the line box that same style
- * produces with text in it: `logicalSize` `0 × lineHeight`, a `firstLine` whose
- * block size and baseline match the text-bearing reference bit for bit, and
- * no painted extent of its own. Pinned by render-core's
- * `an_empty_paragraph_measures_the_line_box_its_style_implies` and
- * `an_empty_paragraph_scales_with_its_font_size`.
+ * Invalid records fail instead of producing estimated geometry. Empty
+ * paragraphs carry a zero-length styled run, so their line box needs no
+ * separate wire field.
  */
 import {
   TextLayoutMetricsError,
@@ -167,10 +125,8 @@ function readFloat(view: DataView, offset: number, field: string): number {
  * 24  f32 first_line_baseline_from_top
  * ```
  *
- * A version this decoder does not know is REJECTED rather than read
- * optimistically: the fields after the header would be interpreted under the
- * wrong contract, and a plausible-looking wrong box is the one failure mode
- * this whole change exists to remove.
+ * Unknown versions are rejected rather than interpreted under the wrong
+ * contract.
  */
 export function decodeTextLayoutMetrics(bytes: Uint8Array): TextLayoutMetrics {
   if (bytes.byteLength < TEXT_LAYOUT_METRICS_BYTES) {

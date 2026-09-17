@@ -9,9 +9,9 @@ import type { GeometryProjectionEnvironment } from "./environment";
  *
  * **This is the baseline oracle an EXPLICIT `GeometryProjectionEnvironment` may
  * name, and it is not the one the editor canvas uses.** The canvas resolves a
- * baseline from `TextLayoutMetrics.firstLine.baselineFromTop` — the real
- * baseline of the real line box, from the layout that also paints the glyphs
- * (see `systems/autoLayoutBaseline.ts`). This function measures with whatever
+ * baseline from `TextLayoutMetrics.firstLine.baselineFromTop`, produced by the
+ * canonical render-core implementation (see `systems/autoLayoutBaseline.ts`).
+ * This function measures with whatever
  * `environment.createMeasureContext()` returns and places the baseline at
  * `APPROXIMATE_BASELINE_RATIO` of the line box, which is an approximation.
  *

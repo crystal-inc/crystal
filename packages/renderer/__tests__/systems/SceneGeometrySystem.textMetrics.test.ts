@@ -1,5 +1,5 @@
 /**
- * Scene Geometry sizes text from the CANONICAL measurement (CRY-165).
+ * Scene Geometry sizes text from canonical current-payload metrics.
  *
  * Everything here goes through a {@link FixtureTextLayoutMetricsProvider}
  * installed at the same seam production installs render-core's provider at, so
@@ -340,13 +340,8 @@ describe('text intrinsic sizing — resize-mode policy', () => {
 
 describe('text intrinsic sizing — convergence', () => {
   it('a second projection over an unchanged node emits no transform patch', () => {
-    // This is the property Fix 2 actually restores: the old code rounded a
-    // measured 129.25 to a stored 129, so a FRESH projection over that
-    // already-settled node recomputed 129.25 again, found it unequal to the
-    // stored 129, and re-emitted the same transform write and delta upsert
-    // forever. Ceiling the measured value BEFORE it reaches the plan makes it
-    // an integer the storage boundary's rounding cannot move — so the second
-    // projection's recomputation compares equal to what is already stored.
+    // Ceiling before storage makes repeated projections converge on the same
+    // integer transform.
     const { graph, nodeId } = textGraph('auto-both', {
       width: 300,
       height: 80,
@@ -392,8 +387,7 @@ describe('text intrinsic sizing — the same-frame guarantee', () => {
       internFont: () => 0,
       measureText: (request) => ({
         ...CANONICAL,
-        // One behind — a measurement of the PREVIOUS state, which is exactly
-        // the defect this whole change removes.
+        // One behind: this measurement describes a different revision.
         revision: request.revision + 1,
       }),
     };

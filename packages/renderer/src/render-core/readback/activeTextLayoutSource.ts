@@ -6,13 +6,9 @@
  * export's `<tspan>` origins. They ask "where on this line does offset N sit",
  * which is a question about positions in a layout that has already been made.
  *
- * **Scene Geometry does not read this seam, and must not.** How big a text node
- * is comes from `text-metrics/activeTextLayoutMetricsProvider` — the SIZING
- * seam — which measures the CURRENT payload synchronously in the frame the
- * change lands. This one answers from render-core's last rendered frame, so a
- * node edited this frame reports its previous content; sizing a box from that
- * is the one-frame-late defect CRY-165 removed. The two seams are held to one
- * authority at their single shared install site in `RenderCoreGraphBinding`.
+ * Scene Geometry does not read this seam. Sizing uses the synchronous
+ * current-payload metrics provider; this source may still describe the last
+ * rendered frame. Both are installed by `RenderCoreGraphBinding`.
  *
  * With no source registered, or while the latest authored payload has not yet
  * reached render-core, the seam returns `null`. Consumers fail closed: custom

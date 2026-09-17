@@ -92,7 +92,7 @@ pub extern "C" fn text_layout_snapshot_len(_id: u32) -> usize {
     unsafe { (*&raw const TEXT_SNAPSHOT_BUF).len() }
 }
 
-/// CANONICAL TEXT-LAYOUT METRICS (CRY-165) — measure the text payload the
+/// Canonical text-layout metrics: measure the text payload the
 /// caller is holding RIGHT NOW, in this call, and return the encoded metrics
 /// record (see `render::text::metrics` for the wire).
 ///

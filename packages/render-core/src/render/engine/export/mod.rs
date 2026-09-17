@@ -138,8 +138,8 @@ pub(super) fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
 /// the marks it draws outside that box are painted by the export bake exactly as
 /// they are on screen, so framing to the box alone would cut a swash, a slant or
 /// an authored underline at the surface edge. `text_layout` supplies the laid-out
-/// text; an empty provider degrades each text node to its box, which is what the
-/// framing did before this — never a guess.
+/// text; an empty provider degrades each text node to its box rather than
+/// estimating paint bounds.
 pub(super) fn export_bounds(
     pool: &dyn ShapeSource,
     modifiers: &Modifiers,

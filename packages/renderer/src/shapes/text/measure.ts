@@ -3,17 +3,10 @@ import { graphemeBoundaries } from './graphemeBoundaries';
 import type { TextMeasureContext } from '../../geometry-projection/environment';
 
 /**
- * The in-thread APPROXIMATION of `lineHeight: { unit: 'auto' }`, and nothing
- * more (CRY-165).
+ * In-thread approximation of `lineHeight: { unit: 'auto' }`.
  *
- * **It is not the authority for Auto line height and must never be used as
- * one.** Auto line height is a property of the FONT — it comes out of the
- * face's own ascent, descent and line gap, so it differs per family and per
- * cut. The authority is render-core's SkParagraph layout, reached through
- * `TextLayoutMetricsProvider`; for Inter at 100 px that layout reports 121.0,
- * where this constant would say 120. A box sized from this number is a box
- * that does not fit its own glyphs, which is the defect CRY-165 exists to
- * remove, and no sizing path reads it any more.
+ * Canonical sizing uses `TextLayoutMetricsProvider`, which derives auto line
+ * height from the font. No sizing path reads this approximation.
  *
  * What still reads it, and why each is legitimate:
  * - the in-thread `layoutTextDoc` pipeline, which serves caret and selection
@@ -87,13 +80,12 @@ export function resolveLetterSpacing(
  * `apply_text_case` does, because the two must transform the same characters
  * or the caret walks a different string from the one on screen.
  *
- * **`small-caps` is deliberately NOT a transform.** It is an OpenType feature
+ * `small-caps` is not a transform. It is an OpenType feature
  * (render-core sets `smcp` on the run's style and shapes the ORIGINAL text);
  * uppercasing here to approximate it was a measurement of a string the painter
  * never draws, and it disagreed with the painter by the full cap-height/x-height
- * difference on every lowercase letter. Removed under CRY-165's cleanup
- * contract rather than corrected, because there was nothing here to correct:
- * the transform is the font's, not the string's.
+ * difference on every lowercase letter. The transform belongs to the font,
+ * not the string.
  */
 export function applyTextCase(text: string, textCase: string): string {
   if (textCase === 'upper') return text.toUpperCase();
@@ -111,14 +103,9 @@ export function applyTextCase(text: string, textCase: string): string {
 }
 
 /**
- * Nothing measured this text.
- *
  * Thrown by {@link getMeasureContext} when the platform offers no Canvas 2D
- * context at all. It replaces a 0.6-em-per-character estimator that used to
- * stand in here, which was deleted under CRY-165's cleanup contract: a
- * fabricated advance is indistinguishable from a real one at the call site, so
- * it produced captions, carets and wrap points that were confidently wrong and
- * attributable to nothing. Failing is louder and cheaper to find.
+ * context. Callers must supply a real measurement context rather than treating
+ * an estimate as measured text.
  *
  * No production path can reach it. Every browser this ships in has
  * `OffscreenCanvas` or a DOM canvas; a caller that runs where neither exists
@@ -143,8 +130,8 @@ let measureCtx: TextMeasureContext | null = null;
  * (wrap, truncate, caret) when no explicit environment supplies one.
  *
  * This is not, and must not become, a text-SIZING authority — sizing goes
- * through `TextLayoutMetricsProvider`, which is the same layout that paints the
- * glyphs. Canvas 2D remains here because the caret and selection band need
+ * through `TextLayoutMetricsProvider`, backed by render-core's canonical
+ * implementation. Canvas 2D remains here because the caret and selection band need
  * SOMETHING to place a glyph boundary with in the frames before render-core's
  * layout snapshot arrives, and a browser's own text measurement is a real
  * measurement of a real font.
@@ -198,7 +185,7 @@ export function measureRunWidth(
  * offsets, the cumulative advance after each grapheme, and the run's total
  * `inlineSize` (the last advance, or 0 for empty text).
  *
- * **These are not shaped advances, and the name says so** (CRY-165). Measuring
+ * These are not shaped advances. Measuring
  * each grapheme on its own defeats shaping: it loses the kerning between
  * neighbours — `AV` measures 137.98 shaped and 131.15 apart, `To` 124.51
  * against 116.70 — and it cannot form a ligature at all. So this is an

@@ -4,11 +4,8 @@
  * reaches it through `collectNodeSections`, geometry through
  * `createTextLayoutMetricsRequest`. That sharing is what these tests are about.
  *
- * The subject is R16: a paragraph with no text child used to encode `spans: []`,
- * and render-core sizes a paragraph carrying no run from an unstyled 17px
- * default — in geometry AND in paint alike, because the two read the same
- * bytes. Synthesizing one zero-length run here fixes both at once; synthesizing
- * it anywhere else would fix one and re-split the authority.
+ * Empty paragraphs must carry one zero-length styled run so geometry and paint
+ * derive the same line box from the shared wire payload.
  */
 import { describe, expect, it } from 'vitest';
 import { flattenTextDoc } from '../../../src/render-core/readback/flattenTextDoc';
@@ -56,8 +53,6 @@ describe('flattenTextDoc — the empty paragraph', () => {
   });
 
   it('gives a blank line BETWEEN two paragraphs the same treatment', () => {
-    // The second real defect the seeding fix removed: `"A\n\nB"` measured two
-    // full lines plus a 17px stub.
     const flat = flattenTextDoc(
       { ...CONTAINER, doc: makeFragmentFromParagraphs(['A', '', 'B']) },
       interner(),
