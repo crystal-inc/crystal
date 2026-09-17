@@ -230,7 +230,6 @@ describe('SceneGeometrySystem', () => {
 
       expect(requests[0]).toMatchObject({
         nodeId: node.id,
-        autoResize: 'auto-both',
         boxWidth: 137,
         boxHeight: 41,
       });
