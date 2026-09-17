@@ -70,7 +70,17 @@ import {
 } from '@/features/workspace-preview';
 import { getClientHost } from '@/platform';
 import { ConversationProvider } from '@/features/conversations';
-import type { ProductComposition, ProductScreens } from './composition';
+import { acquireDesignRunApplication } from '@/features/design-agent/designRunApplicationLifecycle';
+import { DesignRunApplicationProvider } from '@/features/design-agent/DesignRunWorkspaceProvider';
+import { AuthBoundary } from '@/features/auth';
+import { env } from '@/env';
+import { WorkspaceRealtimeProvider } from '@/features/editor/core/workspace/WorkspaceRealtimeProvider';
+import type {
+  ProductAuthService,
+  ProductComposition,
+  ProductScreens,
+  ProductServices,
+} from './composition';
 import { assertNeverRoute, type DashboardRoute } from './navigation/routes';
 
 const FrontierEvaluatorRoute = import.meta.env.DEV
@@ -97,7 +107,21 @@ function maybeInstallProfilerFeed(): void {
   );
 }
 
-function AppRoutes({ screens }: { screens: ProductScreens }) {
+function workspaceRealtimeEndpoint(apiUrl: string): string {
+  const endpoint = new URL('/realtime/workspace', apiUrl);
+  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:';
+  return endpoint.toString();
+}
+
+function AppRoutes({
+  screens,
+  auth,
+  connectLocalDocument,
+}: {
+  screens: ProductScreens;
+  auth?: ProductAuthService;
+  connectLocalDocument?: ProductServices['connectLocalDocument'];
+}) {
   const { route } = useNavigation();
   const EditorScreen = screens.editor ?? PrimaryLayout;
 
@@ -110,12 +134,39 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
       // different workspace — `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
       // choreography.
+      //
+      // On an authenticated host the editor opens over the realtime document
+      // the server owns; the local composition opens its documents itself.
+      if (auth === undefined) {
+        return (
+          <EditorScreen
+            key={`${route.workspaceId}:${route.conversationId ?? ''}`}
+            workspaceId={route.workspaceId}
+            conversationId={route.conversationId}
+          />
+        );
+      }
       return (
-        <EditorScreen
+        <WorkspaceRealtimeProvider
           key={`${route.workspaceId}:${route.conversationId ?? ''}`}
-          workspaceId={route.workspaceId}
-          conversationId={route.conversationId}
-        />
+          documentId={route.workspaceId}
+          endpoint={workspaceRealtimeEndpoint(env.VITE_API_URL)}
+          webSocketProtocols={auth.session.requireRealtimeProtocols}
+          onAuthenticationRevoked={auth.session.invalidate}
+          prepareDocument={connectLocalDocument}
+          fallback={
+            <main className='min-h-screen bg-bg flex items-center justify-center'>
+              <p className='text-title text-foreground-muted' role='status'>
+                Opening workspace…
+              </p>
+            </main>
+          }
+        >
+          <EditorScreen
+            workspaceId={route.workspaceId}
+            conversationId={route.conversationId}
+          />
+        </WorkspaceRealtimeProvider>
       );
     case 'bench':
       return (
@@ -212,10 +263,24 @@ function ProductRuntime({ composition }: ProductAppProps) {
 
   useMountEffect(() => getClientHost().configureViewport(document));
 
+  // The design-agent runtime is acquired for the product's lifetime and only
+  // ever alongside the authenticated session it is bound to. A host that
+  // supplies neither runs without design generation — the editor says so.
+  const { auth, designAgent = null } = composition.services;
+  useMountEffect(() =>
+    designAgent && auth
+      ? acquireDesignRunApplication(designAgent, auth.session)
+      : undefined,
+  );
+
   const routes = (
     <RouterProvider>
       <ReactProfilerBoundary id='route'>
-        <AppRoutes screens={composition.screens} />
+        <AppRoutes
+          screens={composition.screens}
+          auth={auth}
+          connectLocalDocument={composition.services.connectLocalDocument}
+        />
       </ReactProfilerBoundary>
       {/* Product-wide toast host for every dashboard, editor, and tool route. */}
       <Toaster />
@@ -227,23 +292,38 @@ function ProductRuntime({ composition }: ProductAppProps) {
   // workspaces, and the editor names the open one, records its visit and drives
   // its preview bakes. Neither one is allowed to gate a route — the screens that
   // cannot work without them say so themselves (see `WorkspaceDashboard`).
-  return (
-    <>
-      <ReactProfilerBoundary id='product'>
-        <ApiProvider>
-          <ConversationProvider service={composition.services.conversations}>
-            <WorkspaceCatalogProvider
-              service={composition.services.workspaceCatalog}
+  const product = (
+    <ReactProfilerBoundary id='product'>
+      <ApiProvider>
+        <ConversationProvider service={composition.services.conversations}>
+          <WorkspaceCatalogProvider
+            service={composition.services.workspaceCatalog}
+          >
+            <DesignRunApplicationProvider
+              runtime={designAgent}
+              authSession={auth?.session}
             >
               <WorkspacePreviewRuntimeProvider
                 service={composition.services.workspacePreview}
               >
                 {routes}
               </WorkspacePreviewRuntimeProvider>
-            </WorkspaceCatalogProvider>
-          </ConversationProvider>
-        </ApiProvider>
-      </ReactProfilerBoundary>
+            </DesignRunApplicationProvider>
+          </WorkspaceCatalogProvider>
+        </ConversationProvider>
+      </ApiProvider>
+    </ReactProfilerBoundary>
+  );
+
+  return (
+    <>
+      {auth ? (
+        <AuthBoundary session={auth.session} signInHref={auth.signInHref}>
+          {product}
+        </AuthBoundary>
+      ) : (
+        product
+      )}
       {/* One route-independent profiler shell. It sits outside the product
           boundary so opening the profiler never records the tool itself. */}
       {import.meta.env.DEV ? <EditorDevtools /> : null}

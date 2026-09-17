@@ -12,6 +12,17 @@ Deeper background for a group lives in a README beside its specs — currently
 
 ---
 
+## editor / design-agent — real provider to native canvas (explicit-only)
+
+The [live native gate](editor/design-agent/README.md) uses isolated local services,
+a real test account and the deployed provider. It is excluded from ordinary suites.
+
+| test | what it checks |
+| --- | --- |
+| `LIVE-AI-001 — a simple prompt produces a reviewed and presented native document` | one dashboard submission creates a real document, displays the actual proposal, requires explicit approval and ends with the current native scene presented |
+| `LIVE-AI-002 — a composed design reaches review and canonical native presentation` | a complex real request passes the same review, canonical commit and native presentation boundaries |
+| `LIVE-AI-003 — cancelling a real run leaves the document uncommitted` | normal cancellation stops an actual request before canonical commit and removes approval availability |
+
 ## editor / creation — making a shape
 
 The shared runner defines a 12-case creation matrix for ordinary shapes and
@@ -409,3 +420,111 @@ left-click road exclusively. A lane, not a gap.
 - `TOK-EDGE-013` — a Token applies to a shape that has only just been drawn: a shape nobody has touched is a legal target: the fill is really repainted, not merely reported bound.
 - `TOK-EDGE-014` — a gradient fill is not a colour target, so the colour falls through to the next solid paint: a colour Token offers itself only to solid paints, and takes the first one in order: the second fill while it is solid, the stroke once it is not.
 - `TOK-EDGE-015` — two Tokens that name each other resolve to nothing, visibly: a loop is reported as unresolved on both ends rather than as a number nobody chose; putting one on a layer is allowed and leaves a visible binding to repair, exactly as a deleted Token does, but invents no value for the property; and the editor keeps answering.
+
+---
+
+## design-agent — a prompt reaching the document, and everything that can stop it
+
+The Design Agent suite covers one vertical — a request becomes candidates, a
+candidate becomes an approved transaction, and that transaction becomes the
+document — plus every way that vertical is allowed to end short of a commit:
+refusal, abstention, failure, conflict, cancellation and rollback. Each case
+activates a named scenario on a fixture control plane, drives the real Design run
+panel through the same accessible names a designer would click, and then reads
+the server's own account of what happened.
+
+Twenty `it(...)` declarations expand to the 39 cases below, one per id in
+`DESIGN_AGENT_FIXTURE_SCENARIOS` — the parameterized declarations report one case
+per scenario, and the scenario list is what a reviewer sees named in a run.
+
+The suite is registered for `web-chromium` only (`e2e/config/suites.ts:79-86`),
+and runs isolated rather than resettable: each case opens its own launch URL
+rather than sharing a boot.
+
+Two facts about its current state belong in the catalogue rather than in a review
+comment. **It does not execute today**: no implementation of the
+`/v1/design-agent/scenarios` control plane exists in this repository, and neither
+`CRYSTAL_DESIGN_AGENT_E2E_CONTROL_URL` nor
+`CRYSTAL_DESIGN_AGENT_E2E_CONTROL_TOKEN` is configured anywhere, so the fixture
+client throws before the first case reaches a browser. And **several assertions
+are already enforced by the observation parser** in
+`e2e/harness/design-agent/fixtureControl.ts` before any test sees the payload —
+the gap-free durable history, the 750 ms heartbeat spacing, the sub-second
+presence gaps, a presence tick's telemetry class, checkpoint-id uniqueness, the
+disabled-worker settlement values, and the canonical evidence's
+actor/workspace/document fields. For those the test restates the schema the
+parser has already imposed, so it has no discriminating power over them until an
+independent observation replaces it.
+
+The lines below therefore state what each case is FOR. A line marked
+`(audit marker only)` has no oracle beyond a string the fixture reports about
+itself.
+
+### The vertical, and who is allowed to start one
+
+- `DA-E2E-001 — happy-vertical` — A request carrying verified evidence runs all the way to one atomic commit: the run says it is working within a second, reaches a stable checkpoint, advertises exactly one candidate, refuses to write anything until the exact transaction is approved, and then lands as a single transaction the document, the collaboration stream and the browser all agree on — whose run and commit ids the panel shows, with the candidate chooser gone.
+- `DA-E2E-PROFILE — selection` — A selection request that does not say enough about what to act on is refused before any provider is asked to work: no provider effect, no candidate, no document change, one `NEEDS_CONTEXT` outcome.
+- `DA-E2E-PROFILE — edit` — The same for an edit request whose target is underspecified.
+- `DA-E2E-PROFILE — repair` — The same for a repair request.
+- `DA-E2E-PROFILE — redesign` — The same for a redesign request.
+- `DA-E2E-PROFILE — migration` — The same for a migration request.
+- `DA-E2E-SEC-001 — disabled-integrations` — Memory and the two code bridges, when switched off, settle as disabled rather than queueing: the run still reaches its stable checkpoint, nothing is dispatched to them, and no backlog is left behind (zero-dispatch and zero-backlog: audit marker only).
+- `DA-E2E-SEC — cross-user-access-denied` — A request made as the wrong user is refused at every surface a run exposes — stream, artifacts, acknowledgement, approval, commit and rollback — and the legitimate run is left exactly as it was (audit marker only).
+- `DA-E2E-SEC — cross-run-access-denied` — The same for a request naming a different run (audit marker only).
+- `DA-E2E-SEC — cross-workspace-access-denied` — The same for a request from a different workspace (audit marker only).
+
+### How a run is allowed to end without committing
+
+Each of these reads one terminal outcome in the panel, confirms the server
+recorded exactly that one, and confirms no canonical transaction exists.
+
+- `DA-E2E-DECISION — validator-timeout` — A validator that does not answer in time fails the run outright; silence is not a pass.
+- `DA-E2E-DECISION — validator-missing` — A validator result that never arrives fails the run; an absent verdict is not a favourable one.
+- `DA-E2E-DECISION — validator-error` — A validator that errors fails the run and the error is recorded rather than swallowed.
+- `DA-E2E-DECISION — repair-ineligible` — A candidate that does not qualify for repair is not repaired into acceptability; the run fails without committing.
+- `DA-E2E-DECISION — repair-exhausted` — Once the repair budget is spent the run stops trying rather than retrying indefinitely.
+- `DA-E2E-DECISION — portfolio-zero` — With no valid candidate the run abstains and says so, rather than offering an invalid one.
+- `DA-E2E-DECISION — portfolio-one` — One valid candidate is offered for preview, and offering is not committing.
+- `DA-E2E-DECISION — portfolio-many` — Several valid candidates are all offered, and the choice stays the designer's.
+- `DA-E2E-DECISION-009 — partial-acceptance` — Accepting only some of a candidate's operations pulls in everything they depend on, and the approval that follows is bound to the reduced patch rather than the one that was offered (dependency closure and patch binding: audit marker only).
+
+### Approval is a binding, not a button press
+
+- `DA-E2E-APPROVAL — approval-expired` — An approval that has timed out cannot be spent: pressing Approve acquires no commit permit, the run stays waiting for approval, and nothing is written (expiry as the reason: audit marker only).
+- `DA-E2E-APPROVAL — approval-revoked` — The same for an approval that was withdrawn (audit marker only).
+- `DA-E2E-APPROVAL — approval-changed` — The same when the transaction the approval was bound to is no longer the transaction being committed: what authorises a commit is the binding, not the click that made it (audit marker only).
+
+### Concurrent human edits
+
+- `DA-E2E-REBASE-001 — safe-rebase-rereview` — A human edit that touches nothing the run touched is rebased under it, but an approval given before that edit is void: the run returns to candidate selection and the whole review is required again before it may commit (rebase applied, approval invalidated, rereview required: audit marker only).
+- `DA-E2E-REBASE-002 — semantic-conflict` — A human edit that overlaps the run's own changes opens a conflict the designer can read on screen, and nothing is committed while it stands.
+
+### One commit, however the infrastructure fails
+
+Each of these reaches "Committed and synced", confirms exactly one canonical
+transaction and one terminal outcome, and confirms the panel names that commit.
+
+- `DA-E2E-DURABILITY — lost-commit-response` — A commit whose response never came back is reconciled from its receipt rather than attempted a second time (the recovery route itself: audit marker only).
+- `DA-E2E-DURABILITY — crash-after-commit-before-projection` — A crash between persisting a commit and projecting it likewise resolves to the one transaction that persisted (audit marker only).
+- `DA-E2E-DURABILITY — outbox-recovery` — An undelivered outbox message is redelivered rather than duplicating the commit it describes (audit marker only).
+
+### Undoing a committed run
+
+- `DA-E2E-ROLLBACK-001 — rollback-preserve-human-edits` — Rolling back a committed run undoes what the run did and leaves the human edits that landed after it in place; both the commit and the rollback stand as canonical transactions (preservation of the later edit: audit marker only).
+- `DA-E2E-ROLLBACK-002 — rollback-conflict` — A rollback that cannot proceed without discarding a later human edit stops and shows the conflict instead: the later edit is untouched and no second transaction is written (the edit's survival: audit marker only).
+
+### What the run says while it is working
+
+- `DA-E2E-STREAM-001 — slow-first-token` — A provider slow to produce its first meaningful output does not make the run go quiet or lie: the run acknowledges the request within a second, paints presence that is telemetry rather than durable progress, and claims no checkpoint before there is one. (The heartbeat cadence it also asserts is pre-enforced by the parser.)
+- `DA-E2E-STREAM-002 — semantic-checkpoint-cadence` — Checkpoints mark meaning rather than time: three distinct checkpoints arrive on an irregular cadence, each closed over what it depends on (cadence and closure: audit marker only).
+- `DA-E2E-STREAM — stream-disconnect-replay` — A dropped connection is reported as degraded and then resumes from the last acknowledged event: the durable history has no hole in it, and the provider is not asked to start the work again.
+- `DA-E2E-STREAM — duplicate-event` — An event delivered twice counts once, and does not re-run the work it describes.
+- `DA-E2E-STREAM — sequence-gap` — A missing event is recovered from a snapshot rather than leaving a gap in the history the run is read from.
+
+### Controlling a run in flight
+
+- `DA-E2E-CONTROL-001 — pause-resume` — Pause and Resume are commands the server applies rather than local UI state: the run stops where it was told to and continues to its next checkpoint when released (durability of both commands: audit marker only).
+- `DA-E2E-CONTROL-002 — steer-quarantine-late-result` — A steering instruction supersedes the direction in flight: work produced against the old direction is quarantined when it arrives late and never reaches the design (audit marker only).
+- `DA-E2E-CONTROL-003 — take-over` — Taking over a run transfers control without restarting it: what has already been produced stands, the work is not repeated, and the run settles at `PREVIEW_READY` (non-duplication: audit marker only).
+- `DA-E2E-CONTROL-004 — cancel-before-permit` — Cancelling before a commit permit is acquired leaves the document exactly as it was: one `CANCELLED_NO_COMMIT` outcome and no canonical transaction at all.
+- `DA-E2E-CONTROL-005 — cancel-after-persisted-commit` — Cancelling after the commit has persisted cannot rewrite terminal truth: the run reports that the cancellation arrived too late, the commit remains the single canonical transaction, and there is still exactly one terminal outcome.

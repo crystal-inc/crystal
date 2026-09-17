@@ -44,6 +44,8 @@ export const NATIVE_GATES = [
   'specs/editor/creation/native-pointer.gate.e2e.ts',
 ] as const;
 
+export const LIVE_AI_SPEC = "specs/editor/design-agent/live-prompt-to-commit.e2e.ts";
+
 export const TRANSFORM_SPECS = [
   'specs/editor/transforms/selection-transforms.e2e.ts',
 ] as const;
@@ -65,6 +67,12 @@ export const RENDERER_SPECS = [
   'specs/renderer/candidate-render.exact-png.e2e.ts',
 ] as const;
 
+export const DESIGN_AGENT_SPECS = [
+  'specs/design-agent/commit-rollback.e2e.ts',
+  'specs/design-agent/prompt-to-design.e2e.ts',
+  'specs/design-agent/reconnect-control.e2e.ts',
+] as const;
+
 export const ORDINARY_PRODUCT_SPECS = [
   ...ORDINARY_CREATION_SPECS,
   ...COMPONENT_OVERRIDE_SPECS,
@@ -75,5 +83,7 @@ export const ORDINARY_PRODUCT_SPECS = [
 export const ALL_PRODUCT_SPECS = [
   ...ORDINARY_PRODUCT_SPECS,
   ...NATIVE_GATES,
+  LIVE_AI_SPEC,
+  ...DESIGN_AGENT_SPECS,
   ...RENDERER_SPECS,
 ].toSorted();

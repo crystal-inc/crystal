@@ -1,8 +1,8 @@
 /**
- * Boot a `WorkspaceDoc` for a given workspace id:
- *  1. Construct the doc (starts empty, seeded synchronously).
- *  2. Attach y-indexeddb persistence — resolves when the persisted state has
- *     hydrated into the doc.
+ * Attach the editor runtime to a `WorkspaceDoc` for a given workspace id:
+ *  1. Use the route-owned realtime document when provided, otherwise open the
+ *     legacy standalone document used by isolated editor mounts.
+ *  2. Wait for the IndexedDB-backed document to be ready.
  *  3. Publish the doc through `setCurrentDoc` so the `stateProvider` can
  *     route labeled transactions.
  *  4. Pick the first page as active, wire its SceneGraph into the scene
@@ -57,7 +57,7 @@ interface BootContext {
   doc: WorkspaceDoc;
   surface: WorkspaceSurface;
   /**
-   * Tear down ONLY this bootstrap's own subscriptions + destroy its own doc.
+ * Tear down ONLY this bootstrap's own subscriptions + any doc it opened.
    * Does NOT mutate shared module state (no `setActivePageId(null)`,
    * no `setCurrentDoc(null)`). Used by the loser of a StrictMode-double-mount
    * race so it doesn't trample the winner's published state.
@@ -71,7 +71,10 @@ interface BootContext {
   dispose: () => void;
 }
 
-export function useBootstrapWorkspace(workspaceId: string): BootState {
+export function useBootstrapWorkspace(
+  workspaceId: string,
+  providedDocument?: WorkspaceDoc,
+): BootState {
   const [result, setResult] = useState<BootState>({
     state: 'loading',
     doc: null,
@@ -84,7 +87,12 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
     const bootstrapController = new AbortController();
 
     devTrace('bootstrap.hook-start', () => ({ bootAttemptId, workspaceId }));
-    bootstrapWorkspace(workspaceId, bootstrapController.signal, bootAttemptId)
+    bootstrapWorkspace(
+      workspaceId,
+      bootstrapController.signal,
+      bootAttemptId,
+      providedDocument,
+    )
       .then((boot) => {
         devTrace('bootstrap.resolved', () => ({
           bootAttemptId,
@@ -163,18 +171,21 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
 }
 
 /**
- * Open the doc, register it as current, wire scene + pruning subscriptions,
- * and return a `dispose` that tears everything down. If any sync setup step
- * after `WorkspaceDoc.open()` fails, the doc is destroyed before re-throwing
- * so we don't leak a half-bootstrapped workspace.
+ * Resolve the route-owned doc (or open a standalone one), wire scene + pruning
+ * subscriptions, and return a `dispose` that tears down only owned resources.
+ * A provided realtime document is never destroyed here; its route provider
+ * drains the collaboration client before destroying it.
  */
 async function bootstrapWorkspace(
   workspaceId: string,
   signal: AbortSignal,
   bootAttemptId: string,
+  providedDocument?: WorkspaceDoc,
 ): Promise<BootContext> {
   devTrace('bootstrap.open.begin', () => ({ bootAttemptId, workspaceId }));
-  const doc = await WorkspaceDoc.open({ workspaceId });
+  const ownsDocument = providedDocument === undefined;
+  const doc =
+    providedDocument ?? (await WorkspaceDoc.open({ workspaceId }));
   devTrace('bootstrap.open.end', () => ({
     bootAttemptId,
     doc: devTraceObjectId(doc, 'doc'),
@@ -295,11 +306,13 @@ async function bootstrapWorkspace(
       // The handle's identity check additionally protects shared module state
       // (extractor + font-count) from loser-bootstrap teardowns.
       cleanupSetup();
-      doc
-        .destroy()
-        .catch((err) =>
-          console.warn('[useBootstrapWorkspace] doc destroy failed', err),
-        );
+      if (ownsDocument) {
+        doc
+          .destroy()
+          .catch((err) =>
+            console.warn('[useBootstrapWorkspace] doc destroy failed', err),
+          );
+      }
       devTrace('bootstrap.owned-dispose.scheduled-destroy', () => ({
         bootAttemptId,
       }));
@@ -325,7 +338,7 @@ async function bootstrapWorkspace(
       error: err,
     }));
     cleanupSetup();
-    await doc.destroy().catch(() => {});
+    if (ownsDocument) await doc.destroy().catch(() => {});
     throw err;
   }
 }

@@ -12,6 +12,9 @@ const hooks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
+  // The layout asks for the realtime document the route may have opened; a
+  // test shell opens none.
+  useOptionalWorkspaceDoc: () => null,
   useWorkspaceDoc: () => hooks.doc,
 }));
 

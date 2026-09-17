@@ -191,6 +191,41 @@ export class RenderCoreCanvasEngine {
    */
   private densityWatcher: CanvasDensityWatcher | null = null;
   private destroyed = false;
+  private presentationEpoch = 0;
+  private presentationResetting = false;
+  private readonly presentationListeners = new Set<() => void>();
+
+  public subscribePresentationInvalidation(listener: () => void): () => void {
+    this.presentationListeners.add(listener);
+    return () => this.presentationListeners.delete(listener);
+  }
+
+  private invalidatePresentation(): void {
+    this.presentationEpoch += 1;
+    for (const listener of [...this.presentationListeners]) listener();
+  }
+
+  /** A stable live-graph capture, completed only by a native on-screen receipt. */
+  public async awaitPresentedScene(signal: AbortSignal): Promise<boolean> {
+    const epoch = this.presentationEpoch;
+    const core = this.core;
+    const graph = this.context?.state.getGraph();
+    const page = this.context?.state.getActivePageId();
+    const current = () =>
+      !signal.aborted &&
+      !this.destroyed &&
+      !this.presentationResetting &&
+      epoch === this.presentationEpoch &&
+      core === this.core &&
+      graph === this.context?.state.getGraph() &&
+      page === this.context?.state.getActivePageId();
+    if (!core?.awaitPresentedScene || !current()) return false;
+    if (!(await this.settleToFullApplied()) || !current()) return false;
+    await this.graphBinding.awaitPendingResourcePushes();
+    if (!(await this.settleToFullApplied()) || !current()) return false;
+    const receipt = await core.awaitPresentedScene(signal);
+    return receipt !== null && current();
+  }
   /**
    * The ONE export channel this engine hands out (see `getExportChannel`).
    * render-core answers its export queue one request at a time, and the channel's
@@ -989,12 +1024,16 @@ export class RenderCoreCanvasEngine {
 
   /** Freeze input and wait for all interaction work started before reset. */
   public beginReset(): Promise<void> {
+    this.presentationResetting = true;
+    this.invalidatePresentation();
     return this.interactions.beginReset();
   }
 
   /** Re-enable input after the app-side reset transaction has settled. */
   public endReset(): void {
     this.interactions.endReset();
+    this.presentationResetting = false;
+    this.invalidatePresentation();
   }
 
   /** Push the camera into render-core from the current viewport + canvas size. */
@@ -1106,6 +1145,7 @@ export class RenderCoreCanvasEngine {
    * `onContextRestored` calls this; the renderer never re-acquires GL itself.
    */
   public reapplyAfterRestore(): void {
+    this.invalidatePresentation();
     // `reinit_gl` installs a fresh request-id namespace. Retire every ticket
     // owned by the previous host generation before another request can reuse
     // the same numeric id, then lazily build a new transport on the next read.
@@ -1131,6 +1171,8 @@ export class RenderCoreCanvasEngine {
 
   destroy(): void {
     this.destroyed = true;
+    this.invalidatePresentation();
+    this.presentationListeners.clear();
 
     // Hand the latency seam back before anything else tears down: a pointer
     // event arriving mid-teardown must not reach a probe whose canvas is gone.

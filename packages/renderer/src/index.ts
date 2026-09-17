@@ -324,3 +324,5 @@ export { attachFontLoadObserver } from './shapes/text/fonts/fontLoadObserver';
  * inside the first `registerFont`, serializing the two steps.
  */
 export { loadHarfBuzz, getHarfBuzz } from './shapes/text/harfbuzzjs/loader';
+
+export type { RenderCorePresentedScene } from './render-core/RenderCoreHost';

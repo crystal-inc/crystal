@@ -181,6 +181,9 @@ vi.mock('@/features/tokens/shared/hooks', async (importOriginal) => ({
   }),
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
+  // The layout asks for the realtime document the route may have opened; a
+  // test shell opens none.
+  useOptionalWorkspaceDoc: () => null,
   WorkspaceDocProvider: ({ children }: { children: React.ReactNode }) =>
     children,
   // The shell holds no document here, but chrome inside it reads the open

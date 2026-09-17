@@ -1,11 +1,12 @@
 import { useRef, type KeyboardEvent } from 'react';
 import type { EditorDevtoolsTab } from '../useEditorDevtools';
 
-const TABS: readonly EditorDevtoolsTab[] = ['performance', 'logs'];
+const TABS: readonly EditorDevtoolsTab[] = ['performance', 'logs', 'design-run'];
 
 const TAB_LABELS: Record<EditorDevtoolsTab, string> = {
   performance: 'Performance',
   logs: 'Logs',
+  'design-run': 'Design run',
 };
 
 export const editorDevtoolsTabId = (tab: EditorDevtoolsTab) => `editor-devtools-tab-${tab}`;
@@ -18,12 +19,11 @@ interface DevtoolsTabsProps {
 }
 
 export function DevtoolsTabs({ activeTab, selectTab }: DevtoolsTabsProps) {
-  const performanceRef = useRef<HTMLButtonElement>(null);
-  const logsRef = useRef<HTMLButtonElement>(null);
+  const tabRefs = useRef(new Map<EditorDevtoolsTab, HTMLButtonElement | null>());
 
   const focusTab = (tab: EditorDevtoolsTab): void => {
     selectTab(tab);
-    (tab === 'performance' ? performanceRef : logsRef).current?.focus();
+    tabRefs.current.get(tab)?.focus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tab: EditorDevtoolsTab): void => {
@@ -56,7 +56,9 @@ export function DevtoolsTabs({ activeTab, selectTab }: DevtoolsTabsProps) {
       {TABS.map((tab) => (
         <button
           key={tab}
-          ref={tab === 'performance' ? performanceRef : logsRef}
+          ref={(element) => {
+            tabRefs.current.set(tab, element);
+          }}
           type="button"
           role="tab"
           id={editorDevtoolsTabId(tab)}

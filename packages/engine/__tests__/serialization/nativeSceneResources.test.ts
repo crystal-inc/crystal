@@ -113,6 +113,47 @@ describe('NativeSceneResourceBundleV2', () => {
     ).toThrow(/fallback.*logical family/i);
   });
 
+  it('reuses its own deeply immutable validated resource owner across replay', () => {
+    const value = bundle();
+    expect(decodeNativeSceneResourceBundle(value)).toBe(value);
+    expect(Object.isFrozen(value.fonts[0]!.bytes)).toBe(true);
+    expect(Object.isFrozen(value.tokenSets[0]!.tokens)).toBe(true);
+    expect(hashNativeSceneResourceBundle(value)).toBe(
+      hashCanonicalJsonValue(value),
+    );
+    expect(hashNativeSceneResourceBundle(value)).toBe(
+      hashCanonicalJsonValue(value),
+    );
+  });
+  it('still enforces stricter resource limits on previously verified owners', () => {
+    const value = bundle();
+    expect(() =>
+      decodeNativeSceneResourceBundle(value, { maxBinaryResourceCount: 0 }),
+    ).toThrow();
+    expect(() =>
+      decodeNativeSceneResourceBundle(value, { maxBinaryResourceBytes: 0 }),
+    ).toThrow();
+    expect(() =>
+      decodeNativeSceneResourceBundle(value, { maxBinaryResourceBytes: NaN }),
+    ).toThrow();
+    expect(() =>
+      decodeNativeSceneResourceBundle(value, { onLimitExceeded: 1 as never }),
+    ).toThrow();
+  });
+  it('does not confer verified ownership on mutable copies or frozen forged bytes', () => {
+    const original = structuredClone(bundle());
+    const owned = decodeNativeSceneResourceBundle(original);
+    Reflect.set(original.fonts[0]!.bytes, 0, 123);
+    expect(owned.fonts[0]!.bytes[0]).toBe(0);
+    expect(hashNativeSceneResourceBundle(owned)).toBe(
+      hashCanonicalJsonValue(owned),
+    );
+    expect(() =>
+      decodeNativeSceneResourceBundle(Object.freeze(original)),
+    ).toThrow();
+    expect(() => hashNativeSceneResourceBundle(original)).toThrow();
+  });
+
   it('uses only the canonical Token and Theme vocabulary', () => {
     const value = bundle();
     expect(value.schemaVersion).toBe(2);

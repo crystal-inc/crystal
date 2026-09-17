@@ -61,7 +61,10 @@ function mapOutcome(
   outcome: CanvasGenerationOutcome,
 ): SpecializedWorkTerminalResult {
   return Object.freeze({
-    kind: outcome.kind === 'applied' ? 'completed' : outcome.kind,
+    kind:
+      outcome.kind === 'applied' || outcome.kind === 'committed'
+        ? 'completed'
+        : outcome.kind,
     invocationId,
   });
 }

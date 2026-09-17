@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
+import { solidFill } from '@repo/paint';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   buildBackgroundRequest,
   buildCreateSessionRequest,
@@ -109,6 +114,23 @@ describe('detached renderer wire v2', () => {
     expect(fixture.version).toBe(DETACHED_RENDERER_WIRE_VERSION);
   });
 
+  it('pins the shared native fixture to the current production delta encoder', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      createNode('rect', {
+        id: 'shared-wire-rect',
+        transform: { x: 10, y: 10, width: 80, height: 60, rotation: 0 },
+        fills: {
+          fills: [solidFill({ r: 245 / 255, g: 166 / 255, b: 35 / 255, a: 1 })],
+        },
+      }),
+    );
+    const serializer = new DeltaSerializerV2(graph, new LocalScene(graph));
+    expect(hex(new Uint8Array(serializer.serializeBulk()))).toBe(
+      fixture.binary.applyDeltas.bodyHex,
+    );
+  });
+
   it('keeps distinct font-family and font-face ids in the Metal payload', () => {
     const packed = packRegisterFont({
       sessionId: fixture.session.decimal,
@@ -127,7 +149,6 @@ describe('detached renderer wire v2', () => {
     expect(view.getUint32(24, true)).toBe(2);
     expect(packed.slice(28)).toEqual(new Uint8Array([0xaa, 0xbb]));
   });
-
   it('pins all command names and parses the canonical u64 without number coercion', () => {
     expect(Object.values(DETACHED_RENDERER_COMMANDS)).toEqual(fixture.commands);
     const session = parseDetachedSessionId(fixture.session.decimal);
@@ -176,12 +197,7 @@ describe('detached renderer wire v2', () => {
     const delta = fixture.binary.applyDeltas;
     expect(delta.headerBytes).toBe(8);
     expect(
-      hex(
-        packApplyDeltas(
-          fixture.session.decimal,
-          bytes(delta.bodyHex),
-        ),
-      ),
+      hex(packApplyDeltas(fixture.session.decimal, bytes(delta.bodyHex))),
     ).toBe(delta.payloadHex);
 
     expect(Object.keys(delta.invalidBodyHex).sort()).toEqual([
@@ -196,9 +212,9 @@ describe('detached renderer wire v2', () => {
       'zeroRecords',
     ]);
     for (const malformed of Object.values(delta.invalidBodyHex)) {
-      expect(hex(packApplyDeltas(fixture.session.decimal, bytes(malformed)))).toBe(
-        fixture.session.littleEndianHex + malformed,
-      );
+      expect(
+        hex(packApplyDeltas(fixture.session.decimal, bytes(malformed))),
+      ).toBe(fixture.session.littleEndianHex + malformed);
     }
   });
 
@@ -225,7 +241,9 @@ describe('detached renderer wire v2', () => {
       Object.keys(expectedRequestKeys).sort(),
     );
     for (const [name, expected] of Object.entries(expectedRequestKeys)) {
-      expect(Object.keys(fixture.json.requests[name]!).sort()).toEqual(expected);
+      expect(Object.keys(fixture.json.requests[name]!).sort()).toEqual(
+        expected,
+      );
     }
 
     const requests = fixture.json.requests;
@@ -250,9 +268,9 @@ describe('detached renderer wire v2', () => {
         dpr: 1,
       }),
     ).toEqual(requests.setViewport);
-    expect(
-      buildBackgroundRequest(fixture.session.decimal, 0, 0, 1),
-    ).toEqual(requests.setBackground);
+    expect(buildBackgroundRequest(fixture.session.decimal, 0, 0, 1)).toEqual(
+      requests.setBackground,
+    );
     expect(
       buildGeometryRequest({
         sessionId: fixture.session.decimal,
@@ -275,8 +293,9 @@ describe('detached renderer wire v2', () => {
       }),
     ).toEqual(requests.exportNode);
 
-    expect(parseDetachedCreateResponse(fixture.json.responses.createSession))
-      .toEqual(fixture.json.responses.createSession);
+    expect(
+      parseDetachedCreateResponse(fixture.json.responses.createSession),
+    ).toEqual(fixture.json.responses.createSession);
     expect(() =>
       parseDetachedCreateResponse({
         ...(fixture.json.responses.createSession as object),

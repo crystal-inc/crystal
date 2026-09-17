@@ -4,7 +4,8 @@
  *
  * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages,
  * tokenSets, themes, themeGroups, activeThemes, tokenSetStatuses,
- * editingSessions, images, fonts, fontBodies, pluginData, candidateCommits). This module
+ * editingSessions, images, fonts, fontBodies, pluginData, candidateCommits,
+ * designAgentCommits). This module
  * is the single source of truth for their names, packs
  * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
  * hydrated document's roots for schema compatibility (`inspectHydratedRootTypes`).
@@ -29,6 +30,16 @@ export const FONT_BODIES = 'fontBodies';
 export const PLUGIN_DATA = 'pluginData';
 /** Additive F0 commit ledger. Deliberately excluded from user Undo scope. */
 export const CANDIDATE_COMMITS = 'candidateCommits';
+/** Additive v0.2 canonical transaction ledger. Server-write-only. */
+export const DESIGN_AGENT_COMMITS = 'designAgentCommits';
+
+/**
+ * Exact protected-root inventory shared with authoritative document adapters.
+ * Audit and outbox truth are closed fields inside this root, not extra roots.
+ */
+export const SERVER_WRITE_ONLY_WORKSPACE_ROOTS = Object.freeze([
+  DESIGN_AGENT_COMMITS,
+] as const);
 
 export const META_WORKSPACE_ID = 'workspaceId';
 export const META_WORKSPACE_NAME = 'workspaceName';
@@ -52,6 +63,7 @@ export const KNOWN_ROOTS = new Set([
   FONT_BODIES,
   PLUGIN_DATA,
   CANDIDATE_COMMITS,
+  DESIGN_AGENT_COMMITS,
 ]);
 
 export interface WorkspaceRoots {
@@ -69,6 +81,7 @@ export interface WorkspaceRoots {
   readonly fontBodies: Y.Map<Uint8Array>;
   readonly pluginData: Y.Map<unknown>;
   readonly candidateCommits: Y.Map<unknown>;
+  readonly designAgentCommits: Y.Map<unknown>;
 }
 
 /**
@@ -114,6 +127,7 @@ export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
     fontBodies: bindRootMap<Uint8Array>(doc, FONT_BODIES),
     pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
     candidateCommits: bindRootMap<unknown>(doc, CANDIDATE_COMMITS),
+    designAgentCommits: bindRootMap<unknown>(doc, DESIGN_AGENT_COMMITS),
   };
 }
 
