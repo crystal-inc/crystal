@@ -4,10 +4,20 @@ import type { DesignRunSessionV2 } from '@/features/design-agent/designRunSessio
 import {
   DesignRunApplicationProvider,
   DesignRunWorkspaceProvider,
+  useDesignRunWorkspacePanel,
   type DesignRunProductRuntimeV2,
 } from '@/features/design-agent/DesignRunWorkspaceProvider';
-import { DesignAgentSpace } from '@/features/editor/templates/primary/DesignAgentSpace';
-import { WorkSpaceHarness } from '../../editor/templates/primary/_workSpaceHarness';
+import { DesignRunPanel } from '@/features/design-agent/ui/DesignRunPanel';
+
+/** A panel view the way the devtools tab mounts one: from the bound document. */
+function PanelView() {
+  const panel = useDesignRunWorkspacePanel();
+  return panel === null ? (
+    <p role='alert'>AI is unavailable in this app.</p>
+  ) : (
+    <DesignRunPanel {...panel} />
+  );
+}
 
 function createSession(): DesignRunSessionV2 {
   const state = {
@@ -81,9 +91,7 @@ function Harness({
         workspaceId='workspace-1'
         documentId='document-1'
       >
-        <WorkSpaceHarness>
-          <DesignAgentSpace key={taskId} />
-        </WorkSpaceHarness>
+        <PanelView key={taskId} />
       </DesignRunWorkspaceProvider>
     </DesignRunApplicationProvider>
   );

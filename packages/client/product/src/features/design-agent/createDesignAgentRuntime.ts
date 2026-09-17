@@ -1,55 +1,66 @@
 import {
   createCanonicalHandoff,
-  createCheckpointArtifactPreparer,
-  createCheckpointProjection,
-  createDocumentCheckpointProjectionTarget,
-  createDesignRunGateway,
-  createDesignRunProductRuntime,
-  createGatewayCheckpointResourcePreparer,
-  createLeasedResourceDependencyVerifier,
-  createRegistryWorkspaceHeadSource,
   type CanonicalHandoffV2,
   type CanonicalRendererStoreV2,
+} from './canonicalHandoff';
+import { createCheckpointArtifactPreparer } from './checkpointArtifact';
+import {
+  createGatewayCheckpointResourcePreparer,
+  createLeasedResourceDependencyVerifier,
+} from './checkpointResources';
+import {
+  createCheckpointProjection,
+  createCurrentLocalSceneProjectionTarget,
+  createDocumentCheckpointProjectionTarget,
+  type DesignRunProjectionTargetSourceV2,
+} from './checkpointProjection';
+import { createDesignRunGateway, type DesignRunGatewayV2 } from './designRunGateway';
+import {
+  createDesignRunProductRuntime,
+  createRegistryWorkspaceHeadSource,
   type DesignRunAuthorityV2,
   type DesignRunCanonicalHandoffContextV2,
   type DesignRunDestinationOptionV2,
   type DesignRunDocumentObserverV2,
   type DesignRunEvidenceSourceV2,
-  type DesignRunGatewayV2,
-  type DesignRunProductRuntimeV2,
-  type DesignRunProjectionTargetSourceV2,
-} from '@repo/product/design-agent';
-import { nanoid } from 'nanoid';
+} from './designRunRuntime';
+import type { DesignRunProductRuntimeV2 } from './DesignRunWorkspaceProvider';
+import {
+  createEditorDocumentObserver,
+  createNoEvidenceAttachmentSource,
+} from './editorDocumentObserver';
+import { createPresentedCanonicalRenderer } from './presentedCanonicalRenderer';
 
 /**
- * The renderer capability this application can project a checkpoint for.
+ * The renderer capability this product can project a checkpoint for.
  *
- * It is a native fact, not a guess: the checkpoint's manifest names the
- * capability its artifact was built for, and a checkpoint built for another one
- * is refused rather than approximated.
+ * It is a fact about the scene schema, not a guess: the checkpoint's manifest
+ * names the capability its artifact was built for, and a checkpoint built for
+ * another one is refused rather than approximated. Both hosts draw the same
+ * native scene snapshot, so both state the same capability.
  */
-export const NATIVE_RENDERER_CAPABILITY_ID = 'native-scene-v4';
+export const DESIGN_AGENT_RENDERER_CAPABILITY_ID = 'native-scene-v4';
 
 const CANONICAL_HANDOFF_TIMEOUT_MS = 30_000;
 
 /** Whether the application currently holds an authenticated session. */
-export interface NativeAuthSessionProbe {
+export interface DesignAgentAuthSessionProbe {
   getSnapshot(): Readonly<{ status: string }>;
 }
 
-export type NativeDesignAgentRuntimeInput = Readonly<{
-  session: NativeAuthSessionProbe;
+export type DesignAgentRuntimeInput = Readonly<{
+  session: DesignAgentAuthSessionProbe;
   /** The live canvas overlay a checkpoint is projected onto. */
   localScene: DesignRunProjectionTargetSourceV2;
   /**
-   * What the OPEN document can say about a start request. Native supplies this
-   * from editor state; nothing here has a local default.
+   * What the OPEN document can say about a start request. Supplied from editor
+   * state; nothing here has a local default.
    */
   documentObserver: DesignRunDocumentObserverV2;
   /** Evidence already uploaded against the pending request. */
   evidence: DesignRunEvidenceSourceV2;
   /**
-   * Independent confirmation that this platform is PRESENTING the committed
+   * Independent confirmation that this host is PRESENTING the committed
    * document. It is separate from the collaboration head on purpose: a handoff
    * that accepted the head as its own witness would be checking one observation
    * twice. Absent it, a commit settles as `COMMITTED_SYNCING` and reconciles.
@@ -58,7 +69,7 @@ export type NativeDesignAgentRuntimeInput = Readonly<{
   gateway?: DesignRunGatewayV2;
 }>;
 
-export class NativeDesignAgentCompositionError extends Error {
+export class DesignAgentCompositionError extends Error {
   readonly code:
     | 'AUTH_SESSION_MISSING'
     | 'LOCAL_SCENE_TARGET_MISSING'
@@ -66,9 +77,9 @@ export class NativeDesignAgentCompositionError extends Error {
     | 'EVIDENCE_SOURCE_MISSING'
     | 'RENDERER_OBSERVATION_MISSING';
 
-  constructor(code: NativeDesignAgentCompositionError['code']) {
+  constructor(code: DesignAgentCompositionError['code']) {
     super(code);
-    this.name = 'NativeDesignAgentCompositionError';
+    this.name = 'DesignAgentCompositionError';
     this.code = code;
   }
 }
@@ -80,46 +91,46 @@ export class NativeDesignAgentCompositionError extends Error {
  * this document publishes no destination, rather than reaching for `[]` and
  * leaving a reader to guess whether it meant "none" or "not looked up".
  */
-export const NO_NATIVE_DESTINATIONS: readonly DesignRunDestinationOptionV2[] =
+export const NO_DESIGN_AGENT_DESTINATIONS: readonly DesignRunDestinationOptionV2[] =
   Object.freeze([]);
 
-function nativeClientCapabilities() {
+function clientCapabilities() {
   return {
     checkpointSchemaVersions: [1],
     maxCheckpointBytes: 100_000_000,
-    // The native projection applies a checkpoint as one LocalScene owner batch.
+    // The projection applies a checkpoint as one LocalScene owner batch.
     supportsAtomicProjection: true,
   };
 }
 
-function assertPresent(input: NativeDesignAgentRuntimeInput): void {
+function assertPresent(input: DesignAgentRuntimeInput): void {
   if (input.session === undefined || input.session === null) {
-    throw new NativeDesignAgentCompositionError('AUTH_SESSION_MISSING');
+    throw new DesignAgentCompositionError('AUTH_SESSION_MISSING');
   }
   if (input.localScene === undefined || input.localScene === null) {
-    throw new NativeDesignAgentCompositionError('LOCAL_SCENE_TARGET_MISSING');
+    throw new DesignAgentCompositionError('LOCAL_SCENE_TARGET_MISSING');
   }
   if (input.documentObserver === undefined || input.documentObserver === null) {
-    throw new NativeDesignAgentCompositionError('DOCUMENT_OBSERVER_MISSING');
+    throw new DesignAgentCompositionError('DOCUMENT_OBSERVER_MISSING');
   }
   if (input.evidence === undefined || input.evidence === null) {
-    throw new NativeDesignAgentCompositionError('EVIDENCE_SOURCE_MISSING');
+    throw new DesignAgentCompositionError('EVIDENCE_SOURCE_MISSING');
   }
   if (input.renderer === undefined || input.renderer === null) {
-    throw new NativeDesignAgentCompositionError('RENDERER_OBSERVATION_MISSING');
+    throw new DesignAgentCompositionError('RENDERER_OBSERVATION_MISSING');
   }
 }
 
 /**
- * Build the ONE authenticated design-run runtime for this application.
+ * Build the ONE authenticated design-run runtime for an application.
  *
- * Everything below is created once at native application lifetime — the
- * gateway, the event-stream wiring, the per-document checkpoint projector and
- * the canonical handoff. The runtime is a read-and-request surface: it holds no
+ * Everything below is created once at application lifetime — the gateway, the
+ * event-stream wiring, the per-document checkpoint projector and the canonical
+ * handoff. The runtime is a read-and-request surface: it holds no
  * `WorkspaceDoc`, mints no transaction and can perform no canonical mutation.
  */
-export function createNativeDesignAgentRuntime(
-  input: NativeDesignAgentRuntimeInput,
+export function createDesignAgentRuntime(
+  input: DesignAgentRuntimeInput,
 ): DesignRunProductRuntimeV2 {
   assertPresent(input);
   const gateway = input.gateway ?? createDesignRunGateway();
@@ -139,16 +150,16 @@ export function createNativeDesignAgentRuntime(
           input.localScene,
           scope.documentId,
         );
-        const created = createCheckpointProjection({
+        return createCheckpointProjection({
           gateway,
           artifactPreparer: createCheckpointArtifactPreparer({
             resourcePreparer: createGatewayCheckpointResourcePreparer(gateway),
             dependencyVerifier: createLeasedResourceDependencyVerifier(),
             renderer: {
-              capabilityId: NATIVE_RENDERER_CAPABILITY_ID,
+              capabilityId: DESIGN_AGENT_RENDERER_CAPABILITY_ID,
               assertSupported: (snapshot) => {
                 if (snapshot.schemaVersion !== 4) {
-                  throw new Error('NATIVE_CHECKPOINT_SCHEMA_UNSUPPORTED');
+                  throw new Error('CHECKPOINT_SCHEMA_UNSUPPORTED');
                 }
               },
             },
@@ -157,7 +168,6 @@ export function createNativeDesignAgentRuntime(
           subscribeTarget: target.subscribeTarget,
           requirePageIdentity: true,
         });
-        return created;
       },
     },
     canonicalHandoff: {
@@ -179,10 +189,10 @@ export function createNativeDesignAgentRuntime(
     },
     documentObserver: input.documentObserver,
     evidence: input.evidence,
-    clientCapabilities: nativeClientCapabilities(),
-    createRequestId: () => `request:${nanoid()}`,
-    createConnectionId: () => `connection:${nanoid()}`,
-    createCommandId: () => `command:${nanoid()}`,
+    clientCapabilities: clientCapabilities(),
+    createRequestId: () => `request:${crypto.randomUUID()}`,
+    createConnectionId: () => `connection:${crypto.randomUUID()}`,
+    createCommandId: () => `command:${crypto.randomUUID()}`,
     createSteeredIntentIdentity: async (userText, state, signal) => {
       if (!gateway.prepareSteer)
         throw new Error('DESIGN_RUN_STEER_PREPARATION_UNAVAILABLE');
@@ -193,5 +203,29 @@ export function createNativeDesignAgentRuntime(
     },
     // Only the verified, displayed review can supply its server-issued grant.
     resolveApprovalGrantId: () => null,
+  });
+}
+
+/**
+ * The runtime as the EDITOR observes it: the current canvas overlay, the open
+ * document's own start facts, no pre-attached evidence, and the renderer's
+ * presented-frame receipt. This is what a composition root composes when it
+ * has an authenticated session; it is the same on every host.
+ */
+export function createEditorDesignAgentRuntime(
+  input: Readonly<{
+    session: DesignAgentAuthSessionProbe;
+    gateway?: DesignRunGatewayV2;
+  }>,
+): DesignRunProductRuntimeV2 {
+  return createDesignAgentRuntime({
+    session: input.session,
+    localScene: createCurrentLocalSceneProjectionTarget(),
+    documentObserver: createEditorDocumentObserver(),
+    evidence: createNoEvidenceAttachmentSource(
+      () => `request:${crypto.randomUUID()}`,
+    ),
+    renderer: createPresentedCanonicalRenderer(),
+    gateway: input.gateway,
   });
 }

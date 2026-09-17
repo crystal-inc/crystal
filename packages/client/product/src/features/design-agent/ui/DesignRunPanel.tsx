@@ -1,8 +1,5 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
-import type {
-  ReviewArtifactRefsV1,
-  RunCommandKindV1,
-} from '@repo/api-contracts';
+import { useState, useSyncExternalStore } from 'react';
+import type { ReviewArtifactRefsV1 } from '@repo/api-contracts';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import {
   createDesignRunComposer,
@@ -10,11 +7,9 @@ import {
   resolveDesignRunDraft,
   type DesignRunComposerV2,
 } from '../designRunComposer';
-import type {
-  DesignRunCommandIntentV2,
-  DesignRunSessionV2,
-} from '../designRunSession';
+import type { DesignRunSessionV2 } from '../designRunSession';
 import { useDesignRun } from '../useDesignRun';
+import { useDesignRunCommands } from './useDesignRunCommands';
 import { DesignRunCandidates } from './DesignRunCandidates';
 import { DesignRunConflict } from './DesignRunConflict';
 import { DesignRunControls } from './DesignRunControls';
@@ -27,6 +22,7 @@ import type { DesignRunDraftV2 } from './designRunDraft';
 import type {
   DesignRunAllowedCommandsV2,
   DesignRunCanonicalSyncStatusV2,
+  DesignRunCheckpointPresentationV2,
   DesignRunEvidenceStateV2,
   DesignRunReviewDataV2,
   DesignRunReviewStateV2,
@@ -55,6 +51,14 @@ export interface DesignRunPanelProps {
   onPreviewPresented?(sceneHash: string): void;
   onPreviewFailed?(sceneHash: string): void;
   reviewArtifacts: ReviewArtifactRefsV1 | null;
+  /** What the canvas currently shows of the run; absent where no overlay is bound. */
+  checkpointPresentation?: DesignRunCheckpointPresentationV2;
+  /**
+   * The canvas reports that it is showing the projected checkpoint. Verifies the
+   * loaded review against that presentation so an on-canvas approval carries
+   * the same grant a panel approval would.
+   */
+  onCheckpointPresented?(): void;
   startOptions: DesignRunStartOptionsV2 | null;
   canonicalSyncStatus: DesignRunCanonicalSyncStatusV2;
   onStart(input: DesignRunStartInputV2): boolean | Promise<boolean>;
@@ -123,15 +127,17 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
   } = props;
   const state = useDesignRun(session);
   // The production provider supplies one document owner. The fallback also supports embedded standalone surfaces.
-  const latest = useRef(props);
-  latest.current = props;
+  // The product supplies the document's composer through the workspace
+  // provider. The standalone one is for an embedded surface whose props stay
+  // fixed for the composer's lifetime; it is bound to the props it was created
+  // with, deliberately, rather than reading a mutable ref during render.
   const [standalone] = useState(() =>
     createDesignRunComposer({
       session,
-      context: () => latest.current,
-      start: (input) => latest.current.onStart(input),
+      context: () => props,
+      start: (input) => props.onStart(input),
       initialDraft: props.draft?.value,
-      onDraftChange: (patch) => latest.current.draft?.onChange(patch),
+      onDraftChange: (patch) => props.draft?.onChange(patch),
     }),
   );
   const composer = props.composer ?? standalone;
@@ -143,12 +149,16 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
   const draft = resolveDesignRunDraft(composition.draft, startOptions);
   const requirements = designRunDraftRequirements(draft, startOptions);
   const [advanced, setAdvanced] = useState(false);
-  const [commandFailure, setCommandFailure] = useState<string | null>(null);
-  const dispatching = useRef(false);
-  const allowed = new Set<RunCommandKindV1>(allowedCommands);
-  const commandsPending = state.pendingCommandIds.length > 0;
-  const uncertainCommands = state.retryableCommandIds.length > 0;
-  const commandDisabled = commandsPending || uncertainCommands;
+  const {
+    allowed,
+    commandsPending,
+    uncertainCommands,
+    commandDisabled,
+    commandFailure,
+    dispatch,
+    retryCommand,
+  } = useDesignRunCommands(session, state, allowedCommands);
+  void uncertainCommands;
   const hasUnreadyEvidence = evidence.selected.some(
     (item) => item.status !== 'READY',
   );
@@ -162,49 +172,6 @@ export function DesignRunPanel(props: DesignRunPanelProps) {
     state.phase === 'TERMINAL' ||
     (state.phase === 'FAILED' && state.runId === null);
   const view = state.viewState;
-  const dispatch = async (
-    intent: DesignRunCommandIntentV2,
-  ): Promise<boolean> => {
-    if (dispatching.current || commandDisabled) return false;
-    if (
-      !allowed.has(intent.kind) ||
-      !session.commandAvailability(intent).enabled
-    ) {
-      setCommandFailure(
-        'This action is no longer available. Review the latest design before trying again.',
-      );
-      return false;
-    }
-    dispatching.current = true;
-    setCommandFailure(null);
-    try {
-      const receipt = await session.dispatchCommand(intent);
-      return receipt.accepted;
-    } catch {
-      setCommandFailure(
-        session.getState().retryableCommandIds.length > 0
-          ? 'The response was interrupted. Retry the pending request to check its result.'
-          : 'This action could not be sent. Review the latest design and try again.',
-      );
-      return false;
-    } finally {
-      dispatching.current = false;
-    }
-  };
-  const retryCommand = async (commandId: string) => {
-    if (dispatching.current || commandsPending) return;
-    dispatching.current = true;
-    setCommandFailure(null);
-    try {
-      await session.retryCommand(commandId);
-    } catch {
-      setCommandFailure(
-        'The request could not be confirmed. You can safely retry.',
-      );
-    } finally {
-      dispatching.current = false;
-    }
-  };
   const receipt = state.lastCommandReceipt;
   const acceptedCommandSequence = view?.commands.find(
     (command) => command.commandId === receipt?.commandId,

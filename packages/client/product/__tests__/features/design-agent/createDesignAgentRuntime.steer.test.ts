@@ -1,52 +1,69 @@
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  createDesignRunProductRuntime,
-  DesignRunGatewayV2,
-  createCheckpointProjection,
-} from '@repo/product/design-agent';
+import type { DesignRunGatewayV2 } from '@/features/design-agent/designRunGateway';
+import type { createDesignRunProductRuntime } from '@/features/design-agent/designRunRuntime';
+import type { createCheckpointProjection } from '@/features/design-agent/checkpointProjection';
+
 const captured = vi.hoisted(() => ({
   projection: null as Parameters<typeof createCheckpointProjection>[0] | null,
   input: null as Parameters<typeof createDesignRunProductRuntime>[0] | null,
 }));
-vi.mock('@repo/product/design-agent', async (importOriginal) => {
+vi.mock('@/features/design-agent/designRunRuntime', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@repo/product/design-agent')>();
+    await importOriginal<
+      typeof import('@/features/design-agent/designRunRuntime')
+    >();
   return {
     ...actual,
-    createCheckpointProjection: (
-      input: Parameters<typeof createCheckpointProjection>[0],
-    ) => {
-      captured.projection = input;
-      return {};
-    },
     createDesignRunProductRuntime: (
       input: Parameters<typeof createDesignRunProductRuntime>[0],
     ) => {
       captured.input = input;
-      return { registry: {}, bindDocument: vi.fn() };
+      return {
+        registry: {},
+        bindDocument: vi.fn(),
+        disposeApplication: vi.fn(),
+      };
     },
   };
 });
+vi.mock(
+  '@/features/design-agent/checkpointProjection',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('@/features/design-agent/checkpointProjection')
+      >();
+    return {
+      ...actual,
+      createCheckpointProjection: (
+        input: Parameters<typeof createCheckpointProjection>[0],
+      ) => {
+        captured.projection = input;
+        return {};
+      },
+    };
+  },
+);
 import {
-  createNativeDesignAgentRuntime,
-  type NativeDesignAgentRuntimeInput,
-} from '../../src/design-agent/createNativeDesignAgentRuntime';
+  createDesignAgentRuntime,
+  type DesignAgentRuntimeInput,
+} from '@/features/design-agent/createDesignAgentRuntime';
 
-describe('native STEER uses authenticated request identity', () => {
+describe('design agent runtime STEER identity and projection scope', () => {
   it('composes a document-scoped projection with mandatory server page identity', () => {
     let target = {
       documentId: 'document-a',
       logicalPageId: 'page-a',
       localScene: {},
     };
-    createNativeDesignAgentRuntime({
+    createDesignAgentRuntime({
       session: { getSnapshot: () => ({ status: 'authenticated' }) },
       localScene: { getTarget: () => target, subscribeTarget: () => () => {} },
       documentObserver: {},
       evidence: {},
       renderer: {},
       gateway: {},
-    } as unknown as NativeDesignAgentRuntimeInput);
+    } as unknown as DesignAgentRuntimeInput);
     captured.input!.checkpointProjection.forDocument({
       workspaceId: 'workspace-a',
       documentId: 'document-a',
@@ -56,20 +73,21 @@ describe('native STEER uses authenticated request identity', () => {
     target = { ...target, documentId: 'document-b' };
     expect(captured.projection!.getTarget()).toBeNull();
   });
+
   it('passes exact run fences and abort signal to preparation instead of hashing display text locally', async () => {
     const identity = {
       intentRevisionId: 'server-intent-revision',
       intentHash: `sha256:${'a'.repeat(64)}`,
     };
     const prepareSteer = vi.fn(async () => identity);
-    createNativeDesignAgentRuntime({
+    createDesignAgentRuntime({
       session: { getSnapshot: () => ({ status: 'authenticated' }) },
       localScene: {},
       documentObserver: {},
       evidence: {},
       renderer: {},
       gateway: { prepareSteer } as unknown as DesignRunGatewayV2,
-    } as NativeDesignAgentRuntimeInput);
+    } as DesignAgentRuntimeInput);
     const callback = captured.input!.createSteeredIntentIdentity;
     const state = {
       runId: 'run-restored',

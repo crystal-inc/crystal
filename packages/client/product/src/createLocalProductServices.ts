@@ -5,6 +5,7 @@ import { createConversationApplication } from './features/conversations/applicat
 import { IndexedDbConversationRepository } from './features/conversations/repository/IndexedDbConversationRepository';
 import { createApiConversationRuntime } from './features/conversations/runtime/ApiConversationRuntime';
 import { browserAuthSession } from './features/auth/authSession';
+import { createEditorDesignAgentRuntime } from './features/design-agent/createDesignAgentRuntime';
 import { env } from './env';
 import { createLocalDocumentConnection } from './features/editor/core/workspace/connectLocalDocument';
 
@@ -26,6 +27,12 @@ export function createLocalProductServices(): ProductServices {
     // unauthenticated, and no sign-in surface can gate it.
     auth: env.VITE_AUTH_SIGN_IN_URL
       ? { session: browserAuthSession, signInHref: env.VITE_AUTH_SIGN_IN_URL }
+      : undefined,
+    // Server-run design generation rides the same authenticated stack: the
+    // runtime is a read-and-request surface over the session, and it is what
+    // makes the agent's canvas work execute as a durable design run.
+    designAgent: env.VITE_AUTH_SIGN_IN_URL
+      ? createEditorDesignAgentRuntime({ session: browserAuthSession })
       : undefined,
     connectLocalDocument:
       env.VITE_LOCAL_DOCUMENT_CONNECTION === 'true'

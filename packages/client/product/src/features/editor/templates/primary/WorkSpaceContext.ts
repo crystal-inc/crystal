@@ -27,8 +27,7 @@ const EMPTY_AGENT_AVAILABILITY_DIAGNOSTICS: readonly AgentAvailabilityDiagnostic
  */
 export type WorkSpaceView =
   | { readonly kind: 'tokens' }
-  | { readonly kind: 'chat'; readonly taskId: string }
-  | { readonly kind: 'design-agent' };
+  | { readonly kind: 'chat'; readonly taskId: string };
 
 export interface WorkSpaceValue {
   readonly open: boolean;
@@ -40,8 +39,6 @@ export interface WorkSpaceValue {
   selectTask(taskId: string): void;
   /** TOGGLE the Tokens panel — the workspace-actions button's verb. */
   showTokens(): void;
-  /** Show the design-agent surface in the work space. */
-  showDesignAgent(): void;
   renameTask(taskId: string, title: string): void;
   duplicateTask(taskId: string): void;
   selectTaskModel(taskId: string, model: string): void;
@@ -125,11 +122,6 @@ export function useWorkSpaceValue({
     [chatTasks.tasks, ensureOpen],
   );
 
-  const showDesignAgent = useCallback(() => {
-    setView({ kind: 'design-agent' });
-    ensureOpen();
-  }, [ensureOpen]);
-
   const showTokens = useCallback(() => {
     if (open && view.kind === 'tokens') {
       toggle();
@@ -171,7 +163,6 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showTokens,
-      showDesignAgent,
       renameTask: chatTasks.rename,
       duplicateTask: chatTasks.duplicate,
       selectTaskModel: chatTasks.selectModel,
@@ -194,7 +185,6 @@ export function useWorkSpaceValue({
       createTask,
       selectTask,
       showTokens,
-      showDesignAgent,
       removeTask,
       reset,
     ],

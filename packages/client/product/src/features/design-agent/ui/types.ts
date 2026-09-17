@@ -224,6 +224,32 @@ export type DesignRunPreviewStateV2 =
       image: import('../decisionPreview').DesignRunPreviewImageV2;
     }>;
 
+/**
+ * What the CANVAS is currently showing of the run: the checkpoint projected onto
+ * the document's preview overlay, by identity. `PROJECTED` is the only state an
+ * on-canvas approval may be made against; a stale or blocked projection is
+ * named rather than read as "the design".
+ */
+export type DesignRunCheckpointPresentationV2 =
+  | Readonly<{ status: 'NONE' }>
+  | Readonly<{
+      status: 'PROJECTED' | 'STALE';
+      runId: string;
+      checkpointId: string;
+      checkpointHash: string;
+      candidateId: string;
+      candidateHash: string;
+    }>
+  | Readonly<{
+      status: 'BLOCKED';
+      runId: string;
+      checkpointId: string;
+      checkpointHash: string;
+      candidateId: string;
+      candidateHash: string;
+      errorCode: string;
+    }>;
+
 /** READY means authenticated bytes, content digest, schema, and current proposal binding were verified. */
 export type DesignRunReviewStateV2 =
   | Readonly<{ status: 'UNAVAILABLE' | 'LOADING'; message?: string }>

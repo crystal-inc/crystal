@@ -1,6 +1,9 @@
 import { designRunReviewBindingMatches } from '../reviewArtifact';
 import type { DesignRunViewStateV2 } from '../designRunReducer';
-import type { DesignRunReviewStateV2 } from './types';
+import type {
+  DesignRunCheckpointPresentationV2,
+  DesignRunReviewStateV2,
+} from './types';
 import type {
   ReviewArtifactRefV1,
   ReviewArtifactRefsV1,
@@ -82,6 +85,66 @@ export function unknownDesignRunReviewFacts(
 export type DesignRunApprovalReviewGateV2 =
   | Readonly<{ approvable: true; reason: null }>
   | Readonly<{ approvable: false; reason: string }>;
+
+/**
+ * Whether the checkpoint the canvas is showing IS the candidate a review binds.
+ *
+ * The projected checkpoint is content-addressed and dependency-closed, so its
+ * candidate hash matching the review's binding — and the run's own fences — is
+ * what makes "what I see on the canvas" the same statement as "what I approve".
+ */
+export function designRunCanvasPresentationMatches(
+  presentation: DesignRunCheckpointPresentationV2 | undefined,
+  reviewState: DesignRunReviewStateV2 | undefined,
+  view: DesignRunViewStateV2 | undefined,
+): boolean {
+  return (
+    presentation?.status === 'PROJECTED' &&
+    reviewState?.status === 'READY' &&
+    view !== undefined &&
+    presentation.runId === view.runId &&
+    presentation.candidateId === view.fences.candidateId &&
+    presentation.candidateHash === view.fences.candidateHash &&
+    presentation.candidateHash === reviewState.artifact.binding.candidateHash &&
+    view.activeCheckpoint !== null &&
+    presentation.checkpointId === view.activeCheckpoint.checkpointId &&
+    presentation.checkpointHash === view.activeCheckpoint.checkpointHash
+  );
+}
+
+/**
+ * The on-canvas counterpart of {@link designRunApprovalReviewGate}: approval
+ * from the canvas is a statement about the checkpoint projected there, verified
+ * against the same review artifact the panel would show. It never substitutes
+ * for a review the server did not publish.
+ */
+export function designRunCanvasApprovalGate(
+  refs: ReviewArtifactRefsV1 | null,
+  reviewState: DesignRunReviewStateV2 | undefined,
+  view: DesignRunViewStateV2 | undefined,
+  presentation: DesignRunCheckpointPresentationV2 | undefined,
+): DesignRunApprovalReviewGateV2 {
+  if (
+    reviewState?.status === 'READY' &&
+    view &&
+    refs?.completeReviewRef?.artifactHash === reviewState.artifactHash &&
+    designRunReviewBindingMatches(reviewState.artifact.binding, view) &&
+    designRunCanvasPresentationMatches(presentation, reviewState, view)
+  ) {
+    return { approvable: true, reason: null };
+  }
+  return {
+    approvable: false,
+    reason:
+      reviewState?.status === 'FAILED'
+        ? reviewState.message
+        : presentation?.status === 'STALE'
+          ? 'The document changed under this design. Wait for the refreshed preview.'
+          : presentation?.status === 'BLOCKED'
+            ? 'This design could not be shown on the canvas.'
+            : 'Preparing the review of this design…',
+  };
+}
 
 /**
  * Approval is a statement about facts the approver was shown. A review fact the

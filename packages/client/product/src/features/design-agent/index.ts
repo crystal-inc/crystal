@@ -125,3 +125,16 @@ export {
 } from './DesignRunWorkspaceProvider';
 
 export { createPresentedCanonicalRenderer } from './presentedCanonicalRenderer';
+export {
+  createDesignAgentRuntime,
+  createEditorDesignAgentRuntime,
+  DesignAgentCompositionError,
+  DESIGN_AGENT_RENDERER_CAPABILITY_ID,
+  NO_DESIGN_AGENT_DESTINATIONS,
+  type DesignAgentAuthSessionProbe,
+  type DesignAgentRuntimeInput,
+} from './createDesignAgentRuntime';
+export { createDesignRunCanvasGeneration } from './canvas-work/designRunCanvasGeneration';
+export { DesignRunCanvasReview } from './ui/canvas/DesignRunCanvasReview';
+export { DesignRunPanel, type DesignRunPanelProps } from './ui/DesignRunPanel';
+export type { DesignRunWorkspacePanelV2 } from './DesignRunWorkspaceProvider';

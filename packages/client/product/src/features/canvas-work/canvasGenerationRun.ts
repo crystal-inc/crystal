@@ -34,6 +34,17 @@ export type CanvasGenerationOutcome =
       proof: CanvasGenerationProof;
       rootIds: readonly string[];
     }>
+  /**
+   * The work ended on the SERVER's authority — a durable design run committed
+   * (or finished with a reviewed preview) — so there is no local proof of an
+   * application and no root ids this client inserted.
+   */
+  | Readonly<{
+      kind: 'committed';
+      runId: string;
+      transactionId?: string;
+      committedRevision?: string;
+    }>
   | Readonly<{
       kind: 'failed' | 'cancelled' | 'timed-out' | 'disconnected';
     }>;

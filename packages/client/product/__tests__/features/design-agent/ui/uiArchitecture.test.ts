@@ -19,18 +19,24 @@ describe('design run UI architecture', () => {
 
   it('contains no canonical or local scene writer and no production DEV gate', () => {
     const source = productionUiSource();
-    const chatSource = readFileSync(
+    const canvasReview = readFileSync(
+      join(uiRoot, 'canvas/DesignRunCanvasReview.tsx'),
+      'utf8',
+    );
+    const devtoolsTab = readFileSync(
       join(
         process.cwd(),
-        'src/features/editor/templates/primary/DesignAgentSpace.tsx',
+        'src/features/editor/devtools/tabs/design-run/DesignRunTab.tsx',
       ),
       'utf8',
     );
 
     expect(source).not.toContain('import.meta.env.DEV');
-    expect(chatSource).not.toContain('import.meta.env.DEV');
-    expect(chatSource).toContain('<DesignRunPanel');
-    expect(chatSource).toContain('useDesignRunWorkspacePanel()');
+    expect(canvasReview).not.toContain('import.meta.env.DEV');
+    // The decision reads the bound document's run; the complete panel is the
+    // development tool's, hosted from the same published binding.
+    expect(canvasReview).toContain('useDesignRunWorkspacePanel()');
+    expect(devtoolsTab).toContain('<DesignRunPanel');
     expect(source).not.toMatch(
       /commitAcceptedCandidate|applyCandidateOperations/,
     );

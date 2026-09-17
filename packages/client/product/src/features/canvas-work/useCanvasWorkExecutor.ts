@@ -4,6 +4,7 @@ import type { SpecializedWorkScopeOpenedEvent } from '@repo/api-contracts/specia
 import {
   createCanvasGenerationRun,
   type CanvasGenerationDependencies,
+  type CanvasGenerationRun,
 } from './canvasGenerationRun';
 import { createCanvasWorkExecutor } from './canvasWorkExecutor';
 import { canvasWorkScopeOwnsTarget } from './canvasWorkTargetOwnership';
@@ -14,6 +15,12 @@ import {
 
 export function useCanvasWorkExecutor(
   dependencies: CanvasGenerationDependencies,
+  /**
+   * The generation the executor drives. Absent, the client-side draft
+   * pipeline; a composition with a durable design runtime supplies the run
+   * that executes on the server instead. Read once, on mount.
+   */
+  createRun?: () => CanvasGenerationRun,
 ): Readonly<{
   connectScope(
     opened: SpecializedWorkScopeOpenedEvent,
@@ -22,7 +29,9 @@ export function useCanvasWorkExecutor(
   cancelOwnedBy(conversationId: string): boolean;
   reset(): Promise<void>;
 }> {
-  const [run] = useState(() => createCanvasGenerationRun(dependencies));
+  const [run] = useState(
+    () => createRun?.() ?? createCanvasGenerationRun(dependencies),
+  );
   const [executor] = useState(() =>
     createCanvasWorkExecutor({
       run,

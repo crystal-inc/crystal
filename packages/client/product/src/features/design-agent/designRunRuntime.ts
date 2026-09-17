@@ -8,6 +8,8 @@ import {
   loadDesignRunReviewArtifact,
   designRunReviewBindingMatches,
 } from './reviewArtifact';
+import { designRunCanvasPresentationMatches } from './ui/reviewArtifactState';
+import type { DesignRunViewStateV2 } from './designRunReducer';
 import { resolveOrpcErrorMessage } from '@/shared/api/orpcError';
 import type { WorkspaceHeadStore } from '@/features/editor/core/workspace/workspaceHead';
 import { workspaceHeadRegistry } from '@/features/editor/core/workspace/workspaceHeadRegistry';
@@ -46,6 +48,7 @@ import type {
   DesignRunWorkspaceUiSnapshotV2,
 } from './DesignRunWorkspaceProvider';
 import type {
+  DesignRunCheckpointPresentationV2,
   DesignRunEvidenceItemV2,
   DesignRunReviewStateV2,
   DesignRunStartInputV2,
@@ -285,6 +288,8 @@ function validateComposition(input: DesignRunRuntimeInputV2): void {
 }
 
 const NO_START_OPTIONS: DesignRunStartOptionsV2 | null = null;
+const NO_CHECKPOINT_PRESENTATION: DesignRunCheckpointPresentationV2 =
+  Object.freeze({ status: 'NONE' as const });
 
 function canonicalSyncStatus(
   head: WorkspaceHeadStore,
@@ -485,6 +490,46 @@ export function createDesignRunProductRuntime(
       return { status: 'READY', message: null };
     }
 
+    /**
+     * The checkpoint the canvas overlay currently carries, named by identity.
+     * The projection retains the last GOOD checkpoint of the run it belongs to;
+     * a retained checkpoint from another run is not this run's presentation.
+     */
+    function checkpointPresentation(
+      view: DesignRunViewStateV2 | null,
+    ): DesignRunCheckpointPresentationV2 {
+      const projected = projection.getSnapshot();
+      const blocked = projected.blockedCheckpoint;
+      const good = projected.lastGoodCheckpoint;
+      if (
+        good !== null &&
+        view !== null &&
+        good.runId === view.runId &&
+        projected.viewProjected
+      ) {
+        return Object.freeze({
+          status: good.stale ? ('STALE' as const) : ('PROJECTED' as const),
+          runId: good.runId,
+          checkpointId: good.checkpointId,
+          checkpointHash: good.checkpointHash,
+          candidateId: good.candidateId,
+          candidateHash: good.candidateHash,
+        });
+      }
+      if (blocked !== null && view !== null && blocked.runId === view.runId) {
+        return Object.freeze({
+          status: 'BLOCKED' as const,
+          runId: blocked.runId,
+          checkpointId: blocked.checkpointId,
+          checkpointHash: blocked.checkpointHash,
+          candidateId: blocked.candidateId,
+          candidateHash: blocked.candidateHash,
+          errorCode: blocked.errorCode,
+        });
+      }
+      return NO_CHECKPOINT_PRESENTATION;
+    }
+
     function buildSnapshot(): DesignRunWorkspaceUiSnapshotV2 {
       const view = session.getState().viewState;
       return Object.freeze({
@@ -533,6 +578,27 @@ export function createDesignRunProductRuntime(
         },
         onRetryReview: () => {
           observeReview(true);
+          publish();
+        },
+        checkpointPresentation: checkpointPresentation(view),
+        onCheckpointPresented: () => {
+          const current = session.getState().viewState;
+          if (
+            reviewState.status !== 'READY' ||
+            !current ||
+            !designRunReviewBindingMatches(
+              reviewState.artifact.binding,
+              current,
+            ) ||
+            !designRunCanvasPresentationMatches(
+              checkpointPresentation(current),
+              reviewState,
+              current,
+            )
+          )
+            return;
+          if (verifiedApprovalReviews.get(key) === reviewState) return;
+          verifiedApprovalReviews.set(key, reviewState);
           publish();
         },
         reviewArtifacts: view?.reviewArtifacts ?? null,
@@ -827,6 +893,9 @@ export function createDesignRunProductRuntime(
     ownedSubscriptions.push(
       session.subscribe(observeSession),
       head.subscribe(observeSession),
+      // The canvas presentation is a projection fact, not a session fact: the
+      // overlay lands a frame after the event that published its checkpoint.
+      projection.subscribe(publish),
     );
     const unsubscribeRenderer = handoff.subscribe?.(observeSession);
     if (unsubscribeRenderer) ownedSubscriptions.push(unsubscribeRenderer);

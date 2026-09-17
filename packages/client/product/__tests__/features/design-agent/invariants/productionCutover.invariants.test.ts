@@ -28,32 +28,49 @@ function productionFiles(): string[] {
   });
 }
 
+function read(path: string): string {
+  return readFileSync(join(sourceRoot, path), 'utf8');
+}
+
+/**
+ * The design agent ships UNDER the product's AI panel: the agent's canvas work
+ * runs as a durable server-owned design run, the decision is taken on the
+ * canvas, and the complete run surface is a development tool. These are the
+ * structural facts that keep it that way.
+ */
 describe('design-agent production cutover', () => {
-  it('deletes every legacy client-side design generator instead of mounting a fallback', () => {
-    const legacyRoots = [
-      join(sourceRoot, 'features/live-draft'),
-      join(sourceRoot, 'features/frontier-dev'),
-    ];
-    expect(
-      legacyRoots.flatMap((root) =>
-        existsSync(root) ? sourceFiles(root) : [],
-      ),
-    ).toEqual([]);
+  it('has no second client-side design generator and no production consumer of the dev harness', () => {
+    expect(existsSync(join(sourceRoot, 'features/live-draft'))).toBe(false);
+    const devHarness = join(sourceRoot, 'features/frontier-dev');
+    const consumers = productionFiles().filter(
+      (path) =>
+        !path.startsWith(devHarness) &&
+        /from ['"]@\/features\/frontier-dev/.test(readFileSync(path, 'utf8')),
+    );
+    expect(consumers).toEqual([]);
   });
 
-  it('keeps legacy routes, local canonical writers, and caller authority out of production', () => {
-    const combined = productionFiles()
+  it('never writes a candidate into the document from the design-agent feature', () => {
+    const combined = sourceFiles(designAgentRoot)
       .map((path) => readFileSync(path, 'utf8'))
       .join('\n');
 
+    expect(combined).not.toMatch(/\bcommitAcceptedCandidate\b/);
+    expect(combined).not.toMatch(
+      /\b(?:applyCanvasCandidate|applyPreparedCanvasCandidate|applyDraftCandidate|applyPreparedDraftCandidate|applyCandidateOperations|atomicWithPreparedCandidateResources)\b/,
+    );
+    expect(combined).not.toMatch(/\bdoc\.atomic\b/);
     expect(combined).not.toMatch(/frontierDraft\s*\.\s*generate/);
+  });
+
+  it('keeps the legacy accept/commit design routes out of the product', () => {
+    const combined = productionFiles()
+      .map((path) => readFileSync(path, 'utf8'))
+      .join('\n');
     expect(combined).not.toMatch(
       /frontierRun\s*\.\s*(?:acceptCandidate|commitCandidate)/,
     );
     expect(combined).not.toMatch(/\bcommitAcceptedCandidate\b/);
-    expect(combined).not.toMatch(
-      /\b(?:applyDraftCandidate|applyPreparedDraftCandidate|applyCandidateOperations|atomicWithPreparedCandidateResources)\b/,
-    );
   });
 
   it('has no local RunEvent schema or browser-supplied model/provider/actor in design requests', () => {
@@ -67,28 +84,39 @@ describe('design-agent production cutover', () => {
     );
   });
 
-  it('mounts the design panel without a DEV ancestor and keeps its dependency direction closed', () => {
-    const chat = readFileSync(
-      join(
-        sourceRoot,
-        'features/editor/templates/primary/DesignAgentSpace.tsx',
+  it('binds the run above the editor body, decides on the canvas, and keeps the full panel a dev tool', () => {
+    const layout = read('features/editor/templates/primary/Layout.tsx');
+    const review = read('features/design-agent/ui/canvas/DesignRunCanvasReview.tsx');
+
+    // The AI panel is main's conversation; the run is a document-lifetime
+    // binding above it and the decision sits on the canvas.
+    expect(layout).toContain('<DesignRunWorkspaceProvider');
+    expect(layout).toContain('<DesignRunCanvasReview />');
+    expect(layout).toContain('createDesignRunCanvasGeneration(');
+    expect(layout).not.toContain('import.meta.env.DEV');
+    expect(review).not.toContain('import.meta.env.DEV');
+    expect(review).toContain("kind: 'APPROVE'");
+    expect(review).toContain("kind: 'REJECT'");
+
+    // The complete run surface renders only under the devtools shell.
+    const panelConsumers = productionFiles().filter((path) =>
+      /from ['"][^'"]*\/ui\/DesignRunPanel['"]/.test(
+        readFileSync(path, 'utf8'),
       ),
-      'utf8',
     );
-    const layout = readFileSync(
-      join(sourceRoot, 'features/editor/templates/primary/Layout.tsx'),
-      'utf8',
-    );
+    expect(
+      panelConsumers.map((path) => relative(sourceRoot, path)).sort(),
+    ).toEqual([
+      // The provider names the panel's PROPS type; the barrel exports the panel.
+      'features/design-agent/DesignRunWorkspaceProvider.tsx',
+      'features/design-agent/index.ts',
+    ]);
+
+    // Design sources reach the document only through the projection targets.
     const designSources = sourceFiles(designAgentRoot).map((path) => ({
       path: relative(designAgentRoot, path),
       source: readFileSync(path, 'utf8'),
     }));
-
-    expect(chat).toContain('<DesignRunPanel');
-    expect(layout).not.toContain('useAvailableAgentModels');
-    expect(layout).not.toContain('AiChatSpace');
-    expect(chat).not.toContain('import.meta.env.DEV');
-    expect(layout).not.toMatch(/import\.meta\.env\.DEV[\s\S]{0,500}DesignRun/);
     expect(
       designSources.filter(({ source }) =>
         /from ['"][^'"]*WorkspaceDoc[^'"]*['"]/.test(source),
@@ -104,21 +132,16 @@ describe('design-agent production cutover', () => {
     ).toEqual(['checkpointProjection.ts']);
   });
 
-  it('owns authenticated collaboration and the design registry above the editor panel lifetime', () => {
-    const app = readFileSync(join(sourceRoot, 'ProductApp.tsx'), 'utf8');
-    const layout = readFileSync(
-      join(sourceRoot, 'features/editor/templates/primary/Layout.tsx'),
-      'utf8',
-    );
-
+  it('owns authentication, realtime collaboration and the design registry above the editor route', () => {
+    const app = read('ProductApp.tsx');
     expect(app).toContain('<AuthBoundary');
     expect(app).toContain('<WorkspaceRealtimeProvider');
     expect(app.match(/<WorkspaceRealtimeProvider\b/g)).toHaveLength(1);
-    expect(app.indexOf('<AuthBoundary')).toBeLessThan(
-      app.indexOf('<DesignRunApplicationProvider'),
-    );
-    expect(app).not.toMatch(/designAgent\s*\?\?\s*null/);
-    expect(app).toContain('DESIGN_AGENT_RUNTIME_MISSING');
+    expect(app).toContain('<DesignRunApplicationProvider');
+    expect(app).toContain('authSession={auth?.session}');
+    // The runtime is acquired only together with the session it is bound to.
+    expect(app).toMatch(/designAgent && auth\s*\?\s*acquireDesignRunApplication\(/);
+    const layout = read('features/editor/templates/primary/Layout.tsx');
     expect(layout).toMatch(
       /useBootstrapWorkspace\(\s*workspaceId,\s*realtimeDocument \?\? undefined,?\s*\)/,
     );

@@ -23,6 +23,7 @@ import {
   type DesignRunLaunchQueueV2,
 } from './designRunLaunchQueue';
 import type { BrowserAuthSession } from '@/features/auth/authSession';
+import { publishCurrentDesignRunPanel } from './currentDesignRunPanel';
 
 export type DesignRunWorkspaceUiSnapshotV2 = Readonly<
   Pick<
@@ -38,6 +39,8 @@ export type DesignRunWorkspaceUiSnapshotV2 = Readonly<
     | 'previewState'
     | 'onPreviewPresented'
     | 'onPreviewFailed'
+    | 'checkpointPresentation'
+    | 'onCheckpointPresented'
     | 'startOptions'
     | 'canonicalSyncStatus'
   >
@@ -66,10 +69,11 @@ export interface DesignRunProductRuntimeV2 {
 
 const DesignRunApplicationContext =
   createContext<DesignRunProductRuntimeV2 | null>(null);
-type WorkspacePanel = DesignRunPanelProps & {
+export type DesignRunWorkspacePanelV2 = DesignRunPanelProps & {
   composer: DesignRunComposerV2;
   launchRequested: boolean;
 };
+type WorkspacePanel = DesignRunWorkspacePanelV2;
 const DesignRunWorkspaceContext = createContext<WorkspacePanel | null>(null);
 const DesignRunLaunchContext = createContext<DesignRunLaunchQueueV2 | null>(
   null,
@@ -235,6 +239,11 @@ function ActiveDesignRunWorkspaceProvider({
     ...snapshot,
     onStart: (input: DesignRunStartInputV2) => binding.start(input),
   });
+  // Surfaces outside this tree (the devtools shell) read the same panel.
+  useEffect(() => {
+    publishCurrentDesignRunPanel(panel);
+    return () => publishCurrentDesignRunPanel(null);
+  }, [panel]);
   return (
     <DesignRunWorkspaceContext value={panel}>
       {children}

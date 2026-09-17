@@ -1,18 +1,16 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import {
+  createDesignAgentRuntime,
+  DesignAgentCompositionError,
+  type DesignAgentRuntimeInput,
+} from '@/features/design-agent/createDesignAgentRuntime';
 import {
   createEditorDocumentObserver,
   createNoEvidenceAttachmentSource,
   createUnobservedCanonicalRenderer,
-  type DesignRunGatewayV2,
-  type DesignRunProjectionTargetSourceV2,
-} from '@repo/product/design-agent';
-import {
-  createNativeDesignAgentRuntime,
-  NativeDesignAgentCompositionError,
-  type NativeDesignAgentRuntimeInput,
-} from '../../src/design-agent/createNativeDesignAgentRuntime';
+} from '@/features/design-agent/editorDocumentObserver';
+import type { DesignRunGatewayV2 } from '@/features/design-agent/designRunGateway';
+import type { DesignRunProjectionTargetSourceV2 } from '@/features/design-agent/checkpointProjection';
 
 const SCOPE = Object.freeze({
   workspaceId: 'workspace-1',
@@ -27,8 +25,8 @@ function localSceneTarget(): DesignRunProjectionTargetSourceV2 {
 }
 
 function runtimeInput(
-  override: Partial<NativeDesignAgentRuntimeInput> = {},
-): NativeDesignAgentRuntimeInput {
+  override: Partial<DesignAgentRuntimeInput> = {},
+): DesignAgentRuntimeInput {
   const gateway = {
     readStartPolicy: vi.fn(async () => {
       throw new Error('no server in this test');
@@ -48,9 +46,19 @@ function runtimeInput(
   };
 }
 
-describe('native design agent runtime composition', () => {
+const START = {
+  prompt: 'Design a billing screen',
+  evidenceIds: [],
+  destination: { kind: 'NEW_ARTBOARD', parentId: null },
+  autonomy: 'DRAFT',
+  latencyPriority: 'BALANCED',
+  requestedDiversity: 'MEDIUM',
+  explanationDepth: 'EXPANDED',
+} as const;
+
+describe('design agent runtime composition', () => {
   it('binds a document and exposes no canonical mutation capability', () => {
-    const runtime = createNativeDesignAgentRuntime(runtimeInput());
+    const runtime = createDesignAgentRuntime(runtimeInput());
     const session = runtime.registry.forDocument(SCOPE);
     const binding = runtime.bindDocument(SCOPE, session);
 
@@ -68,6 +76,7 @@ describe('native design agent runtime composition', () => {
       onRetryStartPolicy: expect.any(Function),
       startOptions: null,
       canonicalSyncStatus: 'UNKNOWN',
+      checkpointPresentation: { status: 'NONE' },
     });
     for (const forbidden of ['doc', 'commit', 'workspaceDoc', 'atomic']) {
       expect(runtime).not.toHaveProperty(forbidden);
@@ -87,39 +96,29 @@ describe('native design agent runtime composition', () => {
       const input = {
         ...runtimeInput(),
         [dependency]: undefined,
-      } as unknown as NativeDesignAgentRuntimeInput;
+      } as unknown as DesignAgentRuntimeInput;
 
-      expect(() => createNativeDesignAgentRuntime(input)).toThrowError(
-        NativeDesignAgentCompositionError,
+      expect(() => createDesignAgentRuntime(input)).toThrowError(
+        DesignAgentCompositionError,
       );
-      expect(() => createNativeDesignAgentRuntime(input)).toThrowError(
+      expect(() => createDesignAgentRuntime(input)).toThrowError(
         expect.objectContaining({ code }),
       );
     },
   );
 
   it('refuses to start a run while the application is signed out', async () => {
-    const runtime = createNativeDesignAgentRuntime(runtimeInput());
+    const runtime = createDesignAgentRuntime(runtimeInput());
     const session = runtime.registry.forDocument(SCOPE);
     const binding = runtime.bindDocument(SCOPE, session);
 
-    await expect(
-      binding.start({
-        prompt: 'Design a billing screen',
-        evidenceIds: [],
-        destination: { kind: 'NEW_ARTBOARD', parentId: null },
-        autonomy: 'DRAFT',
-        latencyPriority: 'BALANCED',
-        requestedDiversity: 'MEDIUM',
-        explanationDepth: 'EXPANDED',
-      }),
-    ).rejects.toThrowError(
+    await expect(binding.start(START)).rejects.toThrowError(
       expect.objectContaining({ code: 'NOT_AUTHENTICATED' }),
     );
   });
 
   it('refuses to start when the verified document head is unavailable', async () => {
-    const runtime = createNativeDesignAgentRuntime(
+    const runtime = createDesignAgentRuntime(
       runtimeInput({
         session: { getSnapshot: () => ({ status: 'authenticated' }) },
       }),
@@ -130,49 +129,6 @@ describe('native design agent runtime composition', () => {
     // No realtime provider has published a head for this document, so the
     // registry facade reports none and the start is refused before any request
     // is assembled.
-    await expect(
-      binding.start({
-        prompt: 'Design a billing screen',
-        evidenceIds: [],
-        destination: { kind: 'NEW_ARTBOARD', parentId: null },
-        autonomy: 'DRAFT',
-        latencyPriority: 'BALANCED',
-        requestedDiversity: 'MEDIUM',
-        explanationDepth: 'EXPANDED',
-      }),
-    ).rejects.toBeInstanceOf(Error);
-  });
-});
-
-describe('native design agent composition root', () => {
-  const compositionSource = readFileSync(
-    join(process.cwd(), 'src/productComposition.ts'),
-    'utf8',
-  );
-  const runtimeSource = readFileSync(
-    join(process.cwd(), 'src/design-agent/createNativeDesignAgentRuntime.ts'),
-    'utf8',
-  );
-
-  it('injects the authenticated runtime into the native product composition', () => {
-    expect(compositionSource).toContain('createNativeDesignAgentRuntime');
-    expect(compositionSource).toContain('designAgent:');
-    expect(compositionSource).toContain('satisfies ProductComposition');
-  });
-
-  it('keeps every canonical writer out of the native design runtime', () => {
-    for (const source of [compositionSource, runtimeSource]) {
-      // The claim is about what the module can REACH, so it is stated over
-      // imports and call sites rather than over prose that may name the type
-      // it deliberately does not use.
-      const imports = source
-        .split('\n')
-        .filter((line) => /^import\b/.test(line) || /^\s+.*from '/.test(line));
-      expect(imports.join('\n')).not.toContain('@repo/workspace');
-      expect(source).not.toMatch(/\bWorkspaceDoc\s*[.(]/);
-      expect(source).not.toMatch(/\bcommitDesignAgentTransaction\b/);
-      expect(source).not.toMatch(/\bapplyCandidateOperations\b/);
-      expect(source).not.toMatch(/\bdoc\.atomic\b/);
-    }
+    await expect(binding.start(START)).rejects.toBeInstanceOf(Error);
   });
 });
