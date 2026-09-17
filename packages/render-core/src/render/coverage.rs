@@ -33,7 +33,20 @@ impl StrokeBatch {
 pub(crate) fn draw_strokes(canvas: &Canvas, batches: &[StrokeBatch]) {
     for batch in batches {
         if !batch.path.is_empty() {
-            canvas.draw_path(&batch.path, &batch.paint);
+            // Materialize the stroke before rasterization: Skia's CPU hairline
+            // shortcut draws segments separately at <= 1 device px, blending
+            // overlapping members more than once. A filled stroke preserves
+            // the batch's coverage semantics at every width (as on Metal).
+            let mut outline = skia_safe::PathBuilder::new();
+            if skia_safe::path_utils::fill_path_with_paint(
+                &batch.path, &batch.paint, &mut outline, None, None,
+            ) {
+                let mut fill = batch.paint.clone();
+                fill.set_style(PaintStyle::Fill);
+                canvas.draw_path(&outline.detach(), &fill);
+            } else {
+                canvas.draw_path(&batch.path, &batch.paint);
+            }
         }
     }
 }

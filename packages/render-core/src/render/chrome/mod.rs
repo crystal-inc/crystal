@@ -187,8 +187,8 @@ pub(crate) fn paint_chrome_with_strokes(
     }
     use crate::render::coverage::StrokeBatch;
     draw_strokes(canvas, &[
-        StrokeBatch::new(ordinary.detach(), selection_color, HOVER_STROKE_PX * dpr),
-        StrokeBatch::new(component.detach(), component_selection_color, HOVER_STROKE_PX * dpr),
+        StrokeBatch::new(ordinary.detach(), selection_color, hairline),
+        StrokeBatch::new(component.detach(), component_selection_color, hairline),
     ]);
     for &idx in &plan {
         let sel = &chrome.selection[idx];
@@ -280,7 +280,7 @@ pub(crate) fn paint_chrome_with_strokes(
     }
 }
 
-/// Hover and selected members share their path geometry, color and CSS stroke.
+/// Hover shares contour geometry with selected members, but keeps its own stroke width.
 fn draw_contour(
     canvas: &Canvas,
     contour: &[crate::scene::chrome_state::ChromeContourVertex],

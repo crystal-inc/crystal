@@ -1745,17 +1745,68 @@ fn hover_outline_joins_the_ring_at_its_seam_rather_than_capping_it() {
 }
 
 #[test]
-fn selected_member_contour_matches_hover_pixels_without_handles() {
-    let contour = vec![straight_vertex(10.0,10.0,true), straight_vertex(90.0,90.0,false), straight_vertex(10.0,90.0,false)];
-    let hovered = paint_hover(contour.clone(), (100,100));
-    let mut surface = skia_safe::surfaces::raster_n32_premul((100,100)).unwrap();
-    surface.canvas().clear(Color::WHITE);
-    paint_chrome(surface.canvas(), &ChromeState {
-        selection: vec![crate::scene::chrome_state::ChromeSelection { contour, bbox: crate::scene::chrome_state::ChromeBox { x:10.0,y:10.0,w:80.0,h:80.0,rotation:0.0,skew:0.0 }, uses_component_accent:false, is_primary:false, show_handles:false, is_drop_target:false, handle_mask:0 }],
-        selection_color:0xFF0000FF, ..ChromeState::default()
-    }, &vp(1.0,1.0), &FontStore::default(), false);
-    let selected=surface.image_snapshot();
-    for y in 0..100 { for x in 0..100 { assert_eq!(painted_at(&selected,x,y), painted_at(&hovered,x,y), "pixel {x},{y}"); } }
+fn selected_member_contour_matches_selection_width_without_handles() {
+    use crate::scene::chrome_state::ChromeSelection;
+    for dpr in [1.0, 2.0] {
+        for scale in [0.5, 1.0, 2.0] {
+            for component in [false, true] {
+                let contour = crate::testing::hover_box_contour(10.0, 10.0, 30.0, 30.0, 0.0);
+                let member = ChromeSelection {
+                    bbox: ChromeBox { x: 10.0, y: 10.0, w: 30.0, h: 30.0, ..ChromeBox::default() },
+                    contour: contour.clone(),
+                    uses_component_accent: component,
+                    is_primary: false,
+                    show_handles: false,
+                    is_drop_target: false,
+                    handle_mask: 0,
+                };
+                let palette = ChromeState {
+                    selection_color: 0x0000FFFF,
+                    component_selection_color: 0x9747FFFF,
+                    ..ChromeState::default()
+                };
+                let draw = |state: ChromeState| {
+                    let mut surface = skia_safe::surfaces::raster_n32_premul((200, 200)).unwrap();
+                    surface.canvas().clear(Color::TRANSPARENT);
+                    paint_chrome(surface.canvas(), &state, &vp(scale, dpr), &FontStore::default(), false);
+                    let info = skia_safe::ImageInfo::new(
+                        (200, 200), skia_safe::ColorType::RGBA8888,
+                        skia_safe::AlphaType::Unpremul, None,
+                    );
+                    let mut pixels = vec![0u8; 200 * 200 * 4];
+                    assert!(surface.image_snapshot().read_pixels(
+                        &info, &mut pixels, 200 * 4, (0, 0), skia_safe::image::CachingHint::Allow,
+                    ));
+                    pixels
+                };
+                let selected = draw(ChromeState { selection: vec![member.clone()], ..palette.clone() });
+                // A regular selection frame with handles disabled is the visual oracle.
+                let frame = draw(ChromeState {
+                    selection: vec![ChromeSelection { contour: Vec::new(), is_primary: true, ..member }],
+                    ..palette.clone()
+                });
+                let edges = [10.0 * scale * dpr, 40.0 * scale * dpr];
+                for (index, (actual, expected)) in selected.chunks_exact(4).zip(frame.chunks_exact(4)).enumerate() {
+                    let x = (index % 200) as f32 + 0.5;
+                    let y = (index / 200) as f32 + 0.5;
+                    // Contours have joined corners; frames are four butt-capped
+                    // lines. Compare the edge width and all other pixels, including
+                    // where handles would protrude, without changing either join.
+                    let at_corner = edges.iter().any(|edge| (x - edge).abs() <= dpr)
+                        && edges.iter().any(|edge| (y - edge).abs() <= dpr);
+                    if !at_corner {
+                        // Skia rounds half-covered lines to 127 and filled
+                        // outlines to 128; allow only that 1/255 AA rounding.
+                        assert!(actual.iter().zip(expected).all(|(a, b)| a.abs_diff(*b) <= 1),
+                            "pixel {x},{y}: {actual:?} != {expected:?}, dpr={dpr}, scale={scale}, component={component}");
+                    }
+                }
+                let hover = draw(ChromeState { hover: contour, hover_uses_component_accent: component, ..palette });
+                let coverage = |pixels: &[u8]| pixels.chunks_exact(4).map(|p| u64::from(p[3])).sum::<u64>();
+                assert!(coverage(&hover) > coverage(&selected), "hover retains its thicker stroke");
+            }
+        }
+    }
 }
 
 /// Observable mixed-selection contract, independent of how the backend batches

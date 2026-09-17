@@ -1,4 +1,4 @@
-/** One shared transform box and hover-style contours for selected members. */
+/** One shared transform box and shape contours for selected members. */
 import type { HoverContourCache } from './hoverContour';
 import { collectHoverChrome } from './collectHoverChrome';
 import { resolvedTargetHoverChrome } from './collectResolvedTargetChrome';
